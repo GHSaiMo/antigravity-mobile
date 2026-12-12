@@ -11,10 +11,6 @@
 
 <!-- -->
 
-> [!TIP]
-> 🤖 **Prueba cerrada de Google Play para Android abierta — ¡Ayúdanos a desbloquear el lanzamiento público!**  
-> Google Play exige que las cuentas personales de desarrollador cuenten con **al menos 12 testers activos durante 14 días consecutivos** antes de abrir el lanzamiento público. Solo toma 30 segundos enviar de forma privada entre 1 y 5 correos de Google Play en nuestro sitio oficial (visibles solo para el administrador y editables en cualquier momento desde el mismo navegador; el paquete de Play `com.ghsaimo.multigravity` convive sin conflictos junto al APK de GitHub `com.antigravity.mobile`) 👉 **[Únete a la prueba cerrada de Google Play en multigravity.app](https://multigravity.app/play-beta?lang=es)**
-
 > **El compañero móvil y remoto integral para Google Antigravity AI Agent.**  
 > Chats en tiempo real, aprobaciones de decisiones, flujos multiagente, indicadores de contexto y monitoreo de cuotas en tu iPhone, iPhone Duo, iPad, Android o navegador móvil — en cualquier momento y lugar.  
 > 🔒 **Puente local oficial ConnectRPC · Cero extracción de credenciales**: El gateway local en Go se comunica directamente con el entorno oficial de Antigravity en tu propio equipo mediante **ConnectRPC** local — **sin extraer nunca tokens OAuth de Google, sin actuar como proxy de API y sin agrupación automática de cuentas (account pooling)**. Las rutas por relay exigen cifrado E2EE de conocimiento cero (`mgy-e2ee-v1`), y las comprobaciones opcionales de cuotas de cuentas de respaldo se cargan solo bajo demanda, sin sondeo en segundo plano.  

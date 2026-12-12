@@ -11,10 +11,6 @@
 
 <!-- -->
 
-> [!TIP]
-> 🤖 **Android Google Play Kapalı Test Başvuruları Açık — Resmi Yayına Destek Olun!**  
-> Google Play politikası gereği herkese açık yayın için en az **12 test kullanıcısının 14 gün kesintisiz testte kalması** gerekiyor. Resmi sitemizden 30 saniyede 1–5 Google Play e-posta adresinizi gizlice iletin (yalnızca yönetici görür, aynı tarayıcıdan düzenlenebilir; Play paketi `com.ghsaimo.multigravity`, GitHub APK `com.antigravity.mobile` ile yan yana çalışır) 👉 **[multigravity.app Üzerinden Google Play Beta’ya Katıl](https://multigravity.app/play-beta?lang=tr)**
-
 > **Google Antigravity AI Agent için Uçtan Uca Mobil ve Uzak Yardımcı Uygulama.**  
 > iPhone, iPhone Duo, iPad, Android veya mobil tarayıcınızdan her zaman, her yerde gerçek zamanlı sohbetler, karar onayları, çoklu ajan (multi-agent) iş akışları, bağlam doluluk göstergeleri ve kota takibi.  
 > 🔒 **Resmi Yerel ConnectRPC Köprüsü · Sıfır Kimlik Bilgisi Çıkarımı**: Yerel Go gateway'i, kendi makinenizde çalışan resmi Antigravity çalışma zamanıyla doğrudan yerel **ConnectRPC** üzerinden haberleşir — **Google OAuth token'larını asla çıkarmaz, API proxy'si olarak çalışmaz ve hesap havuzu (account pooling) yapmaz**. Relay hatları `mgy-e2ee-v1` sıfır bilgi (zero-knowledge) E2EE şifrelemesini zorunlu kılar; isteğe bağlı yedek hesap kota kontrolleri ise arka plan yoklaması olmadan yalnızca talep üzerine tembel yükleme (lazy-load) ile çalışır.  

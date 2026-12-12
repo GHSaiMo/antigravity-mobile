@@ -11,10 +11,6 @@
 
 <!-- -->
 
-> [!TIP]
-> 🤖 **Android Google Play 封闭测试招募中（急需 12+ 位安卓伙伴助力正式上架）**  
-> Google Play 新规要求个人开发者至少有 **12 位测试用户连续保持 14 天测试资格** 才能解锁全球正式上架。花 30 秒前往官网隐私投递你的 Google Play 邮箱（最多可填 5 个，仅管理员后台可见、同浏览器随时可修改；Play 版 `com.ghsaimo.multigravity` 与 GitHub 直装 APK `com.antigravity.mobile` 共存不冲突）👉 **[点击前往官网报名加入 Google Play 内测](https://multigravity.app/play-beta?lang=zh)**
-
 > **The Full-Stack Mobile & Remote Companion for Google Antigravity AI Agent.**  
 > 随时随地，在 iPhone、iPhone Duo、iPad、Android 或手机浏览器上实时对话、审批决策、调度多智能体工作流，并掌握上下文水位与配额消耗。  
 > 🔒 **本机官方直连 · 零凭据提取**：本地 Go 网关通过官方本地 **ConnectRPC** 协议直连你电脑上运行的正版 Antigravity，**绝不提取 Google OAuth 凭据、非第三方 API 转发、不做账号池轮询**；远程链路强制 `mgy-e2ee-v1` 零知识端到端加密，可选多账号备用额度仅按需懒加载、不后台轮询。  

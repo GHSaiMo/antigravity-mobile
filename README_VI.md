@@ -11,10 +11,6 @@
 
 <!-- -->
 
-> [!TIP]
-> 🤖 **Đang mở đăng ký thử nghiệm kín Google Play cho Android — Chung tay mở khóa phát hành công khai!**  
-> Chính sách Google Play yêu cầu tài khoản nhà phát triển cá nhân phải có **tối thiểu 12 người thử nghiệm tham gia liên tục trong 14 ngày** trước khi mở phát hành toàn cầu. Chỉ mất 30 giây để gửi riêng tư 1–5 email Google Play trên trang chủ chính thức (chỉ quản trị viên xem được, có thể chỉnh sửa bất cứ lúc nào trên cùng trình duyệt; gói Play `com.ghsaimo.multigravity` cài song song mượt mà với APK GitHub `com.antigravity.mobile`) 👉 **[Tham gia thử nghiệm kín Google Play trên multigravity.app](https://multigravity.app/play-beta?lang=vi)**
-
 > **Ứng dụng đồng hành di động & điều khiển từ xa toàn diện cho Google Antigravity AI Agent.**  
 > Trò chuyện thời gian thực, phê duyệt quyết định, điều phối luồng đa tác tử, theo dõi mức ngữ cảnh và giám sát hạn mức trên iPhone, iPhone Duo, iPad, Android hoặc trình duyệt di động — mọi lúc, mọi nơi.  
 > 🔒 **Cầu nối ConnectRPC cục bộ chính thức · Không thu thập thông tin đăng nhập**: Gateway Go cục bộ giao tiếp trực tiếp với runtime Antigravity chính thức đang chạy trên máy bạn qua **ConnectRPC** cục bộ — **tuyệt đối không trích xuất token Google OAuth, không hoạt động như API proxy và không gộp/xoay vòng nhóm tài khoản (account pooling)**. Đường truyền relay bắt buộc mã hóa đầu-cuối không biết dữ liệu (`mgy-e2ee-v1`), còn kiểm tra hạn mức tài khoản dự phòng tùy chọn chỉ tải theo yêu cầu (lazy-load), không thăm dò nền.  

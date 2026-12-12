@@ -11,10 +11,6 @@
 
 <!-- -->
 
-> [!TIP]
-> 🤖 **Uji Coba Tertutup Google Play (Android) Telah Dibuka — Bantu Kami Membuka Rilis Publik!**  
-> Google Play mewajibkan akun pengembang pribadi memiliki minimal **12 penguji terdaftar selama 14 hari berturut-turut** sebelum rilis publik dibuka. Luangkan 30 detik untuk mengirimkan 1–5 alamat email Google Play secara privat di situs resmi kami (hanya terlihat oleh admin, dapat diubah kapan saja di browser yang sama; paket Play `com.ghsaimo.multigravity` terpasang bersih berdampingan dengan APK GitHub `com.antigravity.mobile`) 👉 **[Gabung Uji Coba Tertutup Google Play di multigravity.app](https://multigravity.app/play-beta.html?lang=id)**
-
 > **Pendamping Mobile & Jarak Jauh Full-Stack untuk Google Antigravity AI Agent.**  
 > Chat real-time, persetujuan keputusan, workflow multi-agent, indikator batas konteks, dan pemantauan kuota di iPhone, iPhone Duo, iPad, Android, atau browser ponsel — kapan saja, di mana saja.  
 > 🔒 **Jembatan ConnectRPC Lokal Resmi · Tanpa Ekstraksi Kredensial**: Gateway Go lokal berkomunikasi langsung dengan runtime Antigravity resmi di komputer Anda melalui **ConnectRPC** lokal — **tidak pernah mengekstrak token OAuth Google, tidak pernah bertindak sebagai proksi API, dan tidak melakukan account pooling**. Jalur relay menegakkan enkripsi zero-knowledge E2EE (`mgy-e2ee-v1`), dan pemeriksaan kuota akun cadangan opsional dimuat sesuai permintaan (lazy-load) tanpa polling latar belakang.  

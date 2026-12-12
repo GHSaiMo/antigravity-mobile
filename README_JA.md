@@ -11,10 +11,6 @@
 
 <!-- -->
 
-> [!TIP]
-> 🤖 **Android Google Play クローズドテスト募集中（一般公開にご協力ください！）**  
-> Google Play の規約により、一般公開には **12 名以上のテスターによる 14 日間連続の参加** が必要です。公式サイトから Google Play 用メールアドレス（最大 5 件・管理者のみ閲覧可・同一ブラウザでいつでも編集可；Play 版 `com.ghsaimo.multigravity` は GitHub APK `com.antigravity.mobile` と完全共存）を 30 秒でご登録いただけます 👉 **[公式サイトから Google Play ベータに参加する](https://multigravity.app/play-beta?lang=ja)**
-
 > **Google Antigravity AI Agent のためのフルスタック・モバイル＆リモートコンパニオン。**  
 > いつでもどこでも、iPhone・iPhone Duo・iPad・Android・モバイルブラウザからリアルタイム対話、承認・意思決定、マルチエージェントワークフローの実行、コンテキスト使用率やクォータ消費の監視までシームレスに行えます。  
 > 🔒 **純正ローカル ConnectRPC 直結・認証情報抽出ゼロ**：ローカル Go ゲートウェイが PC 上の純正 Antigravity とローカル **ConnectRPC** で直接通信します。**Google OAuth トークンを一切抽出せず、サードパーティ API プロキシやアカウントプール自動ローテーションでもありません**。リレー経路は `mgy-e2ee-v1` ゼロ知識 E2EE を強制し、オプションのサブアカウント残量もバックグラウンド巡回なしのオンデマンド遅延取得です。  

@@ -11,10 +11,6 @@
 
 <!-- -->
 
-> [!TIP]
-> 🤖 **Android Google Play 비공개 테스트 참여자 모집 중 — 정식 출시를 함께 열어주세요!**  
-> Google Play 개인 개발자 정책상 글로벌 정식 출시를 위해서는 **최소 12명의 테스터가 14일 연속 참여**해야 합니다. 공식 웹사이트에서 30초 만에 Google Play 이메일(1~5개)을 비공개로 등록해 주세요(관리자만 열람 가능, 동일 브라우저에서 언제든 수정 가능; Play 버전 `com.ghsaimo.multigravity`는 GitHub 직설치 APK `com.antigravity.mobile`과 충돌 없이 공존) 👉 **[multigravity.app에서 Google Play 비공개 테스트 신청하기](https://multigravity.app/play-beta?lang=ko)**
-
 > **Google Antigravity AI Agent를 위한 풀스택 모바일 및 원격 컴패니언.**  
 > 언제 어디서나 iPhone, iPhone Duo, iPad, Android 또는 모바일 브라우저에서 실시간 대화, 명령 승인, 멀티 에이전트 워크플로 제어, 컨텍스트 수위 및 할당량 모니터링을 수행하세요.  
 > 🔒 **공식 로컬 ConnectRPC 브리지 · 자격 증명 탈취 제로**: 로컬 Go 게이트웨이가 내 컴퓨터에서 실행 중인 정품 Antigravity 런타임과 로컬 **ConnectRPC**로 직접 통신합니다 — **Google OAuth 토큰을 절대 추출하지 않으며 API 프록시나 자동 계정 풀링(account pooling) 도구로 동작하지 않습니다**. 원격 릴레이 구간은 영지식 E2EE(`mgy-e2ee-v1`)를 강제하며, 선택형 예비 계정 할당량 조회는 백그라운드 폴링 없이 요청 시에만 지연 로드(lazy-load)됩니다.  
