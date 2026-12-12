@@ -77,6 +77,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     public var focusTranslateEnabled: Bool
     public var stepDetailTranslateEnabled: Bool
     public var swarmTranslateEnabled: Bool
+    public var voiceSummaryTranslateEnabled: Bool
     public var nextPromptEnabled: Bool
     public var postCompactRehydrateEnabled: Bool
     public var postCompactRehydrateScope: String?
@@ -97,6 +98,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         focusTranslateEnabled: false,
         stepDetailTranslateEnabled: false,
         swarmTranslateEnabled: false,
+        voiceSummaryTranslateEnabled: false,
         nextPromptEnabled: false,
         postCompactRehydrateEnabled: false,
         postCompactRehydrateScope: nil,
@@ -118,6 +120,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         focusTranslateEnabled: Bool = false,
         stepDetailTranslateEnabled: Bool = false,
         swarmTranslateEnabled: Bool = false,
+        voiceSummaryTranslateEnabled: Bool = false,
         nextPromptEnabled: Bool = false,
         postCompactRehydrateEnabled: Bool = false,
         postCompactRehydrateScope: String? = nil,
@@ -137,6 +140,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.focusTranslateEnabled = focusTranslateEnabled
         self.stepDetailTranslateEnabled = stepDetailTranslateEnabled
         self.swarmTranslateEnabled = swarmTranslateEnabled
+        self.voiceSummaryTranslateEnabled = voiceSummaryTranslateEnabled
         self.nextPromptEnabled = nextPromptEnabled
         self.postCompactRehydrateEnabled = postCompactRehydrateEnabled
         self.postCompactRehydrateScope = postCompactRehydrateScope
@@ -152,7 +156,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case titleTranslateEnabled, titleTranslateLang, titleTranslateLangName
         case chapterTitleTranslateEnabled
-        case stepPlanTranslateEnabled, focusTranslateEnabled, stepDetailTranslateEnabled, swarmTranslateEnabled
+        case stepPlanTranslateEnabled, focusTranslateEnabled, stepDetailTranslateEnabled, swarmTranslateEnabled, voiceSummaryTranslateEnabled
         case nextPromptEnabled, postCompactRehydrateEnabled
         case postCompactRehydrateScope, postCompactRehydratePaths
         case engineMode, customBaseUrl, customModel
@@ -169,6 +173,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.focusTranslateEnabled = try c.decodeIfPresent(Bool.self, forKey: .focusTranslateEnabled) ?? false
         self.stepDetailTranslateEnabled = try c.decodeIfPresent(Bool.self, forKey: .stepDetailTranslateEnabled) ?? false
         self.swarmTranslateEnabled = try c.decodeIfPresent(Bool.self, forKey: .swarmTranslateEnabled) ?? false
+        self.voiceSummaryTranslateEnabled = try c.decodeIfPresent(Bool.self, forKey: .voiceSummaryTranslateEnabled) ?? false
         self.nextPromptEnabled = try c.decodeIfPresent(Bool.self, forKey: .nextPromptEnabled) ?? false
         self.postCompactRehydrateEnabled = try c.decodeIfPresent(Bool.self, forKey: .postCompactRehydrateEnabled) ?? false
         self.postCompactRehydrateScope = try c.decodeIfPresent(String.self, forKey: .postCompactRehydrateScope)
@@ -863,6 +868,17 @@ public final class AIAssistManager {
             && prefs.swarmTranslateEnabled
     }
 
+    /// Strict single gate for lazy Voice Call Summary translation (only invoked when user expands a voice bubble):
+    /// when disabled (default OFF), demo mode, unpaired, unavailable, or English device -> zero calls.
+    public var isVoiceSummaryTranslateActive: Bool {
+        let settings = AppSettings.shared
+        return !settings.isDemoMode
+            && settings.isPaired
+            && shouldShowSmartTranslation
+            && isAvailable
+            && prefs.voiceSummaryTranslateEnabled
+    }
+
     /// Strict single gate for live status / step plan / running tasks / floating activity hub translation.
     public var isLiveStatusTranslateActive: Bool {
         let settings = AppSettings.shared
@@ -940,9 +956,10 @@ public final class AIAssistManager {
         let liveStatusOn = showTrans && prefs.liveStatusTranslateEnabled
         let detailOn = showTrans && prefs.stepDetailTranslateEnabled
         let swarmOn = showTrans && prefs.swarmTranslateEnabled
+        let voiceSummaryOn = showTrans && prefs.voiceSummaryTranslateEnabled
         let nextOn = prefs.nextPromptEnabled
         let rehydrateOn = prefs.postCompactRehydrateEnabled
-        let count = [titleOn, chapterOn, liveStatusOn, detailOn, swarmOn, nextOn, rehydrateOn].filter { $0 }.count
+        let count = [titleOn, chapterOn, liveStatusOn, detailOn, swarmOn, voiceSummaryOn, nextOn, rehydrateOn].filter { $0 }.count
         if count >= 2 {
             return String(localized: "已开启 \(count) 项", locale: AppUILanguage.westernDigitLocale)
         }
@@ -960,6 +977,9 @@ public final class AIAssistManager {
         }
         if swarmOn {
             return String(localized: "蜂群翻译")
+        }
+        if voiceSummaryOn {
+            return String(localized: "摘要翻译")
         }
         if nextOn {
             return String(localized: "提示词建议")
@@ -1270,6 +1290,21 @@ public final class AIAssistManager {
         await patchPrefs(optimistic: next, previous: prev, body: body)
     }
 
+    public func setVoiceSummaryTranslateEnabled(_ enabled: Bool) async {
+        let prev = prefs
+        let dev = deviceLanguage
+        var body: [String: Any] = ["voiceSummaryTranslateEnabled": enabled]
+        var next = prefs
+        next.voiceSummaryTranslateEnabled = enabled
+        if enabled && !dev.isEnglish {
+            body["titleTranslateLang"] = dev.bcp47Tag
+            body["titleTranslateLangName"] = dev.englishDisplayName
+            next.titleTranslateLang = dev.bcp47Tag
+            next.titleTranslateLangName = dev.englishDisplayName
+        }
+        await patchPrefs(optimistic: next, previous: prev, body: body)
+    }
+
     private static func looksLikeBareCodeToken(_ t: String) -> Bool {
         if t.contains(where: { $0.isWhitespace }) { return false }
         let lower = t.lowercased()
@@ -1544,10 +1579,12 @@ public final class AIAssistManager {
         allowAnyContentGate: Bool = false,
         allowLiveStatusGate: Bool = false,
         allowSwarmGate: Bool = false,
+        allowVoiceSummaryGate: Bool = false,
         allowManualGate: Bool = false
     ) async -> [String: String] {
         let gateOpen: Bool = {
             if allowManualGate { return isManualTranslateAvailable }
+            if allowVoiceSummaryGate { return isVoiceSummaryTranslateActive }
             if allowSwarmGate { return isSwarmTranslateActive }
             if allowLiveStatusGate { return isLiveStatusTranslateActive }
             return allowAnyContentGate ? isAnyContentTranslateActive : isStepDetailTranslateActive
@@ -1623,6 +1660,7 @@ public final class AIAssistManager {
                 for chunk in chunks {
                     let stillOpen: Bool = {
                         if allowManualGate { return self.isManualTranslateAvailable }
+                        if allowVoiceSummaryGate { return self.isVoiceSummaryTranslateActive }
                         if allowSwarmGate { return self.isSwarmTranslateActive }
                         if allowLiveStatusGate { return self.isLiveStatusTranslateActive }
                         return allowAnyContentGate ? self.isAnyContentTranslateActive : self.isStepDetailTranslateActive
@@ -2065,6 +2103,55 @@ public final class AIAssistManager {
             allowSwarmGate: true
         )
         return resolved["s0"]
+    }
+
+    /// Synchronous 0ms cache lookup for a voice call summary sentence/bullet gated strictly by `voiceSummaryTranslateEnabled`.
+    public func cachedVoiceSummaryTranslation(_ text: String) -> String? {
+        guard isVoiceSummaryTranslateActive else { return nil }
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return nil }
+        return cachedStepDetailTranslation(kind: "voice_summary", text: clean)
+    }
+
+    /// Lazily translates voice call summary lead + bullet points in a single batch call when the user expands a voice call bubble.
+    public func translateVoiceSummaryOnDemand(
+        lead: String?,
+        points: [String],
+        sourceModule: String = "ios.voice_summary_expand",
+        cascadeId: String? = nil,
+        force: Bool = false
+    ) async -> (lead: String?, points: [String: String]) {
+        guard isVoiceSummaryTranslateActive else { return (nil, [:]) }
+        var reqItems: [(id: String, kind: String, text: String)] = []
+        if let rawLead = lead?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawLead.isEmpty,
+           Self.needsStepDetailTranslation(rawLead) {
+            reqItems.append((id: "lead", kind: "voice_summary", text: rawLead))
+        }
+        var pointById: [(id: String, orig: String)] = []
+        for (idx, pt) in points.enumerated() {
+            let clean = pt.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty && Self.needsStepDetailTranslation(clean) {
+                let id = "pt_\(idx)"
+                reqItems.append((id: id, kind: "voice_summary", text: clean))
+                pointById.append((id: id, orig: clean))
+            }
+        }
+        guard !reqItems.isEmpty else { return (nil, [:]) }
+        let resolved = await translateStepDetailsOnDemand(
+            items: reqItems,
+            force: force,
+            sourceModule: sourceModule,
+            cascadeId: cascadeId,
+            allowVoiceSummaryGate: true
+        )
+        var translatedPoints: [String: String] = [:]
+        for entry in pointById {
+            if let tr = resolved[entry.id], !tr.isEmpty {
+                translatedPoints[entry.orig] = tr
+            }
+        }
+        return (resolved["lead"], translatedPoints)
     }
 
     public func setNextPromptEnabled(_ enabled: Bool) async {

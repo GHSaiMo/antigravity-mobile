@@ -6546,6 +6546,7 @@ function renderMessages(steps, isRunning = false, options = null) {
               if (newVoice) {
                 newVoice.classList.add("expanded");
                 newVoice.setAttribute("aria-expanded", "true");
+                window.AIAssist?.hydrateVoiceCallBubble?.(newVoice);
               }
             }
             if (wasOpen) {
@@ -10486,7 +10487,12 @@ function buildVoicePlanABubbleHtml(item, fallbackBodyText) {
   if (durText) headerParts.push(durText);
   const headerText = headerParts.join(" · ");
 
-  let previewLine = summaryLead;
+  const displaySummaryLead = summaryLead
+    ? (window.AIAssist?.getCachedVoiceSummary?.(summaryLead) || summaryLead)
+    : "";
+
+  let previewLine = displaySummaryLead;
+  const previewUsesSummary = Boolean(summaryLead);
   if (!previewLine) {
     if (isLive) {
       const lastSpoken = [...lines].reverse().find(l => l.role === "user" || l.role === "ai");
@@ -10503,7 +10509,7 @@ function buildVoicePlanABubbleHtml(item, fallbackBodyText) {
   // Export clean transcript for copy/markdown action bar
   if (lines.length > 0) {
     const rawCopy = lines.map(l => l.role === "work" ? `[${l.text}]` : `${l.role === "user" ? "用户: " : "智能体: "}${l.text}`).join("\n\n");
-    setMessageRawMarkdown(item.id, summaryLead ? `${summaryLead}\n\n${rawCopy}` : rawCopy);
+    setMessageRawMarkdown(item.id, displaySummaryLead ? `${displaySummaryLead}\n\n${rawCopy}` : rawCopy);
   } else if (cleanedFallback) {
     setMessageRawMarkdown(item.id, cleanedFallback);
   }
@@ -10514,10 +10520,13 @@ function buildVoicePlanABubbleHtml(item, fallbackBodyText) {
   let summaryBoxHtml = "";
   if (summaryLead || summaryPoints.length > 0 || isSummaryPending) {
     const ptsHtml = summaryPoints.length > 0
-      ? `<ul class="voice-call-summary-points">${summaryPoints.map(p => `<li>${escapeHtml(p)}</li>`).join("")}</ul>`
+      ? `<ul class="voice-call-summary-points">${summaryPoints.map(p => {
+          const disp = window.AIAssist?.getCachedVoiceSummary?.(p) || p;
+          return `<li data-raw-summary="${escapeHtml(p)}">${escapeHtml(disp)}</li>`;
+        }).join("")}</ul>`
       : "";
     const leadHtml = summaryLead
-      ? `<div class="voice-call-summary-lead">${escapeHtml(summaryLead)}</div>`
+      ? `<div class="voice-call-summary-lead" data-raw-summary="${escapeHtml(summaryLead)}">${escapeHtml(displaySummaryLead)}</div>`
       : (isSummaryPending ? `<div class="voice-call-summary-lead" style="opacity:0.82;">${escapeHtml("正在生成通话摘要…")}</div>` : "");
     summaryBoxHtml = `<div class="voice-call-summary-box"><div class="voice-call-summary-label">${escapeHtml("通话摘要")}</div>${leadHtml}${ptsHtml}</div>`;
   }
@@ -10536,7 +10545,8 @@ function buildVoicePlanABubbleHtml(item, fallbackBodyText) {
     bodyLinesHtml = `<div class="voice-call-line-text">${escapeHtml(cleanedFallback)}</div>`;
   }
 
-  const previewHtml = previewLine ? `<div class="voice-call-bubble-preview" data-i18n-skip="1">${escapeHtml(previewLine)}</div>` : "";
+  const previewRawAttr = previewUsesSummary ? ` data-raw-summary="${escapeHtml(summaryLead)}"` : "";
+  const previewHtml = previewLine ? `<div class="voice-call-bubble-preview" data-i18n-skip="1"${previewRawAttr}>${escapeHtml(previewLine)}</div>` : "";
   const canExpand = Boolean(summaryBoxHtml || bodyLinesHtml);
   const bodyHtml = canExpand ? `<div class="voice-call-bubble-body" data-i18n-skip="1">${summaryBoxHtml}${bodyLinesHtml}</div>` : "";
 

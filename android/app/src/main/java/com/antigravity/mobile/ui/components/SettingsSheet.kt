@@ -2158,9 +2158,10 @@ private fun MainSettingsContent(
                     val liveStatusOn = showTrans && aiAssistStatus.prefs.liveStatusTranslateEnabled
                     val detailOn = showTrans && aiAssistStatus.prefs.stepDetailTranslateEnabled
                     val swarmOn = showTrans && aiAssistStatus.prefs.swarmTranslateEnabled
+                    val voiceSummaryOn = showTrans && aiAssistStatus.prefs.voiceSummaryTranslateEnabled
                     val nextOn = aiAssistStatus.prefs.nextPromptEnabled
                     val rehydrateOn = aiAssistStatus.prefs.postCompactRehydrateEnabled
-                    val enabledCount = listOf(titleOn, chapterOn, liveStatusOn, detailOn, swarmOn, nextOn, rehydrateOn).count { it }
+                    val enabledCount = listOf(titleOn, chapterOn, liveStatusOn, detailOn, swarmOn, voiceSummaryOn, nextOn, rehydrateOn).count { it }
                     when {
                         enabledCount >= 2 -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "$enabledCount Enabled"
@@ -2293,6 +2294,28 @@ private fun MainSettingsContent(
                             L10n.AppLang.MS -> "Terjemahan Swarm"
                             L10n.AppLang.ZH_HANT -> "蜂群翻譯"
                             L10n.AppLang.ZH -> "蜂群翻译"
+                        }
+                        voiceSummaryOn -> when (L10n.currentLang) {
+                            L10n.AppLang.EN -> "Call Summary"
+                            L10n.AppLang.JA -> "通話要約翻訳"
+                            L10n.AppLang.TR -> "Arama Özeti"
+                            L10n.AppLang.VI -> "Dịch tóm tắt"
+                            L10n.AppLang.KO -> "통화 요약 번역"
+                            L10n.AppLang.PT_BR -> "Resumo de Chamada"
+                            L10n.AppLang.RU -> "Сводка звонка"
+                            L10n.AppLang.ES -> "Resumen de llamada"
+                            L10n.AppLang.DE -> "Anrufzusammenfassung"
+                            L10n.AppLang.FR -> "Résumé d'appel"
+                            L10n.AppLang.ID -> "Ringkasan Panggilan"
+                            L10n.AppLang.TH -> "แปลสรุปการโทร"
+                            L10n.AppLang.IT -> "Riepilogo chiamata"
+                            L10n.AppLang.PL -> "Podsumowanie rozmowy"
+                            L10n.AppLang.AR -> "ملخص المكالمة"
+                            L10n.AppLang.UK -> "Підсумок дзвінка"
+                            L10n.AppLang.HE -> "סיכום שיחה"
+                            L10n.AppLang.MS -> "Ringkasan Panggilan"
+                            L10n.AppLang.ZH_HANT -> "摘要翻譯"
+                            L10n.AppLang.ZH -> "摘要翻译"
                         }
                         nextOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Prompt Suggestions"
@@ -7323,6 +7346,50 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemah tajuk, matlamat, bebenang, status dan hantaran papan Swarm ke Bahasa Melayu"
         else -> "Translate English swarm titles, goals, threads, statuses, and board posts into ${devLang.englishDisplayName}"
     }
+    val voiceSummaryToggleLabel = when (devLang.kind) {
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "通话摘要翻译"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "通話摘要翻譯"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "通話要約の翻訳"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Arama Özeti Çevirisi"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.VIETNAMESE -> "Dịch tóm tắt cuộc gọi"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.KOREAN -> "통화 요약 번역"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.PORTUGUESE_BR -> "Tradução do Resumo da Chamada"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.RUSSIAN -> "Перевод сводки звонка"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SPANISH -> "Traducción del resumen de llamada"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.GERMAN -> "Anrufzusammenfassung übersetzen"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.FRENCH -> "Traduction du résumé d'appel"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.INDONESIAN -> "Terjemahan Ringkasan Panggilan"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.THAI -> "แปลสรุปการโทร"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "Traduzione riepilogo chiamata"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Tłumaczenie podsumowania rozmowy"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "ترجمة ملخص المكالمة"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Переклад підсумку дзвінка"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום סיכום שיחה"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemahan Ringkasan Panggilan"
+        else -> "Call Summary Translation"
+    }
+    val voiceSummaryToggleSubtitle = when (devLang.kind) {
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "展开语音通话气泡时将英文通话摘要翻译为简体中文"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "展開語音通話氣泡時將英文通話摘要翻譯為繁體中文"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "音声通話バブルを展開した時に英語の通話要約を日本語に翻訳"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Sesli arama balonu genişletildiğinde İngilizce arama özetini Türkçeye çevirir"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.VIETNAMESE -> "Dịch tóm tắt cuộc gọi thoại tiếng Anh sang tiếng Việt khi mở rộng bong bóng cuộc gọi"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.KOREAN -> "음성 통화 말풍선을 펼칠 때 영어 통화 요약을 한국어로 번역해요"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.PORTUGUESE_BR -> "Traduz o resumo em inglês da chamada de voz para português ao expandir o balão"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.RUSSIAN -> "Переводит английскую сводку голосового звонка на русский при раскрытии карточки"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SPANISH -> "Traduce al español el resumen en inglés de la llamada de voz al expandir la burbuja"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.GERMAN -> "Übersetzt die englische Anrufzusammenfassung beim Aufklappen der Sprachblase ins Deutsche"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.FRENCH -> "Traduit en français le résumé anglais de l'appel vocal lors du dépliage de la bulle"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.INDONESIAN -> "Terjemahkan ringkasan panggilan suara bahasa Inggris ke Bahasa Indonesia saat membuka gelembung panggilan"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.THAI -> "แปลสรุปการโทรด้วยเสียงภาษาอังกฤษเป็นภาษาไทยเมื่อกดขยายการ์ดการโทร"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "Traduce in italiano il riepilogo in inglese della chiamata vocale quando espandi la bolla"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Tłumaczy angielskie podsumowanie rozmowy głosowej na polski po rozwinięciu dymka"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "ترجمة ملخص المكالمة الصوتية الإنجليزي إلى العربية عند توسيع فقاعة المكالمة"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Перекладає англійський підсумок голосового дзвінка українською під час розгортання картки"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום סיכום השיחה הקולית באנגלית לעברית בעת הרחבת בועת השיחה"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemah ringkasan panggilan suara bahasa Inggeris ke Bahasa Melayu apabila mengembangkan gelembung panggilan"
+        else -> "Translate English voice call summaries into ${devLang.englishDisplayName} when expanding a voice call bubble"
+    }
     val translationSectionFooter = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端展示译文，不修改桌面端原始记录。"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "對話標題翻譯僅覆寫開啟後的新對話，不改動既有對話；其餘翻譯僅在用戶端顯示譯文，不修改電腦端原始記錄。"
@@ -7544,6 +7611,35 @@ private fun AIAssistSubpageContent(
                             }
                             val patch = buildJsonObject {
                                 put("swarmTranslateEnabled", enabled)
+                                if (enabled && !devLang.isEnglish) {
+                                    put("titleTranslateLang", devLang.bcp47Tag)
+                                    put("titleTranslateLangName", devLang.englishDisplayName)
+                                }
+                            }
+                            applyPatch(next, patch)
+                        }
+                    )
+
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+
+                    CompactSubpageToggleRow(
+                        title = voiceSummaryToggleLabel,
+                        subtitle = voiceSummaryToggleSubtitle,
+                        checked = prefs.voiceSummaryTranslateEnabled,
+                        enabled = isPaired && status.available,
+                        onCheckedChange = { enabled ->
+                            haptic.light()
+                            val next = if (enabled && !devLang.isEnglish) {
+                                prefs.copy(
+                                    voiceSummaryTranslateEnabled = true,
+                                    titleTranslateLang = devLang.bcp47Tag,
+                                    titleTranslateLangName = devLang.englishDisplayName
+                                )
+                            } else {
+                                prefs.copy(voiceSummaryTranslateEnabled = enabled)
+                            }
+                            val patch = buildJsonObject {
+                                put("voiceSummaryTranslateEnabled", enabled)
                                 if (enabled && !devLang.isEnglish) {
                                     put("titleTranslateLang", devLang.bcp47Tag)
                                     put("titleTranslateLangName", devLang.englishDisplayName)

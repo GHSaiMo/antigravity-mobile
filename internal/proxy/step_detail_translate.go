@@ -39,7 +39,7 @@ const (
 
 type AIAssistTranslateItem struct {
 	ID   string `json:"id"`
-	Kind string `json:"kind,omitempty"` // "thought", "tool_title", "tool_body"
+	Kind string `json:"kind,omitempty"` // "thought", "tool_title", "tool_body", "swarm", "swarm_board", "voice_summary"
 	Text string `json:"text"`
 }
 
@@ -823,6 +823,10 @@ func evaluateStepDetailTranslateGate(prefs AIAssistPrefs, kinds []string, source
 			cat = "swarm"
 			ok = prefs.SwarmTranslateEnabled
 			reason = "swarmTranslateEnabled=false"
+		case "voice_summary":
+			cat = "voice_summary"
+			ok = prefs.VoiceSummaryTranslateEnabled
+			reason = "voiceSummaryTranslateEnabled=false"
 		default:
 			cat = "step_detail"
 			ok = prefs.StepDetailTranslateEnabled

@@ -3236,3 +3236,118 @@ func TestLiveTextTranslator_DebouncedFocusCoalescesRapidTransitions(t *testing.T
 		t.Fatalf("expected debounced call to translate the final focus state, got prompt=%q", gotPrompt)
 	}
 }
+
+func TestAIAssistTranslate_VoiceSummaryGateAndPerClientLocale(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	testutil.TempHome(t)
+	p := NewProxy(inspector.NewInspector(time.Second))
+
+	var calls atomic.Int32
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		calls.Add(1)
+		if strings.Contains(prompt, "Japanese (ja)") {
+			return `[{"i":0,"t":"アシスタントの身元を紹介し、会話言語を中国語に切り替えました。"},{"i":1,"t":"リアルタイム音声技術の仕組みを説明した"}]`, nil
+		}
+		return `[{"i":0,"t":"介绍了助手身份，将对话语言切换为中文，并解释了实时语音技术。"},{"i":1,"t":"说明了实时语音识别与合成流程"}]`, nil
+	}
+
+	payloadZh := `{"targetLang":"zh-Hans","client":"ios","sourceModule":"ios.voice_summary_expand","cascadeId":"cid-voice-1","items":[{"id":"lead","kind":"voice_summary","text":"Introduced the assistant identity, switched the conversation language to Chinese, and explained the underlying real-time voice tech."},{"id":"pt_0","kind":"voice_summary","text":"Explained the real-time ASR and TTS pipeline."}]}`
+
+	// 1. Default OFF (even if stepDetailTranslateEnabled & swarmTranslateEnabled are ON) -> 0 LLM calls!
+	on := true
+	builtin := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		StepDetailTranslateEnabled: &on,
+		SwarmTranslateEnabled:      &on,
+		EngineMode:                 &builtin,
+	})
+	recOff := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recOff, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(payloadZh)))
+	if recOff.Code != http.StatusOK || calls.Load() != 0 {
+		t.Fatalf("expected 0 calls when voiceSummaryTranslateEnabled=false, got code=%d calls=%d", recOff.Code, calls.Load())
+	}
+	var respOff AIAssistTranslateResponse
+	if err := json.Unmarshal(recOff.Body.Bytes(), &respOff); err != nil {
+		t.Fatal(err)
+	}
+	if len(respOff.Translations) != 0 {
+		t.Fatalf("expected empty translations when disabled, got %+v", respOff.Translations)
+	}
+
+	// 2. Patch via HTTP handler to verify JSON round-trip & persistence
+	patchRec := httptest.NewRecorder()
+	patchReq := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(`{"voiceSummaryTranslateEnabled":true}`))
+	p.HandleAIAssistPrefs(patchRec, patchReq)
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("PATCH prefs failed: code=%d body=%s", patchRec.Code, patchRec.Body.String())
+	}
+	if !p.AIAssistPrefs().VoiceSummaryTranslateEnabled {
+		t.Fatalf("expected VoiceSummaryTranslateEnabled=true after POST /gateway/ai-assist/prefs")
+	}
+
+	// 3. Enabled -> translates lead + points in 1 batch into client targetLang (zh-Hans) and logs category="voice_summary"
+	recZh := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recZh, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(payloadZh)))
+	if recZh.Code != http.StatusOK || calls.Load() != 1 {
+		t.Fatalf("expected HTTP 200 and 1 LLM call, got code=%d calls=%d body=%s", recZh.Code, calls.Load(), recZh.Body.String())
+	}
+	var respZh AIAssistTranslateResponse
+	if err := json.Unmarshal(recZh.Body.Bytes(), &respZh); err != nil {
+		t.Fatal(err)
+	}
+	if respZh.TargetLang != "zh-Hans" || respZh.Translations["lead"] != "介绍了助手身份，将对话语言切换为中文，并解释了实时语音技术。" || respZh.Translations["pt_0"] != "说明了实时语音识别与合成流程" {
+		t.Fatalf("unexpected zh-Hans voice summary translation: %+v", respZh)
+	}
+
+	// 4. Repeat zh-Hans request -> 0ms cache hit, still 1 total LLM call
+	recZhHit := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recZhHit, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(payloadZh)))
+	if calls.Load() != 1 {
+		t.Fatalf("expected cache hit with 0 extra LLM calls, got %d", calls.Load())
+	}
+
+	// 5. Japanese client requesting same English summary gets isolated ja translation (multi-device locale isolation)
+	payloadJa := strings.Replace(payloadZh, `"targetLang":"zh-Hans"`, `"targetLang":"ja"`, 1)
+	recJa := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recJa, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(payloadJa)))
+	if recJa.Code != http.StatusOK || calls.Load() != 2 {
+		t.Fatalf("expected isolated ja translation call, got code=%d calls=%d body=%s", recJa.Code, calls.Load(), recJa.Body.String())
+	}
+	var respJa AIAssistTranslateResponse
+	if err := json.Unmarshal(recJa.Body.Bytes(), &respJa); err != nil {
+		t.Fatal(err)
+	}
+	if respJa.TargetLang != "ja" || !strings.Contains(respJa.Translations["lead"], "アシスタント") {
+		t.Fatalf("unexpected ja voice summary translation: %+v", respJa)
+	}
+
+	// 6. English client -> skipped with 0 extra LLM calls
+	payloadEn := strings.Replace(payloadZh, `"targetLang":"zh-Hans"`, `"targetLang":"en"`, 1)
+	recEn := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recEn, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(payloadEn)))
+	if calls.Load() != 2 {
+		t.Fatalf("expected English client to trigger 0 extra LLM calls, got %d", calls.Load())
+	}
+
+	// 7. Verify translation log recorded category="voice_summary" and sourceModule="ios.voice_summary_expand"
+	entries, _, _, _, _ := p.translationLogs.list(20, "voice_summary", "", "")
+	if len(entries) < 2 {
+		t.Fatalf("expected >=2 translation logs in category=voice_summary, got %d", len(entries))
+	}
+	foundOk := false
+	foundSkip := false
+	for _, e := range entries {
+		if e.Category != "voice_summary" || e.Module != "ios.voice_summary_expand" {
+			t.Fatalf("unexpected log entry metadata: %+v", e)
+		}
+		if e.Status == "ok" {
+			foundOk = true
+		}
+		if e.Status == "skipped" && e.Error == "voiceSummaryTranslateEnabled=false" {
+			foundSkip = true
+		}
+	}
+	if !foundOk || !foundSkip {
+		t.Fatalf("expected both skipped and ok voice_summary logs, got %+v", entries)
+	}
+}

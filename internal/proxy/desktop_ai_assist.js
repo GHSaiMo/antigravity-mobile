@@ -74,6 +74,8 @@
     tChapterSub: "Generates and translates section chapter titles in the Conversation Outline drawer.",
     tSwarm: "Swarm board translation",
     tSwarmSub: "Translates English Swarm titles, goals, threads, statuses, and board posts across mobile & web dashboards.",
+    tVoiceSummary: "Call summary translation",
+    tVoiceSummarySub: "Translates the English voice call summary on demand when you expand a voice call bubble.",
     tNextPrompt: "Next-prompt suggestion chips",
     tNextPromptSub: "Shows AI-predicted follow-up prompt chips above the input box after a turn completes.",
     tRehydrate: "Post-compact context rehydration",
@@ -138,6 +140,8 @@
     tChapterSub: "Sohbet Anahattı çekmecesinde bölüm başlıklarını otomatik oluşturur ve çevirir.",
     tSwarm: "Swarm arayüzü çevirisi",
     tSwarmSub: "Swarm panosundaki İngilizce başlıkları, hedefleri, akışları, durumları ve pano mesajlarını çevirir.",
+    tVoiceSummary: "Arama özeti çevirisi",
+    tVoiceSummarySub: "Sesli arama balonunu genişlettiğinizde İngilizce arama özetini isteğe bağlı olarak Türkçeye çevirir.",
     tNextPrompt: "Sonraki istem öneri çipleri",
     tNextPromptSub: "Bir tur tamamlandıktan sonra giriş kutusunun üstünde AI destekli takip önerileri gösterir.",
     tRehydrate: "Sıkıştırma sonrası bağlam yenileme",
@@ -202,6 +206,8 @@
     tChapterSub: "Tự động tạo và dịch tiêu đề chương trong ngăn Dàn ý hội thoại.",
     tSwarm: "Dịch bảng Swarm",
     tSwarmSub: "Dịch tiêu đề, mục tiêu, luồng, trạng thái và bài đăng bảng Swarm tiếng Anh trên di động & web.",
+    tVoiceSummary: "Dịch tóm tắt cuộc gọi",
+    tVoiceSummarySub: "Dịch tóm tắt cuộc gọi thoại tiếng Anh sang tiếng Việt theo yêu cầu khi bạn mở rộng bong bóng cuộc gọi.",
     tNextPrompt: "Thẻ gợi ý câu lệnh tiếp theo",
     tNextPromptSub: "Hiển thị thẻ gợi ý câu hỏi tiếp theo do AI dự đoán phía trên ô nhập sau mỗi lượt.",
     tRehydrate: "Bổ sung ngữ cảnh sau khi nén",
@@ -266,6 +272,8 @@
     tChapterSub: "대화 개요 서랍의 섹션 챕터 제목을 자동 생성하고 번역합니다.",
     tSwarm: "Swarm 보드 번역",
     tSwarmSub: "모바일 및 웹 대시보드에서 Swarm 보드의 영어 제목, 목표, 스레드, 상태 및 게시물을 번역합니다.",
+    tVoiceSummary: "통화 요약 번역",
+    tVoiceSummarySub: "음성 통화 말풍선을 펼칠 때 영어 통화 요약을 한국어로 번역합니다.",
     tNextPrompt: "다음 프롬프트 제안 칩",
     tNextPromptSub: "턴 완료 후 입력창 위에 AI가 예측한 후속 프롬프트 제안을 표시합니다.",
     tRehydrate: "압축 후 컨텍스트 복원",
@@ -330,6 +338,8 @@
     tChapterSub: "Gera e traduz títulos de capítulos na gaveta de Sumário da Conversa.",
     tSwarm: "Tradução do painel Swarm",
     tSwarmSub: "Traduz títulos, objetivos, threads, status e postagens em inglês do painel Swarm no mobile e na web.",
+    tVoiceSummary: "Tradução do resumo da chamada",
+    tVoiceSummarySub: "Traduz sob demanda o resumo em inglês da chamada de voz para português ao expandir o balão.",
     tNextPrompt: "Sugestões de próximo prompt",
     tNextPromptSub: "Mostra chips de prompts de acompanhamento previstos por IA acima do campo de entrada após cada turno.",
     tRehydrate: "Re-hidratação de contexto pós-compact",
@@ -394,6 +404,8 @@
     tChapterSub: "Создаёт и переводит названия разделов в панели структуры диалога.",
     tSwarm: "Перевод доски Swarm",
     tSwarmSub: "Переводит английские заголовки, цели, ветки, статусы и сообщения Swarm в мобильном и веб-интерфейсе.",
+    tVoiceSummary: "Перевод сводки звонка",
+    tVoiceSummarySub: "Переводит английскую сводку голосового звонка на русский при раскрытии карточки звонка.",
     tNextPrompt: "Подсказки следующего промпта",
     tNextPromptSub: "Показывает над полем ввода чипы с предсказанием следующего вопроса после завершения хода.",
     tRehydrate: "Восстановление контекста после сжатия",
@@ -458,6 +470,8 @@
     tChapterSub: "Genera y traduce títulos de capítulos en el panel de esquema de conversación.",
     tSwarm: "Traducción del tablero Swarm",
     tSwarmSub: "Traduce títulos, objetivos, hilos, estados y publicaciones en inglés del tablero Swarm en móvil y web.",
+    tVoiceSummary: "Traducción del resumen de llamada",
+    tVoiceSummarySub: "Traduce bajo demanda el resumen en inglés de la llamada de voz al español al expandir la burbuja.",
     tNextPrompt: "Sugerencias del siguiente prompt",
     tNextPromptSub: "Muestra chips de seguimiento sugeridos por IA sobre el campo de entrada al finalizar cada turno.",
     tRehydrate: "Rehidratación de contexto tras /compact",
@@ -522,6 +536,8 @@
     tChapterSub: "Erzeugt und übersetzt Kapiteltitel in der Unterhaltungsgliederung.",
     tSwarm: "Swarm-Board-Übersetzung",
     tSwarmSub: "Übersetzt englische Swarm-Titel, Ziele, Threads, Statuszeilen und Board-Beiträge mobil und im Web.",
+    tVoiceSummary: "Anrufzusammenfassung übersetzen",
+    tVoiceSummarySub: "Übersetzt die englische Zusammenfassung eines Sprachanrufs beim Aufklappen der Anrufblase ins Deutsche.",
     tNextPrompt: "Vorschläge für nächsten Prompt",
     tNextPromptSub: "Zeigt nach jedem Zug KI-Vorschläge für Folge-Prompts über dem Eingabefeld an.",
     tRehydrate: "Kontext-Wiederherstellung nach /compact",
@@ -586,6 +602,8 @@
     tChapterSub: "Génère et traduit les titres de chapitres dans le panneau Plan de la conversation.",
     tSwarm: "Traduction du tableau Swarm",
     tSwarmSub: "Traduit les titres, objectifs, fils, statuts et messages en anglais du tableau Swarm sur mobile et web.",
+    tVoiceSummary: "Traduction du résumé d'appel",
+    tVoiceSummarySub: "Traduit à la demande le résumé anglais de l'appel vocal en français lorsque vous dépliez la bulle.",
     tNextPrompt: "Suggestions de prompt suivant",
     tNextPromptSub: "Affiche des suggestions de suivi générées par l'IA au-dessus du champ de saisie après chaque tour.",
     tRehydrate: "Restauration du contexte après /compact",
@@ -650,6 +668,8 @@
     tChapterSub: "Membuat dan menerjemahkan judul bab bagian di panel Kerangka Percakapan.",
     tSwarm: "Terjemahan papan Swarm",
     tSwarmSub: "Menerjemahkan judul, tujuan, utas, status, dan kiriman papan Swarm berbahasa Inggris di dasbor seluler & web.",
+    tVoiceSummary: "Terjemahan ringkasan panggilan",
+    tVoiceSummarySub: "Menerjemahkan ringkasan panggilan suara berbahasa Inggris ke bahasa Indonesia saat gelembung panggilan dibuka.",
     tNextPrompt: "Saran prompt berikutnya",
     tNextPromptSub: "Menampilkan saran tindak lanjut berbasis AI di atas kotak input setelah giliran selesai.",
     tRehydrate: "Pemulihan konteks pasca-/compact",
@@ -714,6 +734,8 @@
     tChapterSub: "สร้างและแปลหัวข้อบทในแถบสารบัญแชทโดยอัตโนมัติ",
     tSwarm: "แปลบอร์ด Swarm",
     tSwarmSub: "แปลหัวข้อ เป้าหมาย เธรด สถานะ และข้อความบนบอร์ด Swarm ที่เป็นภาษาอังกฤษทั้งบนมือถือและเว็บ",
+    tVoiceSummary: "แปลสรุปการโทร",
+    tVoiceSummarySub: "แปลสรุปการโทรด้วยเสียงภาษาอังกฤษเป็นภาษาไทยเมื่อคุณกดขยายการ์ดการโทร",
     tNextPrompt: "แนะนำคำสั่งถัดไป",
     tNextPromptSub: "แสดงคำแนะนำคำสั่งถัดไปจาก AI เหนือช่องพิมพ์หลังจบรอบสนทนา",
     tRehydrate: "กู้คืนบริบทหลัง /compact",
@@ -778,6 +800,8 @@
     tChapterSub: "Genera e traduce i titoli dei capitoli nel pannello Struttura della conversazione.",
     tSwarm: "Traduzione bacheca Swarm",
     tSwarmSub: "Traduce titoli, obiettivi, thread, stati e post in inglese della bacheca Swarm su mobile e web.",
+    tVoiceSummary: "Traduzione riepilogo chiamata",
+    tVoiceSummarySub: "Traduce su richiesta il riepilogo in inglese della chiamata vocale in italiano quando espandi la bolla.",
     tNextPrompt: "Suggerimenti per il prompt successivo",
     tNextPromptSub: "Mostra suggerimenti di follow-up generati dall'AI sopra la casella di input al termine di un turno.",
     tRehydrate: "Ripristino contesto dopo /compact",
@@ -842,6 +866,8 @@
     tChapterSub: "Generuje i tłumaczy tytuły sekcji w panelu konspektu rozmowy.",
     tSwarm: "Tłumaczenie tablicy Swarm",
     tSwarmSub: "Tłumaczy angielskie tytuły, cele, wątki, statusy i wpisy tablicy Swarm na urządzeniach mobilnych i w przeglądarce.",
+    tVoiceSummary: "Tłumaczenie podsumowania rozmowy",
+    tVoiceSummarySub: "Tłumaczy angielskie podsumowanie rozmowy głosowej na polski dopiero po rozwinięciu dymka połączenia.",
     tNextPrompt: "Propozycje kolejnego promptu",
     tNextPromptSub: "Wyświetla podpowiedzi kolejnych kroków generowane przez AI nad polem wprowadzania po zakończeniu tury.",
     tRehydrate: "Odtwarzanie kontekstu po /compact",
@@ -906,6 +932,8 @@
     tChapterSub: "ينشئ ويترجم عناوين الأقسام في لوحة مخطط المحادثة.",
     tSwarm: "ترجمة لوحة Swarm",
     tSwarmSub: "يترجم العناوين والأهداف والخيوط والحالات والمنشورات الإنجليزية في لوحة Swarm على الجوال والويب.",
+    tVoiceSummary: "ترجمة ملخص المكالمة",
+    tVoiceSummarySub: "يترجم ملخص المكالمة الصوتية بالإنجليزية إلى العربية عند توسيع فقاعة المكالمة فقط.",
     tNextPrompt: "اقتراحات الموجّه التالي",
     tNextPromptSub: "يعرض اقتراحات متابعة مولّدة بالذكاء الاصطناعي فوق مربع الإدخال بعد انتهاء الدورة.",
     tRehydrate: "استعادة السياق بعد /compact",
@@ -970,6 +998,8 @@
     tChapterSub: "Створює та перекладає заголовки розділів на панелі структури розмови.",
     tSwarm: "Переклад панелі Swarm",
     tSwarmSub: "Перекладає англомовні заголовки, цілі, гілки, статуси й дописи Swarm на мобільних і вебпанелях.",
+    tVoiceSummary: "Переклад підсумку дзвінка",
+    tVoiceSummarySub: "Перекладає англомовний підсумок голосового дзвінка українською лише після розгортання картки дзвінка.",
     tNextPrompt: "Підказки наступного промпта",
     tNextPromptSub: "Показує згенеровані ШІ чіпи наступного промпта над полем вводу після завершення ходу.",
     tRehydrate: "Відновлення контексту після /compact",
@@ -1034,6 +1064,8 @@
     tChapterSub: "יוצר ומתרגם כותרות פרקים בחלונית מתאר השיחה.",
     tSwarm: "תרגום לוח Swarm",
     tSwarmSub: "מתרגם כותרות, מטרות, שרשורים, סטטוסים ופרסומים באנגלית בלוח Swarm בנייד ובווב.",
+    tVoiceSummary: "תרגום סיכום שיחה",
+    tVoiceSummarySub: "מתרגם את סיכום השיחה הקולית באנגלית לעברית לפי דרישה בעת הרחבת בועת השיחה.",
     tNextPrompt: "הצעות לפרומפט הבא",
     tNextPromptSub: "מציג הצעות המשך שנוצרו ב-AI מעל שדה הקלט לאחר סיום תור.",
     tRehydrate: "שחזור הקשר לאחר /compact",
@@ -1098,6 +1130,8 @@
     tChapterSub: "Menjana dan menterjemah tajuk bab bahagian dalam laci Rangka Perbualan.",
     tSwarm: "Terjemahan papan Swarm",
     tSwarmSub: "Menterjemah tajuk, matlamat, bebenang, status dan siaran bahasa Inggeris pada papan Swarm merentas papan pemuka mudah alih & web.",
+    tVoiceSummary: "Terjemahan ringkasan panggilan",
+    tVoiceSummarySub: "Menterjemah ringkasan panggilan suara bahasa Inggeris ke Bahasa Melayu apabila anda mengembangkan gelembung panggilan.",
     tNextPrompt: "Cip cadangan prom seterusnya",
     tNextPromptSub: "Memaparkan cip prom susulan janaan AI di atas kotak input selepas satu giliran selesai.",
     tRehydrate: "Pemulihan konteks selepas /compact",
@@ -1162,6 +1196,8 @@
     tChapterSub: "会話アウトラインドロワーのセクション見出しを自動生成・翻訳します。",
     tSwarm: "スウォーム画面の翻訳",
     tSwarmSub: "スウォームボードの英語タイトル・目標・スレッド・状況・ボード投稿を翻訳します。",
+    tVoiceSummary: "通話要約の翻訳",
+    tVoiceSummarySub: "音声通話バブルを展開した時に、英語の通話要約を日本語にオンデマンド翻訳します。",
     tNextPrompt: "次のプロンプト提案チップ",
     tNextPromptSub: "応答完了後に入力欄の上に次の質問・指示候補を表示します。",
     tRehydrate: "圧縮後のコンテキスト再注入",
@@ -1226,6 +1262,8 @@
     tChapterSub: "在右側對話大綱抽屜中自動產生並翻譯階段章節標題。",
     tSwarm: "蜂群介面翻譯",
     tSwarmSub: "開啟蜂群看板時將英文標題、目標、工作流主題、狀態與協作板訊息翻譯為繁體中文。",
+    tVoiceSummary: "通話摘要翻譯",
+    tVoiceSummarySub: "展開語音通話氣泡時，將英文通話摘要按需翻譯為繁體中文。",
     tNextPrompt: "下一步提示詞建議氣泡",
     tNextPromptSub: "每輪對話完成後在輸入框上方顯示快捷後續指令建議。",
     tRehydrate: "壓縮後自動補回關鍵記憶",
@@ -1290,6 +1328,8 @@
     tChapterSub: "在右侧「第 X/Y 轮」大纲抽屉中自动生成并翻译阶段章节标题。",
     tSwarm: "蜂群界面翻译",
     tSwarmSub: "打开蜂群看板时将英文标题、目标、工作流主题、状态与协作板消息翻译为简体中文。",
+    tVoiceSummary: "通话摘要翻译",
+    tVoiceSummarySub: "展开语音通话气泡时，将英文通话摘要按需翻译为简体中文。",
     tNextPrompt: "下一步提示词建议气泡",
     tNextPromptSub: "每轮对话完成后在输入框上方挂载快捷追问与后续指令建议。",
     tRehydrate: "压缩后自动补回关键记忆",
@@ -1349,6 +1389,7 @@
       stepDetailTranslateEnabled: false,
       chapterTitleTranslateEnabled: false,
       swarmTranslateEnabled: false,
+      voiceSummaryTranslateEnabled: false,
       nextPromptEnabled: false,
       postCompactRehydrateEnabled: false,
       engineMode: "",
@@ -1663,6 +1704,7 @@
     if (k === "focus") return !!(state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled);
     if (k === "tool_title") return !!(state.prefs.stepDetailTranslateEnabled || state.prefs.focusTranslateEnabled);
     if (k === "thought" || k === "artifact") return !!state.prefs.stepDetailTranslateEnabled;
+    if (k === "voice_summary") return !!state.prefs.voiceSummaryTranslateEnabled;
     if (k === "title" || k === "task") return !!(state.prefs.focusTranslateEnabled || state.prefs.stepPlanTranslateEnabled);
     if (k === "subagent") {
       return !!(state.prefs.stepDetailTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepPlanTranslateEnabled);
@@ -3343,7 +3385,7 @@
   };
 
   function shortEngineTag() {
-    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.swarmTranslateEnabled || state.prefs.nextPromptEnabled);
+    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.swarmTranslateEnabled || state.prefs.voiceSummaryTranslateEnabled || state.prefs.nextPromptEnabled);
     if (!anyOn) return QL.engineOff;
     if (!state.usingCustomEngine) {
       return String(state.prefs.engineMode || "").toLowerCase() === "builtin" ? QL.engineBuiltin : QL.engineUnset;
@@ -3372,7 +3414,7 @@
       if (tag) tag.textContent = "";
       return;
     }
-    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.swarmTranslateEnabled || state.prefs.nextPromptEnabled);
+    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.swarmTranslateEnabled || state.prefs.voiceSummaryTranslateEnabled || state.prefs.nextPromptEnabled);
     const isBuiltin = String(state.prefs.engineMode || "").toLowerCase() === "builtin";
     if (rightWrap) {
       rightWrap.style.display = anyOn ? "inline-flex" : "none";
@@ -4219,6 +4261,7 @@
       ["stepDetailTranslateEnabled", L.tDetail, L.tDetailSub],
       ["chapterTitleTranslateEnabled", L.tChapter, L.tChapterSub],
       ["swarmTranslateEnabled", L.tSwarm, L.tSwarmSub],
+      ["voiceSummaryTranslateEnabled", L.tVoiceSummary, L.tVoiceSummarySub],
       ["nextPromptEnabled", L.tNextPrompt, L.tNextPromptSub],
       ["postCompactRehydrateEnabled", L.tRehydrate, L.tRehydrateSub]
     ];

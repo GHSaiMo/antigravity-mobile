@@ -40,6 +40,7 @@ type AIAssistPrefs struct {
 	FocusTranslateEnabled        bool     `json:"focusTranslateEnabled"`
 	StepDetailTranslateEnabled   bool     `json:"stepDetailTranslateEnabled"`
 	SwarmTranslateEnabled        bool     `json:"swarmTranslateEnabled"`
+	VoiceSummaryTranslateEnabled bool     `json:"voiceSummaryTranslateEnabled"`
 	NextPromptEnabled            bool     `json:"nextPromptEnabled"`
 	PostCompactRehydrateEnabled  bool     `json:"postCompactRehydrateEnabled"`
 	PostCompactRehydrateScope    string   `json:"postCompactRehydrateScope,omitempty"` // ""/"all", "include", "exclude"
@@ -64,6 +65,7 @@ type AIAssistPrefsPatch struct {
 	FocusTranslateEnabled        *bool     `json:"focusTranslateEnabled,omitempty"`
 	StepDetailTranslateEnabled   *bool     `json:"stepDetailTranslateEnabled,omitempty"`
 	SwarmTranslateEnabled        *bool     `json:"swarmTranslateEnabled,omitempty"`
+	VoiceSummaryTranslateEnabled *bool     `json:"voiceSummaryTranslateEnabled,omitempty"`
 	NextPromptEnabled            *bool     `json:"nextPromptEnabled,omitempty"`
 	PostCompactRehydrateEnabled  *bool     `json:"postCompactRehydrateEnabled,omitempty"`
 	PostCompactRehydrateScope    *string   `json:"postCompactRehydrateScope,omitempty"`
@@ -304,6 +306,7 @@ func defaultAIAssistPrefs() AIAssistPrefs {
 		FocusTranslateEnabled:        envBoolDefaultFalse("MGY_AI_FOCUS_TRANSLATE"),
 		StepDetailTranslateEnabled:   envBoolDefaultFalse("MGY_AI_STEP_DETAIL_TRANSLATE"),
 		SwarmTranslateEnabled:        envBoolDefaultFalse("MGY_AI_SWARM_TRANSLATE"),
+		VoiceSummaryTranslateEnabled: envBoolDefaultFalse("MGY_AI_VOICE_SUMMARY_TRANSLATE"),
 		NextPromptEnabled:            envBoolDefaultFalse("MGY_AI_NEXT_PROMPT"),
 		PostCompactRehydrateEnabled:  envBoolDefaultFalse("MGY_POST_COMPACT_REHYDRATE"),
 		EngineMode:                   mode,
@@ -644,6 +647,9 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 	}
 	if patch.SwarmTranslateEnabled != nil {
 		dst.SwarmTranslateEnabled = *patch.SwarmTranslateEnabled
+	}
+	if patch.VoiceSummaryTranslateEnabled != nil {
+		dst.VoiceSummaryTranslateEnabled = *patch.VoiceSummaryTranslateEnabled
 	}
 	if patch.NextPromptEnabled != nil {
 		dst.NextPromptEnabled = *patch.NextPromptEnabled

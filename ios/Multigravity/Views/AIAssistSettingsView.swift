@@ -515,6 +515,96 @@ struct AIAssistSettingsView: View {
         }
     }
 
+    private var voiceSummaryToggleLabel: String {
+        switch devLang.kind {
+        case .simplifiedChinese:
+            return "通话摘要翻译"
+        case .traditionalChinese:
+            return "通話摘要翻譯"
+        case .japanese:
+            return "通話要約の翻訳"
+        case .turkish:
+            return "Arama Özeti Çevirisi"
+        case .vietnamese:
+            return "Dịch tóm tắt cuộc gọi"
+        case .korean:
+            return "통화 요약 번역"
+        case .brazilianPortuguese:
+            return "Tradução do Resumo da Chamada"
+        case .russian:
+            return "Перевод сводки звонка"
+        case .spanish:
+            return "Traducción del resumen de llamada"
+        case .german:
+            return "Anrufzusammenfassung übersetzen"
+        case .french:
+            return "Traduction du résumé d'appel"
+        case .indonesian:
+            return "Terjemahan Ringkasan Panggilan"
+        case .thai:
+            return "แปลสรุปการโทร"
+        case .italian:
+            return "Traduzione riepilogo chiamata"
+        case .polish:
+            return "Tłumaczenie podsumowania rozmowy"
+        case .arabic:
+            return "ترجمة ملخص المكالمة"
+        case .ukrainian:
+            return "Переклад підсумку дзвінка"
+        case .hebrew:
+            return "תרגום סיכום שיחה"
+        case .malay:
+            return "Terjemahan Ringkasan Panggilan"
+        default:
+            return "Call Summary Translation"
+        }
+    }
+
+    private var voiceSummaryToggleSubtitle: String {
+        switch devLang.kind {
+        case .simplifiedChinese:
+            return "展开语音通话气泡时将英文通话摘要翻译为简体中文"
+        case .traditionalChinese:
+            return "展開語音通話氣泡時將英文通話摘要翻譯為繁體中文"
+        case .japanese:
+            return "音声通話バブルを展開した時に英語の通話要約を日本語に翻訳"
+        case .turkish:
+            return "Sesli arama balonu genişletildiğinde İngilizce arama özetini Türkçeye çevirir"
+        case .vietnamese:
+            return "Dịch tóm tắt cuộc gọi thoại tiếng Anh sang tiếng Việt khi mở rộng bong bóng cuộc gọi"
+        case .korean:
+            return "음성 통화 말풍선을 펼칠 때 영어 통화 요약을 한국어로 번역해요"
+        case .brazilianPortuguese:
+            return "Traduz o resumo em inglês da chamada de voz para português ao expandir o balão"
+        case .russian:
+            return "Переводит английскую сводку голосового звонка на русский при раскрытии карточки"
+        case .spanish:
+            return "Traduce al español el resumen en inglés de la llamada de voz al expandir la burbuja"
+        case .german:
+            return "Übersetzt die englische Anrufzusammenfassung beim Aufklappen der Sprachblase ins Deutsche"
+        case .french:
+            return "Traduit en français le résumé anglais de l'appel vocal lors du dépliage de la bulle"
+        case .indonesian:
+            return "Terjemahkan ringkasan panggilan suara bahasa Inggris ke bahasa Indonesia saat membuka gelembung panggilan"
+        case .thai:
+            return "แปลสรุปการโทรด้วยเสียงภาษาอังกฤษเป็นภาษาไทยเมื่อกดขยายการ์ดการโทร"
+        case .italian:
+            return "Traduce in italiano il riepilogo in inglese della chiamata vocale quando espandi la bolla"
+        case .polish:
+            return "Tłumaczy angielskie podsumowanie rozmowy głosowej na polski po rozwinięciu dymka"
+        case .arabic:
+            return "ترجمة ملخص المكالمة الصوتية الإنجليزي إلى العربية عند توسيع فقاعة المكالمة"
+        case .ukrainian:
+            return "Перекладає англійський підсумок голосового дзвінка українською під час розгортання картки"
+        case .hebrew:
+            return "תרגום סיכום השיחה הקולית באנגלית לעברית בעת הרחבת בועת השיחה"
+        case .malay:
+            return "Terjemah ringkasan panggilan suara bahasa Inggeris ke Bahasa Melayu apabila mengembangkan gelembung panggilan"
+        default:
+            return "Translate English voice call summaries into \(devLang.englishDisplayName) when expanding a voice call bubble"
+        }
+    }
+
     private var translationSectionFooter: String {
         switch devLang.kind {
         case .simplifiedChinese:
@@ -642,6 +732,22 @@ struct AIAssistSettingsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(swarmToggleLabel)
                             Text(swarmToggleSubtitle)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .disabled(settings.isDemoMode || !manager.isAvailable)
+
+                    Toggle(isOn: Binding(
+                        get: { manager.prefs.voiceSummaryTranslateEnabled },
+                        set: { newVal in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            Task { await manager.setVoiceSummaryTranslateEnabled(newVal) }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(voiceSummaryToggleLabel)
+                            Text(voiceSummaryToggleSubtitle)
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }

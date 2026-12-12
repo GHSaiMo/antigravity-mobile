@@ -40,6 +40,7 @@ data class AIAssistPrefsPayload(
     val focusTranslateEnabled: Boolean = false,
     val stepDetailTranslateEnabled: Boolean = false,
     val swarmTranslateEnabled: Boolean = false,
+    val voiceSummaryTranslateEnabled: Boolean = false,
     val nextPromptEnabled: Boolean = false,
     val postCompactRehydrateEnabled: Boolean = false,
     val engineMode: String = "",
@@ -1177,6 +1178,18 @@ object AIAssistCache {
     }
 
     /**
+     * Strict single gate for lazy Voice Call Summary translation (only triggered when user expands a voice call bubble):
+     * when disabled (default OFF), demo mode, unpaired, unavailable, or English device -> zero calls.
+     */
+    fun isVoiceSummaryTranslateActive(status: AIAssistStatusPayload = _statusFlow.value): Boolean {
+        if (DemoGateway.isEnabled) return false
+        val client = ApiClient.defaultInstance
+        if (client == null || client.currentBaseUrl.isNullOrBlank()) return false
+        val dev = DeviceTitleTargetLanguage.current()
+        return dev.shouldShowSmartTranslation && status.available && status.prefs.voiceSummaryTranslateEnabled
+    }
+
+    /**
      * Strict single gate for live status / step plan / running tasks / floating activity hub translation.
      */
     fun isLiveStatusTranslateActive(status: AIAssistStatusPayload = _statusFlow.value): Boolean {
@@ -1376,10 +1389,12 @@ object AIAssistCache {
         allowAnyContentGate: Boolean = false,
         allowLiveStatusGate: Boolean = false,
         allowSwarmGate: Boolean = false,
+        allowVoiceSummaryGate: Boolean = false,
         allowManualGate: Boolean = false
     ): Map<String, String> {
         val gateOpen = when {
             allowManualGate -> isManualTranslateAvailable()
+            allowVoiceSummaryGate -> isVoiceSummaryTranslateActive()
             allowSwarmGate -> isSwarmTranslateActive()
             allowLiveStatusGate -> isLiveStatusTranslateActive()
             allowAnyContentGate -> isAnyContentTranslateActive()
@@ -1464,6 +1479,7 @@ object AIAssistCache {
                     currentCoroutineContext().ensureActive()
                     val stillOpen = when {
                         allowManualGate -> isManualTranslateAvailable()
+                        allowVoiceSummaryGate -> isVoiceSummaryTranslateActive()
                         allowSwarmGate -> isSwarmTranslateActive()
                         allowLiveStatusGate -> isLiveStatusTranslateActive()
                         allowAnyContentGate -> isAnyContentTranslateActive()
@@ -1741,5 +1757,58 @@ object AIAssistCache {
             if (!force) inFlightProseRequests.remove(wholeKey, deferred)
             if (!deferred.isCompleted) deferred.complete(null)
         }
+    }
+
+    /**
+     * Synchronous 0ms cache lookup for a voice call summary sentence/bullet gated strictly by `voiceSummaryTranslateEnabled`.
+     */
+    fun cachedVoiceSummaryTranslation(
+        text: String,
+        status: AIAssistStatusPayload = _statusFlow.value
+    ): String? {
+        if (!isVoiceSummaryTranslateActive(status)) return null
+        val clean = text.trim()
+        if (clean.isEmpty()) return null
+        return cachedStepDetailTranslation("voice_summary", clean)
+    }
+
+    /**
+     * Lazily translates a voice call's summary lead and bullet points in a single batch when expanded by the user.
+     */
+    suspend fun translateVoiceSummaryOnDemand(
+        lead: String?,
+        points: List<String>,
+        sourceModule: String = "android.voice_summary_expand",
+        cascadeId: String? = null,
+        force: Boolean = false
+    ): Pair<String?, Map<String, String>> {
+        if (!isVoiceSummaryTranslateActive()) return null to emptyMap()
+        val reqItems = mutableListOf<AIAssistTranslateItem>()
+        val cleanLead = lead?.trim().orEmpty()
+        if (cleanLead.isNotEmpty() && needsStepDetailTranslation(cleanLead)) {
+            reqItems.add(AIAssistTranslateItem(id = "lead", kind = "voice_summary", text = cleanLead))
+        }
+        val pointById = mutableListOf<Pair<String, String>>()
+        points.forEachIndexed { idx, pt ->
+            val clean = pt.trim()
+            if (clean.isNotEmpty() && needsStepDetailTranslation(clean)) {
+                val id = "pt_$idx"
+                reqItems.add(AIAssistTranslateItem(id = id, kind = "voice_summary", text = clean))
+                pointById.add(id to clean)
+            }
+        }
+        if (reqItems.isEmpty()) return null to emptyMap()
+        val resolved = translateStepDetailsOnDemand(
+            items = reqItems,
+            force = force,
+            sourceModule = sourceModule,
+            cascadeId = cascadeId,
+            allowVoiceSummaryGate = true
+        )
+        val translatedPoints = LinkedHashMap<String, String>()
+        for ((id, orig) in pointById) {
+            resolved[id]?.takeIf { it.isNotBlank() }?.let { translatedPoints[orig] = it }
+        }
+        return resolved["lead"]?.takeIf { it.isNotBlank() } to translatedPoints
     }
 }

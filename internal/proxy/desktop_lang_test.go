@@ -606,6 +606,7 @@ func TestDesktopAIAssistScriptContracts(t *testing.T) {
 		"stepPlanTranslateEnabled: false",
 		"focusTranslateEnabled: false",
 		"chapterTitleTranslateEnabled: false",
+		"voiceSummaryTranslateEnabled: false",
 		"nextPromptEnabled: false",
 		// T2-007: live 2.37.0 completed-turn + overview selectors
 		`[data-testid="agent-response"]`,

@@ -1803,6 +1803,7 @@ function initApp() {
       focusTranslateEnabled: false,
       stepDetailTranslateEnabled: false,
       swarmTranslateEnabled: false,
+      voiceSummaryTranslateEnabled: false,
       nextPromptEnabled: false,
       postCompactRehydrateEnabled: false,
       postCompactRehydrateScope: "",
@@ -1996,6 +1997,11 @@ function initApp() {
   function isSwarmTranslateActiveWeb() {
     const dev = resolveWebTitleTargetLanguage();
     return !dev.isEnglish && Boolean(aiAssistState.available) && Boolean(aiAssistState.prefs.swarmTranslateEnabled);
+  }
+
+  function isVoiceSummaryTranslateActiveWeb() {
+    const dev = resolveWebTitleTargetLanguage();
+    return !dev.isEnglish && Boolean(aiAssistState.available) && Boolean(aiAssistState.prefs.voiceSummaryTranslateEnabled);
   }
 
   function isManualTranslateAvailableWeb() {
@@ -2575,8 +2581,193 @@ function initApp() {
     }, 280);
   }
 
+  function getCachedVoiceSummaryWeb(rawText) {
+    if (!isVoiceSummaryTranslateActiveWeb()) return null;
+    const clean = String(rawText || "").trim();
+    if (!clean) return null;
+    return stepDetailCacheGet("voice_summary", resolveWebTitleTargetLanguage().bcp47, clean);
+  }
+
+  async function translateVoiceSummaryOnDemandWeb(items, cascadeId = "", force = false) {
+    if (!isVoiceSummaryTranslateActiveWeb() || !Array.isArray(items) || items.length === 0) return {};
+    const lang = resolveWebTitleTargetLanguage().bcp47;
+    const now = Date.now();
+    const resolved = {};
+    const uncached = [];
+    const awaiting = [];
+    const seenKeys = new Map();
+
+    for (const entry of items) {
+      const clean = String(entry?.text || "").trim();
+      if (!needsStepDetailTranslationWeb(clean)) continue;
+      const cKey = stepDetailHashKey("voice_summary", lang, clean);
+      const hit = stepDetailCache.get(cKey);
+      if (hit) {
+        resolved[entry.id] = hit;
+        continue;
+      }
+      if (!force) {
+        const failUntil = stepDetailFailedUntil.get(cKey) || 0;
+        if (now < failUntil) continue;
+        const inflight = stepDetailInFlightPromises.get(cKey);
+        if (inflight) {
+          awaiting.push({ id: entry.id, cacheKey: cKey, promise: inflight });
+          continue;
+        }
+      }
+      if (seenKeys.has(cKey)) {
+        seenKeys.get(cKey).extraIds.push(entry.id);
+        continue;
+      }
+      const itemRec = { id: entry.id, extraIds: [], kind: "voice_summary", text: clean, cacheKey: cKey };
+      seenKeys.set(cKey, itemRec);
+      uncached.push(itemRec);
+    }
+
+    if (uncached.length > 0) {
+      const deferredResolvers = new Map();
+      for (const u of uncached) {
+        let done;
+        const p = new Promise((res) => { done = res; });
+        stepDetailInFlightPromises.set(u.cacheKey, p);
+        deferredResolvers.set(u.cacheKey, done);
+      }
+
+      const chunks = [];
+      let cur = [];
+      let curChars = 0;
+      for (const u of uncached) {
+        if (cur.length > 0 && (cur.length >= STEP_DETAIL_CHUNK_MAX_ITEMS || curChars + u.text.length > STEP_DETAIL_CHUNK_MAX_CHARS)) {
+          chunks.push(cur);
+          cur = [];
+          curChars = 0;
+        }
+        cur.push(u);
+        curChars += u.text.length;
+      }
+      if (cur.length > 0) chunks.push(cur);
+
+      try {
+        for (const chunk of chunks) {
+          if (!isVoiceSummaryTranslateActiveWeb()) break;
+          const reqItems = chunk.map((u) => ({ id: u.id, kind: "voice_summary", text: u.text }));
+          let okMap = null;
+          try {
+            const resp = await fetch("/gateway/ai-assist/translate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                items: reqItems,
+                targetLang: lang,
+                force: Boolean(force),
+                client: "web",
+                sourceModule: "web.voice_summary_expand",
+                cascadeId: cascadeId || (typeof activeCascadeId === "string" ? activeCascadeId : ""),
+              }),
+            });
+            if (resp && resp.ok) {
+              const data = await resp.json();
+              okMap = data?.translations || {};
+            }
+          } catch (_) {}
+
+          const failExp = Date.now() + STEP_DETAIL_FAIL_BACKOFF_MS;
+          for (const u of chunk) {
+            const tr = okMap ? String(okMap[u.id] || "").trim() : "";
+            if (tr) {
+              resolved[u.id] = tr;
+              for (const eid of u.extraIds) resolved[eid] = tr;
+              stepDetailCacheSet(u.cacheKey, tr);
+              stepDetailFailedUntil.delete(u.cacheKey);
+            } else {
+              stepDetailFailedUntil.set(u.cacheKey, failExp);
+            }
+          }
+        }
+      } finally {
+        for (const [cKey, done] of deferredResolvers.entries()) {
+          stepDetailInFlightPromises.delete(cKey);
+          try { done(); } catch (_) {}
+        }
+        if (stepDetailFailedUntil.size > 600) {
+          const ts = Date.now();
+          for (const [fk, exp] of stepDetailFailedUntil.entries()) {
+            if (exp <= ts) stepDetailFailedUntil.delete(fk);
+          }
+        }
+      }
+    }
+
+    if (awaiting.length > 0) {
+      await Promise.all(awaiting.map((a) => a.promise.catch(() => {})));
+      for (const a of awaiting) {
+        const tr = stepDetailCache.get(a.cacheKey);
+        if (tr) resolved[a.id] = tr;
+      }
+    }
+    return resolved;
+  }
+
+  function applyVoiceBubbleVisualWeb(bubbleEl) {
+    if (!bubbleEl) return;
+    const active = isVoiceSummaryTranslateActiveWeb();
+    const lang = resolveWebTitleTargetLanguage().bcp47;
+    bubbleEl.querySelectorAll("[data-raw-summary]").forEach((el) => {
+      const raw = el.getAttribute("data-raw-summary") || "";
+      if (!raw) return;
+      const nextText = (active && stepDetailCacheGet("voice_summary", lang, raw)) || raw;
+      if (el.textContent !== nextText) el.textContent = nextText;
+    });
+  }
+
+  async function hydrateVoiceCallBubbleWeb(bubbleEl) {
+    if (!bubbleEl) return;
+    applyVoiceBubbleVisualWeb(bubbleEl);
+    if (!bubbleEl.classList.contains("expanded") || !isVoiceSummaryTranslateActiveWeb()) return;
+
+    const lang = resolveWebTitleTargetLanguage().bcp47;
+    const summaryBox = bubbleEl.querySelector(".voice-call-summary-box");
+    if (!summaryBox) return;
+
+    const batch = [];
+    const seen = new Set();
+    summaryBox.querySelectorAll("[data-raw-summary]").forEach((el, idx) => {
+      const raw = (el.getAttribute("data-raw-summary") || "").trim();
+      if (!raw || seen.has(raw)) return;
+      if (stepDetailCacheGet("voice_summary", lang, raw)) return;
+      if (!needsStepDetailTranslationWeb(raw)) return;
+      seen.add(raw);
+      batch.push({ id: `vs_${idx}`, kind: "voice_summary", text: raw });
+    });
+    if (batch.length === 0) return;
+
+    const res = await translateVoiceSummaryOnDemandWeb(batch);
+    if (!bubbleEl.isConnected || !isVoiceSummaryTranslateActiveWeb() || Object.keys(res).length === 0) return;
+    applyVoiceBubbleVisualWeb(bubbleEl);
+  }
+
+  function hydrateOpenVoiceSummariesWeb(rootEl, forceVisualRefresh = false) {
+    if (!rootEl) return;
+    const active = isVoiceSummaryTranslateActiveWeb();
+    if (!active) {
+      if (forceVisualRefresh) {
+        rootEl.querySelectorAll(".voice-call-bubble").forEach((vb) => {
+          applyVoiceBubbleVisualWeb(vb);
+        });
+      }
+      return;
+    }
+    rootEl.querySelectorAll(".voice-call-bubble").forEach((vb) => {
+      applyVoiceBubbleVisualWeb(vb);
+      if (vb.classList.contains("expanded")) {
+        hydrateVoiceCallBubbleWeb(vb);
+      }
+    });
+  }
+
   function hydrateOpenStepDetailsWeb(rootEl, forceVisualRefresh = false) {
     if (!rootEl) return;
+    hydrateOpenVoiceSummariesWeb(rootEl, forceVisualRefresh);
     const active = isStepDetailTranslateActiveWeb();
     const lang = resolveWebTitleTargetLanguage().bcp47;
 
@@ -2936,9 +3127,10 @@ function initApp() {
       const liveStatusOn = showSmartTranslation && Boolean(p.focusTranslateEnabled || p.stepPlanTranslateEnabled);
       const detailOn = showSmartTranslation && Boolean(p.stepDetailTranslateEnabled);
       const swarmOn = showSmartTranslation && Boolean(p.swarmTranslateEnabled);
+      const voiceSummaryOn = showSmartTranslation && Boolean(p.voiceSummaryTranslateEnabled);
       const nextOn = Boolean(p.nextPromptEnabled);
       const rehydrateOn = Boolean(p.postCompactRehydrateEnabled);
-      const count = [titleOn, chapterOn, liveStatusOn, detailOn, swarmOn, nextOn, rehydrateOn].filter(Boolean).length;
+      const count = [titleOn, chapterOn, liveStatusOn, detailOn, swarmOn, voiceSummaryOn, nextOn, rehydrateOn].filter(Boolean).length;
       let label = p4("已关闭", "已關閉", "Off", "オフ", "Kapalı", "Tắt", "꺼짐", "Desativado", "Выкл.", "Desactivado", "Aus", "Désactivé", "Nonaktif", "ปิด", "Spento", "Wył.", "متوقف", "Вимк.", "כבוי", "Dimatikan");
       if (count >= 2) {
         label = p4(`已开启 ${count} 项`, `已開啟 ${count} 項`, `${count} Enabled`, `${count} 件有効`, `${count} Etkin`, `Đã bật ${count} mục`, `${count}개 켜짐`, `${count} ativos`, `Вкл.: ${count}`, `${count} activados`, `${count} aktiv`, `${count} activés`, `${count} aktif`, `เปิด ${count} รายการ`, `${count} attive`, `Wł.: ${count}`, `مفعّل: ${count}`, `Увімк.: ${count}`, `פעילים: ${count}`, `${count} didayakan`);
@@ -2952,6 +3144,8 @@ function initApp() {
         label = p4("步骤翻译", "步驟翻譯", "Step Translation", "ステップ翻訳", "Adım Çevirisi", "Dịch bước", "단계 번역", "Tradução de etapas", "Перевод шагов", "Traducción de pasos", "Schrittübersetzung", "Traduction des étapes", "Terjemahan langkah", "แปลขั้นตอน", "Traduzione passaggi", "Tłumaczenie kroków", "ترجمة الخطوات", "Переклад кроків", "תרגום שלבים", "Terjemahan Langkah");
       } else if (swarmOn) {
         label = p4("蜂群翻译", "蜂群翻譯", "Swarm Translation", "スウォーム翻訳", "Swarm Çevirisi", "Dịch Swarm", "Swarm 번역", "Tradução Swarm", "Перевод Swarm", "Traducción de Swarm", "Swarm-Übersetzung", "Traduction Swarm", "Terjemahan Swarm", "แปล Swarm", "Traduzione Swarm", "Tłumaczenie Swarm", "ترجمة Swarm", "Переклад Swarm", "תרגום Swarm", "Terjemahan Swarm");
+      } else if (voiceSummaryOn) {
+        label = p4("摘要翻译", "摘要翻譯", "Call Summary", "通話要約翻訳", "Arama Özeti", "Dịch tóm tắt", "통화 요약 번역", "Resumo de Chamada", "Сводка звонка", "Resumen de llamada", "Anrufzusammenfassung", "Résumé d'appel", "Ringkasan Panggilan", "แปลสรุปการโทร", "Riepilogo chiamata", "Podsumowanie rozmowy", "ملخص المكالمة", "Підсумок дзвінка", "סיכום שיחה", "Ringkasan Panggilan");
       } else if (nextOn) {
         label = p4("提示词建议", "提示詞建議", "Prompt Suggestions", "プロンプト提案", "İstem Önerileri", "Gợi ý prompt", "프롬프트 추천", "Sugestões de prompt", "Подсказки промптов", "Sugerencias de prompt", "Prompt-Vorschläge", "Suggestions de prompt", "Saran prompt", "แนะนำพรอมต์", "Suggerimenti prompt", "Podpowiedzi promptów", "اقتراحات الأوامر", "Підказки промптів", "הצעות לפרומפטים", "Cadangan Prom");
       } else if (rehydrateOn) {
@@ -2978,6 +3172,8 @@ function initApp() {
       const detailDesc = document.getElementById("settings-ai-step-detail-desc");
       const swarmLbl = document.getElementById("settings-ai-swarm-label");
       const swarmDesc = document.getElementById("settings-ai-swarm-desc");
+      const voiceSummaryLbl = document.getElementById("settings-ai-voice-summary-label");
+      const voiceSummaryDesc = document.getElementById("settings-ai-voice-summary-desc");
       const footer = document.getElementById("settings-ai-translation-footer");
 
       if (dev.kind === "zh-Hant") {
@@ -2992,6 +3188,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "展開執行步驟與思考過程時將英文內容翻譯為繁體中文";
         if (swarmLbl) swarmLbl.textContent = "蜂群介面翻譯";
         if (swarmDesc) swarmDesc.textContent = "開啟蜂群看板時將英文標題、目標、工作流主題、狀態與協作板訊息翻譯為繁體中文";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "通話摘要翻譯";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "展開語音通話氣泡時將英文通話摘要翻譯為繁體中文";
         if (footer) footer.textContent = "對話標題翻譯僅覆寫開啟後的新對話，不更動既有對話；其餘翻譯僅在用戶端顯示譯文，不修改電腦端原始紀錄。";
       } else if (dev.kind === "zh-Hans") {
         if (hdr) hdr.textContent = "智能翻译";
@@ -3005,6 +3203,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "展开执行步骤与思考过程时将英文内容翻译为简体中文";
         if (swarmLbl) swarmLbl.textContent = "蜂群界面翻译";
         if (swarmDesc) swarmDesc.textContent = "打开蜂群看板时将英文标题、目标、工作流主题、状态与协作板消息翻译为简体中文";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "通话摘要翻译";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "展开语音通话气泡时将英文通话摘要翻译为简体中文";
         if (footer) footer.textContent = "会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端展示译文，不修改桌面端原始记录。";
       } else if (dev.kind === "ja") {
         if (hdr) hdr.textContent = "スマート翻訳";
@@ -3018,6 +3218,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "実行ステップや思考プロセスを展開した時に英語内容を日本語に翻訳";
         if (swarmLbl) swarmLbl.textContent = "スウォーム画面の翻訳";
         if (swarmDesc) swarmDesc.textContent = "スウォームボードの英語タイトル・目標・スレッド・状況・ボード投稿を日本語に翻訳";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "通話要約の翻訳";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "音声通話バブルを展開した時に英語の通話要約を日本語に翻訳";
         if (footer) footer.textContent = "会話タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。その他の翻訳は表示のみで、元の記録は保持されます。";
       } else if (dev.kind === "tr") {
         if (hdr) hdr.textContent = "Akıllı Çeviri";
@@ -3031,6 +3233,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "Adımlar ve düşünce süreci açıldığında İngilizce ayrıntıları Türkçeye çevirir";
         if (swarmLbl) swarmLbl.textContent = "Swarm Arayüzü Çevirisi";
         if (swarmDesc) swarmDesc.textContent = "Swarm panosundaki İngilizce başlıkları, hedefleri, akışları, durumları ve pano mesajlarını Türkçeye çevirir";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "Arama Özeti Çevirisi";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "Sesli arama balonu genişletildiğinde İngilizce arama özetini Türkçeye çevirir";
         if (footer) footer.textContent = "Başlık çevirisi yalnızca açıldıktan sonraki yeni sohbetleri günceller, mevcut sohbetlere dokunmaz. Diğer çeviriler yalnızca ekranda gösterilir.";
       } else if (dev.kind === "vi") {
         if (hdr) hdr.textContent = "Dịch thông minh";
@@ -3044,6 +3248,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "Dịch chi tiết bước thực thi và quá trình suy luận tiếng Anh sang tiếng Việt khi mở rộng";
         if (swarmLbl) swarmLbl.textContent = "Dịch giao diện Swarm";
         if (swarmDesc) swarmDesc.textContent = "Dịch tiêu đề, mục tiêu, luồng, trạng thái và bài đăng trên bảng Swarm sang tiếng Việt";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "Dịch tóm tắt cuộc gọi";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "Dịch tóm tắt cuộc gọi thoại tiếng Anh sang tiếng Việt khi mở rộng bong bóng cuộc gọi";
         if (footer) footer.textContent = "Dịch tiêu đề chỉ áp dụng cho cuộc trò chuyện mới sau khi bật; các bản dịch khác chỉ hiển thị trên thiết bị và không thay đổi dữ liệu gốc.";
       } else if (dev.kind === "ko") {
         if (hdr) hdr.textContent = "스마트 번역";
@@ -3057,6 +3263,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "실행 단계와 사고 과정을 펼칠 때 영어 내용을 한국어로 번역해요";
         if (swarmLbl) swarmLbl.textContent = "Swarm 화면 번역";
         if (swarmDesc) swarmDesc.textContent = "Swarm 보드의 영어 제목, 목표, 스레드, 상태 및 보드 메시지를 한국어로 번역해요";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "통화 요약 번역";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "음성 통화 말풍선을 펼칠 때 영어 통화 요약을 한국어로 번역해요";
         if (footer) footer.textContent = "제목 번역은 활성화 후 새로 생성된 대화에만 적용돼요. 나머지 번역은 화면 표시 전용이며 원본 기록은 변경하지 않아요.";
       } else if (dev.kind === "pt-BR") {
         if (hdr) hdr.textContent = "Tradução Inteligente";
@@ -3070,6 +3278,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "Traduz etapas de execução e raciocínio ao expandir o bloco";
         if (swarmLbl) swarmLbl.textContent = "Tradução da Interface Swarm";
         if (swarmDesc) swarmDesc.textContent = "Traduz títulos, metas, fluxos, status e mensagens do painel Swarm para português";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "Tradução do Resumo da Chamada";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "Traduz o resumo em inglês da chamada de voz para português ao expandir o balão";
         if (footer) footer.textContent = "A tradução de títulos afeta apenas novas conversas após ser ativada. As demais traduções são apenas para exibição local.";
       } else if (dev.kind === "ru") {
         if (hdr) hdr.textContent = "Умный перевод";
@@ -3083,6 +3293,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "Переводит детали шагов и ход размышлений при раскрытии блока";
         if (swarmLbl) swarmLbl.textContent = "Перевод интерфейса Swarm";
         if (swarmDesc) swarmDesc.textContent = "Переводит заголовки, цели, потоки, статусы и сообщения доски Swarm на русский";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "Перевод сводки звонка";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "Переводит английскую сводку голосового звонка на русский при раскрытии карточки";
         if (footer) footer.textContent = "Перевод заголовков применяется только к новым чатам после включения. Остальные переводы отображаются локально без изменения исходных данных.";
       } else if (dev.kind === "es") {
         if (hdr) hdr.textContent = "Traducción inteligente";
@@ -3096,6 +3308,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "Traduce los pasos y el razonamiento en inglés al expandir el bloque";
         if (swarmLbl) swarmLbl.textContent = "Traducción de interfaz Swarm";
         if (swarmDesc) swarmDesc.textContent = "Traduce títulos, objetivos, flujos, estados y mensajes del tablero Swarm al español";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "Traducción del resumen de llamada";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "Traduce al español el resumen en inglés de la llamada de voz al expandir la burbuja";
         if (footer) footer.textContent = "La traducción de títulos solo se aplica a nuevos chats tras activarla. Las demás traducciones son solo visuales y no modifican el registro original.";
       } else if (dev.kind === "de") {
         if (hdr) hdr.textContent = "Smarte Übersetzung";
@@ -3109,6 +3323,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "Übersetzt englische Schrittdetails und Denkschritte beim Aufklappen ins Deutsche";
         if (swarmLbl) swarmLbl.textContent = "Swarm-Ansicht übersetzen";
         if (swarmDesc) swarmDesc.textContent = "Übersetzt englische Swarm-Titel, Ziele, Stränge, Status und Board-Beiträge ins Deutsche";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "Anrufzusammenfassung übersetzen";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "Übersetzt die englische Anrufzusammenfassung beim Aufklappen der Sprachblase ins Deutsche";
         if (footer) footer.textContent = "Die Titelübersetzung gilt nur für neue Chats ab Aktivierung. Alle anderen Übersetzungen dienen nur der Anzeige auf dem Gerät.";
       } else if (dev.kind === "fr") {
         if (hdr) hdr.textContent = "Traduction intelligente";
@@ -3122,6 +3338,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "Traduit les détails des étapes et la réflexion lors du dépliage";
         if (swarmLbl) swarmLbl.textContent = "Traduction du tableau Swarm";
         if (swarmDesc) swarmDesc.textContent = "Traduit les titres, objectifs, fils, statuts et messages Swarm en français";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "Traduction du résumé d'appel";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "Traduit en français le résumé anglais de l'appel vocal lors du dépliage de la bulle";
         if (footer) footer.textContent = "La traduction des titres s'applique uniquement aux nouveaux chats après activation. Les autres traductions sont purement locales à l'affichage.";
       } else if (dev.kind === "id") {
         if (hdr) hdr.textContent = "Terjemahan Cerdas";
@@ -3135,6 +3353,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "Terjemahkan detail langkah dan proses berpikir saat diperluas";
         if (swarmLbl) swarmLbl.textContent = "Terjemahan Papan Swarm";
         if (swarmDesc) swarmDesc.textContent = "Terjemahkan judul, tujuan, alur, status, dan pesan papan Swarm ke bahasa Indonesia";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "Terjemahan Ringkasan Panggilan";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "Terjemahkan ringkasan panggilan suara bahasa Inggris ke bahasa Indonesia saat membuka gelembung panggilan";
         if (footer) footer.textContent = "Terjemahan judul hanya berlaku untuk chat baru setelah diaktifkan. Terjemahan lainnya hanya tampil lokal tanpa mengubah data asli.";
       } else if (dev.kind === "th") {
         if (hdr) hdr.textContent = "การแปลอัจฉริยะ";
@@ -3148,6 +3368,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "แปลรายละเอียดขั้นตอนและกระบวนการคิดภาษาอังกฤษเมื่อขยายดู";
         if (swarmLbl) swarmLbl.textContent = "แปลหน้ากระดาน Swarm";
         if (swarmDesc) swarmDesc.textContent = "แปลชื่อ เป้าหมาย เธรด สถานะ และข้อความบนกระดาน Swarm เป็นภาษาไทย";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "แปลสรุปการโทร";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "แปลสรุปการโทรด้วยเสียงภาษาอังกฤษเป็นภาษาไทยเมื่อกดขยายการ์ดการโทร";
         if (footer) footer.textContent = "การแปลชื่อแชทมีผลเฉพาะแชทใหม่หลังเปิดใช้งาน ส่วนการแปลอื่นแสดงผลบนอุปกรณ์เท่านั้นโดยไม่แก้ข้อมูลต้นฉบับ";
       } else if (dev.kind === "it") {
         if (hdr) hdr.textContent = "Traduzione intelligente";
@@ -3161,6 +3383,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "Traduce in italiano i dettagli dei passaggi e la riflessione quando espansi";
         if (swarmLbl) swarmLbl.textContent = "Traduzione bacheca Swarm";
         if (swarmDesc) swarmDesc.textContent = "Traduce in italiano titoli, obiettivi, thread, stati e post della bacheca Swarm";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "Traduzione riepilogo chiamata";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "Traduce in italiano il riepilogo in inglese della chiamata vocale quando espandi la bolla";
         if (footer) footer.textContent = "La traduzione dei titoli riguarda solo le nuove chat dopo l'attivazione. Le altre traduzioni sono solo locali per la visualizzazione.";
       } else if (dev.kind === "pl") {
         if (hdr) hdr.textContent = "Inteligentne tłumaczenie";
@@ -3174,6 +3398,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "Tłumaczy angielskie szczegóły kroków i proces myślenia po rozwinięciu";
         if (swarmLbl) swarmLbl.textContent = "Tłumaczenie tablicy Swarm";
         if (swarmDesc) swarmDesc.textContent = "Tłumaczy tytuły, cele, wątki, statusy i wpisy tablicy Swarm na język polski";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "Tłumaczenie podsumowania rozmowy";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "Tłumaczy angielskie podsumowanie rozmowy głosowej na polski po rozwinięciu dymka";
         if (footer) footer.textContent = "Tłumaczenie tytułów obejmuje tylko nowe czaty po włączeniu. Pozostałe tłumaczenia działają wyłącznie lokalnie na ekranie.";
       } else if (dev.kind === "ar") {
         if (hdr) hdr.textContent = "الترجمة الذكية";
@@ -3187,6 +3413,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "ترجمة تفاصيل الخطوات ومسار التفكير إلى العربية عند توسيعها";
         if (swarmLbl) swarmLbl.textContent = "ترجمة لوحة Swarm";
         if (swarmDesc) swarmDesc.textContent = "ترجمة عناوين Swarm والأهداف والسلاسل والحالات والمنشورات إلى العربية";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "ترجمة ملخص المكالمة";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "ترجمة ملخص المكالمة الصوتية الإنجليزي إلى العربية عند توسيع فقاعة المكالمة";
         if (footer) footer.textContent = "تنطبق ترجمة العناوين على المحادثات الجديدة فقط بعد التفعيل. أما الترجمات الأخرى فتُعرض محليًا دون تعديل الأصل.";
       } else if (dev.kind === "uk") {
         if (hdr) hdr.textContent = "Розумний переклад";
@@ -3200,6 +3428,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "Перекладає деталі кроків і перебіг міркувань під час розгортання блоку";
         if (swarmLbl) swarmLbl.textContent = "Переклад дошки Swarm";
         if (swarmDesc) swarmDesc.textContent = "Перекладає заголовки, цілі, гілки, статуси й дописи дошки Swarm українською";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "Переклад підсумку дзвінка";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "Перекладає англійський підсумок голосового дзвінка українською під час розгортання картки";
         if (footer) footer.textContent = "Переклад заголовків застосовується лише до нових чатів після ввімкнення. Інші переклади відображаються локально без зміни вихідних даних.";
       } else if (dev.kind === "he") {
         if (hdr) hdr.textContent = "תרגום חכם";
@@ -3213,6 +3443,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "מתרגם פרטי שלבים ותהליך חשיבה באנגלית לעברית בעת הרחבה";
         if (swarmLbl) swarmLbl.textContent = "תרגום לוח Swarm";
         if (swarmDesc) swarmDesc.textContent = "מתרגם כותרות, יעדים, שרשורים, סטטוסים והודעות בלוח Swarm לעברית";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "תרגום סיכום שיחה";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "מתרגם סיכום שיחה קולית באנגלית לעברית בעת הרחבת בועת השיחה";
         if (footer) footer.textContent = "תרגום כותרות חל רק על שיחות חדשות לאחר ההפעלה. שאר התרגומים מוצגים מקומית בלבד ואינם משנים את הרשומה המקורית.";
       } else if (dev.kind === "ms") {
         if (hdr) hdr.textContent = "Terjemahan Pintar";
@@ -3226,6 +3458,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = "Terjemahkan butiran langkah dan proses pemikiran bahasa Inggeris apabila dikembangkan";
         if (swarmLbl) swarmLbl.textContent = "Terjemahan Papan Swarm";
         if (swarmDesc) swarmDesc.textContent = "Terjemahkan tajuk, matlamat, bebenang, status dan catatan papan Swarm ke Bahasa Melayu";
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "Terjemahan Ringkasan Panggilan";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = "Terjemahkan ringkasan panggilan suara bahasa Inggeris ke Bahasa Melayu apabila mengembangkan gelembung panggilan";
         if (footer) footer.textContent = "Terjemahan tajuk hanya terpakai pada sembang baharu selepas didayakan. Terjemahan lain hanya untuk paparan setempat tanpa mengubah rekod asal.";
       } else {
         const targetName = dev.englishName;
@@ -3240,6 +3474,8 @@ function initApp() {
         if (detailDesc) detailDesc.textContent = `Translate English details into ${targetName} when expanding steps and thoughts`;
         if (swarmLbl) swarmLbl.textContent = "Swarm Board Translation";
         if (swarmDesc) swarmDesc.textContent = `Translate English swarm titles, goals, threads, statuses, and board posts into ${targetName}`;
+        if (voiceSummaryLbl) voiceSummaryLbl.textContent = "Call Summary Translation";
+        if (voiceSummaryDesc) voiceSummaryDesc.textContent = `Translate English voice call summaries into ${targetName} when expanding a voice call bubble`;
         if (footer) footer.textContent = "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only.";
       }
     }
@@ -3268,6 +3504,11 @@ function initApp() {
     if (chkSwarm) {
       chkSwarm.checked = Boolean(p.swarmTranslateEnabled);
       chkSwarm.disabled = !aiAssistState.available;
+    }
+    const chkVoiceSummary = document.getElementById("settings-ai-voice-summary-translate");
+    if (chkVoiceSummary) {
+      chkVoiceSummary.checked = Boolean(p.voiceSummaryTranslateEnabled);
+      chkVoiceSummary.disabled = !aiAssistState.available;
     }
     const chkNext = document.getElementById("settings-ai-next-prompt");
     if (chkNext) {
@@ -3946,6 +4187,15 @@ function initApp() {
     isSwarmTranslateActive() {
       return isSwarmTranslateActiveWeb();
     },
+    isVoiceSummaryTranslateActive() {
+      return isVoiceSummaryTranslateActiveWeb();
+    },
+    getCachedVoiceSummary(rawText) {
+      return getCachedVoiceSummaryWeb(rawText);
+    },
+    hydrateVoiceCallBubble(bubbleEl) {
+      return hydrateVoiceCallBubbleWeb(bubbleEl);
+    },
     isManualTranslateAvailable() {
       return isManualTranslateAvailableWeb();
     },
@@ -4162,6 +4412,16 @@ function initApp() {
         SwarmManager.onTranslatePrefChanged();
       }
     });
+  });
+  document.getElementById("settings-ai-voice-summary-translate")?.addEventListener("change", (e) => {
+    const enabled = Boolean(e.target.checked);
+    const dev = resolveWebTitleTargetLanguage();
+    const patch = { voiceSummaryTranslateEnabled: enabled };
+    if (enabled && !dev.isEnglish) {
+      patch.titleTranslateLang = dev.bcp47;
+      patch.titleTranslateLangName = dev.englishName;
+    }
+    window.AIAssist.patch(patch);
   });
   document.getElementById("settings-ai-next-prompt")?.addEventListener("change", (e) => {
     window.AIAssist.patch({ nextPromptEnabled: Boolean(e.target.checked) });
