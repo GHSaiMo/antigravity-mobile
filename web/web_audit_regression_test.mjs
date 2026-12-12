@@ -1,0 +1,1435 @@
+import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const readWeb = (...segs) => fs.readFileSync(path.join(__dirname, ...segs), "utf8");
+
+test("AUDIT-SEC-01: media.js blocks tab/CR/LF protocol-relative URL bypasses, sanitizes icon names, guards prototype lookups, caps markdown recursion, and deduplicates Mermaid renders", async () => {
+  const mediaSource = readWeb("js", "media.js");
+  let resolveMermaidScript;
+  let mermaidRenderCalls = 0;
+  let loadScriptCalls = 0;
+
+  const ctx = {
+    window: { location: { origin: "https://app.example.com" }, matchMedia: () => ({ matches: false }) },
+    location: { origin: "https://app.example.com", host: "app.example.com", href: "https://app.example.com/" },
+    document: {
+      head: {
+        appendChild: (el) => {
+          loadScriptCalls++;
+          resolveMermaidScript = (ok) => {
+            if (ok) {
+              ctx.mermaid = {
+                initialize: () => {},
+                parse: async () => true,
+                render: async (id, code) => {
+                  mermaidRenderCalls++;
+                  return { svg: `<svg><text>${code}</text></svg>` };
+                },
+              };
+              el.onload?.();
+            } else {
+              el.onerror?.(new Error("load failed"));
+            }
+          };
+        },
+      },
+      createElement: () => ({ src: "", onload: null, onerror: null }),
+      getElementById: () => null,
+      querySelector: () => null,
+    },
+    DOMParser: class {
+      parseFromString(s) {
+        return {
+          querySelector: () => ({
+            tagName: "svg",
+            parentNode: {},
+            textContent: "",
+            children: [],
+            attributes: [],
+            getAttribute: () => null,
+            setAttribute: () => {},
+            removeAttribute: () => {},
+            querySelectorAll: () => [],
+            outerHTML: s,
+          }),
+        };
+      }
+    },
+    fetch: () => Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve({
+        fileNames: { "evil.txt": 'bad" onerror="alert(1)', "ok.txt": "valid_icon-1" },
+        fileExtensions: { xss: "../../etc/passwd", safe: "markdown" },
+      }),
+    }),
+    URL,
+    URLSearchParams,
+    console,
+    setTimeout,
+    clearTimeout,
+    Map,
+    Set,
+    Object,
+    Array,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Math,
+    Date,
+    decodeURIComponent,
+    encodeURIComponent,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(mediaSource, ctx, { filename: "web/js/media.js#audit-reg" });
+
+  // 1. Protocol-relative bypass via embedded ASCII control chars
+  for (const bad of [
+    "/\t/evil.com",
+    "/\n/evil.com",
+    "/\r/evil.com",
+    "/\t\\evil.com",
+    "/\x00/evil.com",
+    "java\tscript:alert(1)",
+    "http\r\n://evil.com",
+  ]) {
+    assert.equal(ctx.isSafeURL(bad), false, `isSafeURL must reject ${JSON.stringify(bad)}`);
+  }
+  assert.equal(ctx.isSafeURL("/safe/path?q=1#top"), true);
+  assert.equal(ctx.isSafeURL("  https://example.com/a  "), true);
+
+  // 2. Prototype-chain lookup safety on LANGUAGE_REGISTRY
+  for (const protoKey of ["constructor", "toString", "__proto__", "valueOf"]) {
+    const info = ctx.resolveLanguageInfo(protoKey);
+    assert.equal(typeof info, "object");
+    assert.equal(info.color, "#9da5b4");
+    assert.equal(info.displayName, protoKey.toUpperCase());
+  }
+
+  // 3. resolveFileIcon rejects unsafe theme identifiers
+  ctx.loadFileIconThemeIfNeeded();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(ctx.resolveFileIcon("evil.txt"), null);
+  assert.equal(ctx.resolveFileIcon("file.xss"), null);
+  assert.equal(ctx.resolveFileIcon("ok.txt"), "valid_icon-1");
+  assert.equal(ctx.resolveFileIcon("note.safe"), "markdown");
+
+  // 4. Deeply nested <details> does not overflow call stack
+  let deepMd = "leaf";
+  for (let i = 0; i < 25; i++) {
+    deepMd = `<details><summary>L${i}</summary>\n${deepMd}\n</details>`;
+  }
+  const deepHtml = ctx.renderMarkdown(deepMd);
+  assert.ok(deepHtml.includes("leaf"), "deeply nested markdown should degrade gracefully without RangeError");
+
+  // 5. Concurrent renderAllMermaidDiagrams while script loads renders each diagram only once
+  const attrs = new Map([
+    ["data-processed", "false"],
+    ["data-raw-code", encodeURIComponent("graph TD; A-->B;")],
+  ]);
+  const target = {
+    isConnected: true,
+    innerHTML: "",
+    getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+  };
+  const fakeRoot = {
+    querySelectorAll: (sel) => (sel.includes('data-processed="false"') && attrs.get("data-processed") === "false" ? [target] : []),
+  };
+  const p1 = ctx.renderAllMermaidDiagrams(fakeRoot);
+  assert.equal(attrs.get("data-processed"), "pending", "target must be marked pending before awaiting script load");
+  const p2 = ctx.renderAllMermaidDiagrams(fakeRoot);
+  assert.equal(loadScriptCalls, 1, "script loader should only append one script tag");
+  resolveMermaidScript(true);
+  await Promise.all([p1, p2]);
+  assert.equal(mermaidRenderCalls, 1, "concurrent calls must not double-render the same Mermaid target");
+  assert.equal(attrs.get("data-processed"), "true");
+});
+
+test("AUDIT-SEC-02: embed_sandbox.html verifies parent e.origin from location.href and never broadcasts token to wildcard or empty token", () => {
+  const sandboxHtml = readWeb("js", "embed_sandbox.html");
+  const scriptMatch = sandboxHtml.match(/<script>([\s\S]*?)<\/script>/i);
+  assert.ok(scriptMatch);
+  const scriptSrc = scriptMatch[1];
+
+  const runSandbox = (href) => {
+    const u = new URL(href);
+    const listeners = [];
+    const written = [];
+    const posted = [];
+    const parentWin = { postMessage: (msg, targetOrigin) => posted.push({ msg, targetOrigin }) };
+    const win = {
+      location: { href: u.href, hash: u.hash },
+      parent: parentWin,
+      addEventListener: (ev, fn) => { if (ev === "message") listeners.push(fn); },
+      removeEventListener: () => {},
+    };
+    const doc = { open: () => {}, write: (h) => written.push(h), close: () => {} };
+    vm.runInNewContext(scriptSrc, { window: win, location: win.location, document: doc, URL, decodeURIComponent }, { filename: "web/js/embed_sandbox.html#audit" });
+    return { listeners, written, posted, parentWin };
+  };
+
+  // Empty token must NOT post ready
+  const empty = runSandbox("https://app.example.com/js/embed_sandbox.html?v=2");
+  assert.equal(empty.posted.length, 0, "empty token must not post ready handshake");
+
+  // With token, ready postMessage targets derived origin, NOT '*'
+  const sb = runSandbox("https://app.example.com/js/embed_sandbox.html?v=2#t=tok_secret");
+  assert.equal(sb.posted.length, 1);
+  assert.equal(sb.posted[0].targetOrigin, "https://app.example.com");
+  assert.equal(sb.posted[0].msg.token, "tok_secret");
+
+  // Foreign or opaque e.origin must be rejected even with matching source & token
+  sb.listeners[0]({ origin: "https://evil.example", source: sb.parentWin, data: { type: "mgy:embed-sandbox-render", token: "tok_secret", html: "<p>evil</p>" } });
+  sb.listeners[0]({ origin: "null", source: sb.parentWin, data: { type: "mgy:embed-sandbox-render", token: "tok_secret", html: "<p>opaque</p>" } });
+  assert.equal(sb.written.length, 0);
+
+  // Exact matching parent origin succeeds
+  sb.listeners[0]({ origin: "https://app.example.com", source: sb.parentWin, data: { type: "mgy:embed-sandbox-render", token: "tok_secret", html: "<p>safe</p>" } });
+  assert.deepEqual(sb.written, ["<p>safe</p>"]);
+});
+
+test("AUDIT-SEC-03: v233.js validates pr.url against javascript:/data: and escapes single quotes", async () => {
+  const v233Src = readWeb("js", "v233.js");
+  let streamClickHandler = null;
+  let prApiPayload = {};
+  const els = new Map([
+    ["messages-stream", { addEventListener: (ev, fn) => { if (ev === "click") streamClickHandler = fn; }, querySelectorAll: () => [] }],
+    ["dialog-github-pr", { open: false, showModal() { this.open = true; }, setAttribute() {}, close() {} }],
+    ["pr-dialog-state", { className: "", textContent: "" }],
+    ["pr-dialog-title", { textContent: "" }],
+    ["pr-dialog-body", { innerHTML: "" }],
+    ["pr-dialog-open-ext", { href: "" }],
+    ["btn-pr-dialog-ask", { onclick: null }],
+    ["btn-pr-dialog-close", { addEventListener() {} }],
+  ]);
+  const ctx = {
+    window: { addEventListener: () => {}, matchMedia: () => ({ matches: false, addEventListener: () => {} }) },
+    document: {
+      readyState: "complete",
+      documentElement: { setAttribute() {}, removeAttribute() {} },
+      addEventListener: () => {},
+      getElementById: (id) => els.get(id) || null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ className: "", innerHTML: "", dataset: {}, setAttribute() {} }),
+    },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    fetch: async () => ({ ok: true, json: async () => prApiPayload }),
+    URL,
+    Map,
+    Set,
+    RegExp,
+    Number,
+    String,
+    Array,
+    Object,
+    encodeURIComponent,
+    decodeURIComponent,
+    console,
+    isSafeURL: (u) => typeof u === "string" && /^https?:\/\//i.test(u.trim()),
+  };
+  // Expose internal openPRDetailModal for direct defense-in-depth verification alongside end-to-end pill click
+  const instrumented = v233Src.replace("window.V233 = {", "window.__testOpenPRDetailModal = openPRDetailModal; window.V233 = {");
+  vm.runInNewContext(instrumented, ctx, { filename: "web/js/v233.js#audit" });
+
+  assert.ok(typeof streamClickHandler === "function");
+  assert.ok(typeof ctx.window.__testOpenPRDetailModal === "function");
+
+  // 1. Direct openPRDetailModal defense-in-depth blocks javascript:/data:/vbscript:/relative URLs
+  for (const badUrl of ["javascript:alert(1)", "data:text/html,<script>1</script>", "vbscript:msgbox(1)", "/local/path"]) {
+    els.get("pr-dialog-open-ext").href = "";
+    ctx.window.__testOpenPRDetailModal({ number: 7, title: "O'Reilly", state: "OPEN", url: badUrl, body: "it's ok" });
+    assert.equal(els.get("pr-dialog-open-ext").href, "#", `unsafe PR URL must fall back to #: ${badUrl}`);
+  }
+  assert.ok(els.get("pr-dialog-body").innerHTML.includes("it&#39;s ok"), "escapeHtmlLocal must escape single quotes");
+
+  // 2. End-to-end hydrateChatPRPills + pill click opens valid https PR URL cleanly
+  const validUrl = "https://github.com/org/repo/pull/8";
+  prApiPayload = { pullRequests: [{ number: 8, title: "Good PR", state: "OPEN", url: validUrl, body: "body" }] };
+  const anchor = { getAttribute: (k) => (k === "href" ? validUrl : null) };
+  const bubble = { querySelectorAll: () => [anchor], querySelector: () => null, appendChild: () => {} };
+  await ctx.window.V233.hydrateChatPRPills({ querySelectorAll: () => [bubble] });
+  const pill = { getAttribute: (k) => (k === "data-pr-url" ? encodeURIComponent(validUrl) : null) };
+  streamClickHandler({
+    target: { closest: (sel) => (sel === ".v233-pr-pill" ? pill : null) },
+    preventDefault: () => {},
+  });
+  assert.equal(els.get("pr-dialog-open-ext").href, validUrl);
+});
+
+test("AUDIT-SEC-04 & BUG: phase4.js allowlists raster data URLs in browser viewer and drops stale artifact snapshot fetches", async () => {
+  const phase4Src = readWeb("js", "phase4.js");
+  const imgEl = { src: "", classList: { remove: () => {}, add: () => {}, contains: () => false } };
+  const histBtn = { hidden: true, title: "", addEventListener: () => {}, classList: { add() { histBtn.hidden = true; }, remove() { histBtn.hidden = false; } } };
+  const snapshotResolvers = [];
+  let nextFramePayload = {};
+
+  const ctx = {
+    window: { addEventListener: () => {} },
+    document: {
+      visibilityState: "visible",
+      activeElement: null,
+      addEventListener: () => {},
+      getElementById: (id) => (id === "p4-bv-img" ? imgEl : id === "btn-md-viewer-history" ? histBtn : null),
+    },
+    location: { origin: "https://app.example.com", host: "app.example.com", protocol: "https:" },
+    fetch: (url) => {
+      if (String(url).startsWith("/gateway/browser/frame")) {
+        return Promise.resolve({ ok: true, json: async () => nextFramePayload });
+      }
+      if (String(url).startsWith("/gateway/artifacts/snapshots")) {
+        return new Promise((res) => snapshotResolvers.push(res));
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    },
+    setInterval: () => 1,
+    clearInterval: () => {},
+    setTimeout,
+    clearTimeout,
+    URL,
+    URLSearchParams,
+    encodeURIComponent,
+    console,
+  };
+  ctx.window.document = ctx.document;
+  vm.runInNewContext(phase4Src, ctx, { filename: "web/js/phase4.js#audit" });
+  const p4 = ctx.window.Phase4;
+  p4._bv.open = true;
+  p4._bv.sessionId = "s1";
+  p4._bv.tabId = "t1";
+
+  // Reject SVG & HTML data URLs
+  for (const payload of [
+    { imageData: "data:image/svg+xml;base64,PHN2Zy8+" },
+    { imageData: "data:text/html;base64,PHNjcmlwdD4xPC9zY3JpcHQ+" },
+    { imageData: "not-valid-base64!!!", mimeType: "image/png" },
+  ]) {
+    imgEl.src = "";
+    nextFramePayload = payload;
+    await p4.pullBrowserFrame();
+    assert.equal(imgEl.src, "", `unsafe frame payload must be rejected: ${JSON.stringify(payload)}`);
+  }
+
+  // Raw base64 with malicious mimeType is coerced to safe image/jpeg
+  nextFramePayload = { imageData: "AAAA", mimeType: "image/svg+xml" };
+  await p4.pullBrowserFrame();
+  assert.equal(imgEl.src, "data:image/jpeg;base64,AAAA");
+
+  // Valid raster data URL accepted
+  nextFramePayload = { imageData: "data:image/png;base64,iVBORw0KGgo=" };
+  await p4.pullBrowserFrame();
+  assert.equal(imgEl.src, "data:image/png;base64,iVBORw0KGgo=");
+
+  // Stale refreshArtifactSnapshots race
+  const pOld = p4.refreshArtifactSnapshots("cid-1", "file:///old.md");
+  const pNew = p4.refreshArtifactSnapshots("cid-1", "file:///new.md");
+  assert.equal(snapshotResolvers.length, 2);
+  snapshotResolvers[1]({ ok: true, json: async () => ({ snapshots: [{ id: "new-only" }] }) });
+  await pNew;
+  assert.equal(histBtn.hidden, true);
+  assert.deepEqual(p4._activeSnapshots, [{ id: "new-only" }]);
+
+  // Late response from old artifact with 3 snapshots must be ignored
+  snapshotResolvers[0]({ ok: true, json: async () => ({ snapshots: [{ id: "a" }, { id: "b" }, { id: "c" }] }) });
+  await pOld;
+  assert.equal(histBtn.hidden, true, "stale snapshot response must not unhide history button");
+  assert.deepEqual(p4._activeSnapshots, [{ id: "new-only" }]);
+});
+
+test("AUDIT-SEC-05 & BUG: phase3.js enforces userActivation + rate limits on embed bridge and guards narration/dictation lifecycle", async () => {
+  const phase3Src = readWeb("js", "phase3.js");
+  const msgListeners = [];
+  const posted = [];
+  const openedUrls = [];
+  const rpcCalls = [];
+  const createdBlobs = [];
+  const revokedBlobs = [];
+  const narrFetchResolvers = [];
+
+  const frameWin = { postMessage: (msg) => posted.push(msg) };
+  const fakeCard = {
+    getAttribute: (k) => (k === "data-src" ? "ui://srv/panel" : k === "data-cascade-id" ? "cid-1" : ""),
+    classList: { contains: () => false },
+  };
+  const fakeFrame = { isConnected: true, contentWindow: frameWin, closest: () => fakeCard, style: {} };
+  const userActivation = { isActive: false };
+
+  const ctx = {
+    window: {
+      addEventListener: (ev, fn) => { if (ev === "message") msgListeners.push(fn); },
+      open: (u) => openedUrls.push(u),
+      isWebDarkTheme: () => true,
+    },
+    document: {
+      readyState: "loading",
+      addEventListener: () => {},
+      getElementById: () => null,
+      querySelectorAll: (sel) => (sel === "iframe.agent-embed-frame" ? [fakeFrame] : []),
+    },
+    location: { origin: "https://app.example.com", host: "app.example.com", protocol: "https:" },
+    navigator: { language: "en-US", userActivation },
+    URL: Object.assign(URL, {
+      createObjectURL: (b) => { const u = `blob:test/${createdBlobs.length}`; createdBlobs.push(u); return u; },
+      revokeObjectURL: (u) => revokedBlobs.push(u),
+    }),
+    Audio: class {
+      constructor(u) { this.src = u; }
+      play() { return Promise.resolve(); }
+      pause() {}
+      removeAttribute() {}
+    },
+    activeCascadeId: "cid-1",
+    activeModel: "m1",
+    rpc: async (method, payload) => { rpcCalls.push({ method, payload }); },
+    fetch: (url) => {
+      if (url === "/gateway/narration") {
+        return new Promise((res) => narrFetchResolvers.push(res));
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    },
+    Intl,
+    URLSearchParams,
+    encodeURIComponent,
+    WeakMap,
+    Map,
+    Set,
+    Date,
+    console,
+  };
+  vm.runInNewContext(phase3Src, ctx, { filename: "web/js/phase3.js#audit" });
+  const p3 = ctx.window.Phase3;
+  p3.bindAgentEmbedBridge();
+  const onMsg = msgListeners[0];
+
+  // 1. ui/open-link blocked without userActivation
+  await onMsg({ origin: "null", source: frameWin, data: { jsonrpc: "2.0", id: 1, method: "ui/open-link", params: { url: "https://example.com" } } });
+  assert.equal(openedUrls.length, 0);
+  assert.match(posted[posted.length - 1].error.message, /activation/i);
+
+  // 2. With userActivation active, rate limit caps ui/open-link at 5 per window
+  userActivation.isActive = true;
+  for (let i = 0; i < 7; i++) {
+    await onMsg({ origin: "null", source: frameWin, data: { jsonrpc: "2.0", id: 10 + i, method: "ui/open-link", params: { url: `https://example.com/${i}` } } });
+  }
+  assert.equal(openedUrls.length, 5, "ui/open-link must be rate-limited per frame");
+  assert.match(posted[posted.length - 1].error.message, /too many/i);
+
+  // 3. sendMessage rate-limited at 8 per window
+  for (let i = 0; i < 10; i++) {
+    await onMsg({ origin: "null", source: frameWin, data: { jsonrpc: "2.0", id: 30 + i, method: "sendMessage", params: { text: `hi ${i}` } } });
+  }
+  assert.equal(rpcCalls.length, 8, "sendMessage must be rate-limited per frame");
+  assert.match(posted[posted.length - 1].error.message, /too many/i);
+
+  // 4. narrateText cancelled mid-fetch does NOT create leaked blob URL
+  const narrP = p3.narrateText("hello world");
+  p3.stopNarration();
+  narrFetchResolvers[0]({ ok: true, blob: async () => ({ size: 10 }) });
+  await narrP;
+  assert.equal(createdBlobs.length, 0, "stopped narration must not create orphaned blob URL on late fetch resolution");
+});
+
+test("AUDIT-BUG-01: e2ee.js protects freshly rotated creds from stale 401, guards 205/HEAD/bad-status, WS close regression, and mux bad-status hang", async () => {
+  const e2eeSrc = readWeb("js", "e2ee.js");
+  const rawKeyOld = webcrypto.getRandomValues(new Uint8Array(32));
+  const keyOldB64 = Buffer.from(rawKeyOld).toString("base64");
+  const rawKeyNew = webcrypto.getRandomValues(new Uint8Array(32));
+  const keyNewB64 = Buffer.from(rawKeyNew).toString("base64");
+  const aesKeyNew = await webcrypto.subtle.importKey("raw", rawKeyNew, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+
+  const storage = new Map([
+    ["agy_e2ee_device_id", "dev-old"],
+    ["agy_e2ee_key_b64", keyOldB64],
+    ["agy_e2ee_bearer", "tok-old"],
+    ["agy_e2ee_portal_synced", "dev-old"],
+  ]);
+  const sessionStore = new Map([["mgy_portal_sync_tried", "dev-old"]]);
+
+  let resolveOldRpc;
+  let nextInnerStatus = 205;
+  const nativeWsInstances = [];
+
+  class MockNativeWS extends EventTarget {
+    constructor(url) {
+      super();
+      this.url = url;
+      this.readyState = 0;
+      this.binaryType = "blob";
+      nativeWsInstances.push(this);
+    }
+    send() {}
+    close() {
+      this.readyState = 3;
+      this.onclose?.({ code: 1000 });
+    }
+  }
+  MockNativeWS.CONNECTING = 0;
+  MockNativeWS.OPEN = 1;
+  MockNativeWS.CLOSING = 2;
+  MockNativeWS.CLOSED = 3;
+
+  const encryptS2C = async (obj, devId, aesKey) => {
+    const iv = webcrypto.getRandomValues(new Uint8Array(12));
+    const aad = new TextEncoder().encode(`mgy-e2ee-v1:${devId}:s2c`);
+    const ct = new Uint8Array(await webcrypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, aesKey, new TextEncoder().encode(JSON.stringify(obj))));
+    const wire = new Uint8Array(12 + ct.length);
+    wire.set(iv, 0);
+    wire.set(ct, 12);
+    return wire;
+  };
+
+  class MockCloseEvent extends Event {
+    constructor(type, init = {}) {
+      super(type);
+      Object.assign(this, init);
+    }
+  }
+
+  const sandbox = {
+    console, URL, URLSearchParams, Request, Response, Headers, Blob, Uint8Array, ArrayBuffer, DataView,
+    TextEncoder, TextDecoder, ReadableStream, Event, EventTarget, MessageEvent, CloseEvent: MockCloseEvent, Promise, Map, Set,
+    setTimeout, clearTimeout,
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    crypto: webcrypto,
+    location: new URL("https://r-deadbeef.tw2.multigravity.app/"),
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    sessionStorage: {
+      getItem: (k) => (sessionStore.has(k) ? sessionStore.get(k) : null),
+      setItem: (k, v) => sessionStore.set(k, String(v)),
+      removeItem: (k) => sessionStore.delete(k),
+    },
+    navigator: { language: "en-US" },
+    document: { cookie: "" },
+    WebSocket: MockNativeWS,
+    fetch: async (input, init) => {
+      if (input === "/api/v1/e2ee/rpc") {
+        const hdrs = init?.headers || {};
+        const dev = hdrs["X-Mgy-E2EE-Device"] || hdrs["x-mgy-e2ee-device"];
+        if (dev === "dev-old") {
+          return await new Promise((res) => { resolveOldRpc = res; });
+        }
+        const wire = await encryptS2C({ s: nextInnerStatus, h: {}, b: Buffer.from("body").toString("base64") }, "dev-new", aesKeyNew);
+        return new Response(wire, { status: 200 });
+      }
+      return new Response("ok", { status: 200 });
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(e2eeSrc, sandbox, { filename: "web/js/e2ee.js#audit" });
+
+  // 1. In-flight RPC with dev-old returns 401 AFTER creds rotated to dev-new -> must NOT wipe dev-new!
+  const staleRpc = sandbox.fetch("/gateway/status");
+  await new Promise((r) => setTimeout(r, 15));
+  storage.set("agy_e2ee_device_id", "dev-new");
+  storage.set("agy_e2ee_key_b64", keyNewB64);
+  storage.set("agy_e2ee_bearer", "tok-new");
+  resolveOldRpc(new Response("unauthorized", { status: 401 }));
+  const r401 = await staleRpc;
+  assert.equal(r401.status, 401);
+  assert.equal(storage.get("agy_e2ee_device_id"), "dev-new", "stale 401 must never wipe freshly rotated credentials");
+
+  // 2. Status 205 (Reset Content) with non-empty decoded body constructs null-body Response cleanly
+  nextInnerStatus = 205;
+  const r205 = await sandbox.fetch("/gateway/status");
+  assert.equal(r205.status, 205);
+
+  // 3. Invalid decrypted status 101 and 999 both return 502 instead of throwing RangeError
+  for (const invalidStatus of [101, 999]) {
+    nextInnerStatus = invalidStatus;
+    const rBad = await sandbox.fetch("/gateway/status");
+    assert.equal(rBad.status, 502, `e2ee.js must return 502 for invalid decrypted status ${invalidStatus}`);
+  }
+
+  // 4. E2EEWebSocket.close() on already CLOSED socket does not regress readyState to CLOSING
+  const ews = new sandbox.WebSocket("wss://r-deadbeef.tw2.multigravity.app/gateway/events");
+  ews.readyState = MockNativeWS.CLOSED;
+  ews.close(1000, "already closed");
+  assert.equal(ews.readyState, MockNativeWS.CLOSED);
+
+  // 5. sidecarMuxClients.connect() clears sockPromise on sync WS throw, and openSidecarMuxOnce.head(101/999)
+  //    rejects cleanly, sends MUX_CANCEL (type=3), removes stream from client.streams, and schedules 30s idle close.
+  let muxWsAttempts = 0;
+  const muxWsInstances = [];
+  const muxTimers = [];
+  class MockMuxWS extends EventTarget {
+    constructor(url) {
+      super();
+      muxWsAttempts++;
+      if (muxWsAttempts === 1) throw new Error("sync ws ctor failure");
+      this.url = url;
+      this.readyState = 0;
+      this.binaryType = "blob";
+      this.sent = [];
+      muxWsInstances.push(this);
+    }
+    send(data) { this.sent.push(new Uint8Array(data instanceof Uint8Array ? data : new Uint8Array(data))); }
+    close() { this.readyState = 3; this.onclose?.({ code: 1000 }); }
+  }
+  MockMuxWS.CONNECTING = 0;
+  MockMuxWS.OPEN = 1;
+  MockMuxWS.CLOSING = 2;
+  MockMuxWS.CLOSED = 3;
+
+  const muxStorage = new Map([
+    ["agy_e2ee_device_id", "dev-mux"],
+    ["agy_e2ee_key_b64", keyNewB64],
+    ["agy_e2ee_bearer", "tok-mux"],
+    ["agy_e2ee_portal_synced", "dev-mux"],
+  ]);
+  const muxSession = new Map([["mgy_portal_sync_tried", "dev-mux"]]);
+  const muxSb = {
+    console, URL, URLSearchParams, Request, Response, Headers, Blob, Uint8Array, ArrayBuffer, DataView,
+    TextEncoder, TextDecoder, ReadableStream, Event, EventTarget, MessageEvent, CloseEvent: MockCloseEvent, Promise, Map, Set,
+    setTimeout: (fn, ms) => { muxTimers.push({ fn, ms }); return muxTimers.length; },
+    clearTimeout: () => {},
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    crypto: webcrypto,
+    location: new URL("https://r-deadbeef.tw2.multigravity.app/"),
+    localStorage: {
+      getItem: (k) => (muxStorage.has(k) ? muxStorage.get(k) : null),
+      setItem: (k, v) => muxStorage.set(k, String(v)),
+      removeItem: (k) => muxStorage.delete(k),
+    },
+    sessionStorage: {
+      getItem: (k) => (muxSession.has(k) ? muxSession.get(k) : null),
+      setItem: (k, v) => muxSession.set(k, String(v)),
+      removeItem: (k) => muxSession.delete(k),
+    },
+    navigator: { language: "en-US" },
+    document: { cookie: "" },
+    WebSocket: MockMuxWS,
+    fetch: async () => new Response("ok", { status: 200 }),
+  };
+  muxSb.window = muxSb;
+  muxSb.self = muxSb;
+  vm.createContext(muxSb);
+  vm.runInContext(e2eeSrc, muxSb, { filename: "web/js/e2ee.js#mux-audit" });
+  const fakeOwner = { closed: false, addEventListener: () => {}, removeEventListener: () => {}, frameElement: { isConnected: true }, document: {} };
+
+  // First connect throws synchronously -> must reject AND clear sockPromise so next call tries again
+  await assert.rejects(
+    () => muxSb.window.__MGY_E2EE__.fetchSidecarStream("/gateway/sidecar-ui/demo/events", {}, fakeOwner),
+    /sync ws ctor failure/
+  );
+  assert.equal(muxWsAttempts, 1);
+
+  // Second attempt succeeds connecting; send encrypted MUX_HEAD with invalid status 101 -> must reject, send MUX_CANCEL, and schedule 30s idle close
+  const badStreamP = muxSb.window.__MGY_E2EE__.fetchSidecarStream("/gateway/sidecar-ui/demo/events", {}, fakeOwner);
+  assert.equal(muxWsAttempts, 2);
+  const muxWs = muxWsInstances[0];
+  muxWs.readyState = MockMuxWS.OPEN;
+  muxWs.dispatchEvent(new Event("open"));
+  if (typeof muxWs.onopen === "function") muxWs.onopen();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.ok(muxWs.sent.length >= 2, "expected ws-open + encrypted MUX_OPEN frames");
+
+  const decC2S = async (wire) => {
+    const aad = new TextEncoder().encode("mgy-e2ee-v1:dev-mux:ws-c2s");
+    const plain = new Uint8Array(await webcrypto.subtle.decrypt({ name: "AES-GCM", iv: wire.subarray(0, 12), additionalData: aad }, aesKeyNew, wire.subarray(12)));
+    return plain.subarray(1); // strip 1-byte E2EE WS frame header
+  };
+  const openMuxPayload = await decC2S(muxWs.sent[1]);
+  assert.equal(openMuxPayload[0], 1, "frame type must be MUX_OPEN (1)");
+  const streamId = new DataView(openMuxPayload.buffer, openMuxPayload.byteOffset).getUint32(1, false);
+
+  const headPayload = new TextEncoder().encode(JSON.stringify({ status: 101, headers: {} }));
+  const headMuxFrame = new Uint8Array(1 + 5 + headPayload.length);
+  headMuxFrame[0] = 2; // E2EE WS binary uncompressed
+  headMuxFrame[1] = 4; // MUX_HEAD
+  new DataView(headMuxFrame.buffer).setUint32(2, streamId, false);
+  headMuxFrame.set(headPayload, 6);
+  const s2cIv = webcrypto.getRandomValues(new Uint8Array(12));
+  const s2cAad = new TextEncoder().encode("mgy-e2ee-v1:dev-mux:ws-s2c");
+  const s2cCt = new Uint8Array(await webcrypto.subtle.encrypt({ name: "AES-GCM", iv: s2cIv, additionalData: s2cAad }, aesKeyNew, headMuxFrame));
+  const s2cWire = new Uint8Array(12 + s2cCt.length);
+  s2cWire.set(s2cIv, 0);
+  s2cWire.set(s2cCt, 12);
+  muxWs.dispatchEvent(new MessageEvent("message", { data: s2cWire.buffer }));
+
+  await assert.rejects(() => badStreamP, /Invalid mux response status/i);
+  await new Promise((r) => setTimeout(r, 20));
+  const sentMuxPayloads = [];
+  for (let i = 1; i < muxWs.sent.length; i++) {
+    sentMuxPayloads.push(await decC2S(muxWs.sent[i]));
+  }
+  assert.equal(
+    sentMuxPayloads.some((f) => f[0] === 3 && new DataView(f.buffer, f.byteOffset).getUint32(1, false) === streamId),
+    true,
+    "invalid mux head status must send MUX_CANCEL (type=3)"
+  );
+  assert.equal(muxTimers.some((t) => t.ms === 30000), true, "removing failed stream from client.streams must schedule 30s idle close");
+});
+
+test("AUDIT-BUG-02: sw.js preserves rotated creds on stale 401, guards 205/bad-status, and awaits clients.claim() in activate", async () => {
+  const swSrc = readWeb("sw.js");
+  const rawKeyOld = webcrypto.getRandomValues(new Uint8Array(32));
+  const keyOldB64 = Buffer.from(rawKeyOld).toString("base64");
+  const rawKeyNew = webcrypto.getRandomValues(new Uint8Array(32));
+  const keyNewB64 = Buffer.from(rawKeyNew).toString("base64");
+  const aesKeyNew = await webcrypto.subtle.importKey("raw", rawKeyNew, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+
+  const listeners = new Map();
+  const idbStore = new Map([["creds", { deviceId: "dev-old", keyB64: keyOldB64, bearer: "tok-old" }]]);
+  let resolveOldFetch;
+  let claimed = false;
+  let nextStatus = 205;
+
+  const encryptS2C = async (obj, devId, aesKey) => {
+    const iv = webcrypto.getRandomValues(new Uint8Array(12));
+    const aad = new TextEncoder().encode(`mgy-e2ee-v1:${devId}:s2c`);
+    const ct = new Uint8Array(await webcrypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, aesKey, new TextEncoder().encode(JSON.stringify(obj))));
+    const wire = new Uint8Array(12 + ct.length);
+    wire.set(iv, 0);
+    wire.set(ct, 12);
+    return wire;
+  };
+
+  const sb = {
+    console, URL, Request, Response, Headers, Blob, Uint8Array, ArrayBuffer, DataView, TextEncoder, TextDecoder, Promise, Set, Map,
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    crypto: webcrypto,
+    location: new URL("https://r-deadbeef.tw2.multigravity.app/"),
+    navigator: { language: "en-US" },
+    clients: { claim: async () => { claimed = true; } },
+    skipWaiting: () => {},
+    caches: { open: async () => ({ match: async () => undefined, put: async () => {} }), keys: async () => [], delete: async () => true },
+    indexedDB: {
+      open: () => {
+        const req = {};
+        queueMicrotask(() => {
+          req.result = {
+            objectStoreNames: { contains: () => true },
+            createObjectStore: () => {},
+            transaction: () => ({
+              objectStore: () => ({
+                get: (k) => { const r = {}; queueMicrotask(() => { r.result = idbStore.get(k); r.onsuccess?.(); }); return r; },
+                put: (v, k) => idbStore.set(k, v),
+                delete: (k) => idbStore.delete(k),
+              }),
+              set oncomplete(fn) { queueMicrotask(() => fn()); },
+            }),
+          };
+          req.onsuccess?.();
+        });
+        return req;
+      },
+    },
+    addEventListener: (name, fn) => listeners.set(name, fn),
+    fetch: async (input, init) => {
+      if (input === "/api/v1/e2ee/rpc") {
+        const dev = init?.headers?.["X-Mgy-E2EE-Device"] || init?.headers?.["x-mgy-e2ee-device"];
+        if (dev === "dev-old") {
+          return await new Promise((res) => { resolveOldFetch = res; });
+        }
+        const wire = await encryptS2C({ s: nextStatus, h: {}, b: Buffer.from("x").toString("base64") }, "dev-new", aesKeyNew);
+        return new Response(wire, { status: 200 });
+      }
+      return new Response("ok", { status: 200 });
+    },
+  };
+  sb.self = sb;
+  vm.createContext(sb);
+  vm.runInContext(swSrc, sb, { filename: "web/sw.js#audit" });
+
+  // 1. activate awaits clients.claim() inside waitUntil
+  let activateWaitPromise = null;
+  listeners.get("activate")({ waitUntil: (p) => { activateWaitPromise = p; } });
+  assert.ok(activateWaitPromise);
+  await activateWaitPromise;
+  assert.equal(claimed, true, "activate event.waitUntil must await self.clients.claim()");
+
+  // 2. Stale 401 does NOT wipe newly posted MGY_E2EE_CREDS
+  let staleRespP = null;
+  listeners.get("fetch")({
+    request: new Request("https://r-deadbeef.tw2.multigravity.app/api/v1/files/raw?uri=a.png"),
+    respondWith: (p) => { staleRespP = p; },
+    waitUntil: () => {},
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  listeners.get("message")({
+    data: { type: "MGY_E2EE_CREDS", creds: { deviceId: "dev-new", keyB64: keyNewB64, bearer: "tok-new" } },
+    waitUntil: () => {},
+  });
+  resolveOldFetch(new Response("unauth", { status: 401 }));
+  assert.equal((await staleRespP).status, 401);
+  assert.equal(idbStore.get("creds")?.deviceId, "dev-new", "stale 401 must not wipe rotated SW creds");
+
+  // 3. Status 205 & invalid status 999 handled safely
+  nextStatus = 205;
+  let r205P = null;
+  listeners.get("fetch")({
+    request: new Request("https://r-deadbeef.tw2.multigravity.app/api/v1/files/raw?uri=b.png"),
+    respondWith: (p) => { r205P = p; },
+    waitUntil: () => {},
+  });
+  assert.equal((await r205P).status, 205);
+
+  for (const invalidStatus of [101, 999]) {
+    nextStatus = invalidStatus;
+    let rBadP = null;
+    listeners.get("fetch")({
+      request: new Request(`https://r-deadbeef.tw2.multigravity.app/api/v1/files/raw?uri=bad-${invalidStatus}.png`),
+      respondWith: (p) => { rBadP = p; },
+      waitUntil: () => {},
+    });
+    assert.equal((await rBadP).status, 502, `sw.js must return 502 for invalid decrypted status ${invalidStatus}`);
+  }
+});
+
+test("AUDIT-BUG-03: core.js recovers from Safari IDB onclose/InvalidStateError, keeps activeCascadeId in LRU, and handles throwing localStorage", async () => {
+  const coreSrc = readWeb("js", "core.js");
+  let idbOpenCount = 0;
+  let dbInstances = [];
+  const fakeIndexedDB = {
+    open: () => {
+      idbOpenCount++;
+      const req = {};
+      queueMicrotask(() => {
+        const db = {
+          id: idbOpenCount,
+          objectStoreNames: { contains: () => true },
+          createObjectStore: () => {},
+          close() {},
+          transaction: () => {
+            if (db.forceInvalidState) {
+              const e = new Error("closing");
+              e.name = "InvalidStateError";
+              throw e;
+            }
+            return {
+              objectStore: () => ({
+                get: () => { const r = {}; queueMicrotask(() => { r.result = { data: { steps: [db.id] } }; r.onsuccess?.(); }); return r; },
+              }),
+            };
+          },
+        };
+        dbInstances.push(db);
+        req.result = db;
+        req.onsuccess?.();
+      });
+      return req;
+    },
+  };
+  const ctx = {
+    window: { location: { origin: "https://app.example.com" }, addEventListener: () => {}, fetch: async () => new Response("{}", { status: 200 }), indexedDB: fakeIndexedDB },
+    indexedDB: fakeIndexedDB,
+    location: { origin: "https://app.example.com", hostname: "app.example.com", protocol: "https:" },
+    document: { getElementById: () => null, querySelectorAll: () => [], addEventListener: () => {} },
+    localStorage: {
+      getItem: () => { throw new Error("SecurityError"); },
+      setItem: () => { throw new Error("QuotaExceededError"); },
+      removeItem: () => { throw new Error("SecurityError"); },
+    },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    performance: { now: () => 0 },
+    URL, Headers, Response, Map, Set, Promise, console,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  };
+  ctx.self = ctx.window;
+  vm.runInNewContext(coreSrc, ctx, { filename: "web/js/core.js#audit" });
+
+  // 1. Throwing localStorage never breaks boot or isDevicePaired()
+  assert.equal(ctx.isDevicePaired(), false);
+
+  // 2. Safari IDB onclose & InvalidStateError reset dbPromise and reopen cleanly
+  const psc = vm.runInContext("PersistentStepsCache", ctx);
+  const first = await psc.get("c1");
+  assert.deepEqual(first, { steps: [1] });
+  assert.equal(idbOpenCount, 1);
+  // Simulate Safari background close
+  dbInstances[0].onclose();
+  const second = await psc.get("c1");
+  assert.deepEqual(second, { steps: [2] });
+  assert.equal(idbOpenCount, 2);
+  // Simulate InvalidStateError during transaction
+  dbInstances[1].forceInvalidState = true;
+  assert.equal(await psc.get("c1"), null);
+  const third = await psc.get("c1");
+  assert.deepEqual(third, { steps: [3] });
+  assert.equal(idbOpenCount, 3);
+
+  // 3. setSessionStepsCache preserves activeCascadeId in LRU instead of dropping it untracked
+  vm.runInContext(`
+    activeCascadeId = "cid-0";
+    for (let i = 0; i <= MAX_SESSION_STEPS_CACHE + 2; i++) {
+      setSessionStepsCache("cid-" + i, { steps: [i] });
+    }
+  `, ctx);
+  const cacheKeys = vm.runInContext("Object.keys(sessionStepsCache)", ctx);
+  const lruSnapshot = vm.runInContext("sessionStepsLRU.slice()", ctx);
+  assert.ok(cacheKeys.includes("cid-0"), "activeCascadeId must remain cached");
+  assert.ok(lruSnapshot.includes("cid-0"), "activeCascadeId must remain tracked in sessionStepsLRU");
+  assert.equal(cacheKeys.length, lruSnapshot.length, "cache size must stay bounded and equal to LRU length");
+});
+
+test("AUDIT-BUG-04: drafts_sync.js clearEpoch prevents in-flight pullAll/pushScope from resurrecting drafts or clobbering post-login state", async () => {
+  const draftsSrc = readWeb("js", "shared", "drafts_sync.js");
+  const storage = new Map();
+  const pullResolvers = [];
+  const ctx = {
+    window: {
+      location: { origin: "https://app.example.com" },
+      addEventListener: () => {},
+      fetch: () => new Promise((res) => { pullResolvers.push(res); }),
+      crypto: webcrypto,
+    },
+    document: { readyState: "complete", visibilityState: "visible", addEventListener: () => {} },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    sessionStorage: { getItem: () => "pwa-test-1", setItem: () => {} },
+    navigator: { userAgent: "Mozilla/5.0" },
+    URLSearchParams,
+    TextEncoder,
+    Uint8Array,
+    Uint32Array,
+    DataView,
+    Map,
+    Set,
+    Promise,
+    Date,
+    Math,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    console,
+  };
+  vm.runInNewContext(draftsSrc, ctx, { filename: "web/js/shared/drafts_sync.js#audit" });
+
+  const ds = ctx.window.MgyDraftsSync;
+  // 1. Pre-logout pull starts
+  const oldPullP = ds.pullAll({ full: true, force: true });
+  assert.equal(pullResolvers.length, 1);
+  // 2. Logout clears local state, then post-login pull starts while pre-logout pull is still in flight
+  ds.clearAllLocal();
+  const newPullP = ds.pullAll({ full: true, force: true });
+  assert.equal(pullResolvers.length, 2);
+
+  // 3. Pre-logout pull resolves late -> must NOT resurrect old draft AND must NOT null out newPullP's pullingPromise!
+  pullResolvers[0]({
+    ok: true,
+    json: async () => ({
+      globalRev: 42,
+      drafts: {
+        "conv:secret": {
+          scopeKey: "conv:secret",
+          rev: 3,
+          globalRev: 42,
+          text: "previous user secret draft",
+          attachments: [],
+          updatedAtMs: Date.now(),
+        },
+      },
+    }),
+  });
+  await oldPullP;
+  assert.equal(ds.getDraft("conv:secret"), null, "in-flight pull resolving after clearAllLocal must not resurrect old drafts");
+  assert.equal(storage.has("mgy_drafts_sync_v1"), false, "localStorage must remain cleared after logout");
+
+  // Calling pullAll again while newPullP is still in flight must coalesce instead of starting a 3rd fetch!
+  const coalescedP = ds.pullAll({ full: true, force: true });
+  assert.equal(pullResolvers.length, 2, "stale pre-logout pullAll finally must not clear post-login pullingPromise");
+  pullResolvers[1]({ ok: true, json: async () => ({ globalRev: 1, drafts: {} }) });
+  await Promise.all([newPullP, coalescedP]);
+});
+
+test("AUDIT-BUG-05: revert_sheet.js discards stale revert preview response so wrong step cannot overwrite active rollback dialog", async () => {
+  const revertSrc = readWeb("js", "shared", "revert_sheet.js");
+  const resolvers = [];
+  const bodyEl = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
+  const titleEl = { textContent: "" };
+  const hiddenSet = new Set(["hidden"]);
+  const overlayEl = {
+    id: "sheet-revert-confirm",
+    className: "ios-sheet-overlay hidden",
+    classList: {
+      add: (c) => hiddenSet.add(c),
+      remove: (c) => hiddenSet.delete(c),
+      contains: (c) => hiddenSet.has(c),
+    },
+    setAttribute: () => {},
+    addEventListener: () => {},
+    querySelector: (sel) => (sel === "#mgy-revert-body" ? bodyEl : sel === ".sheet-title" ? titleEl : null),
+  };
+
+  const ctx = {
+    window: {},
+    document: {
+      getElementById: (id) => (id === "sheet-revert-confirm" ? overlayEl : null),
+      body: { appendChild: () => {} },
+    },
+    fetch: () => new Promise((res) => resolvers.push(res)),
+    Number,
+    String,
+    Array,
+    Boolean,
+    console,
+  };
+  vm.runInNewContext(revertSrc, ctx, { filename: "web/js/shared/revert_sheet.js#audit" });
+
+  const pStep1 = ctx.window.MgyRevertSheet.open("cid-1", 1, "old prompt");
+  const pStep2 = ctx.window.MgyRevertSheet.open("cid-1", 2, "new prompt");
+  assert.equal(resolvers.length, 2);
+
+  resolvers[1]({ ok: true, json: async () => ({ targetStepIndex: 2, promptText: "NEW_STEP_2_PROMPT", files: [] }) });
+  await pStep2;
+  assert.ok(bodyEl.innerHTML.includes("NEW_STEP_2_PROMPT"));
+
+  // Late step 1 response MUST be discarded
+  resolvers[0]({ ok: true, json: async () => ({ targetStepIndex: 1, promptText: "STALE_STEP_1_PROMPT", files: [] }) });
+  await pStep1;
+  assert.ok(bodyEl.innerHTML.includes("NEW_STEP_2_PROMPT"));
+  assert.equal(bodyEl.innerHTML.includes("STALE_STEP_1_PROMPT"), false);
+});
+
+test("AUDIT-SEC-06 & BUG: text_interactions blocks protocol-relative URLs, wechat_archive drops stale async open, and composer_extras prevents double getUserMedia", async () => {
+  // 1. text_interactions.js
+  const tiSrc = readWeb("js", "shared", "text_interactions.js");
+  const tiCtx = { window: { location: { origin: "https://app.example.com", host: "app.example.com" } }, URL, Set, Math, Number, String, console };
+  vm.runInNewContext(tiSrc, tiCtx, { filename: "web/js/shared/text_interactions.js#audit" });
+  const makeLink = (href) => ({
+    getAttribute: (k) => (k === "href" ? href : null),
+    hasAttribute: () => false,
+    classList: { contains: () => false },
+    textContent: "link",
+  });
+  for (const bad of ["//evil.com/x", "/\\evil.com/x", "/\t/evil.com/x", "\\/evil.com/x"]) {
+    assert.equal(tiCtx.window.TextInteractions.classifyLinkTarget(makeLink(bad)).kind, "unsafe", `must classify ${JSON.stringify(bad)} as unsafe`);
+  }
+
+  // 2. wechat_archive.js stale open race & safe color_index
+  const wxSrc = readWeb("js", "wechat_archive.js");
+  const wxResolvers = [];
+  let downloaded = 0;
+  const wxHidden = new Set(["hidden"]);
+  const wxBody = { innerHTML: "" };
+  const wxTitle = { textContent: "" };
+  const wxSub = { textContent: "" };
+  const wxModal = {
+    classList: { add: (c) => wxHidden.add(c), remove: (c) => wxHidden.delete(c), contains: (c) => wxHidden.has(c) },
+    setAttribute: () => {},
+    querySelector: (s) => (s === "#wx-archive-body" ? wxBody : s === "#wx-archive-title" ? wxTitle : s === "#wx-archive-subtitle" ? wxSub : null),
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+  };
+  const wxCtx = {
+    window: {},
+    document: {
+      body: { appendChild: () => {} },
+      createElement: (tag) => {
+        if (tag === "a") return { click() { downloaded++; }, remove() {}, set href(v) { this._h = v; } };
+        return wxModal;
+      },
+    },
+    fetch: () => new Promise((res) => wxResolvers.push(res)),
+    URLSearchParams,
+    escapeHtml: (s) => String(s ?? ""),
+    resolveMediaRawUrl: (u) => `/api/v1/files/raw?uri=${encodeURIComponent(u)}`,
+    isSafeURL: (u) => typeof u === "string" && u.startsWith("/"),
+    encodeURIComponent,
+    Number,
+    Math,
+    String,
+    Array,
+    console,
+  };
+  vm.runInNewContext(wxSrc, wxCtx, { filename: "web/js/wechat_archive.js#audit" });
+  const wxOpenA = wxCtx.window.WeChatArchiveModal.open("file:///a.zip", "a.zip");
+  const wxOpenB = wxCtx.window.WeChatArchiveModal.open("file:///b.zip", "b.zip");
+  wxResolvers[1]({
+    ok: true,
+    json: async () => ({ is_wechat_archive: true, title: "Archive B", date_range: "2026", messages: [{ sender: "Bob", sender_initial: "B", color_index: "NaN", content: "hi", type: "text" }] }),
+  });
+  await wxOpenB;
+  assert.equal(wxTitle.textContent, "Archive B");
+  assert.ok(wxBody.innerHTML.includes("background:#"), "NaN color_index must fall back to valid palette color");
+  // Late non-archive response for A must NOT close modal B or download B's zip!
+  wxResolvers[0]({ ok: true, json: async () => ({ is_wechat_archive: false }) });
+  await wxOpenA;
+  assert.equal(downloaded, 0, "stale archive A response must not trigger downloadRawZip on B");
+  assert.equal(wxTitle.textContent, "Archive B");
+
+  // 3. composer_extras.js prevents concurrent getUserMedia leak
+  const ceSrc = readWeb("js", "shared", "composer_extras.js");
+  let gumCalls = 0;
+  let resolveGum;
+  const ceCtx = {
+    window: {},
+    document: {
+      readyState: "loading",
+      addEventListener: () => {},
+      getElementById: () => ({ id: "mgy-composer-extras-styles" }),
+      querySelector: () => null,
+      head: { appendChild: () => {} },
+      createElement: () => ({ id: "", className: "", innerHTML: "", querySelector: () => ({ onclick: null }) }),
+    },
+    navigator: {
+      mediaDevices: {
+        getUserMedia: () => {
+          gumCalls++;
+          return new Promise((res) => { resolveGum = res; });
+        },
+      },
+    },
+    MediaRecorder: class {
+      constructor() { this.state = "inactive"; }
+      start() { this.state = "recording"; }
+      stop() { this.state = "inactive"; }
+      static isTypeSupported() { return false; }
+    },
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    console,
+  };
+  vm.runInNewContext(ceSrc, ceCtx, { filename: "web/js/shared/composer_extras.js#audit" });
+  const r1 = ceCtx.window.MgyComposerExtras.startAudioClipRecording();
+  const r2 = ceCtx.window.MgyComposerExtras.startAudioClipRecording();
+  assert.equal(gumCalls, 1, "double-click during getUserMedia must not open a second leaked microphone stream");
+  resolveGum({ getTracks: () => [{ stop() {} }] });
+  await Promise.all([r1, r2]);
+});
+
+test("AUDIT-BUG-06 & PERF: chat.js, nav.js, actions.js, init.js, models.js, swarm.js, phase3.js & SW cache-bump invariants", () => {
+  const chatSrc = readWeb("js", "chat.js");
+  const navSrc = readWeb("js", "nav.js");
+  const actionsSrc = readWeb("js", "actions.js");
+  const initSrc = readWeb("js", "init.js");
+  const modelsSrc = readWeb("js", "models.js");
+  const swarmSrc = readWeb("js", "swarm.js");
+  const phase3Src = readWeb("js", "phase3.js");
+  const swSrc = readWeb("sw.js");
+  const mediaSrc = readWeb("js", "media.js");
+
+  // nav.js: listEventsWs guards & 4401 stop
+  assert.match(navSrc, /ws\.onopen = \(\) => \{\s*if \(listEventsWs !== ws\) return;/);
+  assert.match(navSrc, /ws\.onmessage = \(event\) => \{\s*if \(listEventsWs !== ws\) return;/);
+  assert.match(navSrc, /if \(ev && ev\.code === 4401\) return;/);
+
+  // init.js: restricts video cache writes to same-origin 200 non-opaque responses
+  assert.match(initSrc, /isSameOriginUrl = new URL\(url,\s*location\.origin\)\.origin === location\.origin/);
+  assert.match(initSrc, /resp\.status !== 200 \|\| resp\.type === "opaque"/);
+
+  // models.js: escapes optgroup label
+  assert.match(modelsSrc, /<optgroup label="\$\{escapeHtml\(grp\.title\)\}">/);
+
+  // swarm.js: reset stops replayTimer and clears pollTimer
+  assert.match(swarmSrc, /function reset\(\) \{[\s\S]*?stopReplayTimer\(\);[\s\S]*?clearTimeout\(pollTimer\);/);
+
+  // phase3.js: stopDictation early return also checks dictateCtx
+  assert.match(phase3Src, /if \(!this\.isDictating && !this\.dictateWs && !this\.dictateStream && !this\.dictateCtx\) return;/);
+
+  // SW cache version bumped and embed_sandbox.html ?v=N matches between sw.js and media.js
+  assert.match(swSrc, /const CACHE_NAME = "antigravity-mobile-v192";/);
+  const swEmbedVer = (swSrc.match(/\/js\/embed_sandbox\.html\?v=(\d+)/) || [])[1];
+  const mediaEmbedVer = (mediaSrc.match(/\/js\/embed_sandbox\.html\?v=(\d+)/) || [])[1];
+  assert.ok(swEmbedVer && swEmbedVer === mediaEmbedVer && Number(swEmbedVer) >= 3, "embed_sandbox.html ?v=N must match across sw.js and media.js");
+
+  // actions.js + chat.js checks supplemented by behavioral test AUDIT-BUG-07 below
+  assert.match(chatSrc, /Object\.prototype\.hasOwnProperty\.call\(activeLiveTextTranslations,\s*trimmed\)/);
+  assert.match(actionsSrc, /revokeBlobs: !willRestoreToComposer/);
+});
+
+test("AUDIT-BUG-07 (Behavioral): chat.js 4401 stops polling/reconnect, loadEarlierSteps drops offset drift, and optimistic image blobs revoke on confirm/away while preserving composer restore", async () => {
+  const chatSrc = readWeb("js", "chat.js");
+  const actionsSrc = readWeb("js", "actions.js");
+
+  // --- 1. Behavioral test of chat.js connectStreamWs (onerror -> onclose 4401) & loadEarlierSteps offset drift ---
+  const wsSliceStart = chatSrc.indexOf("let streamWsSeq = 0;");
+  const wsSliceEnd = chatSrc.indexOf("const STEP_PLAN_VALID_STATUSES", wsSliceStart);
+  assert.ok(wsSliceStart > 0 && wsSliceEnd > wsSliceStart);
+  const wsSlice = chatSrc.slice(wsSliceStart, wsSliceEnd);
+
+  const createdWs = [];
+  const clearedIntervals = [];
+  const clearedTimeouts = [];
+  let rpcCalls = 0;
+  let renderCalls = 0;
+  let resolveEarlierSteps;
+
+  class MockStreamWS {
+    constructor(url) {
+      this.url = url;
+      this.readyState = MockStreamWS.CLOSED; // matches FailClosedE2EEWebSocket initial state
+      createdWs.push(this);
+    }
+    close() { this.readyState = MockStreamWS.CLOSED; }
+  }
+  MockStreamWS.CONNECTING = 0;
+  MockStreamWS.OPEN = 1;
+  MockStreamWS.CLOSING = 2;
+  MockStreamWS.CLOSED = 3;
+
+  const streamEl = {
+    __currentCascadeId: "cid-1",
+    children: [{}],
+    firstChild: null,
+    scrollHeight: 100,
+    scrollTop: 0,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    insertBefore: () => {},
+    prepend: () => {},
+    getBoundingClientRect: () => ({ top: 0 }),
+  };
+  const winMap = new Map();
+  const chatCtx = {
+    window: {},
+    document: {
+      visibilityState: "visible",
+      getElementById: (id) => (id === "messages-stream" ? streamEl : null),
+      createElement: () => ({ className: "", innerHTML: "", textContent: "", dataset: {}, setAttribute: () => {}, querySelector: () => null, addEventListener: () => {}, remove: () => {} }),
+    },
+    location: { protocol: "https:", host: "r-deadbeef.tw2.multigravity.app" },
+    navigator: { language: "en-US" },
+    WebSocket: MockStreamWS,
+    URLSearchParams,
+    encodeURIComponent,
+    activeCascadeId: "cid-1",
+    activeWs: null,
+    wsReconnectTimer: null,
+    wsReconnectAttempts: 0,
+    pollTimer: null,
+    currentTrajectories: { "cid-1": { status: "CASCADE_RUN_STATUS_RUNNING" } },
+    streamResumeCache: new Map(),
+    MAX_STREAM_RESUME_CACHE: 8,
+    delta2FallbackCascades: new Set(),
+    scheduledTaskCascadeMap: new Map(),
+    activeLiveTextTranslations: { hello: "你好" },
+    activeLiveTextTranslationsCascadeId: "cid-1",
+    getStepsWindowState: (cid) => winMap.get(cid) || null,
+    setStepsWindowState: (cid, patch) => {
+      const next = Object.assign({ serverOffset: 0, loadedOffset: 0, totalSteps: 0, hasMore: false, loading: false }, winMap.get(cid) || {}, patch);
+      winMap.set(cid, next);
+      return next;
+    },
+    getSessionStepsCache: () => ({ steps: [{ id: "s1" }] }),
+    closeActiveWs: () => {},
+    initScrollListener: () => {},
+    setChatSyncPillState: () => {},
+    updateLoadEarlierStepsBanner: () => {},
+    hasActiveRunningTasks: () => false,
+    isCascadeRunning: () => false,
+    renderMessages: () => { renderCalls++; },
+    escapeHtml: (s) => String(s ?? ""),
+    rpc: async () => { rpcCalls++; return { trajectory: { steps: [] } }; },
+    originalFetch: async () => ({ ok: false }),
+    fetch: () => new Promise((res) => { resolveEarlierSteps = res; }),
+    setInterval: () => 501,
+    clearInterval: (id) => clearedIntervals.push(id),
+    setTimeout: () => 601,
+    clearTimeout: (id) => clearedTimeouts.push(id),
+    requestAnimationFrame: () => {},
+    Date,
+    Math,
+    Number,
+    Array,
+    Object,
+    String,
+    Boolean,
+    Map,
+    Set,
+    Promise,
+    console,
+  };
+  vm.createContext(chatCtx);
+  vm.runInContext(wsSlice, chatCtx, { filename: "web/js/chat.js#stream-slice" });
+
+  // Prototype-safe live text translation
+  chatCtx.setLiveTextTranslations("cid-1", { hello: "你好" });
+  assert.equal(chatCtx.resolveLiveTranslatedText("constructor"), "constructor");
+  assert.equal(chatCtx.resolveLiveTranslatedText("hello"), "你好");
+
+  // 1a. FailClosedE2EEWebSocket fires onerror (while CLOSED) then onclose(4401) -> ZERO HTTP fallback, ZERO pollTimer, ZERO wsReconnectTimer
+  await chatCtx.connectStreamWs("cid-1");
+  assert.equal(createdWs.length, 1);
+  createdWs[0].onerror(new Event("error"));
+  createdWs[0].onclose({ code: 4401, reason: "e2ee_unauthenticated" });
+  assert.equal(rpcCalls, 0, "4401 fail-closed WS must not trigger HTTP loadChat fallback");
+  assert.equal(chatCtx.pollTimer, null, "4401 fail-closed WS must leave pollTimer null");
+  assert.equal(chatCtx.wsReconnectTimer, null, "4401 fail-closed WS must leave wsReconnectTimer null");
+
+  // 1b. Pre-existing pollTimer & wsReconnectTimer are cleared when onclose(4401) arrives
+  await chatCtx.connectStreamWs("cid-1");
+  chatCtx.pollTimer = 777;
+  chatCtx.wsReconnectTimer = 888;
+  createdWs[1].onclose({ code: 4401 });
+  assert.equal(chatCtx.pollTimer, null);
+  assert.equal(chatCtx.wsReconnectTimer, null);
+  assert.ok(clearedIntervals.includes(777), "onclose(4401) must clear active pollTimer");
+  assert.ok(clearedTimeouts.includes(888), "onclose(4401) must clear active wsReconnectTimer");
+
+  // 1c. loadEarlierSteps aborts cleanly without duplicating steps if loadedOffset changed mid-fetch
+  chatCtx.setStepsWindowState("cid-1", { loadedOffset: 200, totalSteps: 300, hasMore: true, loading: false });
+  chatCtx.activeWs = { __cascadeId: "cid-1", __steps: [{ id: "existing-1" }] };
+  const earlierP = chatCtx.loadEarlierSteps("cid-1");
+  // Simulate WS init resetting loadedOffset to 0 while HTTP fetch is in flight
+  chatCtx.setStepsWindowState("cid-1", { loadedOffset: 0, hasMore: false });
+  resolveEarlierSteps({ ok: true, json: async () => ({ steps: [{ id: "dup-1" }, { id: "dup-2" }], offset: 80, hasMore: true, totalSteps: 300 }) });
+  await earlierP;
+  assert.equal(renderCalls, 0, "stale loadEarlierSteps after loadedOffset drift must not render duplicate steps");
+  assert.equal(chatCtx.activeWs.__steps.length, 1, "activeWs.__steps must not have duplicates prepended");
+  assert.equal(chatCtx.getStepsWindowState("cid-1").loading, false);
+
+  // --- 2. Behavioral test of optimistic image blob URL lifecycle (confirm revokes, error+restore preserves, error+away revokes) ---
+  const optStart = chatSrc.indexOf("const pendingOptimisticSendsByCascade = new Map();");
+  const optEnd = chatSrc.indexOf("decorateItemsWithTimestamps(items, isRunning);", optStart);
+  assert.ok(optStart > 0 && optEnd > optStart);
+  const optSlice = chatSrc.slice(optStart, optEnd) + "\n}\n";
+
+  const revokedUrls = [];
+  const optCtx = {
+    window: {},
+    document: { getElementById: (id) => (id === "messages-stream" ? { querySelector: () => null, innerHTML: "" } : null) },
+    activeCascadeId: "cid-opt",
+    chatSyncState: "live",
+    revokeMediaBlobUrl: (u) => revokedUrls.push(u),
+    setChatSyncPillState: () => {},
+    buildUserDeliveryStatusHtml: () => "",
+    initScrollListener: () => {},
+    getVoiceChatItemsForCascade: () => [],
+    getStepsWindowState: () => null,
+    getSessionStepsCache: () => null,
+    setSessionStepsCache: () => {},
+    mergeVoiceItemsIntoWebRenderItems: (x) => x,
+    groupSteps: () => [{ id: "srv-user-1", type: "user" }],
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    Map,
+    Array,
+    Object,
+    Date,
+    Math,
+  };
+  vm.createContext(optCtx);
+  vm.runInContext(optSlice, optCtx, { filename: "web/js/chat.js#opt-slice" });
+
+  // 2a. Normal send confirmation inside renderMessages revokes optimistic image blob URL
+  optCtx.window.recordPendingOptimisticSend("cid-opt", {
+    id: "temp-1",
+    preSendUserCount: 0,
+    sentAt: Date.now(),
+    images: [{ previewUrl: "blob:https://app/confirm-img" }],
+  });
+  optCtx.renderMessages([{ type: "CORTEX_STEP_TYPE_USER_INPUT" }], false);
+  assert.deepEqual(revokedUrls, ["blob:https://app/confirm-img"], "confirming optimistic send in renderMessages must revoke its blob URL");
+
+  // 2b. clearPendingOptimisticSend with { revokeBlobs: false } preserves blob URL for composer restore
+  revokedUrls.length = 0;
+  optCtx.window.recordPendingOptimisticSend("cid-opt", {
+    id: "temp-2",
+    preSendUserCount: 1,
+    sentAt: Date.now(),
+    images: [{ previewUrl: "blob:https://app/restore-img" }],
+  });
+  optCtx.window.clearPendingOptimisticSend("cid-opt", "temp-2", { revokeBlobs: false });
+  assert.deepEqual(revokedUrls, [], "clearPendingOptimisticSend({ revokeBlobs: false }) must preserve blob URL when restoring to composer");
+
+  // 2c. actions.js sendMessage catch path behavioral check: restore keeps blob URL; navigated-away revokes blobs
+  const sendStart = actionsSrc.indexOf("async function sendMessage(");
+  const sendEnd = actionsSrc.indexOf("async function handleDismissProceed()", sendStart);
+  assert.ok(sendStart > 0 && sendEnd > sendStart);
+  const sendSlice = actionsSrc.slice(sendStart, sendEnd);
+
+  const runFailedSend = async ({ switchAway }) => {
+    const localRevoked = [];
+    const inputEl = { value: "hello", style: { height: "" }, dispatchEvent: () => {} };
+    const streamMock = { insertAdjacentHTML: () => {}, scrollHeight: 0, scrollTop: 0 };
+    const actCtx = {
+      window: {
+        recordPendingOptimisticSend: optCtx.window.recordPendingOptimisticSend,
+        clearPendingOptimisticSend: (cid, id, opts) => {
+          // Delegate to real chat.js clearPendingOptimisticSend wired to localRevoked
+          optCtx.revokeMediaBlobUrl = (u) => localRevoked.push(u);
+          optCtx.window.clearPendingOptimisticSend(cid, id, opts);
+        },
+        MgyDialog: { alert: () => {} },
+      },
+      document: {
+        getElementById: (id) => (id === "chat-input" ? inputEl : id === "messages-stream" ? streamMock : null),
+      },
+      Event: class { constructor(t) { this.type = t; } },
+      activeCascadeId: "cid-send",
+      activeDraftSession: null,
+      activeModel: "m1",
+      isSendingMessage: false,
+      pendingImages: [{ id: "img-1", name: "a.png", mimeType: "image/png", base64Data: "AA==", previewUrl: "blob:https://app/send-img" }],
+      pendingAttachments: [{ id: "att-1", name: "v.mp4", previewUrl: "blob:https://app/send-vid" }],
+      slashSelected: [],
+      currentCanProceed: false,
+      currentTrajectories: { "cid-send": { status: "IDLE" } },
+      sessionStepsCache: {},
+      activeWs: null,
+      draftDebounceTimer: 0,
+      autoFollowStream: false,
+      userIsNearBottom: false,
+      LocalQueueManager: { isQueueModeActive: () => false, queue: [] },
+      DraftManager: { clear: () => {}, get: () => "", set: () => {} },
+      triggerHaptic: () => {},
+      clearTimeout: () => {},
+      setTimeout: () => 1,
+      armPostSendStopGuard: () => {},
+      clearPostSendStopGuard: () => {},
+      isCascadeRunning: () => false,
+      renderImagePreviews: () => {},
+      clearSelectedSlash: () => {},
+      updateProceedButton: () => {},
+      updateContinueButton: () => {},
+      updateChatControls: () => {},
+      buildSendItems: (txt) => [{ text: txt }],
+      slashDisplayText: (txt) => txt,
+      partitionMediaAndAttachmentsForSend: () => ({ mediaPayload: [{ data: "AA==" }], mediaAttachmentIds: [], attachmentRefs: [] }),
+      escapeHtml: (s) => String(s ?? ""),
+      isSendTimeoutOrDispatchedError: () => false,
+      revokeMediaBlobUrl: (u) => localRevoked.push(u),
+      sendUserCascadeMessageWithCloudFallback: async () => {
+        if (switchAway) actCtx.activeCascadeId = "cid-other";
+        throw new Error("network boom");
+      },
+      Math,
+      Date,
+      Array,
+      Object,
+      String,
+      Boolean,
+      Error,
+      console,
+    };
+    vm.createContext(actCtx);
+    vm.runInContext(sendSlice, actCtx, { filename: "web/js/actions.js#send-slice" });
+    const ok = await actCtx.sendMessage();
+    assert.equal(ok, false);
+    return { localRevoked, pendingImages: actCtx.pendingImages, pendingAttachments: actCtx.pendingAttachments };
+  };
+
+  // Same conversation on send error -> restored into composer, blob URLs MUST NOT be revoked!
+  const sameRes = await runFailedSend({ switchAway: false });
+  assert.equal(sameRes.pendingImages.length, 1);
+  assert.equal(sameRes.pendingImages[0].previewUrl, "blob:https://app/send-img");
+  assert.deepEqual(sameRes.localRevoked, [], "restoring failed send to composer must preserve image/attachment blob URLs");
+
+  // Navigated away before send failed -> NOT restored into composer, BOTH image and attachment blob URLs MUST be revoked!
+  const awayRes = await runFailedSend({ switchAway: true });
+  assert.equal(awayRes.pendingImages.length, 0);
+  assert.ok(awayRes.localRevoked.includes("blob:https://app/send-img"), "failed send after switching chats must revoke image blob URL");
+  assert.ok(awayRes.localRevoked.includes("blob:https://app/send-vid"), "failed send after switching chats must revoke attachment blob URL");
+});

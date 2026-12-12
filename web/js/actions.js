@@ -447,6 +447,15 @@ async function sendMessage(options = null) {
         window.MgyDraftsSync?.deleteDraft?.(draftScopeKey, { reason: "sent", force: true });
       }
 
+      if (typeof revokeMediaBlobUrl === "function") {
+        for (const item of imagesToSend) {
+          if (item && item.previewUrl) revokeMediaBlobUrl(item.previewUrl);
+        }
+        for (const item of attachmentsToSend) {
+          if (item && item.previewUrl) revokeMediaBlobUrl(item.previewUrl);
+        }
+      }
+
       currentTrajectories[newCascadeId] = {
         id: newCascadeId,
         annotations: { title: isPure ? (isCloud ? (typeof t === "function" ? t("云端对话") : "云端对话") : "新对话") : sessionToCreate.name },
@@ -648,6 +657,14 @@ async function sendMessage(options = null) {
       if (!LocalQueueManager.isCancelled(queueClientMsgId)) {
         LocalQueueManager.markDelivered(queueClientMsgId);
       }
+      if (typeof revokeMediaBlobUrl === "function") {
+        for (const item of imagesToSend) {
+          if (item && item.previewUrl) revokeMediaBlobUrl(item.previewUrl);
+        }
+        for (const item of attachmentsToSend) {
+          if (item && item.previewUrl) revokeMediaBlobUrl(item.previewUrl);
+        }
+      }
     } catch (err) {
       clearPostSendStopGuard();
       if (LocalQueueManager.isCancelled(queueClientMsgId) || err?.name === "AbortError") {
@@ -693,6 +710,14 @@ async function sendMessage(options = null) {
               });
             } else if (restoredText) {
               DraftManager.set(targetCascadeId, restoredText);
+            }
+            if (typeof revokeMediaBlobUrl === "function") {
+              for (const item of imagesToSend) {
+                if (item && item.previewUrl) revokeMediaBlobUrl(item.previewUrl);
+              }
+              for (const item of attachmentsToSend) {
+                if (item && item.previewUrl) revokeMediaBlobUrl(item.previewUrl);
+              }
             }
           }
         }
@@ -809,6 +834,11 @@ async function sendMessage(options = null) {
     }
 
     await sendUserCascadeMessageWithCloudFallback(payload, cloudDraftDesc, { "X-Client-Message-Id": clientMsgId });
+    if (typeof revokeMediaBlobUrl === "function") {
+      for (const item of attachmentsToSend) {
+        if (item && item.previewUrl) revokeMediaBlobUrl(item.previewUrl);
+      }
+    }
     if (targetCascadeForOptimistic && typeof window.updatePendingOptimisticDeliveryStatus === "function") {
       window.updatePendingOptimisticDeliveryStatus(targetCascadeForOptimistic, tempId, "delivered");
     }
@@ -844,13 +874,23 @@ async function sendMessage(options = null) {
     }
     const tempEl = document.getElementById(tempId);
     if (tempEl) tempEl.remove();
+    const stillOnSameTarget = sendCascadeId
+      ? (activeCascadeId === sendCascadeId)
+      : (!activeCascadeId && (!targetConvScope || (typeof activeDraftSession !== "undefined" && activeDraftSession?.draftScopeKey === targetConvScope)));
+    const willRestoreToComposer = !preserveDraft && stillOnSameTarget;
     if (targetCascadeForOptimistic && typeof window.clearPendingOptimisticSend === "function") {
-      window.clearPendingOptimisticSend(targetCascadeForOptimistic, tempId);
+      window.clearPendingOptimisticSend(targetCascadeForOptimistic, tempId, { revokeBlobs: !willRestoreToComposer });
+    } else if (!willRestoreToComposer && typeof revokeMediaBlobUrl === "function") {
+      for (const item of imagesToSend) {
+        if (item && item.previewUrl) revokeMediaBlobUrl(item.previewUrl);
+      }
+    }
+    if (!willRestoreToComposer && typeof revokeMediaBlobUrl === "function") {
+      for (const item of attachmentsToSend) {
+        if (item && item.previewUrl) revokeMediaBlobUrl(item.previewUrl);
+      }
     }
     if (!preserveDraft) {
-      const stillOnSameTarget = sendCascadeId
-        ? (activeCascadeId === sendCascadeId)
-        : (!activeCascadeId && (!targetConvScope || (typeof activeDraftSession !== "undefined" && activeDraftSession?.draftScopeKey === targetConvScope)));
       if (stillOnSameTarget) {
         if (sentSlashes.length > 0 && typeof slashState !== "undefined" && slashState.selected.length === 0) {
           slashState.selected = [...sentSlashes];

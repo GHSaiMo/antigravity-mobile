@@ -173,6 +173,11 @@ const SwarmManager = (() => {
     swarmBrief = null;
     swarmSnapshot = null;
     lastETag = "";
+    stopReplayTimer();
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
     updateHeaderPill(false);
   }
 
@@ -1120,11 +1125,13 @@ const SwarmManager = (() => {
         if (replayIndex < 0 || replayIndex >= totalSteps - 1) {
           replayIndex = 0;
         }
+        stopReplayTimer();
         replayPlaying = true;
         renderGraphTab(container);
         const intervalMs = Math.max(250, Math.round(1200 / replaySpeed));
         replayTimer = setInterval(() => {
-          if (!replayPlaying || activeTab !== "graph") {
+          const modalEl = document.getElementById("swarm-modal");
+          if (!replayPlaying || activeTab !== "graph" || !modalEl || modalEl.classList.contains("hidden")) {
             stopReplayTimer();
             return;
           }

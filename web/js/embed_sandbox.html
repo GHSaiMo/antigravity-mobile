@@ -15,9 +15,18 @@
     if (m) token = decodeURIComponent(m[1]);
   } catch (_) {}
 
+  var expectedOrigin = "";
+  try {
+    if (typeof location !== "undefined" && typeof location.href === "string" && typeof URL === "function") {
+      var parsedOrigin = new URL(location.href).origin;
+      if (parsedOrigin && parsedOrigin !== "null") expectedOrigin = parsedOrigin;
+    }
+  } catch (_) {}
+
   window.addEventListener("message", function onMsg(e) {
     if (rendered) return;
     if (!window.parent || window.parent === window || e.source !== window.parent) return;
+    if (expectedOrigin && e.origin !== expectedOrigin) return;
     var d = e.data;
     if (!d || d.type !== "mgy:embed-sandbox-render" || typeof d.html !== "string") return;
     if (!token || d.token !== token) return;
@@ -28,8 +37,8 @@
     document.close();
   });
 
-  if (window.parent && window.parent !== window) {
-    window.parent.postMessage({ type: "mgy:embed-sandbox-ready", token: token }, "*");
+  if (token && window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: "mgy:embed-sandbox-ready", token: token }, expectedOrigin || "*");
   }
 })();
 </script>

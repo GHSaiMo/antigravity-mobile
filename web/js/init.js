@@ -243,14 +243,19 @@ function initApp() {
             return;
           }
           assignSrc(url, false);
-          // Avoid double-fetching huge videos into RAM; only background-cache modest clips (<= 25 MB).
+          // Only background-cache same-origin HTTP 200 non-opaque clips (<= 25 MB).
+          let isSameOriginUrl = false;
+          try {
+            isSameOriginUrl = new URL(url, location.origin).origin === location.origin;
+          } catch (_) {}
+          if (!isSameOriginUrl) return;
           const maxInlineCacheBytes = Math.min(25 * 1024 * 1024, (typeof PersistentStepsCache !== "undefined" ? PersistentStepsCache.getMediaMaxMB() : 1024) * 1024 * 1024);
           fetch(url, { method: "HEAD", credentials: "same-origin" }).then((headResp) => {
-            if (!headResp.ok) return;
+            if (!headResp.ok || headResp.status !== 200 || headResp.type === "opaque") return;
             const len = Number(headResp.headers.get("content-length") || "0");
             if (!Number.isFinite(len) || len <= 0 || len > maxInlineCacheBytes) return;
             return fetch(url, { credentials: "same-origin" }).then(async (resp) => {
-              if (!resp.ok) return;
+              if (!resp.ok || resp.status !== 200 || resp.type === "opaque") return;
               const blob = await resp.blob();
               if (blob.size > maxInlineCacheBytes) return;
               const headers = new Headers(resp.headers);

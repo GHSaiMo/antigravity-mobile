@@ -707,7 +707,7 @@ function renderFavoriteModelSettings() {
         const label = formatPickerLabel(m.name || modelDisplayName(m.id), m.tag);
         return `<option value="${escapeHtml(m.id)}">${escapeHtml(label)}</option>`;
       }).join("");
-      parts.push(`<optgroup label="${grp.title}">${optsHtml}</optgroup>`);
+      parts.push(`<optgroup label="${escapeHtml(grp.title)}">${optsHtml}</optgroup>`);
     }
     select.innerHTML = parts.join("");
     select.value = current;

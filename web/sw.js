@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v191";
+const CACHE_NAME = "antigravity-mobile-v192";
 const ASSETS = [
   "/index.html",
   "/style.css?v=121",
@@ -14,29 +14,29 @@ const ASSETS = [
   "/js/vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
   "/js/boot.js?v=18",
-  "/js/embed_sandbox.html?v=2",
+  "/js/embed_sandbox.html?v=3",
   "/js/i18n.js?v=59",
   "/js/shared/mgy_dialog.js?v=5",
-  "/js/shared/text_interactions.js?v=2",
+  "/js/shared/text_interactions.js?v=3",
   "/js/shared/browser_alerts.js?v=5",
   "/js/shared/events_bus.js?v=1",
   "/js/shared/turn_outline.js?v=6",
-  "/js/shared/revert_sheet.js?v=4",
+  "/js/shared/revert_sheet.js?v=5",
   "/js/shared/ai_assist_extras.js?v=5",
   "/js/shared/share_card.js?v=5",
-  "/js/shared/composer_extras.js?v=1",
+  "/js/shared/composer_extras.js?v=2",
   "/js/shared/power_ux.js?v=4",
-  "/js/shared/hub_devices.js?v=5",
+  "/js/shared/hub_devices.js?v=6",
   "/js/shared/ui_prefs_sync.js?v=13",
-  "/js/shared/drafts_sync.js?v=6",
-  "/js/e2ee.js?v=13",
+  "/js/shared/drafts_sync.js?v=7",
+  "/js/e2ee.js?v=14",
   "/js/error_diagnostics.js?v=13",
-  "/js/core.js?v=68",
-  "/js/nav.js?v=87",
-  "/js/wechat_archive.js?v=3",
-  "/js/chat.js?v=83",
-  "/js/actions.js?v=69",
-  "/js/media.js?v=57",
+  "/js/core.js?v=69",
+  "/js/nav.js?v=88",
+  "/js/wechat_archive.js?v=4",
+  "/js/chat.js?v=84",
+  "/js/actions.js?v=70",
+  "/js/media.js?v=58",
   "/js/cockpit.js?v=65",
   "/js/scan.js?v=3",
   "/js/msgmenu.js?v=15",
@@ -44,15 +44,15 @@ const ASSETS = [
   "/js/workflows.js?v=4",
   "/js/changes.js?v=4",
   "/js/git.js?v=17",
-  "/js/models.js?v=8",
+  "/js/models.js?v=9",
   "/js/subagents.js?v=8",
-  "/js/swarm.js?v=14",
+  "/js/swarm.js?v=15",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=35",
-  "/js/v233.js?v=28",
-  "/js/phase4.js?v=11",
+  "/js/phase3.js?v=36",
+  "/js/v233.js?v=29",
+  "/js/phase4.js?v=12",
   "/js/push_channels.js?v=8",
-  "/js/init.js?v=93",
+  "/js/init.js?v=94",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",
@@ -318,10 +318,17 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
         }
       } catch (_) {}
       if (!isClockSkew) {
-        swCredsCache = null;
-        swAesKey = null;
-        swAesKeyB64 = null;
-        await idbSetCreds(null);
+        if (
+          swCredsCache &&
+          creds &&
+          swCredsCache.deviceId === creds.deviceId &&
+          swCredsCache.keyB64 === creds.keyB64
+        ) {
+          swCredsCache = null;
+          swAesKey = null;
+          swAesKeyB64 = null;
+          await idbSetCreds(null);
+        }
       }
     }
     return outerResp;
@@ -378,8 +385,17 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
       try { respHeaders.set(k, String(v)); } catch (_) {}
     }
   }
-  return new Response(status === 204 || status === 304 || method === "HEAD" ? null : respBody, {
-    status,
+  const numericStatus = Number(status);
+  if (!Number.isInteger(numericStatus) || numericStatus < 200 || numericStatus > 599) {
+    return new Response("Invalid E2EE response status", { status: 502 });
+  }
+  const isNullBody =
+    numericStatus === 204 ||
+    numericStatus === 205 ||
+    numericStatus === 304 ||
+    method === "HEAD";
+  return new Response(isNullBody ? null : respBody, {
+    status: numericStatus,
     headers: respHeaders,
   });
 }
@@ -454,9 +470,8 @@ self.addEventListener("activate", (event) => {
           .filter((k) => k.startsWith(SW_CACHE_PREFIX) && k !== CACHE_NAME)
           .map((k) => caches.delete(k))
       )
-    )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 function isCacheableStaticResponse(request, response) {

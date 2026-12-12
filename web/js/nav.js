@@ -1009,6 +1009,7 @@ async function openLeaderListEventsSocket() {
     const ws = new WebSocket(wsUrl);
     listEventsWs = ws;
     ws.onopen = () => {
+      if (listEventsWs !== ws) return;
       listEventsAttempts = 0;
       linkHealth.connected = true;
       linkHealth.hadConnection = true;
@@ -1020,22 +1021,31 @@ async function openLeaderListEventsSocket() {
       }
     };
     ws.onmessage = (event) => {
+      if (listEventsWs !== ws) return;
       let frame;
       try { frame = JSON.parse(event.data); } catch (_) { return; }
       handleListEventFrame(frame, { isLeader: true });
       bus?.broadcastFrame?.(frame);
     };
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (listEventsWs !== ws) return;
       listEventsWs = null;
       linkHealth.connected = false;
       renderLinkHealth();
       bus?.notifyClose?.();
+      if (ev && ev.code === 4401) return;
       if (!shouldParticipateInListEvents()) return;
       if (bus && !bus.isLeader()) return;
       const delay = Math.min(1000 * Math.pow(1.5, listEventsAttempts), 30000);
       listEventsAttempts++;
-      listEventsReconnectTimer = setTimeout(openLeaderListEventsSocket, delay);
+      if (listEventsReconnectTimer) {
+        clearTimeout(listEventsReconnectTimer);
+        listEventsReconnectTimer = null;
+      }
+      listEventsReconnectTimer = setTimeout(() => {
+        listEventsReconnectTimer = null;
+        openLeaderListEventsSocket();
+      }, delay);
     };
   } catch (_) {}
 }

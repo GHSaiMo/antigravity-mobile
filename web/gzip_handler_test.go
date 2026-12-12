@@ -304,3 +304,48 @@ func TestGzipHandlerRespectsQValueAndPostHijackFlush(t *testing.T) {
 		t.Fatalf("Flush after Hijack must be no-op, got wroteHeader=%v flushed=%d", hj.wroteHeader, hj.flushed)
 	}
 }
+
+func TestGzipHandlerSkips205And206WithoutRangeRequestHeader(t *testing.T) {
+	t.Run("205 Reset Content is never gzipped", func(t *testing.T) {
+		h := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/plain")
+			w.WriteHeader(http.StatusResetContent)
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/api/reset", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusResetContent {
+			t.Fatalf("status=%d, want 205", rec.Code)
+		}
+		if rec.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("205 must not set Content-Encoding, got %q", rec.Header().Get("Content-Encoding"))
+		}
+		if rec.Body.Len() != 0 {
+			t.Fatalf("205 must have empty body, got %d bytes", rec.Body.Len())
+		}
+	})
+
+	t.Run("206 Partial Content or Content-Range is never gzipped", func(t *testing.T) {
+		body := strings.Repeat("r", 2048)
+		h := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/plain")
+			w.Header().Set("Content-Range", "bytes 0-2047/4096")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write([]byte(body))
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/api/partial", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusPartialContent {
+			t.Fatalf("status=%d, want 206", rec.Code)
+		}
+		if rec.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("206 must not be gzipped, got %q", rec.Header().Get("Content-Encoding"))
+		}
+		if rec.Body.String() != body {
+			t.Fatalf("206 body altered")
+		}
+	})
+}

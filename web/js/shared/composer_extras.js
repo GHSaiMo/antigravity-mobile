@@ -79,6 +79,7 @@
   let elapsedSec = 0;
   let isPaused = false;
   let cancelled = false;
+  let isStarting = false;
 
   function formatDuration(sec) {
     const m = Math.floor(sec / 60);
@@ -123,6 +124,7 @@
   }
 
   async function startAudioClipRecording() {
+    if (isStarting) return;
     if (mediaRecorder) {
       stopAudioClipRecording(false);
       return;
@@ -132,12 +134,21 @@
       return;
     }
     ensureStyles();
+    isStarting = true;
+    let stream;
     try {
-      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (err) {
+      isStarting = false;
       window.showToast?.(tr("无法获取麦克风权限：") + (err?.message || ""), 3000);
       return;
     }
+    isStarting = false;
+    if (mediaRecorder) {
+      stream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+      return;
+    }
+    mediaStream = stream;
 
     const mimeType = pickAudioMime();
     recordedChunks = [];

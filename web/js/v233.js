@@ -445,7 +445,8 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   function highlightRCode(rawCode) {
@@ -661,7 +662,18 @@
       titleEl.textContent = `#${Number(pr.number) || ""} ${pr.title || ""}`.trim();
     }
     if (extEl) {
-      extEl.href = pr.url || "#";
+      let safePrUrl = "";
+      if (typeof pr.url === "string" && pr.url.trim()) {
+        const candidate = pr.url.trim();
+        try {
+          const parsed = new URL(candidate);
+          const isSafe = typeof isSafeURL === "function" ? isSafeURL(candidate) : true;
+          if (isSafe && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
+            safePrUrl = parsed.href;
+          }
+        } catch (_) {}
+      }
+      extEl.href = safePrUrl || "#";
     }
     if (bodyEl) {
       const repoLabel = pr.owner && pr.repo ? `${pr.owner}/${pr.repo}` : "";

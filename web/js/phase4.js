@@ -95,12 +95,13 @@
       });
       document.getElementById("p4-bv-save")?.addEventListener("click", () => {
         const imgEl = document.getElementById("p4-bv-img");
-        if (!imgEl || !imgEl.src || imgEl.classList.contains("hidden")) {
+        const safeSrc = imgEl ? this._sanitizeBrowserFrameDataUrl(imgEl.src, "") : "";
+        if (!imgEl || !safeSrc || imgEl.classList.contains("hidden")) {
           showToast?.(_t("暂无可保存的浏览器画面"));
           return;
         }
         const a = document.createElement("a");
-        a.href = imgEl.src;
+        a.href = safeSrc;
         a.download = `antigravity-browser-${Date.now()}.png`;
         document.body.appendChild(a);
         a.click();
@@ -301,6 +302,21 @@
       });
     },
 
+    _sanitizeBrowserFrameDataUrl(imageData, mimeType) {
+      if (typeof imageData !== "string") return "";
+      const trimmed = imageData.trim();
+      if (!trimmed) return "";
+      if (trimmed.startsWith("data:")) {
+        return /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed) ? trimmed : "";
+      }
+      const rawMime = String(mimeType || "image/jpeg").trim().toLowerCase();
+      const safeMime = /^image\/(?:png|jpeg|jpg|webp|gif)$/.test(rawMime)
+        ? (rawMime === "image/jpg" ? "image/jpeg" : rawMime)
+        : "image/jpeg";
+      if (!/^[A-Za-z0-9+/=\s]+$/.test(trimmed)) return "";
+      return `data:${safeMime};base64,${trimmed}`;
+    },
+
     async pullBrowserFrame() {
       if (!this._bv.sessionId || !this._bv.tabId || this._bv.pullingBrowserFrame) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
@@ -314,14 +330,16 @@
         if (d.widthPx > 0) this._bv.widthPx = d.widthPx;
         if (d.heightPx > 0) this._bv.heightPx = d.heightPx;
         if (d.imageData) {
-          const src = d.imageData.startsWith("data:") ? d.imageData : `data:${d.mimeType || "image/jpeg"};base64,${d.imageData}`;
-          const img = document.getElementById("p4-bv-img");
-          const loading = document.getElementById("p4-bv-loading");
-          if (img) {
-            img.src = src;
-            img.classList.remove("hidden");
+          const src = this._sanitizeBrowserFrameDataUrl(d.imageData, d.mimeType);
+          if (src) {
+            const img = document.getElementById("p4-bv-img");
+            const loading = document.getElementById("p4-bv-loading");
+            if (img) {
+              img.src = src;
+              img.classList.remove("hidden");
+            }
+            loading?.classList.add("hidden");
           }
-          loading?.classList.add("hidden");
         }
         if (d.tab?.url) {
           const urlEl = document.getElementById("p4-bv-url");
@@ -1531,6 +1549,7 @@
     },
 
     async refreshArtifactSnapshots(cascadeId, uri) {
+      const seq = (this._snapshotsSeq = (this._snapshotsSeq || 0) + 1);
       const btn = document.getElementById("btn-md-viewer-history");
       this._activeSnapshots = [];
       if (btn) btn.classList.add("hidden");
@@ -1538,6 +1557,7 @@
       try {
         const res = await fetch(`/gateway/artifacts/snapshots?cascadeId=${encodeURIComponent(cascadeId)}&artifactUri=${encodeURIComponent(uri)}`);
         const d = await res.json().catch(() => ({}));
+        if (seq !== this._snapshotsSeq) return;
         const list = Array.isArray(d.snapshots) ? d.snapshots : [];
         this._activeSnapshots = list;
         if (btn && list.length > 1) {

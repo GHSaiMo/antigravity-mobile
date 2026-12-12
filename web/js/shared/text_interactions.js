@@ -99,10 +99,14 @@
     const rawHref = String(linkEl.getAttribute("href") || "").trim();
     if (!rawHref) return { kind: "passthrough", reason: "empty-href" };
 
-    // 剥离控制字符与空白后再检查危险协议，防止 javascript:/data:/vbscript: 绕过
-    const schemeCheck = rawHref.replace(/[\u0000-\u001F\s]+/g, "").toLowerCase();
+    // 剥离控制字符与空白后再检查危险协议及 protocol-relative 绕过（如 //evil.com、/\t/evil.com）
+    const noCtrl = rawHref.replace(/[\u0000-\u001F\u007F]+/g, "");
+    const schemeCheck = noCtrl.replace(/\s+/g, "").toLowerCase();
     if (schemeCheck.startsWith("javascript:") || schemeCheck.startsWith("data:") || schemeCheck.startsWith("vbscript:")) {
       return { kind: "unsafe", href: rawHref, reason: "unsafe-scheme" };
+    }
+    if (/^(?:\/\/|\\\\|\/\\|\\\/)/.test(noCtrl)) {
+      return { kind: "unsafe", href: rawHref, reason: "protocol-relative-url" };
     }
 
     if (typeof linkEl.hasAttribute === "function") {
@@ -115,7 +119,7 @@
       if (cl.contains("markdown-file-link") || cl.contains("plan-btn-link")) return { kind: "workspace-doc", href: rawHref, reason: "workspace-class" };
       if (cl.contains("file-link") || cl.contains("slash-skill-link") || cl.contains("wx-file-card")) return { kind: "internal", href: rawHref, reason: "internal-class" };
     }
-    if (/^(?:[#/?]|\.\.?\/)/.test(rawHref)) return { kind: "internal", href: rawHref, reason: "relative-or-hash" };
+    if (/^(?:[#/?]|\.\.?\/)/.test(noCtrl)) return { kind: "internal", href: rawHref, reason: "relative-or-hash" };
     if (!/^https?:\/\//i.test(rawHref)) return { kind: "passthrough", href: rawHref, reason: "non-http-scheme" };
 
     let parsed;

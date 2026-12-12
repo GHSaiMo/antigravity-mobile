@@ -77,6 +77,8 @@
     });
   }
 
+  let openSeq = 0;
+
   async function open(cascadeId, stepIndex, promptPreview = "", opts = {}) {
     if (!cascadeId) return;
     const stepNum = Number(stepIndex);
@@ -84,6 +86,7 @@
       window.showToast?.(_t("无法定位该轮次的撤回步骤索引"));
       return;
     }
+    const reqSeq = ++openSeq;
     const isUserMsg = (opts?.kind || "user") === "user";
     const hasMediaOrFiles = Boolean(opts?.hasMediaOrFiles);
 
@@ -104,8 +107,8 @@
           <div id="mgy-revert-body" style="padding:14px 16px calc(18px + env(safe-area-inset-bottom, 0px));display:flex;flex-direction:column;gap:12px;max-height:76dvh;overflow-y:auto;"></div>
         </div>`;
       document.body.appendChild(overlay);
-      overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.classList.add("hidden"); });
-      overlay.querySelector("#btn-revert-close")?.addEventListener("click", () => overlay.classList.add("hidden"));
+      overlay.addEventListener("click", (e) => { if (e.target === overlay) { openSeq++; overlay.classList.add("hidden"); } });
+      overlay.querySelector("#btn-revert-close")?.addEventListener("click", () => { openSeq++; overlay.classList.add("hidden"); });
     }
 
     const titleEl = overlay.querySelector(".sheet-title");
@@ -126,9 +129,11 @@
         body: JSON.stringify({ cascadeId, stepIndex: stepNum }),
       });
       const data = await res.json().catch(() => ({}));
+      if (reqSeq !== openSeq || overlay.classList.contains("hidden")) return;
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       preview = data;
     } catch (err) {
+      if (reqSeq !== openSeq || overlay.classList.contains("hidden")) return;
       bodyEl.innerHTML = `
         <div class="sheet-state">
           <p style="color:var(--ios-red,#ff453a);">${_esc(_t("获取回滚预览失败: ") + (err?.message || ""))}</p>

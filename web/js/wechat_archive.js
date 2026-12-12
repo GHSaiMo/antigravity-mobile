@@ -163,6 +163,7 @@ function formatWeChatBytes(bytes) {
 const WeChatArchiveModal = (() => {
   let modalEl = null;
   let currentUri = "";
+  let openSeq = 0;
   let currentFileName = "";
   let currentArchive = null;
   let searchQuery = "";
@@ -282,8 +283,10 @@ const WeChatArchiveModal = (() => {
   function downloadRawZip() {
     if (!currentUri) return;
     const rawUrl = resolveMediaRawUrl(currentUri);
+    if (typeof isSafeURL === "function" && !isSafeURL(rawUrl)) return;
     const a = document.createElement("a");
     a.href = rawUrl;
+    a.rel = "noopener noreferrer";
     a.download = currentFileName || "聊天记录.zip";
     document.body.appendChild(a);
     a.click();
@@ -353,7 +356,8 @@ const WeChatArchiveModal = (() => {
     }
 
     bodyEl.innerHTML = list.map(m => {
-      const color = WECHAT_AVATAR_PALETTE[Math.abs(m.color_index || 0) % WECHAT_AVATAR_PALETTE.length];
+      const colorIdx = Math.abs(Math.trunc(Number(m.color_index) || 0)) % WECHAT_AVATAR_PALETTE.length;
+      const color = WECHAT_AVATAR_PALETTE[colorIdx] || WECHAT_AVATAR_PALETTE[0];
       return `
         <div class="wx-msg-row">
           <div class="wx-avatar" style="background:${color};">${escapeHtml(m.sender_initial || "?")}</div>
@@ -370,6 +374,7 @@ const WeChatArchiveModal = (() => {
   }
 
   async function open(uri, fileName) {
+    const reqSeq = ++openSeq;
     const el = ensureModal();
     currentUri = uri;
     currentFileName = fileName || (uri.split("/").pop() || "聊天记录.zip");
@@ -398,6 +403,7 @@ const WeChatArchiveModal = (() => {
         params.set("cascade_id", activeCascadeId);
       }
       const resp = await fetch(`/api/v1/files/wechat-chat?${params.toString()}`);
+      if (reqSeq !== openSeq || el.classList.contains("hidden")) return;
       if (!resp.ok) {
         let errObj = null;
         try { errObj = await resp.json(); } catch (_) {}
@@ -407,6 +413,7 @@ const WeChatArchiveModal = (() => {
         throw new Error((errObj && (errObj.message || errObj.error)) || `HTTP ${resp.status}`);
       }
       const data = await resp.json();
+      if (reqSeq !== openSeq || el.classList.contains("hidden")) return;
       if (!data.is_wechat_archive) {
         close();
         downloadRawZip();
@@ -417,6 +424,7 @@ const WeChatArchiveModal = (() => {
       if (subEl) subEl.textContent = data.date_range || currentFileName;
       renderMessages();
     } catch (err) {
+      if (reqSeq !== openSeq || el.classList.contains("hidden")) return;
       if (bodyEl) {
         bodyEl.innerHTML = `
           <div class="wx-error">
@@ -429,6 +437,7 @@ const WeChatArchiveModal = (() => {
   }
 
   function close() {
+    openSeq++;
     if (!modalEl) return;
     modalEl.classList.add("hidden");
     modalEl.querySelectorAll("video").forEach(v => { try { v.pause(); } catch (_) {} });

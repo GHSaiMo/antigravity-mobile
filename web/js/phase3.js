@@ -1916,11 +1916,20 @@
           this._renderNewSheetSubView();
 
           let failCount = 0;
+          let clonePollInFlight = false;
+          if (state.pollTimer) {
+            clearInterval(state.pollTimer);
+            state.pollTimer = 0;
+          }
           state.pollTimer = setInterval(async () => {
-            if (this._newSheetSubState !== state) {
+            const sheetNew = document.getElementById("sheet-new");
+            if (this._newSheetSubState !== state || (sheetNew && sheetNew.classList.contains("hidden"))) {
               clearInterval(state.pollTimer);
+              state.pollTimer = 0;
               return;
             }
+            if (clonePollInFlight) return;
+            clonePollInFlight = true;
             try {
               const stRes = await fetch(`/gateway/projects/clone/status?jobId=${encodeURIComponent(state.jobId)}`);
               const st = await stRes.json();
@@ -1961,6 +1970,8 @@
                 state.error = "查询克隆进度失败: " + (pollErr.message || "");
                 this._renderNewSheetSubView();
               }
+            } finally {
+              clonePollInFlight = false;
             }
           }, 500);
         } catch (err) {
@@ -3279,6 +3290,12 @@
             }
           } catch (_) {}
         };
+        ws.onerror = () => {
+          if (gen !== this._dictateGen) return;
+          if (this.isDictating) {
+            this.stopDictation({ immediate: true });
+          }
+        };
         ws.onclose = () => {
           if (gen !== this._dictateGen) return;
           if (this._dictateInterim) {
@@ -3287,6 +3304,9 @@
             applyTranscript(this._dictateCommitted);
           }
           if (this.dictateWs === ws) this.dictateWs = null;
+          if (this.isDictating || this.dictateStream || this.dictateCtx) {
+            this.stopDictation({ immediate: true });
+          }
         };
 
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -3314,7 +3334,7 @@
     },
 
     stopDictation({ immediate = false } = {}) {
-      if (!this.isDictating && !this.dictateWs && !this.dictateStream) return;
+      if (!this.isDictating && !this.dictateWs && !this.dictateStream && !this.dictateCtx) return;
       const wasDictating = this.isDictating;
       this.isDictating = false;
       document.getElementById("btn-send")?.classList.remove("dictating");
@@ -3376,6 +3396,7 @@
       const cleaned = String(text || "").trim();
       if (!cleaned) return;
       this.stopNarration();
+      const seq = (this._narrateSeq = (this._narrateSeq || 0) + 1);
       const bar = document.getElementById("narration-bar");
       const title = document.getElementById("narration-title");
       bar?.classList.remove("hidden");
@@ -3389,12 +3410,14 @@
         });
         if (!res.ok) throw new Error("HTTP " + res.status);
         const blob = await res.blob();
+        if (seq !== this._narrateSeq) return;
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         this.narrationAudio = audio;
         this.narrationBlobUrl = url;
         if (title) title.textContent = typeof t === "function" ? t("🔊 正在语音播报") : "🔊 正在语音播报";
-        document.getElementById("btn-narr-toggle").textContent = typeof t === "function" ? t("暂停") : "暂停";
+        const toggleBtn = document.getElementById("btn-narr-toggle");
+        if (toggleBtn) toggleBtn.textContent = typeof t === "function" ? t("暂停") : "暂停";
         audio.onended = () => {
           this.stopNarration();
         };
@@ -3404,10 +3427,11 @@
         try {
           await audio.play();
         } catch (playErr) {
-          this.stopNarration();
+          if (this.narrationAudio === audio) this.stopNarration();
           throw playErr;
         }
       } catch (_) {
+        if (seq !== this._narrateSeq) return;
         if (this.narrationBlobUrl) {
           try { URL.revokeObjectURL(this.narrationBlobUrl); } catch (_) {}
           this.narrationBlobUrl = "";
@@ -3463,7 +3487,10 @@
     },
 
     stopNarration() {
+      this._narrateSeq = (this._narrateSeq || 0) + 1;
       if (this.narrationAudio) {
+        try { this.narrationAudio.onended = null; } catch (_) {}
+        try { this.narrationAudio.onerror = null; } catch (_) {}
         try { this.narrationAudio.pause(); } catch (_) {}
         try { this.narrationAudio.removeAttribute?.("src"); } catch (_) {}
         this.narrationAudio = null;
@@ -3544,6 +3571,22 @@
           if (texts.length) return texts.join("\n");
         }
         return "";
+      };
+
+      const embedRateBuckets = typeof WeakMap === "function" ? new WeakMap() : null;
+      const allowEmbedAction = (frame, bucketKey, maxHits, windowMs) => {
+        if (!embedRateBuckets || !frame) return true;
+        const now = Date.now();
+        let perFrame = embedRateBuckets.get(frame);
+        if (!perFrame) {
+          perFrame = new Map();
+          embedRateBuckets.set(frame, perFrame);
+        }
+        const stamps = (perFrame.get(bucketKey) || []).filter((ts) => now - ts < windowMs);
+        if (stamps.length >= maxHits) return false;
+        stamps.push(now);
+        perFrame.set(bucketKey, stamps);
+        return true;
       };
 
       window.addEventListener("message", async (e) => {
@@ -3631,6 +3674,14 @@
             sourceFrame.style.height = `${Math.max(160, Math.min(Math.ceil(h), 520))}px`;
           }
         } else if (action === "ui/open-link") {
+          if (typeof navigator !== "undefined" && navigator.userActivation && !navigator.userActivation.isActive) {
+            reply(false, null, "User activation required to open links");
+            return;
+          }
+          if (!allowEmbedAction(sourceFrame, "open-link", 5, 10000)) {
+            reply(false, null, "Too many open-link requests");
+            return;
+          }
           const rawUrl = typeof params.url === "string" ? params.url.trim() : "";
           try {
             const parsedUrl = new URL(rawUrl);
@@ -3649,6 +3700,10 @@
           // Ignore any iframe-supplied cascadeId; lock strictly to the embed's bound active conversation.
           if (!cardCascadeId || cardCascadeId !== activeCascadeId) {
             reply(false, null, "Cross-session message denied");
+            return;
+          }
+          if (!allowEmbedAction(sourceFrame, "send-message", 8, 15000)) {
+            reply(false, null, "Too many message requests");
             return;
           }
           try {

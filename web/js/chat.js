@@ -2249,6 +2249,7 @@ function resolveLiveTranslatedText(raw) {
   if (activeLiveTextTranslationsCascadeId && activeCascadeId && activeLiveTextTranslationsCascadeId !== activeCascadeId) {
     return raw;
   }
+  if (!Object.prototype.hasOwnProperty.call(activeLiveTextTranslations, trimmed)) return raw;
   const translated = activeLiveTextTranslations[trimmed];
   return (typeof translated === "string" && translated.trim()) ? translated.trim() : raw;
 }
@@ -2280,8 +2281,9 @@ async function loadEarlierSteps(cascadeId) {
   if (!streamEl) return;
 
   const pageSize = 120;
-  const nextOffset = Math.max(0, win.loadedOffset - pageSize);
-  const reqLimit = win.loadedOffset - nextOffset;
+  const reqEndOffset = win.loadedOffset;
+  const nextOffset = Math.max(0, reqEndOffset - pageSize);
+  const reqLimit = reqEndOffset - nextOffset;
   if (reqLimit <= 0) return;
 
   setStepsWindowState(cascadeId, { loading: true });
@@ -2296,6 +2298,12 @@ async function loadEarlierSteps(cascadeId) {
     const payload = await resp.json();
     if (activeCascadeId !== cascadeId) {
       setStepsWindowState(cascadeId, { loading: false });
+      return;
+    }
+    const liveWin = getStepsWindowState(cascadeId);
+    if (!liveWin || liveWin.loadedOffset !== reqEndOffset) {
+      setStepsWindowState(cascadeId, { loading: false });
+      updateLoadEarlierStepsBanner(streamEl, cascadeId);
       return;
     }
     const earlierSteps = Array.isArray(payload.steps) ? payload.steps : [];
@@ -2600,6 +2608,7 @@ async function connectStreamWs(cascadeId, opts = {}) {
     activeWs = ws;
 
     ws.onopen = () => {
+      if (activeWs !== ws) return;
       // WS successfully established: stop HTTP polling fallback & reset backoff
       wsReconnectAttempts = 0;
       if (pollTimer) {
@@ -2609,7 +2618,7 @@ async function connectStreamWs(cascadeId, opts = {}) {
     };
 
     ws.onmessage = (event) => {
-      if (activeCascadeId !== cascadeId) return;
+      if (activeWs !== ws || activeCascadeId !== cascadeId) return;
       try {
         const data = JSON.parse(event.data);
         if (data.type === "retry") {
@@ -2745,15 +2754,36 @@ async function connectStreamWs(cascadeId, opts = {}) {
     };
 
     ws.onerror = () => {
+      if (activeWs !== ws) return;
+      if (ws.readyState === WebSocket.CLOSED) return;
       fallbackToHttpPolling(cascadeId);
     };
 
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
+      if (activeWs !== ws) return;
+      activeWs = null;
+      if (ev && ev.code === 4401) {
+        // Explicit E2EE unauthenticated fail-closed: stop any polling/reconnect timers.
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        if (wsReconnectTimer) {
+          clearTimeout(wsReconnectTimer);
+          wsReconnectTimer = null;
+        }
+        return;
+      }
       if (activeCascadeId === cascadeId) {
         fallbackToHttpPolling(cascadeId);
         const delay = Math.min(1000 * Math.pow(1.5, wsReconnectAttempts), 15000);
         wsReconnectAttempts++;
+        if (wsReconnectTimer) {
+          clearTimeout(wsReconnectTimer);
+          wsReconnectTimer = null;
+        }
         wsReconnectTimer = setTimeout(() => {
+          wsReconnectTimer = null;
           if (activeCascadeId === cascadeId) {
             connectStreamWs(cascadeId);
           }
@@ -2782,19 +2812,30 @@ function fallbackToHttpPolling(cascadeId) {
 
 // HTTP stand-in for the stream: each poll downloads the whole raw trajectory (megabytes for long
 // sessions), so poll every tick only while the agent is running and at most every 10s when idle.
+let loadChatSeq = 0;
+let bgPollInFlight = false;
 function startFallbackPoll(cascadeId) {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
   let lastPollAt = Date.now();
   pollTimer = setInterval(() => {
     if (activeCascadeId !== cascadeId || document.visibilityState !== "visible") return;
+    if (bgPollInFlight) return;
     const summary = currentTrajectories[cascadeId];
     const running = summary?.status === "CASCADE_RUN_STATUS_RUNNING" || hasActiveRunningTasks(summary?.runningTasks);
     if (!running && Date.now() - lastPollAt < 10000) return;
     lastPollAt = Date.now();
-    loadChat(cascadeId, true);
+    bgPollInFlight = true;
+    Promise.resolve(loadChat(cascadeId, true)).finally(() => {
+      bgPollInFlight = false;
+    });
   }, 1500);
 }
 
 async function loadChat(cascadeId, isBackgroundPoll = false) {
+  const reqSeq = ++loadChatSeq;
   const streamEl = document.getElementById("messages-stream");
   initScrollListener();
 
@@ -2807,6 +2848,10 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
   try {
     const data = await rpc("GetCascadeTrajectory", { cascadeId });
     if (activeCascadeId !== cascadeId) return;
+    if (reqSeq !== loadChatSeq) return;
+    if (isBackgroundPoll && activeWs && activeWs.readyState === WebSocket.OPEN && activeWs.__cascadeId === cascadeId && activeWs.__steps) {
+      return;
+    }
     setChatSyncPillState("live");
     const traj = data.trajectory || {};
     const steps = traj.steps || [];
@@ -4166,7 +4211,12 @@ function clearChatMemoryCaches() {
   if (typeof chatScrollBookmarks !== "undefined" && chatScrollBookmarks?.clear) chatScrollBookmarks.clear();
   if (typeof delta2FallbackCascades !== "undefined" && delta2FallbackCascades?.clear) delta2FallbackCascades.clear();
   if (typeof scheduledTaskCascadeMap !== "undefined" && scheduledTaskCascadeMap?.clear) scheduledTaskCascadeMap.clear();
-  if (typeof pendingOptimisticSendsByCascade !== "undefined" && pendingOptimisticSendsByCascade?.clear) pendingOptimisticSendsByCascade.clear();
+  if (typeof pendingOptimisticSendsByCascade !== "undefined") {
+    for (const entry of pendingOptimisticSendsByCascade.values()) {
+      revokeOptimisticEntryBlobUrls(entry);
+    }
+    if (pendingOptimisticSendsByCascade?.clear) pendingOptimisticSendsByCascade.clear();
+  }
   if (typeof recentlyDeliveredUserMsgByCascade !== "undefined") {
     for (const entry of recentlyDeliveredUserMsgByCascade.values()) {
       if (entry?.timer) clearTimeout(entry.timer);
@@ -6048,8 +6098,21 @@ window.hasActiveSendDelivery = function hasActiveSendDelivery(cascadeId) {
   return false;
 };
 
+function revokeOptimisticEntryBlobUrls(entry) {
+  if (!entry || !Array.isArray(entry.images) || typeof revokeMediaBlobUrl !== "function") return;
+  for (const img of entry.images) {
+    if (img && img.previewUrl) {
+      revokeMediaBlobUrl(img.previewUrl);
+    }
+  }
+}
+
 window.recordPendingOptimisticSend = function recordPendingOptimisticSend(cascadeId, entry) {
   if (!cascadeId || !entry) return;
+  const prev = pendingOptimisticSendsByCascade.get(cascadeId);
+  if (prev && prev.id !== entry.id) {
+    revokeOptimisticEntryBlobUrls(prev);
+  }
   const normalized = {
     ...entry,
     deliveryStatus: entry.deliveryStatus || "sending",
@@ -6112,11 +6175,14 @@ function scheduleRecentlyDeliveredUserMessage(cascadeId, itemId, holdMs) {
   });
 }
 
-window.clearPendingOptimisticSend = function clearPendingOptimisticSend(cascadeId, id = null) {
+window.clearPendingOptimisticSend = function clearPendingOptimisticSend(cascadeId, id = null, opts = null) {
   if (!cascadeId) return;
   const cur = pendingOptimisticSendsByCascade.get(cascadeId);
   if (!cur) return;
   if (id && cur.id !== id) return;
+  if (!opts || opts.revokeBlobs !== false) {
+    revokeOptimisticEntryBlobUrls(cur);
+  }
   pendingOptimisticSendsByCascade.delete(cascadeId);
 };
 
@@ -6171,6 +6237,7 @@ function renderMessages(steps, isRunning = false, options = null) {
           }
         }
       }
+      revokeOptimisticEntryBlobUrls(pending);
       pendingOptimisticSendsByCascade.delete(activeCascadeId);
     } else if (!items.some((it) => it && it.id === pending.id)) {
       items.push({

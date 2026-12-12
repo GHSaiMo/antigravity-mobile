@@ -555,6 +555,7 @@
   let lastPullAt = 0;
   let pullingPromise = null;
   let activeComposerProvider = null;
+  let clearEpoch = 0;
 
   function bumpSeq(scopeKey) {
     const next = (localMutSeq.get(scopeKey) || 0) + 1;
@@ -1005,6 +1006,7 @@
     persistLocalNow();
     notify({ type: "deleted", scopeKey, reason });
 
+    const reqEpoch = clearEpoch;
     try {
       const qs = new URLSearchParams({
         scopeKey,
@@ -1018,8 +1020,10 @@
         method: "DELETE",
         credentials: "same-origin",
       });
+      if (reqEpoch !== clearEpoch) return null;
       if (res.ok) {
         const data = await res.json().catch(() => null);
+        if (reqEpoch !== clearEpoch) return null;
         if (data) {
           if (data.draft) {
             const norm = normalizeRemoteDraft(data.draft);
@@ -1266,6 +1270,7 @@
     const bodyStr = JSON.stringify(payload);
     const useKeepalive = Boolean(keepalive) && bodyStr.length < MAX_KEEPALIVE_BYTES;
 
+    const reqEpoch = clearEpoch;
     if (!keepalive) {
       inFlightPushes.add(scopeKey);
     }
@@ -1277,8 +1282,10 @@
         headers: { "Content-Type": "application/json" },
         body: bodyStr,
       });
+      if (reqEpoch !== clearEpoch) return null;
 
       const data = await res.json().catch(() => null);
+      if (reqEpoch !== clearEpoch) return null;
       if (!data || typeof data !== "object") {
         return null;
       }
@@ -1405,12 +1412,14 @@
       return null;
     } finally {
       if (!keepalive) {
-        inFlightPushes.delete(scopeKey);
-        if (repushNeeded.has(scopeKey)) {
-          repushNeeded.delete(scopeKey);
-          const cur = store.drafts[scopeKey];
-          if (cur && (cur.dirty || cur.clearPending)) {
-            scheduleRemotePush(scopeKey);
+        if (reqEpoch === clearEpoch) {
+          inFlightPushes.delete(scopeKey);
+          if (repushNeeded.has(scopeKey)) {
+            repushNeeded.delete(scopeKey);
+            const cur = store.drafts[scopeKey];
+            if (cur && (cur.dirty || cur.clearPending)) {
+              scheduleRemotePush(scopeKey);
+            }
           }
         }
       }
@@ -1420,13 +1429,14 @@
   async function pullScope(scopeKeyRaw) {
     const scopeKey = normalizeScopeKey(scopeKeyRaw);
     if (!scopeKey) return null;
+    const reqEpoch = clearEpoch;
     try {
       const res = await window.fetch(`${ENDPOINT}?scopeKey=${encodeURIComponent(scopeKey)}`, {
         credentials: "same-origin",
       });
-      if (!res.ok) return null;
+      if (reqEpoch !== clearEpoch || !res.ok) return null;
       const data = await res.json().catch(() => null);
-      if (!data || typeof data !== "object") return null;
+      if (reqEpoch !== clearEpoch || !data || typeof data !== "object") return null;
       if (data.cloudDraftSend === true) {
         supportsCloudDraftSend = true;
       }
@@ -1448,14 +1458,15 @@
     if (pullingPromise) return pullingPromise;
     lastPullAt = now;
 
+    const reqEpoch = clearEpoch;
     pullingPromise = (async () => {
       try {
         const useSince = !full && store.globalRev > 0;
         const url = useSince ? `${ENDPOINT}?sinceRev=${encodeURIComponent(String(store.globalRev))}` : ENDPOINT;
         const res = await window.fetch(url, { credentials: "same-origin" });
-        if (!res.ok) return null;
+        if (reqEpoch !== clearEpoch || !res.ok) return null;
         const data = await res.json().catch(() => null);
-        if (!data || typeof data !== "object") return null;
+        if (reqEpoch !== clearEpoch || !data || typeof data !== "object") return null;
 
         if (data.cloudDraftSend === true) {
           supportsCloudDraftSend = true;
@@ -1507,7 +1518,9 @@
       } catch (_) {
         return null;
       } finally {
-        pullingPromise = null;
+        if (reqEpoch === clearEpoch) {
+          pullingPromise = null;
+        }
       }
     })();
 
@@ -1734,6 +1747,10 @@
   }
 
   function clearAllLocal() {
+    clearEpoch++;
+    pullingPromise = null;
+    inFlightPushes.clear();
+    repushNeeded.clear();
     for (const tid of remoteTimers.values()) clearTimeout(tid);
     remoteTimers.clear();
     if (localPersistTimer) {

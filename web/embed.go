@@ -45,9 +45,11 @@ type gzipResponseWriter struct {
 
 func shouldSkipGzipForHeaders(status int, h http.Header) bool {
 	ct := strings.ToLower(h.Get("Content-Type"))
-	return status == http.StatusNoContent || status == http.StatusNotModified ||
+	return status == http.StatusNoContent || status == http.StatusResetContent ||
+		status == http.StatusNotModified || status == http.StatusPartialContent ||
 		(status >= 100 && status < 200) ||
 		h.Get("Content-Encoding") != "" ||
+		h.Get("Content-Range") != "" ||
 		strings.HasPrefix(ct, "application/connect+") ||
 		strings.HasPrefix(ct, "application/grpc") ||
 		strings.HasPrefix(ct, "text/event-stream") ||

@@ -1129,7 +1129,10 @@
             }
           } catch (_) {}
         }
-        clearStoredCreds();
+        const curCreds = getStoredCreds();
+        if (curCreds && curCreds.deviceId === creds.deviceId && curCreds.keyB64 === creds.keyB64) {
+          clearStoredCreds();
+        }
       }
       return outerResp;
     }
@@ -1211,11 +1214,23 @@
         } catch (_) {}
       }
       if (isExplicitGatewayAuthHdr || (isGatewayAuthReject && !isUpstreamSubroute)) {
-        clearStoredCreds();
+        const curCreds = getStoredCreds();
+        if (curCreds && curCreds.deviceId === creds.deviceId && curCreds.keyB64 === creds.keyB64) {
+          clearStoredCreds();
+        }
       }
     }
-    return new Response(status === 204 || status === 304 ? null : respBody, {
-      status,
+    const numericStatus = Number(status);
+    if (!Number.isInteger(numericStatus) || numericStatus < 200 || numericStatus > 599) {
+      return new Response("Invalid E2EE response status", { status: 502 });
+    }
+    const isNullBody =
+      numericStatus === 204 ||
+      numericStatus === 205 ||
+      numericStatus === 304 ||
+      reqNorm.method === "HEAD";
+    return new Response(isNullBody ? null : respBody, {
+      status: numericStatus,
       headers: respHeaders,
     });
   }
@@ -1571,6 +1586,7 @@
     }
 
     close(code, reason) {
+      if (this.readyState >= NativeWebSocket.CLOSING) return;
       this.readyState = NativeWebSocket.CLOSING;
       this._pendingSends.length = 0;
       try {
@@ -1915,7 +1931,7 @@
           return Promise.resolve(this.sock);
         }
         if (this.sockPromise) return this.sockPromise;
-        this.sockPromise = new Promise((resolve, reject) => {
+        const p = new Promise((resolve, reject) => {
           let opened = false;
           const proto = window.location.protocol === "https:" ? "wss://" : "ws://";
           const qs = this.nodeKey ? ("?mgy_node=" + encodeURIComponent(this.nodeKey)) : "";
@@ -1973,11 +1989,14 @@
             }
           };
           ws.onerror = () => {
-            if (!opened) reject(new TypeError("sidecar rpc-mux unavailable"));
+            if (!opened) {
+              if (this.sockPromise === p) this.sockPromise = null;
+              reject(new TypeError("sidecar rpc-mux unavailable"));
+            }
           };
           ws.onclose = () => {
             if (this.sock === ws) this.sock = null;
-            this.sockPromise = null;
+            if (this.sockPromise === p) this.sockPromise = null;
             if (!opened) {
               reject(new TypeError("sidecar rpc-mux closed"));
               return;
@@ -1985,7 +2004,11 @@
             this.failAll(new TypeError("sidecar rpc-mux network error"));
           };
         });
-        return this.sockPromise;
+        this.sockPromise = p;
+        p.catch(() => {
+          if (this.sockPromise === p) this.sockPromise = null;
+        });
+        return p;
       },
     };
     sidecarMuxClients.set(key, client);
@@ -2092,17 +2115,32 @@
         },
         head(h) {
           if (closed || settled) return;
-          settled = true;
-          const status = Number(h && h.status) || 200;
-          const noBody = status === 101 || status === 204 || status === 205 || status === 304;
+          const rawStatus = h && h.status !== undefined ? Number(h.status) : 200;
+          if (!Number.isInteger(rawStatus) || rawStatus < 200 || rawStatus > 599) {
+            client.removeStream(id);
+            sendCancel();
+            entry.fail(new RangeError("Invalid mux response status"));
+            return;
+          }
+          const noBody = rawStatus === 204 || rawStatus === 205 || rawStatus === 304;
           const respHeaders = buildMuxResponseHeaders(h && h.headers);
+          let responseObj;
+          try {
+            responseObj = new Response(noBody ? null : bodyStream, { status: rawStatus, headers: respHeaders });
+          } catch (err) {
+            client.removeStream(id);
+            sendCancel();
+            entry.fail(err);
+            return;
+          }
+          settled = true;
           if (noBody) {
             closed = true;
             cleanupListeners();
             client.removeStream(id);
             try { ctrl.close(); } catch (_) {}
           }
-          resolve(new Response(noBody ? null : bodyStream, { status, headers: respHeaders }));
+          resolve(responseObj);
         },
         chunk(b) {
           if (closed) return;
