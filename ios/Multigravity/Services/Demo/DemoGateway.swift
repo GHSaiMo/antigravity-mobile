@@ -234,8 +234,9 @@ final class DemoGateway: @unchecked Sendable {
     struct Conversation {
         let id: String
         var title: String
-        let workspaceName: String
-        let workspaceUri: String
+        var workspaceName: String
+        var workspaceUri: String
+        var projectId: String? = nil
         var status: String
         var duration: String
         var messages: [Message]
@@ -428,6 +429,9 @@ final class DemoGateway: @unchecked Sendable {
             if c.pinned {
                 annotations["pinned"] = true
             }
+            if let pid = c.projectId, !pid.isEmpty {
+                annotations["projectId"] = pid
+            }
             if !c.unread {
                 annotations["lastUserViewTime"] = nowIso
             }
@@ -484,10 +488,27 @@ final class DemoGateway: @unchecked Sendable {
         return ["trajectorySummaries": summaries]
     }
 
-    func projectsPayload() -> [[String: Any]] {
+    private var archivedProjectIds: Set<String> = []
+
+    func setProjectArchived(id: String, archived: Bool) {
         lock.lock()
         defer { lock.unlock() }
-        return projects.map { p in
+        let clean = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        if archived {
+            archivedProjectIds.insert(clean)
+        } else {
+            archivedProjectIds.remove(clean)
+        }
+    }
+
+    func projectsPayload(includeArchived: Bool = false, archivedOnly: Bool = false) -> [[String: Any]] {
+        lock.lock()
+        defer { lock.unlock() }
+        return projects.compactMap { p in
+            let isArch = archivedProjectIds.contains(p.id)
+            if archivedOnly && !isArch { return nil }
+            if !includeArchived && !archivedOnly && isArch { return nil }
             let matches: (Conversation) -> Bool = { c in
                 guard !c.isSubagent else { return false }
                 if !p.isWorkspace {
@@ -504,6 +525,7 @@ final class DemoGateway: @unchecked Sendable {
                 "uri": p.workspaceUri,
                 "path": p.path,
                 "isWorkspace": p.isWorkspace,
+                "archived": isArch,
                 "sessionCount": count,
                 "lastActive": Self.iso(latest)
             ]
@@ -2019,13 +2041,27 @@ final class DemoGateway: @unchecked Sendable {
         conversations[idx].queuedMessages.removeAll { ($0["id"] as? String) == messageId }
     }
 
-    func updateAnnotations(cascadeId: String, title: String?, markedAsUnread: Bool?, pinned: Bool?) {
+    func updateAnnotations(cascadeId: String, title: String?, markedAsUnread: Bool?, pinned: Bool?, projectId: String? = nil) {
         lock.lock()
         defer { lock.unlock() }
         guard let idx = conversations.firstIndex(where: { $0.id == cascadeId }) else { return }
         if let title, !title.isEmpty { conversations[idx].title = title }
         if let markedAsUnread { conversations[idx].unread = markedAsUnread }
         if let pinned { conversations[idx].pinned = pinned }
+        if let projectId {
+            let trimmed = projectId.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed == "outside-of-project" || trimmed.isEmpty {
+                conversations[idx].projectId = nil
+                conversations[idx].workspaceUri = ""
+                conversations[idx].workspaceName = "Chat"
+            } else {
+                conversations[idx].projectId = trimmed
+                if let proj = projects.first(where: { $0.id == trimmed }) {
+                    conversations[idx].workspaceUri = proj.workspaceUri
+                    conversations[idx].workspaceName = proj.alias ?? proj.name
+                }
+            }
+        }
     }
 
     func deleteConversation(cascadeId: String) {

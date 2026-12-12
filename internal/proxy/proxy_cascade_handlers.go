@@ -1486,6 +1486,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 			Pinned           *bool   `json:"pinned,omitempty"`
 			Archived         *bool   `json:"archived,omitempty"`
 			Starred          *bool   `json:"starred,omitempty"`
+			ProjectID        *string `json:"projectId,omitempty"`
 			PermissionPreset *string `json:"permissionPreset,omitempty"`
 		} `json:"annotations"`
 		MergeAnnotations *bool `json:"mergeAnnotations,omitempty"`
@@ -1560,6 +1561,11 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 					writeAnnotationStarredInDir(agHomeDir, cid, *payload.Annotations.Starred)
 				}
 			}
+			p.invalidateAllTrajectories()
+		}
+
+		if payload.Annotations.ProjectID != nil {
+			p.invalidateProjectsListCache()
 			p.invalidateAllTrajectories()
 		}
 

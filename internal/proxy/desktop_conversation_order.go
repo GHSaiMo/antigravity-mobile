@@ -122,17 +122,17 @@ var desktopConversationOrderPatches = []desktopOrderPatch{
 	},
 	{
 		name: "unindexed_folder_sort_lock",
-		re:   regexp.MustCompile(`(h==="last_updated"\|\|h==="last_user_prompt"\?([a-zA-Z0-9_$]+)\.sort\(\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)=>[a-zA-Z0-9_$]+\.lastUpdated!==[a-zA-Z0-9_$]+\.lastUpdated\?[a-zA-Z0-9_$]+\.lastUpdated-\s*[a-zA-Z0-9_$]+\.lastUpdated:(?:[a-zA-Z0-9_$]+\.sortLabel\.localeCompare\([a-zA-Z0-9_$]+\.sortLabel\)|[a-zA-Z0-9_$]+\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\))\):[a-zA-Z0-9_$]+\.sort\((?:\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\)=>[a-zA-Z0-9_$]+\.sortLabel\.localeCompare\([a-zA-Z0-9_$]+\.sortLabel\)|[a-zA-Z0-9_$]+)\))`),
+		re:   regexp.MustCompile(`(h==="last_updated"\|\|h==="last_user_prompt"\?([a-zA-Z0-9_$]+)\.sort\(\(([a-zA-Z0-9_$]+),\s*([a-zA-Z0-9_$]+)\)=>[a-zA-Z0-9_$]+\.lastUpdated!==[a-zA-Z0-9_$]+\.lastUpdated\?[a-zA-Z0-9_$]+\.lastUpdated-\s*[a-zA-Z0-9_$]+\.lastUpdated:(?:[a-zA-Z0-9_$]+\.sortLabel\.localeCompare\([a-zA-Z0-9_$]+\.sortLabel\)|[a-zA-Z0-9_$]+\([a-zA-Z0-9_$]+,\s*[a-zA-Z0-9_$]+\))\):[a-zA-Z0-9_$]+\.sort\((?:\([a-zA-Z0-9_$]+,\s*[a-zA-Z0-9_$]+\)=>[a-zA-Z0-9_$]+\.sortLabel\.localeCompare\([a-zA-Z0-9_$]+\.sortLabel\)|[a-zA-Z0-9_$]+)\))`),
 		repl: `mgyDesktopConversationOrder.lockFolderOrder?mgyDesktopConversationOrder.sortUnindexedFolders(${2},d):(${1})`,
 	},
 	{
 		name: "pinned_workspaces_sidebar_flag",
-		re:   regexp.MustCompile(`(\[[a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\]=[a-zA-Z0-9_$]+\(\),([a-zA-Z0-9_$]+)=a==="sidebar")&&[a-zA-Z0-9_$]+(,[a-zA-Z0-9_$]+=\(0,[a-zA-Z0-9_$]+\.useMemo\)\(\(\)=>)`),
+		re:   regexp.MustCompile(`(\[[a-zA-Z0-9_$]+,\s*[a-zA-Z0-9_$]+\]=[a-zA-Z0-9_$]+\(\),\s*([a-zA-Z0-9_$]+)=a==="sidebar")&&[a-zA-Z0-9_$]+(,\s*[a-zA-Z0-9_$]+=\(0,[a-zA-Z0-9_$]+\.useMemo\)\(\(\)=>)`),
 		repl: `${1}${3}`,
 	},
 	{
 		name: "pinned_workspace_context_flag",
-		re:   regexp.MustCompile(`([a-zA-Z0-9_$]+=)[a-zA-Z0-9_$]+\(\)&&([a-zA-Z0-9_$]+&&[a-zA-Z0-9_$]+&&[a-zA-Z0-9_$]+!=="outside-of-project"\?[a-zA-Z0-9_$]+:void 0)`),
+		re:   regexp.MustCompile(`([a-zA-Z0-9_$]+=)[a-zA-Z0-9_$]+\(\)&&([a-zA-Z0-9_$]+&&[a-zA-Z0-9_$]+&&[a-zA-Z0-9_$]+!==\s*"outside-of-project"\?[a-zA-Z0-9_$]+:void 0)`),
 		repl: `${1}${2}`,
 	},
 	{
@@ -152,7 +152,7 @@ var desktopConversationOrderPatches = []desktopOrderPatch{
 	},
 	{
 		name: "sortable_projects_hook_enable",
-		re:   regexp.MustCompile(`(new Map\([a-zA-Z0-9_$]+\.map\(\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\)=>\[[a-zA-Z0-9_$]+\.id,[a-zA-Z0-9_$]+\]\)\),\[[a-zA-Z0-9_$]+\]\),([a-zA-Z0-9_$]+)=([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+),)[a-zA-Z0-9_$]+(,([a-zA-Z0-9_$]+)\))`),
+		re:   regexp.MustCompile(`(new Map\([a-zA-Z0-9_$]+\.map\(\([a-zA-Z0-9_$]+,\s*[a-zA-Z0-9_$]+\)=>\[[a-zA-Z0-9_$]+\.id,\s*[a-zA-Z0-9_$]+\]\)\),\[[a-zA-Z0-9_$]+\]\),\s*([a-zA-Z0-9_$]+)=([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+),\s*([a-zA-Z0-9_$]+),\s*)[a-zA-Z0-9_$]+(,\s*([a-zA-Z0-9_$]+)\))`),
 		repl: `${1}!0${6}`,
 	},
 	{
@@ -167,7 +167,7 @@ var desktopConversationOrderPatches = []desktopOrderPatch{
 	},
 	{
 		name: "pinned_row_indicator_indented",
-		re:   regexp.MustCompile(`(b==="sidebar"&&[a-zA-Z0-9_$]+&&)([a-zA-Z0-9_$]+)(&&[a-zA-Z0-9_$]+\.createElement\([a-zA-Z0-9_$]+,\{name:"keep",size:14,className:"text-muted-foreground shrink-0","data-testid":"conversation-pinned-indicator"\}\))`),
+		re:   regexp.MustCompile(`(b==="sidebar"&&[a-zA-Z0-9_$]+&&)([a-zA-Z0-9_$]+)(&&[a-zA-Z0-9_$]+\.createElement\([a-zA-Z0-9_$]+,\{name:"keep",\s*size:14,\s*className:"text-muted-foreground shrink-0",\s*"data-testid":"conversation-pinned-indicator"\}\))`),
 		repl: `${1}(${2}||__MGY_INDENTED__)${3}`,
 	},
 	{

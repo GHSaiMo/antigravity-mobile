@@ -4696,8 +4696,34 @@ function bindConversationDragAndFolderControls(listEl) {
   });
 }
 
-function openArchivedConversationsModal() {
+const archivedProjectsState = {
+  items: [],
+  loading: false,
+  loaded: false,
+  tab: "conversations",
+};
+
+async function loadArchivedProjectsList() {
+  archivedProjectsState.loading = true;
+  try {
+    const resp = await fetch("/gateway/projects?archived=only", { credentials: "same-origin" });
+    if (resp.ok) {
+      const data = await resp.json();
+      archivedProjectsState.items = Array.isArray(data) ? data : [];
+    } else {
+      archivedProjectsState.items = [];
+    }
+    archivedProjectsState.loaded = true;
+  } catch (_) {
+    archivedProjectsState.items = [];
+  } finally {
+    archivedProjectsState.loading = false;
+  }
+}
+
+function openArchivedConversationsModal(initialTab = "conversations") {
   const _tr = (s) => (typeof t === "function" ? t(s) : s);
+  archivedProjectsState.tab = initialTab === "projects" ? "projects" : "conversations";
   let modal = document.getElementById("mgy-archived-modal");
   if (!modal) {
     modal = document.createElement("div");
@@ -4708,6 +4734,10 @@ function openArchivedConversationsModal() {
         <div class="mgy-archived-header">
           <h3 class="mgy-archived-title"></h3>
           <button type="button" class="mgy-archived-close" aria-label="${escapeHtml(_tr("关闭"))}">✕</button>
+        </div>
+        <div class="mgy-archived-tabs" role="tablist">
+          <button type="button" class="mgy-archived-tab active" data-arch-tab="conversations">${escapeHtml(_tr("会话"))}</button>
+          <button type="button" class="mgy-archived-tab" data-arch-tab="projects">${escapeHtml(_tr("项目"))}</button>
         </div>
         <div class="mgy-archived-search-wrap">
           <input type="search" class="mgy-archived-search" placeholder="${escapeHtml(_tr("搜索归档会话"))}" />
@@ -4724,9 +4754,20 @@ function openArchivedConversationsModal() {
     modal.addEventListener("click", (ev) => {
       if (ev.target === modal) closeModal();
     });
+    modal.querySelectorAll("[data-arch-tab]").forEach((tabBtn) => {
+      tabBtn.addEventListener("click", () => {
+        const nextTab = tabBtn.getAttribute("data-arch-tab") === "projects" ? "projects" : "conversations";
+        if (archivedProjectsState.tab === nextTab) return;
+        archivedProjectsState.tab = nextTab;
+        renderArchivedConversationsModalBody();
+        if (nextTab === "projects") {
+          loadArchivedProjectsList().then(() => renderArchivedConversationsModalBody()).catch(() => {});
+        }
+      });
+    });
     modal.querySelector(".mgy-archived-search")?.addEventListener("input", () => {
       renderArchivedConversationsModalBody();
-      if (serverArchivedCount !== null) {
+      if (archivedProjectsState.tab === "conversations" && serverArchivedCount !== null) {
         clearTimeout(archivedPageState.modalTimer);
         const modalQuery = String(modal.querySelector(".mgy-archived-search")?.value || "").trim();
         archivedPageState.modalTimer = setTimeout(() => {
@@ -4741,7 +4782,9 @@ function openArchivedConversationsModal() {
   if (searchInp) searchInp.value = "";
   modal.classList.remove("hidden");
   renderArchivedConversationsModalBody();
-  if (serverArchivedCount !== null) {
+  if (archivedProjectsState.tab === "projects") {
+    loadArchivedProjectsList().then(() => renderArchivedConversationsModalBody()).catch(() => {});
+  } else if (serverArchivedCount !== null) {
     loadArchivedConversationsPage(true, "").then(() => renderArchivedConversationsModalBody()).catch(() => {});
   }
 }
@@ -4750,8 +4793,80 @@ function renderArchivedConversationsModalBody() {
   const modal = document.getElementById("mgy-archived-modal");
   if (!modal || modal.classList.contains("hidden")) return;
   const _tr = (s) => (typeof t === "function" ? t(s) : s);
-  const rawModalQ = String(modal.querySelector(".mgy-archived-search")?.value || "").trim();
+  const activeTab = archivedProjectsState.tab === "projects" ? "projects" : "conversations";
+  modal.querySelectorAll("[data-arch-tab]").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-arch-tab") === activeTab);
+  });
+  const searchInp = modal.querySelector(".mgy-archived-search");
+  if (searchInp) {
+    searchInp.placeholder = _tr(activeTab === "projects" ? "搜索已归档项目" : "搜索归档会话");
+  }
+  const rawModalQ = String(searchInp?.value || "").trim();
   const q = rawModalQ.toLowerCase();
+  const titleEl = modal.querySelector(".mgy-archived-title");
+  const listEl = modal.querySelector(".mgy-archived-list");
+  if (!listEl) return;
+
+  if (activeTab === "projects") {
+    const allProjs = archivedProjectsState.items || [];
+    const filteredProjs = q
+      ? allProjs.filter((p) => {
+          const nm = String(p.alias || p.name || "").toLowerCase();
+          const pt = String(p.path || p.uri || "").toLowerCase();
+          return nm.includes(q) || pt.includes(q);
+        })
+      : allProjs;
+    if (titleEl) titleEl.textContent = _tr("已归档项目") + ` (${allProjs.length})`;
+    if (archivedProjectsState.loading && allProjs.length === 0) {
+      listEl.innerHTML = `<div class="loading-state" style="padding:28px 12px;"><div class="ios-spinner"></div><p>${escapeHtml(_tr("正在加载已归档项目…"))}</p></div>`;
+      return;
+    }
+    if (filteredProjs.length === 0) {
+      listEl.innerHTML = `<div class="empty-state" style="padding:28px 12px;"><p>${escapeHtml(_tr(q ? "未找到匹配的已归档项目" : "暂无已归档项目"))}</p></div>`;
+      return;
+    }
+    listEl.innerHTML = filteredProjs.map((p) => {
+      const idEsc = escapeHtml(p.id || "");
+      const name = p.alias || p.name || p.id || "";
+      const meta = p.path || (p.isVirtual ? _tr("虚拟项目") : p.uri || "");
+      return `
+        <div class="mgy-archived-row">
+          <div class="mgy-archived-row-main">
+            <div class="mgy-archived-row-title" data-i18n-skip="1">${escapeHtml(name)}</div>
+            <div class="mgy-archived-row-meta" data-i18n-skip="1">${escapeHtml(meta)}</div>
+          </div>
+          <button type="button" class="mgy-archived-unarchive-btn" data-arch-proj-restore="${idEsc}">${escapeHtml(_tr("取消归档"))}</button>
+        </div>
+      `;
+    }).join("");
+    listEl.querySelectorAll("[data-arch-proj-restore]").forEach((btn) => {
+      btn.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const pid = btn.getAttribute("data-arch-proj-restore");
+        if (!pid) return;
+        btn.disabled = true;
+        try {
+          const res = await fetch("/gateway/projects/archive", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: pid, archived: false }),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          archivedProjectsState.items = archivedProjectsState.items.filter((x) => x.id !== pid);
+          renderArchivedConversationsModalBody();
+          if (typeof fetchNewProjects === "function") fetchNewProjects();
+          if (typeof loadConversations === "function") loadConversations();
+          showToast?.(_tr("已取消归档项目"));
+        } catch (_) {
+          btn.disabled = false;
+          showToast?.(_tr("取消归档项目失败"));
+        }
+      });
+    });
+    return;
+  }
+
   const localArchived = Object.entries(currentTrajectories || {})
     .filter(([, info]) => !isSubagentSummary(info) && !info?.isSideQuestion && Boolean(info?.annotations?.archived))
     .map(([id, info]) => ({ id, ...info }));
@@ -4765,10 +4880,7 @@ function renderArchivedConversationsModalBody() {
       })
     : source;
   const totalCount = Math.max(serverArchivedCount ?? 0, source.length);
-  const titleEl = modal.querySelector(".mgy-archived-title");
   if (titleEl) titleEl.textContent = _tr(`已归档会话 (${totalCount})`);
-  const listEl = modal.querySelector(".mgy-archived-list");
-  if (!listEl) return;
   if (archivedPageState.loading && source.length === 0) {
     listEl.innerHTML = `<div class="loading-state" style="padding:28px 12px;"><div class="ios-spinner"></div><p>${escapeHtml(_tr("正在加载归档会话…"))}</p></div>`;
     return;

@@ -1799,6 +1799,20 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 
 		meta, _ := s["trajectoryMetadata"].(map[string]interface{})
 		curPID, _ := meta["projectId"].(string)
+		annPID := ""
+		if annMap, ok := s["annotations"].(map[string]interface{}); ok {
+			if rawAnnPID, ok := annMap["projectId"].(string); ok {
+				annPID = strings.TrimSpace(rawAnnPID)
+			}
+		}
+		if annPID != "" {
+			curPID = annPID
+			if meta == nil {
+				meta = make(map[string]interface{})
+			}
+			meta["projectId"] = annPID
+			s["trajectoryMetadata"] = meta
+		}
 		var sourceMeta map[string]interface{}
 		if meta != nil {
 			sourceMeta, _ = meta["sourceMetadata"].(map[string]interface{})
@@ -1809,9 +1823,17 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			s["cloud"] = true
 		}
 
-		wsRes := resolveWorkspace(curPID, wsURIs, sourceMeta)
+		// When a conversation was explicitly moved via annotations.projectId (Antigravity 2.40.0),
+		// honor the target project or outside-of-project instead of letting stale workspaceUris pull it back.
+		effectiveWSURIs := wsURIs
+		if annPID == "outside-of-project" {
+			effectiveWSURIs = nil
+		}
+		wsRes := resolveWorkspace(curPID, effectiveWSURIs, sourceMeta)
 		setCachedCascadeScheduled(id, wsRes.IsScheduledTask)
-		if wsRes.IsScheduledTask {
+		if annPID == "outside-of-project" {
+			s["workspaceName"] = "Chat"
+		} else if wsRes.IsScheduledTask {
 			s["isScheduledTask"] = true
 			if (curPID == "" || curPID == "outside-of-project") && wsRes.ProjectID != "" {
 				if meta == nil {
@@ -1827,7 +1849,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			s["workspaceName"] = "Chat"
 		} else {
 			resolvedPID, resolvedWSName := wsRes.ProjectID, wsRes.WorkspaceName
-			if (curPID == "" || curPID == "outside-of-project" || sidecarProjectIDs[curPID]) && len(wsURIs) > 0 {
+			if annPID == "" && (curPID == "" || curPID == "outside-of-project" || sidecarProjectIDs[curPID]) && len(wsURIs) > 0 {
 				if resolvedPID == "" {
 					resolvedPID = lazyMatchProjectID(wsURIs)
 					if resolvedPID != "" && resolvedWSName == "" {

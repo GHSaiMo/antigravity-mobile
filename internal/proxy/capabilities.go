@@ -103,6 +103,8 @@ var Features = []Feature{
 	{ID: "gemini_api_key", RPCs: []string{"GetGeminiApiKeyStatus", "SetGeminiApiKey"}},
 	{ID: "admin_controls", RPCs: []string{"FetchAdminControls"}},
 	{ID: "banked_resets", RPCs: []string{"ClaimBankedQuotaReset"}},
+	{ID: "native_memory", RPCs: []string{"ListNativeMemories", "GetNativeMemory", "PutNativeMemory", "DeleteNativeMemory", "ClearNativeMemories"}},
+	{ID: "project_archive", RPCs: []string{"SetProjectArchived"}},
 	{ID: "remote_tools", RPCs: []string{"CreateProject", "UpdateAgentRemoteSession", "UploadRemoteSkill", "DeleteRemoteSkill", "ListRemotePlugins", "DisconnectRemotePlugin", "SetDefaultRemotePlugin"}},
 }
 

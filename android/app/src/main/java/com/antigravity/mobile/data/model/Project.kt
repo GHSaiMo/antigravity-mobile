@@ -16,6 +16,7 @@ data class ProjectItem(
     val sessionCount: Int = 0,
     val lastActive: String? = null,
     val isCloud: Boolean = false,
+    val archived: Boolean = false,
     val backend: String? = null
 ) {
     val id: String

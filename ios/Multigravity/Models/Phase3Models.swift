@@ -509,6 +509,11 @@ public struct MemoryRuleItem: Codable, Hashable, Sendable, Identifiable {
     public let path: String
     public let content: String
     public let readOnly: Bool?
+    public let source: String?
+    public let nativeScope: String?
+    public let nativePath: String?
+    public let etag: String?
+    public let description: String?
 
     public var isReadOnly: Bool { readOnly ?? false }
 }

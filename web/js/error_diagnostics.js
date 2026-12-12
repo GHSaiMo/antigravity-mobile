@@ -659,6 +659,25 @@
     }
 
     if (
+      lower.includes("daily voice dictation limit") ||
+      lower.includes("dictation limit")
+    ) {
+      return {
+        category: "rate_limited",
+        severity: "warning",
+        title: tr("今日语音听写额度已达上限"),
+        summary: tr("Antigravity 语音听写今日使用量已达到上限，请稍后再试或切换文字输入。"),
+        checks: [
+          tr("等待每日听写配额重置后再使用语音听写"),
+          tr("可暂时改用系统键盘语音输入或文字输入继续对话")
+        ],
+        primaryAction: "dismiss",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: false
+      };
+    }
+
+    if (
       sc === 429 ||
       code === "upstream_rate_limited" ||
       code === "tunnel_busy" ||

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -41,6 +42,8 @@ fun PromptJumpStepper(
     isAtTop: Boolean,
     isAtLastTurn: Boolean,
     compactBottomOnly: Boolean = false,
+    canJumpTop: Boolean = !isAtTop,
+    onForceJumpTop: (() -> Unit)? = null,
     onJumpPrevious: () -> Unit,
     onJumpNextOrBottom: () -> Unit,
     onForceJumpBottom: () -> Unit,
@@ -55,6 +58,32 @@ fun PromptJumpStepper(
         verticalArrangement = Arrangement.spacedBy(7.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        if (!compactBottomOnly && onForceJumpTop != null && canJumpTop) {
+            Box(
+                modifier = Modifier
+                    .size(buttonSize)
+                    .shadow(elevation = 4.dp, shape = CircleShape)
+                    .clip(CircleShape)
+                    .background(colors.surfaceVariant.copy(alpha = 0.88f))
+                    .border(width = 0.5.dp, color = colors.border.copy(alpha = 0.18f), shape = CircleShape)
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onForceJumpTop()
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardDoubleArrowUp,
+                    contentDescription = "回到顶部".loc,
+                    modifier = Modifier.size(19.dp),
+                    tint = colors.textPrimary
+                )
+            }
+        }
         if (!compactBottomOnly && totalTurns >= 2) {
             // 上一轮提问
             Box(

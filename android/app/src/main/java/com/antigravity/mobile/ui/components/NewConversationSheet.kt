@@ -15,7 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WorkOutline
 import androidx.compose.material.icons.outlined.Cloud
@@ -65,6 +67,7 @@ fun NewConversationSheet(
     onRefreshProjects: () -> Unit = {},
     onSelectProject: (ProjectItem) -> Unit,
     onEditProjectAlias: (ProjectItem) -> Unit = {},
+    onArchiveProject: ((ProjectItem) -> Unit)? = null,
     onStartWorktreeSession: ((ProjectItem) -> Unit)? = null,
     onCloneGitHubRepo: ((String) -> Unit)? = null,
     onAddLocalWorkspace: (suspend (String) -> String?)? = null,
@@ -573,27 +576,81 @@ fun NewConversationSheet(
     }
 
     longPressedProject?.let { proj ->
+        val canArchiveProj = onArchiveProject != null &&
+            !proj.rawId.isNullOrBlank() &&
+            proj.rawId != "outside-of-project"
         AlertDialog(
             onDismissRequest = { longPressedProject = null },
             containerColor = colors.surface,
-            title = { Text(proj.displayName) },
-            text = { Text("选择工作区操作：".loc) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val target = proj
-                    longPressedProject = null
-                    onStartWorktreeSession?.invoke(target)
-                }) {
-                    Text("在独立 Worktree 开启会话".loc)
+            title = {
+                Text(
+                    text = proj.displayName,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (onStartWorktreeSession != null && !proj.isCloud && !proj.isVirtualProject) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val target = proj
+                                    longPressedProject = null
+                                    onStartWorktreeSession.invoke(target)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.WorkOutline, contentDescription = null, tint = colors.accentIndigo, modifier = Modifier.size(18.dp))
+                            Text("在独立 Worktree 开启会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                val target = proj
+                                longPressedProject = null
+                                onEditProjectAlias(target)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                        Text("设置工作区备注".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                    }
+                    if (canArchiveProj) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val target = proj
+                                    longPressedProject = null
+                                    onArchiveProject?.invoke(target)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.Inventory2, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                            Text("归档项目".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
+                    }
                 }
             },
-            dismissButton = {
-                TextButton(onClick = {
-                    val target = proj
-                    longPressedProject = null
-                    onEditProjectAlias(target)
-                }) {
-                    Text("设置工作区备注".loc)
+            confirmButton = {
+                TextButton(onClick = { longPressedProject = null }) {
+                    Text("取消".loc, color = colors.textSecondary)
                 }
             }
         )

@@ -47,6 +47,10 @@ private nonisolated struct ArchiveAnnotationsPayload: Encodable, Sendable {
     let archived: Bool
 }
 
+private nonisolated struct MoveProjectAnnotationsPayload: Encodable, Sendable {
+    let projectId: String
+}
+
 extension APIClient {
     // Conditional conversation-list fetch supporting ETag / 304 Not Modified, X-Exclude-Archived, and X-Hub-Partial-Nodes.
     public func fetchConversationsConditional(
@@ -345,6 +349,16 @@ extension APIClient {
         let body = ConversationAnnotationUpdateReq(
             cascadeIds: [cascadeId],
             annotations: ArchiveAnnotationsPayload(archived: archived),
+            mergeAnnotations: true
+        )
+        _ = try await rpc(method: "UpdateConversationAnnotations", body: body, baseURL: baseURL) as EmptyResponse
+    }
+
+    /// Move a top-level conversation into another project or out of its current project ("outside-of-project").
+    public func moveConversationToProject(cascadeId: String, projectId: String, baseURL: URL) async throws {
+        let body = ConversationAnnotationUpdateReq(
+            cascadeIds: [cascadeId],
+            annotations: MoveProjectAnnotationsPayload(projectId: projectId),
             mergeAnnotations: true
         )
         _ = try await rpc(method: "UpdateConversationAnnotations", body: body, baseURL: baseURL) as EmptyResponse

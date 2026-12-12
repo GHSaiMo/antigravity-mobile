@@ -13,6 +13,7 @@ public struct PromptJumpStepperView: View {
     public let onJumpPrevious: () -> Void
     public let onJumpNextOrBottom: () -> Void
     public let onForceJumpBottom: () -> Void
+    public let onForceJumpTop: (() -> Void)?
     
     public init(
         currentTurn: Int,
@@ -22,7 +23,8 @@ public struct PromptJumpStepperView: View {
         compactBottomOnly: Bool = false,
         onJumpPrevious: @escaping () -> Void,
         onJumpNextOrBottom: @escaping () -> Void,
-        onForceJumpBottom: @escaping () -> Void
+        onForceJumpBottom: @escaping () -> Void,
+        onForceJumpTop: (() -> Void)? = nil
     ) {
         self.currentTurn = currentTurn
         self.totalTurns = totalTurns
@@ -32,11 +34,35 @@ public struct PromptJumpStepperView: View {
         self.onJumpPrevious = onJumpPrevious
         self.onJumpNextOrBottom = onJumpNextOrBottom
         self.onForceJumpBottom = onForceJumpBottom
+        self.onForceJumpTop = onForceJumpTop
     }
     
     public var body: some View {
         let buttonSize: CGFloat = compactBottomOnly ? 38 : 40
         VStack(spacing: 7) {
+            if !compactBottomOnly && !isAtTop, let onForceJumpTop {
+                // 独立「回到顶部」圆钮：双上箭头，一键跳回开场 Prompt
+                Button(action: {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onForceJumpTop()
+                }) {
+                    Image(systemName: "chevron.up.2")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Color.accentColor)
+                        .frame(width: buttonSize, height: buttonSize)
+                        .background(.regularMaterial)
+                        .clipShape(Circle())
+                        .overlay(
+                            Circle()
+                                .stroke(Color.accentColor.opacity(0.36), lineWidth: 0.85)
+                        )
+                        .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2.5)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("mgy.quickJumpTopButton")
+                .accessibilityLabel(String(localized: "回到顶部"))
+            }
+
             if !compactBottomOnly && totalTurns >= 2 {
                 // 上一轮提问
                 Button(action: {

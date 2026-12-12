@@ -1357,10 +1357,30 @@ function initPromptJumpStepper() {
   if (!stepperEl || stepperEl.dataset.inited) return;
   stepperEl.dataset.inited = "true";
 
+  const btnTop = document.getElementById("pjs-btn-top");
   const btnUp = document.getElementById("pjs-btn-up");
   const btnDown = document.getElementById("pjs-btn-down");
   const btnBottom = document.getElementById("pjs-btn-bottom");
   const streamEl = document.getElementById("messages-stream");
+
+  const scrollSmoothToTop = () => {
+    autoFollowStream = false;
+    if (chatEntryScrollContext) chatEntryScrollContext.hasUserManuallyScrolled = true;
+    wakePromptJumpStepper();
+    markProgrammaticStreamScroll(450);
+    streamEl.scrollTo({ top: 0, behavior: "smooth" });
+    setTimeout(() => {
+      updatePromptJumpStepperStateOnly();
+      if (activeCascadeId) scheduleLiveChatBookmarkCapture(activeCascadeId);
+    }, 480);
+  };
+
+  if (btnTop) {
+    btnTop.addEventListener("mousedown", (e) => e.preventDefault());
+    btnTop.addEventListener("click", () => {
+      scrollSmoothToTop();
+    });
+  }
 
   const scrollSmoothToBottom = () => {
     autoFollowStream = true;
@@ -1471,13 +1491,14 @@ function getVisibleTurnIndex(userRows, streamEl, preReadScrollTop, preReadStream
   return bestIdx;
 }
 
-function applyPromptJumpStepperButtons(currentIdx, totalTurns, compactBottomOnly = false) {
+function applyPromptJumpStepperButtons(currentIdx, totalTurns, compactBottomOnly = false, scrollTop = 0) {
   const isSingleTurn = totalTurns < 2;
   const isAtTop = currentIdx <= 0;
   const isAtLastTurn = isSingleTurn || currentIdx >= totalTurns - 1;
+  const showBackToTop = !compactBottomOnly && scrollTop > 480;
 
   const stepperEl = document.getElementById("prompt-jump-stepper");
-  const sig = `${isSingleTurn ? 1 : 0}|${isAtTop ? 1 : 0}|${isAtLastTurn ? 1 : 0}|${compactBottomOnly ? 1 : 0}`;
+  const sig = `${isSingleTurn ? 1 : 0}|${isAtTop ? 1 : 0}|${isAtLastTurn ? 1 : 0}|${compactBottomOnly ? 1 : 0}|${showBackToTop ? 1 : 0}`;
   if (stepperEl && stepperEl.dataset.pjsSig === sig) {
     return;
   }
@@ -1486,9 +1507,14 @@ function applyPromptJumpStepperButtons(currentIdx, totalTurns, compactBottomOnly
     stepperEl.classList.toggle("is-compact-bottom", Boolean(compactBottomOnly));
   }
 
+  const btnTop = document.getElementById("pjs-btn-top");
   const btnUp = document.getElementById("pjs-btn-up");
   const btnDown = document.getElementById("pjs-btn-down");
   const btnBottom = document.getElementById("pjs-btn-bottom");
+
+  if (btnTop) {
+    btnTop.classList.toggle("hidden", !showBackToTop);
+  }
 
   if (btnUp) {
     btnUp.classList.toggle("hidden", compactBottomOnly || isSingleTurn);
@@ -1515,7 +1541,7 @@ function updatePromptJumpStepperStateOnly() {
   const userRows = getCachedStreamUserRows(streamEl);
   const totalTurns = userRows.length;
   const currentIdx = totalTurns >= 2 ? getVisibleTurnIndex(userRows, streamEl) : 0;
-  applyPromptJumpStepperButtons(currentIdx, totalTurns, isInputFocused);
+  applyPromptJumpStepperButtons(currentIdx, totalTurns, isInputFocused, streamEl.scrollTop);
   if (totalTurns >= 2) {
     window.MgyTurnOutline?.syncFromVisibleUserRow?.(userRows[currentIdx], currentIdx);
   }
@@ -1547,7 +1573,7 @@ function updatePromptJumpStepper() {
   }
 
   const currentIdx = totalTurns >= 2 ? getVisibleTurnIndex(userRows, streamEl, scrollTop, streamEl.offsetTop) : 0;
-  applyPromptJumpStepperButtons(currentIdx, totalTurns, isInputFocused);
+  applyPromptJumpStepperButtons(currentIdx, totalTurns, isInputFocused, scrollTop);
   if (totalTurns >= 2) {
     window.MgyTurnOutline?.syncFromVisibleUserRow?.(userRows[currentIdx], currentIdx);
   }

@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -97,8 +98,9 @@ object DemoGateway {
     private data class DemoConversation(
         val id: String,
         var title: String,
-        val workspaceName: String,
-        val workspaceUri: String,
+        var workspaceName: String,
+        var workspaceUri: String,
+        var projectId: String? = null,
         var status: String, // "ACTION", "RUNNING", "IDLE"
         val branch: String,
         var pinned: Boolean,
@@ -125,7 +127,8 @@ object DemoGateway {
         val name: String,
         var alias: String? = null,
         val uri: String,
-        val path: String
+        val path: String,
+        var archived: Boolean = false
     )
 
     private var initializedLang: String? = null
@@ -764,9 +767,13 @@ object DemoGateway {
             })
 
             path == "/gateway/projects" && method == "GET" -> {
+                val includeArchived = url.queryParameter("include_archived") == "1" || url.queryParameter("include_archived") == "true"
+                val archivedOnly = url.queryParameter("archived") == "only" || url.queryParameter("archived") == "true"
                 val arr = synchronized(lock) {
                     buildJsonArray {
                         for (p in projects) {
+                            if (archivedOnly && !p.archived) continue
+                            if (!includeArchived && !archivedOnly && p.archived) continue
                             val count = conversations.values.count { it.workspaceUri == p.uri }
                             add(buildJsonObject {
                                 put("id", p.id)
@@ -775,6 +782,7 @@ object DemoGateway {
                                 put("uri", p.uri)
                                 put("path", p.path)
                                 put("isWorkspace", true)
+                                put("archived", p.archived)
                                 put("sessionCount", count)
                                 put("lastActive", isoNowOffset(-2))
                             })
@@ -782,6 +790,21 @@ object DemoGateway {
                     }
                 }
                 HttpResponseData(200, body = arr.toString())
+            }
+
+            path == "/gateway/projects/archive" && method == "POST" -> {
+                val obj = parseBody(requestBody)
+                val targetId = obj?.get("id")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val archived = obj?.get("archived")?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: true
+                synchronized(lock) {
+                    projects.find { it.id == targetId }?.archived = archived
+                }
+                notifyListMutated()
+                jsonOk(buildJsonObject {
+                    put("ok", true)
+                    put("id", targetId)
+                    put("archived", archived)
+                })
             }
 
             path == "/gateway/projects/alias" -> {
@@ -979,6 +1002,7 @@ object DemoGateway {
             path.endsWith("/UpdateConversationAnnotations") -> {
                 val obj = parseBody(requestBody)
                 val cid = obj?.get("cascadeId")?.jsonPrimitive?.contentOrNull
+                    ?: (obj?.get("cascadeIds") as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull
                 val ann = obj?.get("annotations")?.jsonObject
                 if (!cid.isNullOrBlank() && ann != null) {
                     synchronized(lock) {
@@ -986,6 +1010,20 @@ object DemoGateway {
                         if (conv != null) {
                             ann["pinned"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()?.let { conv.pinned = it }
                             ann["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { conv.title = it }
+                            ann["projectId"]?.jsonPrimitive?.contentOrNull?.trim()?.let { pid ->
+                                if (pid == "outside-of-project" || pid.isEmpty()) {
+                                    conv.projectId = null
+                                    conv.workspaceUri = ""
+                                    conv.workspaceName = "Chat"
+                                } else {
+                                    conv.projectId = pid
+                                    val targetProj = projects.find { it.id == pid }
+                                    if (targetProj != null) {
+                                        conv.workspaceUri = targetProj.uri
+                                        conv.workspaceName = targetProj.alias ?: targetProj.name
+                                    }
+                                }
+                            }
                         }
                     }
                     notifyListMutated()
@@ -1229,6 +1267,7 @@ object DemoGateway {
                                 }
                                 put("annotations", buildJsonObject {
                                     put("pinned", c.pinned)
+                                    c.projectId?.takeIf { it.isNotBlank() }?.let { put("projectId", it) }
                                 })
                                 put("needsInput", c.needsInput)
                                 put("workspaceName", c.workspaceName)

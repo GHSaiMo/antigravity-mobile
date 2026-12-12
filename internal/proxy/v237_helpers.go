@@ -82,11 +82,14 @@ func truncateGraphemeSafe(s string, maxClusters int, suffix string) string {
 // AdminControlsSnapshot mirrors the subset of Antigravity 2.37.0 FetchAdminControlsResponse
 // enforced on mobile/web clients (marketplace/plugin availability & permission preset locks).
 type AdminControlsSnapshot struct {
-	Applicable             bool   `json:"applicable,omitempty"`
-	PluginsDisabled        bool   `json:"pluginsDisabled,omitempty"`
-	MarketplaceDisabled    bool   `json:"marketplaceDisabled,omitempty"`
-	PermissionPresetLocked bool   `json:"permissionPresetLocked,omitempty"`
-	MaxPermissionPreset    string `json:"maxPermissionPreset,omitempty"`
+	Applicable                bool   `json:"applicable,omitempty"`
+	PluginsDisabled           bool   `json:"pluginsDisabled,omitempty"`
+	MarketplaceDisabled       bool   `json:"marketplaceDisabled,omitempty"`
+	PermissionPresetLocked    bool   `json:"permissionPresetLocked,omitempty"`
+	MaxPermissionPreset       string `json:"maxPermissionPreset,omitempty"`
+	MaxRemotePermissionPreset string `json:"maxRemotePermissionPreset,omitempty"`
+	RemoteControlEnabled      *bool  `json:"remoteControlEnabled,omitempty"`
+	RemoteAgentsEnabled       *bool  `json:"remoteAgentsEnabled,omitempty"`
 }
 
 const adminControlsCacheTTL = 30 * time.Second
@@ -140,9 +143,14 @@ func (p *Proxy) fetchAdminControls(ctx context.Context) AdminControlsSnapshot {
 				MarketplaceDisabled bool `json:"marketplaceDisabled"`
 			} `json:"pluginControls"`
 			AgentControls *struct {
-				PermissionPresetLocked bool   `json:"permissionPresetLocked"`
-				MaxPermissionPreset    string `json:"maxPermissionPreset"`
+				PermissionPresetLocked    bool   `json:"permissionPresetLocked"`
+				MaxPermissionPreset       string `json:"maxPermissionPreset"`
+				MaxRemotePermissionPreset string `json:"maxRemotePermissionPreset"`
 			} `json:"agentControls"`
+			FeatureControls *struct {
+				RemoteControlEnabled *bool `json:"remoteControlEnabled"`
+				RemoteAgentsEnabled  *bool `json:"remoteAgentsEnabled"`
+			} `json:"featureControls"`
 		}
 		if json.Unmarshal(body, &raw) == nil {
 			snap.Applicable = raw.AdminControlsApplicable
@@ -153,6 +161,11 @@ func (p *Proxy) fetchAdminControls(ctx context.Context) AdminControlsSnapshot {
 			if raw.AgentControls != nil {
 				snap.PermissionPresetLocked = raw.AgentControls.PermissionPresetLocked
 				snap.MaxPermissionPreset = strings.TrimSpace(raw.AgentControls.MaxPermissionPreset)
+				snap.MaxRemotePermissionPreset = strings.TrimSpace(raw.AgentControls.MaxRemotePermissionPreset)
+			}
+			if raw.FeatureControls != nil {
+				snap.RemoteControlEnabled = raw.FeatureControls.RemoteControlEnabled
+				snap.RemoteAgentsEnabled = raw.FeatureControls.RemoteAgentsEnabled
 			}
 			shouldCache = true
 		}

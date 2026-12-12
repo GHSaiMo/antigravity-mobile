@@ -38,7 +38,8 @@ data class Annotations(
     val archived: Boolean? = null,
     val pinned: Boolean? = null,
     val starred: Boolean? = null,
-    val muted: Boolean? = null
+    val muted: Boolean? = null,
+    val projectId: String? = null
 )
 
 @Serializable
@@ -480,7 +481,8 @@ data class ConversationItem(
 
             val parentId = summary.parentConversationId ?: summary.trajectoryMetadata?.parentConversationId
             val depth = summary.nestingDepth ?: summary.trajectoryMetadata?.nestingDepth ?: 0
-            val projectId = summary.trajectoryMetadata?.projectId?.trim()?.takeIf { it.isNotEmpty() }
+            val projectId = summary.annotations?.projectId?.trim()?.takeIf { it.isNotEmpty() }
+                ?: summary.trajectoryMetadata?.projectId?.trim()?.takeIf { it.isNotEmpty() }
             val normalizedWsUri = wsUri.trim().takeIf { it.isNotEmpty() }
 
             return ConversationItem(

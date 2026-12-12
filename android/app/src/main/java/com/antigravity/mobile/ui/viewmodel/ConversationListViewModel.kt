@@ -622,6 +622,12 @@ class ConversationListViewModel(
     private val _archivedConversations = MutableStateFlow<List<ConversationItem>>(emptyList())
     val archivedConversations: StateFlow<List<ConversationItem>> = _archivedConversations.asStateFlow()
 
+    private val _archivedProjects = MutableStateFlow<List<ProjectItem>>(emptyList())
+    val archivedProjects: StateFlow<List<ProjectItem>> = _archivedProjects.asStateFlow()
+
+    private val _isLoadingArchivedProjects = MutableStateFlow(false)
+    val isLoadingArchivedProjects: StateFlow<Boolean> = _isLoadingArchivedProjects.asStateFlow()
+
     private val _archivedHasMore = MutableStateFlow(false)
     val archivedHasMore: StateFlow<Boolean> = _archivedHasMore.asStateFlow()
 
@@ -2087,6 +2093,8 @@ class ConversationListViewModel(
         _usesServerArchivedPagination.value = false
         archivedPageItems = emptyList()
         _archivedConversations.value = emptyList()
+        _archivedProjects.value = emptyList()
+        _isLoadingArchivedProjects.value = false
         archivedNextOffset = 0
         archivedLoadedQuery = ""
         _archivedCompletedQuery.value = ""
@@ -3132,6 +3140,78 @@ class ConversationListViewModel(
                 apiClient.updateProjectAlias(targetPath, trimmed).onFailure { err ->
                     Log.e("ConvListVM", "Failed to sync project alias to gateway: ${err.message}")
                 }
+            }
+        }
+    }
+
+    fun loadArchivedProjects() {
+        if (!prefs.isPaired()) return
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        _isLoadingArchivedProjects.value = true
+        viewModelScope.launch {
+            try {
+                apiClient.fetchArchivedProjects().onSuccess { list ->
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                    _archivedProjects.value = list
+                }.onFailure { err ->
+                    Log.w("ConvListVM", "Failed to load archived projects: ${err.message}")
+                }
+            } finally {
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                    _isLoadingArchivedProjects.value = false
+                }
+            }
+        }
+    }
+
+    fun setProjectArchived(projectId: String, archived: Boolean, onResult: ((Boolean) -> Unit)? = null) {
+        val cleanId = projectId.trim()
+        if (cleanId.isEmpty() || !prefs.isPaired()) {
+            onResult?.invoke(false)
+            return
+        }
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        viewModelScope.launch {
+            val res = apiClient.setProjectArchived(cleanId, archived)
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+            if (res.isSuccess) {
+                if (archived) {
+                    val moved = _projects.value.firstOrNull { (it.rawId ?: it.id) == cleanId }
+                    _projects.value = _projects.value.filterNot { (it.rawId ?: it.id) == cleanId }
+                    if (moved != null && _archivedProjects.value.none { (it.rawId ?: it.id) == cleanId }) {
+                        _archivedProjects.value = listOf(moved.copy(archived = true)) + _archivedProjects.value
+                    }
+                } else {
+                    _archivedProjects.value = _archivedProjects.value.filterNot { (it.rawId ?: it.id) == cleanId }
+                }
+                loadProjects()
+                loadArchivedProjects()
+                refresh()
+                onResult?.invoke(true)
+            } else {
+                Log.w("ConvListVM", "setProjectArchived($cleanId, $archived) failed: ${res.exceptionOrNull()?.message}")
+                onResult?.invoke(false)
+            }
+        }
+    }
+
+    fun moveConversationToProject(item: ConversationItem, targetProjectId: String, onResult: ((Boolean) -> Unit)? = null) {
+        if (item.isDraft || !prefs.isPaired()) {
+            onResult?.invoke(false)
+            return
+        }
+        val cleanPid = targetProjectId.trim().ifEmpty { "outside-of-project" }
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        viewModelScope.launch {
+            val res = apiClient.moveConversationToProject(item.id, cleanPid)
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+            if (res.isSuccess) {
+                refresh()
+                loadProjects()
+                onResult?.invoke(true)
+            } else {
+                Log.w("ConvListVM", "moveConversationToProject(${item.id}, $cleanPid) failed: ${res.exceptionOrNull()?.message}")
+                onResult?.invoke(false)
             }
         }
     }

@@ -1731,6 +1731,7 @@
         ? ""
         : `
             <button type="button" class="ios-actionsheet-btn" id="p4-cm-rename">${_esc(_t("重命名会话"))}</button>
+            <button type="button" class="ios-actionsheet-btn" id="p4-cm-move-project">${_esc(_t("移至项目"))}</button>
             <button type="button" class="ios-actionsheet-btn" id="p4-cm-star">${_esc(isStarred ? _t("取消星标") : _t("星标会话"))}</button>
             <button type="button" class="ios-actionsheet-btn" id="p4-cm-pin">${_esc(isPinned ? _t("取消置顶") : _t("置顶会话"))}</button>
             <button type="button" class="ios-actionsheet-btn" id="p4-cm-mute">${_esc(isMuted ? _t("取消静音") : _t("静音通知"))}</button>
@@ -1756,6 +1757,10 @@
         close();
         if (typeof openRenameAlert === "function") openRenameAlert(id, title);
       });
+      document.getElementById("p4-cm-move-project")?.addEventListener("click", () => {
+        close();
+        this.openMoveConversationToProject(id, title);
+      });
       document.getElementById("p4-cm-star")?.addEventListener("click", () => {
         close();
         this.toggleStarConversation(id, !isStarred);
@@ -1776,6 +1781,69 @@
         close();
         if (typeof openDeleteActionSheet === "function") openDeleteActionSheet(id);
       });
+    },
+
+    async openMoveConversationToProject(id, title) {
+      if (!id || currentTrajectories?.[id]?.isSideQuestion) return;
+      let projects = [];
+      try {
+        const res = await fetch("/gateway/projects", { credentials: "same-origin" });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) projects = data;
+        }
+      } catch (_) {}
+      const validProjects = projects.filter((p) => p && p.id && p.id !== "outside-of-project" && !p.archived);
+      const curProjId = String(currentTrajectories?.[id]?.trajectoryMetadata?.projectId || currentTrajectories?.[id]?.projectId || "").trim();
+      const normalizedCur = curProjId && curProjId !== "outside-of-project" ? curProjId : "";
+
+      const actions = validProjects.map((p) => {
+        const label = p.alias || p.name || p.id;
+        return {
+          id: p.id,
+          label: p.id === normalizedCur ? `✓ ${label}` : label,
+        };
+      });
+      if (normalizedCur) {
+        actions.push({ id: "outside-of-project", label: _t("移出项目") });
+      }
+      if (actions.length === 0) {
+        showToast?.(_t("暂无可移入的项目"));
+        return;
+      }
+      if (!window.MgyDialog?.actionSheet) return;
+      const picked = await window.MgyDialog.actionSheet({
+        title: _t("移至项目"),
+        subtitle: title || "",
+        actions,
+      });
+      if (!picked || picked === normalizedCur) return;
+      try {
+        await rpc("UpdateConversationAnnotations", {
+          cascadeIds: [id],
+          annotations: { projectId: picked },
+          mergeAnnotations: true,
+        });
+        if (currentTrajectories?.[id]) {
+          if (!currentTrajectories[id].trajectoryMetadata) currentTrajectories[id].trajectoryMetadata = {};
+          currentTrajectories[id].trajectoryMetadata.projectId = picked;
+          const targetProj = validProjects.find((p) => p.id === picked);
+          if (picked === "outside-of-project") {
+            currentTrajectories[id].workspaceName = "";
+            currentTrajectories[id].projectId = "";
+          } else if (targetProj) {
+            currentTrajectories[id].workspaceName = targetProj.alias || targetProj.name || "";
+            currentTrajectories[id].projectId = picked;
+          }
+          if (typeof renderConversationList === "function") {
+            renderConversationList(currentTrajectories, { forceReorder: true });
+          }
+        }
+        if (typeof loadConversations === "function") loadConversations();
+        showToast?.(picked === "outside-of-project" ? _t("已移出项目") : _t("已移至项目"));
+      } catch (_) {
+        showToast?.(_t("移动项目失败"));
+      }
     },
 
     async toggleMuteConversation(id, muted) {

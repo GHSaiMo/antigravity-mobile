@@ -78,6 +78,7 @@ type geminiProjectConfigFile struct {
 	ID               string `json:"id"`
 	Name             string `json:"name"`
 	IsWorkspaceOnly  bool   `json:"isWorkspaceOnly"`
+	Archived         bool   `json:"archived"`
 	ProjectResources *struct {
 		Resources []struct {
 			FolderURI string `json:"folderUri"`
@@ -442,6 +443,7 @@ func fetchProjectsFromGeminiConfig() []ProjectItem {
 						Path:        "",
 						IsWorkspace: false,
 						IsVirtual:   true,
+						Archived:    prj.Archived,
 						LastActive:  &modTime,
 					})
 				}
@@ -486,6 +488,7 @@ func fetchProjectsFromGeminiConfig() []ProjectItem {
 				URI:         norm,
 				Path:        parsedPath,
 				IsWorkspace: prj.IsWorkspaceOnly,
+				Archived:    prj.Archived,
 				LastActive:  &modTime,
 			})
 		}
@@ -1027,6 +1030,40 @@ func (p *Proxy) fetchOfficialProjects(port int, token string, sessionStats map[s
 		}
 	}
 
+	// Also include IDs reported by upstream ListProjects so archived or newly created projects
+	// absent from app_storage.json are still fetched via ReadProjects.
+	if port > 0 && p != nil {
+		lCtx, lCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		lReq, lErr := http.NewRequestWithContext(lCtx, http.MethodPost, fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/ListProjects", port), strings.NewReader("{}"))
+		if lErr == nil {
+			lReq.Header.Set("Content-Type", "application/json")
+			lReq.Header.Set("Connect-Protocol-Version", "1")
+			if token != "" {
+				lReq.Header.Set("x-codeium-csrf-token", token)
+			}
+			if lResp, err := p.mediumClient.Do(lReq); err == nil && lResp != nil {
+				if lResp.StatusCode == http.StatusOK {
+					var lp struct {
+						ProjectIDs []string `json:"projectIds"`
+					}
+					if json.NewDecoder(io.LimitReader(lResp.Body, 512*1024)).Decode(&lp) == nil {
+						for _, rawID := range lp.ProjectIDs {
+							id := strings.TrimSpace(rawID)
+							if id != "" && id != "outside-of-project" && !sidecarIDs[id] && !seenOrder[id] {
+								seenOrder[id] = true
+								order = append(order, id)
+							}
+						}
+					}
+				} else {
+					_, _ = io.Copy(io.Discard, io.LimitReader(lResp.Body, 4096))
+				}
+				_ = lResp.Body.Close()
+			}
+		}
+		lCancel()
+	}
+
 	if len(order) == 0 {
 		return nil, fmt.Errorf("no project IDs found")
 	}
@@ -1064,6 +1101,7 @@ func (p *Proxy) fetchOfficialProjects(port int, token string, sessionStats map[s
 						ID               string `json:"id"`
 						Name             string `json:"name"`
 						IsWorkspaceOnly  bool   `json:"isWorkspaceOnly"`
+						Archived         bool   `json:"archived"`
 						ProjectResources *struct {
 							Resources []struct {
 								FolderURI string `json:"folderUri"`
@@ -1077,10 +1115,11 @@ func (p *Proxy) fetchOfficialProjects(port int, token string, sessionStats map[s
 
 				if err := json.NewDecoder(reader).Decode(&readResp); err == nil && len(readResp.Projects) > 0 {
 					projMap := make(map[string]struct {
-						id   string
-						name string
-						uri  string
-						isWs bool
+						id       string
+						name     string
+						uri      string
+						isWs     bool
+						archived bool
 					})
 
 					var allLocalResourceURIs []string
@@ -1107,15 +1146,17 @@ func (p *Proxy) fetchOfficialProjects(port int, token string, sessionStats map[s
 							}
 						}
 						projMap[prj.ID] = struct {
-							id   string
-							name string
-							uri  string
-							isWs bool
+							id       string
+							name     string
+							uri      string
+							isWs     bool
+							archived bool
 						}{
-							id:   prj.ID,
-							name: prj.Name,
-							uri:  uri,
-							isWs: prj.IsWorkspaceOnly,
+							id:       prj.ID,
+							name:     prj.Name,
+							uri:      uri,
+							isWs:     prj.IsWorkspaceOnly,
+							archived: prj.Archived,
 						}
 					}
 					syncDiscoveredWorkspaceRoots(allLocalResourceURIs)
@@ -1134,6 +1175,7 @@ func (p *Proxy) fetchOfficialProjects(port int, token string, sessionStats map[s
 										Path:        "",
 										IsWorkspace: false,
 										IsVirtual:   true,
+										Archived:    pInfo.archived,
 									})
 								}
 								continue
@@ -1151,6 +1193,7 @@ func (p *Proxy) fetchOfficialProjects(port int, token string, sessionStats map[s
 								URI:         norm,
 								Path:        path,
 								IsWorkspace: pInfo.isWs,
+								Archived:    pInfo.archived,
 							})
 						}
 					}
@@ -1652,9 +1695,6 @@ func (p *Proxy) fetchCloudProjects(port int, token string) []ProjectItem {
 
 	items := make([]ProjectItem, 0, len(readData.Projects))
 	for _, prj := range readData.Projects {
-		if prj.Archived {
-			continue
-		}
 		pid := strings.TrimSpace(prj.ID)
 		name := strings.TrimSpace(prj.Name)
 		if pid == "" || name == "" {
@@ -1682,6 +1722,7 @@ func (p *Proxy) fetchCloudProjects(port int, token string) []ProjectItem {
 			Path:        name,
 			IsWorkspace: prj.IsWorkspaceOnly,
 			IsCloud:     true,
+			Archived:    prj.Archived,
 			Backend:     cloudBackend,
 		})
 	}

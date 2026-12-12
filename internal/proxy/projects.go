@@ -23,6 +23,7 @@ type ProjectItem struct {
 	IsWorkspace  bool       `json:"isWorkspace"`
 	IsVirtual    bool       `json:"isVirtual,omitempty"`
 	IsCloud      bool       `json:"isCloud,omitempty"`
+	Archived     bool       `json:"archived,omitempty"`
 	Backend      string     `json:"backend,omitempty"`
 	SessionCount int        `json:"sessionCount"`
 	LastActive   *time.Time `json:"lastActive,omitempty"`
@@ -56,9 +57,9 @@ func (p *Proxy) invalidateProjectsCache() {
 	invalidateWorkspaceRootsCache()
 }
 
-// GetProjects discovers all projects from local IDE database and trajectory history.
-// Merges official projects, workspaceStorage folders, state.vscdb history, and active trajectories.
-func (p *Proxy) GetProjects() ([]ProjectItem, error) {
+// GetAllProjects discovers all projects (both active and archived) from local IDE database,
+// upstream ReadProjects/ListProjects, and trajectory history.
+func (p *Proxy) GetAllProjects() ([]ProjectItem, error) {
 	p.mu.RLock()
 	port := p.activePort
 	token := p.activeToken
@@ -100,6 +101,21 @@ func (p *Proxy) GetProjects() ([]ProjectItem, error) {
 		return nil, err
 	}
 	return cloneProjectItems(items), nil
+}
+
+// GetProjects discovers all active (non-archived) projects from local IDE database and trajectory history.
+func (p *Proxy) GetProjects() ([]ProjectItem, error) {
+	all, err := p.GetAllProjects()
+	if err != nil {
+		return nil, err
+	}
+	active := make([]ProjectItem, 0, len(all))
+	for _, prj := range all {
+		if !prj.Archived {
+			active = append(active, prj)
+		}
+	}
+	return active, nil
 }
 
 type projectSessionStat struct {
@@ -203,7 +219,7 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 	unnamedByURI := make(map[string]*ProjectItem)
 	uriItems := make(map[string][]*ProjectItem)
 
-	mergeProject := func(prj ProjectItem) {
+	mergeProject := func(prj ProjectItem, authoritativeArchive bool) {
 		pid := strings.TrimSpace(prj.ID)
 		if pid == "outside-of-project" {
 			pid = ""
@@ -233,6 +249,11 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 				}
 				if prj.IsWorkspace {
 					existing.IsWorkspace = true
+				}
+				if authoritativeArchive {
+					existing.Archived = prj.Archived
+				} else if prj.Archived {
+					existing.Archived = true
 				}
 				if norm != "" && existing.URI == "" {
 					existing.URI = norm
@@ -337,20 +358,20 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 
 	// 2. Load Antigravity 2.0 projects directly from ~/.gemini/config/projects/
 	for _, prj := range fetchProjectsFromGeminiConfig() {
-		mergeProject(prj)
+		mergeProject(prj, false)
 	}
 
-	// 3. Load official ordered Projects from app_storage.json + ReadProjects RPC
+	// 3. Load official ordered Projects from app_storage.json + ListProjects + ReadProjects RPC
 	if officialProjects, err := p.fetchOfficialProjects(port, token, sessionStats); err == nil {
 		for _, prj := range officialProjects {
-			mergeProject(prj)
+			mergeProject(prj, true)
 		}
 	}
 
 	// 3b. Load cloud projects from upstream ListProjects(backend) + ReadProjects when cloud is available
 	if cloudProjects := p.fetchCloudProjects(port, token); len(cloudProjects) > 0 {
 		for _, prj := range cloudProjects {
-			mergeProject(prj)
+			mergeProject(prj, true)
 		}
 	}
 
@@ -361,12 +382,12 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 	if len(collected) == 0 || includeWorkspaceCache {
 		// 4. Load workspace projects from workspaceStorage (plain JSON, works on all OSes without SQLite/Python)
 		for _, prj := range fetchProjectsFromWorkspaceStorage() {
-			mergeProject(prj)
+			mergeProject(prj, false)
 		}
 
 		// 5. Load from state.vscdb (history.recentlyOpenedPathsList)
 		for _, prj := range fetchProjectsFromStateDB() {
-			mergeProject(prj)
+			mergeProject(prj, false)
 		}
 
 		// 6. Load any remaining active workspace URIs from trajectories
@@ -404,7 +425,7 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 					IsWorkspace:  isWs,
 					SessionCount: stat.count,
 					LastActive:   lastActive,
-				})
+				}, false)
 			}
 		}
 	}
@@ -909,13 +930,43 @@ func matchProjectIDFromProjects(workspaceURIs []string, projects []ProjectItem, 
 }
 
 // HandleProjects handles GET /gateway/projects.
+// Query options:
+//   - default: active (non-archived) projects only
+//   - ?include_archived=1 (or true): both active and archived projects
+//   - ?archived=only (or 1/true): archived projects only
 func (p *Proxy) HandleProjects(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	projects, err := p.GetProjects()
+	q := r.URL.Query()
+	includeArchived := q.Get("include_archived") == "1" || strings.EqualFold(q.Get("include_archived"), "true")
+	archivedParam := strings.TrimSpace(q.Get("archived"))
+	archivedOnly := strings.EqualFold(archivedParam, "only") || archivedParam == "1" || strings.EqualFold(archivedParam, "true")
+
+	var (
+		projects []ProjectItem
+		err      error
+	)
+	if includeArchived || archivedOnly {
+		all, allErr := p.GetAllProjects()
+		err = allErr
+		if err == nil {
+			if archivedOnly {
+				projects = make([]ProjectItem, 0)
+				for _, prj := range all {
+					if prj.Archived {
+						projects = append(projects, prj)
+					}
+				}
+			} else {
+				projects = all
+			}
+		}
+	} else {
+		projects, err = p.GetProjects()
+	}
 	if err != nil {
 		errBytes, _ := json.Marshal(map[string]string{"error": err.Error()})
 		w.Header().Set("Content-Type", "application/json")

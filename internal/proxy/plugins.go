@@ -14,17 +14,18 @@ import (
 
 // PluginItem represents an installed or available plugin.
 type PluginItem struct {
-	ID          string   `json:"id"`
-	CatalogID   string   `json:"catalogId,omitempty"`
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Version     string   `json:"version,omitempty"`
-	Enabled     bool     `json:"enabled"`
-	Installed   bool     `json:"installed"`
-	Kind        string   `json:"kind,omitempty"`
-	Icon        string   `json:"icon,omitempty"`
-	AuthStatus  string   `json:"authStatus,omitempty"`
-	Accounts    []string `json:"accounts,omitempty"`
+	ID                 string   `json:"id"`
+	CatalogID          string   `json:"catalogId,omitempty"`
+	Name               string   `json:"name"`
+	Description        string   `json:"description,omitempty"`
+	Version            string   `json:"version,omitempty"`
+	Enabled            bool     `json:"enabled"`
+	Installed          bool     `json:"installed"`
+	BlockedByOrgPolicy bool     `json:"blockedByOrgPolicy,omitempty"`
+	Kind               string   `json:"kind,omitempty"`
+	Icon               string   `json:"icon,omitempty"`
+	AuthStatus         string   `json:"authStatus,omitempty"`
+	Accounts           []string `json:"accounts,omitempty"`
 }
 
 // PluginAuthAccountInfo represents one connected account under a plugin auth provider.
@@ -78,6 +79,8 @@ type PluginListResponse struct {
 	AdminControlsApplicable bool                    `json:"adminControlsApplicable,omitempty"`
 	MarketplaceDisabled     bool                    `json:"marketplaceDisabled,omitempty"`
 	PluginsDisabled         bool                    `json:"pluginsDisabled,omitempty"`
+	OrgPolicyBlockedPlugins []string                `json:"orgPolicyBlockedPlugins,omitempty"`
+	OrgPolicyBlockedSkills  []string                `json:"orgPolicyBlockedSkills,omitempty"`
 }
 
 // HandleGetPlugins serves GET /gateway/plugins.
@@ -217,8 +220,26 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 					SidecarID string `json:"sidecarId"`
 				} `json:"sidecars"`
 			} `json:"plugins"`
+			OrgPolicy *struct {
+				BlockedPlugins []string `json:"blockedPlugins"`
+				BlockedSkills  []string `json:"blockedSkills"`
+			} `json:"orgPolicy"`
 		}
 		if json.Unmarshal(body, &raw) == nil {
+			blockedPluginSet := make(map[string]bool)
+			if raw.OrgPolicy != nil {
+				for _, bp := range raw.OrgPolicy.BlockedPlugins {
+					if trimmed := strings.TrimSpace(bp); trimmed != "" {
+						resp.OrgPolicyBlockedPlugins = append(resp.OrgPolicyBlockedPlugins, trimmed)
+						blockedPluginSet[strings.ToLower(trimmed)] = true
+					}
+				}
+				for _, bs := range raw.OrgPolicy.BlockedSkills {
+					if trimmed := strings.TrimSpace(bs); trimmed != "" {
+						resp.OrgPolicyBlockedSkills = append(resp.OrgPolicyBlockedSkills, trimmed)
+					}
+				}
+			}
 			seenPlugins := make(map[string]bool, len(raw.Plugins))
 			for idx, pl := range raw.Plugins {
 				pid := strings.TrimSpace(pl.ID)
@@ -291,16 +312,23 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 				if catalogID == "" && pl.InstalledFrom != nil {
 					catalogID = strings.TrimSpace(pl.InstalledFrom.ID)
 				}
+				blockedByOrg := blockedPluginSet[strings.ToLower(pid)] ||
+					(catalogID != "" && blockedPluginSet[strings.ToLower(catalogID)]) ||
+					(pl.Name != "" && blockedPluginSet[strings.ToLower(strings.TrimSpace(pl.Name))])
+				if blockedByOrg {
+					enabled = false
+				}
 
 				resp.Plugins = append(resp.Plugins, PluginItem{
-					ID:          pid,
-					CatalogID:   catalogID,
-					Name:        displayName,
-					Description: pl.Description,
-					Version:     pl.Version,
-					Enabled:     enabled,
-					Installed:   true,
-					Kind:        kind,
+					ID:                 pid,
+					CatalogID:          catalogID,
+					Name:               displayName,
+					Description:        pl.Description,
+					Version:            pl.Version,
+					Enabled:            enabled,
+					Installed:          true,
+					BlockedByOrgPolicy: blockedByOrg,
+					Kind:               kind,
 				})
 			}
 		}

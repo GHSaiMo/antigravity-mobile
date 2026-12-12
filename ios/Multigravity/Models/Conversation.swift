@@ -200,6 +200,7 @@ public nonisolated struct Annotations: Codable, Sendable {
     public let pinned: Bool?
     public let starred: Bool?
     public let muted: Bool?
+    public let projectId: String?
 }
 
 public nonisolated struct TrajectoryMetadata: Codable, Sendable {
@@ -962,7 +963,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             self.workspaceName = parts.last.map(String.init) ?? "Chat"
         }
         self.isScheduledTask = summary.isScheduledTask == true
-        self.projectID = summary.trajectoryMetadata?.projectId
+        let annProjectID = summary.annotations?.projectId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.projectID = (annProjectID?.isEmpty == false ? annProjectID : summary.trajectoryMetadata?.projectId)
         self.workspaceURI = wsUri.isEmpty ? nil : wsUri
         let trimmedRepo = summary.repoName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.repoName = trimmedRepo.isEmpty ? nil : trimmedRepo

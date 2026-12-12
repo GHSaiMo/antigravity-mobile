@@ -1268,6 +1268,62 @@ class ApiClient(
     }
 
     /**
+     * Fetch archived projects from gateway (?archived=only)
+     */
+    suspend fun fetchArchivedProjects(): Result<List<ProjectItem>> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        val url = "$baseUrl/gateway/projects?archived=only"
+        try {
+            val req = buildAuthorizedRequest(url).get().build()
+            client.newCall(req).await().use { response ->
+                if (!response.isSuccessful) {
+                    val friendly = formatHttpError(response, "获取已归档项目失败".loc)
+                    return@withContext Result.failure(RuntimeException(friendly))
+                }
+                val bodyStr = response.body?.string() ?: "[]"
+                val list = json.decodeFromString<List<ProjectItem>>(bodyStr)
+                Result.success(list)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.e("ApiClient", "fetchArchivedProjects error: ${e.message}", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Archive or unarchive a project via Antigravity 2.40.0 SetProjectArchived bridge
+     */
+    suspend fun setProjectArchived(projectId: String, archived: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        val cleanId = projectId.trim()
+        if (cleanId.isEmpty()) return@withContext Result.failure(IllegalArgumentException("缺少项目 ID".loc))
+        val url = "$baseUrl/gateway/projects/archive"
+        val payload = buildJsonObject {
+            put("id", cleanId)
+            put("archived", archived)
+        }
+        try {
+            val req = buildAuthorizedRequest(url)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).await().use { response ->
+                if (response.isSuccessful) {
+                    Result.success(Unit)
+                } else {
+                    val friendly = formatHttpError(response, if (archived) "归档项目失败".loc else "取消归档项目失败".loc)
+                    Result.failure(RuntimeException(friendly))
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
      * Update or clear custom alias for a workspace/project path
      */
     suspend fun updateProjectAlias(path: String, alias: String): Result<Unit> = withContext(Dispatchers.IO) {
@@ -4649,6 +4705,33 @@ class ApiClient(
             client.newCall(request).await().use { response ->
                 if (response.isSuccessful) Result.success(Unit)
                 else Result.failure(RuntimeException(formatHttpError(response, "更新未读状态失败".loc)))
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun moveConversationToProject(cascadeId: String, projectId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        val url = "$baseUrl/api/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations"
+        val targetPid = projectId.trim().ifEmpty { "outside-of-project" }
+        val payload = buildJsonObject {
+            put("cascadeIds", buildJsonArray { add(JsonPrimitive(cascadeId)) })
+            put("annotations", buildJsonObject {
+                put("projectId", targetPid)
+            })
+            put("mergeAnnotations", true)
+        }
+        try {
+            val request = buildAuthorizedRequest(url)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .header("Connect-Protocol-Version", "1")
+                .build()
+            client.newCall(request).await().use { response ->
+                if (response.isSuccessful) Result.success(Unit)
+                else Result.failure(RuntimeException(formatHttpError(response, "移动会话到项目失败".loc)))
             }
         } catch (ce: CancellationException) {
             throw ce

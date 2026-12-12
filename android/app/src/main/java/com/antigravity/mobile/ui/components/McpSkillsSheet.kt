@@ -1936,7 +1936,8 @@ fun McpSkillsSheet(
                                 scope = initialMem.scope.ifBlank { "memory" },
                                 title = t,
                                 content = c,
-                                path = initialMem.path.ifBlank { null }
+                                path = initialMem.path.ifBlank { null },
+                                existingItem = initialMem
                             )
                             apiClient.fetchMemories().onSuccess { memories = it }
                         }
@@ -1966,7 +1967,7 @@ fun McpSkillsSheet(
                     onClick = {
                         pendingDeleteMemory = null
                         scope.launch {
-                            apiClient.deleteMemory(targetMem.path)
+                            apiClient.deleteMemory(targetMem.path, item = targetMem)
                             apiClient.fetchMemories().onSuccess { memories = it }
                         }
                     }

@@ -975,6 +975,26 @@ public nonisolated enum ErrorDiagnostics {
             )
         }
 
+        // 10d. Daily voice dictation limit (Antigravity 2.40.0)
+        if lower.contains("daily voice dictation limit") ||
+            lower.contains("voice dictation limit") ||
+            lower.contains("dictation limit reached") {
+            return FriendlyErrorGuide(
+                category: .rateLimited,
+                severity: .warning,
+                title: String(localized: "今日语音听写额度已达上限"),
+                summary: String(localized: "当前账号今日的语音听写配额已用完，明天会自动重置。"),
+                checks: [
+                    String(localized: "可先改用系统键盘语音听写或文字输入继续对话"),
+                    String(localized: "等待次日额度自动重置后再试")
+                ],
+                primaryAction: .dismiss,
+                secondaryAction: nil,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: false
+            )
+        }
+
         // 11. Rate limited / quota exhausted (HTTP 429)
         if statusCode == 429 ||
             code == "upstream_rate_limited" ||

@@ -1278,6 +1278,27 @@ object ErrorDiagnostics {
             )
         }
 
+        // 10d. Daily voice dictation limit (Antigravity 2.40.0)
+        if (lower.contains("daily voice dictation limit") ||
+            lower.contains("voice dictation limit") ||
+            lower.contains("dictation limit reached")
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.RATE_LIMITED,
+                severity = ErrorSeverity.WARNING,
+                title = "今日语音听写额度已达上限".loc,
+                summary = "当前账号今日的语音听写配额已用完，明天会自动重置。".loc,
+                checks = listOf(
+                    "可先改用系统键盘语音听写或文字输入继续对话".loc,
+                    "等待次日额度自动重置后再试".loc
+                ),
+                primaryAction = ErrorSuggestedAction.DISMISS,
+                secondaryAction = null,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = false
+            )
+        }
+
         // 11. Rate limited / tunnel busy (429)
         if (statusCode == 429 ||
             code == "upstream_rate_limited" ||

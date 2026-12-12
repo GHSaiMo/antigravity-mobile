@@ -414,7 +414,32 @@ public struct NewConversationSheet: View {
                 } label: {
                     Label("设置工作区备注", systemImage: "pencil")
                 }
+
+                if let pid = project.rawId, !pid.isEmpty, pid != "outside-of-project" {
+                    Button {
+                        archiveProject(project, projectId: pid)
+                    } label: {
+                        Label(String(localized: "归档项目"), systemImage: "archivebox")
+                    }
+                }
             }
+    }
+
+    private func archiveProject(_ project: ProjectItem, projectId: String) {
+        guard let url = AppSettings.shared.gatewayURL else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        withAnimation(.easeInOut(duration: 0.2)) {
+            projects.removeAll { $0.id == project.id || $0.rawId == projectId }
+        }
+        ProjectCacheManager.shared.saveProjects(projects)
+        Task {
+            do {
+                try await APIClient.shared.setProjectArchived(projectId: projectId, archived: true, baseURL: url)
+            } catch {
+                errorMessage = String(localized: "归档项目失败: \(error.localizedDescription)")
+                await refreshProjectsInBackground()
+            }
+        }
     }
 
     private func startWorktreeSession(for project: ProjectItem) {

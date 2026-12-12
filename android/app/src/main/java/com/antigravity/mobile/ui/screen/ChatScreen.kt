@@ -3956,12 +3956,37 @@ fun ChatScreen(
                     }
                 }
                 if (isStepperVisible) {
+                    val canJumpTop by remember {
+                        derivedStateOf {
+                            currentTurnIndex > 1 ||
+                                listState.firstVisibleItemIndex > 0 ||
+                                listState.firstVisibleItemScrollOffset > 480
+                        }
+                    }
                     com.antigravity.mobile.ui.components.PromptJumpStepper(
                         currentTurn = currentTurnIndex,
                         totalTurns = turns.size,
                         isAtTop = currentTurnIndex <= 1,
                         isAtLastTurn = currentTurnIndex >= turns.size,
                         compactBottomOnly = isInputFocused,
+                        canJumpTop = canJumpTop,
+                        onForceJumpTop = {
+                            stepperAlphaTarget = 1.0f
+                            val firstTurn = turns.firstOrNull()
+                            if (firstTurn != null) {
+                                jumpToTurn(firstTurn)
+                            } else {
+                                activeTurnJumpJob?.cancel()
+                                lockedTurnIndex = null
+                                hasUserInteracted = true
+                                hasUserManuallyScrolledThisVisit = true
+                                coroutineScope.launch {
+                                    programmaticScrollGuard.run(settleDelayMs = 40L) {
+                                        listState.animateScrollToItem(0)
+                                    }
+                                }
+                            }
+                        },
                         onJumpPrevious = {
                             stepperAlphaTarget = 1.0f
                             val targetTurn = (currentTurnIndex - 1).coerceAtLeast(1)

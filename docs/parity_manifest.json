@@ -997,6 +997,14 @@
       "android": "supported",
       "note": "Custom workspace alias synced across PWA, iOS, and Android."
     },
+    "/gateway/projects/archive": {
+      "category": "workspace",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Antigravity 2.40.0+ project archive/unarchive bridge (SetProjectArchived) across Web PWA, iOS, and Android; Desktop Web uses native upstream RPC."
+    },
     "/gateway/projects/clone": {
       "category": "workspace",
       "desktop_web": "native_upstream",

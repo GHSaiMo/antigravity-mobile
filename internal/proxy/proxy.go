@@ -1707,6 +1707,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.HandleProjectAlias(w, r)
 		return
 	}
+	if r.URL.Path == "/gateway/projects/archive" {
+		p.HandleProjectArchive(w, r)
+		return
+	}
 	if r.URL.Path == "/gateway/projects/create" {
 		p.HandleCreateProject(w, r)
 		return

@@ -335,6 +335,7 @@ extension APIClient {
         content: String,
         path: String? = nil,
         workspacePath: String? = nil,
+        existingItem: MemoryRuleItem? = nil,
         baseURL: URL
     ) async throws -> [MemoryRuleItem] {
         var payload: [String: JSONValue] = [
@@ -345,6 +346,14 @@ extension APIClient {
         ]
         if let path, !path.isEmpty { payload["path"] = .string(path) }
         if let workspacePath, !workspacePath.isEmpty { payload["workspacePath"] = .string(workspacePath) }
+        if let existingItem, existingItem.source == "native" {
+            payload["id"] = .string(existingItem.id)
+            payload["source"] = .string("native")
+            if let ns = existingItem.nativeScope, !ns.isEmpty { payload["nativeScope"] = .string(ns) }
+            if let np = existingItem.nativePath, !np.isEmpty { payload["nativePath"] = .string(np) }
+            if let etag = existingItem.etag, !etag.isEmpty { payload["etag"] = .string(etag) }
+            if let desc = existingItem.description, !desc.isEmpty { payload["description"] = .string(desc) }
+        }
         let resp: MemoriesResponse = try await p3PostJSON(
             path: "gateway/memories",
             payload: payload,
@@ -353,13 +362,21 @@ extension APIClient {
         return resp.items ?? []
     }
 
-    public func deleteMemory(path: String, baseURL: URL) async throws -> [MemoryRuleItem] {
+    public func deleteMemory(path: String, item: MemoryRuleItem? = nil, baseURL: URL) async throws -> [MemoryRuleItem] {
+        var payload: [String: JSONValue] = [
+            "action": .string("delete"),
+            "path": .string(path)
+        ]
+        if let item, item.source == "native" {
+            payload["id"] = .string(item.id)
+            payload["source"] = .string("native")
+            if let ns = item.nativeScope, !ns.isEmpty { payload["nativeScope"] = .string(ns) }
+            if let np = item.nativePath, !np.isEmpty { payload["nativePath"] = .string(np) }
+            if let etag = item.etag, !etag.isEmpty { payload["etag"] = .string(etag) }
+        }
         let resp: MemoriesResponse = try await p3PostJSON(
             path: "gateway/memories",
-            payload: [
-                "action": .string("delete"),
-                "path": .string(path)
-            ],
+            payload: payload,
             baseURL: baseURL
         )
         return resp.items ?? []

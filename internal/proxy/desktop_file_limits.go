@@ -23,12 +23,12 @@ type desktopFileLimitPatch struct {
 var desktopFileLimitPatches = []desktopFileLimitPatch{
 	{
 		name: "stat_preview_limit",
-		re:   regexp.MustCompile(`let ([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)=([a-zA-Z0-9_$]+)\.test\(a\.path\.split\("#"\)\[0\]\.split\("\?"\)\[0\]\),([a-zA-Z0-9_$]+)=[a-zA-Z0-9_$]+\?209715200:20971520;try\{[a-zA-Z0-9_$]+=([a-zA-Z0-9_$]+)\(await ([a-zA-Z0-9_$]+)\(b\.stat\(a\.toString\(\),\{\.\.\.c,maxContentBytes:[a-zA-Z0-9_$]+\?0:20971520\}\)\)\)\}`),
-		repl: `let ${1},${2}=${3}.test(a.path.split("#")[0].split("?")[0]),${4}=window.__mgyPreviewLimitBytes?window.__mgyPreviewLimitBytes(${2}):(${2}?209715200:20971520),_mgyStatMax=Math.min(${4},20971520);try{${1}=${5}(await ${6}(b.stat(a.toString(),{...c,maxContentBytes:${2}?0:_mgyStatMax})))}`,
+		re:   regexp.MustCompile(`let ([a-zA-Z0-9_$]+)((?:,[a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\(a\.toString\(\),[a-zA-Z0-9_$]+\))?),([a-zA-Z0-9_$]+)=([a-zA-Z0-9_$]+)\.test\(a\.path\.split\("#"\)\[0\]\.split\("\?"\)\[0\]\)(,|;)([a-zA-Z0-9_$]+)=[a-zA-Z0-9_$]+\?209715200:20971520;try\{[a-zA-Z0-9_$]+=([a-zA-Z0-9_$]+)\(await ([a-zA-Z0-9_$]+)\(b\.stat\((a\.toString\(\)|[a-zA-Z0-9_$]+),\{\.\.\.c,maxContentBytes:[a-zA-Z0-9_$]+\?0:20971520\}\)\)\)\}`),
+		repl: `let ${1}${2},${3}=${4}.test(a.path.split("#")[0].split("?")[0])${5}${6}=window.__mgyPreviewLimitBytes?window.__mgyPreviewLimitBytes(${3}):(${3}?209715200:20971520);let _mgyStatMax=Math.min(${6},20971520);try{${1}=${7}(await ${8}(b.stat(${9},{...c,maxContentBytes:${3}?0:_mgyStatMax})))}`,
 	},
 	{
 		name: "error_blocked_msg",
-		re:   regexp.MustCompile(`if\(([a-zA-Z0-9_$]+)&&[a-zA-Z0-9_$]+\.size>([a-zA-Z0-9_$]+)\)return\{type:"error",error:` + "`File exceeds the \\$\\{[a-zA-Z0-9_$]+/1048576\\}MB display limit \\(\\$\\{Math\\.ceil\\([a-zA-Z0-9_$]+\\.size/1048576\\)\\}MB\\), so it can't be opened or downloaded here\\.`" + `\};`),
+		re:   regexp.MustCompile(`if\(([a-zA-Z0-9_$]+)&&[a-zA-Z0-9_$]+\.size>([a-zA-Z0-9_$]+)\)return\{type:"error",error:(?:` + "`File exceeds the \\$\\{[a-zA-Z0-9_$]+/1048576\\}MB display limit \\(\\$\\{Math\\.ceil\\([a-zA-Z0-9_$]+\\.size/1048576\\)\\}MB\\), so it can't be opened or downloaded here\\.`" + `|"File exceeds the "\+String\([a-zA-Z0-9_$]+/1048576\)\+"MB display limit \("\+\s*String\(Math\.ceil\([a-zA-Z0-9_$]+\.size/1048576\)\)\+"MB\), so it can't be opened or downloaded here\.")\};`),
 		repl: "if(${1}&&${1}.size>${2})return{type:\"error\",error:window.__mgyPreviewBlockedMsg?window.__mgyPreviewBlockedMsg(${1}.size,${2}):`File exceeds the $${Math.round(${2}/1048576)}MB preview limit ($${Math.ceil(${1}.size/1048576)}MB). Inline preview is disabled; use Direct Download below.`,mgyDownloadUri:a.toString(),mgyFileSize:${1}.size,mgyConvId:c?.conversationId};",
 	},
 	{

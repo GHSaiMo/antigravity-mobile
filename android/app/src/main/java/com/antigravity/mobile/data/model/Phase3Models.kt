@@ -236,7 +236,12 @@ data class MemoryRuleItem(
     val title: String = "",
     val path: String = "",
     val content: String = "",
-    val readOnly: Boolean = false
+    val readOnly: Boolean = false,
+    val source: String? = null,
+    val nativeScope: String? = null,
+    val nativePath: String? = null,
+    val etag: String? = null,
+    val description: String? = null
 )
 
 @Serializable

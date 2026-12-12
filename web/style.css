@@ -1580,6 +1580,15 @@ html[lang="ko"] {
   color: var(--agent-bubble-text);
 }
 
+.markdown-body img:not(.image-thumb-img):not(.bubble-image) {
+  max-width: 100%;
+  max-height: min(360px, 50vh);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
 .markdown-body p {
   margin-bottom: 8px;
   line-height: 1.5;
@@ -8105,6 +8114,7 @@ html[data-unavail~="models"] [data-feature="models"] {
   height: 38px;
 }
 
+.pjs-btn.pjs-btn-top,
 .pjs-btn.pjs-btn-bottom {
   color: var(--ios-blue, #007aff);
   border-color: color-mix(in srgb, var(--ios-blue, #007aff) 26%, transparent);
@@ -8605,6 +8615,28 @@ html[data-unavail~="models"] [data-feature="models"] {
   font-size: 16px;
   cursor: pointer;
   padding: 4px 8px;
+}
+.mgy-archived-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 10px 14px 2px;
+}
+.mgy-archived-tab {
+  flex: 1;
+  border: 1px solid var(--border-color, rgba(142, 142, 147, 0.2));
+  background: var(--ios-secondary-bg, rgba(142, 142, 147, 0.08));
+  color: var(--ios-secondary-label, #8e8e93);
+  border-radius: 9px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.mgy-archived-tab.active {
+  background: color-mix(in srgb, var(--ios-blue, #007aff) 14%, transparent);
+  color: var(--ios-blue, #007aff);
+  border-color: color-mix(in srgb, var(--ios-blue, #007aff) 38%, transparent);
 }
 .mgy-archived-search-wrap { padding: 10px 14px 6px; }
 .mgy-archived-search {

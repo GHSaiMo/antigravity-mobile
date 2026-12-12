@@ -60,6 +60,9 @@ extension ChatView {
                                 },
                                 onForceJumpBottom: {
                                     forceJumpToBottom()
+                                },
+                                onForceJumpTop: {
+                                    forceJumpToTop()
                                 }
                             )
                             .padding(.trailing, 14)
@@ -1942,6 +1945,17 @@ extension ChatView {
         }
     }
     
+    private func forceJumpToTop() {
+        if let firstTurn = viewModel.turns.first {
+            wakeStepper()
+            jumpToTurn(firstTurn)
+        } else if let firstId = viewModel.messages.first?.id {
+            scrollHUD.enterUserBrowsing()
+            scrollHUD.isNearBottom = false
+            targetScrollTurnId = firstId
+        }
+    }
+
     private func forceJumpToBottom() {
         activeTurnJumpTask?.cancel()
         activeTurnJumpTask = nil
@@ -1965,6 +1979,7 @@ private struct ChatStepperOverlayView: View {
     let onJumpPrevious: () -> Void
     let onJumpNextOrBottom: () -> Void
     let onForceJumpBottom: () -> Void
+    let onForceJumpTop: () -> Void
 
     var body: some View {
         let baseOpacity = scrollHUD.stepperOpacity
@@ -1979,7 +1994,8 @@ private struct ChatStepperOverlayView: View {
                 compactBottomOnly: isInputFocused,
                 onJumpPrevious: onJumpPrevious,
                 onJumpNextOrBottom: onJumpNextOrBottom,
-                onForceJumpBottom: onForceJumpBottom
+                onForceJumpBottom: onForceJumpBottom,
+                onForceJumpTop: onForceJumpTop
             )
             .opacity(effectiveOpacity)
             .allowsHitTesting(effectiveOpacity > 0.05)

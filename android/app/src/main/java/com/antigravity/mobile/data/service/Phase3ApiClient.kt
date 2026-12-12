@@ -448,7 +448,8 @@ suspend fun ApiClient.upsertMemory(
     title: String,
     content: String,
     path: String? = null,
-    workspacePath: String? = null
+    workspacePath: String? = null,
+    existingItem: MemoryRuleItem? = null
 ): Result<List<MemoryRuleItem>> {
     val payload = buildJsonObject {
         put("action", "upsert")
@@ -457,16 +458,30 @@ suspend fun ApiClient.upsertMemory(
         put("content", content)
         if (!path.isNullOrBlank()) put("path", path)
         if (!workspacePath.isNullOrBlank()) put("workspacePath", workspacePath)
+        existingItem?.let { item ->
+            if (item.id.isNotBlank()) put("id", item.id)
+            if (!item.source.isNullOrBlank()) put("source", item.source)
+            if (!item.nativeScope.isNullOrBlank()) put("nativeScope", item.nativeScope)
+            if (!item.nativePath.isNullOrBlank()) put("nativePath", item.nativePath)
+            if (!item.etag.isNullOrBlank()) put("etag", item.etag)
+        }
     }
     return p3PostJson("/gateway/memories", payload).mapCatching { body ->
         json.decodeFromString<MemoriesResponse>(body).items
     }
 }
 
-suspend fun ApiClient.deleteMemory(path: String): Result<List<MemoryRuleItem>> {
+suspend fun ApiClient.deleteMemory(path: String, item: MemoryRuleItem? = null): Result<List<MemoryRuleItem>> {
     val payload = buildJsonObject {
         put("action", "delete")
         put("path", path)
+        item?.let { m ->
+            if (m.id.isNotBlank()) put("id", m.id)
+            if (!m.source.isNullOrBlank()) put("source", m.source)
+            if (!m.nativeScope.isNullOrBlank()) put("nativeScope", m.nativeScope)
+            if (!m.nativePath.isNullOrBlank()) put("nativePath", m.nativePath)
+            if (!m.etag.isNullOrBlank()) put("etag", m.etag)
+        }
     }
     return p3PostJson("/gateway/memories", payload).mapCatching { body ->
         json.decodeFromString<MemoriesResponse>(body).items

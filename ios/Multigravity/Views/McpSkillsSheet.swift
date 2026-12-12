@@ -2708,7 +2708,7 @@ public struct McpSkillsSheet: View {
         guard let url = settings.gatewayURL else { return }
         Task {
             do {
-                let updated = try await APIClient.shared.deleteMemory(path: item.path, baseURL: url)
+                let updated = try await APIClient.shared.deleteMemory(path: item.path, item: item, baseURL: url)
                 memories = updated
             } catch {
                 actionErrorMessage = error.localizedDescription
@@ -2730,6 +2730,7 @@ public struct McpSkillsSheet: View {
                     title: title,
                     content: content,
                     path: editingMemory?.path,
+                    existingItem: editingMemory,
                     baseURL: url
                 )
                 memories = updated

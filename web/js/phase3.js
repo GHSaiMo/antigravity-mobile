@@ -999,9 +999,11 @@
           `;
 
           let editingPath = "";
+          let editingMemItem = null;
           const editor = document.getElementById("p3-mem-editor");
           document.getElementById("btn-mem-add")?.addEventListener("click", () => {
             editingPath = "";
+            editingMemItem = null;
             document.getElementById("p3-mem-title").value = "";
             document.getElementById("p3-mem-content").value = "";
             editor.classList.remove("hidden");
@@ -1011,10 +1013,19 @@
             const title = document.getElementById("p3-mem-title").value.trim();
             const scope = document.getElementById("p3-mem-scope").value;
             const content = document.getElementById("p3-mem-content").value;
+            const payload = { action: "upsert", path: editingPath, scope, workspacePath: wsUri, title, content };
+            if (editingMemItem && editingMemItem.source === "native") {
+              payload.id = editingMemItem.id || "";
+              payload.source = "native";
+              payload.nativeScope = editingMemItem.nativeScope || "";
+              payload.nativePath = editingMemItem.nativePath || "";
+              if (editingMemItem.etag) payload.etag = editingMemItem.etag;
+              if (editingMemItem.description) payload.description = editingMemItem.description;
+            }
             const r = await fetch("/gateway/memories", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ action: "upsert", path: editingPath, scope, workspacePath: wsUri, title, content }),
+              body: JSON.stringify(payload),
             });
             const resp = await r.json();
             if (!r.ok || resp.ok === false) {
@@ -1029,6 +1040,7 @@
               const item = this.memories[Number(btn.getAttribute("data-mem-edit"))];
               if (!item) return;
               editingPath = item.path || "";
+              editingMemItem = item;
               document.getElementById("p3-mem-title").value = item.title || "";
               document.getElementById("p3-mem-scope").value = item.scope || "global";
               document.getElementById("p3-mem-content").value = item.content || "";
@@ -1039,10 +1051,18 @@
             btn.addEventListener("click", async () => {
               const item = this.memories[Number(btn.getAttribute("data-mem-del"))];
               if (!item || !(await window.MgyDialog.confirm(typeof t === "function" ? t(`确定删除「${item.title}」？`) : `确定删除「${item.title}」？`, { destructive: true }))) return;
+              const delPayload = { action: "delete", path: item.path, workspacePath: wsUri };
+              if (item.source === "native") {
+                delPayload.id = item.id || "";
+                delPayload.source = "native";
+                delPayload.nativeScope = item.nativeScope || "";
+                delPayload.nativePath = item.nativePath || "";
+                if (item.etag) delPayload.etag = item.etag;
+              }
               const r = await fetch("/gateway/memories", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ action: "delete", path: item.path, workspacePath: wsUri }),
+                body: JSON.stringify(delPayload),
               });
               if (r.ok) {
                 showToast?.("已删除");
@@ -2298,6 +2318,10 @@
           actions.push({ id: "worktree", label: _t("在独立 Git Worktree 开启新会话") });
         }
         actions.push({ id: "alias", label: _t("设置工作区备注别名") });
+        if (proj.id && proj.id !== "outside-of-project") {
+          actions.push({ id: "archive", label: _t("归档项目") });
+        }
+        actions.push({ id: "view-archived-projects", label: _t("已归档项目") });
         const choice = window.MgyDialog
           ? await window.MgyDialog.actionSheet({
               title: proj.name,
@@ -2307,6 +2331,37 @@
           : null;
         if (choice === "worktree") {
           this.createWorktreeSession(proj);
+        } else if (choice === "view-archived-projects") {
+          if (typeof openArchivedConversationsModal === "function") {
+            openArchivedConversationsModal("projects");
+          }
+        } else if (choice === "archive") {
+          const okConfirm = window.MgyDialog?.confirm
+            ? await window.MgyDialog.confirm(_t("归档后该项目将移入「已归档项目」，随时可取消归档恢复。"), {
+                title: _t("确定归档此项目吗？"),
+                confirmText: _t("归档项目"),
+              })
+            : true;
+          if (okConfirm) {
+            try {
+              const res = await fetch("/gateway/projects/archive", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: proj.id, archived: true }),
+              });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              if (Array.isArray(discoveredProjects)) {
+                const rmIdx = discoveredProjects.findIndex((p) => p && p.id === proj.id);
+                if (rmIdx >= 0) discoveredProjects.splice(rmIdx, 1);
+                renderNewProjectsList?.(discoveredProjects);
+              }
+              if (typeof loadConversations === "function") loadConversations();
+              showToast?.(_t("已归档项目"));
+            } catch (err) {
+              showToast?.(_t("归档项目失败") + (err?.message ? `: ${err.message}` : ""));
+            }
+          }
         } else if (choice === "alias") {
           const cur = proj.alias || (noteKey && this.workspaceNotes[noteKey]) || "";
           const note = window.MgyDialog

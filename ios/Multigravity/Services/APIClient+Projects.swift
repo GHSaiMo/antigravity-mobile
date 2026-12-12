@@ -302,6 +302,55 @@ extension APIClient {
         return try decoder.decode(CloneRepoResponse.self, from: data)
     }
     
+    /// Fetch archived projects (Antigravity 2.40.0+ SetProjectArchived).
+    @concurrent
+    public func fetchArchivedProjects(baseURL: URL) async throws -> [ProjectItem] {
+        var components = URLComponents(url: baseURL.appendingPathComponent("gateway/projects"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "archived", value: "only")]
+        guard let endpoint = components?.url else {
+            throw APIError.invalidURL
+        }
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 10
+
+        let (data, response) = try await transport.send(request: request)
+        guard let httpResp = response as? HTTPURLResponse else {
+            throw APIError.networkError("Invalid response type")
+        }
+        guard (200...299).contains(httpResp.statusCode) else {
+            throw APIError.serverError(statusCode: httpResp.statusCode, message: String(data: data, encoding: .utf8) ?? "")
+        }
+        let decoder = Self.makeProjectsDecoder()
+        return try decoder.decode([ProjectItem].self, from: data)
+    }
+
+    /// Archive or unarchive a project via POST /gateway/projects/archive (Antigravity 2.40.0+).
+    public func setProjectArchived(projectId: String, archived: Bool, baseURL: URL) async throws {
+        let endpoint = baseURL.appendingPathComponent("gateway/projects/archive")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        struct Payload: Encodable {
+            let id: String
+            let archived: Bool
+        }
+        request.httpBody = try JSONEncoder().encode(Payload(
+            id: projectId.trimmingCharacters(in: .whitespacesAndNewlines),
+            archived: archived
+        ))
+
+        let (data, response) = try await transport.send(request: request)
+        guard let httpResp = response as? HTTPURLResponse else {
+            throw APIError.networkError("Invalid response type")
+        }
+        guard (200...299).contains(httpResp.statusCode) else {
+            throw APIError.serverError(statusCode: httpResp.statusCode, message: String(data: data, encoding: .utf8) ?? "")
+        }
+    }
+
     /// Set or clear (empty alias) the custom display alias of a workspace.
     public func updateProjectAlias(path: String, alias: String, baseURL: URL) async throws {
         let endpoint = baseURL.appendingPathComponent("gateway/projects/alias")

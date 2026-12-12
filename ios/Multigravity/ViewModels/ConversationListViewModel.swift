@@ -134,6 +134,8 @@ public final class ConversationListViewModel {
     public var conversations: [ConversationItem] = [] {
         didSet { conversationsRevision &+= 1 }
     }
+    public var archivedProjects: [ProjectItem] = []
+    public var isLoadingArchivedProjects: Bool = false
     public var searchQuery: String = "" {
         didSet {
             if searchQuery != oldValue {
@@ -4192,6 +4194,49 @@ public final class ConversationListViewModel {
         guard let url = settings.gatewayURL ?? settings.serverURL, settings.isPaired else { return }
         Task {
             try? await apiClient.setConversationStarred(cascadeId: item.id, starred: newStarred, baseURL: url)
+        }
+    }
+
+    @MainActor
+    public func loadArchivedProjects() async {
+        guard let url = settings.serverURL, settings.isPaired else { return }
+        isLoadingArchivedProjects = true
+        defer { isLoadingArchivedProjects = false }
+        if let fetched = try? await apiClient.fetchArchivedProjects(baseURL: url) {
+            self.archivedProjects = fetched
+        }
+    }
+
+    @MainActor
+    public func setProjectArchived(projectId: String, archived: Bool) async -> Bool {
+        let cleanId = projectId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty, cleanId != "outside-of-project" else { return false }
+        guard let url = settings.serverURL, settings.isPaired else { return false }
+        do {
+            try await apiClient.setProjectArchived(projectId: cleanId, archived: archived, baseURL: url)
+            if archived {
+                await loadArchivedProjects()
+            } else {
+                archivedProjects.removeAll { $0.rawId == cleanId || $0.id == cleanId }
+            }
+            _ = await ProjectCacheManager.shared.fetchAndCacheProjects()
+            await fetchConversations(isBackgroundPoll: false)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    @MainActor
+    public func moveConversationToProject(item: ConversationItem, targetProjectId: String) async -> Bool {
+        guard !item.isDraft && !item.isSideQuestion else { return false }
+        guard let url = settings.serverURL, settings.isPaired else { return false }
+        do {
+            try await apiClient.moveConversationToProject(cascadeId: item.id, projectId: targetProjectId, baseURL: url)
+            await fetchConversations(isBackgroundPoll: false)
+            return true
+        } catch {
+            return false
         }
     }
 
