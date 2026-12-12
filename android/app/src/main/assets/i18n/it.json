@@ -3226,5 +3226,11 @@
   "等待次日额度自动重置后再试": "Riprova domani dopo il ripristino automatico della quota",
   "智能翻译": "Traduzione intelligente",
   "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能辅助与智能翻译。": "Configura permessi Agent, strumenti MCP, Assistente AI e Traduzione intelligente.",
-  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。": "Configura permessi Agent, strumenti MCP, suggerimenti prompt e ripristino del contesto."
+  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。": "Configura permessi Agent, strumenti MCP, suggerimenti prompt e ripristino del contesto.",
+  "新建工作区会话": "Nuova chat Workspace",
+  "拍照提问": "Scatta foto",
+  "查看额度": "Visualizza quota",
+  "请先配对电脑网关": "Abbina prima il Gateway del computer",
+  "粘贴或手动配对": "Incolla link o inserisci manualmente",
+  "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。": "Abbina il Gateway del computer (o prova la Demo Mode) per avviare chat, scattare foto o scansionare documenti direttamente dalla schermata Home."
 }

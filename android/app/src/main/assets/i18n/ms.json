@@ -3226,5 +3226,11 @@
   "等待次日额度自动重置后再试": "Cuba lagi esok selepas kuota ditetapkan semula secara automatik",
   "智能翻译": "Terjemahan Pintar",
   "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能辅助与智能翻译。": "Konfigurasikan kebenaran Agent, alat MCP, Pembantu AI dan Terjemahan Pintar.",
-  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。": "Konfigurasikan kebenaran Agent, alat MCP, cadangan prom dan pemulihan konteks."
+  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。": "Konfigurasikan kebenaran Agent, alat MCP, cadangan prom dan pemulihan konteks.",
+  "新建工作区会话": "Sembang Ruang Kerja Baharu",
+  "拍照提问": "Ambil Foto",
+  "查看额度": "Lihat Kuota",
+  "请先配对电脑网关": "Gandingkan Komputer Anda Dahulu",
+  "粘贴或手动配对": "Tampal Pautan atau Masukkan Secara Manual",
+  "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。": "Gandingkan get laluan komputer anda (atau cuba Mod Demo) untuk memulakan sembang, mengambil foto atau mengimbas dokumen terus dari Skrin Utama."
 }

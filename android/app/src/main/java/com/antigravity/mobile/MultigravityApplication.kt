@@ -1,8 +1,10 @@
 package com.antigravity.mobile
 
 import android.app.Application
+import android.content.res.Configuration
 import com.antigravity.mobile.data.service.FcmTokenManager
 import com.antigravity.mobile.data.service.GatewayVersionGuard
+import com.antigravity.mobile.data.service.HomeScreenQuickAction
 import com.antigravity.mobile.ui.components.KaTeXRenderEngine
 import com.antigravity.mobile.ui.util.L10n
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +23,11 @@ class MultigravityApplication : Application() {
         KaTeXRenderEngine.init(this)
         FcmTokenManager.init(this)
         GatewayVersionGuard.init(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        HomeScreenQuickAction.syncDynamicShortcutsAsync(this)
     }
 
     companion object {

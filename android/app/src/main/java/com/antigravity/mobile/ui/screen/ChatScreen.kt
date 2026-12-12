@@ -254,7 +254,9 @@ fun ChatScreen(
     onSwitchDraftWorkspace: () -> Unit = {},
     onOpenSettings: (() -> Unit)? = null,
     onPrefetchTokenHistory: () -> Unit = {},
-    dismissModalsTrigger: Int = 0
+    dismissModalsTrigger: Int = 0,
+    initialLaunchAction: com.antigravity.mobile.data.service.HomeScreenQuickAction.ChatLaunchAction? = null,
+    onConsumeInitialLaunchAction: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptic = rememberHaptic()
@@ -1000,6 +1002,21 @@ fun ChatScreen(
             glassMultiVisualMediaLauncher.launch(request)
         }
     }
+    var focusInputAfterCaptureDismiss by remember(cascadeId) { mutableStateOf(false) }
+    val scheduleFocusAfterCaptureDismiss: () -> Unit = {
+        if (focusInputAfterCaptureDismiss) {
+            focusInputAfterCaptureDismiss = false
+            coroutineScope.launch {
+                delay(220)
+                if (!latestIsSessionMismatched && latestOwnedUiState.pendingInteraction == null) {
+                    try {
+                        focusRequester.requestFocus()
+                        keyboardController?.show()
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+    }
     var pendingCameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -1010,6 +1027,7 @@ fun ChatScreen(
             showAttachmentSheet = false
             viewModel.addImagesFromUris(context, listOf(captured))
         }
+        scheduleFocusAfterCaptureDismiss()
     }
     val launchCamera: () -> Unit = {
         coroutineScope.launch {
@@ -1025,13 +1043,20 @@ fun ChatScreen(
                 cameraLauncher.launch(uri)
             } catch (e: Exception) {
                 android.widget.Toast.makeText(context, "无法打开相机".loc, android.widget.Toast.LENGTH_SHORT).show()
+                scheduleFocusAfterCaptureDismiss()
             }
         }
     }
     // The manifest declares CAMERA, so the system camera intent requires the permission to be granted.
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) launchCamera() }
+    ) { granted ->
+        if (granted) {
+            launchCamera()
+        } else {
+            scheduleFocusAfterCaptureDismiss()
+        }
+    }
 
     val isDocumentScannerSupported = remember(context) { DocumentScannerHelper.isSupported(context) }
     val documentScannerLauncher = rememberLauncherForActivityResult(
@@ -1048,6 +1073,8 @@ fun ChatScreen(
             }
         } catch (t: Throwable) {
             android.util.Log.e("ChatScreen", "解析文档扫描结果异常".loc, t)
+        } finally {
+            scheduleFocusAfterCaptureDismiss()
         }
     }
     val launchDocumentScanner: () -> Unit = {
@@ -1069,17 +1096,21 @@ fun ChatScreen(
                             documentScannerLauncher.launch(request)
                         } catch (e: Exception) {
                             android.widget.Toast.makeText(context, "无法启动文档扫描".loc, android.widget.Toast.LENGTH_SHORT).show()
+                            scheduleFocusAfterCaptureDismiss()
                         }
                     }
                     .addOnFailureListener { e ->
                         android.widget.Toast.makeText(context, "启动文档扫描失败: %s".loc(e.localizedMessage ?: "服务不可用".loc), android.widget.Toast.LENGTH_SHORT).show()
+                        scheduleFocusAfterCaptureDismiss()
                     }
             } else {
                 android.widget.Toast.makeText(context, "无法获取界面上下文".loc, android.widget.Toast.LENGTH_SHORT).show()
+                scheduleFocusAfterCaptureDismiss()
             }
         } catch (t: Throwable) {
             android.util.Log.e("ChatScreen", "初始化文档扫描异常".loc, t)
             android.widget.Toast.makeText(context, "当前设备暂不支持原生文档扫描".loc, android.widget.Toast.LENGTH_SHORT).show()
+            scheduleFocusAfterCaptureDismiss()
         }
     }
 
@@ -1831,7 +1862,9 @@ fun ChatScreen(
     }
 
     var hasAutoFocusedForSession by remember(cascadeId) { mutableStateOf(false) }
-    var initialKeyboardLatch by remember(cascadeId) { mutableStateOf(effectiveIsNewConversation) }
+    var initialKeyboardLatch by remember(cascadeId) { mutableStateOf(effectiveIsNewConversation && initialLaunchAction == null) }
+    var hasConsumedInitialLaunchAction by remember(cascadeId) { mutableStateOf(false) }
+    val latestOnConsumeInitialLaunchAction by rememberUpdatedState(onConsumeInitialLaunchAction)
 
     LaunchedEffect(isImeVisible, isInputFocused) {
         if (isImeVisible || isInputFocused) {
@@ -1841,8 +1874,9 @@ fun ChatScreen(
 
     LaunchedEffect(cascadeId, isNewConversation) {
         requestSessionEntry().join()
-        // Brand-new empty conversations immediately focus input & pop up keyboard without flicker.
-        if (latestEffectiveIsNewConversation && !latestIsSessionMismatched && latestOwnedUiState.pendingInteraction == null && !hasAutoFocusedForSession) {
+        // Brand-new empty conversations immediately focus input & pop up keyboard without flicker,
+        // unless a one-shot capture launch action (camera / document scanner) is taking over entry.
+        if (initialLaunchAction == null && latestEffectiveIsNewConversation && !latestIsSessionMismatched && latestOwnedUiState.pendingInteraction == null && !hasAutoFocusedForSession) {
             hasAutoFocusedForSession = true
             delay(50)
             if (initialKeyboardLatch && !latestIsSessionMismatched && latestOwnedUiState.messages.isEmpty() && latestOwnedUiState.pendingInteraction == null) {
@@ -1854,6 +1888,48 @@ fun ChatScreen(
                 initialKeyboardLatch = false
             }
         }
+    }
+
+    LaunchedEffect(cascadeId, initialLaunchAction) {
+        val action = initialLaunchAction ?: return@LaunchedEffect
+        if (hasConsumedInitialLaunchAction) return@LaunchedEffect
+        hasAutoFocusedForSession = true
+        initialKeyboardLatch = false
+        requestSessionEntry().join()
+        delay(220)
+        if (hasConsumedInitialLaunchAction) return@LaunchedEffect
+        hasConsumedInitialLaunchAction = true
+        when (action) {
+            com.antigravity.mobile.data.service.HomeScreenQuickAction.ChatLaunchAction.CAMERA -> {
+                if (com.antigravity.mobile.ui.components.isCameraUnavailableOrRestricted(context)) {
+                    android.widget.Toast.makeText(context, "无法打开相机".loc, android.widget.Toast.LENGTH_SHORT).show()
+                    focusInputAfterCaptureDismiss = true
+                    scheduleFocusAfterCaptureDismiss()
+                } else {
+                    focusInputAfterCaptureDismiss = true
+                    val hasCameraPermission = androidx.core.content.ContextCompat.checkSelfPermission(
+                        context,
+                        android.Manifest.permission.CAMERA
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (hasCameraPermission) {
+                        launchCamera()
+                    } else {
+                        cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                    }
+                }
+            }
+            com.antigravity.mobile.data.service.HomeScreenQuickAction.ChatLaunchAction.DOCUMENT_SCANNER -> {
+                if (isDocumentScannerSupported) {
+                    focusInputAfterCaptureDismiss = true
+                    launchDocumentScanner()
+                } else {
+                    android.widget.Toast.makeText(context, "当前设备暂不支持原生文档扫描".loc, android.widget.Toast.LENGTH_SHORT).show()
+                    focusInputAfterCaptureDismiss = true
+                    scheduleFocusAfterCaptureDismiss()
+                }
+            }
+        }
+        latestOnConsumeInitialLaunchAction()
     }
 
     // 兜底：本页回到前台（RESUMED）时，若共享 ViewModel 装载的仍是别的会话（典型：快速推栈/退栈未触发销毁重组），

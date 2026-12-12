@@ -107,7 +107,7 @@
                     android:scheme="antigravity" />
             </intent-filter>
 
-            <!-- DeepLink for antigravity://cascade/{id} & multigravity://cascade/{id} -->
+            <!-- DeepLink for antigravity://cascade/{id}, quota & Home Screen Quick Actions -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -123,6 +123,30 @@
                     android:scheme="multigravity" />
                 <data
                     android:host="quota"
+                    android:scheme="antigravity" />
+                <data
+                    android:host="new-chat"
+                    android:scheme="multigravity" />
+                <data
+                    android:host="new-chat"
+                    android:scheme="antigravity" />
+                <data
+                    android:host="new-workspace"
+                    android:scheme="multigravity" />
+                <data
+                    android:host="new-workspace"
+                    android:scheme="antigravity" />
+                <data
+                    android:host="camera"
+                    android:scheme="multigravity" />
+                <data
+                    android:host="camera"
+                    android:scheme="antigravity" />
+                <data
+                    android:host="scan"
+                    android:scheme="multigravity" />
+                <data
+                    android:host="scan"
                     android:scheme="antigravity" />
             </intent-filter>
         </activity>

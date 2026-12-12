@@ -8,4 +8,6 @@
     <color name="accent_red">#FFDA3633</color>
     <color name="accent_yellow">#FFD29922</color>
     <color name="ic_launcher_background">#FFFFFFFF</color>
+    <color name="shortcut_icon_bg">#FFEEF2FF</color>
+    <color name="shortcut_icon_fg">#FF4F46E5</color>
 </resources>

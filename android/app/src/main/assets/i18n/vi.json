@@ -3226,5 +3226,11 @@
   "等待次日额度自动重置后再试": "Thử lại sau khi hạn mức tự động đặt lại vào ngày mai",
   "智能翻译": "Dịch thông minh",
   "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能辅助与智能翻译。": "Cấu hình quyền Agent, xem công cụ MCP và tùy chỉnh Trợ lý AI cùng Dịch thông minh.",
-  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。": "Cấu hình quyền Agent, xem công cụ MCP, gợi ý prompt và nạp lại ngữ cảnh sau khi nén."
+  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。": "Cấu hình quyền Agent, xem công cụ MCP, gợi ý prompt và nạp lại ngữ cảnh sau khi nén.",
+  "新建工作区会话": "Trò chuyện Workspace mới",
+  "拍照提问": "Chụp ảnh",
+  "查看额度": "Xem hạn mức",
+  "请先配对电脑网关": "Hãy ghép nối máy tính trước",
+  "粘贴或手动配对": "Dán liên kết hoặc nhập thủ công",
+  "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。": "Ghép nối Gateway máy tính (hoặc thử Chế độ minh họa) để bắt đầu trò chuyện, chụp ảnh hoặc quét tài liệu ngay từ Màn hình chính."
 }

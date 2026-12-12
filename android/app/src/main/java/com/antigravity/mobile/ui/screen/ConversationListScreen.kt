@@ -130,6 +130,8 @@ fun ConversationListScreen(
     dismissModalsTrigger: Int = 0,
     openQuotaRequested: Boolean = false,
     onConsumeOpenQuota: () -> Unit = {},
+    openNewWorkspaceRequested: Boolean = false,
+    onConsumeOpenNewWorkspace: () -> Unit = {},
     onSelectSideQuestionFromSearch: ((parentId: String, sideId: String, sideTitle: String, lastModifiedTime: String?) -> Unit)? = null,
     onAddGateway: () -> Unit = {}
 ) {
@@ -452,6 +454,29 @@ fun ConversationListScreen(
             editingAliasProject = null
             showQuotaSheet = true
             viewModel.loadQuotas()
+        }
+    }
+    LaunchedEffect(openNewWorkspaceRequested) {
+        if (openNewWorkspaceRequested) {
+            onConsumeOpenNewWorkspace()
+            dismissHomeDiscoveryTooltips()
+            gatewayPickerState.dismiss()
+            renamingGateway = null
+            removingGateway = null
+            showQuotaSheet = false
+            showBackgroundTasksSheet = false
+            showSettingsSheet = false
+            showWorkspaceDrawer = false
+            showEasterEgg = false
+            renamingItem = null
+            deletingItem = null
+            pinningItem = null
+            archivingItem = null
+            longPressedItem = null
+            longPressedFolderSection = null
+            editingAliasProject = null
+            showNewConvSheet = true
+            viewModel.loadProjects()
         }
     }
 

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="30"
+        android:translateY="30"
+        android:scaleX="2"
+        android:scaleY="2">
+        <!-- Quota gauge glyph (fallback 4th slot on non-GMS devices) -->
+        <path
+            android:fillColor="@color/shortcut_icon_fg"
+            android:pathData="M20.38,8.57l-1.23,1.85c0.54,1.16 0.85,2.45 0.85,3.81 0,1.34 -0.3,2.61 -0.83,3.77H4.83C4.3,16.84 4,15.57 4,14.23 4,9.81 7.58,6.23 12,6.23c1.36,0 2.65,0.31 3.81,0.85l1.85,-1.23C16.01,4.82 14.07,4.23 12,4.23c-5.52,0 -10,4.48 -10,10 0,1.76 0.46,3.41 1.26,4.85 0.35,0.57 0.98,0.92 1.66,0.92h14.16c0.68,0 1.31,-0.35 1.66,-0.92 0.8,-1.44 1.26,-3.09 1.26,-4.85 0,-2.07 -0.59,-4.01 -1.62,-5.66z" />
+        <path
+            android:fillColor="@color/shortcut_icon_fg"
+            android:pathData="M10.59,15.64c0.78,0.78 2.05,0.78 2.83,0l5.66,-8.49 -8.49,5.66c-0.78,0.78 -0.78,2.05 0,2.83z" />
+    </group>
+</vector>

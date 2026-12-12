@@ -43,6 +43,7 @@ import com.antigravity.mobile.data.service.DraftSyncManager
 import com.antigravity.mobile.data.service.FcmTokenManager
 import com.antigravity.mobile.data.service.GatewayProfileStore
 import com.antigravity.mobile.data.service.GatewaySwitcher
+import com.antigravity.mobile.data.service.HomeScreenQuickAction
 import com.antigravity.mobile.data.service.LiveActivityNotificationManager
 import com.antigravity.mobile.data.service.LiveUpdateSupport
 import com.antigravity.mobile.data.service.NotificationActionReceiver
@@ -163,8 +164,12 @@ class MainActivity : ComponentActivity() {
     private var activeNavController: NavHostController? = null
     private var pendingCascadeId: String? = null
     private var pendingOpenQuota: Boolean = false
+    private var pendingQuickAction: HomeScreenQuickAction? = null
     private val dismissModalsTriggerFlow = MutableStateFlow(0)
     private val openQuotaRequestedFlow = MutableStateFlow(false)
+    private val openNewWorkspaceRequestedFlow = MutableStateFlow(false)
+    private val pendingChatLaunchActionsFlow = MutableStateFlow<Map<String, HomeScreenQuickAction.ChatLaunchAction>>(emptyMap())
+    private val showQuickActionUnpairedAlertFlow = MutableStateFlow(false)
     private val showAddGatewayManualSheetFlow = MutableStateFlow(false)
     private val openUnpairedManualSignalFlow = MutableStateFlow(0)
     private val pendingDeepLinkPairFlow = MutableStateFlow<PairingInfo?>(null)
@@ -177,6 +182,8 @@ class MainActivity : ComponentActivity() {
 
         // Initialize Services
         prefs = PreferencesManager.shared(applicationContext)
+        // Register and keep Android Home Screen App Shortcuts in sync with system language & GMS capability.
+        HomeScreenQuickAction.syncDynamicShortcutsAsync(applicationContext)
         if (BuildConfig.DEBUG) {
             if (intent?.getBooleanExtra("chaos_strict_mode", false) == true) {
                 android.os.StrictMode.setThreadPolicy(
@@ -362,6 +369,9 @@ class MainActivity : ComponentActivity() {
                 activeNavController = navController
                 val dismissModalsTrigger by dismissModalsTriggerFlow.collectAsState()
                 val openQuotaRequested by openQuotaRequestedFlow.collectAsState()
+                val openNewWorkspaceRequested by openNewWorkspaceRequestedFlow.collectAsState()
+                val pendingChatLaunchActions by pendingChatLaunchActionsFlow.collectAsState()
+                val showQuickActionUnpairedAlert by showQuickActionUnpairedAlertFlow.collectAsState()
                 val showAddGatewayManualSheet by showAddGatewayManualSheetFlow.collectAsState()
                 val openUnpairedManualSignal by openUnpairedManualSignalFlow.collectAsState()
                 val pendingDeepLinkPair by pendingDeepLinkPairFlow.collectAsState()
@@ -374,6 +384,10 @@ class MainActivity : ComponentActivity() {
                     if (pendingOpenQuota) {
                         pendingOpenQuota = false
                         navigateToQuota()
+                    }
+                    pendingQuickAction?.let { action ->
+                        pendingQuickAction = null
+                        handleQuickAction(action)
                     }
                 }
 
@@ -453,6 +467,7 @@ class MainActivity : ComponentActivity() {
                             },
                             openManualInputSignal = openUnpairedManualSignal,
                             onPairedSuccess = {
+                                showQuickActionUnpairedAlertFlow.value = false
                                 draftSyncManager.resetForGatewaySwitch()
                                 draftSyncManager.pullAllOrIncremental(forceFull = true)
                                 AppReviewManager.recordActiveDayIfEligible(this@MainActivity, prefs)
@@ -513,6 +528,8 @@ class MainActivity : ComponentActivity() {
                             dismissModalsTrigger = dismissModalsTrigger,
                             openQuotaRequested = openQuotaRequested,
                             onConsumeOpenQuota = { openQuotaRequestedFlow.value = false },
+                            openNewWorkspaceRequested = openNewWorkspaceRequested,
+                            onConsumeOpenNewWorkspace = { openNewWorkspaceRequestedFlow.value = false },
                             onSelectSideQuestionFromSearch = { parentId, sideId, sideTitle, lastModifiedTime ->
                                 conversationListViewModel.clearReturnedConversation()
                                 val parentConv = conversationListViewModel.getConversation(parentId)
@@ -746,7 +763,13 @@ class MainActivity : ComponentActivity() {
                             onPrefetchTokenHistory = {
                                 conversationListViewModel.loadTokenHistory(false)
                             },
-                            dismissModalsTrigger = dismissModalsTrigger
+                            dismissModalsTrigger = dismissModalsTrigger,
+                            initialLaunchAction = pendingChatLaunchActions[cascadeId],
+                            onConsumeInitialLaunchAction = {
+                                if (pendingChatLaunchActionsFlow.value.containsKey(cascadeId)) {
+                                    pendingChatLaunchActionsFlow.value = pendingChatLaunchActionsFlow.value - cascadeId
+                                }
+                            }
                         )
                         }
                     }
@@ -923,6 +946,23 @@ class MainActivity : ComponentActivity() {
                                     ssl = ssl
                                 )
                             )
+                        }
+                    )
+                }
+
+                if (showQuickActionUnpairedAlert) {
+                    QuickActionUnpairedAlertDialog(
+                        canScanQr = !isCameraUnavailableOrRestricted(this@MainActivity),
+                        onScanQr = {
+                            showQuickActionUnpairedAlertFlow.value = false
+                            launchScannerOrFallback()
+                        },
+                        onManualPair = {
+                            showQuickActionUnpairedAlertFlow.value = false
+                            openManualPairingFallback()
+                        },
+                        onDismiss = {
+                            showQuickActionUnpairedAlertFlow.value = false
                         }
                     )
                 }
@@ -1312,6 +1352,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleDeepLink(intent: Intent) {
+        val shortcutId = intent.getStringExtra(HomeScreenQuickAction.EXTRA_SHORTCUT_ID)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        if (shortcutId != null) {
+            intent.removeExtra(HomeScreenQuickAction.EXTRA_SHORTCUT_ID)
+            HomeScreenQuickAction.reportUsed(this, shortcutId)
+        }
         val uri = intent.data ?: return
         val scheme = uri.scheme?.lowercase() ?: return
         val host = uri.host?.lowercase() ?: return
@@ -1345,8 +1392,18 @@ class MainActivity : ComponentActivity() {
         if (scheme == "antigravity" || scheme == "multigravity" || scheme == "agy") {
             intent.data = null
             if (host == "quota") {
+                if (!prefs.isPaired() && shortcutId != null) {
+                    handleQuickAction(HomeScreenQuickAction.QUOTA)
+                } else {
+                    switchGatewayIfNeeded(gwParam)
+                    navigateToQuota()
+                }
+                return
+            }
+            val quickAction = HomeScreenQuickAction.fromUrlHost(host)
+            if (quickAction != null) {
                 switchGatewayIfNeeded(gwParam)
-                navigateToQuota()
+                handleQuickAction(quickAction)
                 return
             }
             if (host == "conversations" || host == "home") {
@@ -1385,8 +1442,164 @@ class MainActivity : ComponentActivity() {
     private fun dismissAllModals() {
         ShareInbox.hideSheet()
         showAddGatewayManualSheetFlow.value = false
+        showQuickActionUnpairedAlertFlow.value = false
         pendingDeepLinkPairFlow.value = null
         dismissModalsTriggerFlow.value = dismissModalsTriggerFlow.value + 1
+    }
+
+    private fun handleQuickAction(action: HomeScreenQuickAction) {
+        val navController = activeNavController
+        if (navController == null) {
+            pendingQuickAction = action
+            return
+        }
+        if (!prefs.isPaired()) {
+            dismissAllModals()
+            showQuickActionUnpairedAlertFlow.value = true
+            return
+        }
+        when (action) {
+            HomeScreenQuickAction.NEW_CHAT -> openQuickActionPureChat(launchAction = null)
+            HomeScreenQuickAction.NEW_WORKSPACE -> navigateToNewWorkspace()
+            HomeScreenQuickAction.CAMERA -> openQuickActionPureChat(
+                launchAction = HomeScreenQuickAction.ChatLaunchAction.CAMERA
+            )
+            HomeScreenQuickAction.SCAN -> openQuickActionPureChat(
+                launchAction = HomeScreenQuickAction.ChatLaunchAction.DOCUMENT_SCANNER
+            )
+            HomeScreenQuickAction.QUOTA -> navigateToQuota()
+        }
+    }
+
+    private fun openQuickActionPureChat(launchAction: HomeScreenQuickAction.ChatLaunchAction?) {
+        val navController = activeNavController ?: return
+        dismissAllModals()
+        if (navController.currentDestination?.route?.startsWith("chat/") == true) {
+            if (::chatViewModel.isInitialized) {
+                chatViewModel.detachActiveStreamForRouteExit()
+            }
+            navController.popBackStack("conversations", false)
+        }
+        val project = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT
+        val draft = conversationListViewModel.createLocalDraftSession(project)
+        val draftTitle = "新对话".loc
+        conversationListViewModel.clearReturnedConversation()
+        conversationListViewModel.notifySessionFocus(draft.id)
+        chatViewModel.prepareSession(
+            cascadeId = draft.id,
+            initialTitle = draftTitle,
+            isNewConversation = true,
+            workspaceName = "Chat",
+            isUnread = false,
+            conversationStatus = ConversationStatus.IDLE,
+            draftProject = project,
+            lastModifiedTime = null
+        )
+        if (launchAction != null) {
+            pendingChatLaunchActionsFlow.value = pendingChatLaunchActionsFlow.value + (draft.id to launchAction)
+        }
+        try {
+            navController.navigate(
+                buildChatRoute(
+                    cascadeId = draft.id,
+                    title = draftTitle,
+                    isNew = true,
+                    isUnread = false,
+                    statusName = ConversationStatus.IDLE.name
+                )
+            )
+        } catch (e: Exception) {
+            if (launchAction != null) {
+                pendingChatLaunchActionsFlow.value = pendingChatLaunchActionsFlow.value - draft.id
+            }
+            Log.w("MainActivity", "Failed to open quick action pure chat: ${e.message}")
+        }
+    }
+
+    private fun navigateToNewWorkspace() {
+        val navController = activeNavController
+        if (navController == null || !prefs.isPaired()) {
+            pendingQuickAction = HomeScreenQuickAction.NEW_WORKSPACE
+            return
+        }
+        ShareInbox.hideSheet()
+        showAddGatewayManualSheetFlow.value = false
+        showQuickActionUnpairedAlertFlow.value = false
+        pendingDeepLinkPairFlow.value = null
+        if (navController.currentDestination?.route?.startsWith("chat/") == true) {
+            dismissModalsTriggerFlow.value = dismissModalsTriggerFlow.value + 1
+            if (::chatViewModel.isInitialized) {
+                chatViewModel.detachActiveStreamForRouteExit()
+            }
+            navController.popBackStack("conversations", false)
+        }
+        openNewWorkspaceRequestedFlow.value = true
+    }
+
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    @androidx.compose.runtime.Composable
+    private fun QuickActionUnpairedAlertDialog(
+        canScanQr: Boolean,
+        onScanQr: () -> Unit,
+        onManualPair: () -> Unit,
+        onDismiss: () -> Unit
+    ) {
+        val dialogColors = AntigravityTheme.colors
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onDismiss,
+            title = {
+                androidx.compose.material3.Text(
+                    text = "请先配对电脑网关".loc,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    color = dialogColors.textPrimary
+                )
+            },
+            text = {
+                androidx.compose.material3.Text(
+                    text = "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。".loc,
+                    color = dialogColors.textSecondary
+                )
+            },
+            confirmButton = {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                ) {
+                    if (canScanQr) {
+                        androidx.compose.material3.TextButton(onClick = onManualPair) {
+                            androidx.compose.material3.Text(
+                                text = "粘贴或手动配对".loc,
+                                color = dialogColors.accentIndigo
+                            )
+                        }
+                        androidx.compose.material3.TextButton(onClick = onScanQr) {
+                            androidx.compose.material3.Text(
+                                text = "扫码配对".loc,
+                                color = dialogColors.accentIndigo,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                            )
+                        }
+                    } else {
+                        androidx.compose.material3.TextButton(onClick = onManualPair) {
+                            androidx.compose.material3.Text(
+                                text = "粘贴或手动配对".loc,
+                                color = dialogColors.accentIndigo,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = onDismiss) {
+                    androidx.compose.material3.Text(
+                        text = "取消".loc,
+                        color = dialogColors.textSecondary
+                    )
+                }
+            },
+            containerColor = dialogColors.surface,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+        )
     }
 
     private fun navigateToQuota() {
@@ -1475,6 +1688,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (::prefs.isInitialized) {
+            HomeScreenQuickAction.syncDynamicShortcutsAsync(applicationContext)
             AppReviewManager.attachActivity(this, prefs)
             if (prefs.isPaired()) {
                 AppReviewManager.recordActiveDayIfEligible(this, prefs)

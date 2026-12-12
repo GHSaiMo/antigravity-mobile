@@ -3226,5 +3226,11 @@
   "等待次日额度自动重置后再试": "Kota yarın otomatik olarak sıfırlandıktan sonra tekrar deneyin",
   "智能翻译": "Akıllı Çeviri",
   "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能辅助与智能翻译。": "Agent izin modlarını, MCP araçlarını, AI Yardım ve Akıllı Çeviri ayarlarını yönetin.",
-  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。": "Agent izin modlarını, MCP araçlarını, istem önerilerini ve sıkıştırma sonrası bağlam yenilemeyi yapılandırın."
+  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。": "Agent izin modlarını, MCP araçlarını, istem önerilerini ve sıkıştırma sonrası bağlam yenilemeyi yapılandırın.",
+  "新建工作区会话": "Çalışma Alanında Yeni Sohbet",
+  "拍照提问": "Fotoğraf Çek",
+  "查看额度": "Kotayı Gör",
+  "请先配对电脑网关": "Önce Bilgisayar Gateway'ini Eşleştirin",
+  "粘贴或手动配对": "Bağlantı Yapıştır veya Elle Gir",
+  "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。": "Ana Ekrandan uygulama simgesine basılı tutarak hızlıca sohbet başlatmak, fotoğraf çekmek veya belge taramak için bilgisayar Gateway'ini eşleştirin (veya Demo Modu'nu deneyin)."
 }
