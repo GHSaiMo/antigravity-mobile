@@ -1394,7 +1394,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		perIDVariant += "|tl:" + reqTitleLang
 	}
 	perIDGlobalGen := p.enrichedList.currentPerIDGen()
-	autoTitleEnabled := !isEnglishLangTag(langHint) && p.AIAssistPrefs().TitleTranslateEnabled && p.IsAIAssistAvailable()
+	autoTitleEnabled := !isEnglishLangTag(langHint) && p.AIAssistPrefs().TitleTranslateEnabled && p.IsTranslationAvailable()
 	now := time.Now()
 
 	reusedPerID := make(map[string]*perIDEnrichedSummaryEntry, len(zombieCheck))

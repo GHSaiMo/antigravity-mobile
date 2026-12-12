@@ -291,7 +291,11 @@ public struct SettingsSheet: View {
                 // MARK: - 4. 扩展与能力
                 Section(
                     header: Text("扩展与能力"),
-                    footer: Text("配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。")
+                    footer: Text(
+                        aiAssist.shouldShowSmartTranslation
+                            ? String(localized: "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能辅助与智能翻译。")
+                            : String(localized: "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。")
+                    )
                 ) {
                     NavigationLink {
                         AgentPermissionSettingsView(
@@ -336,11 +340,29 @@ public struct SettingsSheet: View {
                                 .lineLimit(1)
                                 .layoutPriority(1)
                             Spacer(minLength: 8)
-                            Text(aiAssist.summaryText)
+                            Text(aiAssist.assistSummaryText)
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
+                        }
+                    }
+
+                    if aiAssist.shouldShowSmartTranslation {
+                        NavigationLink {
+                            SmartTranslationSettingsView()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(String(localized: "智能翻译"))
+                                    .lineLimit(1)
+                                    .layoutPriority(1)
+                                Spacer(minLength: 8)
+                                Text(aiAssist.translationSummaryText)
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                            }
                         }
                     }
                 }
@@ -3856,23 +3878,32 @@ extension SettingsSheet {
     @ViewBuilder
     fileprivate var settingsSearchResultsSection: some View {
         let q = settingsSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let entries: [(id: String, title: String, keywords: String)] = [
-            ("homeList", String(localized: "首页界面"), "home interface home list title quota group workspace folder status filter git branch pace cursor host 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名"),
-            ("chatInterface", String(localized: "对话界面"), "chat interface task assist overview hub bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口"),
-            ("inputInteraction", String(localized: "输入与交互"), "input interaction floating composer glass attachment popover permission chip voice call dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 权限胶囊 语音 通话 听写 队列 合并 停止 二次确认"),
-            ("perm", String(localized: "Agent 权限模式"), "permission preset request review auto turbo sandbox 权限 审批 沙箱 全自动"),
-            ("mcp", String(localized: "MCP 工具与技能看板"), "mcp skills plugins automations 技能 插件 定时任务"),
-            ("ai", String(localized: "AI 辅助与生命周期 Hooks"), "ai assist translate hooks prompt rehydrate 翻译 钩子 回灌 提示词 智能辅助"),
-            ("alerts", String(localized: "提醒内容"), ExternalPushChannelType.isSimplifiedChineseLocale
-                ? "notification alert push live activity bark feishu dingtalk webhook 通知 提醒 推送 灵动岛 外部推送 飞书 钉钉"
-                : "notification alert push live activity telegram discord slack webhook 通知 提醒 推送 外部推送"),
-            ("sounds", String(localized: "通知提示音"), "sound ringtone audio 提示音 声音 铃声"),
-            ("network", String(localized: "网络连接与诊断"), "network lan custom url probe diagnostics 网络 诊断 局域网 测速"),
-            ("files", String(localized: "文件与存储"), "files storage cache preview download 文件 存储 缓存 预览 下载"),
-            ("tips", String(localized: "功能速查与手势指南"), "tips gestures guide help 手势 技巧 指南"),
-        ].filter { entry in
-            entry.title.lowercased().contains(q) || entry.keywords.lowercased().contains(q)
-        }
+        let entries: [(id: String, title: String, keywords: String)] = {
+            var list: [(id: String, title: String, keywords: String)] = [
+                ("homeList", String(localized: "首页界面"), "home interface home list title quota group workspace folder status filter git branch pace cursor host 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名"),
+                ("chatInterface", String(localized: "对话界面"), "chat interface task assist overview hub bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口"),
+                ("inputInteraction", String(localized: "输入与交互"), "input interaction floating composer glass attachment popover permission chip voice call dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 权限胶囊 语音 通话 听写 队列 合并 停止 二次确认"),
+                ("perm", String(localized: "Agent 权限模式"), "permission preset request review auto turbo sandbox 权限 审批 沙箱 全自动"),
+                ("mcp", String(localized: "MCP 工具与技能看板"), "mcp skills plugins automations 技能 插件 定时任务"),
+                ("ai", String(localized: "AI 辅助与生命周期 Hooks"), "ai assist hooks prompt rehydrate engine api key 钩子 回灌 提示词 智能辅助 推理引擎"),
+                ("alerts", String(localized: "提醒内容"), ExternalPushChannelType.isSimplifiedChineseLocale
+                    ? "notification alert push live activity bark feishu dingtalk webhook 通知 提醒 推送 灵动岛 外部推送 飞书 钉钉"
+                    : "notification alert push live activity telegram discord slack webhook 通知 提醒 推送 外部推送"),
+                ("sounds", String(localized: "通知提示音"), "sound ringtone audio 提示音 声音 铃声"),
+                ("network", String(localized: "网络连接与诊断"), "network lan custom url probe diagnostics 网络 诊断 局域网 测速"),
+                ("files", String(localized: "文件与存储"), "files storage cache preview download 文件 存储 缓存 预览 下载"),
+                ("tips", String(localized: "功能速查与手势指南"), "tips gestures guide help 手势 技巧 指南"),
+            ]
+            if aiAssist.shouldShowSmartTranslation {
+                list.insert(
+                    ("translate", String(localized: "智能翻译"), "smart translation translate title outline status step swarm voice logs 翻译 智能翻译 标题 导轨 状态 步骤 蜂群 通话摘要 日志 诊断"),
+                    at: 6
+                )
+            }
+            return list.filter { entry in
+                entry.title.lowercased().contains(q) || entry.keywords.lowercased().contains(q)
+            }
+        }()
         Section(header: Text("搜索结果")) {
             if entries.isEmpty {
                 Text("未找到匹配的快捷设置项")
@@ -3926,6 +3957,10 @@ extension SettingsSheet {
                     case "tips":
                         NavigationLink(item.title) {
                             TipsAndGesturesGuideView()
+                        }
+                    case "translate":
+                        NavigationLink(item.title) {
+                            SmartTranslationSettingsView()
                         }
                     default:
                         NavigationLink(item.title) {

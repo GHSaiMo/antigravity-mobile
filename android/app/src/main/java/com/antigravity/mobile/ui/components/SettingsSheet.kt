@@ -232,6 +232,16 @@ fun SettingsSheet(
         mutableStateOf(SettingsNavStack(initEntries))
     }
     var lastRenderedDepth by remember { mutableIntStateOf(navStack.depth) }
+    val activeLang = L10n.currentLang
+    LaunchedEffect(activeLang) {
+        if (activeLang == L10n.AppLang.EN &&
+            (navStack.current == SettingsSubpage.SMART_TRANSLATION ||
+                navStack.current == SettingsSubpage.SMART_TRANSLATION_ENGINE ||
+                navStack.current == SettingsSubpage.AI_ASSIST_LOGS)
+        ) {
+            navStack = SettingsNavStack(listOf(SettingsSubpage.MAIN))
+        }
+    }
     val sheetScope = rememberCoroutineScope()
     val context = LocalContext.current
     val permPrefs = remember { context.getSharedPreferences("antigravity_tips", Context.MODE_PRIVATE) }
@@ -786,6 +796,15 @@ fun SettingsSheet(
                                                     }
                                                 }
                                             },
+                                            onOpenSmartTranslation = {
+                                                openSubpage(SettingsSubpage.SMART_TRANSLATION)
+                                                if (prefs.isPaired()) {
+                                                    sheetScope.launch {
+                                                        aiAssistSyncError = null
+                                                        com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
+                                                    }
+                                                }
+                                            },
                                             onOpenNotificationAlerts = {
                                                 openSubpage(SettingsSubpage.NOTIFICATION_ALERTS)
                                                 if (prefs.isPaired()) {
@@ -1030,9 +1049,15 @@ fun SettingsSheet(
                                                         com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
                                                     }
                                                 }
-                                            },
-                                            onOpenNextPromptEngineSettings = {
-                                                openSubpage(SettingsSubpage.AI_ASSIST_NEXT_PROMPT_ENGINE)
+                                            }
+                                        )
+                                        SettingsSubpage.SMART_TRANSLATION -> SmartTranslationSubpageContent(
+                                            status = aiAssistStatus,
+                                            syncError = aiAssistSyncError,
+                                            isPaired = prefs.isPaired(),
+                                            onSyncError = { aiAssistSyncError = it },
+                                            onOpenTranslateEngineSettings = {
+                                                openSubpage(SettingsSubpage.SMART_TRANSLATION_ENGINE)
                                                 if (prefs.isPaired()) {
                                                     sheetScope.launch {
                                                         com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
@@ -1046,12 +1071,20 @@ fun SettingsSheet(
                                         SettingsSubpage.AI_ASSIST_ENGINE -> AIAssistEngineSubpageContent(
                                             status = aiAssistStatus,
                                             isPaired = prefs.isPaired(),
-                                            isNextPromptTarget = false
+                                            isTranslationTarget = false
                                         )
-                                        SettingsSubpage.AI_ASSIST_NEXT_PROMPT_ENGINE -> AIAssistEngineSubpageContent(
+                                        SettingsSubpage.SMART_TRANSLATION_ENGINE -> AIAssistEngineSubpageContent(
                                             status = aiAssistStatus,
                                             isPaired = prefs.isPaired(),
-                                            isNextPromptTarget = true
+                                            isTranslationTarget = true,
+                                            onGoToPrimaryEngine = {
+                                                openSubpage(SettingsSubpage.AI_ASSIST_ENGINE)
+                                                if (prefs.isPaired()) {
+                                                    sheetScope.launch {
+                                                        com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
+                                                    }
+                                                }
+                                            }
                                         )
                                         SettingsSubpage.AI_ASSIST_LOGS -> AIAssistLogsSubpageContent(
                                             isPaired = prefs.isPaired()
@@ -1354,6 +1387,7 @@ private fun MainSettingsContent(
     onOpenFilesAndStorage: () -> Unit,
     onOpenAgentPermissions: () -> Unit,
     onOpenAIAssist: () -> Unit,
+    onOpenSmartTranslation: () -> Unit,
     onOpenNotificationAlerts: () -> Unit,
     onOpenExternalPushChannels: () -> Unit,
     onOpenNotificationSounds: () -> Unit,
@@ -1560,6 +1594,10 @@ private fun MainSettingsContent(
             )
             val q = settingsSearchQuery.trim().lowercase()
             if (q.isNotEmpty()) {
+                val searchLocaleKey = LocalConfiguration.current.locales.toLanguageTags()
+                val showSmartTrSearch = remember(L10n.getLanguagePreference(), searchLocaleKey) {
+                    com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.current().shouldShowSmartTranslation
+                }
                 data class SearchTarget(val label: String, val keywords: String, val action: () -> Unit)
                 val allTargets = buildList {
                     add(SearchTarget("首页界面".loc, "home interface home list title quota group workspace folder status filter git branch pace cursor host 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名") { onOpenHomeList() })
@@ -1567,7 +1605,10 @@ private fun MainSettingsContent(
                     add(SearchTarget("输入与交互".loc, "input interaction floating composer glass attachment popover permission chip voice call dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 权限胶囊 语音 通话 听写 队列 合并 停止 二次确认") { onOpenInputInteraction() })
                     add(SearchTarget("Agent 权限模式".loc, "permission sandbox turbo auto strict review 权限 沙箱 审批 全自动") { onOpenAgentPermissions() })
                     add(SearchTarget("MCP 工具与技能看板".loc, "mcp skills plugins automations 技能 插件 定时任务") { onOpenMcpSkills() })
-                    add(SearchTarget("智能辅助".loc, "ai assist translate prompt compact rehydrate hooks lifecycle 翻译 辅助 提示词 回灌 钩子 生命周期") { onOpenAIAssist() })
+                    add(SearchTarget("智能辅助".loc, "ai assist prompt compact rehydrate hooks lifecycle engine api key 辅助 提示词 回灌 钩子 生命周期 引擎") { onOpenAIAssist() })
+                    if (showSmartTrSearch) {
+                        add(SearchTarget("智能翻译".loc, "smart translation translate title outline status step swarm voice logs 翻译 智能翻译 标题 导轨 状态 步骤 蜂群 通话摘要 日志 诊断") { onOpenSmartTranslation() })
+                    }
                     if (isPaired && !isDemoMode) {
                         add(SearchTarget("已配对主机".loc, "paired host gateway device 配对 主机 网关") { onOpenPairedHosts() })
                     }
@@ -2075,10 +2116,19 @@ private fun MainSettingsContent(
             onSaveOrchestratorExecutorModel = onSaveOrchestratorExecutorModel
         )
 
-        // MARK: - 4. 扩展与能力（Agent 权限模式二级入口 + MCP 工具与技能看板 + 智能辅助）
+        // MARK: - 4. 扩展与能力（Agent 权限模式二级入口 + MCP 工具与技能看板 + 智能辅助 + 智能翻译）
+        val summaryLocaleKey = LocalConfiguration.current.locales.toLanguageTags()
+        val devLangForSummary = remember(L10n.getLanguagePreference(), summaryLocaleKey) {
+            com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.current()
+        }
+        val showSmartTransRow = devLangForSummary.shouldShowSmartTranslation
         SettingsSection(
             title = "扩展与能力".loc,
-            footer = "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。".loc
+            footer = if (showSmartTransRow) {
+                "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能辅助与智能翻译。".loc
+            } else {
+                "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。".loc
+            }
         ) {
             Column(
                 modifier = Modifier
@@ -2147,176 +2197,56 @@ private fun MainSettingsContent(
                     )
                 }
                 HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
-                val summaryLocaleKey = LocalConfiguration.current.locales.toLanguageTags()
-                val devLangForSummary = remember(L10n.getLanguagePreference(), summaryLocaleKey) {
-                    com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.current()
+                fun enabledCountLabel(count: Int): String = when (L10n.currentLang) {
+                    L10n.AppLang.EN -> "$count Enabled"
+                    L10n.AppLang.JA -> "$count 件有効"
+                    L10n.AppLang.TR -> "$count Etkin"
+                    L10n.AppLang.VI -> "Đã bật $count"
+                    L10n.AppLang.KO -> "${count}개 활성"
+                    L10n.AppLang.PT_BR -> "$count ativados"
+                    L10n.AppLang.RU -> "Вкл.: $count"
+                    L10n.AppLang.ES -> "$count activados"
+                    L10n.AppLang.DE -> "$count aktiv"
+                    L10n.AppLang.FR -> "$count activés"
+                    L10n.AppLang.ID -> "$count aktif"
+                    L10n.AppLang.TH -> "เปิดอยู่ $count รายการ"
+                    L10n.AppLang.IT -> "$count attivi"
+                    L10n.AppLang.PL -> "Wł.: $count"
+                    L10n.AppLang.AR -> "$count مفعّلة"
+                    L10n.AppLang.UK -> "Увімк.: $count"
+                    L10n.AppLang.HE -> "$count פעילים"
+                    L10n.AppLang.MS -> "$count diaktifkan"
+                    L10n.AppLang.ZH_HANT -> "已開啟 $count 項"
+                    L10n.AppLang.ZH -> "已开启 $count 项"
+                }
+                fun customApiShortLabel(): String = when (L10n.currentLang) {
+                    L10n.AppLang.EN -> "Custom API"
+                    L10n.AppLang.JA -> "カスタム API"
+                    L10n.AppLang.TR -> "Özel API"
+                    L10n.AppLang.VI -> "API tùy chỉnh"
+                    L10n.AppLang.KO -> "사용자 지정 API"
+                    L10n.AppLang.PT_BR -> "API personalizada"
+                    L10n.AppLang.RU -> "Свой API"
+                    L10n.AppLang.ES -> "API personalizada"
+                    L10n.AppLang.DE -> "Eigene API"
+                    L10n.AppLang.FR -> "API personnalisée"
+                    L10n.AppLang.ID -> "API Kustom"
+                    L10n.AppLang.TH -> "API กำหนดเอง"
+                    L10n.AppLang.IT -> "API personalizzata"
+                    L10n.AppLang.PL -> "Własne API"
+                    L10n.AppLang.AR -> "API مخصصة"
+                    L10n.AppLang.UK -> "Власний API"
+                    L10n.AppLang.HE -> "API מותאם"
+                    L10n.AppLang.MS -> "API Tersuai"
+                    L10n.AppLang.ZH_HANT -> "自訂 API"
+                    L10n.AppLang.ZH -> "自有 API"
                 }
                 val aiSummary = run {
-                    val showTrans = devLangForSummary.shouldShowSmartTranslation
-                    val titleOn = showTrans && aiAssistStatus.prefs.titleTranslateEnabled
-                    val chapterOn = showTrans && aiAssistStatus.prefs.chapterTitleTranslateEnabled
-                    val liveStatusOn = showTrans && aiAssistStatus.prefs.liveStatusTranslateEnabled
-                    val detailOn = showTrans && aiAssistStatus.prefs.stepDetailTranslateEnabled
-                    val swarmOn = showTrans && aiAssistStatus.prefs.swarmTranslateEnabled
-                    val voiceSummaryOn = showTrans && aiAssistStatus.prefs.voiceSummaryTranslateEnabled
                     val nextOn = aiAssistStatus.prefs.nextPromptEnabled
                     val rehydrateOn = aiAssistStatus.prefs.postCompactRehydrateEnabled
-                    val enabledCount = listOf(titleOn, chapterOn, liveStatusOn, detailOn, swarmOn, voiceSummaryOn, nextOn, rehydrateOn).count { it }
+                    val enabledCount = listOf(nextOn, rehydrateOn).count { it }
                     when {
-                        enabledCount >= 2 -> when (L10n.currentLang) {
-                            L10n.AppLang.EN -> "$enabledCount Enabled"
-                            L10n.AppLang.JA -> "$enabledCount 件有効"
-                            L10n.AppLang.TR -> "$enabledCount Etkin"
-                            L10n.AppLang.VI -> "Đã bật $enabledCount"
-                            L10n.AppLang.KO -> "${enabledCount}개 활성"
-                            L10n.AppLang.PT_BR -> "$enabledCount ativados"
-                            L10n.AppLang.RU -> "Вкл.: $enabledCount"
-                            L10n.AppLang.ES -> "$enabledCount activados"
-                            L10n.AppLang.DE -> "$enabledCount aktiv"
-                            L10n.AppLang.FR -> "$enabledCount activés"
-                            L10n.AppLang.ID -> "$enabledCount aktif"
-                            L10n.AppLang.TH -> "เปิดอยู่ $enabledCount รายการ"
-                            L10n.AppLang.IT -> "$enabledCount attivi"
-                            L10n.AppLang.PL -> "Wł.: $enabledCount"
-                            L10n.AppLang.AR -> "$enabledCount مفعّلة"
-                            L10n.AppLang.UK -> "Увімк.: $enabledCount"
-                            L10n.AppLang.HE -> "$enabledCount פעילים"
-                            L10n.AppLang.MS -> "$enabledCount diaktifkan"
-                            L10n.AppLang.ZH_HANT -> "已開啟 $enabledCount 項"
-                            L10n.AppLang.ZH -> "已开启 $enabledCount 项"
-                        }
-                        titleOn -> when (L10n.currentLang) {
-                            L10n.AppLang.EN -> "Title Translation"
-                            L10n.AppLang.JA -> "タイトル翻訳"
-                            L10n.AppLang.TR -> "Başlık Çevirisi"
-                            L10n.AppLang.VI -> "Dịch tiêu đề"
-                            L10n.AppLang.KO -> "제목 번역"
-                            L10n.AppLang.PT_BR -> "Tradução de Título"
-                            L10n.AppLang.RU -> "Перевод заголовков"
-                            L10n.AppLang.ES -> "Traducción de títulos"
-                            L10n.AppLang.DE -> "Titelübersetzung"
-                            L10n.AppLang.FR -> "Traduction des titres"
-                            L10n.AppLang.ID -> "Terjemah Judul"
-                            L10n.AppLang.TH -> "แปลชื่อแชท"
-                            L10n.AppLang.IT -> "Traduzione titoli"
-                            L10n.AppLang.PL -> "Tłumaczenie tytułów"
-                            L10n.AppLang.AR -> "ترجمة العناوين"
-                            L10n.AppLang.UK -> "Переклад заголовків"
-                            L10n.AppLang.HE -> "תרגום כותרות"
-                            L10n.AppLang.MS -> "Terjemahan Tajuk"
-                            L10n.AppLang.ZH_HANT -> "標題翻譯"
-                            L10n.AppLang.ZH -> "标题翻译"
-                        }
-                        chapterOn -> when (L10n.currentLang) {
-                            L10n.AppLang.EN -> "Outline Translation"
-                            L10n.AppLang.JA -> "アウトライン翻訳"
-                            L10n.AppLang.TR -> "Anahat Çevirisi"
-                            L10n.AppLang.VI -> "Dịch mục lục"
-                            L10n.AppLang.KO -> "개요 번역"
-                            L10n.AppLang.PT_BR -> "Tradução de Tópicos"
-                            L10n.AppLang.RU -> "Перевод оглавления"
-                            L10n.AppLang.ES -> "Traducción del índice"
-                            L10n.AppLang.DE -> "Gliederungsübersetzung"
-                            L10n.AppLang.FR -> "Traduction du plan"
-                            L10n.AppLang.ID -> "Terjemah Kerangka"
-                            L10n.AppLang.TH -> "แปลโครงร่าง"
-                            L10n.AppLang.IT -> "Traduzione struttura"
-                            L10n.AppLang.PL -> "Tłumaczenie spisu"
-                            L10n.AppLang.AR -> "ترجمة الفهرس"
-                            L10n.AppLang.UK -> "Переклад змісту"
-                            L10n.AppLang.HE -> "תרגום מתווה"
-                            L10n.AppLang.MS -> "Terjemahan Rangka"
-                            L10n.AppLang.ZH_HANT -> "大綱翻譯"
-                            L10n.AppLang.ZH -> "导轨翻译"
-                        }
-                        liveStatusOn -> when (L10n.currentLang) {
-                            L10n.AppLang.EN -> "Status Translation"
-                            L10n.AppLang.JA -> "ステータス翻訳"
-                            L10n.AppLang.TR -> "Durum Çevirisi"
-                            L10n.AppLang.VI -> "Dịch trạng thái"
-                            L10n.AppLang.KO -> "상태 번역"
-                            L10n.AppLang.PT_BR -> "Tradução de Status"
-                            L10n.AppLang.RU -> "Перевод статуса"
-                            L10n.AppLang.ES -> "Traducción de estado"
-                            L10n.AppLang.DE -> "Statusübersetzung"
-                            L10n.AppLang.FR -> "Traduction du statut"
-                            L10n.AppLang.ID -> "Terjemah Status"
-                            L10n.AppLang.TH -> "แปลสถานะ"
-                            L10n.AppLang.IT -> "Traduzione stato"
-                            L10n.AppLang.PL -> "Tłumaczenie statusu"
-                            L10n.AppLang.AR -> "ترجمة الحالة"
-                            L10n.AppLang.UK -> "Переклад статусу"
-                            L10n.AppLang.HE -> "תרגום סטטוס"
-                            L10n.AppLang.MS -> "Terjemahan Status"
-                            L10n.AppLang.ZH_HANT -> "狀態翻譯"
-                            L10n.AppLang.ZH -> "状态翻译"
-                        }
-                        detailOn -> when (L10n.currentLang) {
-                            L10n.AppLang.EN -> "Step Translation"
-                            L10n.AppLang.JA -> "ステップ翻訳"
-                            L10n.AppLang.TR -> "Adım Çevirisi"
-                            L10n.AppLang.VI -> "Dịch bước chạy"
-                            L10n.AppLang.KO -> "단계 번역"
-                            L10n.AppLang.PT_BR -> "Tradução de Etapas"
-                            L10n.AppLang.RU -> "Перевод шагов"
-                            L10n.AppLang.ES -> "Traducción de pasos"
-                            L10n.AppLang.DE -> "Schrittübersetzung"
-                            L10n.AppLang.FR -> "Traduction des étapes"
-                            L10n.AppLang.ID -> "Terjemah Langkah"
-                            L10n.AppLang.TH -> "แปลขั้นตอน"
-                            L10n.AppLang.IT -> "Traduzione passaggi"
-                            L10n.AppLang.PL -> "Tłumaczenie kroków"
-                            L10n.AppLang.AR -> "ترجمة الخطوات"
-                            L10n.AppLang.UK -> "Переклад кроків"
-                            L10n.AppLang.HE -> "תרגום שלבים"
-                            L10n.AppLang.MS -> "Terjemahan Langkah"
-                            L10n.AppLang.ZH_HANT -> "步驟翻譯"
-                            L10n.AppLang.ZH -> "步骤翻译"
-                        }
-                        swarmOn -> when (L10n.currentLang) {
-                            L10n.AppLang.EN -> "Swarm Translation"
-                            L10n.AppLang.JA -> "スウォーム翻訳"
-                            L10n.AppLang.TR -> "Swarm Çevirisi"
-                            L10n.AppLang.VI -> "Dịch Swarm"
-                            L10n.AppLang.KO -> "스웜 번역"
-                            L10n.AppLang.PT_BR -> "Tradução do Swarm"
-                            L10n.AppLang.RU -> "Перевод Swarm"
-                            L10n.AppLang.ES -> "Traducción de Swarm"
-                            L10n.AppLang.DE -> "Swarm-Übersetzung"
-                            L10n.AppLang.FR -> "Traduction Swarm"
-                            L10n.AppLang.ID -> "Terjemah Swarm"
-                            L10n.AppLang.TH -> "แปล Swarm"
-                            L10n.AppLang.IT -> "Traduzione Swarm"
-                            L10n.AppLang.PL -> "Tłumaczenie Swarm"
-                            L10n.AppLang.AR -> "ترجمة Swarm"
-                            L10n.AppLang.UK -> "Переклад Swarm"
-                            L10n.AppLang.HE -> "תרגום Swarm"
-                            L10n.AppLang.MS -> "Terjemahan Swarm"
-                            L10n.AppLang.ZH_HANT -> "蜂群翻譯"
-                            L10n.AppLang.ZH -> "蜂群翻译"
-                        }
-                        voiceSummaryOn -> when (L10n.currentLang) {
-                            L10n.AppLang.EN -> "Call Summary"
-                            L10n.AppLang.JA -> "通話要約翻訳"
-                            L10n.AppLang.TR -> "Arama Özeti"
-                            L10n.AppLang.VI -> "Dịch tóm tắt"
-                            L10n.AppLang.KO -> "통화 요약 번역"
-                            L10n.AppLang.PT_BR -> "Resumo de Chamada"
-                            L10n.AppLang.RU -> "Сводка звонка"
-                            L10n.AppLang.ES -> "Resumen de llamada"
-                            L10n.AppLang.DE -> "Anrufzusammenfassung"
-                            L10n.AppLang.FR -> "Résumé d'appel"
-                            L10n.AppLang.ID -> "Ringkasan Panggilan"
-                            L10n.AppLang.TH -> "แปลสรุปการโทร"
-                            L10n.AppLang.IT -> "Riepilogo chiamata"
-                            L10n.AppLang.PL -> "Podsumowanie rozmowy"
-                            L10n.AppLang.AR -> "ملخص المكالمة"
-                            L10n.AppLang.UK -> "Підсумок дзвінка"
-                            L10n.AppLang.HE -> "סיכום שיחה"
-                            L10n.AppLang.MS -> "Ringkasan Panggilan"
-                            L10n.AppLang.ZH_HANT -> "摘要翻譯"
-                            L10n.AppLang.ZH -> "摘要翻译"
-                        }
+                        enabledCount >= 2 -> enabledCountLabel(enabledCount)
                         nextOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Prompt Suggestions"
                             L10n.AppLang.JA -> "プロンプト提案"
@@ -2361,28 +2291,7 @@ private fun MainSettingsContent(
                             L10n.AppLang.ZH_HANT -> "壓縮後回填"
                             L10n.AppLang.ZH -> "压缩后回灌"
                         }
-                        aiAssistStatus.usingCustomEngine -> when (L10n.currentLang) {
-                            L10n.AppLang.EN -> "Custom API"
-                            L10n.AppLang.JA -> "カスタム API"
-                            L10n.AppLang.TR -> "Özel API"
-                            L10n.AppLang.VI -> "API tùy chỉnh"
-                            L10n.AppLang.KO -> "사용자 지정 API"
-                            L10n.AppLang.PT_BR -> "API personalizada"
-                            L10n.AppLang.RU -> "Свой API"
-                            L10n.AppLang.ES -> "API personalizada"
-                            L10n.AppLang.DE -> "Eigene API"
-                            L10n.AppLang.FR -> "API personnalisée"
-                            L10n.AppLang.ID -> "API Kustom"
-                            L10n.AppLang.TH -> "API กำหนดเอง"
-                            L10n.AppLang.IT -> "API personalizzata"
-                            L10n.AppLang.PL -> "Własne API"
-                            L10n.AppLang.AR -> "API مخصصة"
-                            L10n.AppLang.UK -> "Власний API"
-                            L10n.AppLang.HE -> "API מותאם"
-                            L10n.AppLang.MS -> "API Tersuai"
-                            L10n.AppLang.ZH_HANT -> "自訂 API"
-                            L10n.AppLang.ZH -> "自有 API"
-                        }
+                        aiAssistStatus.usingCustomEngine -> customApiShortLabel()
                         else -> "已关闭".loc
                     }
                 }
@@ -2437,6 +2346,186 @@ private fun MainSettingsContent(
                         tint = colors.textMuted,
                         modifier = Modifier.size(16.dp)
                     )
+                }
+                if (showSmartTransRow) {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    val smartTrSummary = run {
+                        val titleOn = aiAssistStatus.prefs.titleTranslateEnabled
+                        val chapterOn = aiAssistStatus.prefs.chapterTitleTranslateEnabled
+                        val liveStatusOn = aiAssistStatus.prefs.liveStatusTranslateEnabled
+                        val detailOn = aiAssistStatus.prefs.stepDetailTranslateEnabled
+                        val swarmOn = aiAssistStatus.prefs.swarmTranslateEnabled
+                        val voiceSummaryOn = aiAssistStatus.prefs.voiceSummaryTranslateEnabled
+                        val enabledCount = listOf(titleOn, chapterOn, liveStatusOn, detailOn, swarmOn, voiceSummaryOn).count { it }
+                        when {
+                            enabledCount >= 2 -> enabledCountLabel(enabledCount)
+                            titleOn -> when (L10n.currentLang) {
+                                L10n.AppLang.EN -> "Title Translation"
+                                L10n.AppLang.JA -> "タイトル翻訳"
+                                L10n.AppLang.TR -> "Başlık Çevirisi"
+                                L10n.AppLang.VI -> "Dịch tiêu đề"
+                                L10n.AppLang.KO -> "제목 번역"
+                                L10n.AppLang.PT_BR -> "Tradução de Título"
+                                L10n.AppLang.RU -> "Перевод заголовков"
+                                L10n.AppLang.ES -> "Traducción de títulos"
+                                L10n.AppLang.DE -> "Titelübersetzung"
+                                L10n.AppLang.FR -> "Traduction des titres"
+                                L10n.AppLang.ID -> "Terjemah Judul"
+                                L10n.AppLang.TH -> "แปลชื่อแชท"
+                                L10n.AppLang.IT -> "Traduzione titoli"
+                                L10n.AppLang.PL -> "Tłumaczenie tytułów"
+                                L10n.AppLang.AR -> "ترجمة العناوين"
+                                L10n.AppLang.UK -> "Переклад заголовків"
+                                L10n.AppLang.HE -> "תרגום כותרות"
+                                L10n.AppLang.MS -> "Terjemahan Tajuk"
+                                L10n.AppLang.ZH_HANT -> "標題翻譯"
+                                L10n.AppLang.ZH -> "标题翻译"
+                            }
+                            chapterOn -> when (L10n.currentLang) {
+                                L10n.AppLang.EN -> "Outline Translation"
+                                L10n.AppLang.JA -> "アウトライン翻訳"
+                                L10n.AppLang.TR -> "Anahat Çevirisi"
+                                L10n.AppLang.VI -> "Dịch mục lục"
+                                L10n.AppLang.KO -> "개요 번역"
+                                L10n.AppLang.PT_BR -> "Tradução de Tópicos"
+                                L10n.AppLang.RU -> "Перевод оглавления"
+                                L10n.AppLang.ES -> "Traducción del índice"
+                                L10n.AppLang.DE -> "Gliederungsübersetzung"
+                                L10n.AppLang.FR -> "Traduction du plan"
+                                L10n.AppLang.ID -> "Terjemah Kerangka"
+                                L10n.AppLang.TH -> "แปลโครงร่าง"
+                                L10n.AppLang.IT -> "Traduzione struttura"
+                                L10n.AppLang.PL -> "Tłumaczenie spisu"
+                                L10n.AppLang.AR -> "ترجمة الفهرس"
+                                L10n.AppLang.UK -> "Переклад змісту"
+                                L10n.AppLang.HE -> "תרגום מתווה"
+                                L10n.AppLang.MS -> "Terjemahan Rangka"
+                                L10n.AppLang.ZH_HANT -> "大綱翻譯"
+                                L10n.AppLang.ZH -> "导轨翻译"
+                            }
+                            liveStatusOn -> when (L10n.currentLang) {
+                                L10n.AppLang.EN -> "Status Translation"
+                                L10n.AppLang.JA -> "ステータス翻訳"
+                                L10n.AppLang.TR -> "Durum Çevirisi"
+                                L10n.AppLang.VI -> "Dịch trạng thái"
+                                L10n.AppLang.KO -> "상태 번역"
+                                L10n.AppLang.PT_BR -> "Tradução de Status"
+                                L10n.AppLang.RU -> "Перевод статуса"
+                                L10n.AppLang.ES -> "Traducción de estado"
+                                L10n.AppLang.DE -> "Statusübersetzung"
+                                L10n.AppLang.FR -> "Traduction du statut"
+                                L10n.AppLang.ID -> "Terjemah Status"
+                                L10n.AppLang.TH -> "แปลสถานะ"
+                                L10n.AppLang.IT -> "Traduzione stato"
+                                L10n.AppLang.PL -> "Tłumaczenie statusu"
+                                L10n.AppLang.AR -> "ترجمة الحالة"
+                                L10n.AppLang.UK -> "Переклад статусу"
+                                L10n.AppLang.HE -> "תרגום סטטוס"
+                                L10n.AppLang.MS -> "Terjemahan Status"
+                                L10n.AppLang.ZH_HANT -> "狀態翻譯"
+                                L10n.AppLang.ZH -> "状态翻译"
+                            }
+                            detailOn -> when (L10n.currentLang) {
+                                L10n.AppLang.EN -> "Step Translation"
+                                L10n.AppLang.JA -> "ステップ翻訳"
+                                L10n.AppLang.TR -> "Adım Çevirisi"
+                                L10n.AppLang.VI -> "Dịch bước chạy"
+                                L10n.AppLang.KO -> "단계 번역"
+                                L10n.AppLang.PT_BR -> "Tradução de Etapas"
+                                L10n.AppLang.RU -> "Перевод шагов"
+                                L10n.AppLang.ES -> "Traducción de pasos"
+                                L10n.AppLang.DE -> "Schrittübersetzung"
+                                L10n.AppLang.FR -> "Traduction des étapes"
+                                L10n.AppLang.ID -> "Terjemah Langkah"
+                                L10n.AppLang.TH -> "แปลขั้นตอน"
+                                L10n.AppLang.IT -> "Traduzione passaggi"
+                                L10n.AppLang.PL -> "Tłumaczenie kroków"
+                                L10n.AppLang.AR -> "ترجمة الخطوات"
+                                L10n.AppLang.UK -> "Переклад кроків"
+                                L10n.AppLang.HE -> "תרגום שלבים"
+                                L10n.AppLang.MS -> "Terjemahan Langkah"
+                                L10n.AppLang.ZH_HANT -> "步驟翻譯"
+                                L10n.AppLang.ZH -> "步骤翻译"
+                            }
+                            swarmOn -> when (L10n.currentLang) {
+                                L10n.AppLang.EN -> "Swarm Translation"
+                                L10n.AppLang.JA -> "スウォーム翻訳"
+                                L10n.AppLang.TR -> "Swarm Çevirisi"
+                                L10n.AppLang.VI -> "Dịch Swarm"
+                                L10n.AppLang.KO -> "스웜 번역"
+                                L10n.AppLang.PT_BR -> "Tradução do Swarm"
+                                L10n.AppLang.RU -> "Перевод Swarm"
+                                L10n.AppLang.ES -> "Traducción de Swarm"
+                                L10n.AppLang.DE -> "Swarm-Übersetzung"
+                                L10n.AppLang.FR -> "Traduction Swarm"
+                                L10n.AppLang.ID -> "Terjemah Swarm"
+                                L10n.AppLang.TH -> "แปล Swarm"
+                                L10n.AppLang.IT -> "Traduzione Swarm"
+                                L10n.AppLang.PL -> "Tłumaczenie Swarm"
+                                L10n.AppLang.AR -> "ترجمة Swarm"
+                                L10n.AppLang.UK -> "Переклад Swarm"
+                                L10n.AppLang.HE -> "תרגום Swarm"
+                                L10n.AppLang.MS -> "Terjemahan Swarm"
+                                L10n.AppLang.ZH_HANT -> "蜂群翻譯"
+                                L10n.AppLang.ZH -> "蜂群翻译"
+                            }
+                            voiceSummaryOn -> when (L10n.currentLang) {
+                                L10n.AppLang.EN -> "Call Summary"
+                                L10n.AppLang.JA -> "通話要約翻訳"
+                                L10n.AppLang.TR -> "Arama Özeti"
+                                L10n.AppLang.VI -> "Dịch tóm tắt"
+                                L10n.AppLang.KO -> "통화 요약 번역"
+                                L10n.AppLang.PT_BR -> "Resumo de Chamada"
+                                L10n.AppLang.RU -> "Сводка звонка"
+                                L10n.AppLang.ES -> "Resumen de llamada"
+                                L10n.AppLang.DE -> "Anrufzusammenfassung"
+                                L10n.AppLang.FR -> "Résumé d'appel"
+                                L10n.AppLang.ID -> "Ringkasan Panggilan"
+                                L10n.AppLang.TH -> "แปลสรุปการโทร"
+                                L10n.AppLang.IT -> "Riepilogo chiamata"
+                                L10n.AppLang.PL -> "Podsumowanie rozmowy"
+                                L10n.AppLang.AR -> "ملخص المكالمة"
+                                L10n.AppLang.UK -> "Підсумок дзвінка"
+                                L10n.AppLang.HE -> "סיכום שיחה"
+                                L10n.AppLang.MS -> "Ringkasan Panggilan"
+                                L10n.AppLang.ZH_HANT -> "摘要翻譯"
+                                L10n.AppLang.ZH -> "摘要翻译"
+                            }
+                            !aiAssistStatus.prefs.translateFollowsPrimary && aiAssistStatus.effectiveTranslateUsingCustomEngine -> customApiShortLabel()
+                            else -> "已关闭".loc
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenSmartTranslation() }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "智能翻译".loc,
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Text(
+                            text = smartTrSummary,
+                            color = colors.textSecondary,
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 175.dp).padding(end = 6.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }
@@ -7081,9 +7170,7 @@ private fun AIAssistSubpageContent(
     syncError: String?,
     isPaired: Boolean,
     onSyncError: (String?) -> Unit,
-    onOpenEngineSettings: () -> Unit,
-    onOpenNextPromptEngineSettings: () -> Unit = {},
-    onOpenTranslationLogs: () -> Unit = {}
+    onOpenEngineSettings: () -> Unit
 ) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
@@ -7097,12 +7184,541 @@ private fun AIAssistSubpageContent(
             }
         }
     }
+    val prefs = status.prefs
+
+    fun applyPatch(optimistic: com.antigravity.mobile.data.service.AIAssistPrefsPayload, patch: kotlinx.serialization.json.JsonObject) {
+        val prev = prefs
+        com.antigravity.mobile.data.service.AIAssistCache.updatePrefs(optimistic)
+        onSyncError(null)
+        if (!isPaired) return
+        scope.launch {
+            val res = ApiClient.defaultInstance?.patchAIAssistPrefs(patch)
+            if (res != null && res.isSuccess) {
+                com.antigravity.mobile.data.service.AIAssistCache.update(res.getOrThrow())
+            } else {
+                com.antigravity.mobile.data.service.AIAssistCache.updatePrefs(prev)
+                onSyncError(
+                    when (L10n.currentLang) {
+                        L10n.AppLang.EN -> "Sync failed. Check gateway connection."
+                        L10n.AppLang.JA -> "同期に失敗しました。接続を確認してください。"
+                        L10n.AppLang.TR -> "Eşitleme başarısız. Ağ geçidi bağlantısını kontrol edin."
+                        L10n.AppLang.VI -> "Đồng bộ thất bại. Hãy kiểm tra kết nối Gateway."
+                        L10n.AppLang.KO -> "동기화에 실패했어요. 게이트웨이 연결을 확인해 주세요."
+                        L10n.AppLang.PT_BR -> "Falha ao sincronizar. Verifique a conexão com o gateway."
+                        L10n.AppLang.RU -> "Ошибка синхронизации. Проверьте подключение к шлюзу."
+                        L10n.AppLang.ES -> "Error al sincronizar. Verifica la conexión con el gateway."
+                        L10n.AppLang.DE -> "Sync fehlgeschlagen. Gateway-Verbindung prüfen."
+                        L10n.AppLang.FR -> "Échec de synchronisation. Vérifiez la connexion au gateway."
+                        L10n.AppLang.ID -> "Sinkronisasi gagal. Periksa koneksi gateway."
+                        L10n.AppLang.TH -> "ซิงก์ไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อเกตเวย์"
+                        L10n.AppLang.IT -> "Sincronizzazione non riuscita. Verifica la connessione al gateway."
+                        L10n.AppLang.PL -> "Synchronizacja nie powiodła się. Sprawdź połączenie z bramką."
+                        L10n.AppLang.AR -> "فشلت المزامنة. تحقّق من الاتصال بالبوابة."
+                        L10n.AppLang.UK -> "Помилка синхронізації. Перевірте підключення до шлюзу."
+                        L10n.AppLang.HE -> "הסנכרון נכשל. בדוק את החיבור ל-Gateway."
+                        L10n.AppLang.MS -> "Penyegerakan gagal. Semak sambungan get laluan."
+                        L10n.AppLang.ZH_HANT -> "同步失敗，請檢查閘道連線"
+                        L10n.AppLang.ZH -> "同步失败，请检查网关连接"
+                    }
+                )
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        // Next-Prompt Suggestions section (visible for all languages including English)
+        SettingsSection(
+            title = when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Prompt Suggestions"
+                L10n.AppLang.JA -> "プロンプト提案"
+                L10n.AppLang.TR -> "İstem Önerileri"
+                L10n.AppLang.VI -> "Gợi ý lệnh"
+                L10n.AppLang.KO -> "프롬프트 제안"
+                L10n.AppLang.PT_BR -> "Sugestões de Prompt"
+                L10n.AppLang.RU -> "Подсказки промптов"
+                L10n.AppLang.ES -> "Sugerencias de prompt"
+                L10n.AppLang.DE -> "Prompt-Vorschläge"
+                L10n.AppLang.FR -> "Suggestions de prompt"
+                L10n.AppLang.ID -> "Saran Prompt"
+                L10n.AppLang.TH -> "แนะนำพรอมต์"
+                L10n.AppLang.IT -> "Suggerimenti prompt"
+                L10n.AppLang.PL -> "Sugestie promptów"
+                L10n.AppLang.AR -> "اقتراحات الأوامر"
+                L10n.AppLang.UK -> "Підказки промптів"
+                L10n.AppLang.HE -> "הצעות פרומפטים"
+                L10n.AppLang.MS -> "Cadangan Prom"
+                L10n.AppLang.ZH_HANT -> "提示詞建議"
+                L10n.AppLang.ZH -> "提示词建议"
+            },
+            footer = when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Automatically hidden when approvals, Proceed/Continue buttons, or draft text are present."
+                L10n.AppLang.JA -> "承認カード・続行ボタン表示中や下書き入力中は自動で非表示になります。"
+                L10n.AppLang.TR -> "Onay kartları, Devam Et düğmeleri veya taslak metin varken otomatik olarak gizlenir."
+                L10n.AppLang.VI -> "Tự động ẩn khi có thẻ phê duyệt, nút Tiếp tục hoặc văn bản nháp trong ô nhập."
+                L10n.AppLang.KO -> "승인 카드, 계속 버튼 또는 입력 중인 초안이 있을 때 자동으로 숨겨져요."
+                L10n.AppLang.PT_BR -> "Ocultado automaticamente quando há aprovações, botões Continuar ou rascunho digitado."
+                L10n.AppLang.RU -> "Автоматически скрывается при наличии одобрений, кнопок «Продолжить» или набранного черновика."
+                L10n.AppLang.ES -> "Se oculta automáticamente cuando hay aprobaciones, botones de Continuar o texto en borrador."
+                L10n.AppLang.DE -> "Wird automatisch ausgeblendet, wenn Freigaben, Weiter-Buttons oder ein Entwurf vorhanden sind."
+                L10n.AppLang.FR -> "Masqué automatiquement en présence d'approbations, de boutons Continuer ou d'un brouillon."
+                L10n.AppLang.ID -> "Otomatis disembunyikan saat ada persetujuan, tombol Lanjutkan, atau draf teks."
+                L10n.AppLang.TH -> "ซ่อนอัตโนมัติเมื่อมีการ์ดอนุมัติ ปุ่มดำเนินการต่อ หรือข้อความร่างในช่องพิมพ์"
+                L10n.AppLang.IT -> "Nascosto automaticamente in presenza di approvazioni, pulsanti Continua o una bozza."
+                L10n.AppLang.PL -> "Ukrywane automatycznie, gdy widoczne są zatwierdzenia, przyciski Kontynuuj lub wersja robocza."
+                L10n.AppLang.AR -> "يُخفى تلقائياً عند وجود بطاقات موافقة أو أزرار المتابعة أو نص مسودة."
+                L10n.AppLang.UK -> "Автоматично приховується за наявності схвалень, кнопок «Продовжити» або набраної чернетки."
+                L10n.AppLang.HE -> "מוסתר אוטומטית כשיש אישורים, כפתורי המשך או טקסט טיוטה."
+                L10n.AppLang.MS -> "Disembunyikan secara automatik apabila terdapat kelulusan, butang Teruskan atau teks draf."
+                L10n.AppLang.ZH_HANT -> "存在審核卡片、Proceed/Continue 按鈕或輸入框已有草稿時自動隱藏，避免打擾。"
+                L10n.AppLang.ZH -> "存在审批卡片、Proceed/Continue 按钮或输入框已有草稿时自动隐藏，避免打扰。"
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                CompactSubpageToggleRow(
+                    title = when (L10n.currentLang) {
+                        L10n.AppLang.EN -> "Next-Prompt Suggestions"
+                        L10n.AppLang.JA -> "次のプロンプト提案"
+                        L10n.AppLang.TR -> "Sonraki İstem Önerileri"
+                        L10n.AppLang.VI -> "Gợi ý lệnh tiếp theo"
+                        L10n.AppLang.KO -> "다음 프롬프트 제안"
+                        L10n.AppLang.PT_BR -> "Sugestões de Próximo Prompt"
+                        L10n.AppLang.RU -> "Подсказки следующего шага"
+                        L10n.AppLang.ES -> "Sugerencias del siguiente prompt"
+                        L10n.AppLang.DE -> "Folge-Prompt-Vorschläge"
+                        L10n.AppLang.FR -> "Suggestions du prochain prompt"
+                        L10n.AppLang.ID -> "Saran Prompt Berikutnya"
+                        L10n.AppLang.TH -> "แนะนำพรอมต์ถัดไป"
+                        L10n.AppLang.IT -> "Suggerimenti prossimo prompt"
+                        L10n.AppLang.PL -> "Sugestie kolejnego promptu"
+                        L10n.AppLang.AR -> "اقتراح الأمر التالي"
+                        L10n.AppLang.UK -> "Підказки наступного кроку"
+                        L10n.AppLang.HE -> "הצעות לפרומפט הבא"
+                        L10n.AppLang.MS -> "Cadangan Prom Seterusnya"
+                        L10n.AppLang.ZH_HANT -> "下一步提示詞建議"
+                        L10n.AppLang.ZH -> "下一步提示词建议"
+                    },
+                    subtitle = when (L10n.currentLang) {
+                        L10n.AppLang.EN -> "Predict 1 concise follow-up suggestion after each turn"
+                        L10n.AppLang.JA -> "各ターンの完了後に次の指示を1件軽量予測します"
+                        L10n.AppLang.TR -> "Her turdan sonra 1 kısa takip önerisi tahmin eder"
+                        L10n.AppLang.VI -> "Dự đoán 1 gợi ý ngắn gọn sau mỗi lượt trả lời"
+                        L10n.AppLang.KO -> "각 턴이 끝난 후 간결한 후속 제안 1건을 예측해요"
+                        L10n.AppLang.PT_BR -> "Prevê 1 sugestão concisa de continuação após cada turno"
+                        L10n.AppLang.RU -> "Предлагает 1 краткое продолжение после каждого ответа"
+                        L10n.AppLang.ES -> "Predice 1 sugerencia breve de seguimiento tras cada turno"
+                        L10n.AppLang.DE -> "Schlägt nach jeder Antwort 1 kurze Folgeaktion vor"
+                        L10n.AppLang.FR -> "Propose 1 suggestion concise après chaque réponse"
+                        L10n.AppLang.ID -> "Memprediksi 1 saran tindak lanjut singkat setelah tiap giliran"
+                        L10n.AppLang.TH -> "คาดการณ์คำแนะนำต่อเนื่องแบบสั้น 1 รายการหลังจบแต่ละรอบ"
+                        L10n.AppLang.IT -> "Prevede 1 breve suggerimento successivo dopo ogni risposta"
+                        L10n.AppLang.PL -> "Przewiduje 1 zwięzłą podpowiedź po każdej odpowiedzi"
+                        L10n.AppLang.AR -> "يقترح متابعة واحدة موجزة بعد كل رد"
+                        L10n.AppLang.UK -> "Пропонує 1 стисле продовження після кожної відповіді"
+                        L10n.AppLang.HE -> "חוזה הצעת המשך תמציתית אחת לאחר כל תגובה"
+                        L10n.AppLang.MS -> "Meramalkan 1 cadangan susulan ringkas selepas setiap giliran"
+                        L10n.AppLang.ZH_HANT -> "每輪回覆完成後輕量預測 1 條建議膠囊"
+                        L10n.AppLang.ZH -> "每轮回复完成后轻量预测 1 条建议胶囊"
+                    },
+                    checked = prefs.nextPromptEnabled,
+                    enabled = isPaired && status.available,
+                    onCheckedChange = { enabled ->
+                        haptic.light()
+                        applyPatch(
+                            prefs.copy(nextPromptEnabled = enabled),
+                            buildJsonObject { put("nextPromptEnabled", enabled) }
+                        )
+                    }
+                )
+            }
+        }
+
+        // Long-Session Post-Compact Rehydration + Lifecycle Hooks section
+        SettingsSection(
+            title = when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Long-Session Continuity"
+                L10n.AppLang.JA -> "長尺セッション保護"
+                L10n.AppLang.TR -> "Uzun Oturum Sürekliliği"
+                L10n.AppLang.VI -> "Duy trì ngữ cảnh phiên dài"
+                L10n.AppLang.KO -> "긴 세션 연속성 유지"
+                L10n.AppLang.PT_BR -> "Continuidade de Sessão Longa"
+                L10n.AppLang.RU -> "Непрерывность длинных чатов"
+                L10n.AppLang.ES -> "Continuidad de sesiones largas"
+                L10n.AppLang.DE -> "Kontinuität langer Sitzungen"
+                L10n.AppLang.FR -> "Continuité des longues sessions"
+                L10n.AppLang.ID -> "Kontinuitas Sesi Panjang"
+                L10n.AppLang.TH -> "ความต่อเนื่องของเซสชันยาว"
+                L10n.AppLang.IT -> "Continuità sessioni lunghe"
+                L10n.AppLang.PL -> "Ciągłość długich sesji"
+                L10n.AppLang.AR -> "استمرارية الجلسات الطويلة"
+                L10n.AppLang.UK -> "Безперервність довгих сесій"
+                L10n.AppLang.HE -> "רציפות הפעלות ארוכות"
+                L10n.AppLang.MS -> "Kesinambungan Sesi Panjang"
+                L10n.AppLang.ZH_HANT -> "長對話防失憶"
+                L10n.AppLang.ZH -> "长会话防失忆"
+            },
+            footer = when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Registers a local Antigravity PreInvocation hook in ~/.gemini/config/hooks.json. After /compact or auto-compaction, injects recent user turns and modified files once on the next turn."
+                L10n.AppLang.JA -> "ローカルの ~/.gemini/config/hooks.json に PreInvocation フックを登録します。圧縮後の次ターンで直近の会話と変更ファイル要点を1回だけ自動再注入します。"
+                L10n.AppLang.TR -> "~/.gemini/config/hooks.json içinde yerel bir Antigravity PreInvocation kancası kaydeder. /compact veya otomatik sıkıştırma sonrasında, sonraki turda son kullanıcı mesajlarını ve değişen dosyaları bir kez geri yükler."
+                L10n.AppLang.VI -> "Đăng ký hook PreInvocation cục bộ trong ~/.gemini/config/hooks.json. Sau /compact hoặc tự động nén, tự chèn lại các lượt gần nhất và tệp đã sửa một lần ở lượt kế tiếp."
+                L10n.AppLang.KO -> "로컬 ~/.gemini/config/hooks.json에 Antigravity PreInvocation 훅을 등록해요. /compact 또는 자동 압축 후 다음 턴에 최근 요청과 수정된 파일을 1회 자동 재주입해요."
+                L10n.AppLang.PT_BR -> "Registra um hook PreInvocation local em ~/.gemini/config/hooks.json. Após /compact ou compactação automática, reinjeta turnos recentes e arquivos alterados uma vez no próximo turno."
+                L10n.AppLang.RU -> "Регистрирует локальный PreInvocation-хук в ~/.gemini/config/hooks.json. После /compact или автосжатия один раз подставляет последние запросы и изменённые файлы в следующий ход."
+                L10n.AppLang.ES -> "Registra un hook PreInvocation local en ~/.gemini/config/hooks.json. Tras /compact o compactación automática, reinyecta los turnos recientes y archivos modificados una vez en el siguiente turno."
+                L10n.AppLang.DE -> "Registriert einen lokalen PreInvocation-Hook in ~/.gemini/config/hooks.json. Nach /compact oder Auto-Komprimierung werden letzte Eingaben und geänderte Dateien einmalig im nächsten Zug eingefügt."
+                L10n.AppLang.FR -> "Enregistre un hook local PreInvocation dans ~/.gemini/config/hooks.json. Après /compact ou compactage automatique, réinjecte une fois les derniers échanges et fichiers modifiés au tour suivant."
+                L10n.AppLang.ID -> "Mendaftarkan hook PreInvocation lokal di ~/.gemini/config/hooks.json. Setelah /compact atau pemadatan otomatis, menyisipkan ulang giliran terbaru dan file yang diubah satu kali pada giliran berikutnya."
+                L10n.AppLang.TH -> "ลงทะเบียน PreInvocation hook ในเครื่องที่ ~/.gemini/config/hooks.json หลัง /compact หรือบีบอัดอัตโนมัติ จะเติมบริบทล่าสุดและไฟล์ที่แก้ไขกลับเข้าไปหนึ่งครั้งในรอบถัดไป"
+                L10n.AppLang.IT -> "Registra un hook locale PreInvocation in ~/.gemini/config/hooks.json. Dopo /compact o la compattazione automatica, reinserisce una volta i turni recenti e i file modificati al turno successivo."
+                L10n.AppLang.PL -> "Rejestruje lokalny hook PreInvocation w ~/.gemini/config/hooks.json. Po /compact lub autokompakcji jednorazowo wstrzykuje ostatnie wypowiedzi i zmodyfikowane pliki w kolejnym kroku."
+                L10n.AppLang.AR -> "يسجّل PreInvocation hook محلياً في ~/.gemini/config/hooks.json. بعد /compact أو الضغط التلقائي، يُعيد حقن أحدث الجولات والملفات المعدّلة مرة واحدة في الجولة التالية."
+                L10n.AppLang.UK -> "Реєструє локальний PreInvocation-хук у ~/.gemini/config/hooks.json. Після /compact або автостиснення одноразово додає останні запити та змінені файли в наступному кроці."
+                L10n.AppLang.HE -> "רושם PreInvocation hook מקומי ב-~/.gemini/config/hooks.json. לאחר /compact או דחיסה אוטומטית, מזריק פעם אחת את הפניות האחרונות והקבצים שנערכו בתור הבא."
+                L10n.AppLang.MS -> "Mendaftarkan cangkuk PreInvocation tempatan dalam ~/.gemini/config/hooks.json. Selepas /compact atau pemadatan automatik, menyuntik semula giliran terkini dan fail yang diubah sekali pada giliran seterusnya."
+                L10n.AppLang.ZH_HANT -> "在本機 ~/.gemini/config/hooks.json 註冊輕量原生 Hook；觸發 /compact 或自動壓縮後，下一次呼叫前自動回填近期需求、變更檔案與未完成項（僅注入一次，不額外消耗模型呼叫）。"
+                L10n.AppLang.ZH -> "在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求、改动文件与未完成项（仅注入一次，不额外消耗模型调用）。"
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                CompactSubpageToggleRow(
+                    title = when (L10n.currentLang) {
+                        L10n.AppLang.EN -> "Auto-Rehydrate After Compact"
+                        L10n.AppLang.JA -> "圧縮後にコンテキストを自動復元"
+                        L10n.AppLang.TR -> "Sıkıştırma Sonrası Otomatik Geri Yükle"
+                        L10n.AppLang.VI -> "Tự khôi phục sau khi nén"
+                        L10n.AppLang.KO -> "압축 후 컨텍스트 자동 복원"
+                        L10n.AppLang.PT_BR -> "Reidratar Após Compactação"
+                        L10n.AppLang.RU -> "Автовосстановление после сжатия"
+                        L10n.AppLang.ES -> "Rehidratar tras compactación"
+                        L10n.AppLang.DE -> "Nach Komprimierung wiederherstellen"
+                        L10n.AppLang.FR -> "Restaurer après compactage"
+                        L10n.AppLang.ID -> "Pulihkan Otomatis Usai Pemadatan"
+                        L10n.AppLang.TH -> "กู้คืนบริบทอัตโนมัติหลังบีบอัด"
+                        L10n.AppLang.IT -> "Ripristina dopo compattazione"
+                        L10n.AppLang.PL -> "Przywracaj po kompakcji"
+                        L10n.AppLang.AR -> "استعادة السياق بعد الضغط"
+                        L10n.AppLang.UK -> "Автовідновлення після стиснення"
+                        L10n.AppLang.HE -> "שחזור הקשר לאחר דחיסה"
+                        L10n.AppLang.MS -> "Pulihkan Konteks Selepas Pemadatan"
+                        L10n.AppLang.ZH_HANT -> "壓縮後自動回填上下文"
+                        L10n.AppLang.ZH -> "压缩后自动回灌上下文"
+                    },
+                    subtitle = when {
+                        prefs.postCompactRehydrateEnabled && status.rehydrateHookInstalled -> when (L10n.currentLang) {
+                            L10n.AppLang.EN -> "PreInvocation hook installed in hooks.json"
+                            L10n.AppLang.JA -> "hooks.json に登録済み"
+                            L10n.AppLang.TR -> "PreInvocation kancası hooks.json'da kurulu"
+                            L10n.AppLang.VI -> "Đã cài hook PreInvocation trong hooks.json"
+                            L10n.AppLang.KO -> "hooks.json에 PreInvocation 훅 설치됨"
+                            L10n.AppLang.PT_BR -> "Hook PreInvocation instalado em hooks.json"
+                            L10n.AppLang.RU -> "PreInvocation-хук установлен в hooks.json"
+                            L10n.AppLang.ES -> "Hook PreInvocation instalado en hooks.json"
+                            L10n.AppLang.DE -> "PreInvocation-Hook in hooks.json installiert"
+                            L10n.AppLang.FR -> "Hook PreInvocation installé dans hooks.json"
+                            L10n.AppLang.ID -> "Hook PreInvocation terpasang di hooks.json"
+                            L10n.AppLang.TH -> "ติดตั้ง PreInvocation hook ใน hooks.json แล้ว"
+                            L10n.AppLang.IT -> "Hook PreInvocation installato in hooks.json"
+                            L10n.AppLang.PL -> "Hook PreInvocation zainstalowany w hooks.json"
+                            L10n.AppLang.AR -> "تم تثبيت PreInvocation hook في hooks.json"
+                            L10n.AppLang.UK -> "PreInvocation-хук встановлено у hooks.json"
+                            L10n.AppLang.HE -> "PreInvocation hook מותקן ב-hooks.json"
+                            L10n.AppLang.MS -> "Cangkuk PreInvocation dipasang dalam hooks.json"
+                            L10n.AppLang.ZH_HANT -> "已在本機 hooks.json 註冊生效"
+                            L10n.AppLang.ZH -> "已在本机 hooks.json 注册生效"
+                        }
+                        else -> when (L10n.currentLang) {
+                            L10n.AppLang.EN -> "Preserve recent intent & edited files after compaction"
+                            L10n.AppLang.JA -> "圧縮後の文脈欠落を防ぐネイティブフック"
+                            L10n.AppLang.TR -> "Sıkıştırma sonrası son amacı ve düzenlenen dosyaları korur"
+                            L10n.AppLang.VI -> "Giữ lại yêu cầu gần nhất & tệp đã sửa sau khi nén"
+                            L10n.AppLang.KO -> "압축 후 최근 의도와 편집한 파일 요약 유지"
+                            L10n.AppLang.PT_BR -> "Preserva intenção recente e arquivos editados após compactar"
+                            L10n.AppLang.RU -> "Сохраняет недавнюю цель и изменённые файлы после сжатия"
+                            L10n.AppLang.ES -> "Conserva la intención reciente y archivos editados tras compactar"
+                            L10n.AppLang.DE -> "Bewahrt aktuelles Ziel & bearbeitete Dateien nach Komprimierung"
+                            L10n.AppLang.FR -> "Conserve l'objectif récent et les fichiers modifiés après compactage"
+                            L10n.AppLang.ID -> "Menjaga tujuan terakhir & file yang diubah setelah pemadatan"
+                            L10n.AppLang.TH -> "รักษาบริบทล่าสุดและไฟล์ที่แก้ไขหลังการบีบอัด"
+                            L10n.AppLang.IT -> "Conserva l'intento recente e i file modificati dopo la compattazione"
+                            L10n.AppLang.PL -> "Zachowuje ostatni cel i edytowane pliki po kompakcji"
+                            L10n.AppLang.AR -> "يحفظ الهدف الأخير والملفات المعدّلة بعد الضغط"
+                            L10n.AppLang.UK -> "Зберігає останню мету та змінені файли після стиснення"
+                            L10n.AppLang.HE -> "שומר את הכוונה האחרונה והקבצים שנערכו לאחר דחיסה"
+                            L10n.AppLang.MS -> "Mengekalkan tujuan terkini & fail yang disunting selepas pemadatan"
+                            L10n.AppLang.ZH_HANT -> "壓縮後保留近期上下文與編輯檔案要點"
+                            L10n.AppLang.ZH -> "压缩后保留近期上下文与编辑文件要点"
+                        }
+                    },
+                    checked = prefs.postCompactRehydrateEnabled,
+                    enabled = isPaired,
+                    onCheckedChange = { enabled ->
+                        haptic.light()
+                        applyPatch(
+                            prefs.copy(postCompactRehydrateEnabled = enabled),
+                            buildJsonObject { put("postCompactRehydrateEnabled", enabled) }
+                        )
+                    }
+                )
+                if (isPaired && !DemoGateway.isEnabled) {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptic.light()
+                                showHooksDialog = true
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "生命周期 Hooks".loc,
+                                color = colors.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "全局、工作区与插件只读 Hooks · Fail-Open".loc,
+                                color = colors.textMuted,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = hooksCount?.let { "%d 项".loc(it) } ?: "查看".loc,
+                                color = colors.textSecondary,
+                                fontSize = 13.5.sp
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Primary Inference Engine Navigation Entry (drives Next-Prompt; Smart Translation follows by default)
+        SettingsSection(
+            title = when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Inference Engine"
+                L10n.AppLang.JA -> "推論エンジン"
+                L10n.AppLang.TR -> "Çıkarım Motoru"
+                L10n.AppLang.VI -> "Công cụ suy luận"
+                L10n.AppLang.KO -> "추론 엔진"
+                L10n.AppLang.PT_BR -> "Motor de Inferência"
+                L10n.AppLang.RU -> "Движок инференса"
+                L10n.AppLang.ES -> "Motor de inferencia"
+                L10n.AppLang.DE -> "Inferenz-Engine"
+                L10n.AppLang.FR -> "Moteur d'inférence"
+                L10n.AppLang.ID -> "Mesin Inferensi"
+                L10n.AppLang.TH -> "เอนจินประมวลผล"
+                L10n.AppLang.IT -> "Motore di inferenza"
+                L10n.AppLang.PL -> "Silnik wnioskowania"
+                L10n.AppLang.AR -> "محرك الاستدلال"
+                L10n.AppLang.UK -> "Рушій інференсу"
+                L10n.AppLang.HE -> "מנוע הסקה"
+                L10n.AppLang.MS -> "Enjin Inferens"
+                L10n.AppLang.ZH_HANT -> "推論引擎"
+                L10n.AppLang.ZH -> "推理引擎"
+            },
+            footer = syncError ?: when {
+                status.usingCustomEngine -> when (L10n.currentLang) {
+                    L10n.AppLang.EN -> "Using your custom API engine (${status.modelName.ifBlank { "Custom" }}). Runs through your local gateway without consuming Antigravity quota."
+                    L10n.AppLang.JA -> "独自の API エンジン（${status.modelName.ifBlank { "カスタム" }}）を使用中です。Antigravity のクォータを消費せずにローカルゲートウェイ経由で実行されます。"
+                    L10n.AppLang.TR -> "Özel API motorunuz kullanılıyor (${status.modelName.ifBlank { "Özel" }}). Antigravity kotasını harcamadan yerel ağ geçidiniz üzerinden çalışır."
+                    L10n.AppLang.VI -> "Đang dùng công cụ API tùy chỉnh (${status.modelName.ifBlank { "Tùy chỉnh" }}). Chạy qua Gateway cục bộ và không tiêu tốn hạn mức Antigravity."
+                    L10n.AppLang.KO -> "사용자 지정 API 엔진(${status.modelName.ifBlank { "사용자 지정" }})을 사용 중이에요. Antigravity 할당량을 소비하지 않고 로컬 게이트웨이로 실행돼요."
+                    L10n.AppLang.PT_BR -> "Usando sua API personalizada (${status.modelName.ifBlank { "Personalizada" }}). Executa pelo gateway local sem consumir cota do Antigravity."
+                    L10n.AppLang.RU -> "Используется ваш API (${status.modelName.ifBlank { "Свой" }}). Работает через локальный шлюз без расхода квоты Antigravity."
+                    L10n.AppLang.ES -> "Usando tu motor API personalizado (${status.modelName.ifBlank { "Personalizada" }}). Se ejecuta vía tu gateway local sin consumir cuota de Antigravity."
+                    L10n.AppLang.DE -> "Eigene API aktiv (${status.modelName.ifBlank { "Eigene" }}). Läuft über dein lokales Gateway ohne Antigravity-Kontingent zu verbrauchen."
+                    L10n.AppLang.FR -> "Votre API personnalisée est active (${status.modelName.ifBlank { "Personnalisée" }}). Exécutée via votre gateway local sans consommer de quota Antigravity."
+                    L10n.AppLang.ID -> "Menggunakan mesin API kustom Anda (${status.modelName.ifBlank { "Kustom" }}). Berjalan lewat gateway lokal tanpa memakai kuota Antigravity."
+                    L10n.AppLang.TH -> "กำลังใช้เอ็นจิน API กำหนดเอง (${status.modelName.ifBlank { "กำหนดเอง" }}) ทำงานผ่านเกตเวย์ในเครื่องโดยไม่ใช้โควตา Antigravity"
+                    L10n.AppLang.IT -> "In uso il tuo motore API personalizzato (${status.modelName.ifBlank { "Personalizzata" }}). Funziona tramite il gateway locale senza consumare quota Antigravity."
+                    L10n.AppLang.PL -> "Używany jest własny silnik API (${status.modelName.ifBlank { "Własne" }}). Działa przez lokalną bramkę bez zużywania limitu Antigravity."
+                    L10n.AppLang.AR -> "يتم استخدام محرك API المخصّص لديك (${status.modelName.ifBlank { "مخصّص" }}). يعمل عبر البوابة المحلية دون استهلاك حصة Antigravity."
+                    L10n.AppLang.UK -> "Використовується ваш власний API (${status.modelName.ifBlank { "Власний" }}). Працює через локальний шлюз без витрати квоти Antigravity."
+                    L10n.AppLang.HE -> "נעשה שימוש במנוע ה-API המותאם שלך (${status.modelName.ifBlank { "מותאם" }}). פועל דרך ה-Gateway המקומי ללא צריכת מכסת Antigravity."
+                    L10n.AppLang.MS -> "Menggunakan enjin API tersuai anda (${status.modelName.ifBlank { "Tersuai" }}). Dijalankan melalui get laluan tempatan tanpa menggunakan kuota Antigravity."
+                    L10n.AppLang.ZH_HANT -> "目前已切換至自訂 API 通道（${status.modelName.ifBlank { "自訂引擎" }}），由本機閘道直連執行，不佔用 Antigravity 額度。"
+                    L10n.AppLang.ZH -> "当前已切换至自有 API 通道（${status.modelName.ifBlank { "自定义引擎" }}），由本机网关直连执行，不占用 Antigravity 额度。"
+                }
+                !status.available -> when (L10n.currentLang) {
+                    L10n.AppLang.EN -> "Tap above to configure your own API key to use AI Assist. Antigravity Built-in is never used unless explicitly selected."
+                    L10n.AppLang.JA -> "上から独自の API キーを設定して AI アシストをご利用ください（手動選択しない限り内蔵 API は使用されません）。"
+                    L10n.AppLang.TR -> "AI Yardım için yukarıdan kendi API anahtarınızı yapılandırın. Açıkça seçilmedikçe Antigravity Yerleşik kullanılmaz."
+                    L10n.AppLang.VI -> "Chạm phía trên để cấu hình API Key riêng khi dùng Trợ lý AI."
+                    L10n.AppLang.KO -> "위에서 직접 API 키를 설정해 AI 어시스트를 사용해 주세요."
+                    L10n.AppLang.PT_BR -> "Toque acima para configurar sua API Key para o Assistente de IA."
+                    L10n.AppLang.RU -> "Нажмите выше, чтобы настроить свой API-ключ для ИИ-ассистента."
+                    L10n.AppLang.ES -> "Toca arriba para configurar tu propia API Key para el Asistente IA."
+                    L10n.AppLang.DE -> "Tippe oben, um einen eigenen API-Schlüssel für den KI-Assistenten einzurichten."
+                    L10n.AppLang.FR -> "Touchez ci-dessus pour configurer votre propre clé API pour l'Assistant IA."
+                    L10n.AppLang.ID -> "Ketuk di atas untuk mengatur API key sendiri bagi Asisten AI."
+                    L10n.AppLang.TH -> "แตะด้านบนเพื่อตั้งค่า API key ของคุณเองสำหรับผู้ช่วย AI"
+                    L10n.AppLang.IT -> "Tocca sopra per configurare la tua API key per l'Assistente AI."
+                    L10n.AppLang.PL -> "Stuknij powyżej, aby skonfigurować własny klucz API dla Asystenta AI."
+                    L10n.AppLang.AR -> "اضغط أعلاه لإعداد مفتاح API الخاص بك لاستخدام مساعد AI."
+                    L10n.AppLang.UK -> "Натисніть вище, щоб налаштувати власний API-ключ для ШІ-помічника."
+                    L10n.AppLang.HE -> "הקש למעלה כדי להגדיר מפתח API משלך עבור עוזר AI."
+                    L10n.AppLang.MS -> "Ketik di atas untuk mengkonfigurasi kunci API anda sendiri bagi Pembantu AI."
+                    L10n.AppLang.ZH_HANT -> "請點進上方設定自訂 API Key 後使用智慧輔助（除非主動選擇 Antigravity 內建，否則不會使用內建介面）。"
+                    L10n.AppLang.ZH -> "请点进上方配置自有 API Key 后使用智能辅助（除非主动选择 Antigravity 内置，否则不会使用内置接口）。"
+                }
+                else -> when (L10n.currentLang) {
+                    L10n.AppLang.EN -> "Defaults to a custom OpenAI-compatible API engine (bring your own API key). You can also switch to Gemini, Anthropic, or Antigravity Built-in above."
+                    L10n.AppLang.JA -> "既定では独自の OpenAI 互換 API エンジンを使用します（API キーを設定してください）。上から Gemini / Anthropic / Antigravity 内蔵にも切り替えられます。"
+                    L10n.AppLang.TR -> "Varsayılan olarak özel OpenAI uyumlu API motoru kullanılır (kendi API anahtarınızı girin). Yukarıdan Gemini, Anthropic veya Antigravity Yerleşik seçeneğine de geçebilirsiniz."
+                    L10n.AppLang.VI -> "Mặc định dùng API tương thích OpenAI tùy chỉnh (nhập API Key riêng). Bạn cũng có thể chuyển sang Gemini, Anthropic hoặc Tích hợp Antigravity ở trên."
+                    L10n.AppLang.KO -> "기본값은 OpenAI 호환 사용자 지정 API 엔진이에요(직접 API 키 입력). 위에서 Gemini, Anthropic 또는 Antigravity 내장으로 전환할 수도 있어요."
+                    L10n.AppLang.PT_BR -> "Usa por padrão uma API compatível com OpenAI (traga sua própria chave). Você também pode alternar para Gemini, Anthropic ou Integrado Antigravity acima."
+                    L10n.AppLang.RU -> "По умолчанию используется свой OpenAI-совместимый API (укажите API-ключ). Выше можно переключиться на Gemini, Anthropic или встроенный Antigravity."
+                    L10n.AppLang.ES -> "Usa por defecto una API compatible con OpenAI (con tu propia clave). También puedes cambiar a Gemini, Anthropic o Integrado de Antigravity arriba."
+                    L10n.AppLang.DE -> "Standardmäßig wird eine eigene OpenAI-kompatible API genutzt (eigener API-Key). Oben kannst du auch zu Gemini, Anthropic oder Antigravity integriert wechseln."
+                    L10n.AppLang.FR -> "Utilise par défaut une API compatible OpenAI (avec votre propre clé). Vous pouvez aussi choisir Gemini, Anthropic ou Antigravity intégré ci-dessus."
+                    L10n.AppLang.ID -> "Secara default memakai mesin API kustom kompatibel OpenAI (dengan API key sendiri). Di atas Anda juga bisa beralih ke Gemini, Anthropic, atau Bawaan Antigravity."
+                    L10n.AppLang.TH -> "ค่าเริ่มต้นใช้เอ็นจิน API ที่เข้ากันได้กับ OpenAI (ใช้ API key ของคุณเอง) และสามารถเปลี่ยนเป็น Gemini, Anthropic หรือ Antigravity ในตัวได้ที่ด้านบน"
+                    L10n.AppLang.IT -> "Usa in modo predefinito un motore API compatibile OpenAI (con la tua API key). Sopra puoi anche passare a Gemini, Anthropic o Antigravity integrato."
+                    L10n.AppLang.PL -> "Domyślnie używa własnego silnika API zgodnego z OpenAI (wymaga własnego klucza API). Powyżej możesz też przełączyć na Gemini, Anthropic lub wbudowany Antigravity."
+                    L10n.AppLang.AR -> "يستخدم افتراضياً محرك API مخصّصاً متوافقاً مع OpenAI (أضف مفتاح API الخاص بك). يمكنك أيضاً التبديل إلى Gemini أو Anthropic أو المدمج في Antigravity أعلاه."
+                    L10n.AppLang.UK -> "Типово використовується власний OpenAI-сумісний API (вкажіть свій API-ключ). Вище також можна перемкнутися на Gemini, Anthropic або вбудований Antigravity."
+                    L10n.AppLang.HE -> "ברירת המחדל היא מנוע API מותאם תואם OpenAI (עם מפתח ה-API שלך). למעלה ניתן לעבור גם ל-Gemini,‏ Anthropic או Antigravity מובנה."
+                    L10n.AppLang.MS -> "Secara lalai menggunakan enjin API tersuai serasi OpenAI (gunakan kunci API anda sendiri). Anda juga boleh bertukar ke Gemini, Anthropic atau Antigravity Terbina Dalam di atas."
+                    L10n.AppLang.ZH_HANT -> "預設使用自訂 OpenAI 相容 API 通道（請設定自有 API Key）；也可點進上方切換 Gemini、Anthropic 或 Antigravity 內建通道。"
+                    L10n.AppLang.ZH -> "默认使用自定义 OpenAI 兼容 API 通道（请配置自有 API Key）；也可点进上方切换 Gemini、Anthropic 或 Antigravity 内置通道。"
+                }
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptic.light()
+                            onOpenEngineSettings()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = when (L10n.currentLang) {
+                            L10n.AppLang.EN -> "Inference Engine"
+                            L10n.AppLang.JA -> "推論エンジン"
+                            L10n.AppLang.TR -> "Çıkarım Motoru"
+                            L10n.AppLang.VI -> "Công cụ suy luận"
+                            L10n.AppLang.KO -> "추론 엔진"
+                            L10n.AppLang.PT_BR -> "Motor de Inferência"
+                            L10n.AppLang.RU -> "Движок инференса"
+                            L10n.AppLang.ES -> "Motor de inferencia"
+                            L10n.AppLang.DE -> "Inferenz-Engine"
+                            L10n.AppLang.FR -> "Moteur d'inférence"
+                            L10n.AppLang.ID -> "Mesin Inferensi"
+                            L10n.AppLang.TH -> "เอนจินประมวลผล"
+                            L10n.AppLang.IT -> "Motore di inferenza"
+                            L10n.AppLang.PL -> "Silnik wnioskowania"
+                            L10n.AppLang.AR -> "محرك الاستدلال"
+                            L10n.AppLang.UK -> "Рушій інференсу"
+                            L10n.AppLang.HE -> "מנוע הסקה"
+                            L10n.AppLang.MS -> "Enjin Inferens"
+                            L10n.AppLang.ZH_HANT -> "推論引擎"
+                            L10n.AppLang.ZH -> "推理引擎"
+                        },
+                        color = colors.textPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status),
+                            color = if (status.usingCustomEngine) colors.accentIndigo else colors.textSecondary,
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 170.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    if (showHooksDialog) {
+        LifecycleHooksSettingsDialog(
+            onCountUpdated = { c -> hooksCount = c },
+            onDismiss = { showHooksDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun SmartTranslationSubpageContent(
+    status: com.antigravity.mobile.data.service.AIAssistStatusPayload,
+    syncError: String?,
+    isPaired: Boolean,
+    onSyncError: (String?) -> Unit,
+    onOpenTranslateEngineSettings: () -> Unit,
+    onOpenTranslationLogs: () -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    val scope = rememberCoroutineScope()
     val localeKey = LocalConfiguration.current.locales.toLanguageTags()
     val devLang = remember(L10n.getLanguagePreference(), localeKey) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.current()
     }
     val prefs = status.prefs
-    val showSmartTranslation = devLang.shouldShowSmartTranslation
+    val trEnabled = isPaired && status.effectiveTranslateAvailable
 
     val translationSectionHeader = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "智能翻译"
@@ -7460,244 +8076,9 @@ private fun AIAssistSubpageContent(
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        if (showSmartTranslation) {
-            SettingsSection(
-                title = translationSectionHeader,
-                footer = translationSectionFooter
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.surface)
-                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                ) {
-                    CompactSubpageToggleRow(
-                        title = titleToggleLabel,
-                        subtitle = titleToggleSubtitle,
-                        checked = prefs.titleTranslateEnabled,
-                        enabled = isPaired && status.available,
-                        onCheckedChange = { enabled ->
-                            haptic.light()
-                            val next = if (enabled && !devLang.isEnglish) {
-                                prefs.copy(
-                                    titleTranslateEnabled = true,
-                                    titleTranslateLang = devLang.bcp47Tag,
-                                    titleTranslateLangName = devLang.englishDisplayName
-                                )
-                            } else {
-                                prefs.copy(titleTranslateEnabled = enabled)
-                            }
-                            val patch = buildJsonObject {
-                                put("titleTranslateEnabled", enabled)
-                                if (enabled && !devLang.isEnglish) {
-                                    put("titleTranslateLang", devLang.bcp47Tag)
-                                    put("titleTranslateLangName", devLang.englishDisplayName)
-                                }
-                            }
-                            applyPatch(next, patch)
-                        }
-                    )
-
-                    HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
-
-                    CompactSubpageToggleRow(
-                        title = chapterToggleLabel,
-                        subtitle = chapterToggleSubtitle,
-                        checked = prefs.chapterTitleTranslateEnabled,
-                        enabled = isPaired && status.available,
-                        onCheckedChange = { enabled ->
-                            haptic.light()
-                            val next = if (enabled && !devLang.isEnglish) {
-                                prefs.copy(
-                                    chapterTitleTranslateEnabled = true,
-                                    titleTranslateLang = devLang.bcp47Tag,
-                                    titleTranslateLangName = devLang.englishDisplayName
-                                )
-                            } else {
-                                prefs.copy(chapterTitleTranslateEnabled = enabled)
-                            }
-                            val patch = buildJsonObject {
-                                put("chapterTitleTranslateEnabled", enabled)
-                                if (enabled && !devLang.isEnglish) {
-                                    put("titleTranslateLang", devLang.bcp47Tag)
-                                    put("titleTranslateLangName", devLang.englishDisplayName)
-                                }
-                            }
-                            applyPatch(next, patch)
-                        }
-                    )
-
-                    HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
-
-                    CompactSubpageToggleRow(
-                        title = liveStatusToggleLabel,
-                        subtitle = liveStatusToggleSubtitle,
-                        checked = prefs.liveStatusTranslateEnabled,
-                        enabled = isPaired && status.available,
-                        onCheckedChange = { enabled ->
-                            haptic.light()
-                            val next = if (enabled && !devLang.isEnglish) {
-                                prefs.copy(
-                                    focusTranslateEnabled = true,
-                                    stepPlanTranslateEnabled = true,
-                                    titleTranslateLang = devLang.bcp47Tag,
-                                    titleTranslateLangName = devLang.englishDisplayName
-                                )
-                            } else {
-                                prefs.copy(
-                                    focusTranslateEnabled = enabled,
-                                    stepPlanTranslateEnabled = enabled
-                                )
-                            }
-                            val patch = buildJsonObject {
-                                put("focusTranslateEnabled", enabled)
-                                put("stepPlanTranslateEnabled", enabled)
-                                if (enabled && !devLang.isEnglish) {
-                                    put("titleTranslateLang", devLang.bcp47Tag)
-                                    put("titleTranslateLangName", devLang.englishDisplayName)
-                                }
-                            }
-                            applyPatch(next, patch)
-                        }
-                    )
-
-                    HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
-
-                    CompactSubpageToggleRow(
-                        title = stepDetailToggleLabel,
-                        subtitle = stepDetailToggleSubtitle,
-                        checked = prefs.stepDetailTranslateEnabled,
-                        enabled = isPaired && status.available,
-                        onCheckedChange = { enabled ->
-                            haptic.light()
-                            val next = if (enabled && !devLang.isEnglish) {
-                                prefs.copy(
-                                    stepDetailTranslateEnabled = true,
-                                    titleTranslateLang = devLang.bcp47Tag,
-                                    titleTranslateLangName = devLang.englishDisplayName
-                                )
-                            } else {
-                                prefs.copy(stepDetailTranslateEnabled = enabled)
-                            }
-                            val patch = buildJsonObject {
-                                put("stepDetailTranslateEnabled", enabled)
-                                if (enabled && !devLang.isEnglish) {
-                                    put("titleTranslateLang", devLang.bcp47Tag)
-                                    put("titleTranslateLangName", devLang.englishDisplayName)
-                                }
-                            }
-                            applyPatch(next, patch)
-                        }
-                    )
-
-                    HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
-
-                    CompactSubpageToggleRow(
-                        title = swarmToggleLabel,
-                        subtitle = swarmToggleSubtitle,
-                        checked = prefs.swarmTranslateEnabled,
-                        enabled = isPaired && status.available,
-                        onCheckedChange = { enabled ->
-                            haptic.light()
-                            val next = if (enabled && !devLang.isEnglish) {
-                                prefs.copy(
-                                    swarmTranslateEnabled = true,
-                                    titleTranslateLang = devLang.bcp47Tag,
-                                    titleTranslateLangName = devLang.englishDisplayName
-                                )
-                            } else {
-                                prefs.copy(swarmTranslateEnabled = enabled)
-                            }
-                            val patch = buildJsonObject {
-                                put("swarmTranslateEnabled", enabled)
-                                if (enabled && !devLang.isEnglish) {
-                                    put("titleTranslateLang", devLang.bcp47Tag)
-                                    put("titleTranslateLangName", devLang.englishDisplayName)
-                                }
-                            }
-                            applyPatch(next, patch)
-                        }
-                    )
-
-                    HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
-
-                    CompactSubpageToggleRow(
-                        title = voiceSummaryToggleLabel,
-                        subtitle = voiceSummaryToggleSubtitle,
-                        checked = prefs.voiceSummaryTranslateEnabled,
-                        enabled = isPaired && status.available,
-                        onCheckedChange = { enabled ->
-                            haptic.light()
-                            val next = if (enabled && !devLang.isEnglish) {
-                                prefs.copy(
-                                    voiceSummaryTranslateEnabled = true,
-                                    titleTranslateLang = devLang.bcp47Tag,
-                                    titleTranslateLangName = devLang.englishDisplayName
-                                )
-                            } else {
-                                prefs.copy(voiceSummaryTranslateEnabled = enabled)
-                            }
-                            val patch = buildJsonObject {
-                                put("voiceSummaryTranslateEnabled", enabled)
-                                if (enabled && !devLang.isEnglish) {
-                                    put("titleTranslateLang", devLang.bcp47Tag)
-                                    put("titleTranslateLangName", devLang.englishDisplayName)
-                                }
-                            }
-                            applyPatch(next, patch)
-                        }
-                    )
-                }
-            }
-        }
-
-        // Next-Prompt Suggestions section (visible for all languages including English)
         SettingsSection(
-            title = when (L10n.currentLang) {
-                L10n.AppLang.EN -> "Prompt Suggestions"
-                L10n.AppLang.JA -> "プロンプト提案"
-                L10n.AppLang.TR -> "İstem Önerileri"
-                L10n.AppLang.VI -> "Gợi ý lệnh"
-                L10n.AppLang.KO -> "프롬프트 제안"
-                L10n.AppLang.PT_BR -> "Sugestões de Prompt"
-                L10n.AppLang.RU -> "Подсказки промптов"
-                L10n.AppLang.ES -> "Sugerencias de prompt"
-                L10n.AppLang.DE -> "Prompt-Vorschläge"
-                L10n.AppLang.FR -> "Suggestions de prompt"
-                L10n.AppLang.ID -> "Saran Prompt"
-                L10n.AppLang.TH -> "แนะนำพรอมต์"
-                L10n.AppLang.IT -> "Suggerimenti prompt"
-                L10n.AppLang.PL -> "Sugestie promptów"
-                L10n.AppLang.AR -> "اقتراحات الأوامر"
-                L10n.AppLang.UK -> "Підказки промптів"
-                L10n.AppLang.HE -> "הצעות פרומפטים"
-                L10n.AppLang.MS -> "Cadangan Prom"
-                L10n.AppLang.ZH_HANT -> "提示詞建議"
-                L10n.AppLang.ZH -> "提示词建议"
-            },
-            footer = when (L10n.currentLang) {
-                L10n.AppLang.EN -> "Automatically hidden when approvals, Proceed/Continue buttons, or draft text are present."
-                L10n.AppLang.JA -> "承認カード・続行ボタン表示中や下書き入力中は自動で非表示になります。"
-                L10n.AppLang.TR -> "Onay kartları, Devam Et düğmeleri veya taslak metin varken otomatik olarak gizlenir."
-                L10n.AppLang.VI -> "Tự động ẩn khi có thẻ phê duyệt, nút Tiếp tục hoặc văn bản nháp trong ô nhập."
-                L10n.AppLang.KO -> "승인 카드, 계속 버튼 또는 입력 중인 초안이 있을 때 자동으로 숨겨져요."
-                L10n.AppLang.PT_BR -> "Ocultado automaticamente quando há aprovações, botões Continuar ou rascunho digitado."
-                L10n.AppLang.RU -> "Автоматически скрывается при наличии одобрений, кнопок «Продолжить» или набранного черновика."
-                L10n.AppLang.ES -> "Se oculta automáticamente cuando hay aprobaciones, botones de Continuar o texto en borrador."
-                L10n.AppLang.DE -> "Wird automatisch ausgeblendet, wenn Freigaben, Weiter-Buttons oder ein Entwurf vorhanden sind."
-                L10n.AppLang.FR -> "Masqué automatiquement en présence d'approbations, de boutons Continuer ou d'un brouillon."
-                L10n.AppLang.ID -> "Otomatis disembunyikan saat ada persetujuan, tombol Lanjutkan, atau draf teks."
-                L10n.AppLang.TH -> "ซ่อนอัตโนมัติเมื่อมีการ์ดอนุมัติ ปุ่มดำเนินการต่อ หรือข้อความร่างในช่องพิมพ์"
-                L10n.AppLang.IT -> "Nascosto automaticamente in presenza di approvazioni, pulsanti Continua o una bozza."
-                L10n.AppLang.PL -> "Ukrywane automatycznie, gdy widoczne są zatwierdzenia, przyciski Kontynuuj lub wersja robocza."
-                L10n.AppLang.AR -> "يُخفى تلقائياً عند وجود بطاقات موافقة أو أزرار المتابعة أو نص مسودة."
-                L10n.AppLang.UK -> "Автоматично приховується за наявності схвалень, кнопок «Продовжити» або набраної чернетки."
-                L10n.AppLang.HE -> "מוסתר אוטומטית כשיש אישורים, כפתורי המשך או טקסט טיוטה."
-                L10n.AppLang.MS -> "Disembunyikan secara automatik apabila terdapat kelulusan, butang Teruskan atau teks draf."
-                L10n.AppLang.ZH_HANT -> "存在審核卡片、Proceed/Continue 按鈕或輸入框已有草稿時自動隱藏，避免打擾。"
-                L10n.AppLang.ZH -> "存在审批卡片、Proceed/Continue 按钮或输入框已有草稿时自动隐藏，避免打扰。"
-            }
+            title = translationSectionHeader,
+            footer = translationSectionFooter
         ) {
             Column(
                 modifier = Modifier
@@ -7707,200 +8088,185 @@ private fun AIAssistSubpageContent(
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
                 CompactSubpageToggleRow(
-                    title = when (L10n.currentLang) {
-                        L10n.AppLang.EN -> "Next-Prompt Suggestions"
-                        L10n.AppLang.JA -> "次のプロンプト提案"
-                        L10n.AppLang.TR -> "Sonraki İstem Önerileri"
-                        L10n.AppLang.VI -> "Gợi ý lệnh tiếp theo"
-                        L10n.AppLang.KO -> "다음 프롬프트 제안"
-                        L10n.AppLang.PT_BR -> "Sugestões de Próximo Prompt"
-                        L10n.AppLang.RU -> "Подсказки следующего шага"
-                        L10n.AppLang.ES -> "Sugerencias del siguiente prompt"
-                        L10n.AppLang.DE -> "Folge-Prompt-Vorschläge"
-                        L10n.AppLang.FR -> "Suggestions du prochain prompt"
-                        L10n.AppLang.ID -> "Saran Prompt Berikutnya"
-                        L10n.AppLang.TH -> "แนะนำพรอมต์ถัดไป"
-                        L10n.AppLang.IT -> "Suggerimenti prossimo prompt"
-                        L10n.AppLang.PL -> "Sugestie kolejnego promptu"
-                        L10n.AppLang.AR -> "اقتراح الأمر التالي"
-                        L10n.AppLang.UK -> "Підказки наступного кроку"
-                        L10n.AppLang.HE -> "הצעות לפרומפט הבא"
-                        L10n.AppLang.MS -> "Cadangan Prom Seterusnya"
-                        L10n.AppLang.ZH_HANT -> "下一步提示詞建議"
-                        L10n.AppLang.ZH -> "下一步提示词建议"
-                    },
-                    subtitle = when (L10n.currentLang) {
-                        L10n.AppLang.EN -> "Predict 1 concise follow-up suggestion after each turn"
-                        L10n.AppLang.JA -> "各ターンの完了後に次の指示を1件軽量予測します"
-                        L10n.AppLang.TR -> "Her turdan sonra 1 kısa takip önerisi tahmin eder"
-                        L10n.AppLang.VI -> "Dự đoán 1 gợi ý ngắn gọn sau mỗi lượt trả lời"
-                        L10n.AppLang.KO -> "각 턴이 끝난 후 간결한 후속 제안 1건을 예측해요"
-                        L10n.AppLang.PT_BR -> "Prevê 1 sugestão concisa de continuação após cada turno"
-                        L10n.AppLang.RU -> "Предлагает 1 краткое продолжение после каждого ответа"
-                        L10n.AppLang.ES -> "Predice 1 sugerencia breve de seguimiento tras cada turno"
-                        L10n.AppLang.DE -> "Schlägt nach jeder Antwort 1 kurze Folgeaktion vor"
-                        L10n.AppLang.FR -> "Propose 1 suggestion concise après chaque réponse"
-                        L10n.AppLang.ID -> "Memprediksi 1 saran tindak lanjut singkat setelah tiap giliran"
-                        L10n.AppLang.TH -> "คาดการณ์คำแนะนำต่อเนื่องแบบสั้น 1 รายการหลังจบแต่ละรอบ"
-                        L10n.AppLang.IT -> "Prevede 1 breve suggerimento successivo dopo ogni risposta"
-                        L10n.AppLang.PL -> "Przewiduje 1 zwięzłą podpowiedź po każdej odpowiedzi"
-                        L10n.AppLang.AR -> "يقترح متابعة واحدة موجزة بعد كل رد"
-                        L10n.AppLang.UK -> "Пропонує 1 стисле продовження після кожної відповіді"
-                        L10n.AppLang.HE -> "חוזה הצעת המשך תמציתית אחת לאחר כל תגובה"
-                        L10n.AppLang.MS -> "Meramalkan 1 cadangan susulan ringkas selepas setiap giliran"
-                        L10n.AppLang.ZH_HANT -> "每輪回覆完成後輕量預測 1 條建議膠囊"
-                        L10n.AppLang.ZH -> "每轮回复完成后轻量预测 1 条建议胶囊"
-                    },
-                    checked = prefs.nextPromptEnabled,
-                    enabled = isPaired && status.available,
+                    title = titleToggleLabel,
+                    subtitle = titleToggleSubtitle,
+                    checked = prefs.titleTranslateEnabled,
+                    enabled = trEnabled,
                     onCheckedChange = { enabled ->
                         haptic.light()
-                        applyPatch(
-                            prefs.copy(nextPromptEnabled = enabled),
-                            buildJsonObject { put("nextPromptEnabled", enabled) }
-                        )
+                        val next = if (enabled && !devLang.isEnglish) {
+                            prefs.copy(
+                                titleTranslateEnabled = true,
+                                titleTranslateLang = devLang.bcp47Tag,
+                                titleTranslateLangName = devLang.englishDisplayName
+                            )
+                        } else {
+                            prefs.copy(titleTranslateEnabled = enabled)
+                        }
+                        val patch = buildJsonObject {
+                            put("titleTranslateEnabled", enabled)
+                            if (enabled && !devLang.isEnglish) {
+                                put("titleTranslateLang", devLang.bcp47Tag)
+                                put("titleTranslateLangName", devLang.englishDisplayName)
+                            }
+                        }
+                        applyPatch(next, patch)
                     }
                 )
-            }
-        }
 
-        // Long-Session Post-Compact Rehydration section
-        SettingsSection(
-            title = when (L10n.currentLang) {
-                L10n.AppLang.EN -> "Long-Session Continuity"
-                L10n.AppLang.JA -> "長尺セッション保護"
-                L10n.AppLang.TR -> "Uzun Oturum Sürekliliği"
-                L10n.AppLang.VI -> "Duy trì ngữ cảnh phiên dài"
-                L10n.AppLang.KO -> "긴 세션 연속성 유지"
-                L10n.AppLang.PT_BR -> "Continuidade de Sessão Longa"
-                L10n.AppLang.RU -> "Непрерывность длинных чатов"
-                L10n.AppLang.ES -> "Continuidad de sesiones largas"
-                L10n.AppLang.DE -> "Kontinuität langer Sitzungen"
-                L10n.AppLang.FR -> "Continuité des longues sessions"
-                L10n.AppLang.ID -> "Kontinuitas Sesi Panjang"
-                L10n.AppLang.TH -> "ความต่อเนื่องของเซสชันยาว"
-                L10n.AppLang.IT -> "Continuità sessioni lunghe"
-                L10n.AppLang.PL -> "Ciągłość długich sesji"
-                L10n.AppLang.AR -> "استمرارية الجلسات الطويلة"
-                L10n.AppLang.UK -> "Безперервність довгих сесій"
-                L10n.AppLang.HE -> "רציפות הפעלות ארוכות"
-                L10n.AppLang.MS -> "Kesinambungan Sesi Panjang"
-                L10n.AppLang.ZH_HANT -> "長對話防失憶"
-                L10n.AppLang.ZH -> "长会话防失忆"
-            },
-            footer = when (L10n.currentLang) {
-                L10n.AppLang.EN -> "Registers a local Antigravity PreInvocation hook in ~/.gemini/config/hooks.json. After /compact or auto-compaction, injects recent user turns and modified files once on the next turn."
-                L10n.AppLang.JA -> "ローカルの ~/.gemini/config/hooks.json に PreInvocation フックを登録します。圧縮後の次ターンで直近の会話と変更ファイル要点を1回だけ自動再注入します。"
-                L10n.AppLang.TR -> "~/.gemini/config/hooks.json içinde yerel bir Antigravity PreInvocation kancası kaydeder. /compact veya otomatik sıkıştırma sonrasında, sonraki turda son kullanıcı mesajlarını ve değişen dosyaları bir kez geri yükler."
-                L10n.AppLang.VI -> "Đăng ký hook PreInvocation cục bộ trong ~/.gemini/config/hooks.json. Sau /compact hoặc tự động nén, tự chèn lại các lượt gần nhất và tệp đã sửa một lần ở lượt kế tiếp."
-                L10n.AppLang.KO -> "로컬 ~/.gemini/config/hooks.json에 Antigravity PreInvocation 훅을 등록해요. /compact 또는 자동 압축 후 다음 턴에 최근 요청과 수정된 파일을 1회 자동 재주입해요."
-                L10n.AppLang.PT_BR -> "Registra um hook PreInvocation local em ~/.gemini/config/hooks.json. Após /compact ou compactação automática, reinjeta turnos recentes e arquivos alterados uma vez no próximo turno."
-                L10n.AppLang.RU -> "Регистрирует локальный PreInvocation-хук в ~/.gemini/config/hooks.json. После /compact или автосжатия один раз подставляет последние запросы и изменённые файлы в следующий ход."
-                L10n.AppLang.ES -> "Registra un hook PreInvocation local en ~/.gemini/config/hooks.json. Tras /compact o compactación automática, reinyecta los turnos recientes y archivos modificados una vez en el siguiente turno."
-                L10n.AppLang.DE -> "Registriert einen lokalen PreInvocation-Hook in ~/.gemini/config/hooks.json. Nach /compact oder Auto-Komprimierung werden letzte Eingaben und geänderte Dateien einmalig im nächsten Zug eingefügt."
-                L10n.AppLang.FR -> "Enregistre un hook local PreInvocation dans ~/.gemini/config/hooks.json. Après /compact ou compactage automatique, réinjecte une fois les derniers échanges et fichiers modifiés au tour suivant."
-                L10n.AppLang.ID -> "Mendaftarkan hook PreInvocation lokal di ~/.gemini/config/hooks.json. Setelah /compact atau pemadatan otomatis, menyisipkan ulang giliran terbaru dan file yang diubah satu kali pada giliran berikutnya."
-                L10n.AppLang.TH -> "ลงทะเบียน PreInvocation hook ในเครื่องที่ ~/.gemini/config/hooks.json หลัง /compact หรือบีบอัดอัตโนมัติ จะเติมบริบทล่าสุดและไฟล์ที่แก้ไขกลับเข้าไปหนึ่งครั้งในรอบถัดไป"
-                L10n.AppLang.IT -> "Registra un hook locale PreInvocation in ~/.gemini/config/hooks.json. Dopo /compact o la compattazione automatica, reinserisce una volta i turni recenti e i file modificati al turno successivo."
-                L10n.AppLang.PL -> "Rejestruje lokalny hook PreInvocation w ~/.gemini/config/hooks.json. Po /compact lub autokompakcji jednorazowo wstrzykuje ostatnie wypowiedzi i zmodyfikowane pliki w kolejnym kroku."
-                L10n.AppLang.AR -> "يسجّل PreInvocation hook محلياً في ~/.gemini/config/hooks.json. بعد /compact أو الضغط التلقائي، يُعيد حقن أحدث الجولات والملفات المعدّلة مرة واحدة في الجولة التالية."
-                L10n.AppLang.UK -> "Реєструє локальний PreInvocation-хук у ~/.gemini/config/hooks.json. Після /compact або автостиснення одноразово додає останні запити та змінені файли в наступному кроці."
-                L10n.AppLang.HE -> "רושם PreInvocation hook מקומי ב-~/.gemini/config/hooks.json. לאחר /compact או דחיסה אוטומטית, מזריק פעם אחת את הפניות האחרונות והקבצים שנערכו בתור הבא."
-                L10n.AppLang.MS -> "Mendaftarkan cangkuk PreInvocation tempatan dalam ~/.gemini/config/hooks.json. Selepas /compact atau pemadatan automatik, menyuntik semula giliran terkini dan fail yang diubah sekali pada giliran seterusnya."
-                L10n.AppLang.ZH_HANT -> "在本機 ~/.gemini/config/hooks.json 註冊輕量原生 Hook；觸發 /compact 或自動壓縮後，下一次呼叫前自動回填近期需求、變更檔案與未完成項（僅注入一次，不額外消耗模型呼叫）。"
-                L10n.AppLang.ZH -> "在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求、改动文件与未完成项（仅注入一次，不额外消耗模型调用）。"
-            }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-            ) {
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+
                 CompactSubpageToggleRow(
-                    title = when (L10n.currentLang) {
-                        L10n.AppLang.EN -> "Auto-Rehydrate After Compact"
-                        L10n.AppLang.JA -> "圧縮後にコンテキストを自動復元"
-                        L10n.AppLang.TR -> "Sıkıştırma Sonrası Otomatik Geri Yükle"
-                        L10n.AppLang.VI -> "Tự khôi phục sau khi nén"
-                        L10n.AppLang.KO -> "압축 후 컨텍스트 자동 복원"
-                        L10n.AppLang.PT_BR -> "Reidratar Após Compactação"
-                        L10n.AppLang.RU -> "Автовосстановление после сжатия"
-                        L10n.AppLang.ES -> "Rehidratar tras compactación"
-                        L10n.AppLang.DE -> "Nach Komprimierung wiederherstellen"
-                        L10n.AppLang.FR -> "Restaurer après compactage"
-                        L10n.AppLang.ID -> "Pulihkan Otomatis Usai Pemadatan"
-                        L10n.AppLang.TH -> "กู้คืนบริบทอัตโนมัติหลังบีบอัด"
-                        L10n.AppLang.IT -> "Ripristina dopo compattazione"
-                        L10n.AppLang.PL -> "Przywracaj po kompakcji"
-                        L10n.AppLang.AR -> "استعادة السياق بعد الضغط"
-                        L10n.AppLang.UK -> "Автовідновлення після стиснення"
-                        L10n.AppLang.HE -> "שחזור הקשר לאחר דחיסה"
-                        L10n.AppLang.MS -> "Pulihkan Konteks Selepas Pemadatan"
-                        L10n.AppLang.ZH_HANT -> "壓縮後自動回填上下文"
-                        L10n.AppLang.ZH -> "压缩后自动回灌上下文"
-                    },
-                    subtitle = when {
-                        prefs.postCompactRehydrateEnabled && status.rehydrateHookInstalled -> when (L10n.currentLang) {
-                            L10n.AppLang.EN -> "PreInvocation hook installed in hooks.json"
-                            L10n.AppLang.JA -> "hooks.json に登録済み"
-                            L10n.AppLang.TR -> "PreInvocation kancası hooks.json'da kurulu"
-                            L10n.AppLang.VI -> "Đã cài hook PreInvocation trong hooks.json"
-                            L10n.AppLang.KO -> "hooks.json에 PreInvocation 훅 설치됨"
-                            L10n.AppLang.PT_BR -> "Hook PreInvocation instalado em hooks.json"
-                            L10n.AppLang.RU -> "PreInvocation-хук установлен в hooks.json"
-                            L10n.AppLang.ES -> "Hook PreInvocation instalado en hooks.json"
-                            L10n.AppLang.DE -> "PreInvocation-Hook in hooks.json installiert"
-                            L10n.AppLang.FR -> "Hook PreInvocation installé dans hooks.json"
-                            L10n.AppLang.ID -> "Hook PreInvocation terpasang di hooks.json"
-                            L10n.AppLang.TH -> "ติดตั้ง PreInvocation hook ใน hooks.json แล้ว"
-                            L10n.AppLang.IT -> "Hook PreInvocation installato in hooks.json"
-                            L10n.AppLang.PL -> "Hook PreInvocation zainstalowany w hooks.json"
-                            L10n.AppLang.AR -> "تم تثبيت PreInvocation hook في hooks.json"
-                            L10n.AppLang.UK -> "PreInvocation-хук встановлено у hooks.json"
-                            L10n.AppLang.HE -> "PreInvocation hook מותקן ב-hooks.json"
-                            L10n.AppLang.MS -> "Cangkuk PreInvocation dipasang dalam hooks.json"
-                            L10n.AppLang.ZH_HANT -> "已在本機 hooks.json 註冊生效"
-                            L10n.AppLang.ZH -> "已在本机 hooks.json 注册生效"
-                        }
-                        else -> when (L10n.currentLang) {
-                            L10n.AppLang.EN -> "Preserve recent intent & edited files after compaction"
-                            L10n.AppLang.JA -> "圧縮後の文脈欠落を防ぐネイティブフック"
-                            L10n.AppLang.TR -> "Sıkıştırma sonrası son amacı ve düzenlenen dosyaları korur"
-                            L10n.AppLang.VI -> "Giữ lại yêu cầu gần nhất & tệp đã sửa sau khi nén"
-                            L10n.AppLang.KO -> "압축 후 최근 의도와 편집한 파일 요약 유지"
-                            L10n.AppLang.PT_BR -> "Preserva intenção recente e arquivos editados após compactar"
-                            L10n.AppLang.RU -> "Сохраняет недавнюю цель и изменённые файлы после сжатия"
-                            L10n.AppLang.ES -> "Conserva la intención reciente y archivos editados tras compactar"
-                            L10n.AppLang.DE -> "Bewahrt aktuelles Ziel & bearbeitete Dateien nach Komprimierung"
-                            L10n.AppLang.FR -> "Conserve l'objectif récent et les fichiers modifiés après compactage"
-                            L10n.AppLang.ID -> "Menjaga tujuan terakhir & file yang diubah setelah pemadatan"
-                            L10n.AppLang.TH -> "รักษาบริบทล่าสุดและไฟล์ที่แก้ไขหลังการบีบอัด"
-                            L10n.AppLang.IT -> "Conserva l'intento recente e i file modificati dopo la compattazione"
-                            L10n.AppLang.PL -> "Zachowuje ostatni cel i edytowane pliki po kompakcji"
-                            L10n.AppLang.AR -> "يحفظ الهدف الأخير والملفات المعدّلة بعد الضغط"
-                            L10n.AppLang.UK -> "Зберігає останню мету та змінені файли після стиснення"
-                            L10n.AppLang.HE -> "שומר את הכוונה האחרונה והקבצים שנערכו לאחר דחיסה"
-                            L10n.AppLang.MS -> "Mengekalkan tujuan terkini & fail yang disunting selepas pemadatan"
-                            L10n.AppLang.ZH_HANT -> "壓縮後保留近期上下文與編輯檔案要點"
-                            L10n.AppLang.ZH -> "压缩后保留近期上下文与编辑文件要点"
-                        }
-                    },
-                    checked = prefs.postCompactRehydrateEnabled,
-                    enabled = isPaired,
+                    title = chapterToggleLabel,
+                    subtitle = chapterToggleSubtitle,
+                    checked = prefs.chapterTitleTranslateEnabled,
+                    enabled = trEnabled,
                     onCheckedChange = { enabled ->
                         haptic.light()
-                        applyPatch(
-                            prefs.copy(postCompactRehydrateEnabled = enabled),
-                            buildJsonObject { put("postCompactRehydrateEnabled", enabled) }
-                        )
+                        val next = if (enabled && !devLang.isEnglish) {
+                            prefs.copy(
+                                chapterTitleTranslateEnabled = true,
+                                titleTranslateLang = devLang.bcp47Tag,
+                                titleTranslateLangName = devLang.englishDisplayName
+                            )
+                        } else {
+                            prefs.copy(chapterTitleTranslateEnabled = enabled)
+                        }
+                        val patch = buildJsonObject {
+                            put("chapterTitleTranslateEnabled", enabled)
+                            if (enabled && !devLang.isEnglish) {
+                                put("titleTranslateLang", devLang.bcp47Tag)
+                                put("titleTranslateLangName", devLang.englishDisplayName)
+                            }
+                        }
+                        applyPatch(next, patch)
+                    }
+                )
+
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+
+                CompactSubpageToggleRow(
+                    title = liveStatusToggleLabel,
+                    subtitle = liveStatusToggleSubtitle,
+                    checked = prefs.liveStatusTranslateEnabled,
+                    enabled = trEnabled,
+                    onCheckedChange = { enabled ->
+                        haptic.light()
+                        val next = if (enabled && !devLang.isEnglish) {
+                            prefs.copy(
+                                focusTranslateEnabled = true,
+                                stepPlanTranslateEnabled = true,
+                                titleTranslateLang = devLang.bcp47Tag,
+                                titleTranslateLangName = devLang.englishDisplayName
+                            )
+                        } else {
+                            prefs.copy(
+                                focusTranslateEnabled = enabled,
+                                stepPlanTranslateEnabled = enabled
+                            )
+                        }
+                        val patch = buildJsonObject {
+                            put("focusTranslateEnabled", enabled)
+                            put("stepPlanTranslateEnabled", enabled)
+                            if (enabled && !devLang.isEnglish) {
+                                put("titleTranslateLang", devLang.bcp47Tag)
+                                put("titleTranslateLangName", devLang.englishDisplayName)
+                            }
+                        }
+                        applyPatch(next, patch)
+                    }
+                )
+
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+
+                CompactSubpageToggleRow(
+                    title = stepDetailToggleLabel,
+                    subtitle = stepDetailToggleSubtitle,
+                    checked = prefs.stepDetailTranslateEnabled,
+                    enabled = trEnabled,
+                    onCheckedChange = { enabled ->
+                        haptic.light()
+                        val next = if (enabled && !devLang.isEnglish) {
+                            prefs.copy(
+                                stepDetailTranslateEnabled = true,
+                                titleTranslateLang = devLang.bcp47Tag,
+                                titleTranslateLangName = devLang.englishDisplayName
+                            )
+                        } else {
+                            prefs.copy(stepDetailTranslateEnabled = enabled)
+                        }
+                        val patch = buildJsonObject {
+                            put("stepDetailTranslateEnabled", enabled)
+                            if (enabled && !devLang.isEnglish) {
+                                put("titleTranslateLang", devLang.bcp47Tag)
+                                put("titleTranslateLangName", devLang.englishDisplayName)
+                            }
+                        }
+                        applyPatch(next, patch)
+                    }
+                )
+
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+
+                CompactSubpageToggleRow(
+                    title = swarmToggleLabel,
+                    subtitle = swarmToggleSubtitle,
+                    checked = prefs.swarmTranslateEnabled,
+                    enabled = trEnabled,
+                    onCheckedChange = { enabled ->
+                        haptic.light()
+                        val next = if (enabled && !devLang.isEnglish) {
+                            prefs.copy(
+                                swarmTranslateEnabled = true,
+                                titleTranslateLang = devLang.bcp47Tag,
+                                titleTranslateLangName = devLang.englishDisplayName
+                            )
+                        } else {
+                            prefs.copy(swarmTranslateEnabled = enabled)
+                        }
+                        val patch = buildJsonObject {
+                            put("swarmTranslateEnabled", enabled)
+                            if (enabled && !devLang.isEnglish) {
+                                put("titleTranslateLang", devLang.bcp47Tag)
+                                put("titleTranslateLangName", devLang.englishDisplayName)
+                            }
+                        }
+                        applyPatch(next, patch)
+                    }
+                )
+
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+
+                CompactSubpageToggleRow(
+                    title = voiceSummaryToggleLabel,
+                    subtitle = voiceSummaryToggleSubtitle,
+                    checked = prefs.voiceSummaryTranslateEnabled,
+                    enabled = trEnabled,
+                    onCheckedChange = { enabled ->
+                        haptic.light()
+                        val next = if (enabled && !devLang.isEnglish) {
+                            prefs.copy(
+                                voiceSummaryTranslateEnabled = true,
+                                titleTranslateLang = devLang.bcp47Tag,
+                                titleTranslateLangName = devLang.englishDisplayName
+                            )
+                        } else {
+                            prefs.copy(voiceSummaryTranslateEnabled = enabled)
+                        }
+                        val patch = buildJsonObject {
+                            put("voiceSummaryTranslateEnabled", enabled)
+                            if (enabled && !devLang.isEnglish) {
+                                put("titleTranslateLang", devLang.bcp47Tag)
+                                put("titleTranslateLangName", devLang.englishDisplayName)
+                            }
+                        }
+                        applyPatch(next, patch)
                     }
                 )
             }
         }
 
-        // Inference Channel Navigation Entry (single clean row → dedicated subpage)
+        // Translation Inference Channel + Diagnostic Logs section
         SettingsSection(
             title = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Inference Channel"
@@ -7925,71 +8291,93 @@ private fun AIAssistSubpageContent(
                 L10n.AppLang.ZH -> "推理通道"
             },
             footer = syncError ?: when {
-                status.usingCustomEngine -> when (L10n.currentLang) {
-                    L10n.AppLang.EN -> "Using your custom API engine (${status.modelName.ifBlank { "Custom" }}). Runs through your local gateway without consuming Antigravity quota."
-                    L10n.AppLang.JA -> "独自の API エンジン（${status.modelName.ifBlank { "カスタム" }}）を使用中です。Antigravity のクォータを消費せずにローカルゲートウェイ経由で実行されます。"
-                    L10n.AppLang.TR -> "Özel API motorunuz kullanılıyor (${status.modelName.ifBlank { "Özel" }}). Antigravity kotasını harcamadan yerel ağ geçidiniz üzerinden çalışır."
-                    L10n.AppLang.VI -> "Đang dùng công cụ API tùy chỉnh (${status.modelName.ifBlank { "Tùy chỉnh" }}). Chạy qua Gateway cục bộ và không tiêu tốn hạn mức Antigravity."
-                    L10n.AppLang.KO -> "사용자 지정 API 엔진(${status.modelName.ifBlank { "사용자 지정" }})을 사용 중이에요. Antigravity 할당량을 소비하지 않고 로컬 게이트웨이로 실행돼요."
-                    L10n.AppLang.PT_BR -> "Usando sua API personalizada (${status.modelName.ifBlank { "Personalizada" }}). Executa pelo gateway local sem consumir cota do Antigravity."
-                    L10n.AppLang.RU -> "Используется ваш API (${status.modelName.ifBlank { "Свой" }}). Работает через локальный шлюз без расхода квоты Antigravity."
-                    L10n.AppLang.ES -> "Usando tu motor API personalizado (${status.modelName.ifBlank { "Personalizada" }}). Se ejecuta vía tu gateway local sin consumir cuota de Antigravity."
-                    L10n.AppLang.DE -> "Eigene API aktiv (${status.modelName.ifBlank { "Eigene" }}). Läuft über dein lokales Gateway ohne Antigravity-Kontingent zu verbrauchen."
-                    L10n.AppLang.FR -> "Votre API personnalisée est active (${status.modelName.ifBlank { "Personnalisée" }}). Exécutée via votre gateway local sans consommer de quota Antigravity."
-                    L10n.AppLang.ID -> "Menggunakan mesin API kustom Anda (${status.modelName.ifBlank { "Kustom" }}). Berjalan lewat gateway lokal tanpa memakai kuota Antigravity."
-                    L10n.AppLang.TH -> "กำลังใช้เอ็นจิน API กำหนดเอง (${status.modelName.ifBlank { "กำหนดเอง" }}) ทำงานผ่านเกตเวย์ในเครื่องโดยไม่ใช้โควตา Antigravity"
-                    L10n.AppLang.IT -> "In uso il tuo motore API personalizzato (${status.modelName.ifBlank { "Personalizzata" }}). Funziona tramite il gateway locale senza consumare quota Antigravity."
-                    L10n.AppLang.PL -> "Używany jest własny silnik API (${status.modelName.ifBlank { "Własne" }}). Działa przez lokalną bramkę bez zużywania limitu Antigravity."
-                    L10n.AppLang.AR -> "يتم استخدام محرك API المخصّص لديك (${status.modelName.ifBlank { "مخصّص" }}). يعمل عبر البوابة المحلية دون استهلاك حصة Antigravity."
-                    L10n.AppLang.UK -> "Використовується ваш власний API (${status.modelName.ifBlank { "Власний" }}). Працює через локальний шлюз без витрати квоти Antigravity."
-                    L10n.AppLang.HE -> "נעשה שימוש במנוע ה-API המותאם שלך (${status.modelName.ifBlank { "מותאם" }}). פועל דרך ה-Gateway המקומי ללא צריכת מכסת Antigravity."
-                    L10n.AppLang.MS -> "Menggunakan enjin API tersuai anda (${status.modelName.ifBlank { "Tersuai" }}). Dijalankan melalui get laluan tempatan tanpa menggunakan kuota Antigravity."
-                    L10n.AppLang.ZH_HANT -> "目前已切換至自訂 API 通道（${status.modelName.ifBlank { "自訂引擎" }}），由本機閘道直連執行，不佔用 Antigravity 額度。"
-                    L10n.AppLang.ZH -> "当前已切换至自有 API 通道（${status.modelName.ifBlank { "自定义引擎" }}），由本机网关直连执行，不占用 Antigravity 额度。"
+                prefs.translateFollowsPrimary && status.available -> when (L10n.currentLang) {
+                    L10n.AppLang.EN -> "Following the primary AI Assist engine (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). Tap above to assign a dedicated translation model."
+                    L10n.AppLang.JA -> "「AI アシスト」のメインエンジン（${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}）に追従中です。上から専用モデルを指定することもできます。"
+                    L10n.AppLang.TR -> "Ana AI Yardım motorunu (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}) izliyor. Ayrı çeviri modeli için yukarı dokunun."
+                    L10n.AppLang.VI -> "Đang theo công cụ chính Trợ lý AI (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). Chạm phía trên để chọn mô hình dịch riêng."
+                    L10n.AppLang.KO -> "AI 어시스트 기본 엔진(${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)})을 따르고 있어요. 위에서 전용 번역 모델을 지정할 수 있어요."
+                    L10n.AppLang.PT_BR -> "Seguindo o motor principal de IA (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). Toque acima para um modelo dedicado."
+                    L10n.AppLang.RU -> "Используется основной движок ИИ (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). Нажмите выше, чтобы выбрать отдельную модель."
+                    L10n.AppLang.ES -> "Siguiendo el motor principal de IA (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). Toca arriba para elegir un modelo propio."
+                    L10n.AppLang.DE -> "Folgt der Haupt-KI-Engine (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). Tippe oben für ein eigenes Modell."
+                    L10n.AppLang.FR -> "Suit le moteur principal IA (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). Touchez ci-dessus pour un modèle dédié."
+                    L10n.AppLang.ID -> "Mengikuti mesin utama Asisten AI (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). Ketuk di atas untuk model terjemahan khusus."
+                    L10n.AppLang.TH -> "กำลังใช้ตามเอนจินหลักผู้ช่วย AI (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}) แตะด้านบนเพื่อกำหนดโมเดลเฉพาะได้"
+                    L10n.AppLang.IT -> "Segue il motore principale AI (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). Tocca sopra per un modello dedicato."
+                    L10n.AppLang.PL -> "Korzysta z głównego silnika AI (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). Stuknij powyżej, aby ustawić osobny model."
+                    L10n.AppLang.AR -> "يتبع المحرك الرئيسي لمساعد AI (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). اضغط أعلاه لتخصيص نموذج ترجمة منفصل."
+                    L10n.AppLang.UK -> "Використовує основний рушій ШІ (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). Натисніть вище для окремої моделі."
+                    L10n.AppLang.HE -> "עוקב אחר המנוע הראשי של עוזר AI (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). הקש למעלה למודל תרגום נפרד."
+                    L10n.AppLang.MS -> "Mengikuti enjin utama Pembantu AI (${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}). Ketik di atas untuk model terjemahan khusus."
+                    L10n.AppLang.ZH_HANT -> "目前跟隨「智慧輔助」主引擎（${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}），無需重複設定 API Key；亦可點進上方單獨指定翻譯模型。"
+                    L10n.AppLang.ZH -> "当前跟随「智能辅助」主引擎（${com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)}），无需重复配置 API Key；也可点进上方单独指定翻译模型。"
                 }
-                !status.available -> when (L10n.currentLang) {
-                    L10n.AppLang.EN -> "This Antigravity version does not support native GetModelResponse. Tap above to configure your own API key."
-                    L10n.AppLang.JA -> "現在の Antigravity バージョンでは GetModelResponse に対応していません。上から独自の API キーを設定できます。"
-                    L10n.AppLang.TR -> "Bu Antigravity sürümü yerel GetModelResponse desteklemiyor. Kendi API anahtarınızı yapılandırmak için yukarı dokunun."
-                    L10n.AppLang.VI -> "Phiên bản Antigravity này chưa hỗ trợ GetModelResponse gốc. Chạm phía trên để cấu hình API Key riêng."
-                    L10n.AppLang.KO -> "이 Antigravity 버전은 기본 GetModelResponse를 지원하지 않아요. 위에서 직접 API 키를 설정해 주세요."
-                    L10n.AppLang.PT_BR -> "Esta versão do Antigravity não suporta GetModelResponse nativo. Toque acima para configurar sua própria chave de API."
-                    L10n.AppLang.RU -> "Эта версия Antigravity не поддерживает встроенный GetModelResponse. Нажмите выше, чтобы настроить свой API-ключ."
-                    L10n.AppLang.ES -> "Esta versión de Antigravity no admite GetModelResponse nativo. Toca arriba para configurar tu propia clave API."
-                    L10n.AppLang.DE -> "Diese Antigravity-Version unterstützt kein natives GetModelResponse. Tippe oben, um einen eigenen API-Schlüssel einzurichten."
-                    L10n.AppLang.FR -> "Cette version d'Antigravity ne prend pas en charge GetModelResponse natif. Touchez ci-dessus pour configurer votre propre clé API."
-                    L10n.AppLang.ID -> "Versi Antigravity ini belum mendukung GetModelResponse bawaan. Ketuk di atas untuk mengatur API key sendiri."
-                    L10n.AppLang.TH -> "Antigravity เวอร์ชันนี้ไม่รองรับ GetModelResponse ในตัว แตะด้านบนเพื่อตั้งค่า API key ของคุณเอง"
-                    L10n.AppLang.IT -> "Questa versione di Antigravity non supporta GetModelResponse nativo. Tocca sopra per configurare la tua API key."
-                    L10n.AppLang.PL -> "Ta wersja Antigravity nie obsługuje natywnego GetModelResponse. Stuknij powyżej, aby skonfigurować własny klucz API."
-                    L10n.AppLang.AR -> "لا يدعم إصدار Antigravity هذا GetModelResponse المدمج. اضغط أعلاه لإعداد مفتاح API الخاص بك."
-                    L10n.AppLang.UK -> "Ця версія Antigravity не підтримує вбудований GetModelResponse. Натисніть вище, щоб налаштувати власний API-ключ."
-                    L10n.AppLang.HE -> "גרסת Antigravity זו אינה תומכת ב-GetModelResponse מובנה. הקש למעלה כדי להגדיר מפתח API משלך."
-                    L10n.AppLang.MS -> "Versi Antigravity ini tidak menyokong GetModelResponse terbina dalam. Ketik di atas untuk mengkonfigurasi kunci API anda sendiri."
-                    L10n.AppLang.ZH_HANT -> "目前 Antigravity 版本不支援原生 GetModelResponse，可點進上方切換自訂 API Key。"
-                    L10n.AppLang.ZH -> "当前 Antigravity 版本不支持原生 GetModelResponse，可点进上方切换自有 API Key。"
+                prefs.translateFollowsPrimary && !status.available -> when (L10n.currentLang) {
+                    L10n.AppLang.EN -> "Following the primary AI Assist engine, which is not configured yet. Tap above to configure it or choose a dedicated translation provider."
+                    L10n.AppLang.JA -> "メインの AI アシストエンジンに追従中ですが未構成です。上から設定するか専用プロバイダーを選択してください。"
+                    L10n.AppLang.TR -> "Ana AI Yardım motoru henüz yapılandırılmadı. Yapılandırmak veya ayrı bir çeviri kanalı seçmek için yukarı dokunun."
+                    L10n.AppLang.VI -> "Công cụ chính Trợ lý AI chưa được cấu hình. Chạm phía trên để cấu hình hoặc chọn kênh dịch độc lập."
+                    L10n.AppLang.KO -> "AI 어시스트 기본 엔진이 아직 미설정 상태예요. 위를 눌러 기본 엔진을 설정하거나 전용 번역 채널을 선택하세요."
+                    L10n.AppLang.PT_BR -> "O motor principal de IA ainda não está configurado. Toque acima para configurá-lo ou escolher um canal dedicado."
+                    L10n.AppLang.RU -> "Основной движок ИИ ещё не настроен. Нажмите выше, чтобы настроить его или выбрать отдельный канал."
+                    L10n.AppLang.ES -> "El motor principal de IA aún no está configurado. Toca arriba para configurarlo o elegir un canal dedicado."
+                    L10n.AppLang.DE -> "Die Haupt-KI-Engine ist noch nicht eingerichtet. Tippe oben, um sie einzurichten oder einen eigenen Kanal zu wählen."
+                    L10n.AppLang.FR -> "Le moteur principal IA n'est pas encore configuré. Touchez ci-dessus pour le configurer ou choisir un canal dédié."
+                    L10n.AppLang.ID -> "Mesin utama Asisten AI belum dikonfigurasi. Ketuk di atas untuk mengaturnya atau pilih kanal terjemahan mandiri."
+                    L10n.AppLang.TH -> "เอนจินหลักผู้ช่วย AI ยังไม่ได้ตั้งค่า แตะด้านบนเพื่อไปตั้งค่าหรือเลือกช่องทางแปลอิสระ"
+                    L10n.AppLang.IT -> "Il motore principale AI non è ancora configurato. Tocca sopra per configurarlo o scegliere un canale dedicato."
+                    L10n.AppLang.PL -> "Główny silnik AI nie jest skonfigurowany. Stuknij powyżej, aby go skonfigurować lub wybrać osobny kanał."
+                    L10n.AppLang.AR -> "المحرك الرئيسي لمساعد AI غير مهيأ بعد. اضغط أعلاه لتهيئته أو اختر قناة ترجمة مستقلة."
+                    L10n.AppLang.UK -> "Основний рушій ШІ ще не налаштовано. Натисніть вище, щоб налаштувати його або вибрати окремий канал."
+                    L10n.AppLang.HE -> "המנוע הראשי של עוזר AI טרם הוגדר. הקש למעלה כדי להגדיר אותו או לבחור ערוץ תרגום נפרד."
+                    L10n.AppLang.MS -> "Enjin utama Pembantu AI belum dikonfigurasi. Ketik di atas untuk mengaturnya atau pilih saluran terjemahan berasingan."
+                    L10n.AppLang.ZH_HANT -> "目前跟隨「智慧輔助」主引擎，但主引擎尚未設定；請點進上方前往設定主引擎，或直接選擇獨立翻譯通道。"
+                    L10n.AppLang.ZH -> "当前跟随「智能辅助」主引擎，但主引擎尚未配置；请点进上方前往配置主引擎，或直接选择独立翻译通道。"
+                }
+                !status.effectiveTranslateAvailable -> when (L10n.currentLang) {
+                    L10n.AppLang.EN -> "Dedicated translation channel has no API key configured. Tap above to add credentials or follow AI Assist."
+                    L10n.AppLang.JA -> "専用の翻訳チャネルに API キーが未設定です。上から設定するかメインエンジン追従に戻してください。"
+                    L10n.AppLang.TR -> "Ayrı çeviri kanalında API anahtarı yok. Eklemek veya ana motoru izlemek için yukarı dokunun."
+                    L10n.AppLang.VI -> "Kênh dịch độc lập chưa có API Key. Chạm phía trên để bổ sung hoặc chuyển sang theo Trợ lý AI."
+                    L10n.AppLang.KO -> "전용 번역 채널에 API 키가 설정되지 않았어요. 위에서 입력하거나 AI 어시스트 따르기로 변경하세요."
+                    L10n.AppLang.PT_BR -> "O canal dedicado de tradução não tem API Key. Toque acima para adicionar ou seguir o Assistente de IA."
+                    L10n.AppLang.RU -> "Для отдельного канала перевода не задан API-ключ. Нажмите выше или выберите следование за ИИ-ассистентом."
+                    L10n.AppLang.ES -> "El canal dedicado de traducción no tiene API Key. Toca arriba para añadirla o seguir al Asistente IA."
+                    L10n.AppLang.DE -> "Für den eigenen Übersetzungskanal fehlt ein API-Key. Tippe oben zum Eintragen oder zum Folgen der Haupt-Engine."
+                    L10n.AppLang.FR -> "Le canal de traduction dédié n'a pas de clé API. Touchez ci-dessus pour l'ajouter ou suivre l'Assistant IA."
+                    L10n.AppLang.ID -> "Kanal terjemahan mandiri belum memiliki API Key. Ketuk di atas untuk menambahkan atau ikuti Asisten AI."
+                    L10n.AppLang.TH -> "ช่องทางแปลอิสระยังไม่มี API Key แตะด้านบนเพื่อเพิ่มหรือสลับกลับไปใช้ตามผู้ช่วย AI"
+                    L10n.AppLang.IT -> "Il canale di traduzione dedicato non ha una API Key. Tocca sopra per aggiungerla o seguire l'Assistente AI."
+                    L10n.AppLang.PL -> "Osobny kanał tłumaczenia nie ma klucza API. Stuknij powyżej, aby go dodać lub użyć silnika Asystenta AI."
+                    L10n.AppLang.AR -> "لا تحتوي قناة الترجمة المستقلة على API Key. اضغط أعلاه لإضافته أو لمتابعة مساعد AI."
+                    L10n.AppLang.UK -> "Для окремого каналу перекладу не вказано API-ключ. Натисніть вище, щоб додати його або наслідувати ШІ-помічника."
+                    L10n.AppLang.HE -> "לערוץ התרגום הנפרד לא הוגדר מפתח API. הקש למעלה להוספה או למעקב אחר עוזר AI."
+                    L10n.AppLang.MS -> "Saluran terjemahan berasingan tiada API Key. Ketik di atas untuk menambah atau ikut Pembantu AI."
+                    L10n.AppLang.ZH_HANT -> "目前獨立翻譯通道尚未設定有效 API Key，請點進上方補全憑證或切換為跟隨智慧輔助引擎。"
+                    L10n.AppLang.ZH -> "当前独立翻译通道尚未配置有效 API Key，请点进上方补全凭据或切换为跟随智能辅助引擎。"
                 }
                 else -> when (L10n.currentLang) {
-                    L10n.AppLang.EN -> "Defaults to a custom OpenAI-compatible API engine (bring your own API key). You can also switch to Gemini, Anthropic, or Antigravity Built-in above."
-                    L10n.AppLang.JA -> "既定では独自の OpenAI 互換 API エンジンを使用します（API キーを設定してください）。上から Gemini / Anthropic / Antigravity 内蔵にも切り替えられます。"
-                    L10n.AppLang.TR -> "Varsayılan olarak özel OpenAI uyumlu API motoru kullanılır (kendi API anahtarınızı girin). Yukarıdan Gemini, Anthropic veya Antigravity Yerleşik seçeneğine de geçebilirsiniz."
-                    L10n.AppLang.VI -> "Mặc định dùng API tương thích OpenAI tùy chỉnh (nhập API Key riêng). Bạn cũng có thể chuyển sang Gemini, Anthropic hoặc Tích hợp Antigravity ở trên."
-                    L10n.AppLang.KO -> "기본값은 OpenAI 호환 사용자 지정 API 엔진이에요(직접 API 키 입력). 위에서 Gemini, Anthropic 또는 Antigravity 내장으로 전환할 수도 있어요."
-                    L10n.AppLang.PT_BR -> "Usa por padrão uma API compatível com OpenAI (traga sua própria chave). Você também pode alternar para Gemini, Anthropic ou Integrado Antigravity acima."
-                    L10n.AppLang.RU -> "По умолчанию используется свой OpenAI-совместимый API (укажите API-ключ). Выше можно переключиться на Gemini, Anthropic или встроенный Antigravity."
-                    L10n.AppLang.ES -> "Usa por defecto una API compatible con OpenAI (con tu propia clave). También puedes cambiar a Gemini, Anthropic o Integrado de Antigravity arriba."
-                    L10n.AppLang.DE -> "Standardmäßig wird eine eigene OpenAI-kompatible API genutzt (eigener API-Key). Oben kannst du auch zu Gemini, Anthropic oder Antigravity integriert wechseln."
-                    L10n.AppLang.FR -> "Utilise par défaut une API compatible OpenAI (avec votre propre clé). Vous pouvez aussi choisir Gemini, Anthropic ou Antigravity intégré ci-dessus."
-                    L10n.AppLang.ID -> "Secara default memakai mesin API kustom kompatibel OpenAI (dengan API key sendiri). Di atas Anda juga bisa beralih ke Gemini, Anthropic, atau Bawaan Antigravity."
-                    L10n.AppLang.TH -> "ค่าเริ่มต้นใช้เอ็นจิน API ที่เข้ากันได้กับ OpenAI (ใช้ API key ของคุณเอง) และสามารถเปลี่ยนเป็น Gemini, Anthropic หรือ Antigravity ในตัวได้ที่ด้านบน"
-                    L10n.AppLang.IT -> "Usa in modo predefinito un motore API compatibile OpenAI (con la tua API key). Sopra puoi anche passare a Gemini, Anthropic o Antigravity integrato."
-                    L10n.AppLang.PL -> "Domyślnie używa własnego silnika API zgodnego z OpenAI (wymaga własnego klucza API). Powyżej możesz też przełączyć na Gemini, Anthropic lub wbudowany Antigravity."
-                    L10n.AppLang.AR -> "يستخدم افتراضياً محرك API مخصّصاً متوافقاً مع OpenAI (أضف مفتاح API الخاص بك). يمكنك أيضاً التبديل إلى Gemini أو Anthropic أو المدمج في Antigravity أعلاه."
-                    L10n.AppLang.UK -> "Типово використовується власний OpenAI-сумісний API (вкажіть свій API-ключ). Вище також можна перемкнутися на Gemini, Anthropic або вбудований Antigravity."
-                    L10n.AppLang.HE -> "ברירת המחדל היא מנוע API מותאם תואם OpenAI (עם מפתח ה-API שלך). למעלה ניתן לעבור גם ל-Gemini,‏ Anthropic או Antigravity מובנה."
-                    L10n.AppLang.MS -> "Secara lalai menggunakan enjin API tersuai serasi OpenAI (gunakan kunci API anda sendiri). Anda juga boleh bertukar ke Gemini, Anthropic atau Antigravity Terbina Dalam di atas."
-                    L10n.AppLang.ZH_HANT -> "預設使用自訂 OpenAI 相容 API 通道（請設定自有 API Key）；也可點進上方切換 Gemini、Anthropic 或 Antigravity 內建通道。"
-                    L10n.AppLang.ZH -> "默认使用自定义 OpenAI 兼容 API 通道（请配置自有 API Key）；也可点进上方切换 Gemini、Anthropic 或 Antigravity 内置通道。"
+                    L10n.AppLang.EN -> "Smart Translation is using its own dedicated engine independently from AI Assist."
+                    L10n.AppLang.JA -> "スマート翻訳は「AI アシスト」から独立した専用チャネルで動作中です。"
+                    L10n.AppLang.TR -> "Akıllı Çeviri, AI Yardım'dan bağımsız kendi özel kanalını kullanıyor."
+                    L10n.AppLang.VI -> "Dịch thông minh đang dùng kênh suy luận độc lập với Trợ lý AI."
+                    L10n.AppLang.KO -> "스마트 번역이 AI 어시스트와 별도의 전용 채널을 사용 중이에요."
+                    L10n.AppLang.PT_BR -> "A Tradução Inteligente está usando um canal dedicado independente."
+                    L10n.AppLang.RU -> "Умный перевод использует отдельный выделенный канал независимо от ИИ-ассистента."
+                    L10n.AppLang.ES -> "La Traducción inteligente usa un canal dedicado independiente del Asistente IA."
+                    L10n.AppLang.DE -> "Smarte Übersetzung nutzt einen eigenen Kanal unabhängig vom KI-Assistenten."
+                    L10n.AppLang.FR -> "La Traduction intelligente utilise son propre canal, indépendamment de l'Assistant IA."
+                    L10n.AppLang.ID -> "Terjemahan Cerdas menggunakan kanal tersendiri yang terpisah dari Asisten AI."
+                    L10n.AppLang.TH -> "การแปลอัจฉริยะกำลังใช้ช่องทางแยกอิสระจากผู้ช่วย AI"
+                    L10n.AppLang.IT -> "La Traduzione intelligente usa un canale dedicato indipendente dall'Assistente AI."
+                    L10n.AppLang.PL -> "Inteligentne tłumaczenie korzysta z własnego kanału niezależnie od Asystenta AI."
+                    L10n.AppLang.AR -> "تستخدم الترجمة الذكية قناة مستقلة منفصلة عن مساعد AI."
+                    L10n.AppLang.UK -> "Розумний переклад використовує власний канал незалежно від ШІ-помічника."
+                    L10n.AppLang.HE -> "תרגום חכם משתמש בערוץ ייעודי נפרד מעוזר AI."
+                    L10n.AppLang.MS -> "Terjemahan Pintar menggunakan saluran khusus berasingan daripada Pembantu AI."
+                    L10n.AppLang.ZH_HANT -> "目前智慧翻譯已獨立指定推論通道，與「智慧輔助」主引擎互不影響。"
+                    L10n.AppLang.ZH -> "当前智能翻译已独立指定推理通道，与「智能辅助」主引擎互不影响。"
                 }
             }
         ) {
@@ -8005,7 +8393,7 @@ private fun AIAssistSubpageContent(
                         .fillMaxWidth()
                         .clickable {
                             haptic.light()
-                            onOpenEngineSettings()
+                            onOpenTranslateEngineSettings()
                         }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -8031,7 +8419,7 @@ private fun AIAssistSubpageContent(
                             L10n.AppLang.UK -> "Рушій перекладу"
                             L10n.AppLang.HE -> "מנוע תרגום"
                             L10n.AppLang.MS -> "Enjin Terjemahan"
-                            L10n.AppLang.ZH_HANT -> "翻譯推理通道"
+                            L10n.AppLang.ZH_HANT -> "翻譯推論通道"
                             L10n.AppLang.ZH -> "翻译推理通道"
                         },
                         color = colors.textPrimary,
@@ -8047,71 +8435,8 @@ private fun AIAssistSubpageContent(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status),
-                            color = if (status.usingCustomEngine) colors.accentIndigo else colors.textSecondary,
-                            fontSize = 13.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 170.dp)
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            haptic.light()
-                            onOpenNextPromptEngineSettings()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = when (L10n.currentLang) {
-                            L10n.AppLang.EN -> "Next-Prompt Engine"
-                            L10n.AppLang.JA -> "プロンプト提案エンジン"
-                            L10n.AppLang.TR -> "İstem Öneri Motoru"
-                            L10n.AppLang.VI -> "Công cụ gợi ý lệnh"
-                            L10n.AppLang.KO -> "다음 프롬프트 엔진"
-                            L10n.AppLang.PT_BR -> "Motor de Sugestões"
-                            L10n.AppLang.RU -> "Движок подсказок"
-                            L10n.AppLang.ES -> "Motor de sugerencias"
-                            L10n.AppLang.DE -> "Prompt-Engine"
-                            L10n.AppLang.FR -> "Moteur de suggestions"
-                            L10n.AppLang.ID -> "Mesin Saran Prompt"
-                            L10n.AppLang.TH -> "เอ็นจินแนะนำพรอมต์"
-                            L10n.AppLang.IT -> "Motore suggerimenti"
-                            L10n.AppLang.PL -> "Silnik podpowiedzi"
-                            L10n.AppLang.AR -> "محرك الاقتراحات"
-                            L10n.AppLang.UK -> "Рушій підказок"
-                            L10n.AppLang.HE -> "מנוע הצעות"
-                            L10n.AppLang.MS -> "Enjin Cadangan"
-                            L10n.AppLang.ZH_HANT -> "提示詞建議通道"
-                            L10n.AppLang.ZH -> "提示词建议通道"
-                        },
-                        color = colors.textPrimary,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = com.antigravity.mobile.data.service.AIAssistCache.nextPromptEngineSummaryLabel(status),
-                            color = if (status.prefs.nextPromptEngineMode.isNotBlank() && status.prefs.nextPromptEngineMode != "inherit") colors.accentIndigo else colors.textSecondary,
+                            text = com.antigravity.mobile.data.service.AIAssistCache.translateEngineSummaryLabel(status),
+                            color = if (!prefs.translateFollowsPrimary && status.effectiveTranslateUsingCustomEngine) colors.accentIndigo else colors.textSecondary,
                             fontSize = 13.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -8172,61 +8497,10 @@ private fun AIAssistSubpageContent(
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                if (isPaired && !DemoGateway.isEnabled) {
-                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                haptic.light()
-                                showHooksDialog = true
-                            }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = "生命周期 Hooks".loc,
-                                color = colors.textPrimary,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "全局、工作区与插件只读 Hooks · Fail-Open".loc,
-                                color = colors.textMuted,
-                                fontSize = 11.5.sp
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = hooksCount?.let { "%d 项".loc(it) } ?: "查看".loc,
-                                color = colors.textSecondary,
-                                fontSize = 13.5.sp
-                            )
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = colors.textMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-    }
-
-    if (showHooksDialog) {
-        LifecycleHooksSettingsDialog(
-            onCountUpdated = { c -> hooksCount = c },
-            onDismiss = { showHooksDialog = false }
-        )
     }
 }
 
@@ -8234,7 +8508,8 @@ private fun AIAssistSubpageContent(
 private fun AIAssistEngineSubpageContent(
     status: com.antigravity.mobile.data.service.AIAssistStatusPayload,
     isPaired: Boolean,
-    isNextPromptTarget: Boolean = false
+    isTranslationTarget: Boolean = false,
+    onGoToPrimaryEngine: (() -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
@@ -8287,12 +8562,12 @@ private fun AIAssistEngineSubpageContent(
     val baseProviders = remember(status.providers, L10n.currentLang) {
         com.antigravity.mobile.data.service.AIAssistCache.availableProviders(status)
     }
-    val providers = remember(baseProviders, isNextPromptTarget, L10n.currentLang) {
-        if (isNextPromptTarget) {
+    val providers = remember(baseProviders, isTranslationTarget, L10n.currentLang) {
+        if (isTranslationTarget) {
             listOf(
                 com.antigravity.mobile.data.service.AIAssistProviderSpec(
                     id = "inherit",
-                    name = t20("跟随翻译通道", "跟隨翻譯通道", "Follow Translation Engine", "翻訳エンジンに追従", "Çeviri Kanalını İzle", "Theo kênh dịch", "번역 엔진 따르기", "Seguir Motor de Tradução", "Как движок перевода", "Seguir motor de traducción", "Wie Übersetzungs-Engine", "Suivre le moteur de traduction", "Ikuti Mesin Terjemahan", "ใช้ตามเอ็นจินแปลภาษา", "Segui motore di traduzione", "Jak silnik tłumaczenia", "تبعاً لمحرك الترجمة", "Як рушій перекладу", "עקוב אחר מנוע התרגום", "Ikut Enjin Terjemahan"),
+                    name = t20("跟随智能辅助引擎", "跟隨智慧輔助引擎", "Follow AI Assist Engine", "AI アシストエンジンに追従", "AI Yardım Motorunu İzle", "Theo động cơ Trợ lý AI", "AI 어시스트 엔진 따르기", "Seguir Motor do Assistente de IA", "Как у ИИ-ассистента", "Seguir motor del asistente IA", "KI-Assistent-Engine übernehmen", "Suivre le moteur de l'assistant IA", "Ikuti Mesin Asisten AI", "ใช้ตามเอนจินผู้ช่วย AI", "Segui motore Assistente AI", "Jak silnik Asystenta AI", "متابعة محرك مساعد AI", "Як у ШІ-помічника", "עקוב אחר מנוע עוזר AI", "Ikut Enjin Pembantu AI"),
                     requiresApiKey = false
                 )
             ) + baseProviders
@@ -8300,19 +8575,19 @@ private fun AIAssistEngineSubpageContent(
             baseProviders
         }
     }
-    val savedMode = if (isNextPromptTarget) {
-        status.prefs.nextPromptEngineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "inherit" }
+    val savedMode = if (isTranslationTarget) {
+        status.prefs.translateEngineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "inherit" }
     } else {
         status.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "openai" }
     }
-    val savedBaseUrl = if (isNextPromptTarget) status.prefs.nextPromptCustomBaseUrl else status.prefs.customBaseUrl
-    val savedModel = if (isNextPromptTarget) status.prefs.nextPromptCustomModel else status.prefs.customModel
+    val savedBaseUrl = if (isTranslationTarget) status.prefs.translateCustomBaseUrl else status.prefs.customBaseUrl
+    val savedModel = if (isTranslationTarget) status.prefs.translateCustomModel else status.prefs.customModel
 
-    var draftMode by remember(isNextPromptTarget) { mutableStateOf(savedMode) }
-    var draftBaseUrl by remember(isNextPromptTarget) { mutableStateOf(savedBaseUrl) }
-    var draftModel by remember(isNextPromptTarget) { mutableStateOf(savedModel) }
-    var draftApiKey by remember(isNextPromptTarget) { mutableStateOf("") }
-    var dirty by remember(isNextPromptTarget) { mutableStateOf(false) }
+    var draftMode by remember(isTranslationTarget) { mutableStateOf(savedMode) }
+    var draftBaseUrl by remember(isTranslationTarget) { mutableStateOf(savedBaseUrl) }
+    var draftModel by remember(isTranslationTarget) { mutableStateOf(savedModel) }
+    var draftApiKey by remember(isTranslationTarget) { mutableStateOf("") }
+    var dirty by remember(isTranslationTarget) { mutableStateOf(false) }
     var showKeyPlaintext by remember { mutableStateOf(false) }
 
     var isBusy by remember { mutableStateOf(false) }
@@ -8335,7 +8610,7 @@ private fun AIAssistEngineSubpageContent(
         }
     }
 
-    LaunchedEffect(savedMode, savedBaseUrl, savedModel, isNextPromptTarget) {
+    LaunchedEffect(savedMode, savedBaseUrl, savedModel, isTranslationTarget) {
         if (!dirty) {
             draftMode = savedMode
             draftBaseUrl = savedBaseUrl
@@ -8352,8 +8627,8 @@ private fun AIAssistEngineSubpageContent(
     val currentSlotKey = remember(draftMode, draftBaseUrl, providers) {
         com.antigravity.mobile.data.service.AIAssistCache.originSlotKey(draftMode, draftBaseUrl, providers)
     }
-    val slotSavedMasked = remember(status, draftMode, draftBaseUrl) {
-        com.antigravity.mobile.data.service.AIAssistCache.savedMaskedKey(status, draftMode, draftBaseUrl)
+    val slotSavedMasked = remember(status, draftMode, draftBaseUrl, isTranslationTarget) {
+        com.antigravity.mobile.data.service.AIAssistCache.savedMaskedKey(status, draftMode, draftBaseUrl, isTranslationTarget)
     }
     val hasCachedModelsForSlot = remoteModels.isNotEmpty() && remoteModelsSlotKey == currentSlotKey
 
@@ -8382,7 +8657,7 @@ private fun AIAssistEngineSubpageContent(
             draftModel = ""
         } else {
             val spec = providers.firstOrNull { it.id == newMode }
-            val saved = com.antigravity.mobile.data.service.AIAssistCache.savedProfile(status, newMode, isNextPromptTarget)
+            val saved = com.antigravity.mobile.data.service.AIAssistCache.savedProfile(status, newMode, isTranslationTarget)
             draftBaseUrl = saved?.baseUrl?.trim()?.ifEmpty { null } ?: spec?.defaultBaseUrl.orEmpty()
             draftModel = saved?.model?.trim()?.ifEmpty { null } ?: spec?.defaultModel.orEmpty()
         }
@@ -8390,6 +8665,33 @@ private fun AIAssistEngineSubpageContent(
 
     fun submitEnginePatch(patch: kotlinx.serialization.json.JsonObject, isTest: Boolean) {
         if (!isPaired || isBusy) return
+        if (isTranslationTarget && status.engineSchemaVersion < 2 && draftMode != "inherit") {
+            feedbackOk = false
+            feedbackLatencyMs = 0L
+            feedbackMsg = t20(
+                "当前宿主机网关版本较旧，暂不支持独立配置翻译通道；请先升级宿主机网关，或在「智能辅助」中配置主引擎。",
+                "目前宿主機閘道版本較舊，暫不支援獨立設定翻譯通道；請先升級宿主機閘道，或在「智慧輔助」中設定主引擎。",
+                "Your host gateway is on an older version and does not support an independent translation engine yet. Upgrade the gateway or configure the primary engine in AI Assist.",
+                "ホストのゲートウェイが旧バージョンのため独立した翻訳チャネルに未対応です。ゲートウェイを更新するか、AI アシストでメインエンジンを設定してください。",
+                "Ana bilgisayar ağ geçidi eski sürümde; ayrı çeviri motoru için ağ geçidini güncelleyin veya AI Yardım ana motorunu yapılandırın.",
+                "Gateway máy chủ phiên bản cũ chưa hỗ trợ kênh dịch độc lập. Hãy cập nhật Gateway hoặc cấu hình động cơ chính ở Trợ lý AI.",
+                "호스트 게이트웨이 버전이 낮아 독립 번역 채널을 지원하지 않아요. 게이트웨이를 업데이트하거나 AI 어시스트 기본 엔진을 설정하세요.",
+                "O gateway do host está desatualizado para canal de tradução independente. Atualize o gateway ou configure o motor principal.",
+                "Шлюз на хосте устарел и не поддерживает отдельный движок перевода. Обновите шлюз или настройте основной движок.",
+                "El gateway del host es antiguo y aún no admite un canal de traducción independiente. Actualízalo o configura el motor principal.",
+                "Das Host-Gateway ist zu alt für eine eigene Übersetzungs-Engine. Bitte aktualisiere es oder richte die Haupt-Engine ein.",
+                "Votre Gateway hôte est trop ancien pour un moteur de traduction dédié. Mettez-le à jour ou configurez le moteur principal.",
+                "Gateway host versi lama belum mendukung saluran terjemahan mandiri. Perbarui Gateway atau atur mesin utama di Asisten AI.",
+                "เกตเวย์โฮสต์เป็นเวอร์ชันเก่า ยังไม่รองรับช่องทางแปลอิสระ โปรดอัปเดตเกตเวย์หรือตั้งค่าเอนจินหลักในผู้ช่วย AI",
+                "Il Gateway host è obsoleto e non supporta ancora un motore di traduzione dedicato. Aggiornalo o configura il motore principale.",
+                "Gateway hosta jest starszy i nie obsługuje osobnego silnika tłumaczenia. Zaktualizuj go lub skonfiguruj główny silnik.",
+                "بوابة المضيف قديمة ولا تدعم قناة ترجمة مستقلة بعد. يرجى تحديثها أو تهيئة المحرك الرئيسي في مساعد AI.",
+                "Шлюз хоста застарів і ще не підтримує окремий рушій перекладу. Оновіть його або налаштуйте основний рушій.",
+                "ה-Gateway המארח בגרסה ישנה ואינו תומך עדיין בערוץ תרגום נפרד. עדכנו אותו או הגדירו את המנוע הראשי בעוזר AI.",
+                "Gateway hos versi lama belum menyokong saluran terjemahan berasingan. Sila kemas kini atau konfigurasi enjin utama."
+            )
+            return
+        }
         isBusy = true
         feedbackOk = null
         feedbackMsg = null
@@ -8402,13 +8704,13 @@ private fun AIAssistEngineSubpageContent(
                 com.antigravity.mobile.data.service.AIAssistCache.update(updated)
                 draftApiKey = ""
                 dirty = false
-                draftMode = if (isNextPromptTarget) {
-                    updated.prefs.nextPromptEngineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "inherit" }
+                draftMode = if (isTranslationTarget) {
+                    updated.prefs.translateEngineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "inherit" }
                 } else {
                     updated.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "openai" }
                 }
-                draftBaseUrl = if (isNextPromptTarget) updated.prefs.nextPromptCustomBaseUrl else updated.prefs.customBaseUrl
-                draftModel = if (isNextPromptTarget) updated.prefs.nextPromptCustomModel else updated.prefs.customModel
+                draftBaseUrl = if (isTranslationTarget) updated.prefs.translateCustomBaseUrl else updated.prefs.customBaseUrl
+                draftModel = if (isTranslationTarget) updated.prefs.translateCustomModel else updated.prefs.customModel
                 if (isTest && updated.testOk != null) {
                     feedbackOk = updated.testOk
                     feedbackLatencyMs = updated.testLatencyMs
@@ -8574,8 +8876,8 @@ private fun AIAssistEngineSubpageContent(
                         modifier = Modifier.weight(1f, fill = false).padding(end = 10.dp)
                     )
                     Text(
-                        text = if (isNextPromptTarget) {
-                            com.antigravity.mobile.data.service.AIAssistCache.nextPromptEngineSummaryLabel(status)
+                        text = if (isTranslationTarget) {
+                            com.antigravity.mobile.data.service.AIAssistCache.translateEngineSummaryLabel(status, includeResolved = true)
                         } else {
                             com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)
                         },
@@ -8585,6 +8887,128 @@ private fun AIAssistEngineSubpageContent(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 180.dp)
+                    )
+                }
+            }
+        }
+
+        // Follow-primary notice & quick-jump button when Smart Translation follows an unconfigured primary engine
+        if (isTranslationTarget && draftMode == "inherit") {
+            val isPrimaryReady = status.available
+            val tint = if (isPrimaryReady) colors.accentIndigo else colors.accentOrange
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tint.copy(alpha = if (colors.isDark) 0.14f else 0.10f))
+                    .border(0.7.dp, tint.copy(alpha = 0.36f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.padding(top = 1.dp).size(16.dp)
+                )
+                Text(
+                    text = if (isPrimaryReady) {
+                        t20(
+                            "当前翻译跟随「智能辅助」主引擎运行，无需重复填写 API Key。",
+                            "目前翻譯跟隨「智慧輔助」主引擎運作，無需重複填寫 API Key。",
+                            "Translation is following the primary AI Assist engine — no duplicate API key needed.",
+                            "翻訳は「AI アシスト」のメインエンジンに追従して動作します。",
+                            "Çeviri ana AI Yardım motorunu izliyor; API anahtarını tekrar girmeniz gerekmez.",
+                            "Dịch thuật đang theo động cơ chính của Trợ lý AI, không cần nhập lại API Key.",
+                            "번역이 AI 어시스트 기본 엔진을 따르므로 API 키를 중복 입력할 필요가 없어요.",
+                            "A tradução segue o motor principal do Assistente de IA, sem repetir a chave de API.",
+                            "Перевод использует основной движок ИИ-ассистента — повторно вводить API-ключ не нужно.",
+                            "La traducción sigue el motor principal del asistente IA sin duplicar la clave API.",
+                            "Übersetzung nutzt die Haupt-KI-Engine — kein doppelter API-Key nötig.",
+                            "La traduction suit le moteur principal de l'assistant IA sans ressaisir la clé API.",
+                            "Terjemahan mengikuti mesin utama Asisten AI tanpa perlu mengisi ulang API Key.",
+                            "การแปลกำลังใช้เอนจินหลักของผู้ช่วย AI ไม่ต้องกรอก API Key ซ้ำ",
+                            "La traduzione segue il motore principale AI senza reinserire la chiave API.",
+                            "Tłumaczenie korzysta z głównego silnika Asystenta AI bez powtarzania klucza API.",
+                            "تتبع الترجمة المحرك الرئيسي لمساعد AI دون الحاجة لإعادة إدخال API Key.",
+                            "Переклад використовує основний рушій ШІ-помічника без повторного введення API Key.",
+                            "התרגום עוקב אחר המנוע הראשי של עוזר AI ללא הזנה כפולה של מפתח API.",
+                            "Terjemahan mengikuti enjin utama Pembantu AI tanpa perlu mengisi semula API Key."
+                        )
+                    } else {
+                        t20(
+                            "当前翻译跟随「智能辅助」主引擎，但主引擎尚未配置。您可以直接前往配置主引擎，或在上方选择独立翻译服务商。",
+                            "目前翻譯跟隨「智慧輔助」主引擎，但主引擎尚未設定。您可以直接前往設定主引擎，或在上方選擇獨立翻譯服務商。",
+                            "Translation is set to follow the primary AI Assist engine, which is not configured yet. Configure it below or pick an independent provider above.",
+                            "翻訳はメインの AI アシストエンジンに追従設定ですが未構成です。下から設定するか、上で専用プロバイダーを選択してください。",
+                            "Çeviri henüz yapılandırılmamış ana AI Yardım motorunu izliyor. Aşağıdan ana motoru yapılandırın veya yukarıdan ayrı sağlayıcı seçin.",
+                            "Dịch đang theo động cơ chính Trợ lý AI nhưng chưa cấu hình. Hãy cấu hình bên dưới hoặc chọn nhà cung cấp riêng ở trên.",
+                            "번역이 기본 AI 어시스트 엔진을 따르지만 아직 미설정 상태예요. 아래에서 기본 엔진을 설정하거나 위에서 독립 제공업체를 선택하세요.",
+                            "A tradução segue o motor principal de IA, que ainda não foi configurado. Configure-o abaixo ou escolha um provedor acima.",
+                            "Перевод следует за основным движком ИИ-ассистента, но он ещё не настроен. Настройте его ниже или выберите отдельного провайдера выше.",
+                            "La traducción sigue al motor principal de IA, aún sin configurar. Configúralo abajo o elige un proveedor independiente arriba.",
+                            "Die Übersetzung folgt der noch nicht eingerichteten Haupt-KI-Engine. Richte sie unten ein oder wähle oben einen eigenen Anbieter.",
+                            "La traduction suit le moteur principal IA, non encore configuré. Configurez-le ci-dessous ou choisissez un fournisseur dédié ci-dessus.",
+                            "Terjemahan mengikuti mesin utama Asisten AI yang belum dikonfigurasi. Atur di bawah atau pilih penyedia mandiri di atas.",
+                            "การแปลตั้งค่าให้ใช้ตามเอนจินหลักผู้ช่วย AI ซึ่งยังไม่ได้ตั้งค่า ตั้งค่าด้านล่างหรือเลือกผู้ให้บริการอิสระด้านบน",
+                            "La traduzione segue il motore principale AI non ancora configurato. Configuralo sotto o scegli un provider dedicato sopra.",
+                            "Tłumaczenie podąża za nieskonfigurowanym głównym silnikiem AI. Skonfiguruj go poniżej lub wybierz osobnego dostawcę powyżej.",
+                            "تتبع الترجمة المحرك الرئيسي لمساعد AI غير المهيأ بعد. هيّئه أدناه أو اختر مزوّدًا مستقلاً أعلاه.",
+                            "Переклад слідує за ненастроєним основним рушієм ШІ-помічника. Налаштуйте його нижче або виберіть окремого провайдера вище.",
+                            "התרגום עוקב אחר המנוע הראשי של עוזר AI שטרם הוגדר. הגדירו אותו למטה או בחרו ספק נפרד למעלה.",
+                            "Terjemahan mengikut enjin utama Pembantu AI yang belum dikonfigurasi. Konfigurasi di bawah atau pilih pembekal berasingan di atas."
+                        )
+                    },
+                    color = colors.textPrimary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (!isPrimaryReady && onGoToPrimaryEngine != null) {
+                Button(
+                    onClick = {
+                        haptic.light()
+                        onGoToPrimaryEngine()
+                    },
+                    enabled = isPaired && !isBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accentIndigo,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    Text(
+                        text = t20(
+                            "前往配置智能辅助主引擎 →",
+                            "前往設定智慧輔助主引擎 →",
+                            "Configure Primary AI Assist Engine →",
+                            "メイン AI エンジンを設定 →",
+                            "Ana AI Motorunu Yapılandır →",
+                            "Cấu hình động cơ chính Trợ lý AI →",
+                            "AI 어시스트 기본 엔진 설정 →",
+                            "Configurar Motor Principal de IA →",
+                            "Настроить основной движок ИИ →",
+                            "Configurar motor principal de IA →",
+                            "Haupt-KI-Engine einrichten →",
+                            "Configurer le moteur principal IA →",
+                            "Atur Mesin Utama Asisten AI →",
+                            "ไปตั้งค่าเอนจินหลักผู้ช่วย AI →",
+                            "Configura motore principale AI →",
+                            "Skonfiguruj główny silnik AI →",
+                            "تهيئة المحرك الرئيسي لمساعد AI →",
+                            "Налаштувати основний рушій ШІ →",
+                            "הגדרת המנוע הראשי של עוזר AI →",
+                            "Konfigurasi Enjin Utama Pembantu AI →"
+                        ),
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -8643,7 +9067,7 @@ private fun AIAssistEngineSubpageContent(
         }
 
         // Explicit switch button when draft is builtin or inherit while a different mode is active
-        val showSwitchToSimpleMode = if (isNextPromptTarget) {
+        val showSwitchToSimpleMode = if (isTranslationTarget) {
             (draftMode == "inherit" || draftMode == "builtin") && draftMode != savedMode
         } else {
             draftMode == "builtin" && savedMode != "builtin"
@@ -8652,9 +9076,9 @@ private fun AIAssistEngineSubpageContent(
             Button(
                 onClick = {
                     haptic.light()
-                    val patch = if (isNextPromptTarget) {
+                    val patch = if (isTranslationTarget) {
                         buildJsonObject {
-                            put("nextPromptEngineMode", if (draftMode == "inherit") "" else draftMode)
+                            put("translateEngineMode", if (draftMode == "inherit") "" else draftMode)
                         }
                     } else {
                         buildJsonObject { put("engineMode", "builtin") }
@@ -8680,8 +9104,8 @@ private fun AIAssistEngineSubpageContent(
                     Spacer(modifier = Modifier.width(8.dp))
                 }
                 Text(
-                    text = if (isNextPromptTarget && draftMode == "inherit") {
-                        t20("恢复跟随翻译通道", "恢復跟隨翻譯通道", "Follow Translation Engine", "翻訳エンジンに追従する", "Çeviri Motorunu İzle", "Theo công cụ dịch", "번역 엔진 따르기", "Seguir Motor de Tradução", "Использовать движок перевода", "Seguir motor de traducción", "Übersetzungs-Engine folgen", "Suivre le moteur de traduction", "Ikuti Mesin Terjemahan", "ใช้ตามเอ็นจินแปลภาษา", "Segui motore di traduzione", "Użyj silnika tłumaczenia", "تبعاً لمحرك الترجمة", "Використовувати рушій перекладу", "עקוב אחר מנוע התרגום", "Ikut Enjin Terjemahan")
+                    text = if (isTranslationTarget && draftMode == "inherit") {
+                        t20("保存为跟随智能辅助引擎", "儲存為跟隨智慧輔助引擎", "Save & Follow AI Assist Engine", "AI アシストエンジン追従で保存", "AI Yardım Motorunu İzle Olarak Kaydet", "Lưu theo động cơ Trợ lý AI", "AI 어시스트 엔진 따르기로 저장", "Salvar e Seguir Assistente de IA", "Сохранить следование за ИИ-ассистентом", "Guardar y seguir al Asistente IA", "Als KI-Assistent-Folgemodus speichern", "Enregistrer le suivi de l'Assistant IA", "Simpan & Ikuti Mesin Asisten AI", "บันทึกให้ใช้ตามเอนจินผู้ช่วย AI", "Salva e segui Assistente AI", "Zapisz i użyj silnika Asystenta AI", "حفظ كمتابعة لمحرك مساعد AI", "Зберегти як «Як у ШІ-помічника»", "שמירה כמעקב אחר מנוע עוזר AI", "Simpan & Ikut Enjin Pembantu AI")
                     } else {
                         t20("切换为 Antigravity 内置通道", "切換為 Antigravity 內建通道", "Use Antigravity Built-in", "Antigravity 内蔵を使用する", "Antigravity Dahili Kullan", "Dùng Tích hợp Antigravity", "Antigravity 내장 사용", "Usar Integrado Antigravity", "Встроенный Antigravity", "Usar integrado de Antigravity", "Antigravity integriert nutzen", "Utiliser Antigravity intégré", "Gunakan Bawaan Antigravity", "ใช้ Antigravity ในตัว", "Usa Antigravity integrato", "Użyj wbudowanego Antigravity", "استخدام المدمج في Antigravity", "Вбудований Antigravity", "שימוש ב-Antigravity מובנה", "Guna Antigravity Terbina Dalam")
                     },
@@ -8729,7 +9153,7 @@ private fun AIAssistEngineSubpageContent(
                                             status,
                                             draftMode,
                                             preset.baseUrl,
-                                            isNextPromptTarget
+                                            isTranslationTarget
                                         )
                                         draftBaseUrl = slotSaved?.baseUrl?.trim()?.ifEmpty { null } ?: preset.baseUrl
                                         val restoredModel = slotSaved?.model?.trim()?.ifEmpty { null }
@@ -8832,11 +9256,11 @@ private fun AIAssistEngineSubpageContent(
                                                 haptic.light()
                                                 submitEnginePatch(
                                                     buildJsonObject {
-                                                        if (isNextPromptTarget) {
-                                                            put("nextPromptEngineMode", draftMode)
-                                                            put("nextPromptCustomBaseUrl", draftBaseUrl.trim())
-                                                            put("nextPromptCustomModel", draftModel.trim())
-                                                            put("nextPromptCustomApiKey", "")
+                                                        if (isTranslationTarget) {
+                                                            put("translateEngineMode", draftMode)
+                                                            put("translateCustomBaseUrl", draftBaseUrl.trim())
+                                                            put("translateCustomModel", draftModel.trim())
+                                                            put("translateCustomApiKey", "")
                                                         } else {
                                                             put("engineMode", draftMode)
                                                             put("customBaseUrl", draftBaseUrl.trim())
@@ -9292,12 +9716,12 @@ private fun AIAssistEngineSubpageContent(
                         onClick = {
                             haptic.light()
                             val patch = buildJsonObject {
-                                if (isNextPromptTarget) {
-                                    put("nextPromptEngineMode", if (draftMode == "inherit") "" else draftMode)
-                                    put("nextPromptCustomBaseUrl", draftBaseUrl.trim())
-                                    put("nextPromptCustomModel", draftModel.trim())
+                                if (isTranslationTarget) {
+                                    put("translateEngineMode", if (draftMode == "inherit") "" else draftMode)
+                                    put("translateCustomBaseUrl", draftBaseUrl.trim())
+                                    put("translateCustomModel", draftModel.trim())
                                     val k = draftApiKey.trim()
-                                    if (k.isNotEmpty()) put("nextPromptCustomApiKey", k)
+                                    if (k.isNotEmpty()) put("translateCustomApiKey", k)
                                 } else {
                                     put("engineMode", draftMode)
                                     put("customBaseUrl", draftBaseUrl.trim())
@@ -9329,14 +9753,14 @@ private fun AIAssistEngineSubpageContent(
                         onClick = {
                             haptic.light()
                             val patch = buildJsonObject {
-                                if (isNextPromptTarget) {
-                                    put("nextPromptEngineMode", if (draftMode == "inherit") "" else draftMode)
-                                    put("nextPromptCustomBaseUrl", draftBaseUrl.trim())
-                                    put("nextPromptCustomModel", draftModel.trim())
+                                if (isTranslationTarget) {
+                                    put("translateEngineMode", if (draftMode == "inherit") "" else draftMode)
+                                    put("translateCustomBaseUrl", draftBaseUrl.trim())
+                                    put("translateCustomModel", draftModel.trim())
                                     val k = draftApiKey.trim()
-                                    if (k.isNotEmpty()) put("nextPromptCustomApiKey", k)
+                                    if (k.isNotEmpty()) put("translateCustomApiKey", k)
                                     put("testConnection", true)
-                                    put("testTarget", "next_prompt")
+                                    put("testTarget", "translate")
                                 } else {
                                     put("engineMode", draftMode)
                                     put("customBaseUrl", draftBaseUrl.trim())
@@ -9344,6 +9768,7 @@ private fun AIAssistEngineSubpageContent(
                                     val k = draftApiKey.trim()
                                     if (k.isNotEmpty()) put("customApiKey", k)
                                     put("testConnection", true)
+                                    put("testTarget", "assist")
                                 }
                             }
                             submitEnginePatch(patch, isTest = true)

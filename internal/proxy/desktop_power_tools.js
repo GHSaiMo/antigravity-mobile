@@ -7960,16 +7960,16 @@
         items: [
           {
             id: "ai",
-            label: pick("智能辅助与翻译", "智慧輔助與翻譯", "AI Assist & Translate", "AI 補助と翻訳", "AI Yardım ve Çeviri", "AI Assist & Dịch thuật", "AI 어시스트 및 번역", "AI Assist e Tradução", "ИИ-ассистент и перевод", "Asistente IA y traducción", "KI-Assistent & Übersetzung", "Assistant IA et traduction", "Asisten AI & Terjemahan", "ผู้ช่วย AI และการแปล", "Assistente AI e traduzione", "Asystent AI i tłumaczenie", "مساعد AI والترجمة", "ШІ-помічник і переклад", "עוזר AI ותרגום", "Pembantu AI & Terjemahan"),
-            sub: pick("标题/步骤/大纲翻译、提示词建议、压缩补回记忆与推理通道", "標題/步驟/大綱翻譯、提示詞建議、壓縮補回記憶與推理通道", "Translation toggles, next-prompt, memory restore & custom engines", "翻訳・プロンプト提案・記憶補完・推論エンジン", "Çeviri anahtarları, öneri, bağlam geri yükleme ve özel motorlar", "Bật/tắt dịch, gợi ý tiếp theo, khôi phục bộ nhớ và engine tùy chỉnh", "번역 설정, 후속 제안, 메모리 복원 및 사용자 지정 엔진", "Opções de tradução, sugestões, restauração de memória e motores", "Перевод, подсказки, восстановление контекста и свои движки", "Opciones de traducción, sugerencias, memoria y motores propios", "Übersetzung, Folge-Prompts, Kontextwiederherstellung & eigene Engines", "Options de traduction, suggestions, restauration du contexte et moteurs personnalisés", "Sakelar terjemahan, saran prompt, pemulihan konteks & mesin kustom", "สวิตช์แปลภาษา คำแนะนำถัดไป กู้คืนบริบท และเอนจินกำหนดเอง", "Opzioni traduzione, prompt successivo, ripristino memoria e motori personalizzati", "Przełączniki tłumaczenia, kolejny prompt, przywracanie pamięci i własne silniki", "خيارات الترجمة والاقتراحات التالية واستعادة الذاكرة والمحركات المخصصة", "Перемикачі перекладу, підказки, відновлення пам'яті та власні рушії", "מתגי תרגום, הפרומפט הבא, שחזור זיכרון ומנועים מותאמים", "Togol terjemahan, prom seterusnya, pemulihan memori & enjin tersuai"),
+            label: pick("智能辅助", "智慧輔助", "AI Assist", "AI アシスト", "AI Yardımcı", "Trợ lý AI", "AI 어시스트", "Assistente de IA", "ИИ-ассистент", "Asistente IA", "KI-Assistent", "Assistant IA", "Asisten AI", "ผู้ช่วย AI", "Assistente AI", "Asystent AI", "مساعد AI", "ШІ-помічник", "עוזר AI", "Pembantu AI"),
+            sub: pick("提示词建议、压缩后上下文回灌与智能辅助主引擎", "提示詞建議、壓縮後上下文回填與智慧輔助主引擎", "Next-prompt suggestions, post-compact context restore & primary engine", "プロンプト提案・圧縮後コンテキスト復元・メイン推論エンジン", "Sonraki istem önerisi, sıkıştırma sonrası bağlam geri yükleme ve ana motor", "Gợi ý lệnh tiếp theo, khôi phục ngữ cảnh sau nén và động cơ chính", "후속 프롬프트 제안, 압축 후 컨텍스트 복원 및 기본 엔진", "Sugestões de próximo prompt, restauração de contexto e motor principal", "Подсказки промптов, восстановление контекста и основной движок", "Sugerencias de prompt, restauración de contexto y motor principal", "Folge-Prompts, Kontextwiederherstellung & Haupt-Engine", "Suggestions de prompt, restauration du contexte et moteur principal", "Saran prompt, pemulihan konteks & mesin utama", "แนะนำพรอมต์ กู้คืนบริบทหลังบีบอัด และเอนจินหลัก", "Suggerimenti prompt, ripristino contesto e motore principale", "Sugestie promptów, przywracanie kontekstu i główny silnik", "اقتراحات الأوامر واستعادة السياق والمحرك الرئيسي", "Підказки промптів, відновлення контексту й основний рушій", "הצעות פרומפט, שחזור הקשר ומנוע ראשי", "Cadangan prom, pemulihan konteks & enjin utama"),
+            icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>`
+          },
+          ...(!IS_EN ? [{
+            id: "translate",
+            label: pick("智能翻译", "智慧翻譯", "Smart Translation", "スマート翻訳", "Akıllı Çeviri", "Dịch thông minh", "스마트 번역", "Tradução Inteligente", "Умный перевод", "Traducción inteligente", "Intelligente Übersetzung", "Traduction intelligente", "Terjemahan Cerdas", "แปลภาษาอัจฉริยะ", "Traduzione intelligente", "Inteligentne tłumaczenie", "الترجمة الذكية", "Розумний переклад", "תרגום חכם", "Terjemahan Pintar"),
+            sub: pick("会话标题/步骤/大纲/蜂群翻译、翻译推理通道与诊断日志", "對話標題/步驟/大綱/蜂群翻譯、翻譯推論通道與診斷日誌", "Title, step, outline & swarm translation, channel & logs", "タイトル・手順・概要・Swarm 翻訳、専用チャネルと診断ログ", "Başlık/adım/anahat/Swarm çevirisi, çeviri motoru ve günlükler", "Dịch tiêu đề/bước/mục lục/Swarm, động cơ dịch và nhật ký", "제목/단계/개요/Swarm 번역, 번역 채널 및 진단 로그", "Tradução de títulos/etapas/sumário/Swarm, motor e logs", "Перевод заголовков, шагов, оглавления, Swarm, движок и журнал", "Traducción de títulos, pasos, índice y Swarm, motor y registros", "Titel-, Schritt-, Gliederungs- & Swarm-Übersetzung, Engine & Logs", "Traduction des titres, étapes, plan et Swarm, moteur et journaux", "Terjemahan judul/langkah/kerangka/Swarm, mesin & log", "แปลชื่อ/ขั้นตอน/โครงร่าง/Swarm เอนจินแปลและบันทึก", "Traduzione titoli, passi, indice e Swarm, motore e log", "Tłumaczenie tytułów, kroków, spisu i Swarm, silnik i logi", "ترجمة العناوين والخطوات والفهرس وSwarm والمحرك والسجلات", "Переклад заголовків, кроків, змісту, Swarm, рушій і журнал", "תרגום כותרות, שלבים, מתווה ו-Swarm, מנוע ויומנים", "Terjemahan tajuk/langkah/rangka/Swarm, enjin & log"),
             icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>`
-          },
-          {
-            id: "ai_logs",
-            label: pick("翻译日志与诊断", "翻譯日誌與診斷", "Translation Logs", "翻訳ログと診断", "Çeviri Günlükleri", "Nhật ký dịch thuật", "번역 로그", "Logs de Tradução", "Журнал переводов", "Registros de traducción", "Übersetzungsprotokolle", "Journaux de traduction", "Log Terjemahan", "บันทึกการแปล", "Log di traduzione", "Dziennik tłumaczeń", "سجلات الترجمة والتشخيص", "Журнал перекладів", "יומני תרגום", "Log Terjemahan"),
-            sub: pick("按模块筛选近期翻译请求、缓存命中与耗时", "按模組篩選近期翻譯請求、快取命中與耗時", "Filter recent translation calls, cache hits & latency", "モジュール別の翻訳ログとキャッシュ状況", "Son çeviri çağrılarını, önbellek isabetini ve gecikmeyi filtrele", "Lọc các lượt gọi dịch gần đây, tỷ lệ trúng cache và độ trễ", "모듈별 최근 번역 요청, 캐시 적중 및 지연 시간 필터링", "Filtre traduções recentes, acertos de cache e latência", "Фильтр недавних переводов, попаданий в кэш и задержки", "Filtra traducciones recientes, aciertos de caché y latencia", "Aktuelle Übersetzungen, Cache-Treffer & Latenz filtern", "Filtrer les traductions récentes, les succès du cache et la latence", "Filter panggilan terjemahan terbaru, cache hit & latensi", "กรองคำขอแปลล่าสุด อัตราใช้แคช และเวลาตอบสนองตามโมดูล", "Filtra chiamate di traduzione recenti, Cache Hit e latenza", "Filtruj ostatnie wywołania tłumaczeń, Cache Hit i opóźnienia", "تصفية طلبات الترجمة الأخيرة ومعدل Cache Hit وزمن الاستجابة", "Фільтр останніх перекладів, влучань у кеш і затримки", "סינון קריאות תרגום אחרונות, פגיעות מטמון והשהיה", "Tapis panggilan terjemahan terkini, capaian cache & kependaman"),
-            icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`
-          },
+          }] : []),
           {
             id: "roaming",
             label: pick("跨端同步偏好", "跨端同步偏好", "Cross-Device Sync", "クロス端末同期", "Cihazlar Arası Eşitleme", "Đồng bộ đa thiết bị", "기기 간 동기화", "Sincronização entre dispositivos", "Синхронизация устройств", "Sincronización entre dispositivos", "Geräteübergreifende Synchronisierung", "Synchronisation multi-appareils", "Sinkronisasi Lintas Perangkat", "ซิงค์ข้ามอุปกรณ์", "Sincronizzazione tra dispositivi", "Synchronizacja między urządzeniami", "المزامنة عبر الأجهزة", "Міжпристрійні налаштування", "סנכרון בין מכשירים", "Penyegerakan Merentas Peranti"),
@@ -8068,7 +8068,9 @@
 
   function updateCockpitChrome(modal) {
     if (!modal || !modal.isConnected) return;
-    const tab = cockpitState.tab === "notif" ? "system" : (cockpitState.tab || "accounts");
+    let tab = cockpitState.tab === "notif" ? "system" : (cockpitState.tab || "accounts");
+    if (tab === "ai_logs") tab = IS_EN ? "ai" : "translate";
+    if (IS_EN && tab === "translate") tab = "ai";
     cockpitState.tab = tab;
     const navMeta = getCockpitNavMeta();
     const activeMeta = navMeta.flatMap((g) => g.items).find((it) => it.id === tab) || navMeta[0].items[0];
@@ -8251,7 +8253,11 @@
     } else {
       bodyEl.classList.remove("is-entering");
     }
-    const tab = cockpitState.tab === "notif" ? "system" : (cockpitState.tab || "accounts");
+    let tab = cockpitState.tab === "notif" ? "system" : (cockpitState.tab || "accounts");
+    const wantLogsSubtab = tab === "ai_logs";
+    if (tab === "ai_logs") tab = IS_EN ? "ai" : "translate";
+    if (IS_EN && tab === "translate") tab = "ai";
+    cockpitState.tab = tab;
     const busy = tab === "accounts" ? cockpitState.loadingQuotas : (tab === "tokens" ? cockpitState.loadingTokens : false);
     const pick = pick20;
 
@@ -8260,7 +8266,7 @@
       bodyHtml = buildNotificationControlsHtml(true) + renderSelfUpdateCardHtml() + renderMcpToolsCardHtml();
     } else if (tab === "roaming") {
       bodyHtml = renderRoamingTabHtml();
-    } else if (tab === "ai" || tab === "ai_logs") {
+    } else if (tab === "ai" || tab === "translate") {
       bodyHtml = `<div id="mgy-sc-ai-mount"></div>`;
     } else if (tab === "accounts") {
       const q = cockpitState.quotas;
@@ -8425,10 +8431,10 @@
     bodyEl.innerHTML = bodyHtml;
     bodyEl.scrollTop = prevScroll;
 
-    if (tab === "ai" || tab === "ai_logs") {
+    if (tab === "ai" || tab === "translate") {
       const mountEl = bodyEl.querySelector("#mgy-sc-ai-mount");
       if (mountEl && typeof window.__mgyMountAIAssistTab === "function") {
-        window.__mgyMountAIAssistTab(mountEl, tab === "ai_logs" ? "logs" : "settings");
+        window.__mgyMountAIAssistTab(mountEl, tab === "translate" ? (wantLogsSubtab ? "translate_logs" : "translate") : "assist");
       }
     } else if (tab === "roaming") {
       bindRoamingTabEvents(bodyEl);

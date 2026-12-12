@@ -113,6 +113,8 @@
       kind === "alerts" ||
       kind === "aiAssist" ||
       kind === "aiAssistEngine" ||
+      kind === "smartTranslate" ||
+      kind === "smartTranslateEngine" ||
       kind === "hooks" ||
       kind === "permissions" ||
       kind === "hostUpdates"
@@ -129,6 +131,7 @@
     const subFilesStorage = document.getElementById("settings-sub-files-storage");
     const subAlerts = document.getElementById("settings-sub-alerts");
     const subAiAssist = document.getElementById("settings-sub-ai-assist");
+    const subSmartTranslate = document.getElementById("settings-sub-smart-translate");
     const subAiAssistEngine = document.getElementById("settings-sub-ai-assist-engine");
     const subHooks = document.getElementById("settings-sub-hooks");
     const subPermissions = document.getElementById("settings-sub-permissions");
@@ -141,7 +144,9 @@
     if (prevSubpage === "hostUpdates" && activeSettingsSubpage !== "hostUpdates") {
       window.Phase4?.unmountHostUpdatesSubpage?.();
     }
-    if (prevSubpage === "aiAssistEngine" && activeSettingsSubpage !== "aiAssistEngine") {
+    const wasEngineSubpage = prevSubpage === "aiAssistEngine" || prevSubpage === "smartTranslateEngine";
+    const isEngineSubpage = activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "smartTranslateEngine";
+    if (wasEngineSubpage && (!isEngineSubpage || prevSubpage !== activeSettingsSubpage)) {
       window.AIAssist?.unmountEngineSubpage?.();
     }
 
@@ -169,6 +174,7 @@
     subFilesStorage?.classList.add("hidden");
     subAlerts?.classList.add("hidden");
     subAiAssist?.classList.add("hidden");
+    subSmartTranslate?.classList.add("hidden");
     subAiAssistEngine?.classList.add("hidden");
     subHooks?.classList.add("hidden");
     subPermissions?.classList.add("hidden");
@@ -186,7 +192,7 @@
     if (subBackLabel) {
       const backKey = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
         ? "智能辅助"
-        : "设置";
+        : (activeSettingsSubpage === "smartTranslateEngine" ? "智能翻译" : "设置");
       subBackLabel.textContent = typeof t === "function" ? t(backKey) : backKey;
     }
 
@@ -211,9 +217,17 @@
       subAiAssist?.classList.remove("hidden");
       if (window.AIAssist?.refresh) window.AIAssist.refresh();
     } else if (activeSettingsSubpage === "aiAssistEngine") {
-      if (subTitle) subTitle.textContent = typeof t === "function" ? t("推理通道") : "推理通道";
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("推理引擎") : "推理引擎";
       subAiAssistEngine?.classList.remove("hidden");
-      window.AIAssist?.mountEngineSubpage?.();
+      window.AIAssist?.mountEngineSubpage?.("assist");
+    } else if (activeSettingsSubpage === "smartTranslate") {
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("智能翻译") : "智能翻译";
+      subSmartTranslate?.classList.remove("hidden");
+      if (window.AIAssist?.refresh) window.AIAssist.refresh();
+    } else if (activeSettingsSubpage === "smartTranslateEngine") {
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("翻译推理通道") : "翻译推理通道";
+      subAiAssistEngine?.classList.remove("hidden");
+      window.AIAssist?.mountEngineSubpage?.("translate");
     } else if (activeSettingsSubpage === "hooks") {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("生命周期 Hooks") : "生命周期 Hooks";
       subHooks?.classList.remove("hidden");
@@ -246,7 +260,7 @@
     if (subBackLabel) {
       const backKey = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
         ? "智能辅助"
-        : "设置";
+        : (activeSettingsSubpage === "smartTranslateEngine" ? "智能翻译" : "设置");
       subBackLabel.textContent = trLocal(backKey);
     }
     if (subTitle) {
@@ -257,12 +271,17 @@
         filesStorage: "文件与存储",
         alerts: "提醒内容",
         aiAssist: "智能辅助",
-        aiAssistEngine: "推理通道",
+        aiAssistEngine: "推理引擎",
+        smartTranslate: "智能翻译",
+        smartTranslateEngine: "翻译推理通道",
         hooks: "生命周期 Hooks",
         permissions: "Agent 权限模式",
         hostUpdates: "宿主机更新",
       };
       subTitle.textContent = trLocal(titleMap[activeSettingsSubpage] || "设置");
+    }
+    if ((activeSettingsSubpage === "smartTranslate" || activeSettingsSubpage === "smartTranslateEngine") && window.AIAssist?.shouldShowSmartTranslation && !window.AIAssist.shouldShowSmartTranslation()) {
+      openSettingsSubpage(null);
     }
   }
 
@@ -327,7 +346,7 @@
       if (shouldPop) {
         const parentPage = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
           ? "aiAssist"
-          : null;
+          : (activeSettingsSubpage === "smartTranslateEngine" ? "smartTranslate" : null);
         openSettingsSubpage(parentPage);
       } else {
         mainBody.style.transform = "";
@@ -404,12 +423,15 @@
     document.getElementById("btn-open-alerts-settings")?.addEventListener("click", () => openSettingsSubpage("alerts"));
     document.getElementById("btn-open-ai-assist-settings")?.addEventListener("click", () => openSettingsSubpage("aiAssist"));
     document.getElementById("btn-open-ai-assist-engine")?.addEventListener("click", () => openSettingsSubpage("aiAssistEngine"));
+    document.getElementById("btn-open-smart-translate-settings")?.addEventListener("click", () => openSettingsSubpage("smartTranslate"));
+    document.getElementById("btn-open-smart-translate-engine")?.addEventListener("click", () => openSettingsSubpage("smartTranslateEngine"));
+    document.getElementById("btn-ai-engine-go-assist")?.addEventListener("click", () => openSettingsSubpage("aiAssistEngine"));
     document.getElementById("btn-open-lifecycle-hooks")?.addEventListener("click", () => openSettingsSubpage("hooks"));
     document.getElementById("btn-open-permissions-settings")?.addEventListener("click", () => openSettingsSubpage("permissions"));
     document.getElementById("btn-settings-sub-back")?.addEventListener("click", () => {
       const parentPage = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
         ? "aiAssist"
-        : null;
+        : (activeSettingsSubpage === "smartTranslateEngine" ? "smartTranslate" : null);
       openSettingsSubpage(parentPage);
     });
     document.getElementById("btn-settings-host-refresh")?.addEventListener("click", () => {

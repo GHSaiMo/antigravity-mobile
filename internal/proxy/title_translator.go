@@ -822,7 +822,7 @@ func (p *Proxy) maybeAutoTranslateSummaries(summaries map[string]map[string]inte
 	if isEnglishLangTag(targetLang) {
 		return
 	}
-	if !p.IsAIAssistAvailable() {
+	if !p.IsTranslationAvailable() {
 		return
 	}
 	enabledAt, ok := parseSummaryTimestamp(prefs.TitleTranslateEnabledAt)
@@ -1107,7 +1107,7 @@ func (p *Proxy) translateAndApplyCandidates(ctx context.Context, candidates []ti
 
 	if len(candidates) == 1 {
 		prompt := buildSingleTitleTranslatePrompt(candidates[0].SourceTitle, targetLang, targetLangName)
-		resp, usedModel, err := p.CallLSModelResponse(ctx, prompt, nil)
+		resp, usedModel, err := p.CallTranslationModelResponse(ctx, prompt, nil)
 		primaryModel = usedModel
 		llmCalls++
 		totalUsage.Add(usedModel.Usage)
@@ -1122,7 +1122,7 @@ func (p *Proxy) translateAndApplyCandidates(ctx context.Context, candidates []ti
 		}
 	} else {
 		prompt := buildBatchTitleTranslatePrompt(candidates, targetLang, targetLangName)
-		resp, usedModel, err := p.CallLSModelResponse(ctx, prompt, nil)
+		resp, usedModel, err := p.CallTranslationModelResponse(ctx, prompt, nil)
 		primaryModel = usedModel
 		llmCalls++
 		totalUsage.Add(usedModel.Usage)
@@ -1157,7 +1157,7 @@ func (p *Proxy) translateAndApplyCandidates(ctx context.Context, candidates []ti
 	// On custom APIs (fbModel == nil), NEVER explode into 1-by-1 retries for items the same model
 	// already returned cleanly in valid JSON; only recover up to 3 items when batch JSON itself failed.
 	if len(retryIndices) > 0 {
-		fbModel := p.ResolveAIAssistFallbackModel(ctx, primaryModel.Enum)
+		fbModel := p.ResolveTranslationFallbackModel(ctx, primaryModel.Enum)
 		if fbModel != nil || (batchParseFailed && len(candidates) > 1) {
 			fbName := primaryModel.ID
 			if fbModel != nil {
@@ -1173,7 +1173,7 @@ func (p *Proxy) translateAndApplyCandidates(ctx context.Context, candidates []ti
 					sub[j] = candidates[origIdx]
 				}
 				fbCtx, cancel := context.WithTimeout(ctx, titleTranslateBatchTimeout)
-				fbResp, fbUsed, fbErr := p.CallLSModelResponse(fbCtx, buildBatchTitleTranslatePrompt(sub, targetLang, targetLangName), fbModel)
+				fbResp, fbUsed, fbErr := p.CallTranslationModelResponse(fbCtx, buildBatchTitleTranslatePrompt(sub, targetLang, targetLangName), fbModel)
 				cancel()
 				llmCalls++
 				totalUsage.Add(fbUsed.Usage)
@@ -1211,7 +1211,7 @@ func (p *Proxy) translateAndApplyCandidates(ctx context.Context, candidates []ti
 			for _, origIdx := range singleRetryIndices {
 				c := candidates[origIdx]
 				sCtx, cancel := context.WithTimeout(ctx, titleTranslateSingleTimeout)
-				oneResp, oneUsed, oneErr := p.CallLSModelResponse(sCtx, buildSingleTitleTranslatePrompt(c.SourceTitle, targetLang, targetLangName), fbModel)
+				oneResp, oneUsed, oneErr := p.CallTranslationModelResponse(sCtx, buildSingleTitleTranslatePrompt(c.SourceTitle, targetLang, targetLangName), fbModel)
 				cancel()
 				llmCalls++
 				totalUsage.Add(oneUsed.Usage)
@@ -1261,7 +1261,7 @@ func (p *Proxy) translateAndApplyCandidates(ctx context.Context, candidates []ti
 			}
 		}
 	}
-	engMode, prov, mdl := p.activeAIAssistEngineLogMeta(primaryModel)
+	engMode, prov, mdl := p.activeTranslationEngineLogMeta(primaryModel)
 	logStatus := "ok"
 	errStr := ""
 	if translated == 0 && failed > 0 {

@@ -417330,6 +417330,2131 @@
           }
         }
       }
+    },
+    "智能翻译": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能翻译"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智慧翻譯"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Translation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマート翻訳"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akıllı Çeviri"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dịch thông minh"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스마트 번역"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tradução Inteligente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Умный перевод"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traducción inteligente"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intelligente Übersetzung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traduction intelligente"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terjemahan Cerdas"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การแปลอัจฉริยะ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traduzione intelligente"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inteligentne tłumaczenie"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الترجمة الذكية"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Розумний переклад"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תרגום חכם"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terjemahan Pintar"
+          }
+        }
+      }
+    },
+    "跟随智能辅助": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随智能辅助"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟隨智慧輔助"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow AI Assist"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI アシストに追従"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Yardımı İzle"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo Trợ lý AI"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 어시스트 따름"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir IA"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как у ИИ"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir a IA"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie KI-Assistent"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suit Assistant IA"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikuti Asisten AI"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตามผู้ช่วย AI"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segue AI"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jak Asystent AI"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتبع مساعد AI"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Як у ШІ"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עוקב אחר AI"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikut Pembantu AI"
+          }
+        }
+      }
+    },
+    "跟随智能辅助引擎": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随智能辅助引擎"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟隨智慧輔助引擎"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow AI Assist Engine"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI アシストエンジンに追従"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Yardım Motorunu İzle"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo động cơ Trợ lý AI"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 어시스트 엔진 따르기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir Motor do Assistente de IA"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как у ИИ-ассистента"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir motor del asistente IA"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KI-Assistent-Engine übernehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suivre le moteur de l'assistant IA"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikuti Mesin Asisten AI"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ใช้ตามเอนจินผู้ช่วย AI"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segui motore Assistente AI"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jak silnik Asystenta AI"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متابعة محرك مساعد AI"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Як у ШІ-помічника"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עקוב אחר מנוע עוזר AI"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikut Enjin Pembantu AI"
+          }
+        }
+      }
+    },
+    "保存为跟随智能辅助引擎": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存为跟随智能辅助引擎"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存為跟隨智慧輔助引擎"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save & Follow AI Assist Engine"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI アシストエンジン追従で保存"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Yardım Motorunu İzle Olarak Kaydet"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu theo động cơ Trợ lý AI"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 어시스트 엔진 따르기로 저장"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar e Seguir Assistente de IA"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить следование за ИИ-ассистентом"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar y seguir al Asistente IA"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als KI-Assistent-Folgemodus speichern"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer le suivi de l'Assistant IA"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simpan & Ikuti Mesin Asisten AI"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "บันทึกให้ใช้ตามเอนจินผู้ช่วย AI"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva e segui Assistente AI"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zapisz i użyj silnika Asystenta AI"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حفظ كمتابعة لمحرك مساعد AI"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зберегти як «Як у ШІ-помічника»"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שמירה כמעקב אחר מנוע עוזר AI"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simpan & Ikut Enjin Pembantu AI"
+          }
+        }
+      }
+    },
+    "前往配置智能辅助主引擎": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往配置智能辅助主引擎"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往設定智慧輔助主引擎"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure Primary AI Assist Engine"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メイン AI エンジンを設定"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana AI Motorunu Yapılandır"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cấu hình động cơ chính Trợ lý AI"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 어시스트 기본 엔진 설정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurar Motor Principal de IA"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроить основной движок ИИ"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurar motor principal de IA"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haupt-KI-Engine einrichten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurer le moteur principal IA"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atur Mesin Utama Asisten AI"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไปตั้งค่าเอนจินหลักผู้ช่วย AI"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configura motore principale AI"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skonfiguruj główny silnik AI"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تهيئة المحرك الرئيسي لمساعد AI"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Налаштувати основний рушій ШІ"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הגדרת המנוע הראשי של עוזר AI"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konfigurasi Enjin Utama Pembantu AI"
+          }
+        }
+      }
+    },
+    "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能辅助与智能翻译。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能辅助与智能翻译。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定 Agent 權限模式、檢視 MCP 工具與技能，並依需求開啟智慧輔助與智慧翻譯。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure Agent permission modes, browse MCP tools & skills, and customize AI Assist and Smart Translation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent 権限モードや MCP ツールを確認し、AI アシストとスマート翻訳を設定できます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent izin modlarını, MCP araçlarını, AI Yardım ve Akıllı Çeviri ayarlarını yönetin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cấu hình quyền Agent, xem công cụ MCP và tùy chỉnh Trợ lý AI cùng Dịch thông minh."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent 권한 모드와 MCP 도구를 확인하고 AI 어시스트 및 스마트 번역을 설정하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure permissões do Agent, ferramentas MCP, Assistente de IA e Tradução Inteligente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройте права Agent, инструменты MCP, ИИ-ассистента и Умный перевод."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configura los permisos del Agent, herramientas MCP, Asistente IA y Traducción inteligente."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konfiguriere Agent-Berechtigungen, MCP-Tools, KI-Assistent und Intelligente Übersetzung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurez les permissions Agent, les outils MCP, l'Assistant IA et la Traduction intelligente."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atur izin Agent, alat MCP, Asisten AI, dan Terjemahan Cerdas sesuai kebutuhan."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตั้งค่าสิทธิ์ Agent ดูเครื่องมือ MCP และเปิดใช้ผู้ช่วย AI กับการแปลอัจฉริยะ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configura permessi Agent, strumenti MCP, Assistente AI e Traduzione intelligente."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skonfiguruj uprawnienia Agent, narzędzia MCP, Asystenta AI i Inteligentne tłumaczenie."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضبط أذونات Agent وأدوات MCP وخصّص مساعد AI والترجمة الذكية حسب الحاجة."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Налаштуйте права Agent, інструменти MCP, ШІ-помічника та Розумний переклад."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הגדירו הרשאות Agent, כלי MCP, עוזר AI ותרגום חכם לפי הצורך."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konfigurasikan kebenaran Agent, alat MCP, Pembantu AI dan Terjemahan Pintar."
+          }
+        }
+      }
+    },
+    "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定 Agent 權限模式、檢視 MCP 工具與技能，並依需求開啟提示詞建議與壓縮後上下文回填。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure Agent permission modes, browse MCP tools & skills, and enable prompt suggestions and post-compaction context rehydration."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent 権限モードや MCP ツールを確認し、プロンプト提案と圧縮後の文脈復元を設定できます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent izin modlarını, MCP araçlarını, istem önerilerini ve sıkıştırma sonrası bağlam yenilemeyi yapılandırın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cấu hình quyền Agent, xem công cụ MCP, gợi ý prompt và nạp lại ngữ cảnh sau khi nén."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent 권한 모드, MCP 도구, 프롬프트 제안 및 압축 후 컨텍스트 복원을 설정하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure permissões do Agent, ferramentas MCP, sugestões de prompt e restauração de contexto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройте права Agent, инструменты MCP, подсказки промптов и восстановление контекста после сжатия."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configura permisos del Agent, herramientas MCP, sugerencias de prompt y restauración de contexto."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konfiguriere Agent-Berechtigungen, MCP-Tools, Prompt-Vorschläge und Kontext-Wiederherstellung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurez les permissions Agent, les outils MCP, les suggestions de prompt et la réhydratation du contexte."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atur izin Agent, alat MCP, saran prompt, dan pemulihan konteks setelah pemadatan."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตั้งค่าสิทธิ์ Agent ดูเครื่องมือ MCP แนะนำพรอมต์ และการกู้คืนบริบทหลังบีบอัด"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configura permessi Agent, strumenti MCP, suggerimenti prompt e ripristino del contesto."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skonfiguruj uprawnienia Agent, narzędzia MCP, podpowiedzi promptów i przywracanie kontekstu."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضبط أذونات Agent وأدوات MCP وفعّل اقتراحات الأوامر واستعادة السياق بعد الضغط."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Налаштуйте права Agent, інструменти MCP, підказки промптів і відновлення контексту."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הגדירו הרשאות Agent, כלי MCP, הצעות לפרומפטים ושחזור הקשר לאחר דחיסה."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konfigurasikan kebenaran Agent, alat MCP, cadangan prom dan pemulihan konteks."
+          }
+        }
+      }
+    },
+    "请点进上方配置自有 API Key 后使用智能辅助；除非您主动选择 Antigravity 内置通道，否则不会使用内置接口。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请点进上方配置自有 API Key 后使用智能辅助；除非您主动选择 Antigravity 内置通道，否则不会使用内置接口。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請點進上方設定自訂 API Key 後使用智慧輔助；除非您主動選擇 Antigravity 內建通道，否則不會使用內建介面。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap above to configure your own API key to use AI Assist. Antigravity Built-in is never used unless explicitly selected."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上から独自の API キーを設定して AI アシストをご利用ください（手動選択しない限り内蔵 API は使用されません）。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Yardım için yukarıdan kendi API anahtarınızı yapılandırın. Açıkça seçilmedikçe Antigravity Yerleşik kullanılmaz."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhấn ở trên để cấu hình API Key riêng khi dùng Trợ lý AI (không tự dùng kênh tích hợp trừ khi bạn chọn)."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "위에서 직접 API 키를 설정해 AI 어시스트를 사용해 주세요. Antigravity 내장은 직접 선택하지 않으면 사용되지 않아요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque acima para configurar sua API Key para o Assistente de IA. O modo integrado só é usado se selecionado manualmente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите выше, чтобы настроить свой API-ключ для ИИ-ассистента (встроенный канал Antigravity не используется без явного выбора)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca arriba para configurar tu propia API Key para el Asistente IA. El canal integrado solo se usa si lo seleccionas manualmente."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippe oben, um deinen eigenen API-Key einzurichten. Der integrierte Antigravity-Kanal wird nur bei manueller Auswahl genutzt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez ci-dessus pour configurer votre clé API. Le canal intégré Antigravity n'est utilisé que sur choix explicite."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketuk di atas untuk mengatur API Key Anda bagi Asisten AI. Kanal bawaan hanya dipakai jika dipilih manual."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แตะด้านบนเพื่อตั้งค่า API Key ของคุณสำหรับผู้ช่วย AI ระบบจะไม่ใช้ช่องทางในตัวเว้นแต่คุณจะเลือกเอง"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca sopra per configurare la tua API Key per l'Assistente AI. Il canale integrato viene usato solo se selezionato manualmente."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dotknij powyżej, aby skonfigurować własny klucz API dla Asystenta AI. Wbudowany kanał nie jest używany bez ręcznego wyboru."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط أعلاه لتهيئة مفتاح API الخاص بك لاستخدام مساعد AI. لا تُستخدم قناة Antigravity المدمجة إلا عند اختيارها يدويًا."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Натисніть вище, щоб налаштувати власний API-ключ для ШІ-помічника. Вбудований канал не використовується без явного вибору."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקישו למעלה כדי להגדיר מפתח API משלכם לעוזר AI. הערוץ המובנה לא ישמש אלא אם ייבחר ידנית."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik di atas untuk mengkonfigurasi API Key anda bagi Pembantu AI. Saluran terbina dalam tidak digunakan kecuali dipilih secara manual."
+          }
+        }
+      }
+    },
+    "当前跟随「智能辅助」主引擎运行，无需重复填写 API Key；也可点进上方单独指定翻译模型。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前跟随「智能辅助」主引擎运行，无需重复填写 API Key；也可点进上方单独指定翻译模型。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前跟隨「智慧輔助」主引擎運作，無需重複填寫 API Key；亦可點進上方單獨指定翻譯模型。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Following the primary AI Assist engine — no duplicate API key needed. Tap above to assign a dedicated translation model."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「AI アシスト」のメインエンジンに追従中です。上から専用モデルを個別に指定することもできます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana AI Yardım motorunu izliyor; API anahtarı tekrarı gerekmez. Ayrı bir çeviri modeli için yukarı dokunun."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang theo động cơ chính Trợ lý AI, không cần nhập lại API Key. Nhấn ở trên để chỉ định mô hình dịch riêng."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 어시스트 기본 엔진을 따르므로 API 키를 중복 입력할 필요가 없어요. 위에서 전용 번역 모델을 지정할 수도 있어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguindo o motor principal do Assistente de IA sem repetir a API Key. Toque acima para definir um modelo dedicado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Используется основной движок ИИ-ассистента — повторно вводить API-ключ не нужно. Нажмите выше, чтобы задать отдельную модель."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siguiendo el motor principal del Asistente IA sin duplicar la clave API. Toca arriba para elegir un modelo propio."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folgt der Haupt-KI-Engine — kein doppelter API-Key nötig. Tippe oben für ein eigenes Übersetzungsmodell."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suit le moteur principal de l'Assistant IA sans ressaisir la clé API. Touchez ci-dessus pour un modèle dédié."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mengikuti mesin utama Asisten AI tanpa perlu mengisi ulang API Key. Ketuk di atas untuk model terjemahan khusus."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กำลังใช้ตามเอนจินหลักผู้ช่วย AI ไม่ต้องกรอก API Key ซ้ำ แตะด้านบนเพื่อกำหนดโมเดลแปลเฉพาะได้"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segue il motore principale AI senza reinserire la chiave API. Tocca sopra per un modello di traduzione dedicato."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korzysta z głównego silnika Asystenta AI bez powtarzania klucza API. Dotknij powyżej, aby ustawić osobny model."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتبع المحرك الرئيسي لمساعد AI دون إعادة إدخال API Key. اضغط أعلاه لتخصيص نموذج ترجمة منفصل."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Використовує основний рушій ШІ-помічника без повторного введення API Key. Натисніть вище для окремої моделі."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עוקב אחר המנוע הראשי של עוזר AI ללא הזנה כפולה של מפתח API. הקישו למעלה למודל תרגום נפרד."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mengikuti enjin utama Pembantu AI tanpa mengisi semula API Key. Ketik di atas untuk model terjemahan khusus."
+          }
+        }
+      }
+    },
+    "当前跟随「智能辅助」主引擎，但主引擎尚未配置；请点进上方前往配置主引擎，或直接选择独立翻译通道。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前跟随「智能辅助」主引擎，但主引擎尚未配置；请点进上方前往配置主引擎，或直接选择独立翻译通道。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前跟隨「智慧輔助」主引擎，但主引擎尚未設定；請點進上方前往設定主引擎，或直接選擇獨立翻譯通道。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Following the primary AI Assist engine, which is not configured yet. Tap above to configure it or select a dedicated translation channel."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メインの AI アシストエンジンに追従中ですが未構成です。上からメインエンジンを設定するか専用チャネルを選択してください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana AI Yardım motoru henüz yapılandırılmadı. Yapılandırmak veya ayrı bir çeviri kanalı seçmek için yukarı dokunun."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Động cơ chính Trợ lý AI chưa được cấu hình. Nhấn ở trên để cấu hình hoặc chọn kênh dịch độc lập."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 어시스트 기본 엔진이 아직 미설정 상태예요. 위를 눌러 기본 엔진을 설정하거나 전용 번역 채널을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O motor principal de IA ainda não está configurado. Toque acima para configurá-lo ou escolher um canal dedicado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Основной движок ИИ-ассистента ещё не настроен. Нажмите выше, чтобы настроить его или выбрать отдельный канал."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El motor principal de IA aún no está configurado. Toca arriba para configurarlo o elegir un canal dedicado."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Haupt-KI-Engine ist noch nicht eingerichtet. Tippe oben, um sie einzurichten oder einen eigenen Kanal zu wählen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le moteur principal IA n'est pas encore configuré. Touchez ci-dessus pour le configurer ou choisir un canal dédié."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesin utama Asisten AI belum dikonfigurasi. Ketuk di atas untuk mengaturnya atau pilih kanal terjemahan mandiri."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เอนจินหลักผู้ช่วย AI ยังไม่ได้ตั้งค่า แตะด้านบนเพื่อไปตั้งค่าหรือเลือกช่องทางแปลอิสระ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il motore principale AI non è ancora configurato. Tocca sopra per configurarlo o scegliere un canale dedicato."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Główny silnik Asystenta AI nie jest skonfigurowany. Dotknij powyżej, aby go skonfigurować lub wybrać osobny kanał."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المحرك الرئيسي لمساعد AI غير مهيأ بعد. اضغط أعلاه لتهيئته أو اختر قناة ترجمة مستقلة."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Основний рушій ШІ-помічника ще не налаштовано. Натисніть вище, щоб налаштувати його або вибрати окремий канал."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המנוע הראשי של עוזר AI טרם הוגדר. הקישו למעלה להגדרתו או לבחירת ערוץ תרגום נפרד."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enjin utama Pembantu AI belum dikonfigurasi. Ketik di atas untuk mengaturnya atau pilih saluran terjemahan berasingan."
+          }
+        }
+      }
+    },
+    "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可点进上方配置自有 API Key 或切回跟随主引擎。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可点进上方配置自有 API Key 或切回跟随主引擎。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前 Antigravity 版本不支援原生 GetModelResponse 介面，您可點進上方設定自訂 API Key 或切回跟隨主引擎。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Antigravity version does not support native GetModelResponse. Tap above to use a custom API key or follow the primary engine."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の Antigravity バージョンでは GetModelResponse に非対応です。上から独自 API キーまたはメインエンジン追従へ切り替えてください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Antigravity sürümü GetModelResponse desteklemiyor. Özel API anahtarı veya ana motor için yukarı dokunun."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phiên bản Antigravity này không hỗ trợ GetModelResponse gốc. Nhấn ở trên để dùng API Key riêng hoặc theo động cơ chính."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 Antigravity 버전은 기본 GetModelResponse를 지원하지 않아요. 위에서 직접 API 키를 설정하거나 기본 엔진을 따르세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versão do Antigravity não suporta GetModelResponse nativo. Toque acima para usar API Key própria ou seguir o motor principal."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта версия Antigravity не поддерживает GetModelResponse. Нажмите выше, чтобы задать свой API-ключ или вернуться к основному движку."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versión de Antigravity no admite GetModelResponse nativo. Toca arriba para usar tu API Key o seguir al motor principal."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Antigravity-Version unterstützt kein natives GetModelResponse. Tippe oben für deinen API-Key oder die Haupt-Engine."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette version d'Antigravity ne prend pas en charge GetModelResponse natif. Touchez ci-dessus pour une clé API ou suivre le moteur principal."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versi Antigravity ini tidak mendukung GetModelResponse bawaan. Ketuk di atas untuk API Key sendiri atau ikuti mesin utama."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity เวอร์ชันนี้ไม่รองรับ GetModelResponse ในตัว แตะด้านบนเพื่อใช้ API Key เองหรือใช้ตามเอนจินหลัก"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa versione di Antigravity non supporta GetModelResponse nativo. Tocca sopra per una API Key o seguire il motore principale."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ta wersja Antigravity nie obsługuje natywnego GetModelResponse. Dotknij powyżej, aby dodać klucz API lub użyć głównego silnika."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يدعم هذا الإصدار من Antigravity واجهة GetModelResponse المدمجة. اضغط أعلاه لاستخدام API Key مخصص أو متابعة المحرك الرئيسي."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ця версія Antigravity не підтримує GetModelResponse. Натисніть вище для власного API-ключа або поверніться до основного рушія."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גרסה זו של Antigravity אינה תומכת ב-GetModelResponse מובנה. הקישו למעלה למפתח API או למעקב אחר המנוע הראשי."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versi Antigravity ini tidak menyokong GetModelResponse terbina dalam. Ketik di atas untuk API Key sendiri atau ikut enjin utama."
+          }
+        }
+      }
+    },
+    "当前独立翻译通道尚未配置有效 API Key，请点进上方补全凭据或切换为跟随智能辅助引擎。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前独立翻译通道尚未配置有效 API Key，请点进上方补全凭据或切换为跟随智能辅助引擎。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前獨立翻譯通道尚未設定有效 API Key，請點進上方補全憑證或切換為跟隨智慧輔助引擎。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dedicated translation channel has no API key configured. Tap above to add credentials or follow the AI Assist engine."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "専用の翻訳チャネルに API キーが未設定です。上から設定するかメインエンジン追従に切り替えてください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayrı çeviri kanalında API anahtarı yok. Eklemek veya AI Yardım motorunu izlemek için yukarı dokunun."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kênh dịch độc lập chưa có API Key. Nhấn ở trên để bổ sung hoặc chuyển sang theo Trợ lý AI."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전용 번역 채널에 API 키가 설정되지 않았어요. 위에서 입력하거나 AI 어시스트 엔진 따르기로 전환하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O canal dedicado de tradução não tem API Key. Toque acima para adicionar ou seguir o motor de IA."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для отдельного канала перевода не задан API-ключ. Нажмите выше или переключитесь на основной движок ИИ."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El canal dedicado de traducción no tiene API Key. Toca arriba para añadirla o seguir al motor de IA."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für den eigenen Übersetzungskanal fehlt ein API-Key. Tippe oben zum Eintragen oder zum Übernehmen der Haupt-Engine."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le canal de traduction dédié n'a pas de clé API. Touchez ci-dessus pour l'ajouter ou suivre l'Assistant IA."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanal terjemahan mandiri belum memiliki API Key. Ketuk di atas untuk melengkapi atau ikuti mesin Asisten AI."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ช่องทางแปลอิสระยังไม่มี API Key แตะด้านบนเพื่อเพิ่มหรือสลับไปใช้ตามเอนจินผู้ช่วย AI"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il canale di traduzione dedicato non ha una API Key. Tocca sopra per aggiungerla o seguire il motore AI."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osobny kanał tłumaczenia nie ma klucza API. Dotknij powyżej, aby go dodać lub użyć silnika Asystenta AI."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا تحتوي قناة الترجمة المستقلة على API Key. اضغط أعلاه لإضافته أو لمتابعة محرك مساعد AI."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для окремого каналу перекладу не вказано API-ключ. Натисніть вище, щоб додати його або наслідувати ШІ-помічника."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לערוץ התרגום הנפרד לא הוגדר מפתח API. הקישו למעלה להוספה או למעקב אחר מנוע עוזר AI."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saluran terjemahan berasingan tiada API Key. Ketik di atas untuk menambah atau ikut enjin Pembantu AI."
+          }
+        }
+      }
+    },
+    "当前智能翻译已独立指定推理通道，与「智能辅助」主引擎互不影响。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前智能翻译已独立指定推理通道，与「智能辅助」主引擎互不影响。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前智慧翻譯已獨立指定推理通道，與「智慧輔助」主引擎互不影響。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Translation is using its own dedicated engine independently from the primary AI Assist engine."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマート翻訳は「AI アシスト」のメインエンジンから独立した専用チャネルで動作中です。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akıllı Çeviri, ana AI Yardım motorundan bağımsız kendi özel kanalını kullanıyor."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dịch thông minh đang dùng kênh suy luận độc lập với động cơ chính Trợ lý AI."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스마트 번역이 AI 어시스트 기본 엔진과 별도의 전용 채널을 사용 중이에요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Tradução Inteligente está usando um canal dedicado independente do motor principal de IA."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Умный перевод использует отдельный выделенный канал независимо от основного движка ИИ."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La Traducción inteligente usa un canal dedicado independiente del motor principal de IA."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intelligente Übersetzung nutzt einen eigenen Kanal unabhängig von der Haupt-KI-Engine."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La Traduction intelligente utilise son propre canal, indépendamment du moteur principal IA."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terjemahan Cerdas menggunakan kanal tersendiri yang terpisah dari mesin utama Asisten AI."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การแปลอัจฉริยะกำลังใช้ช่องทางแยกอิสระจากเอนจินหลักผู้ช่วย AI"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La Traduzione intelligente usa un canale dedicato indipendente dal motore principale AI."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inteligentne tłumaczenie korzysta z własnego kanału niezależnie od głównego silnika AI."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تستخدم الترجمة الذكية قناة مستقلة منفصلة عن المحرك الرئيسي لمساعد AI."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Розумний переклад використовує власний канал незалежно від основного рушія ШІ."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תרגום חכם משתמש בערוץ ייעודי נפרד מהמנוע הראשי של עוזר AI."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terjemahan Pintar menggunakan saluran khusus yang berasingan daripada enjin utama Pembantu AI."
+          }
+        }
+      }
+    },
+    "当前翻译跟随「智能辅助」主引擎运行，无需重复填写 API Key。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前翻译跟随「智能辅助」主引擎运行，无需重复填写 API Key。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前翻譯跟隨「智慧輔助」主引擎運作，無需重複填寫 API Key。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation is following the primary AI Assist engine — no duplicate API key needed."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻訳は「AI アシスト」のメインエンジンに追従して動作します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çeviri ana AI Yardım motorunu izliyor; API anahtarını tekrar girmeniz gerekmez."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dịch thuật đang theo động cơ chính của Trợ lý AI, không cần nhập lại API Key."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "번역이 AI 어시스트 기본 엔진을 따르므로 API 키를 중복 입력할 필요가 없어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A tradução segue o motor principal do Assistente de IA, sem repetir a chave de API."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перевод использует основной движок ИИ-ассистента — повторно вводить API-ключ не нужно."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La traducción sigue el motor principal del asistente IA sin duplicar la clave API."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übersetzung nutzt die Haupt-KI-Engine — kein doppelter API-Key nötig."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La traduction suit le moteur principal de l'assistant IA sans ressaisir la clé API."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terjemahan mengikuti mesin utama Asisten AI tanpa perlu mengisi ulang API Key."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การแปลกำลังใช้เอนจินหลักของผู้ช่วย AI ไม่ต้องกรอก API Key ซ้ำ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La traduzione segue il motore principale AI senza reinserire la chiave API."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tłumaczenie korzysta z głównego silnika Asystenta AI bez powtarzania klucza API."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تتبع الترجمة المحرك الرئيسي لمساعد AI دون الحاجة لإعادة إدخال API Key."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переклад використовує основний рушій ШІ-помічника без повторного введення API Key."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "התרגום עוקב אחר המנוע הראשי של עוזר AI ללא הזנה כפולה של מפתח API."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terjemahan mengikuti enjin utama Pembantu AI tanpa perlu mengisi semula API Key."
+          }
+        }
+      }
+    },
+    "当前翻译跟随「智能辅助」主引擎，但主引擎尚未配置。您可以直接前往配置主引擎，或在上方选择独立翻译服务商。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前翻译跟随「智能辅助」主引擎，但主引擎尚未配置。您可以直接前往配置主引擎，或在上方选择独立翻译服务商。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前翻譯跟隨「智慧輔助」主引擎，但主引擎尚未設定。您可以直接前往設定主引擎，或在上方選擇獨立翻譯服務商。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation is set to follow the primary AI Assist engine, which is not configured yet. Configure it below or pick an independent provider above."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻訳はメインの AI アシストエンジンに追従設定ですが未構成です。下から設定するか、上で専用プロバイダーを選択してください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çeviri henüz yapılandırılmamış ana AI Yardım motorunu izliyor. Aşağıdan ana motoru yapılandırın veya yukarıdan ayrı sağlayıcı seçin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dịch đang theo động cơ chính Trợ lý AI nhưng chưa cấu hình. Hãy cấu hình bên dưới hoặc chọn nhà cung cấp riêng ở trên."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "번역이 기본 AI 어시스트 엔진을 따르지만 아직 미설정 상태예요. 아래에서 기본 엔진을 설정하거나 위에서 독립 제공업체를 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A tradução segue o motor principal de IA, que ainda não foi configurado. Configure-o abaixo ou escolha um provedor acima."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перевод следует за основным движком ИИ-ассистента, но он ещё не настроен. Настройте его ниже или выберите отдельного провайдера выше."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La traducción sigue al motor principal de IA, aún sin configurar. Configúralo abajo o elige un proveedor independiente arriba."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Übersetzung folgt der noch nicht eingerichteten Haupt-KI-Engine. Richte sie unten ein oder wähle oben einen eigenen Anbieter."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La traduction suit le moteur principal IA, non encore configuré. Configurez-le ci-dessous ou choisissez un fournisseur dédié ci-dessus."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terjemahan mengikuti mesin utama Asisten AI yang belum dikonfigurasi. Atur di bawah atau pilih penyedia mandiri di atas."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การแปลตั้งค่าให้ใช้ตามเอนจินหลักผู้ช่วย AI ซึ่งยังไม่ได้ตั้งค่า ตั้งค่าด้านล่างหรือเลือกผู้ให้บริการอิสระด้านบน"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La traduzione segue il motore principale AI non ancora configurato. Configuralo sotto o scegli un provider dedicato sopra."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tłumaczenie podąża za nieskonfigurowanym głównym silnikiem AI. Skonfiguruj go poniżej lub wybierz osobnego dostawcę powyżej."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تتبع الترجمة المحرك الرئيسي لمساعد AI غير المهيأ بعد. هيّئه أدناه أو اختر مزوّدًا مستقلاً أعلاه."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переклад слідує за ненастроєним основним рушієм ШІ-помічника. Налаштуйте його нижче або виберіть окремого провайдера вище."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "התרגום עוקב אחר המנוע הראשי של עוזר AI שטרם הוגדר. הגדירו אותו למטה או בחרו ספק נפרד למעלה."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terjemahan mengikut enjin utama Pembantu AI yang belum dikonfigurasi. Konfigurasi di bawah atau pilih pembekal berasingan di atas."
+          }
+        }
+      }
+    },
+    "智能翻译默认跟随「智能辅助」主引擎，也可在上方选择独立服务商与更轻量的翻译模型。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能翻译默认跟随「智能辅助」主引擎，也可在上方选择独立服务商与更轻量的翻译模型。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智慧翻譯預設跟隨「智慧輔助」主引擎，亦可在上方選擇獨立服務商與更輕量的翻譯模型。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Translation follows the primary AI Assist engine by default, or you can select an independent provider and lightweight translation model above."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマート翻訳は既定で「AI アシスト」のメインエンジンに追従します。上で専用の軽量翻訳モデルを選ぶこともできます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akıllı Çeviri varsayılan olarak ana AI Yardım motorunu izler; isterseniz yukarıdan ayrı ve hafif bir çeviri modeli seçebilirsiniz."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dịch thông minh mặc định theo động cơ chính Trợ lý AI; bạn cũng có thể chọn nhà cung cấp riêng và mô hình dịch nhẹ hơn ở trên."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스마트 번역은 기본으로 AI 어시스트 엔진을 따르며, 위에서 독립 제공업체와 더 가벼운 번역 모델을 선택할 수도 있어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Tradução Inteligente segue o motor principal de IA por padrão, ou você pode escolher um provedor e modelo mais leve acima."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Умный перевод по умолчанию следует за основным движком ИИ; при желании выше можно выбрать отдельного провайдера и лёгкую модель."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La Traducción inteligente sigue el motor principal de IA por defecto, o puedes elegir un proveedor propio y un modelo ligero arriba."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intelligente Übersetzung folgt standardmäßig der Haupt-KI-Engine; oben kannst du auch einen eigenen Anbieter mit leichtem Modell wählen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La Traduction intelligente suit par défaut le moteur principal IA ; vous pouvez aussi choisir un fournisseur et modèle léger ci-dessus."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terjemahan Cerdas secara default mengikuti mesin utama Asisten AI, atau Anda dapat memilih penyedia mandiri dan model ringan di atas."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การแปลอัจฉริยะจะใช้ตามเอนจินหลักผู้ช่วย AI โดยค่าเริ่มต้น หรือเลือกผู้ให้บริการและโมเดลขนาดเบาเฉพาะด้านบนได้"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La Traduzione intelligente segue il motore principale AI di default, oppure puoi scegliere un provider dedicato e un modello leggero sopra."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inteligentne tłumaczenie domyślnie korzysta z głównego silnika AI; powyżej możesz też wybrać osobnego dostawcę i lekki model."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تتبع الترجمة الذكية المحرك الرئيسي لمساعد AI افتراضيًا، أو يمكنك اختيار مزوّد مستقل ونموذج ترجمة أخف أعلاه."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Розумний переклад типово слідує за основним рушієм ШІ; за бажанням вище можна вибрати окремого провайдера й легку модель."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תרגום חכם עוקב כברירת מחדל אחר המנוע הראשי של עוזר AI, או שניתן לבחור למעלה ספק נפרד ומודל קל יותר."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terjemahan Pintar mengikut enjin utama Pembantu AI secara lalai, atau anda boleh memilih pembekal berasingan dan model ringan di atas."
+          }
+        }
+      }
+    },
+    "当前宿主机网关版本较旧，暂不支持独立配置翻译通道；请先升级宿主机网关，或在「智能辅助」中配置主引擎。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前宿主机网关版本较旧，暂不支持独立配置翻译通道；请先升级宿主机网关，或在「智能辅助」中配置主引擎。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前宿主機閘道版本較舊，暫不支援獨立設定翻譯通道；請先升級宿主機閘道，或在「智慧輔助」中設定主引擎。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your host gateway is on an older version and does not support an independent translation engine yet. Upgrade the gateway or configure the primary engine in AI Assist."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホストのゲートウェイが旧バージョンのため独立した翻訳チャネルに未対応です。ゲートウェイを更新するか、AI アシストでメインエンジンを設定してください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana bilgisayar ağ geçidi eski sürümde; ayrı çeviri motoru için ağ geçidini güncelleyin veya AI Yardım ana motorunu yapılandırın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway máy chủ phiên bản cũ chưa hỗ trợ kênh dịch độc lập. Hãy cập nhật Gateway hoặc cấu hình động cơ chính ở Trợ lý AI."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "호스트 게이트웨이 버전이 낮아 독립 번역 채널을 지원하지 않아요. 게이트웨이를 업데이트하거나 AI 어시스트 기본 엔진을 설정하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O gateway do host está desatualizado para canal de tradução independente. Atualize o gateway ou configure o motor principal."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шлюз на хосте устарел и не поддерживает отдельный движок перевода. Обновите шлюз или настройте основной движок."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El gateway del host es antiguo y aún no admite un canal de traducción independiente. Actualízalo o configura el motor principal."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Host-Gateway ist zu alt für eine eigene Übersetzungs-Engine. Bitte aktualisiere es oder richte die Haupt-Engine ein."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre Gateway hôte est trop ancien pour un moteur de traduction dédié. Mettez-le à jour ou configurez le moteur principal."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway host versi lama belum mendukung saluran terjemahan mandiri. Perbarui Gateway atau atur mesin utama di Asisten AI."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เกตเวย์โฮสต์เป็นเวอร์ชันเก่า ยังไม่รองรับช่องทางแปลอิสระ โปรดอัปเดตเกตเวย์หรือตั้งค่าเอนจินหลักในผู้ช่วย AI"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il Gateway host è obsoleto e non supporta ancora un motore di traduzione dedicato. Aggiornalo o configura il motore principale."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway hosta jest starszy i nie obsługuje osobnego silnika tłumaczenia. Zaktualizuj go lub skonfiguruj główny silnik."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بوابة المضيف قديمة ولا تدعم قناة ترجمة مستقلة بعد. يرجى تحديثها أو تهيئة المحرك الرئيسي في مساعد AI."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шлюз хоста застарів і ще не підтримує окремий рушій перекладу. Оновіть його або налаштуйте основний рушій."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ה-Gateway המארח בגרסה ישנה ואינו תומך עדיין בערוץ תרגום נפרד. עדכנו אותו או הגדירו את המנוע הראשי בעוזר AI."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway hos versi lama belum menyokong saluran terjemahan berasingan. Sila kemas kini atau konfigurasi enjin utama."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

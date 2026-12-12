@@ -1961,64 +1961,194 @@ func TestAIAssist_DecoupledTranslationAndNextPromptEngines(t *testing.T) {
 	}))
 	defer mtServer.Close()
 
-	npHits := 0
-	npServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		npHits++
+	assistHits := 0
+	assistServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assistHits++
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"提示词引擎输出"}}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"智能辅助主引擎输出"}}]}`))
 	}))
-	defer npServer.Close()
+	defer assistServer.Close()
 
 	p := NewProxy(inspector.NewInspector(time.Second))
 	builtinHits := 0
 	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
 		builtinHits++
-		return "内置模型建议输出", nil
+		return "内置模型输出", nil
 	}
 
-	// 1. Translation = custom OpenAI (hy-mt2-1.8b), NextPrompt = explicit "builtin"
+	// 1. Primary AI Assist = custom OpenAI (deepseek-chat), Smart Translation defaults to follow primary ("").
 	modeOpenAI := "openai"
-	mtURL := mtServer.URL
-	mtModel := "hy-mt2-1.8b"
-	mtKey := "sk-mt-1234567890abcdef"
-	npBuiltin := "builtin"
+	assistURL := assistServer.URL
+	assistModel := "deepseek-chat"
+	assistKey := "sk-np-abcdef1234567890"
 	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
-		EngineMode:           &modeOpenAI,
-		CustomBaseURL:        &mtURL,
-		CustomModel:          &mtModel,
-		CustomAPIKey:         &mtKey,
-		NextPromptEngineMode: &npBuiltin,
+		EngineMode:    &modeOpenAI,
+		CustomBaseURL: &assistURL,
+		CustomModel:   &assistModel,
+		CustomAPIKey:  &assistKey,
 	}); err != nil {
-		t.Fatalf("update prefs: %v", err)
-	}
-
-	trOut, trModel, err := p.CallLSModelResponse(context.Background(), "Translate this", nil)
-	if err != nil || trOut != "翻译引擎输出" || trModel.ID != "hy-mt2-1.8b" || translateHits != 1 || builtinHits != 0 {
-		t.Fatalf("unexpected translation routing: out=%q model=%+v err=%v trHits=%d builtinHits=%d", trOut, trModel, err, translateHits, builtinHits)
+		t.Fatalf("update primary prefs: %v", err)
 	}
 
 	npOut, npModel, err := p.CallNextPromptModelResponse(context.Background(), "Suggest next prompt")
-	if err != nil || npOut != "内置模型建议输出" || strings.HasPrefix(npModel.Enum, "CUSTOM_API") || builtinHits != 1 || translateHits != 1 {
-		t.Fatalf("unexpected builtin next-prompt routing: out=%q model=%+v err=%v trHits=%d builtinHits=%d", npOut, npModel, err, translateHits, builtinHits)
+	if err != nil || npOut != "智能辅助主引擎输出" || npModel.ID != "deepseek-chat" || assistHits != 1 {
+		t.Fatalf("unexpected primary next-prompt routing: out=%q model=%+v err=%v assistHits=%d", npOut, npModel, err, assistHits)
 	}
 
-	// 2. NextPrompt = dedicated custom OpenAI endpoint
-	npURL := npServer.URL
-	npModelID := "deepseek-chat"
-	npKey := "sk-np-abcdef1234567890"
+	trInheritOut, trInheritModel, err := p.CallTranslationModelResponse(context.Background(), "Translate via primary", nil)
+	if err != nil || trInheritOut != "智能辅助主引擎输出" || trInheritModel.ID != "deepseek-chat" || assistHits != 2 {
+		t.Fatalf("unexpected inherited translation routing: out=%q model=%+v err=%v assistHits=%d", trInheritOut, trInheritModel, err, assistHits)
+	}
+
+	// 2. Smart Translation explicitly overridden to Antigravity Built-in while primary stays custom OpenAI.
+	trBuiltin := "builtin"
 	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
-		NextPromptEngineMode:    &modeOpenAI,
-		NextPromptCustomBaseURL: &npURL,
-		NextPromptCustomModel:   &npModelID,
-		NextPromptCustomAPIKey:  &npKey,
+		TranslateEngineMode: &trBuiltin,
 	}); err != nil {
-		t.Fatalf("update next-prompt custom prefs: %v", err)
+		t.Fatalf("update translate builtin prefs: %v", err)
 	}
 
-	npOut2, npModel2, err := p.CallNextPromptModelResponse(context.Background(), "Suggest next prompt 2")
-	if err != nil || npOut2 != "提示词引擎输出" || npModel2.ID != "deepseek-chat" || npHits != 1 {
-		t.Fatalf("unexpected custom next-prompt routing: out=%q model=%+v err=%v npHits=%d", npOut2, npModel2, err, npHits)
+	trBuiltinOut, trBuiltinModel, err := p.CallTranslationModelResponse(context.Background(), "Translate via builtin", nil)
+	if err != nil || trBuiltinOut != "内置模型输出" || strings.HasPrefix(trBuiltinModel.Enum, "CUSTOM_API") || builtinHits != 1 || assistHits != 2 {
+		t.Fatalf("unexpected builtin translation routing: out=%q model=%+v err=%v builtinHits=%d assistHits=%d", trBuiltinOut, trBuiltinModel, err, builtinHits, assistHits)
 	}
+
+	// 3. Smart Translation overridden to dedicated custom OpenAI endpoint (hy-mt2-1.8b); Next-Prompt still hits primary.
+	mtURL := mtServer.URL
+	mtModel := "hy-mt2-1.8b"
+	mtKey := "sk-mt-1234567890abcdef"
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		TranslateEngineMode:    &modeOpenAI,
+		TranslateCustomBaseURL: &mtURL,
+		TranslateCustomModel:   &mtModel,
+		TranslateCustomAPIKey:  &mtKey,
+	}); err != nil {
+		t.Fatalf("update translate custom prefs: %v", err)
+	}
+
+	trOut, trModel, err := p.CallTranslationModelResponse(context.Background(), "Translate this", nil)
+	if err != nil || trOut != "翻译引擎输出" || trModel.ID != "hy-mt2-1.8b" || translateHits != 1 {
+		t.Fatalf("unexpected custom translation routing: out=%q model=%+v err=%v trHits=%d", trOut, trModel, err, translateHits)
+	}
+	npOut2, npModel2, err := p.CallNextPromptModelResponse(context.Background(), "Suggest next prompt 2")
+	if err != nil || npOut2 != "智能辅助主引擎输出" || npModel2.ID != "deepseek-chat" || assistHits != 3 {
+		t.Fatalf("unexpected primary next-prompt routing after translate override: out=%q model=%+v err=%v assistHits=%d", npOut2, npModel2, err, assistHits)
+	}
+
+	// 4. Test connection targets ("assist" vs "translate") hit their respective channels.
+	recAssistTest := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(recAssistTest, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs",
+		strings.NewReader(`{"testConnection":true,"testTarget":"assist"}`)))
+	var stAssistTest AIAssistStatusResponse
+	if err := json.Unmarshal(recAssistTest.Body.Bytes(), &stAssistTest); err != nil || stAssistTest.TestOK == nil || !*stAssistTest.TestOK || assistHits != 4 {
+		t.Fatalf("expected assist testTarget to hit primary server: err=%v st=%+v assistHits=%d", err, stAssistTest, assistHits)
+	}
+
+	recTrTest := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(recTrTest, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs",
+		strings.NewReader(`{"testConnection":true,"testTarget":"translate"}`)))
+	var stTrTest AIAssistStatusResponse
+	if err := json.Unmarshal(recTrTest.Body.Bytes(), &stTrTest); err != nil || stTrTest.TestOK == nil || !*stTrTest.TestOK || translateHits != 2 {
+		t.Fatalf("expected translate testTarget to hit translation server: err=%v st=%+v trHits=%d", err, stTrTest, translateHits)
+	}
+}
+
+func TestAIAssistEngineSchemaV1ToV2Migration(t *testing.T) {
+	// Case A: v1 dual-engine config (translation on primary OpenAI + nextPrompt override on Anthropic)
+	// must migrate seamlessly: Anthropic becomes primary AI Assist engine, OpenAI becomes Smart Translation override.
+	t.Run("dual_engine_swap", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+		testutil.TempHome(t)
+		t.Setenv("MGY_AI_ASSIST_ENGINE", "")
+		t.Setenv("MGY_AI_ASSIST_API_KEY", "")
+
+		v1JSON := `{
+  "titleTranslateEnabled": true,
+  "nextPromptEnabled": true,
+  "engineMode": "openai",
+  "customBaseUrl": "https://api.deepseek.com/v1",
+  "customModel": "deepseek-flash",
+  "nextPromptEngineMode": "anthropic",
+  "nextPromptCustomBaseUrl": "https://api.anthropic.com",
+  "nextPromptCustomModel": "claude-haiku-5-5",
+  "customApiKeys": {
+    "openai|https://api.deepseek.com": "sk-ds-1234567890abcdef",
+    "anthropic|https://api.anthropic.com": "sk-ant-abcdef1234567890"
+  },
+  "providerProfiles": {
+    "openai": {"baseUrl": "https://api.deepseek.com/v1", "model": "deepseek-flash"}
+  },
+  "nextPromptProviderProfiles": {
+    "anthropic": {"baseUrl": "https://api.anthropic.com", "model": "claude-haiku-5-5"}
+  }
+}`
+		if err := os.WriteFile(filepath.Join(tmp, "ai_assist_prefs.json"), []byte(v1JSON), 0o600); err != nil {
+			t.Fatalf("write v1 prefs: %v", err)
+		}
+
+		p := NewProxy(inspector.NewInspector(time.Second))
+		rec := httptest.NewRecorder()
+		p.HandleAIAssistPrefs(rec, httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil))
+		var st AIAssistStatusResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+			t.Fatalf("unmarshal status: %v", err)
+		}
+		if st.EngineSchemaVersion != CurrentAIAssistEngineSchemaVersion {
+			t.Fatalf("expected schema v%d, got %d", CurrentAIAssistEngineSchemaVersion, st.EngineSchemaVersion)
+		}
+		if st.Prefs.EngineMode != AIAssistEngineAnthropic || st.Prefs.CustomModel != "claude-haiku-5-5" || !st.Available || !st.UsingCustomEngine {
+			t.Fatalf("expected legacy nextPrompt engine promoted to primary AI Assist engine, got %+v", st)
+		}
+		if st.Prefs.TranslateEngineMode != AIAssistEngineOpenAI || st.Prefs.TranslateCustomBaseURL != "https://api.deepseek.com/v1" || st.Prefs.TranslateCustomModel != "deepseek-flash" || !st.TranslateAvailable || !st.TranslateUsingCustomEngine {
+			t.Fatalf("expected legacy translation engine moved to translate override, got %+v", st)
+		}
+		if st.Prefs.NextPromptEngineMode != "" {
+			t.Fatalf("expected legacy nextPromptEngineMode cleared after migration, got %q", st.Prefs.NextPromptEngineMode)
+		}
+		// Reloading a second time must be idempotent and never double-swap.
+		p2 := NewProxy(inspector.NewInspector(time.Second))
+		st2 := p2.AIAssistPrefs()
+		if st2.EngineMode != AIAssistEngineAnthropic || st2.TranslateEngineMode != AIAssistEngineOpenAI {
+			t.Fatalf("expected idempotent reload after migration, got primary=%q translate=%q", st2.EngineMode, st2.TranslateEngineMode)
+		}
+	})
+
+	// Case B: v1 single-engine config (no nextPromptEngineMode override) keeps primary as-is and sets translate to follow.
+	t.Run("single_engine_keep_primary", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+		testutil.TempHome(t)
+		t.Setenv("MGY_AI_ASSIST_ENGINE", "")
+		t.Setenv("MGY_AI_ASSIST_API_KEY", "")
+
+		v1JSON := `{
+  "titleTranslateEnabled": true,
+  "engineMode": "openai",
+  "customBaseUrl": "https://api.deepseek.com/v1",
+  "customModel": "deepseek-flash",
+  "customApiKeys": {
+    "openai|https://api.deepseek.com": "sk-ds-1234567890abcdef"
+  }
+}`
+		if err := os.WriteFile(filepath.Join(tmp, "ai_assist_prefs.json"), []byte(v1JSON), 0o600); err != nil {
+			t.Fatalf("write v1 prefs: %v", err)
+		}
+
+		p := NewProxy(inspector.NewInspector(time.Second))
+		rec := httptest.NewRecorder()
+		p.HandleAIAssistPrefs(rec, httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil))
+		var st AIAssistStatusResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+			t.Fatalf("unmarshal status: %v", err)
+		}
+		if st.Prefs.EngineMode != AIAssistEngineOpenAI || st.Prefs.CustomModel != "deepseek-flash" || st.Prefs.TranslateEngineMode != "" {
+			t.Fatalf("expected primary preserved and translate following primary, got %+v", st.Prefs)
+		}
+		if !st.Available || !st.TranslateAvailable || st.TranslateModelID != "deepseek-flash" {
+			t.Fatalf("expected both primary and inherited translation available with deepseek-flash, got %+v", st)
+		}
+	})
 }
 
 func TestStepDetailTranslate_T2006DecouplingT2008PlaceholdersAndT2013CacheShellFilter(t *testing.T) {
@@ -2294,24 +2424,24 @@ func TestAIAssistEngineProfiles_PersistAcrossSwitchesAndReload(t *testing.T) {
 		t.Fatalf("expected engineMode=builtin, got %q", stBuiltin.Prefs.EngineMode)
 	}
 
-	// 5. Configure Next-Prompt dedicated Anthropic engine, then switch Next-Prompt back to inherit with legacy empty fields
-	postPrefs(p, `{"nextPromptEngineMode":"anthropic","nextPromptCustomBaseUrl":"https://api.anthropic.com","nextPromptCustomModel":"claude-sonnet-5-5","nextPromptCustomApiKey":"sk-ant-1234567890abcdef"}`)
-	postPrefs(p, `{"nextPromptEngineMode":"inherit","nextPromptCustomBaseUrl":"","nextPromptCustomModel":""}`)
+	// 5. Configure Smart Translation dedicated Anthropic engine, then switch back to inherit with legacy empty fields
+	postPrefs(p, `{"translateEngineMode":"anthropic","translateCustomBaseUrl":"https://api.anthropic.com","translateCustomModel":"claude-sonnet-5-5","translateCustomApiKey":"sk-ant-1234567890abcdef"}`)
+	postPrefs(p, `{"translateEngineMode":"inherit","translateCustomBaseUrl":"","translateCustomModel":""}`)
 
 	// 6. Reload from disk via a fresh Proxy instance (simulates gateway restart)
 	pReload := NewProxy(inspector.NewInspector(time.Second))
 	st := getPrefs(pReload)
 
-	// Verify per-provider translation profiles survived switching to builtin and gateway restart
+	// Verify per-provider primary profiles survived switching to builtin and gateway restart
 	if got := st.ProviderProfiles[AIAssistEngineOpenAI]; got.BaseURL != "https://api.deepseek.com/v1" || got.Model != "deepseek-chat" {
 		t.Fatalf("expected persisted openai provider profile, got %+v", got)
 	}
 	if got := st.ProviderProfiles[AIAssistEngineGemini]; got.BaseURL != "https://gemini-proxy.example.com" || got.Model != "gemini-3.8-flash" {
 		t.Fatalf("expected persisted gemini provider profile, got %+v", got)
 	}
-	// Verify Next-Prompt provider profile survived switching to inherit
-	if got := st.NextPromptProviderProfiles[AIAssistEngineAnthropic]; got.BaseURL != "https://api.anthropic.com" || got.Model != "claude-sonnet-5-5" {
-		t.Fatalf("expected persisted next-prompt anthropic profile, got %+v", got)
+	// Verify Smart Translation provider profile survived switching to inherit
+	if got := st.TranslateProviderProfiles[AIAssistEngineAnthropic]; got.BaseURL != "https://api.anthropic.com" || got.Model != "claude-sonnet-5-5" {
+		t.Fatalf("expected persisted translate anthropic profile, got %+v", got)
 	}
 	// Verify per-slot profiles preserved BOTH my-relay AND DeepSeek under OpenAI
 	if got := st.SlotProfiles["openai|https://my-relay.example.com"]; got.BaseURL != "https://my-relay.example.com/v1" || got.Model != "hy-mt2-1.8b" {
@@ -2371,10 +2501,10 @@ func TestAIAssistEngineProfiles_PersistAcrossSwitchesAndReload(t *testing.T) {
 		t.Fatalf("expected minimal switch back to openai to restore deepseek profile & key, got %+v", stBackOpenAI)
 	}
 
-	// 8. Minimal switch-back for Next-Prompt to anthropic restores Anthropic config without leaking OpenAI URL
-	stBackNP := postPrefs(pReload, `{"nextPromptEngineMode":"anthropic"}`)
-	if stBackNP.Prefs.NextPromptCustomBaseURL != "https://api.anthropic.com" || stBackNP.Prefs.NextPromptCustomModel != "claude-sonnet-5-5" || !stBackNP.NextPromptHasCustomAPIKey || !stBackNP.NextPromptUsingCustomEngine {
-		t.Fatalf("expected minimal next-prompt switch back to anthropic to restore profile & key, got %+v", stBackNP)
+	// 8. Minimal switch-back for Smart Translation to anthropic restores Anthropic config without leaking OpenAI URL
+	stBackTr := postPrefs(pReload, `{"translateEngineMode":"anthropic"}`)
+	if stBackTr.Prefs.TranslateCustomBaseURL != "https://api.anthropic.com" || stBackTr.Prefs.TranslateCustomModel != "claude-sonnet-5-5" || !stBackTr.TranslateHasCustomAPIKey || !stBackTr.TranslateUsingCustomEngine {
+		t.Fatalf("expected minimal translate switch back to anthropic to restore profile & key, got %+v", stBackTr)
 	}
 }
 

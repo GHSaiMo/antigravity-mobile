@@ -900,7 +900,7 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 		Translations: make(map[string]string),
 	}
 
-	if p == nil || len(req.Items) == 0 || !p.IsAIAssistAvailable() {
+	if p == nil || len(req.Items) == 0 || !p.IsTranslationAvailable() {
 		writeJSONOK(w, result)
 		return
 	}
@@ -1238,7 +1238,7 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 			chunkPrompt := buildStepDetailBatchPrompt(chunkTexts, targetLang, targetLangName)
 
 			primaryCtx, primaryCancel := context.WithTimeout(context.Background(), stepDetailTranslateTimeout)
-			rawResp, chunkModel, primaryErr := p.CallLSModelResponse(primaryCtx, chunkPrompt, nil)
+			rawResp, chunkModel, primaryErr := p.CallTranslationModelResponse(primaryCtx, chunkPrompt, nil)
 			primaryCancel()
 			usedModel = chunkModel
 			llmCalls++
@@ -1277,7 +1277,7 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 						}
 						recovered++
 						singleCtx, singleCancel := context.WithTimeout(context.Background(), stepDetailTranslateTimeout)
-						sResp, sModel, sErr := p.CallLSModelResponse(singleCtx, buildSingleItemDirectPrompt(singleText, targetLang, targetLangName), nil)
+						sResp, sModel, sErr := p.CallTranslationModelResponse(singleCtx, buildSingleItemDirectPrompt(singleText, targetLang, targetLangName), nil)
 						singleCancel()
 						llmCalls++
 						totalUsage.Add(sModel.Usage)
@@ -1331,10 +1331,10 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 				}
 			}
 			if len(missingTexts) > 0 {
-				if fb := p.ResolveAIAssistFallbackModel(context.Background(), usedModel.Enum); fb != nil {
+				if fb := p.ResolveTranslationFallbackModel(context.Background(), usedModel.Enum); fb != nil {
 					fbCtx, fbCancel := context.WithTimeout(context.Background(), stepDetailFallbackTimeout)
 					fbPrompt := buildStepDetailBatchPrompt(missingTexts, targetLang, targetLangName)
-					fbResp, fbUsed, fbErr := p.CallLSModelResponse(fbCtx, fbPrompt, fb)
+					fbResp, fbUsed, fbErr := p.CallTranslationModelResponse(fbCtx, fbPrompt, fb)
 					fbCancel()
 					llmCalls++
 					totalUsage.Add(fbUsed.Usage)
@@ -1401,7 +1401,7 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 		lt.mu.Unlock()
 		sd.mu.Unlock()
 
-		engMode, prov, mdl := p.activeAIAssistEngineLogMeta(usedModel)
+		engMode, prov, mdl := p.activeTranslationEngineLogMeta(usedModel)
 		status := "ok"
 		errStr := ""
 		if translatedNow == 0 {

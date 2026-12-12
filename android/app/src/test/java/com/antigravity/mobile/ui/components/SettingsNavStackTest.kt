@@ -74,6 +74,19 @@ class SettingsNavStackTest {
         assertFalse(backToAi.shouldDismissSheet)
         assertEquals(SettingsSubpage.AI_ASSIST, backToAi.nextStack.current)
 
+        // Smart Translation L2 -> Translation Engine L3 -> quick-jump to Primary AI Assist Engine L4 -> pop step-by-step
+        val translateJumpStack = SettingsNavStack()
+            .push(SettingsSubpage.SMART_TRANSLATION)
+            .push(SettingsSubpage.SMART_TRANSLATION_ENGINE)
+            .push(SettingsSubpage.AI_ASSIST_ENGINE)
+        assertEquals(4, translateJumpStack.depth)
+        assertEquals(SettingsSubpage.SMART_TRANSLATION.title, translateJumpStack.backLabelFor(2))
+        assertEquals(SettingsSubpage.SMART_TRANSLATION_ENGINE.title, translateJumpStack.backLabelFor(3))
+        val backToTrEngine = translateJumpStack.pop()
+        assertEquals(SettingsSubpage.SMART_TRANSLATION_ENGINE, backToTrEngine.nextStack.current)
+        val backToSmartTr = backToTrEngine.nextStack.pop()
+        assertEquals(SettingsSubpage.SMART_TRANSLATION, backToSmartTr.nextStack.current)
+
         val soundsStack = SettingsNavStack().push(SettingsSubpage.NOTIFICATION_SOUNDS)
         assertEquals(SettingsSubpage.MAIN.title, soundsStack.backLabelFor(1))
         val backToMain = soundsStack.pop()

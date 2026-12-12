@@ -267,18 +267,32 @@ func inferProviderLabel(mode, baseURL string) string {
 	}
 }
 
-func (p *Proxy) activeAIAssistEngineLogMeta(usedModel AIAssistModelInfo) (engineMode, provider, model string) {
+func (p *Proxy) activeTranslationEngineLogMeta(usedModel AIAssistModelInfo) (engineMode, provider, model string) {
 	prefs := p.AIAssistPrefs()
-	engineMode = normalizeAIAssistEngineMode(prefs.EngineMode)
-	provider = inferProviderLabel(engineMode, prefs.CustomBaseURL)
+	trMode := normalizeTranslateEngineMode(prefs.TranslateEngineMode)
+	var baseURL, customModel string
+	if trMode == "" {
+		engineMode = normalizeAIAssistEngineMode(prefs.EngineMode)
+		baseURL = prefs.CustomBaseURL
+		customModel = prefs.CustomModel
+	} else {
+		engineMode = trMode
+		baseURL = prefs.TranslateCustomBaseURL
+		customModel = prefs.TranslateCustomModel
+	}
+	provider = inferProviderLabel(engineMode, baseURL)
 	if strings.TrimSpace(usedModel.Name) != "" {
 		model = strings.TrimSpace(usedModel.Name)
 	} else if strings.TrimSpace(usedModel.ID) != "" {
 		model = strings.TrimSpace(usedModel.ID)
 	} else if engineMode != AIAssistEngineBuiltin {
-		model = strings.TrimSpace(prefs.CustomModel)
+		model = strings.TrimSpace(customModel)
 	}
 	return engineMode, provider, model
+}
+
+func (p *Proxy) activeAIAssistEngineLogMeta(usedModel AIAssistModelInfo) (engineMode, provider, model string) {
+	return p.activeTranslationEngineLogMeta(usedModel)
 }
 
 func inferClientFromRequest(r *http.Request, explicit string) string {
@@ -321,7 +335,7 @@ func (p *Proxy) recordTranslationLog(entry TranslationLogEntry) {
 		entry.CascadeID = shortCascadeID(entry.CascadeID)
 	}
 	if entry.EngineMode == "" || entry.Provider == "" {
-		mode, prov, mdl := p.activeAIAssistEngineLogMeta(AIAssistModelInfo{})
+		mode, prov, mdl := p.activeTranslationEngineLogMeta(AIAssistModelInfo{})
 		if entry.EngineMode == "" {
 			entry.EngineMode = mode
 		}

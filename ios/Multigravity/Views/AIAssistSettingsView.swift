@@ -4,7 +4,6 @@ import UIKit
 struct AIAssistSettingsView: View {
     @State private var manager = AIAssistManager.shared
     @State private var settings = AppSettings.shared
-    @State private var showTranslationLogsSheet: Bool = false
 
     private var rehydrateScopeSummary: String {
         let count = manager.prefs.rehydrateScopePaths.count
@@ -17,6 +16,140 @@ struct AIAssistSettingsView: View {
             return String(localized: "全部项目")
         }
     }
+
+    var body: some View {
+        Form {
+            // MARK: - 1. 下一步提示词建议 (全语种可见)
+            Section(
+                header: Text("提示词建议"),
+                footer: Text("存在审批卡片、Proceed/Continue 按钮或输入框已有草稿时自动隐藏，避免打扰。")
+            ) {
+                Toggle(isOn: Binding(
+                    get: { manager.prefs.nextPromptEnabled },
+                    set: { newVal in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task { await manager.setNextPromptEnabled(newVal) }
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("下一步提示词建议")
+                        Text("每轮回复完成后轻量预测 1 条建议胶囊")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .disabled(settings.isDemoMode || !manager.isAvailable)
+            }
+
+            // MARK: - 2. 压缩后上下文回灌 (Post-Compact Rehydration)
+            Section(
+                header: Text("长会话防失忆"),
+                footer: Text(
+                    manager.rehydrateHookInstalled
+                        ? String(localized: "已通过本机 PreInvocation Hook 注册。对话发生压缩后，自动回灌用户目标、近期摘要与活跃工作区文件，并自动脱敏凭据。")
+                        : String(localized: "开启后由网关向本机 ~/.gemini/config/hooks.json 注册轻量级 PreInvocation Hook，零额外依赖、仅在压缩后触发。")
+                )
+            ) {
+                Toggle(isOn: Binding(
+                    get: { manager.prefs.postCompactRehydrateEnabled },
+                    set: { newVal in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task { await manager.setPostCompactRehydrateEnabled(newVal) }
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("压缩后自动回灌上下文")
+                        Text("长对话触发 /compact 后自动恢复工作脉络与关键文件")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .disabled(settings.isDemoMode)
+
+                if manager.prefs.postCompactRehydrateEnabled {
+                    NavigationLink {
+                        RehydrateScopeSettingsView()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(String(localized: "生效范围"))
+                            Spacer(minLength: 8)
+                            Text(rehydrateScopeSummary)
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .disabled(settings.isDemoMode)
+                }
+
+                NavigationLink {
+                    LifecycleHooksViewerView()
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(String(localized: "生命周期 Hooks"))
+                        Spacer(minLength: 8)
+                        Text(String(localized: "查看与启停"))
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .disabled(settings.isDemoMode)
+            }
+
+            // MARK: - 3. 主推理引擎（用于预测提示词，非英语客户端的智能翻译默认跟随此引擎）
+            Section(
+                header: Text(String(localized: "推理引擎")),
+                footer: Text(mainEngineFooterText)
+            ) {
+                NavigationLink {
+                    AIAssistEngineSettingsView(target: .assist)
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(String(localized: "推理引擎"))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
+                            .layoutPriority(1)
+                        Spacer(minLength: 8)
+                        Text(manager.engineSummaryLabel)
+                            .font(.subheadline)
+                            .foregroundColor(manager.usingCustomEngine ? .indigo : .secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
+                    }
+                }
+            }
+        }
+        .navigationTitle("智能辅助")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await manager.fetchStatus()
+        }
+    }
+
+    private var mainEngineFooterText: String {
+        if let err = manager.syncError {
+            return err
+        }
+        if settings.isDemoMode {
+            return String(localized: "演示模式下仅预览开关状态，配对网关后实时生效。")
+        }
+        if !manager.isAvailable && manager.prefs.resolvedEngineMode == .builtin {
+            return String(localized: "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可点进上方配置自有 API Key 继续使用全部智能辅助能力。")
+        }
+        if !manager.isAvailable {
+            return String(localized: "请点进上方配置自有 API Key 后使用智能辅助；除非您主动选择 Antigravity 内置通道，否则不会使用内置接口。")
+        }
+        return String(localized: "在二级页配置自有 API Key；除非主动选择 Antigravity 内置，否则不会默认启用内置通道。")
+    }
+}
+
+// MARK: - 一级子页：智能翻译（仅非英语客户端可见，聚合所有翻译开关、翻译通道与日志诊断）
+
+struct SmartTranslationSettingsView: View {
+    @State private var manager = AIAssistManager.shared
+    @State private var settings = AppSettings.shared
+    @State private var showTranslationLogsSheet: Bool = false
 
     private var devLang: DeviceTitleTargetLanguage { manager.deviceLanguage }
 
@@ -652,192 +785,112 @@ struct AIAssistSettingsView: View {
 
     var body: some View {
         Form {
-            // MARK: - 1. 智能翻译 (仅非英文用户可见，统一收拢四个翻译开关)
-            if manager.shouldShowSmartTranslation {
-                Section(
-                    header: Text(translationSectionHeader),
-                    footer: Text(translationSectionFooter)
-                ) {
-                    Toggle(isOn: Binding(
-                        get: { manager.prefs.titleTranslateEnabled },
-                        set: { newVal in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            Task { await manager.setTitleTranslateEnabled(newVal) }
-                        }
-                    )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(titleToggleLabel)
-                            Text(titleToggleSubtitle)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    .disabled(settings.isDemoMode || !manager.isAvailable)
-
-                    Toggle(isOn: Binding(
-                        get: { manager.prefs.chapterTitleTranslateEnabled },
-                        set: { newVal in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            Task { await manager.setChapterTitleTranslateEnabled(newVal) }
-                        }
-                    )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(chapterToggleLabel)
-                            Text(chapterToggleSubtitle)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    .disabled(settings.isDemoMode || !manager.isAvailable)
-
-                    Toggle(isOn: Binding(
-                        get: { manager.prefs.liveStatusTranslateEnabled },
-                        set: { newVal in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            Task { await manager.setLiveStatusTranslateEnabled(newVal) }
-                        }
-                    )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(liveStatusToggleLabel)
-                            Text(liveStatusToggleSubtitle)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    .disabled(settings.isDemoMode || !manager.isAvailable)
-
-                    Toggle(isOn: Binding(
-                        get: { manager.prefs.stepDetailTranslateEnabled },
-                        set: { newVal in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            Task { await manager.setStepDetailTranslateEnabled(newVal) }
-                        }
-                    )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(stepDetailToggleLabel)
-                            Text(stepDetailToggleSubtitle)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    .disabled(settings.isDemoMode || !manager.isAvailable)
-
-                    Toggle(isOn: Binding(
-                        get: { manager.prefs.swarmTranslateEnabled },
-                        set: { newVal in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            Task { await manager.setSwarmTranslateEnabled(newVal) }
-                        }
-                    )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(swarmToggleLabel)
-                            Text(swarmToggleSubtitle)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    .disabled(settings.isDemoMode || !manager.isAvailable)
-
-                    Toggle(isOn: Binding(
-                        get: { manager.prefs.voiceSummaryTranslateEnabled },
-                        set: { newVal in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            Task { await manager.setVoiceSummaryTranslateEnabled(newVal) }
-                        }
-                    )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(voiceSummaryToggleLabel)
-                            Text(voiceSummaryToggleSubtitle)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    .disabled(settings.isDemoMode || !manager.isAvailable)
-                }
-            }
-
-            // MARK: - 2. 下一步提示词建议 (全语种可见)
+            // MARK: - 1. 智能翻译开关（统一收拢 6 项翻译开关）
             Section(
-                header: Text("提示词建议"),
-                footer: Text("存在审批卡片、Proceed/Continue 按钮或输入框已有草稿时自动隐藏，避免打扰。")
+                header: Text(translationSectionHeader),
+                footer: Text(translationSectionFooter)
             ) {
                 Toggle(isOn: Binding(
-                    get: { manager.prefs.nextPromptEnabled },
+                    get: { manager.prefs.titleTranslateEnabled },
                     set: { newVal in
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        Task { await manager.setNextPromptEnabled(newVal) }
+                        Task { await manager.setTitleTranslateEnabled(newVal) }
                     }
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("下一步提示词建议")
-                        Text("每轮回复完成后轻量预测 1 条建议胶囊")
+                        Text(titleToggleLabel)
+                        Text(titleToggleSubtitle)
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                 }
-                .disabled(settings.isDemoMode || !manager.isNextPromptAvailable)
-            }
+                .disabled(settings.isDemoMode || !manager.isTranslationAvailable)
 
-            // MARK: - 3. 压缩后上下文回灌 (Post-Compact Rehydration)
-            Section(
-                header: Text("长会话防失忆"),
-                footer: Text(
-                    manager.rehydrateHookInstalled
-                        ? String(localized: "已通过本机 PreInvocation Hook 注册。对话发生压缩后，自动回灌用户目标、近期摘要与活跃工作区文件，并自动脱敏凭据。")
-                        : String(localized: "开启后由网关向本机 ~/.gemini/config/hooks.json 注册轻量级 PreInvocation Hook，零额外依赖、仅在压缩后触发。")
-                )
-            ) {
                 Toggle(isOn: Binding(
-                    get: { manager.prefs.postCompactRehydrateEnabled },
+                    get: { manager.prefs.chapterTitleTranslateEnabled },
                     set: { newVal in
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        Task { await manager.setPostCompactRehydrateEnabled(newVal) }
+                        Task { await manager.setChapterTitleTranslateEnabled(newVal) }
                     }
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("压缩后自动回灌上下文")
-                        Text("长对话触发 /compact 后自动恢复工作脉络与关键文件")
+                        Text(chapterToggleLabel)
+                        Text(chapterToggleSubtitle)
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                 }
-                .disabled(settings.isDemoMode)
+                .disabled(settings.isDemoMode || !manager.isTranslationAvailable)
 
-                if manager.prefs.postCompactRehydrateEnabled {
-                    NavigationLink {
-                        RehydrateScopeSettingsView()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text(String(localized: "生效范围"))
-                            Spacer(minLength: 8)
-                            Text(rehydrateScopeSummary)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                        }
+                Toggle(isOn: Binding(
+                    get: { manager.prefs.liveStatusTranslateEnabled },
+                    set: { newVal in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task { await manager.setLiveStatusTranslateEnabled(newVal) }
                     }
-                    .disabled(settings.isDemoMode)
-                }
-
-                NavigationLink {
-                    LifecycleHooksViewerView()
-                } label: {
-                    HStack(spacing: 8) {
-                        Text(String(localized: "生命周期 Hooks"))
-                        Spacer(minLength: 8)
-                        Text(String(localized: "查看与启停"))
-                            .font(.subheadline)
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(liveStatusToggleLabel)
+                        Text(liveStatusToggleSubtitle)
+                            .font(.caption)
                             .foregroundColor(.secondary)
-                            .lineLimit(1)
                     }
                 }
-                .disabled(settings.isDemoMode)
+                .disabled(settings.isDemoMode || !manager.isTranslationAvailable)
+
+                Toggle(isOn: Binding(
+                    get: { manager.prefs.stepDetailTranslateEnabled },
+                    set: { newVal in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task { await manager.setStepDetailTranslateEnabled(newVal) }
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(stepDetailToggleLabel)
+                        Text(stepDetailToggleSubtitle)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .disabled(settings.isDemoMode || !manager.isTranslationAvailable)
+
+                Toggle(isOn: Binding(
+                    get: { manager.prefs.swarmTranslateEnabled },
+                    set: { newVal in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task { await manager.setSwarmTranslateEnabled(newVal) }
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(swarmToggleLabel)
+                        Text(swarmToggleSubtitle)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .disabled(settings.isDemoMode || !manager.isTranslationAvailable)
+
+                Toggle(isOn: Binding(
+                    get: { manager.prefs.voiceSummaryTranslateEnabled },
+                    set: { newVal in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task { await manager.setVoiceSummaryTranslateEnabled(newVal) }
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(voiceSummaryToggleLabel)
+                        Text(voiceSummaryToggleSubtitle)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .disabled(settings.isDemoMode || !manager.isTranslationAvailable)
             }
 
-            // MARK: - 4. 推理通道（翻译与提示词建议可独立选型）
+            // MARK: - 2. 翻译推理通道（默认跟随智能辅助主引擎，也可单独覆盖）
             Section(
                 header: Text(String(localized: "推理通道")),
-                footer: Text(mainEngineFooterText)
+                footer: Text(translateEngineFooterText)
             ) {
                 NavigationLink {
                     AIAssistEngineSettingsView(target: .translation)
@@ -848,33 +901,16 @@ struct AIAssistSettingsView: View {
                             .minimumScaleFactor(0.84)
                             .layoutPriority(1)
                         Spacer(minLength: 8)
-                        Text(manager.engineSummaryLabel)
+                        Text(manager.translateEngineSummaryLabel)
                             .font(.subheadline)
-                            .foregroundColor(manager.usingCustomEngine ? .indigo : .secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.84)
-                    }
-                }
-
-                NavigationLink {
-                    AIAssistEngineSettingsView(target: .nextPrompt)
-                } label: {
-                    HStack(spacing: 8) {
-                        Text(String(localized: "提示词建议通道"))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.84)
-                            .layoutPriority(1)
-                        Spacer(minLength: 8)
-                        Text(manager.nextPromptEngineSummaryLabel)
-                            .font(.subheadline)
-                            .foregroundColor((!manager.prefs.nextPromptFollowsTranslation && manager.nextPromptUsingCustomEngine) ? .indigo : .secondary)
+                            .foregroundColor((!manager.prefs.translateFollowsPrimary && manager.translateUsingCustomEngine) ? .indigo : .secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.84)
                     }
                 }
             }
 
-            // MARK: - 5. 翻译日志与触发模块诊断
+            // MARK: - 3. 翻译日志与触发模块诊断
             Section {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -899,7 +935,7 @@ struct AIAssistSettingsView: View {
                 Text(String(localized: "查看每次翻译的来源端、触发模块、模型通道、耗时、缓存命中与原文译文样本（不含 API Key）。"))
             }
         }
-        .navigationTitle("智能辅助")
+        .navigationTitle(translationSectionHeader)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showTranslationLogsSheet) {
             AIAssistTranslationLogsSheet()
@@ -912,32 +948,38 @@ struct AIAssistSettingsView: View {
         }
     }
 
-    private var mainEngineFooterText: String {
+    private var translateEngineFooterText: String {
         if let err = manager.syncError {
             return err
         }
         if settings.isDemoMode {
             return String(localized: "演示模式下仅预览开关状态，配对网关后实时生效。")
         }
-        if !manager.isAvailable && manager.prefs.resolvedEngineMode == .builtin {
-            return String(localized: "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可点进上方配置自有 API Key 继续使用全部智能辅助能力。")
+        if manager.prefs.translateFollowsPrimary {
+            if manager.isAvailable {
+                return String(localized: "当前跟随「智能辅助」主引擎运行，无需重复填写 API Key；也可点进上方单独指定翻译模型。")
+            }
+            return String(localized: "当前跟随「智能辅助」主引擎，但主引擎尚未配置；请点进上方前往配置主引擎，或直接选择独立翻译通道。")
         }
-        if !manager.isAvailable {
-            return String(localized: "请点进上方配置自有 API Key 后开启翻译；除非您主动选择 Antigravity 内置通道，否则不会使用内置接口。")
+        if !manager.isTranslationAvailable && manager.prefs.resolvedTranslateEngineMode == .builtin {
+            return String(localized: "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可点进上方配置自有 API Key 或切回跟随主引擎。")
         }
-        return String(localized: "在二级页配置自有 API Key；除非主动选择 Antigravity 内置，否则不会默认启用内置通道。")
+        if !manager.isTranslationAvailable {
+            return String(localized: "当前独立翻译通道尚未配置有效 API Key，请点进上方补全凭据或切换为跟随智能辅助引擎。")
+        }
+        return String(localized: "当前智能翻译已独立指定推理通道，与「智能辅助」主引擎互不影响。")
     }
 }
 
 // MARK: - 二级子页：推理通道与自有 API Key 配置
 
 struct AIAssistEngineSettingsView: View {
-    var target: AIAssistChannelTarget = .translation
+    var target: AIAssistChannelTarget = .assist
 
     @State private var manager = AIAssistManager.shared
     @State private var settings = AppSettings.shared
 
-    @State private var followTranslationChannel: Bool = false
+    @State private var followPrimaryChannel: Bool = false
     @State private var selectedEngineMode: AIAssistEngineMode = .openai
     @State private var draftApiKey: String = ""
     @State private var draftBaseURL: String = ""
@@ -945,8 +987,8 @@ struct AIAssistEngineSettingsView: View {
     @State private var revealApiKey: Bool = false
     @State private var showRemoteModelSheet: Bool = false
 
-    private var isNextPromptTarget: Bool {
-        target == .nextPrompt
+    private var isTranslationTarget: Bool {
+        target == .translation
     }
 
     private var activeProviderSpec: AIAssistProviderSpec? {
@@ -966,7 +1008,7 @@ struct AIAssistEngineSettingsView: View {
     }
 
     private var currentSlotSavedMaskedKey: String? {
-        manager.savedMaskedKey(for: selectedEngineMode, baseURL: draftBaseURL)
+        manager.savedMaskedKey(for: selectedEngineMode, baseURL: draftBaseURL, target: target)
     }
 
     private var hasCachedRemoteModelsForCurrentSlot: Bool {
@@ -989,8 +1031,8 @@ struct AIAssistEngineSettingsView: View {
     }
 
     private var selectedProviderTitle: String {
-        if isNextPromptTarget && followTranslationChannel {
-            return String(localized: "跟随翻译通道")
+        if isTranslationTarget && followPrimaryChannel {
+            return String(localized: "跟随智能辅助引擎")
         }
         if let spec = activeProviderSpec {
             return localizedProviderTitle(for: spec)
@@ -999,7 +1041,7 @@ struct AIAssistEngineSettingsView: View {
     }
 
     private var activeEffectiveModelText: String {
-        isNextPromptTarget ? manager.nextPromptModelName : manager.modelName
+        isTranslationTarget ? manager.translateEngineActiveDisplayText : manager.engineSummaryLabel
     }
 
     var body: some View {
@@ -1015,12 +1057,12 @@ struct AIAssistEngineSettingsView: View {
                         .layoutPriority(1)
                     Spacer(minLength: 8)
                     Menu {
-                        if isNextPromptTarget {
-                            let inheritTitle = String(localized: "跟随翻译通道")
+                        if isTranslationTarget {
+                            let inheritTitle = String(localized: "跟随智能辅助引擎")
                             Button {
-                                selectFollowTranslation()
+                                selectFollowPrimary()
                             } label: {
-                                if followTranslationChannel {
+                                if followPrimaryChannel {
                                     Label(inheritTitle, systemImage: "checkmark")
                                 } else {
                                     Text(inheritTitle)
@@ -1033,7 +1075,7 @@ struct AIAssistEngineSettingsView: View {
                             Button {
                                 selectEngineMode(mode)
                             } label: {
-                                if !followTranslationChannel && selectedEngineMode == mode {
+                                if !followPrimaryChannel && selectedEngineMode == mode {
                                     Label(title, systemImage: "checkmark")
                                 } else {
                                     Text(title)
@@ -1068,7 +1110,75 @@ struct AIAssistEngineSettingsView: View {
                         .multilineTextAlignment(.trailing)
                 }
 
-                if !followTranslationChannel && selectedEngineMode == .builtin {
+                if isTranslationTarget && followPrimaryChannel {
+                    let isPrimaryReady = manager.isAvailable
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: isPrimaryReady ? "link.circle.fill" : "exclamationmark.circle.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(isPrimaryReady ? .indigo : .orange)
+                            .padding(.top, 1)
+                        Text(
+                            isPrimaryReady
+                                ? String(localized: "当前翻译跟随「智能辅助」主引擎运行，无需重复填写 API Key。")
+                                : String(localized: "当前翻译跟随「智能辅助」主引擎，但主引擎尚未配置。您可以直接前往配置主引擎，或在上方选择独立翻译服务商。")
+                        )
+                        .font(.system(size: 12.5))
+                        .foregroundColor(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background((isPrimaryReady ? Color.indigo : Color.orange).opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke((isPrimaryReady ? Color.indigo : Color.orange).opacity(0.32), lineWidth: 0.7)
+                    )
+                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+
+                    if !manager.prefs.translateFollowsPrimary {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            Task {
+                                await manager.updateCustomEngine(
+                                    target: .translation,
+                                    followPrimary: true,
+                                    mode: .builtin,
+                                    baseURL: "",
+                                    model: "",
+                                    newApiKey: nil,
+                                    testConnection: false
+                                )
+                            }
+                        } label: {
+                            Text(String(localized: "保存为跟随智能辅助引擎"))
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.indigo)
+                        .disabled(settings.isDemoMode)
+                    }
+
+                    if !manager.isAvailable {
+                        NavigationLink {
+                            AIAssistEngineSettingsView(target: .assist)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                Text(String(localized: "前往配置智能辅助主引擎"))
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.84)
+                            }
+                            .foregroundColor(.indigo)
+                        }
+                        .disabled(settings.isDemoMode)
+                    }
+                }
+
+                if !followPrimaryChannel && selectedEngineMode == .builtin {
                     let serverNotice = (manager.providerSpec(for: .builtin)?.notice ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                     let noticeText = serverNotice.isEmpty
                         ? String(localized: "说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。")
@@ -1093,36 +1203,13 @@ struct AIAssistEngineSettingsView: View {
                     .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
                 }
 
-                if isNextPromptTarget && followTranslationChannel && !manager.prefs.nextPromptFollowsTranslation {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        Task {
-                            await manager.updateCustomEngine(
-                                target: .nextPrompt,
-                                followTranslation: true,
-                                mode: .builtin,
-                                baseURL: "",
-                                model: "",
-                                newApiKey: nil,
-                                testConnection: false
-                            )
-                        }
-                    } label: {
-                        Text(String(localized: "保存为跟随翻译通道"))
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.indigo)
-                    .disabled(settings.isDemoMode)
-                } else if !followTranslationChannel && selectedEngineMode == .builtin && (isNextPromptTarget ? (manager.prefs.nextPromptFollowsTranslation || manager.prefs.resolvedNextPromptEngineMode != .builtin) : (manager.prefs.resolvedEngineMode != .builtin)) {
+                if !followPrimaryChannel && selectedEngineMode == .builtin && (isTranslationTarget ? (manager.prefs.translateFollowsPrimary || manager.prefs.resolvedTranslateEngineMode != .builtin) : (manager.prefs.resolvedEngineMode != .builtin)) {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         Task {
                             await manager.updateCustomEngine(
                                 target: target,
-                                followTranslation: false,
+                                followPrimary: false,
                                 mode: .builtin,
                                 baseURL: "",
                                 model: "",
@@ -1142,7 +1229,7 @@ struct AIAssistEngineSettingsView: View {
                 }
             }
 
-            if !followTranslationChannel && selectedEngineMode != .builtin {
+            if !followPrimaryChannel && selectedEngineMode != .builtin {
                 if !gatewayEndpointPresets.isEmpty {
                     Section(header: Text(String(localized: "网关下发的服务商预设"))) {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -1203,7 +1290,7 @@ struct AIAssistEngineSettingsView: View {
                                         Task {
                                             await manager.updateCustomEngine(
                                                 target: target,
-                                                followTranslation: false,
+                                                followPrimary: false,
                                                 mode: selectedEngineMode,
                                                 baseURL: draftBaseURL,
                                                 model: draftModel,
@@ -1430,7 +1517,7 @@ struct AIAssistEngineSettingsView: View {
                 }
             }
         }
-        .navigationTitle(isNextPromptTarget ? String(localized: "提示词建议通道") : String(localized: "翻译推理通道"))
+        .navigationTitle(isTranslationTarget ? String(localized: "翻译推理通道") : String(localized: "推理引擎"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showRemoteModelSheet) {
             AIAssistRemoteModelPickerSheet(
@@ -1488,27 +1575,31 @@ struct AIAssistEngineSettingsView: View {
         if settings.isDemoMode {
             return String(localized: "演示模式下仅预览开关状态，配对网关后实时生效。")
         }
+        if isTranslationTarget && followPrimaryChannel {
+            return String(localized: "智能翻译默认跟随「智能辅助」主引擎，也可在上方选择独立服务商与更轻量的翻译模型。")
+        }
         if selectedEngineMode != .builtin {
             return String(localized: "API Key 仅以 0600 文件权限保存在您的电脑本机网关（~/.multigravity/ai_assist_prefs.json），按服务商与域名独立隔离、不回传明文，也不会在切换域名或厂商时复用。")
         }
-        if !manager.isAvailable {
+        let targetAvail = isTranslationTarget ? manager.isTranslationAvailable : manager.isAvailable
+        if !targetAvail {
             return String(localized: "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可在上方切换为自有 API Key 继续使用全部智能辅助能力。")
         }
         return String(localized: "当前已手动选择 Antigravity 内置通道执行；建议优先配置自有 API Key 独立计费。")
     }
 
-    private func selectFollowTranslation() {
-        guard !followTranslationChannel else { return }
-        followTranslationChannel = true
+    private func selectFollowPrimary() {
+        guard !followPrimaryChannel else { return }
+        followPrimaryChannel = true
         manager.clearTestFeedback()
         manager.clearRemoteModels()
         draftApiKey = ""
     }
 
     private func selectEngineMode(_ newMode: AIAssistEngineMode) {
-        let wasFollowing = followTranslationChannel
+        let wasFollowing = followPrimaryChannel
         guard wasFollowing || selectedEngineMode != newMode else { return }
-        followTranslationChannel = false
+        followPrimaryChannel = false
         selectedEngineMode = newMode
         // 安全红线：切换下拉框仅修改本地草稿，绝不自动 POST 网关，防止跨厂商复用/泄露 Key。
         manager.clearTestFeedback()
@@ -1526,14 +1617,14 @@ struct AIAssistEngineSettingsView: View {
     }
 
     private func syncDraftFieldsFromManager() {
-        if isNextPromptTarget {
-            followTranslationChannel = manager.prefs.nextPromptFollowsTranslation
-            selectedEngineMode = followTranslationChannel ? .openai : manager.prefs.resolvedNextPromptEngineMode
+        if isTranslationTarget {
+            followPrimaryChannel = manager.prefs.translateFollowsPrimary
+            selectedEngineMode = followPrimaryChannel ? .openai : manager.prefs.resolvedTranslateEngineMode
             let spec = manager.providerSpec(for: selectedEngineMode)
-            let saved = manager.savedProfile(for: selectedEngineMode, target: .nextPrompt)
-            draftBaseURL = (saved?.baseUrl ?? manager.prefs.nextPromptCustomBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            draftModel = (saved?.model ?? manager.prefs.nextPromptCustomModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if !followTranslationChannel && selectedEngineMode != .builtin {
+            let saved = manager.savedProfile(for: selectedEngineMode, target: .translation)
+            draftBaseURL = (saved?.baseUrl ?? manager.prefs.translateCustomBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            draftModel = (saved?.model ?? manager.prefs.translateCustomModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !followPrimaryChannel && selectedEngineMode != .builtin {
                 if draftBaseURL.isEmpty {
                     draftBaseURL = spec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder
                 }
@@ -1542,10 +1633,10 @@ struct AIAssistEngineSettingsView: View {
                 }
             }
         } else {
-            followTranslationChannel = false
+            followPrimaryChannel = false
             selectedEngineMode = manager.prefs.resolvedEngineMode
             let spec = manager.providerSpec(for: selectedEngineMode)
-            let saved = manager.savedProfile(for: selectedEngineMode, target: .translation)
+            let saved = manager.savedProfile(for: selectedEngineMode, target: .assist)
             draftBaseURL = (saved?.baseUrl ?? manager.prefs.customBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             draftModel = (saved?.model ?? manager.prefs.customModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if selectedEngineMode != .builtin {
@@ -1565,7 +1656,7 @@ struct AIAssistEngineSettingsView: View {
         Task {
             await manager.updateCustomEngine(
                 target: target,
-                followTranslation: isNextPromptTarget && followTranslationChannel,
+                followPrimary: isTranslationTarget && followPrimaryChannel,
                 mode: selectedEngineMode,
                 baseURL: draftBaseURL,
                 model: draftModel,

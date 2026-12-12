@@ -24,6 +24,11 @@ const (
 	AIAssistEngineGemini    = "gemini"
 	AIAssistEngineOpenAI    = "openai"
 	AIAssistEngineAnthropic = "anthropic"
+
+	// CurrentAIAssistEngineSchemaVersion marks the v2 engine topology where:
+	//   - EngineMode / CustomBaseURL / CustomModel = primary AI Assist engine (Next-Prompt & general assist)
+	//   - TranslateEngineMode / TranslateCustom*   = optional Smart Translation override ("" = follow primary)
+	CurrentAIAssistEngineSchemaVersion = 2
 )
 
 // AIAssistPrefs holds gateway-persisted, cross-device AI Assist preferences.
@@ -46,13 +51,20 @@ type AIAssistPrefs struct {
 	PostCompactRehydrateScope    string   `json:"postCompactRehydrateScope,omitempty"` // ""/"all", "include", "exclude"
 	PostCompactRehydratePaths    []string `json:"postCompactRehydratePaths,omitempty"` // normalized absolute workspace root paths
 
+	// Primary AI Assist engine (drives Next-Prompt suggestions and general AI Assist; Smart Translation follows this by default).
 	EngineMode    string `json:"engineMode,omitempty"`    // ""/"openai" (default custom API), "gemini", "anthropic", or explicit "builtin"
 	CustomBaseURL string `json:"customBaseUrl,omitempty"` // Optional custom endpoint URL
 	CustomModel   string `json:"customModel,omitempty"`   // Optional custom model ID
 
-	NextPromptEngineMode    string `json:"nextPromptEngineMode,omitempty"`    // "" (inherit translation engine), "builtin", "gemini", "openai", "anthropic"
-	NextPromptCustomBaseURL string `json:"nextPromptCustomBaseUrl,omitempty"` // Optional custom endpoint URL for Next-Prompt suggestions
-	NextPromptCustomModel   string `json:"nextPromptCustomModel,omitempty"`   // Optional custom model ID for Next-Prompt suggestions
+	// Smart Translation engine (defaults to "" = inherit/follow the primary AI Assist engine).
+	TranslateEngineMode    string `json:"translateEngineMode,omitempty"`    // "" (follow primary AI Assist engine), "builtin", "gemini", "openai", "anthropic"
+	TranslateCustomBaseURL string `json:"translateCustomBaseUrl,omitempty"` // Optional custom endpoint URL for Smart Translation
+	TranslateCustomModel   string `json:"translateCustomModel,omitempty"`   // Optional custom model ID for Smart Translation
+
+	// Deprecated v1 fields kept empty after v2 migration for wire compatibility with older clients.
+	NextPromptEngineMode    string `json:"nextPromptEngineMode,omitempty"`
+	NextPromptCustomBaseURL string `json:"nextPromptCustomBaseUrl,omitempty"`
+	NextPromptCustomModel   string `json:"nextPromptCustomModel,omitempty"`
 }
 
 // AIAssistPrefsPatch supports partial updates from mobile/web settings clients.
@@ -76,8 +88,14 @@ type AIAssistPrefsPatch struct {
 	CustomModel    *string `json:"customModel,omitempty"`
 	CustomAPIKey   *string `json:"customApiKey,omitempty"` // "" clears key for target (provider, origin) slot; non-empty saves to slot; nil preserves slot
 	TestConnection *bool   `json:"testConnection,omitempty"`
-	TestTarget     *string `json:"testTarget,omitempty"` // ""/"translate" or "next_prompt"
+	TestTarget     *string `json:"testTarget,omitempty"` // ""/"assist"/"next_prompt" (primary AI Assist engine) or "translate" (Smart Translation engine)
 
+	TranslateEngineMode    *string `json:"translateEngineMode,omitempty"`
+	TranslateCustomBaseURL *string `json:"translateCustomBaseUrl,omitempty"`
+	TranslateCustomModel   *string `json:"translateCustomModel,omitempty"`
+	TranslateCustomAPIKey  *string `json:"translateCustomApiKey,omitempty"`
+
+	// Deprecated v1 fields tolerated on load/migration so legacy configs and older clients never fail decoding.
 	NextPromptEngineMode    *string `json:"nextPromptEngineMode,omitempty"`
 	NextPromptCustomBaseURL *string `json:"nextPromptCustomBaseUrl,omitempty"`
 	NextPromptCustomModel   *string `json:"nextPromptCustomModel,omitempty"`
@@ -117,6 +135,7 @@ type AIAssistEngineProfile struct {
 
 // AIAssistStatusResponse is returned by GET and POST /gateway/ai-assist/prefs.
 type AIAssistStatusResponse struct {
+	EngineSchemaVersion    int           `json:"engineSchemaVersion"`
 	Prefs                  AIAssistPrefs `json:"prefs"`
 	ModelID                string        `json:"modelId"`
 	ModelName              string        `json:"modelName"`
@@ -128,12 +147,21 @@ type AIAssistStatusResponse struct {
 	HasCustomAPIKey            bool                             `json:"hasCustomApiKey"`
 	MaskedAPIKey               string                           `json:"maskedApiKey,omitempty"`
 	SavedKeySlots              map[string]string                `json:"savedKeySlots,omitempty"`              // "<mode>|<scheme>://<host>" -> masked preview
-	ProviderProfiles           map[string]AIAssistEngineProfile `json:"providerProfiles,omitempty"`           // "<mode>" -> last saved translation profile
-	NextPromptProviderProfiles map[string]AIAssistEngineProfile `json:"nextPromptProviderProfiles,omitempty"` // "<mode>" -> last saved next-prompt profile
+	ProviderProfiles           map[string]AIAssistEngineProfile `json:"providerProfiles,omitempty"`           // "<mode>" -> last saved primary AI Assist profile
+	TranslateProviderProfiles  map[string]AIAssistEngineProfile `json:"translateProviderProfiles,omitempty"`  // "<mode>" -> last saved Smart Translation profile
+	NextPromptProviderProfiles map[string]AIAssistEngineProfile `json:"nextPromptProviderProfiles,omitempty"` // Legacy alias mirroring ProviderProfiles
 	SlotProfiles               map[string]AIAssistEngineProfile `json:"slotProfiles,omitempty"`               // "<mode>|<scheme>://<host>" -> last saved host profile
 	UsingCustomEngine          bool                             `json:"usingCustomEngine"`
 	Providers                  []AIAssistProviderSpec           `json:"providers,omitempty"`
 
+	TranslateModelID           string `json:"translateModelId,omitempty"`
+	TranslateModelName         string `json:"translateModelName,omitempty"`
+	TranslateAvailable         bool   `json:"translateAvailable"`
+	TranslateHasCustomAPIKey   bool   `json:"translateHasCustomApiKey"`
+	TranslateMaskedAPIKey      string `json:"translateMaskedApiKey,omitempty"`
+	TranslateUsingCustomEngine bool   `json:"translateUsingCustomEngine"`
+
+	// Legacy fields mirrored from primary AI Assist engine so older clients keep working seamlessly.
 	NextPromptModelID           string `json:"nextPromptModelId,omitempty"`
 	NextPromptModelName         string `json:"nextPromptModelName,omitempty"`
 	NextPromptAvailable         bool   `json:"nextPromptAvailable"`
@@ -147,30 +175,32 @@ type AIAssistStatusResponse struct {
 }
 
 type aiAssistPrefsDisk struct {
+	EngineSchemaVersion       int                              `json:"engineSchemaVersion,omitempty"`
 	AIAssistPrefs
-	CustomAPIKeys              map[string]string                `json:"customApiKeys,omitempty"`
-	ProviderProfiles           map[string]AIAssistEngineProfile `json:"providerProfiles,omitempty"`
-	NextPromptProviderProfiles map[string]AIAssistEngineProfile `json:"nextPromptProviderProfiles,omitempty"`
-	SlotProfiles               map[string]AIAssistEngineProfile `json:"slotProfiles,omitempty"`
-	EnvKeySuppressed           bool                             `json:"envKeySuppressed,omitempty"`
+	CustomAPIKeys             map[string]string                `json:"customApiKeys,omitempty"`
+	ProviderProfiles          map[string]AIAssistEngineProfile `json:"providerProfiles,omitempty"`
+	TranslateProviderProfiles map[string]AIAssistEngineProfile `json:"translateProviderProfiles,omitempty"`
+	SlotProfiles              map[string]AIAssistEngineProfile `json:"slotProfiles,omitempty"`
+	EnvKeySuppressed          bool                             `json:"envKeySuppressed,omitempty"`
 }
 
 type aiAssistPrefsStore struct {
-	mu                         sync.RWMutex
-	loaded                     bool
-	path                       string
-	prefs                      AIAssistPrefs
-	customAPIKeys              map[string]string
-	providerProfiles           map[string]AIAssistEngineProfile
-	nextPromptProviderProfiles map[string]AIAssistEngineProfile
-	slotProfiles               map[string]AIAssistEngineProfile
-	envKeySuppressed           bool
+	mu                        sync.RWMutex
+	loaded                    bool
+	path                      string
+	engineSchemaVersion       int
+	prefs                     AIAssistPrefs
+	customAPIKeys             map[string]string
+	providerProfiles          map[string]AIAssistEngineProfile
+	translateProviderProfiles map[string]AIAssistEngineProfile
+	slotProfiles              map[string]AIAssistEngineProfile
+	envKeySuppressed          bool
 }
 
 type aiAssistProfileMaps struct {
-	provider           map[string]AIAssistEngineProfile
-	nextPromptProvider map[string]AIAssistEngineProfile
-	slot               map[string]AIAssistEngineProfile
+	provider          map[string]AIAssistEngineProfile
+	translateProvider map[string]AIAssistEngineProfile
+	slot              map[string]AIAssistEngineProfile
 }
 
 const maxSavedAIAssistSlotProfiles = 32
@@ -209,7 +239,7 @@ func normalizeAIAssistEngineMode(raw string) string {
 	}
 }
 
-func normalizeNextPromptEngineMode(raw string) string {
+func normalizeTranslateEngineMode(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", AIAssistEngineInherit, "same", "follow":
 		return ""
@@ -224,6 +254,11 @@ func normalizeNextPromptEngineMode(raw string) string {
 	default:
 		return ""
 	}
+}
+
+// normalizeNextPromptEngineMode is kept as an alias for v1 -> v2 migration parsing.
+func normalizeNextPromptEngineMode(raw string) string {
+	return normalizeTranslateEngineMode(raw)
 }
 
 func defaultBaseURLForAIAssistMode(mode string) string {
@@ -390,8 +425,8 @@ func (s *aiAssistPrefsStore) pruneSlotProfilesLocked() {
 			protected[slot] = struct{}{}
 		}
 	}
-	if npM := normalizeNextPromptEngineMode(s.prefs.NextPromptEngineMode); isCustomAIAssistMode(npM) {
-		if slot := normalizeAIAssistOriginKey(npM, s.prefs.NextPromptCustomBaseURL); slot != "" {
+	if trM := normalizeTranslateEngineMode(s.prefs.TranslateEngineMode); isCustomAIAssistMode(trM) {
+		if slot := normalizeAIAssistOriginKey(trM, s.prefs.TranslateCustomBaseURL); slot != "" {
 			protected[slot] = struct{}{}
 		}
 	}
@@ -400,7 +435,7 @@ func (s *aiAssistPrefsStore) pruneSlotProfilesLocked() {
 			protected[slot] = struct{}{}
 		}
 	}
-	for mode, prof := range s.nextPromptProviderProfiles {
+	for mode, prof := range s.translateProviderProfiles {
 		if slot := normalizeAIAssistOriginKey(mode, prof.BaseURL); slot != "" {
 			protected[slot] = struct{}{}
 		}
@@ -471,12 +506,13 @@ func (s *aiAssistPrefsStore) saveLocked() error {
 		}
 	}
 	diskPayload := aiAssistPrefsDisk{
-		AIAssistPrefs:              s.prefs,
-		CustomAPIKeys:              keysCopy,
-		ProviderProfiles:           cloneProfileMap(s.providerProfiles),
-		NextPromptProviderProfiles: cloneProfileMap(s.nextPromptProviderProfiles),
-		SlotProfiles:               cloneProfileMap(s.slotProfiles),
-		EnvKeySuppressed:           s.envKeySuppressed,
+		EngineSchemaVersion:       CurrentAIAssistEngineSchemaVersion,
+		AIAssistPrefs:             s.prefs,
+		CustomAPIKeys:             keysCopy,
+		ProviderProfiles:          cloneProfileMap(s.providerProfiles),
+		TranslateProviderProfiles: cloneProfileMap(s.translateProviderProfiles),
+		SlotProfiles:              cloneProfileMap(s.slotProfiles),
+		EnvKeySuppressed:          s.envKeySuppressed,
 	}
 	data, err := json.MarshalIndent(diskPayload, "", "  ")
 	if err != nil {
@@ -500,10 +536,11 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 		return
 	}
 	s.path = wantPath
+	s.engineSchemaVersion = CurrentAIAssistEngineSchemaVersion
 	s.prefs = defaultAIAssistPrefs()
 	s.customAPIKeys = make(map[string]string)
 	s.providerProfiles = make(map[string]AIAssistEngineProfile)
-	s.nextPromptProviderProfiles = make(map[string]AIAssistEngineProfile)
+	s.translateProviderProfiles = make(map[string]AIAssistEngineProfile)
 	s.slotProfiles = make(map[string]AIAssistEngineProfile)
 	s.envKeySuppressed = false
 	if envKey := defaultEnvAIAssistAPIKey(); envKey != "" {
@@ -518,10 +555,12 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 		return
 	}
 	var disk struct {
+		EngineSchemaVersion        int                              `json:"engineSchemaVersion,omitempty"`
 		AIAssistPrefsPatch
 		TitleTranslateEnabledAt    string                           `json:"titleTranslateEnabledAt,omitempty"`
 		CustomAPIKeys              map[string]string                `json:"customApiKeys,omitempty"`
 		ProviderProfiles           map[string]AIAssistEngineProfile `json:"providerProfiles,omitempty"`
+		TranslateProviderProfiles  map[string]AIAssistEngineProfile `json:"translateProviderProfiles,omitempty"`
 		NextPromptProviderProfiles map[string]AIAssistEngineProfile `json:"nextPromptProviderProfiles,omitempty"`
 		SlotProfiles               map[string]AIAssistEngineProfile `json:"slotProfiles,omitempty"`
 		EnvKeySuppressed           bool                             `json:"envKeySuppressed,omitempty"`
@@ -549,11 +588,20 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 			}
 		}
 	}
+	for rawMode, prof := range disk.TranslateProviderProfiles {
+		mode := normalizeTranslateEngineMode(rawMode)
+		if isCustomAIAssistMode(mode) {
+			if clean, ok := sanitizeAIAssistEngineProfile(prof); ok {
+				s.translateProviderProfiles[mode] = clean
+			}
+		}
+	}
+	legacyNPProfiles := make(map[string]AIAssistEngineProfile)
 	for rawMode, prof := range disk.NextPromptProviderProfiles {
 		mode := normalizeNextPromptEngineMode(rawMode)
 		if isCustomAIAssistMode(mode) {
 			if clean, ok := sanitizeAIAssistEngineProfile(prof); ok {
-				s.nextPromptProviderProfiles[mode] = clean
+				legacyNPProfiles[mode] = clean
 			}
 		}
 	}
@@ -570,9 +618,74 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	if disk.EnvKeySuppressed && disk.EngineMode == nil {
 		s.prefs.EngineMode = ""
 	}
-	// Apply persisted top-level fields without mutating disk profile maps during load, then backfill
-	// legacy single-slot configs into providerProfiles/slotProfiles automatically on upgrade.
+	// Apply persisted top-level fields without mutating disk profile maps during load, then migrate
+	// v1 engine topology (translation primary + nextPrompt override) -> v2 (AI Assist primary + translate override).
 	applyAIAssistPrefsPatch(&s.prefs, s.customAPIKeys, nil, &s.envKeySuppressed, disk.AIAssistPrefsPatch)
+
+	needsMigrationSave := false
+	if disk.EngineSchemaVersion < CurrentAIAssistEngineSchemaVersion {
+		legacyNPMode := ""
+		if disk.NextPromptEngineMode != nil {
+			legacyNPMode = normalizeNextPromptEngineMode(*disk.NextPromptEngineMode)
+		}
+		legacyNPURL := ""
+		if disk.NextPromptCustomBaseURL != nil {
+			legacyNPURL = strings.TrimSpace(*disk.NextPromptCustomBaseURL)
+		}
+		legacyNPModel := ""
+		if disk.NextPromptCustomModel != nil {
+			legacyNPModel = strings.TrimSpace(*disk.NextPromptCustomModel)
+		}
+
+		if legacyNPMode != "" && normalizeTranslateEngineMode(s.prefs.TranslateEngineMode) == "" {
+			// v1 user configured a dedicated Next-Prompt engine B alongside a Translation engine A:
+			// preserve both engines seamlessly by moving A -> translate override and promoting B -> primary AI Assist.
+			oldPrimaryMode := normalizeAIAssistEngineMode(s.prefs.EngineMode)
+			oldPrimaryURL := s.prefs.CustomBaseURL
+			oldPrimaryModel := s.prefs.CustomModel
+
+			s.prefs.TranslateEngineMode = oldPrimaryMode
+			if oldPrimaryMode == AIAssistEngineBuiltin {
+				s.prefs.TranslateCustomBaseURL = ""
+				s.prefs.TranslateCustomModel = ""
+			} else {
+				s.prefs.TranslateCustomBaseURL = oldPrimaryURL
+				s.prefs.TranslateCustomModel = oldPrimaryModel
+			}
+
+			s.prefs.EngineMode = legacyNPMode
+			if legacyNPMode == AIAssistEngineBuiltin {
+				s.prefs.CustomBaseURL = ""
+				s.prefs.CustomModel = ""
+				s.envKeySuppressed = true
+			} else {
+				s.prefs.CustomBaseURL = legacyNPURL
+				s.prefs.CustomModel = legacyNPModel
+			}
+
+			for mode, prof := range s.providerProfiles {
+				if _, exists := s.translateProviderProfiles[mode]; !exists {
+					s.translateProviderProfiles[mode] = prof
+				}
+			}
+			for mode, prof := range legacyNPProfiles {
+				s.providerProfiles[mode] = prof
+			}
+		} else {
+			// v1 single-engine user (nextPrompt followed translation): primary stays primary and translation follows primary.
+			for mode, prof := range legacyNPProfiles {
+				if _, exists := s.providerProfiles[mode]; !exists {
+					s.providerProfiles[mode] = prof
+				}
+			}
+		}
+		s.prefs.NextPromptEngineMode = ""
+		s.prefs.NextPromptCustomBaseURL = ""
+		s.prefs.NextPromptCustomModel = ""
+		s.engineSchemaVersion = CurrentAIAssistEngineSchemaVersion
+		needsMigrationSave = true
+	}
+
 	if isCustomAIAssistMode(s.prefs.EngineMode) {
 		if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: s.prefs.CustomBaseURL, Model: s.prefs.CustomModel}); ok {
 			if _, exists := s.providerProfiles[s.prefs.EngineMode]; !exists {
@@ -585,12 +698,12 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 			}
 		}
 	}
-	if npMode := normalizeNextPromptEngineMode(s.prefs.NextPromptEngineMode); isCustomAIAssistMode(npMode) {
-		if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: s.prefs.NextPromptCustomBaseURL, Model: s.prefs.NextPromptCustomModel}); ok {
-			if _, exists := s.nextPromptProviderProfiles[npMode]; !exists {
-				s.nextPromptProviderProfiles[npMode] = clean
+	if trMode := normalizeTranslateEngineMode(s.prefs.TranslateEngineMode); isCustomAIAssistMode(trMode) {
+		if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: s.prefs.TranslateCustomBaseURL, Model: s.prefs.TranslateCustomModel}); ok {
+			if _, exists := s.translateProviderProfiles[trMode]; !exists {
+				s.translateProviderProfiles[trMode] = clean
 			}
-			if slot := normalizeAIAssistOriginKey(npMode, clean.BaseURL); slot != "" {
+			if slot := normalizeAIAssistOriginKey(trMode, clean.BaseURL); slot != "" {
 				if _, exists := s.slotProfiles[slot]; !exists {
 					s.slotProfiles[slot] = clean
 				}
@@ -603,10 +716,13 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 		} else {
 			// Backfill a "now" watermark on upgrade so previously existing conversations are never rewritten.
 			s.prefs.TitleTranslateEnabledAt = time.Now().UTC().Format(time.RFC3339Nano)
-			_ = s.saveLocked()
+			needsMigrationSave = true
 		}
 	} else {
 		s.prefs.TitleTranslateEnabledAt = ""
+	}
+	if needsMigrationSave {
+		_ = s.saveLocked()
 	}
 }
 
@@ -754,15 +870,15 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 		}
 	}
 
-	nextPromptPatchTouched := patch.NextPromptEngineMode != nil || patch.NextPromptCustomBaseURL != nil || patch.NextPromptCustomModel != nil || patch.NextPromptCustomAPIKey != nil
-	if nextPromptPatchTouched {
-		prevNPMode := normalizeNextPromptEngineMode(dst.NextPromptEngineMode)
-		if profiles != nil && isCustomAIAssistMode(prevNPMode) {
-			if prevClean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: dst.NextPromptCustomBaseURL, Model: dst.NextPromptCustomModel}); ok {
-				if _, exists := profiles.nextPromptProvider[prevNPMode]; !exists {
-					profiles.nextPromptProvider[prevNPMode] = prevClean
+	translatePatchTouched := patch.TranslateEngineMode != nil || patch.TranslateCustomBaseURL != nil || patch.TranslateCustomModel != nil || patch.TranslateCustomAPIKey != nil
+	if translatePatchTouched {
+		prevTrMode := normalizeTranslateEngineMode(dst.TranslateEngineMode)
+		if profiles != nil && isCustomAIAssistMode(prevTrMode) {
+			if prevClean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: dst.TranslateCustomBaseURL, Model: dst.TranslateCustomModel}); ok {
+				if _, exists := profiles.translateProvider[prevTrMode]; !exists {
+					profiles.translateProvider[prevTrMode] = prevClean
 				}
-				if prevSlot := normalizeAIAssistOriginKey(prevNPMode, prevClean.BaseURL); prevSlot != "" {
+				if prevSlot := normalizeAIAssistOriginKey(prevTrMode, prevClean.BaseURL); prevSlot != "" {
 					if _, exists := profiles.slot[prevSlot]; !exists {
 						profiles.slot[prevSlot] = prevClean
 					}
@@ -770,44 +886,44 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 			}
 		}
 
-		if patch.NextPromptEngineMode != nil {
-			dst.NextPromptEngineMode = normalizeNextPromptEngineMode(*patch.NextPromptEngineMode)
+		if patch.TranslateEngineMode != nil {
+			dst.TranslateEngineMode = normalizeTranslateEngineMode(*patch.TranslateEngineMode)
 		}
 
-		newNPMode := normalizeNextPromptEngineMode(dst.NextPromptEngineMode)
-		if patch.NextPromptEngineMode != nil && newNPMode != prevNPMode && isCustomAIAssistMode(newNPMode) {
+		newTrMode := normalizeTranslateEngineMode(dst.TranslateEngineMode)
+		if patch.TranslateEngineMode != nil && newTrMode != prevTrMode && isCustomAIAssistMode(newTrMode) {
 			var restored AIAssistEngineProfile
 			if profiles != nil {
 				var ok bool
-				restored, ok = profiles.nextPromptProvider[newNPMode]
+				restored, ok = profiles.translateProvider[newTrMode]
 				if !ok {
-					restored = profiles.provider[newNPMode]
+					restored = profiles.provider[newTrMode]
 				}
 			}
-			if patch.NextPromptCustomBaseURL == nil {
-				dst.NextPromptCustomBaseURL = restored.BaseURL
+			if patch.TranslateCustomBaseURL == nil {
+				dst.TranslateCustomBaseURL = restored.BaseURL
 			}
-			if patch.NextPromptCustomModel == nil {
-				dst.NextPromptCustomModel = restored.Model
+			if patch.TranslateCustomModel == nil {
+				dst.TranslateCustomModel = restored.Model
 			}
 		}
 
-		if patch.NextPromptCustomBaseURL != nil {
-			u := strings.TrimSpace(*patch.NextPromptCustomBaseURL)
+		if patch.TranslateCustomBaseURL != nil {
+			u := strings.TrimSpace(*patch.TranslateCustomBaseURL)
 			if len(u) <= 512 {
-				dst.NextPromptCustomBaseURL = u
+				dst.TranslateCustomBaseURL = u
 			}
 		}
-		if patch.NextPromptCustomModel != nil {
-			m := strings.TrimSpace(*patch.NextPromptCustomModel)
+		if patch.TranslateCustomModel != nil {
+			m := strings.TrimSpace(*patch.TranslateCustomModel)
 			if len(m) <= 128 {
-				dst.NextPromptCustomModel = m
+				dst.TranslateCustomModel = m
 			}
 		}
-		if patch.NextPromptCustomAPIKey != nil && keys != nil {
-			k := strings.TrimSpace(*patch.NextPromptCustomAPIKey)
-			if isCustomAIAssistMode(newNPMode) {
-				slot := normalizeAIAssistOriginKey(newNPMode, dst.NextPromptCustomBaseURL)
+		if patch.TranslateCustomAPIKey != nil && keys != nil {
+			k := strings.TrimSpace(*patch.TranslateCustomAPIKey)
+			if isCustomAIAssistMode(newTrMode) {
+				slot := normalizeAIAssistOriginKey(newTrMode, dst.TranslateCustomBaseURL)
 				if slot != "" {
 					if k == "" {
 						delete(keys, slot)
@@ -818,10 +934,10 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 			}
 		}
 
-		if profiles != nil && isCustomAIAssistMode(newNPMode) {
-			setProfileEntry(profiles.nextPromptProvider, newNPMode, dst.NextPromptCustomBaseURL, dst.NextPromptCustomModel)
-			if slot := normalizeAIAssistOriginKey(newNPMode, dst.NextPromptCustomBaseURL); slot != "" {
-				if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: dst.NextPromptCustomBaseURL, Model: dst.NextPromptCustomModel}); ok {
+		if profiles != nil && isCustomAIAssistMode(newTrMode) {
+			setProfileEntry(profiles.translateProvider, newTrMode, dst.TranslateCustomBaseURL, dst.TranslateCustomModel)
+			if slot := normalizeAIAssistOriginKey(newTrMode, dst.TranslateCustomBaseURL); slot != "" {
+				if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: dst.TranslateCustomBaseURL, Model: dst.TranslateCustomModel}); ok {
 					profiles.slot[slot] = clean
 				}
 			}
@@ -854,11 +970,11 @@ func (s *aiAssistPrefsStore) GetWithSecret() (AIAssistPrefs, string, map[string]
 	return cloneAIAssistPrefs(s.prefs), activeKey, maskedSlots
 }
 
-func (s *aiAssistPrefsStore) GetProfiles() (providerProfiles, nextPromptProviderProfiles, slotProfiles map[string]AIAssistEngineProfile) {
+func (s *aiAssistPrefsStore) GetProfiles() (providerProfiles, translateProviderProfiles, slotProfiles map[string]AIAssistEngineProfile) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
-	return cloneProfileMap(s.providerProfiles), cloneProfileMap(s.nextPromptProviderProfiles), cloneProfileMap(s.slotProfiles)
+	return cloneProfileMap(s.providerProfiles), cloneProfileMap(s.translateProviderProfiles), cloneProfileMap(s.slotProfiles)
 }
 
 // GetKeyForSlot returns the persisted API key ONLY if an exact (mode, origin) slot matches.
@@ -880,9 +996,9 @@ func (s *aiAssistPrefsStore) Update(patch AIAssistPrefsPatch) (AIAssistPrefs, er
 	s.ensureLoadedLocked()
 	wasEnabled := s.prefs.TitleTranslateEnabled
 	applyAIAssistPrefsPatch(&s.prefs, s.customAPIKeys, &aiAssistProfileMaps{
-		provider:           s.providerProfiles,
-		nextPromptProvider: s.nextPromptProviderProfiles,
-		slot:               s.slotProfiles,
+		provider:          s.providerProfiles,
+		translateProvider: s.translateProviderProfiles,
+		slot:              s.slotProfiles,
 	}, &s.envKeySuppressed, patch)
 	if s.prefs.TitleTranslateEnabled {
 		if !wasEnabled || strings.TrimSpace(s.prefs.TitleTranslateEnabledAt) == "" {
@@ -922,7 +1038,7 @@ func (p *Proxy) aiAssistPrefsWithSecret() (AIAssistPrefs, string, map[string]str
 	return p.aiAssistPrefs.GetWithSecret()
 }
 
-func (p *Proxy) aiAssistProfiles() (providerProfiles, nextPromptProviderProfiles, slotProfiles map[string]AIAssistEngineProfile) {
+func (p *Proxy) aiAssistProfiles() (providerProfiles, translateProviderProfiles, slotProfiles map[string]AIAssistEngineProfile) {
 	if p == nil {
 		return nil, nil, nil
 	}
@@ -931,7 +1047,7 @@ func (p *Proxy) aiAssistProfiles() (providerProfiles, nextPromptProviderProfiles
 
 func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 	prefs, apiKey, maskedSlots := p.aiAssistPrefsWithSecret()
-	providerProfiles, nextPromptProviderProfiles, slotProfiles := p.aiAssistProfiles()
+	providerProfiles, translateProviderProfiles, slotProfiles := p.aiAssistProfiles()
 	uiLang := resolveRequestUILang(r)
 	model := p.ResolveAIAssistModel(r.Context())
 	var resolvedLang, resolvedLangName string
@@ -941,18 +1057,24 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 		resolvedLang, resolvedLangName = normalizeTitleTargetLang(resolveRequestNativeLocale(r), "")
 	}
 	_, _, _, _, _, customActive := p.activeCustomAIAssistConfig()
-	npModel := p.ResolveNextPromptModel(r.Context())
-	npMode := normalizeNextPromptEngineMode(prefs.NextPromptEngineMode)
-	npCustomActive := customActive
-	npApiKey := apiKey
-	if npMode == AIAssistEngineBuiltin {
-		npCustomActive = false
-		npApiKey = ""
-	} else if npMode != "" {
-		var npSecret string
-		_, npSecret, _, _, _, npCustomActive = p.activeCustomNextPromptConfig()
-		npApiKey = npSecret
+	mainAvail := p.IsAIAssistAvailable()
+	hasMainKey := strings.TrimSpace(apiKey) != ""
+	maskedMainKey := maskSecretAPIKey(apiKey)
+
+	trModel := p.ResolveTranslationModel(r.Context())
+	trMode := normalizeTranslateEngineMode(prefs.TranslateEngineMode)
+	trCustomActive := customActive
+	trApiKey := apiKey
+	if trMode == AIAssistEngineBuiltin {
+		trCustomActive = false
+		trApiKey = ""
+	} else if trMode != "" {
+		var trSecret string
+		_, trSecret, _, _, _, trCustomActive = p.activeCustomTranslationConfig()
+		trApiKey = trSecret
 	}
+	trAvail := p.IsTranslationAvailable()
+
 	providers := enrichAIAssistProviderSpecsWithSaved(
 		buildAIAssistProviderSpecsForLang(uiLang),
 		slotProfiles,
@@ -960,30 +1082,38 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 		prefs.EngineMode,
 		prefs.CustomBaseURL,
 		providerProfiles,
-		nextPromptProviderProfiles,
+		translateProviderProfiles,
 	)
 	return AIAssistStatusResponse{
+		EngineSchemaVersion:         CurrentAIAssistEngineSchemaVersion,
 		Prefs:                       prefs,
 		ModelID:                     model.ID,
 		ModelName:                   model.Name,
 		ResolvedLang:                resolvedLang,
 		ResolvedLangName:            resolvedLangName,
-		Available:                   p.IsAIAssistAvailable(),
+		Available:                   mainAvail,
 		RehydrateHookInstalled:      IsPostCompactRehydrateHookInstalled(),
-		HasCustomAPIKey:             strings.TrimSpace(apiKey) != "",
-		MaskedAPIKey:                maskSecretAPIKey(apiKey),
+		HasCustomAPIKey:             hasMainKey,
+		MaskedAPIKey:                maskedMainKey,
 		SavedKeySlots:               maskedSlots,
 		ProviderProfiles:            providerProfiles,
-		NextPromptProviderProfiles:  nextPromptProviderProfiles,
+		TranslateProviderProfiles:   translateProviderProfiles,
+		NextPromptProviderProfiles:  providerProfiles,
 		SlotProfiles:                slotProfiles,
 		UsingCustomEngine:           customActive,
 		Providers:                   providers,
-		NextPromptModelID:           npModel.ID,
-		NextPromptModelName:         npModel.Name,
-		NextPromptAvailable:         p.IsNextPromptAvailable(),
-		NextPromptHasCustomAPIKey:   strings.TrimSpace(npApiKey) != "",
-		NextPromptMaskedAPIKey:      maskSecretAPIKey(npApiKey),
-		NextPromptUsingCustomEngine: npCustomActive,
+		TranslateModelID:            trModel.ID,
+		TranslateModelName:          trModel.Name,
+		TranslateAvailable:          trAvail,
+		TranslateHasCustomAPIKey:    strings.TrimSpace(trApiKey) != "",
+		TranslateMaskedAPIKey:       maskSecretAPIKey(trApiKey),
+		TranslateUsingCustomEngine:  trCustomActive,
+		NextPromptModelID:           model.ID,
+		NextPromptModelName:         model.Name,
+		NextPromptAvailable:         mainAvail,
+		NextPromptHasCustomAPIKey:   hasMainKey,
+		NextPromptMaskedAPIKey:      maskedMainKey,
+		NextPromptUsingCustomEngine: customActive,
 	}
 }
 
@@ -1001,23 +1131,26 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		}
 		// Reject oversized fields explicitly instead of silently dropping them.
 		if (patch.CustomBaseURL != nil && len(strings.TrimSpace(*patch.CustomBaseURL)) > 512) ||
+			(patch.TranslateCustomBaseURL != nil && len(strings.TrimSpace(*patch.TranslateCustomBaseURL)) > 512) ||
 			(patch.NextPromptCustomBaseURL != nil && len(strings.TrimSpace(*patch.NextPromptCustomBaseURL)) > 512) {
 			writeJSONError(w, i18n.T20For(uiLang, "Base URL 长度不能超过 512 字符", "Base URL 長度不可超過 512 字元", "Base URL must not exceed 512 characters", "Base URL は 512 文字以内で入力してください", "Base URL 512 karakteri aşamaz", "Base URL không được vượt quá 512 ký tự", "Base URL은 512자를 초과할 수 없습니다", "A Base URL não pode exceder 512 caracteres", "Длина Base URL не может превышать 512 символов", "La URL base no puede superar los 512 caracteres", "Die Base-URL darf 512 Zeichen nicht überschreiten", "L'URL de base ne doit pas dépasser 512 caractères", "Base URL tidak boleh melebihi 512 karakter", "Base URL ต้องมีความยาวไม่เกิน 512 ตัวอักษร", "L'URL di base non può superare 512 caratteri", "Base URL nie może przekraczać 512 znaków", "يجب ألا يتجاوز طول Base URL 512 حرفاً", "Довжина Base URL не може перевищувати 512 символів", "אורך ה-Base URL לא יכול לעלות על 512 תווים", "Base URL tidak boleh melebihi 512 aksara"), http.StatusBadRequest)
 			return
 		}
 		if (patch.CustomModel != nil && len(strings.TrimSpace(*patch.CustomModel)) > 128) ||
+			(patch.TranslateCustomModel != nil && len(strings.TrimSpace(*patch.TranslateCustomModel)) > 128) ||
 			(patch.NextPromptCustomModel != nil && len(strings.TrimSpace(*patch.NextPromptCustomModel)) > 128) {
 			writeJSONError(w, i18n.T20For(uiLang, "模型 ID 长度不能超过 128 字符", "模型 ID 長度不可超過 128 字元", "Model ID must not exceed 128 characters", "モデル ID は 128 文字以内で入力してください", "Model ID 128 karakteri aşamaz", "ID mô hình không được vượt quá 128 ký tự", "모델 ID는 128자를 초과할 수 없습니다", "O ID do modelo não pode exceder 128 caracteres", "Длина ID модели не может превышать 128 символов", "El ID del modelo no puede superar los 128 caracteres", "Die Modell-ID darf 128 Zeichen nicht überschreiten", "L'ID du modèle ne doit pas dépasser 128 caractères", "ID model tidak boleh melebihi 128 karakter", "รหัสโมเดลต้องมีความยาวไม่เกิน 128 ตัวอักษร", "L'ID del modello non può superare 128 caratteri", "ID modelu nie może przekraczać 128 znaków", "يجب ألا يتجاوز طول معرّف النموذج 128 حرفاً", "Довжина ID моделі не може перевищувати 128 символів", "אורך מזהה המודל לא יכול לעלות על 128 תווים", "ID model tidak boleh melebihi 128 aksara"), http.StatusBadRequest)
 			return
 		}
 		if (patch.CustomAPIKey != nil && len(strings.TrimSpace(*patch.CustomAPIKey)) > 2048) ||
+			(patch.TranslateCustomAPIKey != nil && len(strings.TrimSpace(*patch.TranslateCustomAPIKey)) > 2048) ||
 			(patch.NextPromptCustomAPIKey != nil && len(strings.TrimSpace(*patch.NextPromptCustomAPIKey)) > 2048) {
 			writeJSONError(w, i18n.T20For(uiLang, "API Key 长度不能超过 2048 字符", "API Key 長度不可超過 2048 字元", "API Key must not exceed 2048 characters", "API Key は 2048 文字以内で入力してください", "API Key 2048 karakteri aşamaz", "API Key không được vượt quá 2048 ký tự", "API 키는 2048자를 초과할 수 없습니다", "A chave de API não pode exceder 2048 caracteres", "Длина API-ключа не может превышать 2048 символов", "La clave de API no puede superar los 2048 caracteres", "Der API-Schlüssel darf 2048 Zeichen nicht überschreiten", "La clé API ne doit pas dépasser 2048 caractères", "API Key tidak boleh melebihi 2048 karakter", "API Key ต้องมีความยาวไม่เกิน 2048 ตัวอักษร", "La chiave API non può superare 2048 caratteri", "Klucz API nie może przekraczać 2048 znaków", "يجب ألا يتجاوز طول API Key 2048 حرفاً", "Довжина API Key не може перевищувати 2048 символів", "אורך מפתח ה-API לא יכול לעלות על 2048 תווים", "Kunci API tidak boleh melebihi 2048 aksara"), http.StatusBadRequest)
 			return
 		}
 
 		prev, prevKey, _ := p.aiAssistPrefsWithSecret()
-		prevProviderProfiles, prevNPProviderProfiles, _ := p.aiAssistProfiles()
+		prevProviderProfiles, prevTrProviderProfiles, _ := p.aiAssistProfiles()
 
 		// Validate candidate baseURL BEFORE persisting to disk when configuring an external provider.
 		prevMode := normalizeAIAssistEngineMode(prev.EngineMode)
@@ -1038,23 +1171,23 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		prevNPMode := normalizeNextPromptEngineMode(prev.NextPromptEngineMode)
-		targetNPMode := prevNPMode
-		if patch.NextPromptEngineMode != nil {
-			targetNPMode = normalizeNextPromptEngineMode(*patch.NextPromptEngineMode)
+		prevTrMode := normalizeTranslateEngineMode(prev.TranslateEngineMode)
+		targetTrMode := prevTrMode
+		if patch.TranslateEngineMode != nil {
+			targetTrMode = normalizeTranslateEngineMode(*patch.TranslateEngineMode)
 		}
-		targetNPBaseURL := strings.TrimSpace(prev.NextPromptCustomBaseURL)
-		if patch.NextPromptCustomBaseURL != nil {
-			targetNPBaseURL = strings.TrimSpace(*patch.NextPromptCustomBaseURL)
-		} else if patch.NextPromptEngineMode != nil && targetNPMode != prevNPMode && isCustomAIAssistMode(targetNPMode) {
-			if prof, ok := prevNPProviderProfiles[targetNPMode]; ok {
-				targetNPBaseURL = strings.TrimSpace(prof.BaseURL)
+		targetTrBaseURL := strings.TrimSpace(prev.TranslateCustomBaseURL)
+		if patch.TranslateCustomBaseURL != nil {
+			targetTrBaseURL = strings.TrimSpace(*patch.TranslateCustomBaseURL)
+		} else if patch.TranslateEngineMode != nil && targetTrMode != prevTrMode && isCustomAIAssistMode(targetTrMode) {
+			if prof, ok := prevTrProviderProfiles[targetTrMode]; ok {
+				targetTrBaseURL = strings.TrimSpace(prof.BaseURL)
 			} else {
-				targetNPBaseURL = strings.TrimSpace(prevProviderProfiles[targetNPMode].BaseURL)
+				targetTrBaseURL = strings.TrimSpace(prevProviderProfiles[targetTrMode].BaseURL)
 			}
 		}
-		if targetNPMode != "" && targetNPMode != AIAssistEngineBuiltin && targetNPBaseURL != "" {
-			if err := p.validateAIAssistBaseURL(targetNPBaseURL, r.Host, uiLang); err != nil {
+		if targetTrMode != "" && targetTrMode != AIAssistEngineBuiltin && targetTrBaseURL != "" {
+			if err := p.validateAIAssistBaseURL(targetTrBaseURL, r.Host, uiLang); err != nil {
 				writeJSONError(w, err.Error(), http.StatusBadRequest)
 				return
 			}
@@ -1072,12 +1205,20 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		} else if prev.TitleTranslateEnabled && !updated.TitleTranslateEnabled {
 			p.onTitleTranslateDisabled()
 		}
-		// If next-prompt suggestions were disabled or their engine changed, clear cached suggestions.
-		nextPromptEngineChanged := prev.NextPromptEngineMode != updated.NextPromptEngineMode ||
-			prev.NextPromptCustomBaseURL != updated.NextPromptCustomBaseURL ||
-			prev.NextPromptCustomModel != updated.NextPromptCustomModel ||
-			patch.NextPromptCustomAPIKey != nil
-		if (prev.NextPromptEnabled && !updated.NextPromptEnabled) || nextPromptEngineChanged {
+
+		engineChanged := prev.EngineMode != updated.EngineMode ||
+			prev.CustomBaseURL != updated.CustomBaseURL ||
+			prev.CustomModel != updated.CustomModel ||
+			prevKey != updatedKey ||
+			patch.CustomAPIKey != nil
+
+		translateEngineChanged := prev.TranslateEngineMode != updated.TranslateEngineMode ||
+			prev.TranslateCustomBaseURL != updated.TranslateCustomBaseURL ||
+			prev.TranslateCustomModel != updated.TranslateCustomModel ||
+			patch.TranslateCustomAPIKey != nil
+
+		// Next-Prompt directly consumes the primary AI Assist engine; clear cached predictions on disable or primary engine change.
+		if (prev.NextPromptEnabled && !updated.NextPromptEnabled) || engineChanged {
 			p.clearAllNextPromptCache()
 		}
 		// Sync ~/.gemini/config/hooks.json whenever PostCompactRehydrateEnabled is explicitly updated.
@@ -1093,28 +1234,23 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		engineChanged := prev.EngineMode != updated.EngineMode ||
-			prev.CustomBaseURL != updated.CustomBaseURL ||
-			prev.CustomModel != updated.CustomModel ||
-			prevKey != updatedKey
-
 		status := p.buildAIAssistStatus(r)
 		testPassed := true
 		if patch.TestConnection != nil && *patch.TestConnection {
 			tCtx, cancel := context.WithTimeout(r.Context(), 16*time.Second)
 			start := time.Now()
-			isNextPromptTest := patch.TestTarget != nil && strings.EqualFold(strings.TrimSpace(*patch.TestTarget), "next_prompt")
+			isTranslateTest := patch.TestTarget != nil && strings.EqualFold(strings.TrimSpace(*patch.TestTarget), "translate")
 			var (
 				reply     string
 				usedModel AIAssistModelInfo
 				testErr   error
 			)
 			redactKey := updatedKey
-			if isNextPromptTest {
-				if _, npSecret, _, _, _, _ := p.activeCustomNextPromptConfig(); npSecret != "" {
-					redactKey = npSecret
+			if isTranslateTest {
+				if _, trSecret, _, _, _, _ := p.activeCustomTranslationConfig(); trSecret != "" {
+					redactKey = trSecret
 				}
-				reply, usedModel, testErr = p.TestNextPromptConnectionForLang(tCtx, r.Host, uiLang)
+				reply, usedModel, testErr = p.TestTranslationConnectionForLang(tCtx, r.Host, uiLang)
 			} else {
 				reply, usedModel, testErr = p.TestAIAssistConnectionForLang(tCtx, r.Host, uiLang)
 			}
@@ -1135,14 +1271,15 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		effectiveTranslateEngineChanged := translateEngineChanged || (engineChanged && normalizeTranslateEngineMode(updated.TranslateEngineMode) == "")
 		// Only wake background translation streams after connection test passes (or when test was not requested).
-		if prev.TitleTranslateLang != updated.TitleTranslateLang || (engineChanged && testPassed) {
+		if prev.TitleTranslateLang != updated.TitleTranslateLang || (effectiveTranslateEngineChanged && testPassed) {
 			p.clearTitleTranslateBackoff()
 			p.clearLiveTextTranslateBackoff()
 		}
 		if prev.TitleTranslateEnabled != updated.TitleTranslateEnabled ||
 			prev.TitleTranslateLang != updated.TitleTranslateLang ||
-			(engineChanged && testPassed) {
+			(effectiveTranslateEngineChanged && testPassed) {
 			p.invalidateEnrichedListCache()
 		}
 		if prev.StepPlanTranslateEnabled != updated.StepPlanTranslateEnabled ||
@@ -1150,7 +1287,7 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			prev.ChapterTitleTranslateEnabled != updated.ChapterTitleTranslateEnabled ||
 			prev.SwarmTranslateEnabled != updated.SwarmTranslateEnabled ||
 			prev.TitleTranslateLang != updated.TitleTranslateLang ||
-			(engineChanged && testPassed) {
+			(effectiveTranslateEngineChanged && testPassed) {
 			p.liveTextTranslator.BumpPrefsVersion()
 			p.notifyAllStreamTouch()
 		}

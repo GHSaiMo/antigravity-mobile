@@ -3223,5 +3223,8 @@
   "今日语音听写额度已达上限": "Đã đạt giới hạn nhập liệu giọng nói hôm nay",
   "当前账号今日的语音听写配额已用完，明天会自动重置。": "Hạn mức nhập giọng nói hôm nay của tài khoản này đã hết và sẽ tự động đặt lại vào ngày mai.",
   "可先改用系统键盘语音听写或文字输入继续对话": "Hãy tạm dùng nhập giọng nói của bàn phím hệ thống hoặc gõ văn bản để tiếp tục",
-  "等待次日额度自动重置后再试": "Thử lại sau khi hạn mức tự động đặt lại vào ngày mai"
+  "等待次日额度自动重置后再试": "Thử lại sau khi hạn mức tự động đặt lại vào ngày mai",
+  "智能翻译": "Dịch thông minh",
+  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能辅助与智能翻译。": "Cấu hình quyền Agent, xem công cụ MCP và tùy chỉnh Trợ lý AI cùng Dịch thông minh.",
+  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。": "Cấu hình quyền Agent, xem công cụ MCP, gợi ý prompt và nạp lại ngữ cảnh sau khi nén."
 }

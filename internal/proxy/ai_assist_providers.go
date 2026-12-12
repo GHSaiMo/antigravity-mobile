@@ -173,7 +173,7 @@ func enrichAIAssistProviderSpecsWithSaved(
 	savedKeySlots map[string]string,
 	activeMode, activeBaseURL string,
 	providerProfiles map[string]AIAssistEngineProfile,
-	nextPromptProviderProfiles map[string]AIAssistEngineProfile,
+	translateProviderProfiles map[string]AIAssistEngineProfile,
 ) []AIAssistProviderSpec {
 	if len(specs) == 0 || len(slotProfiles) == 0 {
 		return specs
@@ -223,9 +223,9 @@ func enrichAIAssistProviderSpecsWithSaved(
 		if pProf, ok := providerProfiles[spec.ID]; ok && strings.TrimSpace(pProf.BaseURL) != "" {
 			providerLastSlot = normalizeAIAssistOriginKey(spec.ID, pProf.BaseURL)
 		}
-		npProviderLastSlot := ""
-		if npProf, ok := nextPromptProviderProfiles[spec.ID]; ok && strings.TrimSpace(npProf.BaseURL) != "" {
-			npProviderLastSlot = normalizeAIAssistOriginKey(spec.ID, npProf.BaseURL)
+		trProviderLastSlot := ""
+		if trProf, ok := translateProviderProfiles[spec.ID]; ok && strings.TrimSpace(trProf.BaseURL) != "" {
+			trProviderLastSlot = normalizeAIAssistOriginKey(spec.ID, trProf.BaseURL)
 		}
 
 		prefix := spec.ID + "|"
@@ -248,7 +248,7 @@ func enrichAIAssistProviderSpecsWithSaved(
 			hasSavedKey := strings.TrimSpace(savedKeySlots[slot]) != ""
 			isLocal := isLocalhostEndpointURL(baseURL)
 			isCurrent := slot == activeSlot
-			isProviderLast := slot == providerLastSlot || slot == npProviderLastSlot
+			isProviderLast := slot == providerLastSlot || slot == trProviderLastSlot
 			if !hasSavedKey && !isLocal && !isCurrent && !isProviderLast {
 				continue
 			}

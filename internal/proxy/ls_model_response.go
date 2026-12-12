@@ -696,21 +696,27 @@ func (p *Proxy) activeCustomAIAssistConfig() (mode, apiKey, baseURL, modelID, di
 	return resolveCustomProviderConfig(prefs.EngineMode, secret, prefs.CustomBaseURL, prefs.CustomModel)
 }
 
-// activeCustomNextPromptConfig resolves an independent custom API provider/key/endpoint/model for Next-Prompt suggestions.
-func (p *Proxy) activeCustomNextPromptConfig() (mode, apiKey, baseURL, modelID, displayName string, active bool) {
+// activeCustomTranslationConfig resolves the effective Smart Translation API provider/key/endpoint/model.
+// When TranslateEngineMode is empty ("inherit"), it transparently follows the primary AI Assist engine.
+func (p *Proxy) activeCustomTranslationConfig() (mode, apiKey, baseURL, modelID, displayName string, active bool) {
 	if p == nil {
 		return "", "", "", "", "", false
 	}
 	prefs := p.AIAssistPrefs()
-	npMode := normalizeNextPromptEngineMode(prefs.NextPromptEngineMode)
-	if npMode == "" {
+	trMode := normalizeTranslateEngineMode(prefs.TranslateEngineMode)
+	if trMode == "" {
 		return p.activeCustomAIAssistConfig()
 	}
-	if npMode == AIAssistEngineBuiltin {
+	if trMode == AIAssistEngineBuiltin {
 		return AIAssistEngineBuiltin, "", "", "", "", false
 	}
-	secret := p.aiAssistPrefs.GetKeyForSlot(npMode, prefs.NextPromptCustomBaseURL)
-	return resolveCustomProviderConfig(npMode, secret, prefs.NextPromptCustomBaseURL, prefs.NextPromptCustomModel)
+	secret := p.aiAssistPrefs.GetKeyForSlot(trMode, prefs.TranslateCustomBaseURL)
+	return resolveCustomProviderConfig(trMode, secret, prefs.TranslateCustomBaseURL, prefs.TranslateCustomModel)
+}
+
+// activeCustomNextPromptConfig delegates directly to the primary AI Assist engine.
+func (p *Proxy) activeCustomNextPromptConfig() (mode, apiKey, baseURL, modelID, displayName string, active bool) {
+	return p.activeCustomAIAssistConfig()
 }
 
 func (p *Proxy) resolveBuiltinAIAssistModel(ctx context.Context) AIAssistModelInfo {
@@ -823,20 +829,20 @@ func (p *Proxy) ResolveAIAssistModel(ctx context.Context) AIAssistModelInfo {
 	return p.resolveBuiltinAIAssistModel(ctx)
 }
 
-// ResolveNextPromptModel resolves the model used specifically for Next-Prompt suggestions.
-func (p *Proxy) ResolveNextPromptModel(ctx context.Context) AIAssistModelInfo {
+// ResolveTranslationModel resolves the model used for Smart Translation (follows primary AI Assist engine by default).
+func (p *Proxy) ResolveTranslationModel(ctx context.Context) AIAssistModelInfo {
 	if p == nil {
 		return preferredAIAssistModels[0]
 	}
 	prefs := p.AIAssistPrefs()
-	npMode := normalizeNextPromptEngineMode(prefs.NextPromptEngineMode)
-	if npMode == "" {
+	trMode := normalizeTranslateEngineMode(prefs.TranslateEngineMode)
+	if trMode == "" {
 		return p.ResolveAIAssistModel(ctx)
 	}
-	if npMode == AIAssistEngineBuiltin {
+	if trMode == AIAssistEngineBuiltin {
 		return p.resolveBuiltinAIAssistModel(ctx)
 	}
-	if mode, _, _, modelID, displayName, active := p.activeCustomNextPromptConfig(); active {
+	if mode, _, _, modelID, displayName, active := p.activeCustomTranslationConfig(); active {
 		return AIAssistModelInfo{
 			ID:   modelID,
 			Enum: "CUSTOM_API_" + strings.ToUpper(mode),
@@ -852,16 +858,15 @@ func (p *Proxy) ResolveNextPromptModel(ctx context.Context) AIAssistModelInfo {
 	return p.resolveBuiltinAIAssistModel(ctx)
 }
 
-// ResolveAIAssistFallbackModel picks a stronger non-Lite model (distinct from excludeEnum) for
-// automatic retry when the primary Flash Lite model echoes untranslated input or outputs bad JSON.
-func (p *Proxy) ResolveAIAssistFallbackModel(ctx context.Context, excludeEnum string) *AIAssistModelInfo {
-	if strings.HasPrefix(excludeEnum, "CUSTOM_API") {
-		return nil
+// ResolveNextPromptModel resolves the model used for Next-Prompt suggestions (directly uses primary AI Assist engine).
+func (p *Proxy) ResolveNextPromptModel(ctx context.Context) AIAssistModelInfo {
+	if p == nil {
+		return preferredAIAssistModels[0]
 	}
-	if mode, _, _, _, _, _ := p.activeCustomAIAssistConfig(); mode != "" && mode != AIAssistEngineBuiltin {
-		return nil
-	}
+	return p.ResolveAIAssistModel(ctx)
+}
 
+func (p *Proxy) resolveBuiltinFallbackModel(excludeEnum string) *AIAssistModelInfo {
 	liveModels.mu.RLock()
 	defer liveModels.mu.RUnlock()
 	if len(liveModels.byID) > 0 {
@@ -898,6 +903,30 @@ func (p *Proxy) ResolveAIAssistFallbackModel(ctx context.Context, excludeEnum st
 	return nil
 }
 
+// ResolveAIAssistFallbackModel picks a stronger non-Lite model (distinct from excludeEnum) for
+// automatic retry when the primary Flash Lite model echoes untranslated input or outputs bad JSON.
+func (p *Proxy) ResolveAIAssistFallbackModel(ctx context.Context, excludeEnum string) *AIAssistModelInfo {
+	if strings.HasPrefix(excludeEnum, "CUSTOM_API") {
+		return nil
+	}
+	if mode, _, _, _, _, _ := p.activeCustomAIAssistConfig(); mode != "" && mode != AIAssistEngineBuiltin {
+		return nil
+	}
+	return p.resolveBuiltinFallbackModel(excludeEnum)
+}
+
+// ResolveTranslationFallbackModel picks a stronger builtin non-Lite fallback model when Smart Translation
+// is executing via Antigravity Built-in (either inherited or explicitly selected).
+func (p *Proxy) ResolveTranslationFallbackModel(ctx context.Context, excludeEnum string) *AIAssistModelInfo {
+	if strings.HasPrefix(excludeEnum, "CUSTOM_API") {
+		return nil
+	}
+	if mode, _, _, _, _, _ := p.activeCustomTranslationConfig(); mode != "" && mode != AIAssistEngineBuiltin {
+		return nil
+	}
+	return p.resolveBuiltinFallbackModel(excludeEnum)
+}
+
 func (p *Proxy) isBuiltinAIAssistCompatible() bool {
 	if p == nil {
 		return false
@@ -926,20 +955,26 @@ func (p *Proxy) IsAIAssistAvailable() bool {
 	return p.isBuiltinAIAssistCompatible()
 }
 
-// IsNextPromptAvailable reports whether Next-Prompt suggestions can execute model calls.
-func (p *Proxy) IsNextPromptAvailable() bool {
+// IsTranslationAvailable reports whether Smart Translation can execute model calls
+// (following the primary AI Assist engine by default, or via its own override engine).
+func (p *Proxy) IsTranslationAvailable() bool {
 	if p == nil {
 		return false
 	}
-	npMode := normalizeNextPromptEngineMode(p.AIAssistPrefs().NextPromptEngineMode)
-	if npMode == "" {
+	trMode := normalizeTranslateEngineMode(p.AIAssistPrefs().TranslateEngineMode)
+	if trMode == "" {
 		return p.IsAIAssistAvailable()
 	}
-	if npMode == AIAssistEngineBuiltin {
+	if trMode == AIAssistEngineBuiltin {
 		return p.isBuiltinAIAssistCompatible()
 	}
-	_, _, _, _, _, active := p.activeCustomNextPromptConfig()
+	_, _, _, _, _, active := p.activeCustomTranslationConfig()
 	return active
+}
+
+// IsNextPromptAvailable reports whether Next-Prompt suggestions can execute model calls (uses primary AI Assist engine).
+func (p *Proxy) IsNextPromptAvailable() bool {
+	return p.IsAIAssistAvailable()
 }
 
 // TestAIAssistConnection sends a minimal verification prompt through the currently selected engine.
@@ -959,18 +994,18 @@ func (p *Proxy) TestAIAssistConnectionForLang(ctx context.Context, reqHost strin
 	return p.CallLSModelResponse(withAIAssistBypassRateLimit(ctx), "Reply with the single word OK.", nil)
 }
 
-func (p *Proxy) TestNextPromptConnectionForLang(ctx context.Context, reqHost string, lang string) (string, AIAssistModelInfo, error) {
+func (p *Proxy) TestTranslationConnectionForLang(ctx context.Context, reqHost string, lang string) (string, AIAssistModelInfo, error) {
 	if p == nil {
 		return "", preferredAIAssistModels[0], fmt.Errorf("proxy is nil")
 	}
-	npMode := normalizeNextPromptEngineMode(p.AIAssistPrefs().NextPromptEngineMode)
-	if npMode == "" {
+	trMode := normalizeTranslateEngineMode(p.AIAssistPrefs().TranslateEngineMode)
+	if trMode == "" {
 		return p.TestAIAssistConnectionForLang(ctx, reqHost, lang)
 	}
-	if npMode == AIAssistEngineBuiltin {
+	if trMode == AIAssistEngineBuiltin {
 		return p.callBuiltinLSModelResponse(withAIAssistBypassRateLimit(ctx), "Reply with the single word OK.", nil)
 	}
-	if mode, _, baseURL, _, displayName, active := p.activeCustomNextPromptConfig(); mode != "" && mode != AIAssistEngineBuiltin {
+	if mode, _, baseURL, _, displayName, active := p.activeCustomTranslationConfig(); mode != "" && mode != AIAssistEngineBuiltin {
 		if err := p.validateAIAssistBaseURL(baseURL, reqHost, lang); err != nil {
 			return "", AIAssistModelInfo{Name: displayName}, err
 		}
@@ -978,7 +1013,11 @@ func (p *Proxy) TestNextPromptConnectionForLang(ctx context.Context, reqHost str
 			return "", AIAssistModelInfo{Name: displayName}, fmt.Errorf("%s", i18n.T20For(lang, "该域名尚未保存 API Key，请先填写有效的 API Key", "此網域尚未儲存 API Key，請先填寫有效的 API Key", "No saved API key for this host. Please enter a valid API key", "このホストの API Key が未保存です。有効な API Key を入力してください", "Bu alan adı için kayıtlı API anahtarı yok. Lütfen geçerli bir API anahtarı girin", "Chưa lưu API Key cho máy chủ này. Vui lòng nhập API Key hợp lệ", "이 호스트에 저장된 API 키가 없습니다. 유효한 API 키를 입력하세요", "Nenhuma chave de API salva para este host. Informe uma chave de API válida", "Для этого хоста нет сохранённого API-ключа. Введите действительный API-ключ", "No hay ninguna clave de API guardada para este host. Ingresa una clave de API válida", "Für diesen Host ist kein API-Schlüssel gespeichert. Bitte gib einen gültigen API-Schlüssel ein", "Aucune clé API enregistrée pour cet hôte. Veuillez saisir une clé API valide", "Belum ada API Key tersimpan untuk host ini. Masukkan API Key yang valid", "ยังไม่มี API Key ที่บันทึกไว้สำหรับโฮสต์นี้ กรุณากรอก API Key ที่ถูกต้อง", "Nessuna chiave API salvata per questo host. Inserisci una chiave API valida", "Brak zapisanego klucza API dla tego hosta. Podaj prawidłowy klucz API", "لا يوجد API Key محفوظ لهذا المضيف. يرجى إدخال API Key صالح", "Для цього хоста немає збереженого API Key. Введіть дійсний API Key", "אין מפתח API שמור עבור מארח זה. יש להזין מפתח API תקין", "Tiada kunci API disimpan untuk hos ini. Sila masukkan kunci API yang sah"))
 		}
 	}
-	return p.CallNextPromptModelResponse(withAIAssistBypassRateLimit(ctx), "Reply with the single word OK.")
+	return p.CallTranslationModelResponse(withAIAssistBypassRateLimit(ctx), "Reply with the single word OK.", nil)
+}
+
+func (p *Proxy) TestNextPromptConnectionForLang(ctx context.Context, reqHost string, lang string) (string, AIAssistModelInfo, error) {
+	return p.TestAIAssistConnectionForLang(ctx, reqHost, lang)
 }
 
 func (p *Proxy) checkAIAssistRateLimit(ctx context.Context) error {
@@ -1310,9 +1349,9 @@ func (p *Proxy) CallLSModelResponse(ctx context.Context, prompt string, modelOve
 	return p.callBuiltinLSModelResponse(ctx, prompt, modelOverride)
 }
 
-// CallNextPromptModelResponse invokes the Next-Prompt suggestion model channel (which may inherit the
-// translation engine, explicitly use Antigravity built-in Flash Lite, or use a dedicated custom API).
-func (p *Proxy) CallNextPromptModelResponse(ctx context.Context, prompt string) (string, AIAssistModelInfo, error) {
+// CallTranslationModelResponse invokes the Smart Translation model channel (which follows the
+// primary AI Assist engine by default, or uses an explicit Antigravity built-in / custom API override).
+func (p *Proxy) CallTranslationModelResponse(ctx context.Context, prompt string, modelOverride *AIAssistModelInfo) (string, AIAssistModelInfo, error) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
 		return "", preferredAIAssistModels[0], fmt.Errorf("empty prompt")
@@ -1320,21 +1359,21 @@ func (p *Proxy) CallNextPromptModelResponse(ctx context.Context, prompt string) 
 	if p == nil {
 		return "", preferredAIAssistModels[0], fmt.Errorf("proxy is nil")
 	}
-	npMode := normalizeNextPromptEngineMode(p.AIAssistPrefs().NextPromptEngineMode)
-	if npMode == "" {
-		return p.CallLSModelResponse(ctx, prompt, nil)
+	trMode := normalizeTranslateEngineMode(p.AIAssistPrefs().TranslateEngineMode)
+	if trMode == "" {
+		return p.CallLSModelResponse(ctx, prompt, modelOverride)
 	}
-	if npMode == AIAssistEngineBuiltin {
-		return p.callBuiltinLSModelResponse(ctx, prompt, nil)
+	if trMode == AIAssistEngineBuiltin {
+		return p.callBuiltinLSModelResponse(ctx, prompt, modelOverride)
 	}
-	mode, apiKey, baseURL, modelID, displayName, active := p.activeCustomNextPromptConfig()
+	mode, apiKey, baseURL, modelID, displayName, active := p.activeCustomTranslationConfig()
 	customInfo := AIAssistModelInfo{
 		ID:   modelID,
 		Enum: "CUSTOM_API_" + strings.ToUpper(mode),
 		Name: displayName,
 	}
 	if !active {
-		return "", customInfo, fmt.Errorf("custom Next-Prompt API key is not configured")
+		return "", customInfo, fmt.Errorf("custom Smart Translation API key is not configured")
 	}
 	if err := p.validateAIAssistBaseURL(baseURL, "", i18n.LangEn); err != nil {
 		return "", customInfo, err
@@ -1354,6 +1393,11 @@ func (p *Proxy) CallNextPromptModelResponse(ctx context.Context, prompt string) 
 		return "", customInfo, fmt.Errorf("%s", redactCustomAIAssistError(err, apiKey))
 	}
 	return strings.TrimSpace(reply), customInfo, nil
+}
+
+// CallNextPromptModelResponse invokes the primary AI Assist engine for Next-Prompt suggestions.
+func (p *Proxy) CallNextPromptModelResponse(ctx context.Context, prompt string) (string, AIAssistModelInfo, error) {
+	return p.CallLSModelResponse(ctx, prompt, nil)
 }
 
 func resolveGeminiGenerateURL(baseURL, modelID string) string {

@@ -667,15 +667,22 @@
             <button id="btn-settings-open-tools" class="ios-cell-button" type="button">
               <span>MCP 工具与技能看板</span>
             </button>
-            <button id="btn-open-ai-assist-settings" class="ios-cell-button between settings-nav-row" type="button">
+            <button id="btn-open-ai-assist-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="ai assist next prompt suggestion rehydrate compact hooks engine api key 智能辅助 提示词 建议 防失忆 回灌 生命周期 引擎">
               <span class="cell-label">智能辅助</span>
               <span class="settings-nav-trailing">
                 <span id="settings-ai-assist-summary" class="cell-value">已关闭</span>
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </span>
             </button>
+            <button id="btn-open-smart-translate-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="smart translation translate title outline status step swarm voice logs 翻译 智能翻译 标题 导轨 状态 步骤 蜂群 通话摘要 日志 诊断">
+              <span class="cell-label">智能翻译</span>
+              <span class="settings-nav-trailing">
+                <span id="settings-smart-translate-summary" class="cell-value" data-i18n-skip="1">已关闭</span>
+                <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </span>
+            </button>
           </div>
-          <div class="settings-note" style="margin: 6px 4px 12px;">配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。</div>
+          <div id="settings-extensions-footer" class="settings-note" style="margin: 6px 4px 12px;" data-i18n-skip="1">配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能辅助与智能翻译。</div>
 
           <!-- 推送提醒 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;">推送提醒</div>
@@ -1115,6 +1122,63 @@
             </div>
           </div>
           <div id="settings-sub-ai-assist" class="hidden">
+            <div class="quota-section-header" style="margin: 6px 4px 6px;">提示词建议</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-ai-next-prompt" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">下一步提示词建议</span>
+                  <span class="compact-subdesc">每轮回复完成后轻量预测 1 条建议胶囊</span>
+                </div>
+                <input type="checkbox" id="settings-ai-next-prompt" class="ios-switch-input" />
+              </label>
+            </div>
+            <div class="settings-note" style="margin: 6px 4px 14px;">存在审批卡片、Proceed/Continue 按钮或输入框已有草稿时自动隐藏，避免打扰。</div>
+
+            <div class="quota-section-header" style="margin: 6px 4px 6px;">长对话防失忆</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-ai-rehydrate" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">压缩后自动回灌上下文</span>
+                  <span id="settings-ai-rehydrate-desc" class="compact-subdesc">压缩后保留近期上下文与编辑文件要点</span>
+                </div>
+                <input type="checkbox" id="settings-ai-rehydrate" class="ios-switch-input" />
+              </label>
+              <div id="settings-ai-rehydrate-scope-row" class="ios-cell between hidden">
+                <span id="settings-ai-rehydrate-scope-label" class="cell-label">生效范围</span>
+                <select id="settings-ai-rehydrate-scope" class="ai-engine-select" aria-labelledby="settings-ai-rehydrate-scope-label">
+                  <option value="all">全部项目</option>
+                  <option value="include">仅选中项目</option>
+                  <option value="exclude">排除选中项目</option>
+                </select>
+              </div>
+              <div id="settings-ai-rehydrate-projects-wrap" class="compact-subcell-page hidden" style="display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 10px 16px 12px;">
+                <div id="settings-ai-rehydrate-projects-hint" class="compact-subdesc"></div>
+                <div id="settings-ai-rehydrate-projects-list" style="display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto;"></div>
+              </div>
+              <button id="btn-open-lifecycle-hooks" class="ios-cell-button between settings-nav-row" type="button">
+                <span class="cell-label">生命周期 Hooks</span>
+                <span class="settings-nav-trailing">
+                  <span class="cell-value">查看与启停</span>
+                  <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </span>
+              </button>
+            </div>
+            <div class="settings-note" style="margin: 6px 4px 14px;">在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求与改动文件（仅注入一次，不额外消耗模型调用）。</div>
+
+            <div class="quota-section-header" style="margin: 6px 4px 6px;">推理引擎</div>
+            <div class="ios-grouped-section">
+              <button id="btn-open-ai-assist-engine" class="ios-cell-button between settings-nav-row" type="button">
+                <span class="cell-label">推理引擎</span>
+                <span class="settings-nav-trailing">
+                  <span id="settings-ai-model-name" class="cell-value" data-i18n-skip="1">未配置 API</span>
+                  <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </span>
+              </button>
+            </div>
+            <div id="settings-ai-engine-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">请点进上方配置自有 API Key 后使用智能辅助；除非手动选择 Antigravity 内置通道，否则不会使用内置接口。</div>
+          </div>
+
+          <div id="settings-sub-smart-translate" class="hidden">
             <div id="ai-assist-translation-section">
               <div id="ai-assist-translation-header" class="quota-section-header" style="margin: 6px 4px 6px;" data-i18n-skip="1">智能翻译</div>
               <div class="ios-grouped-section compact-subpanel">
@@ -1164,62 +1228,12 @@
               <div id="settings-ai-translation-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">对话标题翻译仅覆盖开启后的新对话，不改动已有对话；其余翻译仅在客户端展示译文，不修改桌面端原始记录。</div>
             </div>
 
-            <div class="quota-section-header" style="margin: 6px 4px 6px;">提示词建议</div>
-            <div class="ios-grouped-section compact-subpanel">
-              <label class="ios-cell between compact-subcell-page" for="settings-ai-next-prompt" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label">下一步提示词建议</span>
-                  <span class="compact-subdesc">每轮回复完成后轻量预测 1 条建议胶囊</span>
-                </div>
-                <input type="checkbox" id="settings-ai-next-prompt" class="ios-switch-input" />
-              </label>
-            </div>
-            <div class="settings-note" style="margin: 6px 4px 14px;">存在审批卡片、Proceed/Continue 按钮或输入框已有草稿时自动隐藏，避免打扰。</div>
-
-            <div class="quota-section-header" style="margin: 6px 4px 6px;">长对话防失忆</div>
-            <div class="ios-grouped-section compact-subpanel">
-              <label class="ios-cell between compact-subcell-page" for="settings-ai-rehydrate" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label">压缩后自动回灌上下文</span>
-                  <span id="settings-ai-rehydrate-desc" class="compact-subdesc">压缩后保留近期上下文与编辑文件要点</span>
-                </div>
-                <input type="checkbox" id="settings-ai-rehydrate" class="ios-switch-input" />
-              </label>
-              <div id="settings-ai-rehydrate-scope-row" class="ios-cell between hidden">
-                <span id="settings-ai-rehydrate-scope-label" class="cell-label">生效范围</span>
-                <select id="settings-ai-rehydrate-scope" class="ai-engine-select" aria-labelledby="settings-ai-rehydrate-scope-label">
-                  <option value="all">全部项目</option>
-                  <option value="include">仅选中项目</option>
-                  <option value="exclude">排除选中项目</option>
-                </select>
-              </div>
-              <div id="settings-ai-rehydrate-projects-wrap" class="compact-subcell-page hidden" style="display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 10px 16px 12px;">
-                <div id="settings-ai-rehydrate-projects-hint" class="compact-subdesc"></div>
-                <div id="settings-ai-rehydrate-projects-list" style="display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto;"></div>
-              </div>
-              <button id="btn-open-lifecycle-hooks" class="ios-cell-button between settings-nav-row" type="button">
-                <span class="cell-label">生命周期 Hooks</span>
-                <span class="settings-nav-trailing">
-                  <span class="cell-value">查看与启停</span>
-                  <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                </span>
-              </button>
-            </div>
-            <div class="settings-note" style="margin: 6px 4px 14px;">在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求与改动文件（仅注入一次，不额外消耗模型调用）。</div>
-
             <div class="quota-section-header" style="margin: 6px 4px 6px;">推理通道</div>
             <div class="ios-grouped-section">
-              <button id="btn-open-ai-assist-engine" class="ios-cell-button between settings-nav-row" type="button">
+              <button id="btn-open-smart-translate-engine" class="ios-cell-button between settings-nav-row" type="button">
                 <span class="cell-label">翻译推理通道</span>
                 <span class="settings-nav-trailing">
-                  <span id="settings-ai-model-name" class="cell-value" data-i18n-skip="1">未配置 API</span>
-                  <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                </span>
-              </button>
-              <button id="btn-open-ai-next-prompt-engine" class="ios-cell-button between settings-nav-row" type="button">
-                <span class="cell-label">提示词建议通道</span>
-                <span class="settings-nav-trailing">
-                  <span id="settings-ai-next-prompt-engine-name" class="cell-value" data-i18n-skip="1">跟随翻译通道</span>
+                  <span id="settings-smart-translate-engine-name" class="cell-value" data-i18n-skip="1">跟随智能辅助</span>
                   <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
                 </span>
               </button>
@@ -1230,7 +1244,7 @@
                 </span>
               </button>
             </div>
-            <div id="settings-ai-engine-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">请点进上方配置自有 API Key 后使用智能翻译；除非手动选择 Antigravity 内置通道，否则不会使用内置接口。</div>
+            <div id="settings-smart-translate-engine-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">默认跟随「智能辅助」主引擎，无需重复配置 API Key；也可按需单独指定更轻量的翻译模型。</div>
           </div>
           <div id="settings-sub-hooks" class="hidden">
             <div class="ios-grouped-section">
@@ -1274,6 +1288,11 @@
               </div>
             </div>
             <div id="ai-engine-builtin-notice" class="ai-engine-builtin-notice hidden" data-i18n-skip="1"></div>
+            <div id="ai-engine-follow-box" class="ai-engine-action-wrap hidden" style="display:flex;flex-direction:column;gap:8px;">
+              <div id="ai-engine-follow-note" class="settings-note" style="margin: 2px 4px;" data-i18n-skip="1"></div>
+              <button type="button" id="btn-ai-engine-save-inherit" class="ai-engine-btn primary full hidden" data-i18n-skip="1">保存为跟随智能辅助引擎</button>
+              <button type="button" id="btn-ai-engine-go-assist" class="ai-engine-btn primary full hidden" data-i18n-skip="1">前往配置智能辅助主引擎 →</button>
+            </div>
             <div id="ai-engine-switch-builtin-wrap" class="ai-engine-action-wrap hidden">
               <button type="button" id="btn-ai-engine-switch-builtin" class="ai-engine-btn primary full" data-i18n-skip="1">切换为 Antigravity 内置通道</button>
             </div>

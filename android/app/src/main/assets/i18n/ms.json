@@ -3223,5 +3223,8 @@
   "今日语音听写额度已达上限": "Had imlak suara harian telah dicapai",
   "当前账号今日的语音听写配额已用完，明天会自动重置。": "Kuota imlak suara hari ini untuk akaun ini telah habis dan akan ditetapkan semula secara automatik esok.",
   "可先改用系统键盘语音听写或文字输入继续对话": "Tukar kepada imlak papan kekunci sistem atau taip teks untuk meneruskan perbualan",
-  "等待次日额度自动重置后再试": "Cuba lagi esok selepas kuota ditetapkan semula secara automatik"
+  "等待次日额度自动重置后再试": "Cuba lagi esok selepas kuota ditetapkan semula secara automatik",
+  "智能翻译": "Terjemahan Pintar",
+  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能辅助与智能翻译。": "Konfigurasikan kebenaran Agent, alat MCP, Pembantu AI dan Terjemahan Pintar.",
+  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。": "Konfigurasikan kebenaran Agent, alat MCP, cadangan prom dan pemulihan konteks."
 }

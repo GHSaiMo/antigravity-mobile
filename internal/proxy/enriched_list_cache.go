@@ -580,7 +580,7 @@ func (p *Proxy) computeAndPublishSummariesDelta(ctx context.Context, prevRev, ne
 		}
 	}
 	prefs := p.AIAssistPrefs()
-	aiAvail := p.IsAIAssistAvailable()
+	aiAvail := p.IsTranslationAvailable()
 	allowDelta := buildSummariesDeltaLocaleFilter(prefs, aiAvail)
 	p.events.publishSummariesDeltasWithFilter(newRev, fullDelta, activeDelta, allowDelta)
 	if len(prewarmSource) > 0 {

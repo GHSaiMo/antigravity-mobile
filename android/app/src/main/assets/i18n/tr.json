@@ -3223,5 +3223,8 @@
   "今日语音听写额度已达上限": "Günlük sesli dikte sınırına ulaşıldı",
   "当前账号今日的语音听写配额已用完，明天会自动重置。": "Bu hesabın bugünkü sesli dikte kotası doldu; yarın otomatik olarak sıfırlanacaktır.",
   "可先改用系统键盘语音听写或文字输入继续对话": "Sohbete devam etmek için sistem klavyesi diktesini veya metin girişini kullanın",
-  "等待次日额度自动重置后再试": "Kota yarın otomatik olarak sıfırlandıktan sonra tekrar deneyin"
+  "等待次日额度自动重置后再试": "Kota yarın otomatik olarak sıfırlandıktan sonra tekrar deneyin",
+  "智能翻译": "Akıllı Çeviri",
+  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能辅助与智能翻译。": "Agent izin modlarını, MCP araçlarını, AI Yardım ve Akıllı Çeviri ayarlarını yönetin.",
+  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。": "Agent izin modlarını, MCP araçlarını, istem önerilerini ve sıkıştırma sonrası bağlam yenilemeyi yapılandırın."
 }

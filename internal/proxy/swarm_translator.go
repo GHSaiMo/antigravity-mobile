@@ -552,7 +552,7 @@ func (p *Proxy) swarmTranslateETagSuffix(coordID, fallbackLang string) string {
 		return "-st0"
 	}
 	prefs := p.AIAssistPrefs()
-	if !prefs.SwarmTranslateEnabled || !p.IsAIAssistAvailable() {
+	if !prefs.SwarmTranslateEnabled || !p.IsTranslationAvailable() {
 		return "-st0"
 	}
 	targetLang, _, ok := resolveLiveTranslateTargetLang(prefs, fallbackLang)
@@ -657,7 +657,7 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), swarmTranslateBatchTimeout)
 			prompt := buildSwarmBatchTranslatePrompt(chunkItems, targetLang, targetLangName)
-			rawResp, mdlSpec, err := p.CallLSModelResponse(ctx, prompt, nil)
+			rawResp, mdlSpec, err := p.CallTranslationModelResponse(ctx, prompt, nil)
 			cancel()
 			llmCalls++
 			totalUsage.Add(mdlSpec.Usage)
@@ -683,12 +683,12 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 		}
 		if !rateLimited && len(missingIdx) > 0 && len(missingIdx) <= swarmTranslateChunkSize {
 			fbCtx, fbCancel := context.WithTimeout(context.Background(), swarmTranslateBatchTimeout)
-			if fbModel := p.ResolveAIAssistFallbackModel(fbCtx, usedModel.Enum); fbModel != nil {
+			if fbModel := p.ResolveTranslationFallbackModel(fbCtx, usedModel.Enum); fbModel != nil {
 				subItems := make([]string, len(missingIdx))
 				for j, idx := range missingIdx {
 					subItems[j] = toTranslate[idx]
 				}
-				fbResp, fbUsed, fbErr := p.CallLSModelResponse(fbCtx, buildSwarmBatchTranslatePrompt(subItems, targetLang, targetLangName), fbModel)
+				fbResp, fbUsed, fbErr := p.CallTranslationModelResponse(fbCtx, buildSwarmBatchTranslatePrompt(subItems, targetLang, targetLangName), fbModel)
 				llmCalls++
 				totalUsage.Add(fbUsed.Usage)
 				if fbErr == nil {
@@ -740,7 +740,7 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 		}
 		lt.mu.Unlock()
 
-		engMode, prov, mdl := p.activeAIAssistEngineLogMeta(usedModel)
+		engMode, prov, mdl := p.activeTranslationEngineLogMeta(usedModel)
 		st := "ok"
 		errStr := ""
 		if translatedCount == 0 {
@@ -811,7 +811,7 @@ func (p *Proxy) ApplySwarmSnapshotTranslation(ctx context.Context, snap *SwarmSn
 		return false
 	}
 	prefs := p.AIAssistPrefs()
-	if !prefs.SwarmTranslateEnabled || !p.IsAIAssistAvailable() {
+	if !prefs.SwarmTranslateEnabled || !p.IsTranslationAvailable() {
 		return false
 	}
 	targetLang, targetLangName, ok := resolveLiveTranslateTargetLang(prefs, fallbackLang)
@@ -987,7 +987,7 @@ func (p *Proxy) ApplySwarmBriefTranslation(cascadeID string, brief *SwarmBrief, 
 		return brief
 	}
 	prefs := p.AIAssistPrefs()
-	if !prefs.SwarmTranslateEnabled || !p.IsAIAssistAvailable() {
+	if !prefs.SwarmTranslateEnabled || !p.IsTranslationAvailable() {
 		return brief
 	}
 	targetLang, targetLangName, ok := resolveLiveTranslateTargetLang(prefs, fallbackLang)

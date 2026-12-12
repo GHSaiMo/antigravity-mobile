@@ -3223,5 +3223,8 @@
   "今日语音听写额度已达上限": "Osiągnięto dzienny limit dyktowania głosowego",
   "当前账号今日的语音听写配额已用完，明天会自动重置。": "Dzisiejszy limit dyktowania głosowego dla tego konta został wyczerpany i zresetuje się automatycznie jutro.",
   "可先改用系统键盘语音听写或文字输入继续对话": "Przełącz się na dyktowanie klawiatury systemowej lub wpisz tekst, aby kontynuować",
-  "等待次日额度自动重置后再试": "Spróbuj ponownie jutro po automatycznym zresetowaniu limitu"
+  "等待次日额度自动重置后再试": "Spróbuj ponownie jutro po automatycznym zresetowaniu limitu",
+  "智能翻译": "Inteligentne tłumaczenie",
+  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能辅助与智能翻译。": "Skonfiguruj uprawnienia Agent, narzędzia MCP, Asystenta AI i Inteligentne tłumaczenie.",
+  "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启提示词建议与压缩后上下文回灌。": "Skonfiguruj uprawnienia Agent, narzędzia MCP, podpowiedzi promptów i przywracanie kontekstu."
 }
