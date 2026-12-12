@@ -56,8 +56,32 @@ private fun queryNameAndSize(context: Context, uri: Uri, mimeType: String?): Pai
     return resolved to size
 }
 
+private val SAFE_LOCAL_NAME_REGEX = Regex("""[\\/:*?"<>|\u0000-\u001f]""")
+private const val MAX_VIDEO_COPY_BYTES = 1024L * 1024L * 1024L // 1 GiB safety ceiling before video compression
+
 private fun safeLocalName(name: String): String =
-    name.replace(Regex("""[\\/:*?"<>|\u0000-\u001f]"""), "_").take(100)
+    name.replace(SAFE_LOCAL_NAME_REGEX, "_").trim(' ', '.').take(100).ifEmpty { "file" }
+
+private suspend fun copyStreamBounded(
+    input: java.io.InputStream,
+    output: java.io.OutputStream,
+    maxBytes: Long
+): Long {
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        coroutineContext.ensureActive()
+        val read = input.read(buffer)
+        if (read < 0) break
+        if (read == 0) continue
+        total += read
+        if (total > maxBytes) {
+            return total
+        }
+        output.write(buffer, 0, read)
+    }
+    return total
+}
 
 /** Adds picked/shared URIs; images are routed to the image path, videos & files to uploads. */
 internal fun ChatViewModel.addAttachmentsFromUris(context: Context, uris: List<Uri>) {
@@ -117,15 +141,31 @@ internal fun ChatViewModel.addFilesFromUris(context: Context, uris: List<Uri>) {
                 AttachmentRules.ValidationOutcome.Allowed -> {}
             }
 
-            val target = File(dir, "${UUID.randomUUID()}-${safeLocalName(name)}")
+            val target = com.antigravity.mobile.data.service.CacheManager.resolveContainedChild(
+                dir,
+                "${UUID.randomUUID()}-${safeLocalName(name)}"
+            )
+            if (target == null) {
+                rejected.add("无法读取文件：%s".loc(name))
+                continue
+            }
+            val isVideoCandidate = AttachmentRules.isVideoName(name) || AttachmentRules.isVideoMime(mimeType)
+            val copyCapBytes = if (isVideoCandidate) {
+                MAX_VIDEO_COPY_BYTES
+            } else {
+                AttachmentRules.maxFileBytesFor(name, isRelay) + 1L
+            }
             val copied = try {
                 appContext.contentResolver.openInputStream(uri)?.use { input ->
-                    target.outputStream().use { out -> input.copyTo(out) }
+                    target.outputStream().use { out -> copyStreamBounded(input, out, copyCapBytes) }
                 } ?: -1L
+            } catch (ce: CancellationException) {
+                target.delete()
+                throw ce
             } catch (_: Exception) {
                 -1L
             }
-            if (copied < 0) {
+            if (copied < 0 || (isVideoCandidate && copied > MAX_VIDEO_COPY_BYTES)) {
                 target.delete()
                 rejected.add("无法读取文件：%s".loc(name))
                 continue

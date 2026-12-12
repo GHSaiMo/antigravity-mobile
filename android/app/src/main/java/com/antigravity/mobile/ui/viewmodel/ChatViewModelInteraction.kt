@@ -40,8 +40,9 @@ internal fun ChatViewModel.submitInteraction(
         } else {
             AppReviewManager.recordFriction()
         }
-        _uiState.value = _uiState.value.copy(pendingInteraction = null)
         liveActivityManager?.dismissAlert(cascadeId)
+        if (_uiState.value.cascadeId != cascadeId) return@launch
+        _uiState.value = _uiState.value.copy(pendingInteraction = null)
         saveSessionToCache()
         refreshMessages()
     }
@@ -64,8 +65,9 @@ internal fun ChatViewModel.skipInteraction(questionResponses: List<QuestionRespo
             target = interaction.target,
             questionResponses = questionResponses
         )
-        _uiState.value = _uiState.value.copy(pendingInteraction = null)
         liveActivityManager?.dismissAlert(cascadeId)
+        if (_uiState.value.cascadeId != cascadeId) return@launch
+        _uiState.value = _uiState.value.copy(pendingInteraction = null)
         saveSessionToCache()
         refreshMessages()
     }
@@ -103,6 +105,9 @@ internal fun ChatViewModel.proceedArtifact() {
     viewModelScope.launch {
         val result = apiClient.proceedArtifact(cascadeId, uri, model)
         if (result.isFailure) {
+            liveActivityManager?.endActivity(cascadeId = cascadeId, finalStatus = "FAILED", title = _uiState.value.title)
+            AppReviewManager.recordFriction()
+            if (_uiState.value.cascadeId != cascadeId) return@launch
             awaitingStartedAtMs = 0L
             hasObservedServerRunningForAwaiting = false
             _uiState.value = _uiState.value.copy(
@@ -112,15 +117,15 @@ internal fun ChatViewModel.proceedArtifact() {
                 isAwaitingResponse = false,
                 isLatestMessageError = true
             )
-            liveActivityManager?.endActivity(cascadeId = cascadeId, finalStatus = "FAILED", title = _uiState.value.title)
-            AppReviewManager.recordFriction()
             saveSessionToCache()
             notifyConversationUpdated()
         } else {
             AppReviewManager.recordInAppApprovalSucceeded(cascadeId)
             liveActivityManager?.dismissAlert(cascadeId)
             delay(250)
-            refresh()
+            if (_uiState.value.cascadeId == cascadeId) {
+                refresh()
+            }
         }
     }
 }

@@ -7,6 +7,8 @@ import com.antigravity.mobile.data.model.PairingInfo
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.FcmTokenManager
 import com.antigravity.mobile.data.service.PreferencesManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,6 +33,7 @@ class PairingViewModel(
         if (prefs.isPaired()) PairingUiState.Success else PairingUiState.Idle
     )
     val uiState: StateFlow<PairingUiState> = _uiState.asStateFlow()
+    private var pairingJob: Job? = null
 
     fun setPreheatAction(action: suspend () -> Unit) {
         onPreheatData = action
@@ -62,14 +65,17 @@ class PairingViewModel(
     }
 
     private fun executePairing(info: PairingInfo) {
+        pairingJob?.cancel()
         _uiState.value = PairingUiState.Pairing("正在向网关验证并签发设备证书...".loc)
-        viewModelScope.launch {
+        pairingJob = viewModelScope.launch {
             val result = apiClient.pair(info)
             result.onSuccess {
                 FcmTokenManager.refreshAndSyncIfPaired(prefs = prefs, apiClient = apiClient, force = true)
                 _uiState.value = PairingUiState.Pairing("正在同步会话与工作区...".loc)
                 try {
                     onPreheatData?.invoke()
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Log.w("PairingViewModel", "Failed to preheat data: ${e.message}")
                 }
@@ -81,6 +87,8 @@ class PairingViewModel(
     }
 
     fun resetState() {
+        pairingJob?.cancel()
+        pairingJob = null
         _uiState.value = PairingUiState.Idle
     }
 

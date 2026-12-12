@@ -135,7 +135,13 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         _isDictating.value = true
         _isFinalizing.value = false
 
-        val req = apiClient.buildAuthorizedRequest(wsUrl).build()
+        val req = try {
+            apiClient.buildAuthorizedRequest(wsUrl).build()
+        } catch (e: Exception) {
+            forceCleanup(flushInterim = false, expectedGen = gen)
+            onError("无法连接语音听写: %s".loc(e.message.orEmpty()))
+            return
+        }
         val openedWs = apiClient.openWebSocket(req, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (gen != sessionGeneration) return

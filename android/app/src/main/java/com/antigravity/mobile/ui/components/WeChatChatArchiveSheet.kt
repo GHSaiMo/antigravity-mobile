@@ -58,6 +58,9 @@ import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.launch
 import java.io.File
 
+private val WECHAT_UNSAFE_FILENAME_REGEX = Regex("""[\\/:*?"<>|\u0000-\u001f]""")
+private val WECHAT_MENTION_REGEX = Regex("""@[^\s\n]+""")
+
 private val weChatAvatarPalette = listOf(
     Color(0xFF07C160),
     Color(0xFF10AEFF),
@@ -157,20 +160,25 @@ fun WeChatChatArchiveSheet(
         if (url.isBlank()) return
         scope.launch {
             isDownloadingEntry = true
-            val safeName = fileName.replace(Regex("""[\\/:*?"<>|]"""), "_").ifBlank { "entry" }
-            val cacheDir = File(context.cacheDir, "wechat_entries").apply { mkdirs() }
-            val target = File(cacheDir, "${(item.uri + "|" + entry).hashCode().toUInt()}_$safeName")
-            if (target.exists() && target.length() > 0) {
+            try {
+                val safeName = fileName.replace(WECHAT_UNSAFE_FILENAME_REGEX, "_").trim(' ', '.').ifBlank { "entry" }
+                val cacheDir = File(context.cacheDir, "wechat_entries").apply { mkdirs() }
+                val target = com.antigravity.mobile.data.service.CacheManager.resolveContainedChild(
+                    cacheDir,
+                    "${(item.uri + "|" + entry).hashCode().toUInt()}_$safeName"
+                ) ?: return@launch
+                if (target.exists() && target.length() > 0) {
+                    entryPreviewFile = target to fileName
+                    return@launch
+                }
+                val dl = apiClient.downloadFile(url, target, cascadeId)
+                dl.onSuccess { f ->
+                    entryPreviewFile = f to fileName
+                }.onFailure {
+                    Toast.makeText(context, "打开媒体失败: %s".loc(it.message.orEmpty()), Toast.LENGTH_SHORT).show()
+                }
+            } finally {
                 isDownloadingEntry = false
-                entryPreviewFile = target to fileName
-                return@launch
-            }
-            val dl = apiClient.downloadFile(url, target, cascadeId)
-            isDownloadingEntry = false
-            dl.onSuccess { f ->
-                entryPreviewFile = f to fileName
-            }.onFailure {
-                Toast.makeText(context, "打开媒体失败: %s".loc(it.message.orEmpty()), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -179,23 +187,29 @@ fun WeChatChatArchiveSheet(
         if (isDownloadingZip) return
         scope.launch {
             isDownloadingZip = true
-            val safeName = item.fileName.replace(Regex("""[\\/:*?"<>|]"""), "_").ifBlank { "聊天记录.zip" }
-            val cacheDir = File(context.cacheDir, "wechat_zips").apply { mkdirs() }
-            val target = File(cacheDir, "${item.uri.hashCode().toUInt()}_$safeName")
-            val dl = if (target.exists() && target.length() > 0) {
-                Result.success(target)
-            } else {
-                apiClient.downloadFile(item.uri, target, cascadeId)
-            }
-            isDownloadingZip = false
-            dl.onSuccess { file ->
-                if (shareAfter) {
-                    shareDocument(context, file, item.fileName)
+            try {
+                val safeName = item.fileName.replace(WECHAT_UNSAFE_FILENAME_REGEX, "_").trim(' ', '.').ifBlank { "聊天记录.zip" }
+                val cacheDir = File(context.cacheDir, "wechat_zips").apply { mkdirs() }
+                val target = com.antigravity.mobile.data.service.CacheManager.resolveContainedChild(
+                    cacheDir,
+                    "${item.uri.hashCode().toUInt()}_$safeName"
+                ) ?: return@launch
+                val dl = if (target.exists() && target.length() > 0) {
+                    Result.success(target)
                 } else {
-                    saveFileToDownloads(context, file, item.fileName)
+                    apiClient.downloadFile(item.uri, target, cascadeId)
                 }
-            }.onFailure {
-                Toast.makeText(context, "获取原始 ZIP 失败: %s".loc(it.message.orEmpty()), Toast.LENGTH_SHORT).show()
+                dl.onSuccess { file ->
+                    if (shareAfter) {
+                        shareDocument(context, file, item.fileName)
+                    } else {
+                        saveFileToDownloads(context, file, item.fileName)
+                    }
+                }.onFailure {
+                    Toast.makeText(context, "获取原始 ZIP 失败: %s".loc(it.message.orEmpty()), Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                isDownloadingZip = false
             }
         }
     }
@@ -679,9 +693,8 @@ private fun WeChatMessageRow(
                     else -> {
                         val annotated = remember(msg.text, mentionBlue, textPrimary) {
                             buildAnnotatedString {
-                                val mentionRegex = Regex("""@[^\s\n]+""")
                                 var last = 0
-                                for (m in mentionRegex.findAll(msg.text)) {
+                                for (m in WECHAT_MENTION_REGEX.findAll(msg.text)) {
                                     if (m.range.first > last) {
                                         append(msg.text.substring(last, m.range.first))
                                     }

@@ -72,6 +72,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
+private val ATTACHMENT_ID_PATH_REGEX = Regex("/api/v1/attachments/([^/?#]+)")
+
 internal fun formatFileSize(bytes: Long): String = when {
     bytes >= 1L shl 20 -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
     bytes >= 1L shl 10 -> String.format(java.util.Locale.US, "%d KB", Math.round(bytes / 1024.0))
@@ -429,7 +431,7 @@ fun VideoPreviewDialog(
         val ext = title.substringAfterLast('.', "").takeIf { it.isNotBlank() } ?: "mp4"
         val cached = withContext(Dispatchers.IO) {
             cacheMgr.getCachedMediaFile(source, ext)
-                ?: Regex("/api/v1/attachments/([^/?#]+)").find(source)?.groupValues?.getOrNull(1)?.let { id ->
+                ?: ATTACHMENT_ID_PATH_REGEX.find(source)?.groupValues?.getOrNull(1)?.let { id ->
                     cacheMgr.getCachedMediaFile(id, ext) ?: cacheMgr.getCachedMediaFile("/api/v1/attachments/$id", ext)
                 }
         }

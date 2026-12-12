@@ -16,6 +16,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -195,6 +196,7 @@ class ConnectionManager(private val context: Context) {
 
     private var isMonitoring = false
     private var monitoringScope: CoroutineScope? = null
+    private var ownsMonitoringScope = false
     private var monitoringPrefs: PreferencesManager? = null
     private val opportunisticLanLock = Any()
     private var opportunisticLanJob: kotlinx.coroutines.Job? = null
@@ -440,12 +442,14 @@ class ConnectionManager(private val context: Context) {
 
     fun startMonitoring(
         prefs: PreferencesManager,
-        scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        scope: CoroutineScope? = null
     ) {
         if (isMonitoring) return
         val cm = connectivityManager ?: return
+        val effectiveScope = scope ?: CoroutineScope(Dispatchers.IO + SupervisorJob())
         isMonitoring = true
-        monitoringScope = scope
+        monitoringScope = effectiveScope
+        ownsMonitoringScope = (scope == null)
         monitoringPrefs = prefs
         lastWasCellular = isCellular
         lastWasWifi = isWifi
@@ -480,7 +484,7 @@ class ConnectionManager(private val context: Context) {
                 }
                 if (hasInternet && (transportChanged || probeStale)) {
                     Log.d("ConnectionManager", "Network capabilities update: cellular=$cellular, wifi=$wifi, vpn=$vpn, transportChanged=$transportChanged, probing...")
-                    scope.launch {
+                    effectiveScope.launch {
                         probeEndpoints(prefs)
                     }
                 }
@@ -504,7 +508,7 @@ class ConnectionManager(private val context: Context) {
                         failoverActiveLanRouteIfNeeded(prefs)
                     }
                 }
-                scope.launch {
+                effectiveScope.launch {
                     probeEndpoints(prefs)
                 }
             }
@@ -514,7 +518,7 @@ class ConnectionManager(private val context: Context) {
                 lastFailedLanProbeAtMs = 0L
                 clearVerifiedLanEndpoint()
                 evictAllConnectionPools()
-                scope.launch {
+                effectiveScope.launch {
                     delay(300)
                     probeEndpoints(prefs)
                 }
@@ -532,7 +536,7 @@ class ConnectionManager(private val context: Context) {
                     if (!isDirectWifi) {
                         clearVerifiedLanEndpoint()
                     }
-                    scope.launch {
+                    effectiveScope.launch {
                         refreshVpnStateIfChanged()
                         probeEndpoints(prefs)
                     }
@@ -546,7 +550,7 @@ class ConnectionManager(private val context: Context) {
                     lastFailedLanProbeAtMs = 0L
                     opportunisticLanConsecutiveMisses = 0
                     evictAllConnectionPools()
-                    scope.launch {
+                    effectiveScope.launch {
                         refreshVpnStateIfChanged()
                         if (!isDirectWifi && !isVpnActive) {
                             clearVerifiedLanEndpoint()
@@ -577,7 +581,7 @@ class ConnectionManager(private val context: Context) {
             Log.w("ConnectionManager", "Failed to register VPN network callback: ${e.message}")
         }
 
-        scope.launch {
+        effectiveScope.launch {
             refreshVpnStateIfChanged()
             if (isConnectedToNetwork) {
                 probeEndpoints(prefs)
@@ -593,8 +597,11 @@ class ConnectionManager(private val context: Context) {
             opportunisticLanJob?.cancel()
             opportunisticLanJob = null
         }
+        val ownedScope = if (ownsMonitoringScope) monitoringScope else null
         monitoringScope = null
+        ownsMonitoringScope = false
         monitoringPrefs = null
+        ownedScope?.cancel()
         if (!isMonitoring) return
         networkCallback?.let {
             try {
@@ -1097,7 +1104,7 @@ class ConnectionManager(private val context: Context) {
                 _lastProbeTime.value = System.currentTimeMillis()
                 status.platform?.takeIf { it.isNotBlank() }?.let { prefs.gatewayPlatform = it }
                 if (!prefs.deviceToken.isNullOrBlank() && !E2eeCrypto.isReady(prefs)) {
-                    (monitoringScope ?: CoroutineScope(Dispatchers.IO + SupervisorJob())).launch(Dispatchers.IO) {
+                    (monitoringScope ?: migrationScope).launch(Dispatchers.IO) {
                         E2eeCrypto.silentUpgradeIfNeeded(lan, prefs, httpClient, connectionManager = this@ConnectionManager)
                     }
                 }
@@ -1402,7 +1409,7 @@ class ConnectionManager(private val context: Context) {
                                 .url(probeUrl)
                                 .header("Authorization", "Bearer $token")
                                 .get()
-                            epClient.newCall(reqBuilder.build()).execute().use { resp ->
+                            epClient.newCall(reqBuilder.build()).awaitProbeResponse().use { resp ->
                                 if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
                                     return@withContext null
                                 }
@@ -1457,6 +1464,8 @@ class ConnectionManager(private val context: Context) {
                                     }
                                 }
                             }
+                        } catch (ce: CancellationException) {
+                            throw ce
                         } catch (_: Exception) {}
                         if ((!needsCloudHeal || !prefs.primaryCloudUrl.isNullOrBlank()) &&
                             (!needsLanHeal || discoveredLanUrl != null)
@@ -1563,7 +1572,7 @@ class ConnectionManager(private val context: Context) {
         val prefs = PreferencesManager.shared(context)
         try {
             val req = Request.Builder().url(statusUrl).build()
-            httpClient.newCall(req).execute().use { resp ->
+            httpClient.newCall(req).awaitProbeResponse().use { resp ->
                 val took = System.currentTimeMillis() - start
                 if (resp.isSuccessful) {
                     E2eeCrypto.observeServerCapabilities(resp, resp.request.url.host)
@@ -1587,7 +1596,7 @@ class ConnectionManager(private val context: Context) {
                     // Fallback to /healthz
                     val healthUrl = statusUrl.replace("/gateway/status", "/healthz")
                     val healthReq = Request.Builder().url(healthUrl).build()
-                    httpClient.newCall(healthReq).execute().use { hResp ->
+                    httpClient.newCall(healthReq).awaitProbeResponse().use { hResp ->
                         val took2 = System.currentTimeMillis() - start
                         if (hResp.isSuccessful) {
                             E2eeCrypto.observeServerCapabilities(hResp, hResp.request.url.host)
@@ -1608,6 +1617,8 @@ class ConnectionManager(private val context: Context) {
                     }
                 }
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             val took = System.currentTimeMillis() - start
             val desc = e.message ?: "连接失败".loc

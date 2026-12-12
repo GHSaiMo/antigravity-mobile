@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -657,6 +658,7 @@ class VoiceCallManager(private val context: Context) {
         private const val CHUNK_SAMPLES = 640 // 40ms @ 16kHz
         private const val CHUNK_BYTES = CHUNK_SAMPLES * 2 // 1280 bytes
         private const val MIN_JITTER_BYTES = 7200 // ~150ms @ 24kHz 16-bit mono
+        private const val MAX_JITTER_BYTES = 512 * 1024 // 512 KiB (~10.6s @ 24kHz 16-bit mono) hard cap
         private const val JITTER_TIMEOUT_MS = 120L // 120ms max initial wait
 
         /**
@@ -1018,14 +1020,14 @@ class VoiceCallManager(private val context: Context) {
         _activeCallCascadeId.value = ""
     }
 
-    /** Releases owned coroutines and OkHttp resources for non-singleton instances. */
+    /** Releases owned coroutines and active call resources for non-singleton instances. */
     fun release() {
         endCall()
         onCascadeBound = null
         scope.cancel()
         ioScope.cancel()
-        runCatching { client.connectionPool.evictAll() }
-        runCatching { client.dispatcher.executorService.shutdown() }
+        // Never shut down `client.dispatcher` or evict `client.connectionPool` here:
+        // `client` is derived from SharedOkHttpClient and shares its process-wide pool & executor.
     }
 
     fun toggleMicMute() {
@@ -1513,61 +1515,82 @@ class VoiceCallManager(private val context: Context) {
         }
         val wsUrl = uriBuilder.build().toString()
 
-        val reqBuilder = Request.Builder()
-            .url(wsUrl)
-            .header("Sec-WebSocket-Protocol", "jetski-voice-proto")
+        val request = try {
+            val reqBuilder = Request.Builder()
+                .url(wsUrl)
+                .header("Sec-WebSocket-Protocol", "jetski-voice-proto")
 
-        val token = deviceToken?.takeIf { it.isNotBlank() }
-        if (token != null) {
-            reqBuilder.header("Authorization", "Bearer $token")
-            reqBuilder.header("x-device-token", token)
+            val token = deviceToken?.takeIf { it.isNotBlank() }
+            if (token != null) {
+                reqBuilder.header("Authorization", "Bearer $token")
+                reqBuilder.header("x-device-token", token)
+            }
+            reqBuilder.build()
+        } catch (e: Exception) {
+            Log.w("VoiceCallManager", "Invalid voice WS URL: ${e.message}")
+            if (callGen == callGeneration) {
+                _callState.value = VoiceCallState.FAILED
+                _failureEvents.tryEmit(VoiceFailureEvent())
+                endCall()
+            }
+            return
         }
 
-        val openedWs = E2eeWebSocketHelper.openWebSocket(client, reqBuilder.build(), prefs, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (callGen != callGeneration) {
-                    runCatching { webSocket.close(1000, "stale") }
-                    return
-                }
-                isSocketReady = true
-                if (_callState.value == VoiceCallState.CONNECTING) {
-                    _callState.value = VoiceCallState.LISTENING
-                }
-                if (_playbackSpeed.value != 1.0) {
-                    sendSettingsUpdate(planModel = null, playbackSpeed = _playbackSpeed.value)
-                }
-            }
-
-            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                if (callGen != callGeneration) return
-                handleServerProtobufFrame(bytes.toByteArray(), callGen)
-            }
-
-            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                webSocket.close(1000, null)
-                if (callGen != callGeneration) return
-                if (!isIntentionallyClosed) {
-                    scope.launch {
-                        if (callGen != callGeneration) return@launch
-                        _failureEvents.tryEmit(VoiceFailureEvent())
-                        endCall()
+        val openedWs = try {
+            E2eeWebSocketHelper.openWebSocket(client, request, prefs, object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    if (callGen != callGeneration) {
+                        runCatching { webSocket.close(1000, "stale") }
+                        return
+                    }
+                    isSocketReady = true
+                    if (_callState.value == VoiceCallState.CONNECTING) {
+                        _callState.value = VoiceCallState.LISTENING
+                    }
+                    if (_playbackSpeed.value != 1.0) {
+                        sendSettingsUpdate(planModel = null, playbackSpeed = _playbackSpeed.value)
                     }
                 }
-            }
 
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                Log.w("VoiceCallManager", "Voice WS failure: ${t.message}")
-                if (callGen != callGeneration) return
-                if (!isIntentionallyClosed) {
-                    scope.launch {
-                        if (callGen != callGeneration) return@launch
-                        _callState.value = VoiceCallState.FAILED
-                        _failureEvents.tryEmit(VoiceFailureEvent())
-                        endCall()
+                override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                    if (callGen != callGeneration) return
+                    handleServerProtobufFrame(bytes.toByteArray(), callGen)
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                    if (callGen != callGeneration) return
+                    if (!isIntentionallyClosed) {
+                        scope.launch {
+                            if (callGen != callGeneration) return@launch
+                            _failureEvents.tryEmit(VoiceFailureEvent())
+                            endCall()
+                        }
                     }
                 }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    Log.w("VoiceCallManager", "Voice WS failure: ${t.message}")
+                    if (callGen != callGeneration) return
+                    if (!isIntentionallyClosed) {
+                        scope.launch {
+                            if (callGen != callGeneration) return@launch
+                            _callState.value = VoiceCallState.FAILED
+                            _failureEvents.tryEmit(VoiceFailureEvent())
+                            endCall()
+                        }
+                    }
+                }
+            })
+        } catch (e: Exception) {
+            Log.w("VoiceCallManager", "Failed to open voice WS: ${e.message}")
+            if (callGen == callGeneration) {
+                _callState.value = VoiceCallState.FAILED
+                _failureEvents.tryEmit(VoiceFailureEvent())
+                endCall()
             }
-        })
+            return
+        }
         if (callGen == callGeneration) {
             webSocket = openedWs
         } else {
@@ -1577,6 +1600,7 @@ class VoiceCallManager(private val context: Context) {
 
     private fun enqueuePcm24k(pcmBytes: ByteArray) {
         if (pcmBytes.isEmpty()) return
+        val gen = callGeneration
         val level = computePcm16Rms(pcmBytes, gain = 4.5f).coerceIn(0.16f, 1.0f)
         _isAgentSpeaking.value = true
         pushSoundLevel(level)
@@ -1585,8 +1609,14 @@ class VoiceCallManager(private val context: Context) {
         var writeDirect = false
         synchronized(jitterLock) {
             if (isJitterBuffering) {
-                jitterBuffer.add(pcmBytes)
-                jitterBufferedBytes += pcmBytes.size
+                if (pcmBytes.size <= MAX_JITTER_BYTES) {
+                    while (jitterBufferedBytes + pcmBytes.size > MAX_JITTER_BYTES && jitterBuffer.isNotEmpty()) {
+                        val dropped = jitterBuffer.removeAt(0)
+                        jitterBufferedBytes = (jitterBufferedBytes - dropped.size).coerceAtLeast(0)
+                    }
+                    jitterBuffer.add(pcmBytes)
+                    jitterBufferedBytes += pcmBytes.size
+                }
 
                 if (jitterBufferedBytes >= MIN_JITTER_BYTES) {
                     jitterFlushJob?.cancel()
@@ -1612,6 +1642,7 @@ class VoiceCallManager(private val context: Context) {
         agentSpeakingDecayJob?.cancel()
         agentSpeakingDecayJob = scope.launch {
             delay(320)
+            if (gen != callGeneration) return@launch
             synchronized(jitterLock) {
                 isJitterBuffering = true
             }
@@ -1695,12 +1726,16 @@ class VoiceCallManager(private val context: Context) {
     }
 
     private fun pushSoundLevel(level: Float) {
-        val next = _soundLevels.value.toMutableList()
-        if (next.isNotEmpty()) {
-            next.removeAt(0)
+        _soundLevels.update { cur ->
+            val next = ArrayList<Float>(cur.size.coerceAtLeast(1))
+            if (cur.size > 1) {
+                for (i in 1 until cur.size) {
+                    next.add(cur[i])
+                }
+            }
+            next.add(level)
+            next
         }
-        next.add(level)
-        _soundLevels.value = next
     }
 
     private fun computePcm16Rms(bytes: ByteArray, gain: Float = 5.2f): Float {
@@ -1738,10 +1773,13 @@ class VoiceCallManager(private val context: Context) {
         _liveTranscriptRole.value = role
         _liveTranscriptText.value = normalized
         appendLiveSessionLine(normalized, role)
+        val gen = callGeneration
         transcriptClearJob?.cancel()
         transcriptClearJob = scope.launch {
             delay(3200)
-            _liveTranscriptText.value = ""
+            if (gen == callGeneration) {
+                _liveTranscriptText.value = ""
+            }
         }
     }
 

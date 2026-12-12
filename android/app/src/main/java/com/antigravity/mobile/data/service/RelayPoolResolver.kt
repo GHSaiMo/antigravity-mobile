@@ -102,6 +102,52 @@ object RelayPoolResolver {
         })
     }
 
+    private val DNS_LABEL_REGEX = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+    private val PUBLIC_TLD_REGEX = Regex("^[a-z]{2,24}$")
+    private val DISALLOWED_RELAY_TLDS = setOf("local", "localhost", "internal", "lan", "arpa", "home", "invalid", "test")
+
+    /**
+     * Validates a pool `host_template` (e.g. `{sid}.jp1.multigravity.app` or `r-{sid}.us1.example.com`)
+     * and returns its canonical trusted suffix (starting with `.`, e.g. `.jp1.multigravity.app`),
+     * or null if the template is malformed or attempts trust-suffix widening / URL injection.
+     */
+    internal fun extractValidTemplateSuffix(rawTemplate: String): String? {
+        val tmpl = rawTemplate.trim().lowercase()
+        if (tmpl.isEmpty() || tmpl.length > 253) return null
+        if (tmpl.any { it.isWhitespace() || it.code < 0x21 || it in setOf('/', '\\', ':', '@', '?', '#', '*') }) {
+            return null
+        }
+        val dotIdx = tmpl.indexOf('.')
+        if (dotIdx <= 0 || dotIdx >= tmpl.length - 1) return null
+        val firstLabel = tmpl.substring(0, dotIdx)
+        val suffix = tmpl.substring(dotIdx)
+        if (!firstLabel.contains("{sid}") || suffix.contains("{sid}")) return null
+        val sampleFirst = firstLabel.replace("{sid}", "01234567")
+        if (!DNS_LABEL_REGEX.matches(sampleFirst)) return null
+
+        val suffixLabels = suffix.removePrefix(".").split('.')
+        // Require at least two labels after the first dot (e.g. ".example.com") so a malicious
+        // template like "{sid}.com" can never widen trustedSuffixes to an entire public TLD.
+        if (suffixLabels.size < 2) return null
+        if (suffixLabels.any { !DNS_LABEL_REGEX.matches(it) }) return null
+        val tld = suffixLabels.last()
+        if (!PUBLIC_TLD_REGEX.matches(tld) || tld in DISALLOWED_RELAY_TLDS) return null
+        return suffix
+    }
+
+    internal fun isValidExpandedRelayHost(host: String): Boolean {
+        val clean = host.trim().lowercase()
+        if (clean.isEmpty() || clean.length > 253) return false
+        if (clean.any { it.isWhitespace() || it.code < 0x21 || it in setOf('/', '\\', ':', '@', '?', '#', '*') }) {
+            return false
+        }
+        val labels = clean.split('.')
+        if (labels.size < 3) return false
+        if (labels.any { !DNS_LABEL_REGEX.matches(it) }) return false
+        val tld = labels.last()
+        return PUBLIC_TLD_REGEX.matches(tld) && tld !in DISALLOWED_RELAY_TLDS
+    }
+
     private fun parsePoolNodesBody(body: String): List<PoolNode> {
         val json = JSONObject(body)
         val arr = json.optJSONArray("nodes") ?: return emptyList()
@@ -110,11 +156,9 @@ object RelayPoolResolver {
             val obj = arr.optJSONObject(i) ?: continue
             val id = obj.optString("id").trim()
             val tmpl = obj.optString("host_template").trim().lowercase()
-            if (id.isEmpty() || tmpl.isEmpty() || !tmpl.contains("{sid}")) continue
-            val dotIdx = tmpl.indexOf('.')
-            if (dotIdx > 0 && dotIdx < tmpl.length - 2) {
-                trustedSuffixes.add(tmpl.substring(dotIdx))
-            }
+            if (id.isEmpty() || tmpl.isEmpty()) continue
+            val validSuffix = extractValidTemplateSuffix(tmpl) ?: continue
+            trustedSuffixes.add(validSuffix)
             list.add(
                 PoolNode(
                     id = id,
@@ -189,13 +233,16 @@ object RelayPoolResolver {
         if (currentCloudUrl == null || !isOfficialOrPoolHost(currentCloudUrl)) return null
         val sid = extractSid(currentCloudUrl) ?: return null
         val currentClean = currentCloudUrl.trim().trimEnd('/').lowercase()
+        val expectedGwId = GatewayProfileStore.sharedOrNull()?.activeProfile?.gatewayId
 
         val seen = linkedSetOf<String>()
         seen.add(currentClean)
 
         val initialNodes = fetchPoolNodesSuspend(httpClient, forceRefresh = false)
         val initialCandidates = expandCandidates(initialNodes, sid, seen)
-        val initialBest = probeFastestReachable(initialCandidates) { connectionManager.testSingleEndpoint(it) }
+        val initialBest = probeFastestReachable(initialCandidates) {
+            connectionManager.testSingleEndpoint(it, expectedGatewayId = expectedGwId)
+        }
         if (initialBest != null) {
             val bestHost = ConnectionManager.extractHost(initialBest.urlString)
             if (bestHost.isNotEmpty()) {
@@ -207,7 +254,9 @@ object RelayPoolResolver {
         // All cached peers failed: allow one cooldown-gated refresh in case a new VPS joined the pool.
         val refreshedNodes = fetchPoolNodesSuspend(httpClient, forceRefresh = true)
         val extraCandidates = expandCandidates(refreshedNodes, sid, seen)
-        val extraBest = probeFastestReachable(extraCandidates) { connectionManager.testSingleEndpoint(it) }
+        val extraBest = probeFastestReachable(extraCandidates) {
+            connectionManager.testSingleEndpoint(it, expectedGatewayId = expectedGwId)
+        }
         if (extraBest != null) {
             val bestHost = ConnectionManager.extractHost(extraBest.urlString)
             if (bestHost.isNotEmpty()) {
@@ -223,7 +272,10 @@ object RelayPoolResolver {
         if (currentHost.endsWith(".jiuge.space") || currentHost.endsWith(".multigravity.app")) {
             val legacyCfUrl = "https://$sid.jiuge.space"
             if (legacyCfUrl != currentClean) {
-                val cfStatus = connectionManager.testSingleEndpoint(legacyCfUrl)
+                val cfStatus = connectionManager.testSingleEndpoint(
+                    urlString = legacyCfUrl,
+                    expectedGatewayId = expectedGwId
+                )
                 if (cfStatus.isReachable) {
                     return cfStatus.urlString
                 }
@@ -319,8 +371,9 @@ object RelayPoolResolver {
     ): List<String> {
         val result = mutableListOf<String>()
         for (node in nodes) {
+            if (extractValidTemplateSuffix(node.hostTemplate) == null) continue
             val host = node.hostTemplate.replace("{sid}", sid).trim().lowercase()
-            if (host.isEmpty() || !host.contains('.')) continue
+            if (!isValidExpandedRelayHost(host)) continue
             val urlStr = "https://$host"
             if (seen.add(urlStr)) {
                 result.add(urlStr)

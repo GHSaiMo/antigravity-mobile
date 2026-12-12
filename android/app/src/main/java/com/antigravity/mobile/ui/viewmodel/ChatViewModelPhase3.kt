@@ -32,7 +32,9 @@ internal fun ChatViewModel.refreshProjectTrust() {
     if (cid.isBlank() || cid.startsWith("local_draft_")) return
     viewModelScope.launch {
         apiClient.fetchProjectTrustStatus(cascadeId = cid).onSuccess { st ->
-            _uiState.value = _uiState.value.copy(trustStatus = st)
+            if (_uiState.value.cascadeId == cid) {
+                _uiState.value = _uiState.value.copy(trustStatus = st)
+            }
         }
     }
 }
@@ -48,13 +50,17 @@ internal fun ChatViewModel.trustCurrentProject(onDone: ((String) -> Unit)? = nul
             projectId = st?.projectId,
             trusted = true
         ).onSuccess { updated ->
-            _uiState.value = _uiState.value.copy(trustStatus = updated, isUpdatingTrust = false)
+            if (_uiState.value.cascadeId == cid) {
+                _uiState.value = _uiState.value.copy(trustStatus = updated, isUpdatingTrust = false)
+            }
             onDone?.invoke("已信任工作区".loc)
         }.onFailure { err ->
-            _uiState.value = _uiState.value.copy(
-                isUpdatingTrust = false,
-                attachmentNotice = "授予工作区信任失败: %s".loc(err.message.orEmpty())
-            )
+            if (_uiState.value.cascadeId == cid) {
+                _uiState.value = _uiState.value.copy(
+                    isUpdatingTrust = false,
+                    attachmentNotice = "授予工作区信任失败: %s".loc(err.message.orEmpty())
+                )
+            }
         }
     }
 }
@@ -158,10 +164,14 @@ internal fun ChatViewModel.searchContextMentions(query: String) {
         delay(150L)
         apiClient.fetchContextMentions(query, cid, wsUri)
             .onSuccess { items ->
-                _uiState.value = _uiState.value.copy(mentionCandidates = items, isLoadingMentions = false)
+                if (_uiState.value.cascadeId == cid) {
+                    _uiState.value = _uiState.value.copy(mentionCandidates = items, isLoadingMentions = false)
+                }
             }
             .onFailure {
-                _uiState.value = _uiState.value.copy(mentionCandidates = emptyList(), isLoadingMentions = false)
+                if (_uiState.value.cascadeId == cid) {
+                    _uiState.value = _uiState.value.copy(mentionCandidates = emptyList(), isLoadingMentions = false)
+                }
             }
     }
 }

@@ -227,6 +227,7 @@ import com.antigravity.mobile.ui.components.DraftConflictBanner
 import com.antigravity.mobile.ui.components.SideQuestionInlineCardsSection
 
 private val BracketPlaceholderRegex = Regex("\\[[^\\[\\]\\n]+\\]")
+private val LINE_RANGE_SUFFIX_REGEX = Regex(""":l?\d+(?:[:-]l?\d+)?$""")
 
 private sealed interface EntryScrollTarget {
     data object Bottom : EntryScrollTarget
@@ -2275,7 +2276,7 @@ fun ChatScreen(
         dismissKeyboard()
         val clean = uri.trim()
         val lower = clean.lowercase()
-        val pathLower = lower.substringBefore('#').substringBefore('?').replace(Regex(""":l?\d+(?:[:-]l?\d+)?$"""), "")
+        val pathLower = lower.substringBefore('#').substringBefore('?').replace(LINE_RANGE_SUFFIX_REGEX, "")
         val uriFileName = com.antigravity.mobile.data.service.FileIconResolver.extractFileNameFromUri(clean)
         val decodedTitle = try {
             URLDecoder.decode(title.replace("+", "%2B"), "UTF-8")
@@ -2288,7 +2289,7 @@ fun ChatScreen(
         // 0. Native Sidecar UI links (sidecar://<id>/...)
         if (lower.startsWith("sidecar://")) {
             val rest = clean.substring("sidecar://".length).trimStart('/')
-            val sidecarId = rest.substringBefore('/').trim()
+            val sidecarId = rest.substringBefore('/').substringBefore('?').substringBefore('#').trim()
             if (sidecarId.equals("swarm", ignoreCase = true) || rest.contains("swarm_board", ignoreCase = true)) {
                 haptic.light()
                 showSwarmSheet = true
@@ -2298,14 +2299,13 @@ fun ChatScreen(
                 showMcpSkillsSheet = true
             } else if (rest.isNotEmpty()) {
                 val base = viewModel.apiClient.currentBaseUrl?.trimEnd('/').orEmpty()
-                if (base.isNotEmpty()) {
+                val safeUnauthed = com.antigravity.mobile.ui.components.buildSafeSidecarGatewayUrl(base, clean)
+                if (safeUnauthed != null) {
                     haptic.light()
-                    val rawTarget = "$base/gateway/sidecar-ui/$rest"
                     coroutineScope.launch {
-                        val authedUrl = viewModel.apiClient.getWsTicket().getOrNull()?.let { ticket ->
-                            val sep = if (rawTarget.contains('?')) "&" else "?"
-                            "${rawTarget}${sep}ticket=${java.net.URLEncoder.encode(ticket, "UTF-8")}"
-                        } ?: rawTarget
+                        val ticket = viewModel.apiClient.getWsTicket().getOrNull()
+                        val authedUrl = com.antigravity.mobile.ui.components.buildSafeSidecarGatewayUrl(base, clean, ticket)
+                            ?: safeUnauthed
                         com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(context, authedUrl)
                     }
                 }

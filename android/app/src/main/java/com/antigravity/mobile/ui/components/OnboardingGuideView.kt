@@ -717,7 +717,7 @@ fun OnboardingGuideView(
                                 Intent.ACTION_VIEW,
                                 Uri.parse("https://github.com/GHSaiMo/antigravity-mobile#readme")
                             )
-                            context.startActivity(intent)
+                            runCatching { context.startActivity(intent) }
                         }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically

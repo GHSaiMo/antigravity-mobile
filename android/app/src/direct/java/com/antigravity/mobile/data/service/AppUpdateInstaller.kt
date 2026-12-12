@@ -124,6 +124,8 @@ object AppUpdateInstaller {
     }
 
     // Racing & stall-watchdog parameters for smooth downloads across both Mainland China and overseas.
+    internal const val MAX_APK_DOWNLOAD_BYTES = 256L * 1024L * 1024L // 256 MiB hard download ceiling
+    internal const val MAX_METADATA_BODY_BYTES = 2 * 1024 * 1024 // 2 MiB ceiling for release JSON / checksums / notes
     private const val RACE_PROLOGUE_BYTES = 64 * 1024 // 64 KB real APK bytes proves actual bandwidth
     private const val RACE_TIMEOUT_MS = 10_000L
     private const val RACE_WAVE_SIZE = 4
@@ -154,6 +156,40 @@ object AppUpdateInstaller {
     @Volatile
     private var downloadJob: Job? = null
     private val downloadGenCounter = AtomicLong(0L)
+    private val resumeInstallInFlight = AtomicBoolean(false)
+
+    internal fun readBoundedUtf8Body(
+        input: InputStream,
+        maxBytes: Int = MAX_METADATA_BODY_BYTES
+    ): String {
+        val limit = maxBytes.coerceAtLeast(1)
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            if (n == 0) continue
+            total += n
+            if (total > limit) {
+                throw IOException("Metadata response exceeds $limit bytes")
+            }
+            out.write(buf, 0, n)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    private fun readBoundedResponseText(
+        body: okhttp3.ResponseBody?,
+        maxBytes: Int = MAX_METADATA_BODY_BYTES
+    ): String? {
+        if (body == null) return null
+        val declared = body.contentLength()
+        if (declared > maxBytes.toLong()) {
+            throw IOException("Metadata response Content-Length ($declared) exceeds $maxBytes bytes")
+        }
+        return body.byteStream().use { readBoundedUtf8Body(it, maxBytes) }
+    }
 
     internal val probeClient: OkHttpClient by lazy {
         SharedOkHttpClient.newBuilder()
@@ -601,38 +637,58 @@ object AppUpdateInstaller {
             is AppUpdateState.NeedsInstallPermission -> Triple(cur.release, cur.apkFilePath, cur.signatureDiffers)
             else -> return false
         }
-        val apkFile = File(path)
-        if (!apkFile.exists()) {
-            _state.value = AppUpdateState.Available(release)
-            return false
+        if (!resumeInstallInFlight.compareAndSet(false, true)) {
+            return true
         }
-        if (!verifyApkIntegrity(appContext, apkFile, release.expectedSha256)) {
-            Log.e(TAG, "Pending APK failed fail-closed integrity verification before install; deleting ${apkFile.name}")
-            apkFile.delete()
-            _state.value = AppUpdateState.Error(
-                message = "安装包校验未通过，请重试或前往 GitHub 手动下载".loc,
-                release = release
-            )
-            return false
+        scope.launch {
+            try {
+                val apkFile = File(path)
+                if (!apkFile.exists()) {
+                    _state.value = AppUpdateState.Available(release)
+                    return@launch
+                }
+                if (!verifyApkIntegrity(appContext, apkFile, release.expectedSha256)) {
+                    Log.e(TAG, "Pending APK failed fail-closed integrity verification before install; deleting ${apkFile.name}")
+                    apkFile.delete()
+                    _state.value = AppUpdateState.Error(
+                        message = "安装包校验未通过，请重试或前往 GitHub 手动下载".loc,
+                        release = release
+                    )
+                    return@launch
+                }
+                val sigCheck = verifyArchiveSigningCertificate(appContext, apkFile)
+                if (!sigCheck.isTrusted) {
+                    Log.e(TAG, "Pending APK failed signing certificate pinning before install: ${sigCheck.reason}")
+                    apkFile.delete()
+                    _state.value = AppUpdateState.Error(
+                        message = "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载".loc,
+                        release = release
+                    )
+                    return@launch
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        !appContext.packageManager.canRequestPackageInstalls()
+                    ) {
+                        openInstallPermissionSettings(appContext)
+                    } else {
+                        _state.value = AppUpdateState.ReadyToInstall(release, path, sigCheck.signatureDiffersFromInstalled)
+                        launchSystemInstaller(appContext, apkFile)
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to verify/resume pending APK install: ${e.message}")
+                _state.value = AppUpdateState.Error(
+                    message = "安装包校验未通过，请重试或前往 GitHub 手动下载".loc,
+                    release = release
+                )
+            } finally {
+                resumeInstallInFlight.set(false)
+            }
         }
-        val sigCheck = verifyArchiveSigningCertificate(appContext, apkFile)
-        if (!sigCheck.isTrusted) {
-            Log.e(TAG, "Pending APK failed signing certificate pinning before install: ${sigCheck.reason}")
-            apkFile.delete()
-            _state.value = AppUpdateState.Error(
-                message = "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载".loc,
-                release = release
-            )
-            return false
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !context.packageManager.canRequestPackageInstalls()
-        ) {
-            openInstallPermissionSettings(context)
-            return false
-        }
-        _state.value = AppUpdateState.ReadyToInstall(release, path, sigCheck.signatureDiffersFromInstalled)
-        return launchSystemInstaller(context, apkFile)
+        return true
     }
 
     fun dismissError() {
@@ -770,7 +826,7 @@ object AppUpdateInstaller {
                 .build()
             probeClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val body = resp.body?.string().orEmpty()
+                val body = readBoundedResponseText(resp.body).orEmpty()
                 val (release, checksumsUrl) = AppUpdateParser.parseGitHubRelease(
                     jsonBody = body,
                     allowPrerelease = allowPrerelease
@@ -827,7 +883,7 @@ object AppUpdateInstaller {
                 .build()
             probeClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
-                resp.body?.string()
+                readBoundedResponseText(resp.body)
             }
         }.getOrNull()
     }
@@ -859,7 +915,7 @@ object AppUpdateInstaller {
                     }
                     createdCall.execute().use { resp ->
                         if (!resp.isSuccessful) return@launch
-                        val text = resp.body?.string() ?: return@launch
+                        val text = readBoundedResponseText(resp.body) ?: return@launch
                         if (validator(text)) {
                             resultDeferred.complete(text)
                         }
@@ -946,6 +1002,10 @@ object AppUpdateInstaller {
                         return@launch
                     }
                     val body = response.body ?: return@launch
+                    val declaredLen = body.contentLength()
+                    if (declaredLen > MAX_APK_DOWNLOAD_BYTES) {
+                        return@launch
+                    }
                     val input = body.byteStream()
                     val prologue = ByteArray(RACE_PROLOGUE_BYTES)
                     var readTotal = 0
@@ -1045,6 +1105,9 @@ object AppUpdateInstaller {
         expectedGen: Long
     ): String = coroutineScope {
         val total = raced.contentLength.takeIf { it > 0L } ?: release.sizeBytes
+        if (raced.contentLength > MAX_APK_DOWNLOAD_BYTES) {
+            throw IOException("APK Content-Length (${raced.contentLength}) exceeds limit ($MAX_APK_DOWNLOAD_BYTES)")
+        }
         val digest = MessageDigest.getInstance("SHA-256")
         val streamStartMs = System.currentTimeMillis()
         val downloadedRef = AtomicLong(0L)
@@ -1137,6 +1200,9 @@ object AppUpdateInstaller {
                     if (read < 0) break
                     if (read == 0) continue
 
+                    if (downloaded + read > MAX_APK_DOWNLOAD_BYTES) {
+                        throw IOException("APK download exceeded maximum allowed size ($MAX_APK_DOWNLOAD_BYTES bytes)")
+                    }
                     output.write(buffer, 0, read)
                     digest.update(buffer, 0, read)
                     downloaded += read

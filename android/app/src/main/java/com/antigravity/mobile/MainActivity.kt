@@ -319,8 +319,10 @@ class MainActivity : ComponentActivity() {
         // across all paired gateways on launch so remote pushes and locale switches work seamlessly.
         FcmTokenManager.refreshAndSyncIfPaired(applicationContext, prefs, apiClient)
 
-        // Handle DeepLink if opened from URL
-        handleDeepLink(intent)
+        // Handle DeepLink if opened from URL (skip on configuration-change recreation so links don't replay)
+        if (savedInstanceState == null) {
+            handleDeepLink(intent)
+        }
 
         if (BuildConfig.DEBUG && savedInstanceState == null) {
             val chaosUrl = intent?.getStringExtra("chaos_pair_url")?.trim()
@@ -1317,6 +1319,7 @@ class MainActivity : ComponentActivity() {
             ?: intent.getStringExtra(NotificationActionReceiver.EXTRA_GATEWAY_ID)?.trim()?.takeIf { it.isNotEmpty() }
 
         if ((scheme == "agy" || scheme == "multigravity" || scheme == "antigravity") && host == "pair") {
+            intent.data = null
             // Always require explicit confirmation before pairing via external BROWSABLE links,
             // even when currently unpaired (aligned with iOS ConversationListView.swift).
             when (val decision = resolvePairingRouting(PairingEntrySource.EXTERNAL_DEEP_LINK, prefs.isPaired(), uri.toString())) {
@@ -1339,6 +1342,7 @@ class MainActivity : ComponentActivity() {
         }
 
         if (scheme == "antigravity" || scheme == "multigravity" || scheme == "agy") {
+            intent.data = null
             if (host == "quota") {
                 switchGatewayIfNeeded(gwParam)
                 navigateToQuota()
@@ -1576,12 +1580,19 @@ class MainActivity : ComponentActivity() {
         if (::cacheManager.isInitialized) {
             cacheManager.trimMemory(level)
         }
+        if (::prefs.isInitialized) {
+            prefs.trimMemory(level)
+        }
         com.antigravity.mobile.ui.components.KaTeXRenderEngine.trimMemory(level)
         com.antigravity.mobile.ui.components.MermaidRenderEngine.trimMemory(level)
         @Suppress("DEPRECATION")
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
         ) {
+            if (::apiClient.isInitialized) {
+                apiClient.trimMemory()
+            }
+            com.antigravity.mobile.data.service.AIAssistCache.clearStepDetailCache()
             com.antigravity.mobile.ui.components.CodeSyntaxHighlighter.trimMemory()
             com.antigravity.mobile.ui.components.MarkdownParser.trimMemory()
             com.antigravity.mobile.ui.components.RichTextRenderCache.trimMemory()
@@ -1628,7 +1639,9 @@ internal class MainSessionViewModel(
         pruneRollingCaches(prefs.cacheRetentionDays, prefs.mediaCacheMaxMB)
     }
     val documentCacheManager: com.antigravity.mobile.data.service.DocumentCacheManager =
-        com.antigravity.mobile.data.service.DocumentCacheManager(appContext)
+        com.antigravity.mobile.data.service.DocumentCacheManager(appContext).apply {
+            pruneRollingCache(prefs.cacheRetentionDays)
+        }
     val liveActivityManager: com.antigravity.mobile.data.service.LiveActivityNotificationManager?
 
     init {

@@ -201,4 +201,25 @@ class AppUpdateInstallerSecurityTest {
         )
         assertTrue(bothFailed.isFailure)
     }
+
+    @Test
+    fun updaterEnforcesBoundedMetadataAndApkSizeCeilings() {
+        assertEquals(256L * 1024L * 1024L, AppUpdateInstaller.MAX_APK_DOWNLOAD_BYTES)
+        assertEquals(2 * 1024 * 1024, AppUpdateInstaller.MAX_METADATA_BODY_BYTES)
+
+        val small = "hello-checksum".toByteArray(Charsets.UTF_8)
+        assertEquals(
+            "hello-checksum",
+            AppUpdateInstaller.readBoundedUtf8Body(java.io.ByteArrayInputStream(small), maxBytes = 64)
+        )
+
+        val oversized = ByteArray(129) { 'a'.code.toByte() }
+        var threw = false
+        try {
+            AppUpdateInstaller.readBoundedUtf8Body(java.io.ByteArrayInputStream(oversized), maxBytes = 128)
+        } catch (_: java.io.IOException) {
+            threw = true
+        }
+        assertTrue("Expected IOException when metadata response exceeds maxBytes", threw)
+    }
 }

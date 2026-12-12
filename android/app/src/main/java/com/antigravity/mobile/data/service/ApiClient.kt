@@ -75,6 +75,7 @@ class ApiClient(
     private val connectionManager: ConnectionManager? = null
 ) {
     companion object {
+        private const val MAX_MESSAGES_ETAG_ENTRIES = 16
         const val IMAGE_PREVIEW_THUMB = "thumb"
         const val IMAGE_PREVIEW_FULL = "1"
         const val SEND_MESSAGE_DEFAULT_TIMEOUT_SECONDS = 30L
@@ -460,15 +461,38 @@ class ApiClient(
     }
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-    private val messagesEtagCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, StreamUpdatePayload>>()
+    private val messagesEtagLock = Any()
+    private val messagesEtagCache = object : LinkedHashMap<String, Pair<String, StreamUpdatePayload>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, StreamUpdatePayload>>?): Boolean {
+            return size > MAX_MESSAGES_ETAG_ENTRIES
+        }
+    }
 
     fun invalidateMessagesEtagCache(cascadeId: String) {
         if (cascadeId.isBlank()) {
-            messagesEtagCache.clear()
+            invalidateAllMessagesEtagCache()
             return
         }
         val encoded = runCatching { URLEncoder.encode(cascadeId, "UTF-8") }.getOrDefault(cascadeId)
-        messagesEtagCache.keys.removeIf { it.contains("cascadeId=$encoded") || it.contains("cascadeId=$cascadeId") }
+        synchronized(messagesEtagLock) {
+            val iter = messagesEtagCache.entries.iterator()
+            while (iter.hasNext()) {
+                val key = iter.next().key
+                if (key.contains("cascadeId=$encoded") || key.contains("cascadeId=$cascadeId")) {
+                    iter.remove()
+                }
+            }
+        }
+    }
+
+    fun invalidateAllMessagesEtagCache() {
+        synchronized(messagesEtagLock) {
+            messagesEtagCache.clear()
+        }
+    }
+
+    fun trimMemory() {
+        invalidateAllMessagesEtagCache()
     }
 
     init {
@@ -1849,7 +1873,7 @@ class ApiClient(
 
         try {
             val urlStr = urlBuilder.toString()
-            val cached = messagesEtagCache[urlStr]
+            val cached = synchronized(messagesEtagLock) { messagesEtagCache[urlStr] }
             val reqBuilder = buildAuthorizedRequest(urlStr).get()
             if (cached != null && cached.first.isNotBlank()) {
                 reqBuilder.header("If-None-Match", cached.first)
@@ -1869,10 +1893,9 @@ class ApiClient(
                 val payload = json.decodeFromString<StreamUpdatePayload>(bodyStr)
                 val etag = response.header("ETag")?.trim()
                 if (!etag.isNullOrEmpty()) {
-                    if (messagesEtagCache.size >= 32 && !messagesEtagCache.containsKey(urlStr)) {
-                        messagesEtagCache.clear()
+                    synchronized(messagesEtagLock) {
+                        messagesEtagCache[urlStr] = etag to payload
                     }
-                    messagesEtagCache[urlStr] = etag to payload
                 }
                 Result.success(payload)
             }

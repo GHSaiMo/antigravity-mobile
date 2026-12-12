@@ -1375,7 +1375,6 @@ object E2eeWebSocketHelper {
                 try {
                     E2eeCrypto.observeServerCapabilities(response, url.host)
                     val useSeq = E2eeCrypto.supportsWsSeq(url.host)
-                    wrapper.useSeq = useSeq
                     val openObj = JSONObject().apply {
                         put("path", innerPath)
                         if (innerHeaders.length() > 0) put("headers", innerHeaders)
@@ -1389,7 +1388,9 @@ object E2eeWebSocketHelper {
                         plaintext = openObj.toString().toByteArray(Charsets.UTF_8),
                         aad = E2eeCrypto.frameAad(deviceId, "ws-open")
                     )
-                    webSocket.send(frame0.toByteString())
+                    if (!wrapper.completeHandshakeAndSendOpen(webSocket, useSeq, frame0.toByteString())) {
+                        throw IOException("Failed to enqueue E2EE ws-open frame")
+                    }
                     listener.onOpen(wrapper, response)
                 } catch (e: Exception) {
                     webSocket.close(1008, "e2ee_open_failed")
@@ -1493,7 +1494,7 @@ object E2eeWebSocketHelper {
         return failed
     }
 
-    private class E2eeWebSocketWrapper(
+    internal class E2eeWebSocketWrapper(
         private val originalRequest: Request,
         private val deviceId: String,
         private val key: ByteArray,
@@ -1502,10 +1503,29 @@ object E2eeWebSocketHelper {
         private val delegateRef = AtomicReference<WebSocket?>(null)
         private val sendLock = Any()
         private var c2sSeq: Long = 0L
+        @Volatile private var handshakeCompleted: Boolean = false
 
         fun attachDelegate(ws: WebSocket) {
             delegateRef.compareAndSet(null, ws)
         }
+
+        internal fun completeHandshakeAndSendOpen(
+            ws: WebSocket,
+            useSeq: Boolean,
+            openFrame: ByteString
+        ): Boolean {
+            synchronized(sendLock) {
+                delegateRef.compareAndSet(null, ws)
+                this.useSeq = useSeq
+                val sent = ws.send(openFrame)
+                if (sent) {
+                    handshakeCompleted = true
+                }
+                return sent
+            }
+        }
+
+        internal fun currentC2sSeqForTest(): Long = synchronized(sendLock) { c2sSeq }
 
         override fun request(): Request = originalRequest
         override fun queueSize(): Long = delegateRef.get()?.queueSize() ?: 0L
@@ -1522,6 +1542,7 @@ object E2eeWebSocketHelper {
             plain[0] = 1 // websocket.TextMessage
             System.arraycopy(payload, 0, plain, 1, payload.size)
             synchronized(sendLock) {
+                if (!handshakeCompleted) return false
                 val seq = c2sSeq++
                 val aad = if (useSeq) {
                     E2eeCrypto.frameSeqAad(deviceId, "ws-c2s", seq)
@@ -1540,6 +1561,7 @@ object E2eeWebSocketHelper {
             plain[0] = 2 // websocket.BinaryMessage
             System.arraycopy(payload, 0, plain, 1, payload.size)
             synchronized(sendLock) {
+                if (!handshakeCompleted) return false
                 val seq = c2sSeq++
                 val aad = if (useSeq) {
                     E2eeCrypto.frameSeqAad(deviceId, "ws-c2s", seq)

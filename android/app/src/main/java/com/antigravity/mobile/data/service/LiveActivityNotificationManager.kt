@@ -21,6 +21,7 @@ import com.antigravity.mobile.data.model.blockingTasks
 import com.antigravity.mobile.data.model.hasBlockingTasks
 import com.antigravity.mobile.ui.util.ToolLocalization
 import com.antigravity.mobile.ui.util.loc
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -126,6 +127,10 @@ class LiveActivityNotificationManager(
 
     private fun resolveApiClient(): ApiClient? {
         apiClient?.let { return it }
+        ApiClient.defaultInstance?.let { shared ->
+            apiClient = shared
+            return shared
+        }
         val p = prefs ?: PreferencesManager.shared(context)
         if (!p.isPaired()) return null
         val connMgr = ConnectionManager(context)
@@ -703,14 +708,27 @@ class LiveActivityNotificationManager(
         val targetCascadeId = cascadeId ?: activeCascadeId ?: return
         val notifId = resolveNotificationId(targetCascadeId)
 
-        val wasTracked = activeCascadeIds.remove(targetCascadeId)
         val hadSystemNotif = hasSystemNotification(notifId)
         val nowMs = System.currentTimeMillis()
-        val lastEnded = recentlyEndedAtMs[targetCascadeId] ?: 0L
-        if (!wasTracked && !hadSystemNotif && (nowMs - lastEnded) < 5_000L) {
-            return
+        val shouldStopService: Boolean
+        val shouldAbortDuplicate: Boolean
+        synchronized(activeStateLock) {
+            val wasTracked = activeCascadeIds.remove(targetCascadeId)
+            val lastEnded = recentlyEndedAtMs[targetCascadeId] ?: 0L
+            if (!wasTracked && !hadSystemNotif && (nowMs - lastEnded) < 5_000L) {
+                shouldAbortDuplicate = true
+                shouldStopService = false
+            } else {
+                shouldAbortDuplicate = false
+                recentlyEndedAtMs[targetCascadeId] = nowMs
+                if (activeCascadeId == targetCascadeId) {
+                    activeCascadeId = activeCascadeIds.firstOrNull()
+                    isNotificationActive = activeCascadeId != null
+                }
+                shouldStopService = activeCascadeIds.isEmpty()
+            }
         }
-        recentlyEndedAtMs[targetCascadeId] = nowMs
+        if (shouldAbortDuplicate) return
 
         observedServerRunningIds.remove(targetCascadeId)
         activityStartedAtMs.remove(targetCascadeId)
@@ -726,14 +744,9 @@ class LiveActivityNotificationManager(
         }
             ?: cachedTitle
 
-        if (activeCascadeId == targetCascadeId) {
-            activeCascadeId = activeCascadeIds.firstOrNull()
-            isNotificationActive = activeCascadeId != null
-        }
-
         // Release foreground service binding BEFORE posting the non-ongoing finished notification;
         // otherwise Android keeps FLAG_FOREGROUND_SERVICE / FLAG_ONGOING_EVENT locked on notifId.
-        if (activeCascadeIds.isEmpty()) {
+        if (shouldStopService) {
             stopFallbackWatcher()
             AgentTaskForegroundService.detachAndStop(context, removeNotification = false)
         } else if (AgentTaskForegroundService.isForegroundFor(notifId)) {
@@ -772,16 +785,36 @@ class LiveActivityNotificationManager(
             else -> 0xFF6B7280.toInt()
         }
 
-        val builder = NotificationCompat.Builder(context, NotificationChannelManager.liveActivityChannelId())
-            .setContentTitle(contentTitle)
-            .setContentText(redactNotificationSecrets(summary))
+        val liveChannelId = NotificationChannelManager.liveActivityChannelId()
+        val privacyMode = prefs?.liveActivitySummaryVisibility
+            ?: PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN
+        val hideAllSummary = privacyMode == PreferencesManager.SUMMARY_VISIBILITY_NEVER
+        val endVisibility = if (privacyMode == PreferencesManager.SUMMARY_VISIBILITY_ALWAYS) {
+            NotificationCompat.VISIBILITY_PUBLIC
+        } else {
+            NotificationCompat.VISIBILITY_PRIVATE
+        }
+        val publicEnded = NotificationCompat.Builder(context, liveChannelId)
+            .setContentTitle("Multigravity")
+            .setContentText("任务已结束".loc)
+            .setSmallIcon(R.drawable.ic_stat_antigravity)
+            .build()
+
+        val builder = NotificationCompat.Builder(context, liveChannelId)
+            .setContentTitle(if (hideAllSummary) "Multigravity" else contentTitle)
+            .setContentText(if (hideAllSummary) "任务已结束".loc else redactNotificationSecrets(summary))
             .setSubText("Antigravity Agent")
             .setSmallIcon(R.drawable.ic_stat_antigravity)
             .setColor(accentColor)
             .setContentIntent(pendingIntent)
             .setOngoing(false)
             .setAutoCancel(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setVisibility(endVisibility)
+            .apply {
+                if (endVisibility == NotificationCompat.VISIBILITY_PRIVATE) {
+                    setPublicVersion(publicEnded)
+                }
+            }
             .setProgress(0, 0, false)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -945,6 +978,8 @@ class LiveActivityNotificationManager(
         scope.launch {
             try {
                 pollActiveActivitiesOnce(forcePollActiveOpen = true)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.w(TAG, "Immediate active activity refresh failed: ${e.message}")
             }
@@ -964,6 +999,8 @@ class LiveActivityNotificationManager(
                 }
                 try {
                     pollActiveActivitiesOnce(forcePollActiveOpen = false)
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (_: Exception) {}
                 if (activeCascadeIds.isEmpty() || AgentTaskForegroundService.isRunning) break
                 val nextDelayMs = if (isAppInForeground) {
@@ -1123,7 +1160,15 @@ class LiveActivityNotificationManager(
 
     fun cancelActivity(cascadeId: String? = null) {
         if (cascadeId != null) {
-            activeCascadeIds.remove(cascadeId)
+            val shouldStopService: Boolean
+            synchronized(activeStateLock) {
+                activeCascadeIds.remove(cascadeId)
+                if (activeCascadeId == cascadeId) {
+                    activeCascadeId = activeCascadeIds.firstOrNull()
+                    isNotificationActive = activeCascadeId != null
+                }
+                shouldStopService = activeCascadeIds.isEmpty()
+            }
             cascadeTitles.remove(cascadeId)
             activityStartedAtMs.remove(cascadeId)
             activityBaselineSteps.remove(cascadeId)
@@ -1133,12 +1178,8 @@ class LiveActivityNotificationManager(
             lastPublishedSignatures.remove(cascadeId)
             lastPublishedAtMs.remove(cascadeId)
             consecutivePollFailures.remove(cascadeId)
-            if (activeCascadeId == cascadeId) {
-                activeCascadeId = activeCascadeIds.firstOrNull()
-                isNotificationActive = activeCascadeId != null
-            }
             val notifId = resolveNotificationId(cascadeId)
-            if (activeCascadeIds.isEmpty()) {
+            if (shouldStopService) {
                 stopFallbackWatcher()
                 AgentTaskForegroundService.detachAndStop(context, removeNotification = true)
             } else if (AgentTaskForegroundService.isForegroundFor(notifId)) {
@@ -1160,9 +1201,17 @@ class LiveActivityNotificationManager(
                 notificationManager.cancel(notifId)
             } catch (_: Exception) {}
         } else {
+            val idsSnapshot: List<String>
+            synchronized(activeStateLock) {
+                idsSnapshot = activeCascadeIds.toList()
+                activeCascadeIds.clear()
+                activeCascadeId = null
+                isNotificationActive = false
+                lastActionNotifiedForCascade = null
+            }
             stopFallbackWatcher()
             AgentTaskForegroundService.detachAndStop(context, removeNotification = true)
-            for (cid in activeCascadeIds.toList()) {
+            for (cid in idsSnapshot) {
                 val nid = resolveNotificationId(cid)
                 dismissRunnables[nid]?.let { handler.removeCallbacks(it) }
                 promotionCheckRunnables.remove(nid)?.let { handler.removeCallbacks(it) }
@@ -1170,7 +1219,6 @@ class LiveActivityNotificationManager(
                     notificationManager.cancel(nid)
                 } catch (_: Exception) {}
             }
-            activeCascadeIds.clear()
             cascadeTitles.clear()
             activityStartedAtMs.clear()
             activityBaselineSteps.clear()
@@ -1183,9 +1231,6 @@ class LiveActivityNotificationManager(
             dismissRunnables.clear()
             promotionCheckRunnables.values.forEach { handler.removeCallbacks(it) }
             promotionCheckRunnables.clear()
-            activeCascadeId = null
-            isNotificationActive = false
-            lastActionNotifiedForCascade = null
             try {
                 val activeNotifs = notificationManager.activeNotifications
                 for (sbn in activeNotifs) {

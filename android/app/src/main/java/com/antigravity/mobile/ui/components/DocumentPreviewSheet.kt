@@ -2286,15 +2286,22 @@ internal fun shareDocument(context: Context, file: File, title: String) {
     }
 }
 
+private val EXPORT_UNSAFE_CHARS_REGEX = Regex("""[/\\:?*"<>|\u0000-\u001f]""")
+private val EXPORT_SAFE_EXT_REGEX = Regex("^[a-z0-9]{1,16}$")
+
 suspend fun saveFileToDownloads(context: Context, file: File, displayName: String) {
     withContext(Dispatchers.IO) {
+        val safeDisplayName = resolveExportFileName(displayName, file)
+            .takeIf { it.isNotBlank() && it != "." && it != ".." && !it.contains('/') && !it.contains('\\') }
+            ?: "export_${System.currentTimeMillis()}"
+        var insertedUri: Uri? = null
         try {
             val mimeType = getMimeType(file)
             val isImage = mimeType.startsWith("image/")
             val isVideo = mimeType.startsWith("video/")
             val resolver = context.contentResolver
             val contentValues = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.DISPLAY_NAME, safeDisplayName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val relativePath = when {
@@ -2323,7 +2330,10 @@ suspend fun saveFileToDownloads(context: Context, file: File, displayName: Strin
 
             val itemUri = resolver.insert(collectionUri, contentValues)
             if (itemUri != null) {
-                resolver.openOutputStream(itemUri)?.use { out ->
+                insertedUri = itemUri
+                val outStream = resolver.openOutputStream(itemUri)
+                    ?: throw IOException("Unable to open destination stream")
+                outStream.use { out ->
                     file.inputStream().use { input ->
                         input.copyTo(out)
                     }
@@ -2333,6 +2343,7 @@ suspend fun saveFileToDownloads(context: Context, file: File, displayName: Strin
                     contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
                     resolver.update(itemUri, contentValues, null, null)
                 }
+                insertedUri = null
                 withContext(Dispatchers.Main) {
                     val destDesc = when {
                         isImage -> "相册".loc
@@ -2348,8 +2359,11 @@ suspend fun saveFileToDownloads(context: Context, file: File, displayName: Strin
                         isVideo -> Environment.DIRECTORY_MOVIES
                         else -> Environment.DIRECTORY_DOWNLOADS
                     }
-                )
-                val destFile = File(targetDir, displayName)
+                ).apply { mkdirs() }
+                val destFile = com.antigravity.mobile.data.service.CacheManager.resolveContainedChild(
+                    targetDir,
+                    safeDisplayName
+                ) ?: throw IOException("Unsafe export file name")
                 file.copyTo(destFile, overwrite = true)
                 withContext(Dispatchers.Main) {
                     val destDesc = when {
@@ -2360,7 +2374,11 @@ suspend fun saveFileToDownloads(context: Context, file: File, displayName: Strin
                     Toast.makeText(context, "已保存到%s".loc(destDesc), Toast.LENGTH_SHORT).show()
                 }
             }
+        } catch (ce: CancellationException) {
+            insertedUri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
+            throw ce
         } catch (e: Exception) {
+            insertedUri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
             withContext(Dispatchers.Main) {
                 Toast.makeText(context, "保存失败: %s".loc(e.localizedMessage ?: e.message.orEmpty()), Toast.LENGTH_SHORT).show()
             }
@@ -2370,11 +2388,14 @@ suspend fun saveFileToDownloads(context: Context, file: File, displayName: Strin
 
 internal fun resolveExportFileName(displayTitle: String, file: File): String {
     val sanitized = displayTitle
-        .replace(Regex("""[/\\:?*"<>|\u0000-\u001f]"""), "_")
+        .replace(EXPORT_UNSAFE_CHARS_REGEX, "_")
         .trim(' ', '.')
         .take(120)
-    val safeExt = file.extension.lowercase().takeIf { it.matches(Regex("^[a-z0-9]{1,16}$")) }
-    if (sanitized.isEmpty()) return file.name
+    val safeExt = file.extension.lowercase().takeIf { it.matches(EXPORT_SAFE_EXT_REGEX) }
+    if (sanitized.isEmpty() || sanitized == "." || sanitized == "..") {
+        val fallbackName = file.name.replace(EXPORT_UNSAFE_CHARS_REGEX, "_").trim(' ', '.')
+        return fallbackName.ifEmpty { "file" }
+    }
     if (safeExt != null && !sanitized.endsWith(".$safeExt", ignoreCase = true)) {
         return "$sanitized.$safeExt"
     }

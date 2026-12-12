@@ -83,6 +83,8 @@ object GatewaySwitcher {
         E2eeCrypto.resetForGatewaySwitch(target.e2eeRequiredHosts)
         store.runtimeCacheManager()?.switchStorageNamespace(target.storageNamespace)
         store.runtimeDocumentCacheManager()?.switchStorageNamespace(target.storageNamespace)
+        store.runtimeApiClient()?.invalidateAllMessagesEtagCache()
+        AIAssistCache.clearStepDetailCache()
         com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clearAll()
         com.antigravity.mobile.ui.components.AgentEmbedCache.clear()
         com.antigravity.mobile.ui.components.GitHubPRStatusCache.clear()

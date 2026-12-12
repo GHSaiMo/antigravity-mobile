@@ -249,10 +249,12 @@ fun ChatViewModel.refreshGitStatus() {
     viewModelScope.launch {
         apiClient.getGitStatus(cascadeId)
             .onSuccess { st ->
+                if (_uiState.value.cascadeId != cascadeId) return@onSuccess
                 val sheet = _uiState.value.gitSheet ?: return@onSuccess
                 _uiState.value = _uiState.value.copy(gitSheet = sheet.copy(isLoading = false, status = st, error = null))
             }
             .onFailure { err ->
+                if (_uiState.value.cascadeId != cascadeId) return@onFailure
                 val sheet = _uiState.value.gitSheet ?: return@onFailure
                 _uiState.value = _uiState.value.copy(
                     gitSheet = sheet.copy(isLoading = false, error = err.message ?: "加载失败".loc)
@@ -270,8 +272,6 @@ fun ChatViewModel.commitGit(message: String, paths: List<String>, push: Boolean)
     viewModelScope.launch {
         apiClient.gitCommit(cascadeId, message, paths, push)
             .onSuccess { res ->
-                val s = _uiState.value.gitSheet ?: return@onSuccess
-                _uiState.value = _uiState.value.copy(gitSheet = s.copy(isWorking = false, result = res))
                 if (res.pushError.isNullOrBlank()) {
                     com.antigravity.mobile.data.service.AppReviewManager.recordHighValueDelight(
                         com.antigravity.mobile.data.service.ReviewHighValueMoment.GIT_COMMIT_SUCCEEDED,
@@ -280,9 +280,13 @@ fun ChatViewModel.commitGit(message: String, paths: List<String>, push: Boolean)
                 } else {
                     com.antigravity.mobile.data.service.AppReviewManager.recordFriction()
                 }
+                if (_uiState.value.cascadeId != cascadeId) return@onSuccess
+                val s = _uiState.value.gitSheet ?: return@onSuccess
+                _uiState.value = _uiState.value.copy(gitSheet = s.copy(isWorking = false, result = res))
             }
             .onFailure { err ->
                 com.antigravity.mobile.data.service.AppReviewManager.recordFriction()
+                if (_uiState.value.cascadeId != cascadeId) return@onFailure
                 val s = _uiState.value.gitSheet ?: return@onFailure
                 _uiState.value = _uiState.value.copy(
                     gitSheet = s.copy(isWorking = false, actionError = err.message ?: "提交失败".loc)
@@ -300,17 +304,19 @@ fun ChatViewModel.retryGitPush() {
     viewModelScope.launch {
         apiClient.gitPush(cascadeId)
             .onSuccess {
-                val s = _uiState.value.gitSheet ?: return@onSuccess
-                _uiState.value = _uiState.value.copy(
-                    gitSheet = s.copy(isWorking = false, result = s.result?.copy(pushed = true, pushError = null))
-                )
                 com.antigravity.mobile.data.service.AppReviewManager.recordHighValueDelight(
                     com.antigravity.mobile.data.service.ReviewHighValueMoment.GIT_COMMIT_SUCCEEDED,
                     deferUntilDismiss = true
                 )
+                if (_uiState.value.cascadeId != cascadeId) return@onSuccess
+                val s = _uiState.value.gitSheet ?: return@onSuccess
+                _uiState.value = _uiState.value.copy(
+                    gitSheet = s.copy(isWorking = false, result = s.result?.copy(pushed = true, pushError = null))
+                )
             }
             .onFailure { err ->
                 com.antigravity.mobile.data.service.AppReviewManager.recordFriction()
+                if (_uiState.value.cascadeId != cascadeId) return@onFailure
                 val s = _uiState.value.gitSheet ?: return@onFailure
                 _uiState.value = _uiState.value.copy(
                     gitSheet = s.copy(isWorking = false, actionError = err.message ?: "推送失败".loc)
@@ -344,6 +350,7 @@ fun ChatViewModel.exportMarkdown(onReady: (title: String, markdown: String) -> U
     viewModelScope.launch {
         apiClient.exportConversationMarkdown(state.cascadeId)
             .onSuccess { md ->
+                if (_uiState.value.cascadeId != state.cascadeId) return@onSuccess
                 if (md.isBlank()) {
                     _uiState.value = _uiState.value.copy(errorMessage = "会话内容为空，无法导出".loc)
                 } else {
@@ -351,6 +358,7 @@ fun ChatViewModel.exportMarkdown(onReady: (title: String, markdown: String) -> U
                 }
             }
             .onFailure { err ->
+                if (_uiState.value.cascadeId != state.cascadeId) return@onFailure
                 _uiState.value = _uiState.value.copy(errorMessage = "导出失败: %s".loc(err.message.orEmpty()))
             }
     }

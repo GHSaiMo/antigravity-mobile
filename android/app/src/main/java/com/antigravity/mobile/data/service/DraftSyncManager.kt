@@ -135,6 +135,8 @@ class DraftSyncManager(
         return try {
             kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { deferred.await() }
                 ?.id?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
             null
         }

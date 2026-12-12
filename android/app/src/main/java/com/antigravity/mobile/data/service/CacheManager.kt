@@ -46,7 +46,7 @@ class CacheManager(context: Context) {
         get() = sessionsDirFor(storageNamespace)
 
     private fun namespaceRootDirFor(namespace: String): File {
-        val clean = namespace.trim()
+        val clean = sanitizeStorageNamespace(namespace)
         return if (clean.isEmpty()) cacheDir else File(File(cacheDir, "profiles"), clean)
     }
 
@@ -54,7 +54,7 @@ class CacheManager(context: Context) {
         File(namespaceRootDirFor(namespace), "token_history.json")
 
     private fun sessionsDirFor(namespace: String): File {
-        val clean = namespace.trim()
+        val clean = sanitizeStorageNamespace(namespace)
         return if (clean.isEmpty()) {
             File(cacheDir, "sessions")
         } else {
@@ -63,7 +63,7 @@ class CacheManager(context: Context) {
     }
 
     fun switchStorageNamespace(namespace: String) {
-        val clean = namespace.trim()
+        val clean = sanitizeStorageNamespace(namespace)
         if (storageNamespace == clean) return
         val previousNamespace = storageNamespace
         val snapshot = if (pendingWrites.isNotEmpty()) pendingWrites.entries.map { it.key to it.value } else emptyList()
@@ -96,7 +96,7 @@ class CacheManager(context: Context) {
     }
 
     fun clearStorageForNamespace(namespace: String) {
-        val clean = namespace.trim()
+        val clean = sanitizeStorageNamespace(namespace)
         if (clean == storageNamespace) {
             memTokenHistory = null
             memSessions.evictAll()
@@ -106,13 +106,17 @@ class CacheManager(context: Context) {
         ioScope.launch {
             fileMutex.withLock {
                 try {
-                    val targetDir = if (clean.isEmpty()) File(cacheDir, "sessions") else File(File(cacheDir, "profiles"), clean)
                     if (clean.isEmpty()) {
+                        val targetDir = File(cacheDir, "sessions")
                         targetDir.listFiles()?.forEach { it.delete() }
                         tokenHistoryFileFor(clean).delete()
                         clearJsonCacheForNamespace(appContext, clean)
                     } else {
-                        targetDir.deleteRecursively()
+                        val profilesDir = File(cacheDir, "profiles")
+                        val targetDir = resolveContainedChild(profilesDir, clean)
+                        if (targetDir != null) {
+                            targetDir.deleteRecursively()
+                        }
                         clearJsonCacheForNamespace(appContext, clean)
                     }
                 } catch (e: Exception) {
@@ -124,7 +128,7 @@ class CacheManager(context: Context) {
 
     fun containsCachedSession(cascadeId: String, namespace: String): Boolean {
         if (!isValidCascadeId(cascadeId)) return false
-        val cleanNs = namespace.trim()
+        val cleanNs = sanitizeStorageNamespace(namespace)
         if (cleanNs == storageNamespace) {
             if (memSessions.get(cascadeId) != null || pendingWrites.containsKey(cascadeId)) {
                 return true
@@ -272,18 +276,18 @@ class CacheManager(context: Context) {
         ensureMediaAliasesLoaded()
         val hash = mediaKeyHash(key)
         mediaAliasMap[hash]?.let { targetName ->
-            val aliased = File(mediaCacheDir, targetName)
-            if (aliased.isFile && aliased.length() > 0L) {
+            val aliased = resolveContainedChild(mediaCacheDir, targetName)
+            if (aliased != null && aliased.isFile && aliased.length() > 0L) {
                 aliased.setLastModified(System.currentTimeMillis())
                 return aliased
             } else {
                 mediaAliasMap.remove(hash)
             }
         }
-        val cleanExt = extHint?.trim()?.trimStart('.')?.lowercase().orEmpty()
-        if (cleanExt.isNotEmpty()) {
-            val exact = File(mediaCacheDir, "$hash.$cleanExt")
-            if (exact.isFile && exact.length() > 0L) {
+        val cleanExt = sanitizeMediaExtOrNull(extHint)
+        if (cleanExt != null) {
+            val exact = resolveContainedChild(mediaCacheDir, "$hash.$cleanExt")
+            if (exact != null && exact.isFile && exact.length() > 0L) {
                 exact.setLastModified(System.currentTimeMillis())
                 return exact
             }
@@ -300,9 +304,7 @@ class CacheManager(context: Context) {
         if (!source.isFile || source.length() <= 0L) return
         val validKeys = keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (validKeys.isEmpty()) return
-        val ext = (extHint?.trim()?.trimStart('.')?.takeIf { it.isNotEmpty() }
-            ?: source.extension.takeIf { it.isNotBlank() }
-            ?: "bin").lowercase()
+        val ext = sanitizeMediaExt(extHint ?: source.extension)
         ioScope.launch {
             storeMediaFileSync(source, validKeys, ext)
         }
@@ -312,19 +314,17 @@ class CacheManager(context: Context) {
         if (!source.isFile || source.length() <= 0L) return null
         val validKeys = keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (validKeys.isEmpty()) return null
-        val ext = (extHint?.trim()?.trimStart('.')?.takeIf { it.isNotEmpty() }
-            ?: source.extension.takeIf { it.isNotBlank() }
-            ?: "bin").lowercase()
+        val ext = sanitizeMediaExt(extHint ?: source.extension)
         return fileMutex.withLock {
             try {
                 ensureMediaAliasesLoaded()
                 if (!mediaCacheDir.exists()) mediaCacheDir.mkdirs()
                 val primaryHash = mediaKeyHash(validKeys.first())
                 val primaryName = "$primaryHash.$ext"
-                val dest = File(mediaCacheDir, primaryName)
+                val dest = resolveContainedChild(mediaCacheDir, primaryName) ?: return@withLock null
                 val now = System.currentTimeMillis()
                 if (source.canonicalPath != dest.canonicalPath && (!dest.exists() || dest.length() != source.length())) {
-                    val tmp = File(mediaCacheDir, "$primaryName.tmp")
+                    val tmp = resolveContainedChild(mediaCacheDir, "$primaryName.tmp") ?: return@withLock null
                     source.copyTo(tmp, overwrite = true)
                     if (dest.exists()) dest.delete()
                     tmp.renameTo(dest)
@@ -347,7 +347,7 @@ class CacheManager(context: Context) {
         if (bytes.isEmpty()) return
         val validKeys = keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (validKeys.isEmpty()) return
-        val ext = extHint.trim().trimStart('.').lowercase().ifEmpty { "bin" }
+        val ext = sanitizeMediaExt(extHint)
         ioScope.launch {
             fileMutex.withLock {
                 try {
@@ -355,8 +355,8 @@ class CacheManager(context: Context) {
                     if (!mediaCacheDir.exists()) mediaCacheDir.mkdirs()
                     val primaryHash = mediaKeyHash(validKeys.first())
                     val primaryName = "$primaryHash.$ext"
-                    val dest = File(mediaCacheDir, primaryName)
-                    val tmp = File(mediaCacheDir, "$primaryName.tmp")
+                    val dest = resolveContainedChild(mediaCacheDir, primaryName) ?: return@withLock
+                    val tmp = resolveContainedChild(mediaCacheDir, "$primaryName.tmp") ?: return@withLock
                     tmp.writeBytes(bytes)
                     if (dest.exists()) dest.delete()
                     tmp.renameTo(dest)
@@ -459,6 +459,18 @@ class CacheManager(context: Context) {
                     if (deletedNames.isNotEmpty()) {
                         mediaAliasMap.entries.removeIf { deletedNames.contains(it.value) }
                         persistMediaAliasesLocked()
+                    }
+
+                    // 3. Time-based expiration for auxiliary preview/recording temp caches
+                    for (auxName in listOf("wechat_entries", "wechat_zips", "audio_records", "images")) {
+                        val auxDir = File(appContext.cacheDir, auxName)
+                        if (auxDir.isDirectory) {
+                            auxDir.listFiles()?.forEach { f ->
+                                if (f.isFile && f.lastModified() in 1 until cutoffMs) {
+                                    f.delete()
+                                }
+                            }
+                        }
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "pruneRollingCaches failed: ${e.message}")
@@ -715,6 +727,8 @@ class CacheManager(context: Context) {
         private const val MAX_DISK_CACHED_MESSAGES = 10_000
         private const val SESSION_WRITE_INTERVAL_MS = 1500L
         private val SAFE_CASCADE_ID_REGEX = Regex("^(?:local_draft_|draft_)?[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+        private val SAFE_STORAGE_NAMESPACE_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+        private val SAFE_MEDIA_EXT_REGEX = Regex("^[a-z0-9]{1,16}$")
 
         @Volatile
         private var sharedInstance: CacheManager? = null
@@ -730,9 +744,54 @@ class CacheManager(context: Context) {
             return SAFE_CASCADE_ID_REGEX.matches(id)
         }
 
+        /**
+         * Normalizes an untrusted storage namespace (such as a server-supplied `gateway_id`) into
+         * a strictly flat, filesystem-safe single path segment under `profiles/`.
+         * Blank inputs preserve the legacy root namespace `""`. Valid `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`
+         * IDs pass through unchanged; any traversal or special characters are hashed deterministically.
+         */
+        internal fun sanitizeStorageNamespace(raw: String?): String {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return ""
+            if (SAFE_STORAGE_NAMESPACE_REGEX.matches(trimmed) && !trimmed.equals("profiles", ignoreCase = true)) {
+                return trimmed
+            }
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(trimmed.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+                .take(20)
+            return "gw_$digest"
+        }
+
+        internal fun sanitizeMediaExtOrNull(raw: String?): String? {
+            val cleaned = raw?.trim()?.trimStart('.')?.lowercase().orEmpty()
+            return cleaned.takeIf { SAFE_MEDIA_EXT_REGEX.matches(it) }
+        }
+
+        internal fun sanitizeMediaExt(raw: String?): String =
+            sanitizeMediaExtOrNull(raw) ?: "bin"
+
+        internal fun resolveContainedChild(parentDir: File, childName: String): File? {
+            val trimmed = childName.trim()
+            if (trimmed.isEmpty() ||
+                trimmed == "." ||
+                trimmed == ".." ||
+                trimmed.contains('/') ||
+                trimmed.contains('\\') ||
+                trimmed.any { it.isISOControl() }
+            ) {
+                return null
+            }
+            return runCatching {
+                val parentCanon = parentDir.canonicalFile
+                val candidate = File(parentCanon, trimmed).canonicalFile
+                if (candidate.parentFile == parentCanon) candidate else null
+            }.getOrNull()
+        }
+
         internal fun jsonCacheDirFor(appContext: Context, namespace: String): File {
             val root = File(appContext.cacheDir, "AntigravityCache")
-            val clean = namespace.trim()
+            val clean = sanitizeStorageNamespace(namespace)
             val nsRoot = if (clean.isEmpty()) root else File(File(root, "profiles"), clean)
             return File(nsRoot, "json_cache")
         }

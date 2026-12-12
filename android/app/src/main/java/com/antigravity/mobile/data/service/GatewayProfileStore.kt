@@ -218,7 +218,7 @@ class GatewayProfileStore private constructor(
     fun profileIdContainingCachedCascade(cascadeId: String): String? {
         val clean = cascadeId.trim()
         if (clean.isEmpty()) return null
-        val cm = cacheManagerRef ?: CacheManager(appContext)
+        val cm = cacheManagerRef ?: CacheManager.shared(appContext)
         for (p in _profilesFlow.value) {
             if (prefs.containsCachedCascade(clean, p.storageNamespace) ||
                 cm.containsCachedSession(clean, p.storageNamespace)
@@ -342,7 +342,11 @@ class GatewayProfileStore private constructor(
                 return updated to false
             }
 
-            val newId = validGwId ?: "gw_${UUID.randomUUID().toString().replace("-", "").take(16).lowercase()}"
+            val rawId = validGwId ?: "gw_${UUID.randomUUID().toString().replace("-", "").take(16).lowercase()}"
+            val safeNamespace = CacheManager.sanitizeStorageNamespace(rawId).ifEmpty {
+                "gw_${UUID.randomUUID().toString().replace("-", "").take(16).lowercase()}"
+            }
+            val newId = safeNamespace
             val useLegacyNs = current.isEmpty()
             val resolvedName = cleanGwName ?: when (platform?.lowercase()) {
                 "windows", "win" -> "Windows 网关".loc
@@ -353,7 +357,7 @@ class GatewayProfileStore private constructor(
             val created = GatewayProfile(
                 id = newId,
                 gatewayId = validGwId,
-                storageNamespace = if (useLegacyNs) "" else newId,
+                storageNamespace = if (useLegacyNs) "" else safeNamespace,
                 displayName = resolvedName,
                 isCustomName = false,
                 platform = platform?.takeIf { it.isNotBlank() },
@@ -437,7 +441,7 @@ class GatewayProfileStore private constructor(
 
     fun updateCloudUrl(profileId: String, cloudUrl: String) {
         val clean = cloudUrl.trim().trimEnd('/')
-        if (clean.isEmpty() || ConnectionManager.isLanHost(ConnectionManager.extractHost(clean))) return
+        if (!ConnectionManager.isValidAdvertisedCloudUrl(clean, emptyList(), trustedByE2ee = true)) return
         synchronized(lock) {
             val current = _profilesFlow.value.toMutableList()
             val idx = current.indexOfFirst { it.id == profileId }

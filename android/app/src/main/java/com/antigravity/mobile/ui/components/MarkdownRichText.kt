@@ -535,7 +535,7 @@ internal fun RichTextRenderer(
                                     }
                                 } else if (planClick != null && FileIconResolver.isAccessibleDocument(url)) {
                                     planClick(url, decodedTitle)
-                                } else if (url.startsWith("http://") || url.startsWith("https://")) {
+                                } else if (isSafeExternalHttpUrl(url)) {
                                     try {
                                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                                             flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -2318,8 +2318,83 @@ internal fun replaceHtmlBreaks(text: String): String {
     }
 }
 
+private val SIDECAR_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+/**
+ * Safely constructs `/gateway/sidecar-ui/<sidecarId>[/<subpath>][?query][#fragment]` from a
+ * `sidecar://` link, blocking path traversal (`..`, `%2e`, `\`), control/whitespace characters,
+ * and malformed sidecar IDs so an authenticated `?ticket=...` is never leaked to arbitrary gateway routes.
+ * When [ticket] is supplied, it is always inserted into the query component BEFORE any `#fragment`.
+ */
+internal fun buildSafeSidecarGatewayUrl(
+    baseUrl: String,
+    rawSidecarUrl: String,
+    ticket: String? = null
+): String? {
+    val cleanBase = baseUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() ||
+        (!cleanBase.startsWith("http://", ignoreCase = true) && !cleanBase.startsWith("https://", ignoreCase = true))
+    ) {
+        return null
+    }
+    val raw = rawSidecarUrl.trim()
+    if (!raw.startsWith("sidecar://", ignoreCase = true)) return null
+    val rest = raw.substring("sidecar://".length).trimStart('/')
+    if (rest.isEmpty()) return null
+    if (rest.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7F || it == '\\' }) {
+        return null
+    }
+
+    val hashIdx = rest.indexOf('#')
+    val beforeHash = if (hashIdx >= 0) rest.substring(0, hashIdx) else rest
+    val fragment = if (hashIdx >= 0) rest.substring(hashIdx + 1) else null
+
+    val queryIdx = beforeHash.indexOf('?')
+    val pathPart = if (queryIdx >= 0) beforeHash.substring(0, queryIdx) else beforeHash
+    val queryPart = if (queryIdx >= 0) beforeHash.substring(queryIdx + 1) else null
+
+    val rawSegments = pathPart.split('/')
+    val sidecarId = rawSegments.firstOrNull().orEmpty()
+    if (!SIDECAR_ID_REGEX.matches(sidecarId)) return null
+
+    for (seg in rawSegments) {
+        if (seg.isEmpty()) continue
+        val lowerSeg = seg.lowercase()
+        if (seg == "." || seg == ".." ||
+            lowerSeg.contains("%2e") || lowerSeg.contains("%2f") || lowerSeg.contains("%5c")
+        ) {
+            return null
+        }
+        val decoded = runCatching { URLDecoder.decode(seg.replace("+", "%2B"), "UTF-8") }.getOrNull() ?: return null
+        if (decoded == "." || decoded == ".." || decoded.contains('/') || decoded.contains('\\')) {
+            return null
+        }
+    }
+
+    val sb = StringBuilder(cleanBase)
+        .append("/gateway/sidecar-ui/")
+        .append(pathPart)
+
+    val cleanTicket = ticket?.trim()?.takeIf { it.isNotEmpty() }
+    val encodedTicket = cleanTicket?.let { java.net.URLEncoder.encode(it, "UTF-8") }
+    when {
+        !queryPart.isNullOrEmpty() && encodedTicket != null -> {
+            sb.append('?').append(queryPart).append("&ticket=").append(encodedTicket)
+        }
+        !queryPart.isNullOrEmpty() -> {
+            sb.append('?').append(queryPart)
+        }
+        encodedTicket != null -> {
+            sb.append("?ticket=").append(encodedTicket)
+        }
+    }
+    if (fragment != null) {
+        sb.append('#').append(fragment)
+    }
+    return sb.toString()
+}
+
 private fun resolveSidecarGatewayUrl(rawUrl: String): String? {
     val base = com.antigravity.mobile.data.service.ApiClient.defaultInstance?.currentBaseUrl?.trimEnd('/') ?: return null
-    val trimmed = rawUrl.removePrefix("sidecar://").trimStart('/')
-    return if (trimmed.isEmpty()) null else "$base/gateway/sidecar-ui/$trimmed"
+    return buildSafeSidecarGatewayUrl(base, rawUrl)
 }

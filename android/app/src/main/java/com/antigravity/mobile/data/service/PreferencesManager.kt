@@ -32,12 +32,31 @@ class PreferencesManager internal constructor(
 
     private val appContext = context.applicationContext ?: context
 
+    internal fun appCacheDir(): java.io.File = appContext.cacheDir
+    internal fun appFilesDir(): java.io.File = appContext.filesDir
+
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences("agy_standard_prefs", Context.MODE_PRIVATE)
 
     // Keep backing helpers initialized before any StateFlow initializers or init blocks read them.
     private val draftJson = JsonConfig.instance
-    private val memDraftImages = android.util.LruCache<String, List<ByteArray>>(16)
+    // Byte-budgeted LRU (16 MiB cap measured in KiB) so cached draft image byte arrays stay bounded in heap.
+    private val memDraftImages = object : android.util.LruCache<String, List<ByteArray>>(MAX_MEM_DRAFT_IMAGES_KB) {
+        override fun sizeOf(key: String, value: List<ByteArray>): Int {
+            var totalBytes = 0L
+            for (arr in value) totalBytes += arr.size.toLong()
+            return ((totalBytes + 1023L) / 1024L).coerceIn(1L, MAX_MEM_DRAFT_IMAGES_KB.toLong()).toInt()
+        }
+    }
+
+    fun trimMemory(level: Int) {
+        @Suppress("DEPRECATION")
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
+            memDraftImages.evictAll()
+        }
+    }
     // Serializes draft image file writes/deletes off the main thread in strict FIFO order.
     private val draftImageDiskExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "mgy-draft-img-io").apply { isDaemon = true }
@@ -410,6 +429,7 @@ class PreferencesManager internal constructor(
                 } catch (_: Exception) {}
             }
         } else {
+            val safeNs = CacheManager.sanitizeStorageNamespace(ns)
             val prefix = "p_${ns}_"
             for (k in prefs.all.keys.toList()) {
                 if (k.startsWith(prefix)) {
@@ -418,8 +438,16 @@ class PreferencesManager internal constructor(
             }
             draftImageDiskExecutor.execute {
                 try {
-                    java.io.File(appContext.filesDir, "draft_files/profiles/$ns").deleteRecursively()
-                    java.io.File(appContext.cacheDir, "draft_images/profiles/$ns").deleteRecursively()
+                    if (safeNs.isNotEmpty()) {
+                        CacheManager.resolveContainedChild(
+                            java.io.File(appContext.filesDir, "draft_files/profiles"),
+                            safeNs
+                        )?.deleteRecursively()
+                        CacheManager.resolveContainedChild(
+                            java.io.File(appContext.cacheDir, "draft_images/profiles"),
+                            safeNs
+                        )?.deleteRecursively()
+                    }
                 } catch (_: Exception) {}
             }
         }
@@ -1839,23 +1867,23 @@ class PreferencesManager internal constructor(
     }
 
     // MARK: - Draft file attachments (documents / archives / source files)
-    private fun draftFilesKey(cascadeId: String) = scopedKey("draft_files_" + cascadeId.replace('/', '_').replace(':', '_'))
+    private fun draftFilesKey(cascadeId: String) = scopedKey("draft_files_" + sanitizeDraftDirKey(cascadeId))
 
     private fun draftFilesBaseDir(): java.io.File {
-        val ns = currentNamespace()
+        val ns = CacheManager.sanitizeStorageNamespace(currentNamespace())
         return if (ns.isEmpty()) {
             java.io.File(appContext.filesDir, "draft_files")
         } else {
-            java.io.File(appContext.filesDir, "draft_files/profiles/$ns")
+            java.io.File(java.io.File(appContext.filesDir, "draft_files/profiles"), ns)
         }
     }
 
     private fun draftImagesBaseDir(namespace: String = currentNamespace()): java.io.File {
-        val ns = namespace.trim()
+        val ns = CacheManager.sanitizeStorageNamespace(namespace)
         return if (ns.isEmpty()) {
             java.io.File(appContext.cacheDir, "draft_images")
         } else {
-            java.io.File(appContext.cacheDir, "draft_images/profiles/$ns")
+            java.io.File(java.io.File(appContext.cacheDir, "draft_images/profiles"), ns)
         }
     }
 
@@ -1960,14 +1988,17 @@ class PreferencesManager internal constructor(
 
     /** App-private directory holding local copies of files attached to a draft. */
     fun draftFilesDir(cascadeId: String): java.io.File {
-        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
-        return java.io.File(draftFilesBaseDir(), safeKey).apply { mkdirs() }
+        val baseDir = draftFilesBaseDir().apply { mkdirs() }
+        val safeKey = sanitizeDraftDirKey(cascadeId)
+        val resolved = CacheManager.resolveContainedChild(baseDir, safeKey)
+            ?: java.io.File(baseDir, sanitizeDraftDirKey("fallback_${cascadeId.hashCode()}"))
+        return resolved.apply { mkdirs() }
     }
 
     fun saveDraftFiles(cascadeId: String, files: List<com.antigravity.mobile.data.model.AttachmentFile>) {
         if (cascadeId.isBlank()) return
         val ns = currentNamespace()
-        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        val safeKey = sanitizeDraftDirKey(cascadeId)
         updateDraftFileIndexKey(ns, safeKey, files.isNotEmpty())
         try {
             if (files.isEmpty()) {
@@ -1983,7 +2014,7 @@ class PreferencesManager internal constructor(
 
     fun loadDraftFiles(cascadeId: String): List<com.antigravity.mobile.data.model.AttachmentFile> {
         if (cascadeId.isBlank()) return emptyList()
-        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        val safeKey = sanitizeDraftDirKey(cascadeId)
         val ns = currentNamespace()
         val loaded = try {
             val raw = prefs.getString(draftFilesKey(cascadeId), null) ?: return emptyList()
@@ -1999,7 +2030,7 @@ class PreferencesManager internal constructor(
     fun hasDraftFiles(cascadeId: String): Boolean {
         if (cascadeId.isBlank()) return false
         val ns = currentNamespace()
-        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        val safeKey = sanitizeDraftDirKey(cascadeId)
         val indexedResult: Boolean? = synchronized(draftFileIndexLock) {
             if (draftFileIndexNamespace == ns) {
                 draftFileIndexedSafeKeys?.contains(safeKey)
@@ -2032,14 +2063,14 @@ class PreferencesManager internal constructor(
     fun clearDraftFiles(cascadeId: String) {
         if (cascadeId.isBlank()) return
         val ns = currentNamespace()
-        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        val safeKey = sanitizeDraftDirKey(cascadeId)
         updateDraftFileIndexKey(ns, safeKey, false)
         try {
             prefs.edit().remove(draftFilesKey(cascadeId)).apply()
-            val dirToDelete = java.io.File(draftFilesBaseDir(), safeKey)
+            val baseDir = draftFilesBaseDir()
             draftImageDiskExecutor.execute {
                 try {
-                    dirToDelete.deleteRecursively()
+                    CacheManager.resolveContainedChild(baseDir, safeKey)?.deleteRecursively()
                 } catch (_: Exception) {}
             }
         } catch (_: Exception) {}
@@ -2054,7 +2085,7 @@ class PreferencesManager internal constructor(
         if (cascadeId.isBlank()) return
         val snapshot = images.toList()
         val ns = currentNamespace()
-        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        val safeKey = sanitizeDraftDirKey(cascadeId)
         memDraftImages.put(cascadeId, snapshot)
         updateDraftImageIndexKey(ns, safeKey, snapshot.isNotEmpty())
         if (snapshot.isEmpty()) {
@@ -2062,7 +2093,8 @@ class PreferencesManager internal constructor(
         }
         draftImageDiskExecutor.execute {
             try {
-                val dir = java.io.File(draftImagesBaseDir(ns), safeKey)
+                val baseDir = draftImagesBaseDir(ns)
+                val dir = CacheManager.resolveContainedChild(baseDir, safeKey) ?: return@execute
                 if (snapshot.isEmpty()) {
                     if (dir.exists()) {
                         dir.deleteRecursively()
@@ -2084,18 +2116,22 @@ class PreferencesManager internal constructor(
         memDraftImages.get(cascadeId)?.let { return it }
         return try {
             val ns = currentNamespace()
-            val safeKey = cascadeId.replace('/', '_').replace(':', '_')
-            val dir = java.io.File(draftImagesBaseDir(ns), safeKey)
+            val safeKey = sanitizeDraftDirKey(cascadeId)
+            val baseDir = draftImagesBaseDir(ns)
+            val dir = CacheManager.resolveContainedChild(baseDir, safeKey) ?: return emptyList()
             if (!dir.exists()) {
                 memDraftImages.put(cascadeId, emptyList())
                 updateDraftImageIndexKey(ns, safeKey, false)
                 return emptyList()
             }
-            val files = dir.listFiles()?.sortedBy { it.name } ?: run {
-                memDraftImages.put(cascadeId, emptyList())
-                updateDraftImageIndexKey(ns, safeKey, false)
-                return emptyList()
-            }
+            val files = dir.listFiles()
+                ?.filter { it.isFile }
+                ?.sortedWith(compareBy<java.io.File>({ parseDraftImageSortIndex(it.name) }, { it.name }))
+                ?: run {
+                    memDraftImages.put(cascadeId, emptyList())
+                    updateDraftImageIndexKey(ns, safeKey, false)
+                    return emptyList()
+                }
             val loaded = files.mapNotNull {
                 try { it.readBytes() } catch (_: Exception) { null }
             }
@@ -2112,13 +2148,14 @@ class PreferencesManager internal constructor(
         // Store emptyList() in memory immediately so hasDraftImages/loadDraftImages never read
         // stale on-disk files before the queued FIFO background deletion completes.
         val ns = currentNamespace()
-        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        val safeKey = sanitizeDraftDirKey(cascadeId)
         memDraftImages.put(cascadeId, emptyList())
         updateDraftImageIndexKey(ns, safeKey, false)
         clearDraftImageMetas(cascadeId)
         draftImageDiskExecutor.execute {
             try {
-                val dir = java.io.File(draftImagesBaseDir(ns), safeKey)
+                val baseDir = draftImagesBaseDir(ns)
+                val dir = CacheManager.resolveContainedChild(baseDir, safeKey) ?: return@execute
                 if (dir.exists()) {
                     dir.deleteRecursively()
                 }
@@ -2127,7 +2164,7 @@ class PreferencesManager internal constructor(
     }
 
     private fun draftImageMetasKey(cascadeId: String) =
-        scopedKey(KEY_DRAFT_IMAGE_METAS_PREFIX + cascadeId.replace('/', '_').replace(':', '_'))
+        scopedKey(KEY_DRAFT_IMAGE_METAS_PREFIX + sanitizeDraftDirKey(cascadeId))
 
     fun saveDraftImageMetas(
         cascadeId: String,
@@ -2260,7 +2297,7 @@ class PreferencesManager internal constructor(
         if (cascadeId.isBlank()) return false
         memDraftImages.get(cascadeId)?.let { return it.isNotEmpty() }
         val ns = currentNamespace()
-        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        val safeKey = sanitizeDraftDirKey(cascadeId)
         val indexedResult: Boolean? = synchronized(draftImageIndexLock) {
             if (draftImageIndexNamespace == ns) {
                 draftImageIndexedSafeKeys?.contains(safeKey)
@@ -2777,5 +2814,35 @@ class PreferencesManager internal constructor(
         private const val KEY_IS_DEMO_MODE = "is_demo_mode"
         private const val KEY_CACHE_RETENTION_DAYS = "cache_retention_days_v1"
         private const val KEY_MEDIA_CACHE_MAX_MB = "media_cache_max_mb_v1"
+        private const val MAX_MEM_DRAFT_IMAGES_KB = 16 * 1024
+        private val SAFE_DRAFT_DIR_KEY_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+        private val DRAFT_IMG_INDEX_REGEX = Regex("^draft_(\\d+)\\.png$")
+
+        /**
+         * Produces a strictly flat, filesystem-safe directory key for draft attachments and images.
+         * Preserves backward compatibility for standard cascade IDs (including `/` and `:` normalized to `_`),
+         * while deterministically hashing `.` / `..` / `profiles` / backslash / traversal / control inputs
+         * so `clearDraftFiles` / `clearDraftImages` can never escape or wipe sibling namespaces.
+         */
+        internal fun sanitizeDraftDirKey(cascadeId: String): String {
+            val normalized = cascadeId.trim().replace('/', '_').replace(':', '_')
+            if (normalized.isNotEmpty() &&
+                !normalized.equals("profiles", ignoreCase = true) &&
+                !normalized.contains("..") &&
+                SAFE_DRAFT_DIR_KEY_REGEX.matches(normalized)
+            ) {
+                return normalized
+            }
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(cascadeId.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+                .take(24)
+            return "k_$digest"
+        }
+
+        internal fun parseDraftImageSortIndex(fileName: String): Int {
+            return DRAFT_IMG_INDEX_REGEX.matchEntire(fileName)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: Int.MAX_VALUE
+        }
     }
 }

@@ -12,7 +12,64 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.net.URLDecoder
+
+private val SAFE_CACHE_LOCAL_PREVIEW_SUBDIRS = listOf(
+    "draft_files",
+    "AntigravityCache/media_cache",
+    "antigravity_documents",
+    "pending_share",
+    "wechat_entries",
+    "wechat_zips",
+    "audio_records",
+    "exports"
+)
+
+private val SAFE_FILES_LOCAL_PREVIEW_SUBDIRS = listOf(
+    "draft_files",
+    "antigravity_documents",
+    "AntigravityCache/media_cache"
+)
+
+/**
+ * Security boundary for local `file://` / `/` preview URIs coming from chat markdown or tool links.
+ * Allows direct local opening ONLY for existing regular files strictly contained under the app's
+ * known safe attachment/document/media subdirectories; rejects app-private roots (e.g. `shared_prefs`,
+ * `files/gateway_profiles.json`, `AntigravityCache/sessions`, `json_cache`) and external paths (`/etc/...`).
+ */
+internal fun isAllowedLocalPreviewFile(
+    candidate: File,
+    cacheDir: File?,
+    filesDir: File?
+): Boolean {
+    val canonical = try {
+        candidate.canonicalFile
+    } catch (_: Exception) {
+        return false
+    }
+    if (!canonical.exists() || !canonical.isFile || canonical.length() <= 0L) {
+        return false
+    }
+    val allowedRoots = buildList {
+        if (cacheDir != null) {
+            for (rel in SAFE_CACHE_LOCAL_PREVIEW_SUBDIRS) {
+                runCatching { File(cacheDir, rel).canonicalFile }.getOrNull()?.let { add(it) }
+            }
+        }
+        if (filesDir != null) {
+            for (rel in SAFE_FILES_LOCAL_PREVIEW_SUBDIRS) {
+                runCatching { File(filesDir, rel).canonicalFile }.getOrNull()?.let { add(it) }
+            }
+        }
+    }
+    if (allowedRoots.isEmpty()) return false
+    val candidatePath = canonical.path
+    return allowedRoots.any { root ->
+        val rootPrefix = if (root.path.endsWith(File.separator)) root.path else "${root.path}${File.separator}"
+        candidatePath.startsWith(rootPrefix)
+    }
+}
 
 private fun stripLocalUriFragment(raw: String): String {
     val trimmed = raw.trim()
@@ -43,6 +100,7 @@ internal fun ChatViewModel.openMarkdownViewer(uri: String, title: String) {
     }
 
     val isProceedActive = _uiState.value.canProceed && isPlan
+    val openedCascadeId = _uiState.value.cascadeId
 
     _uiState.value = _uiState.value.copy(
         markdownViewerData = MarkdownFileViewerData(
@@ -57,7 +115,10 @@ internal fun ChatViewModel.openMarkdownViewer(uri: String, title: String) {
     )
 
     viewModelScope.launch {
-        val res = apiClient.fetchFileContent(targetUri, _uiState.value.cascadeId)
+        val res = apiClient.fetchFileContent(targetUri, openedCascadeId)
+        if (_uiState.value.cascadeId != openedCascadeId || _uiState.value.markdownViewerData?.uri != targetUri) {
+            return@launch
+        }
         res.onSuccess { resp ->
             val serverFilename = try { URLDecoder.decode(resp.filename, "UTF-8") } catch (_: Exception) { resp.filename }
             val resolvedFilename = serverFilename.ifBlank { decodedFilename }
@@ -71,23 +132,35 @@ internal fun ChatViewModel.openMarkdownViewer(uri: String, title: String) {
 
             val canProceedFromResp = isProceedActive || (resp.requestFeedback == true && _uiState.value.canProceed)
 
-            _uiState.value = _uiState.value.copy(
-                markdownViewerData = _uiState.value.markdownViewerData?.copy(
-                    title = resolvedTitle,
-                    filename = resolvedFilename,
-                    content = resp.content,
-                    summary = resp.summary,
-                    canProceed = canProceedFromResp,
-                    isLoading = false
-                )
-            )
+            _uiState.update { state ->
+                if (state.cascadeId != openedCascadeId || state.markdownViewerData?.uri != targetUri) {
+                    state
+                } else {
+                    state.copy(
+                        markdownViewerData = state.markdownViewerData.copy(
+                            title = resolvedTitle,
+                            filename = resolvedFilename,
+                            content = resp.content,
+                            summary = resp.summary,
+                            canProceed = canProceedFromResp,
+                            isLoading = false
+                        )
+                    )
+                }
+            }
         }.onFailure { err ->
-            _uiState.value = _uiState.value.copy(
-                markdownViewerData = _uiState.value.markdownViewerData?.copy(
-                    errorMessage = err.message ?: "无法加载文档内容".loc,
-                    isLoading = false
-                )
-            )
+            _uiState.update { state ->
+                if (state.cascadeId != openedCascadeId || state.markdownViewerData?.uri != targetUri) {
+                    state
+                } else {
+                    state.copy(
+                        markdownViewerData = state.markdownViewerData.copy(
+                            errorMessage = err.message ?: "无法加载文档内容".loc,
+                            isLoading = false
+                        )
+                    )
+                }
+            }
         }
     }
 }
@@ -135,6 +208,8 @@ internal fun ChatViewModel.openAttachmentImageViewer(attachment: AttachmentImage
                     }
                 }
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             com.antigravity.mobile.data.service.DiagnosticLogStore.recordError(
                 "ImageViewer",
@@ -163,14 +238,17 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
     val cascadeId = _uiState.value.cascadeId
 
     documentDownloadJob = viewModelScope.launch {
+        val appCacheDir = prefs?.appCacheDir()
+        val appFilesDir = prefs?.appFilesDir()
         val localExisting = withContext(Dispatchers.IO) {
             runCatching {
+                if (appCacheDir == null && appFilesDir == null) return@runCatching null
                 val localCandidate = when {
-                    targetUri.startsWith("file://") -> java.io.File(targetUri.removePrefix("file://").substringBefore('?'))
-                    targetUri.startsWith("/") -> java.io.File(targetUri.substringBefore('?'))
+                    targetUri.startsWith("file://") -> File(targetUri.removePrefix("file://").substringBefore('?'))
+                    targetUri.startsWith("/") -> File(targetUri.substringBefore('?'))
                     else -> null
                 }
-                localCandidate?.takeIf { it.exists() && it.length() > 0 }
+                localCandidate?.takeIf { isAllowedLocalPreviewFile(it, appCacheDir, appFilesDir) }
             }.getOrNull()
         }
         if (documentDownloadSessionId != sessionId) return@launch

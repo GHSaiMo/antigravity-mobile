@@ -18,10 +18,12 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.ui.components.ImageViewerItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.OutputStream
 
 /**
@@ -48,6 +50,8 @@ object ShareImageUtils {
                     if (result is SuccessResult) {
                         (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
                     } else null
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (_: Exception) {
                     null
                 }
@@ -65,6 +69,8 @@ object ShareImageUtils {
                 if (result is SuccessResult) {
                     (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
                 } else null
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Exception) {
                 null
             }
@@ -78,29 +84,50 @@ object ShareImageUtils {
             return
         }
         withContext(Dispatchers.IO) {
+            var insertedUri: Uri? = null
             try {
                 val filename = "Antigravity_${System.currentTimeMillis()}.png"
-                val fos: OutputStream?
+                val fos: OutputStream
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val resolver = context.contentResolver
                     val values = ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
                         put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
                         put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Antigravity")
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
                     }
                     val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    fos = uri?.let { resolver.openOutputStream(it) }
+                        ?: throw IOException("Failed to create gallery entry")
+                    insertedUri = uri
+                    fos = resolver.openOutputStream(uri)
+                        ?: throw IOException("Failed to open gallery output stream")
                 } else {
-                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES).toString()
+                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES).apply { mkdirs() }
                     fos = FileOutputStream(File(dir, filename))
                 }
-                fos?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                val compressed = fos.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                if (!compressed) {
+                    throw IOException("Failed to encode PNG image")
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && insertedUri != null) {
+                    val doneValues = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    context.contentResolver.update(insertedUri!!, doneValues, null, null)
+                    insertedUri = null
+                }
                 toast(context, "已保存到相册".loc)
+            } catch (ce: CancellationException) {
+                insertedUri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
+                throw ce
             } catch (e: Exception) {
+                insertedUri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
                 toast(context, "保存失败: %s".loc(e.localizedMessage ?: e.message.orEmpty()))
             }
         }
     }
+
+    private const val MAX_CACHED_SHARE_IMAGES = 10
 
     /** 写入 cache 并通过 FileProvider 生成可授权的 content Uri。 */
     private suspend fun writeToCache(context: Context, bitmap: Bitmap, dirName: String): Uri =
@@ -108,6 +135,13 @@ object ShareImageUtils {
             val dir = File(context.cacheDir, dirName).apply { mkdirs() }
             val file = File(dir, "share_${System.currentTimeMillis()}.png")
             FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            // Keep only the most recent shared temp images so cacheDir/images stays bounded.
+            val existing = dir.listFiles { f -> f.isFile && f.name.startsWith("share_") && f.name.endsWith(".png") }
+            if (existing != null && existing.size > MAX_CACHED_SHARE_IMAGES) {
+                existing.sortedByDescending { it.lastModified() }
+                    .drop(MAX_CACHED_SHARE_IMAGES)
+                    .forEach { old -> if (old != file) runCatching { old.delete() } }
+            }
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         }
 
@@ -137,6 +171,8 @@ object ShareImageUtils {
             withContext(Dispatchers.Main) {
                 startShare(context, intent, "分享图片".loc)
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             toast(context, "分享失败: %s".loc(e.localizedMessage ?: e.message.orEmpty()))
         }
@@ -155,6 +191,8 @@ object ShareImageUtils {
                 clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, "image", uri))
                 Toast.makeText(context, "已拷贝图片".loc, Toast.LENGTH_SHORT).show()
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             toast(context, "拷贝失败: %s".loc(e.localizedMessage ?: e.message.orEmpty()))
         }

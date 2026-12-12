@@ -55,8 +55,9 @@ class NotificationSoundPlayer {
 
         val resolvedSoundId = if (clean == "failure") "suspense" else clean
         val uri = rawSoundUri(appCtx, resolvedSoundId) ?: return
+        var createdPlayer: MediaPlayer? = null
         try {
-            val mp = MediaPlayer().apply {
+            val mp = MediaPlayer().also { createdPlayer = it }.apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_NOTIFICATION)
@@ -79,6 +80,12 @@ class NotificationSoundPlayer {
             mp.start()
         } catch (e: Exception) {
             Log.w(TAG, "Failed to preview raw sound '$resolvedSoundId': ${e.message}")
+            val orphaned = createdPlayer?.takeIf { candidate ->
+                synchronized(lock) { activeMediaPlayer !== candidate }
+            }
+            if (orphaned != null) {
+                runCatching { orphaned.release() }
+            }
             stop()
         }
     }

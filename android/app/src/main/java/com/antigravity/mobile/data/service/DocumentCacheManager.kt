@@ -28,7 +28,7 @@ class DocumentCacheManager(private val context: Context) {
 
     private fun dirForNamespace(ns: String): File {
         val base = File(appContext.cacheDir, "antigravity_documents")
-        val clean = ns.trim()
+        val clean = CacheManager.sanitizeStorageNamespace(ns)
         val dir = if (clean.isEmpty()) base else File(File(base, "profiles"), clean)
         if (!dir.exists()) dir.mkdirs()
         return dir
@@ -38,11 +38,11 @@ class DocumentCacheManager(private val context: Context) {
         get() = dirForNamespace(storageNamespace)
 
     fun switchStorageNamespace(namespace: String) {
-        storageNamespace = namespace.trim()
+        storageNamespace = CacheManager.sanitizeStorageNamespace(namespace)
     }
 
     fun clearStorageForNamespace(namespace: String) {
-        val clean = namespace.trim()
+        val clean = CacheManager.sanitizeStorageNamespace(namespace)
         val doDelete = {
             runCatching {
                 if (clean.isEmpty()) {
@@ -53,8 +53,8 @@ class DocumentCacheManager(private val context: Context) {
                         }
                     }
                 } else {
-                    val dir = File(File(File(appContext.cacheDir, "antigravity_documents"), "profiles"), clean)
-                    dir.deleteRecursively()
+                    val profilesDir = File(File(appContext.cacheDir, "antigravity_documents"), "profiles")
+                    CacheManager.resolveContainedChild(profilesDir, clean)?.deleteRecursively()
                 }
             }
         }
@@ -117,6 +117,66 @@ class DocumentCacheManager(private val context: Context) {
         if (legacy != scoped) {
             runCatching { legacy.delete() }
             runCatching { etagSidecarFile(legacy).delete() }
+        }
+    }
+
+    /**
+     * Bounds on-disk cached documents across all namespaces by TTL and LRU total size cap
+     * so `antigravity_documents/` never grows without bound on repeated PDF/Office previews.
+     */
+    fun pruneRollingCache(
+        retentionDays: Int = 7,
+        maxBytes: Long = 128L * 1024L * 1024L
+    ) {
+        val capBytes = maxBytes.coerceAtLeast(16L * 1024L * 1024L)
+        ioScope.launch {
+            pruneRollingCacheNow(retentionDays = retentionDays, maxBytes = capBytes)
+        }
+    }
+
+    internal fun pruneRollingCacheNow(
+        retentionDays: Int = 7,
+        maxBytes: Long = 128L * 1024L * 1024L
+    ) {
+        val days = retentionDays.coerceIn(1, 30)
+        val capBytes = maxBytes.coerceAtLeast(1L)
+        val cutoffMs = System.currentTimeMillis() - days.toLong() * 24L * 3600L * 1000L
+        runCatching {
+            val base = File(appContext.cacheDir, "antigravity_documents")
+            if (!base.isDirectory) return@runCatching
+            val allDocFiles = mutableListOf<File>()
+            fun collectDocs(dir: File) {
+                dir.listFiles()?.forEach { f ->
+                    when {
+                        f.isDirectory -> collectDocs(f)
+                        f.isFile && !f.name.endsWith(".etag") -> allDocFiles.add(f)
+                    }
+                }
+            }
+            collectDocs(base)
+
+            val remaining = mutableListOf<File>()
+            var totalBytes = 0L
+            for (f in allDocFiles) {
+                if (f.lastModified() in 1 until cutoffMs) {
+                    f.delete()
+                    etagSidecarFile(f).delete()
+                } else {
+                    remaining.add(f)
+                    totalBytes += f.length()
+                }
+            }
+            if (totalBytes > capBytes) {
+                remaining.sortBy { it.lastModified() }
+                for (f in remaining) {
+                    if (totalBytes <= capBytes) break
+                    val sz = f.length()
+                    if (f.delete()) {
+                        totalBytes -= sz
+                        etagSidecarFile(f).delete()
+                    }
+                }
+            }
         }
     }
 

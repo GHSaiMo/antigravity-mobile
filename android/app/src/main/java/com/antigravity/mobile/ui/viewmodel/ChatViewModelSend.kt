@@ -12,6 +12,7 @@ import com.antigravity.mobile.data.model.*
 import com.antigravity.mobile.data.service.AttachmentRules
 import com.antigravity.mobile.data.service.ErrorDiagnostics
 import com.antigravity.mobile.data.service.updateCascadePermissionPreset
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -44,7 +45,26 @@ internal fun ChatViewModel.decodeBase64ToAttachment(raw: String): AttachmentImag
     }
 }
 
+private const val MAX_IMAGE_INPUT_BYTES = 50 * 1024 * 1024 // 50 MiB ceiling per picked image
+
+private fun readBoundedImageBytes(input: java.io.InputStream, maxBytes: Int = MAX_IMAGE_INPUT_BYTES): ByteArray? {
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(16 * 1024)
+    var total = 0
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        if (n == 0) continue
+        total += n
+        if (total > maxBytes) return null
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}
+
 internal fun ChatViewModel.compressAndResizeImage(bytes: ByteArray, maxDim: Int = 2048): ByteArray? {
+    var decodedBitmap: Bitmap? = null
+    var finalBitmap: Bitmap? = null
     return try {
         val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOptions)
@@ -64,13 +84,13 @@ internal fun ChatViewModel.compressAndResizeImage(bytes: ByteArray, maxDim: Int 
             inSampleSize = sampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val decodedBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions) ?: return null
+        decodedBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions) ?: return null
 
         val currentLargest = maxOf(decodedBitmap.width, decodedBitmap.height)
-        val finalBitmap = if (currentLargest > maxDim) {
+        finalBitmap = if (currentLargest > maxDim) {
             val ratio = maxDim.toFloat() / currentLargest
-            val targetWidth = (decodedBitmap.width * ratio).roundToInt()
-            val targetHeight = (decodedBitmap.height * ratio).roundToInt()
+            val targetWidth = (decodedBitmap.width * ratio).roundToInt().coerceAtLeast(1)
+            val targetHeight = (decodedBitmap.height * ratio).roundToInt().coerceAtLeast(1)
             Bitmap.createScaledBitmap(decodedBitmap, targetWidth, targetHeight, true)
         } else {
             decodedBitmap
@@ -78,14 +98,18 @@ internal fun ChatViewModel.compressAndResizeImage(bytes: ByteArray, maxDim: Int 
 
         val outputStream = ByteArrayOutputStream()
         finalBitmap.compress(Bitmap.CompressFormat.JPEG, 85, outputStream)
-        val compressedBytes = outputStream.toByteArray()
-        if (finalBitmap != decodedBitmap) {
-            finalBitmap.recycle()
-        }
-        decodedBitmap.recycle()
-        compressedBytes
+        outputStream.toByteArray()
+    } catch (_: OutOfMemoryError) {
+        null
     } catch (_: Exception) {
         null
+    } finally {
+        if (finalBitmap != null && finalBitmap !== decodedBitmap && !finalBitmap.isRecycled) {
+            finalBitmap.recycle()
+        }
+        if (decodedBitmap != null && !decodedBitmap.isRecycled) {
+            decodedBitmap.recycle()
+        }
     }
 }
 
@@ -238,7 +262,9 @@ internal fun ChatViewModel.addImagesFromUris(context: Context, uris: List<Uri>) 
         val newAttachments = mutableListOf<AttachmentImage>()
         for (uri in uris) {
             try {
-                val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: continue
+                val bytes = appContext.contentResolver.openInputStream(uri)?.use {
+                    readBoundedImageBytes(it, MAX_IMAGE_INPUT_BYTES)
+                } ?: continue
                 val processed = compressAndResizeImage(bytes)
                 if (processed != null) {
                     val sha = DraftSyncHelpers.sha256Hex(processed)
@@ -275,6 +301,8 @@ internal fun ChatViewModel.addImagesFromUris(context: Context, uris: List<Uri>) 
                         )
                     )
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 // Ignore unreadable image
             }

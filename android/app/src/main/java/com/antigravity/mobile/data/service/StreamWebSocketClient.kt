@@ -245,15 +245,21 @@ class StreamWebSocketClient(
         _connectionStatus.value = ConnectionStatus.CONNECTING
 
         val token = prefs.deviceToken?.takeIf { it.isNotBlank() }
-        val requestBuilder = Request.Builder()
-            .url(wsUrl)
-            .header("Accept-Language", DeviceTitleTargetLanguage.current().bcp47Tag)
+        val request = try {
+            val requestBuilder = Request.Builder()
+                .url(wsUrl)
+                .header("Accept-Language", DeviceTitleTargetLanguage.current().bcp47Tag)
 
-        if (token != null) {
-            requestBuilder.header("Authorization", "Bearer $token")
+            if (token != null) {
+                requestBuilder.header("Authorization", "Bearer $token")
+            }
+
+            requestBuilder.build()
+        } catch (e: IllegalArgumentException) {
+            Log.w("StreamWS", "Invalid WebSocket URL: ${e.message}")
+            _connectionStatus.value = ConnectionStatus.FAILED
+            return
         }
-
-        val request = requestBuilder.build()
 
         val ws = E2eeWebSocketHelper.openWebSocket(client, request, prefs, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -458,9 +464,21 @@ class StreamWebSocketClient(
                 connectWatchdogJob = scope.launch {
                     delay(10_000L)
                     val timedOut = synchronized(stateLock) {
-                        gen == connectionGeneration &&
+                        if (gen == connectionGeneration &&
                             _connectionStatus.value == ConnectionStatus.CONNECTING &&
                             !isIntentionallyClosed
+                        ) {
+                            // Advance generation before cancelling ws so its async onFailure/onClosed
+                            // callback cannot race with this watchdog's reconnect scheduling.
+                            connectionGeneration++
+                            connectWatchdogJob = null
+                            if (webSocket === ws) {
+                                webSocket = null
+                            }
+                            true
+                        } else {
+                            false
+                        }
                     }
                     if (timedOut) {
                         Log.w("StreamWS", "Handshake watchdog timeout (10s), reconnecting...")
@@ -503,14 +521,20 @@ class StreamWebSocketClient(
             scheduledAttempt = reconnectAttempt
 
             reconnectJob = scope.launch {
+                val thisJob = coroutineContext[Job]
                 delay(delayMs)
                 val shouldProceed = synchronized(stateLock) {
-                    !isClosed && !isIntentionallyClosed && activeCascadeId != null
+                    isActive && reconnectJob === thisJob && !isClosed && !isIntentionallyClosed && activeCascadeId != null
                 }
                 if (shouldProceed) {
                     connectionManager?.probeEndpoints(prefs)
                     val stillValid = synchronized(stateLock) {
-                        !isClosed && !isIntentionallyClosed && activeCascadeId != null
+                        if (isActive && reconnectJob === thisJob && !isClosed && !isIntentionallyClosed && activeCascadeId != null) {
+                            reconnectJob = null
+                            true
+                        } else {
+                            false
+                        }
                     }
                     if (stillValid) {
                         Log.d("StreamWS", "Attempting reconnection (attempt #$scheduledAttempt, delay=${delayMs}ms)...")

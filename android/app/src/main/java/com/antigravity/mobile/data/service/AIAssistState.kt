@@ -401,6 +401,7 @@ data class MarkdownProseTranslationPlan(
     companion object {
         private val urlOnlyRegex = Regex("""^(?:<)?(?:https?|file)://\S+(?:>)?$""", RegexOption.IGNORE_CASE)
         private val mdLinkUrlOnlyRegex = Regex("""^\[(?:https?|file)://[^\]]+]\((?:https?|file)://[^)]+\)$""", RegexOption.IGNORE_CASE)
+        private val windowsDrivePathRegex = Regex("""^[A-Za-z]:\\.*""")
 
         fun build(
             markdown: String,
@@ -573,7 +574,7 @@ data class MarkdownProseTranslationPlan(
             if (cleanCore.none { it.isWhitespace() }) {
                 if (cleanCore.startsWith("/") || cleanCore.startsWith("./") || cleanCore.startsWith("../") ||
                     cleanCore.startsWith("~/") || cleanCore.contains("/Users/") || cleanCore.contains("/home/") ||
-                    cleanCore.matches(Regex("""^[A-Za-z]:\\.*"""))
+                    windowsDrivePathRegex.matches(cleanCore)
                 ) {
                     return true
                 }
