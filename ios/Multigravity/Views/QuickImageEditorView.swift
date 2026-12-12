@@ -104,6 +104,89 @@ struct QuickImageEditorView: View {
     private static let fullCropRect = CGRect(x: 0, y: 0, width: 1, height: 1)
     private static let maxUndoSteps = 50
 
+    private struct EditorPalette {
+        let isDark: Bool
+        let canvasBackground: Color
+        let cancelText: Color
+        let topCapsuleFill: Color
+        let topCapsuleBorder: Color
+        let topCapsuleShadow: Color
+        let toolbarIconActive: Color
+        let toolbarIconDisabled: Color
+        let toolbarResetIcon: Color
+        let toolbarDivider: Color
+        let imageShadow: Color
+        let imageBorder: Color
+        let bottomPillFill: Color
+        let bottomPillBorder: Color
+        let bottomPillShadow: Color
+        let paletteDivider: Color
+        let swatchWhiteBorder: Color
+        let swatchColorBorder: Color
+        let swatchSelectedRing: Color
+        let widthDotSelectedWell: Color
+        let widthDotSelectedWhiteWell: Color
+        let widthDotUnselected: Color
+        let modeInactiveForeground: Color
+
+        static func resolve(for colorScheme: ColorScheme) -> EditorPalette {
+            if colorScheme == .dark {
+                return EditorPalette(
+                    isDark: true,
+                    canvasBackground: .black,
+                    cancelText: .white.opacity(0.9),
+                    topCapsuleFill: .white.opacity(0.09),
+                    topCapsuleBorder: .clear,
+                    topCapsuleShadow: .clear,
+                    toolbarIconActive: .white.opacity(0.95),
+                    toolbarIconDisabled: .white.opacity(0.28),
+                    toolbarResetIcon: .white.opacity(0.9),
+                    toolbarDivider: .white.opacity(0.16),
+                    imageShadow: .black.opacity(0.45),
+                    imageBorder: .clear,
+                    bottomPillFill: .white.opacity(0.10),
+                    bottomPillBorder: .white.opacity(0.12),
+                    bottomPillShadow: .clear,
+                    paletteDivider: .white.opacity(0.18),
+                    swatchWhiteBorder: .white.opacity(0.6),
+                    swatchColorBorder: .white.opacity(0.18),
+                    swatchSelectedRing: .white,
+                    widthDotSelectedWell: .white.opacity(0.18),
+                    widthDotSelectedWhiteWell: .white.opacity(0.18),
+                    widthDotUnselected: .white.opacity(0.75),
+                    modeInactiveForeground: .white.opacity(0.68)
+                )
+            } else {
+                return EditorPalette(
+                    isDark: false,
+                    canvasBackground: Color(uiColor: .systemGroupedBackground),
+                    cancelText: Color(uiColor: .label).opacity(0.88),
+                    topCapsuleFill: Color(uiColor: .secondarySystemGroupedBackground),
+                    topCapsuleBorder: .black.opacity(0.08),
+                    topCapsuleShadow: .black.opacity(0.06),
+                    toolbarIconActive: Color(uiColor: .label).opacity(0.85),
+                    toolbarIconDisabled: Color(uiColor: .label).opacity(0.22),
+                    toolbarResetIcon: Color(uiColor: .label).opacity(0.82),
+                    toolbarDivider: .black.opacity(0.12),
+                    imageShadow: .black.opacity(0.14),
+                    imageBorder: .black.opacity(0.08),
+                    bottomPillFill: Color(uiColor: .secondarySystemGroupedBackground),
+                    bottomPillBorder: .black.opacity(0.08),
+                    bottomPillShadow: .black.opacity(0.07),
+                    paletteDivider: .black.opacity(0.12),
+                    swatchWhiteBorder: .black.opacity(0.26),
+                    swatchColorBorder: .black.opacity(0.10),
+                    swatchSelectedRing: Color(uiColor: .label).opacity(0.82),
+                    widthDotSelectedWell: .black.opacity(0.09),
+                    widthDotSelectedWhiteWell: .black.opacity(0.48),
+                    widthDotUnselected: .black.opacity(0.45),
+                    modeInactiveForeground: Color(uiColor: .label).opacity(0.62)
+                )
+            }
+        }
+    }
+
+    @Environment(\.colorScheme) private var colorScheme
     @State private var mode: EditorMode = .markup
     @State private var cropRect: CGRect = QuickImageEditorView.fullCropRect
     @State private var croppedDisplayImage: UIImage
@@ -179,9 +262,13 @@ struct QuickImageEditorView: View {
         return clamped.isNull || clamped.width < 1 || clamped.height < 1 ? bounds : clamped
     }
 
+    private var palette: EditorPalette {
+        EditorPalette.resolve(for: colorScheme)
+    }
+
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            palette.canvasBackground.ignoresSafeArea()
 
             VStack(spacing: 0) {
                 topBar
@@ -198,21 +285,21 @@ struct QuickImageEditorView: View {
                     .padding(.bottom, 12)
             }
         }
-        .preferredColorScheme(.dark)
         .statusBarHidden(false)
     }
 
     // MARK: - Top Bar
 
     private var topBar: some View {
-        HStack(spacing: 8) {
+        let p = palette
+        return HStack(spacing: 8) {
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 onCancel()
             } label: {
                 Text("取消")
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(p.cancelText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.78)
                     .padding(.horizontal, 8)
@@ -230,7 +317,7 @@ struct QuickImageEditorView: View {
                 } label: {
                     Image(systemName: "arrow.uturn.backward")
                         .font(.system(size: 14.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(canUndo ? 0.95 : 0.28))
+                        .foregroundStyle(canUndo ? p.toolbarIconActive : p.toolbarIconDisabled)
                         .frame(width: 34, height: 34)
                         .contentShape(Rectangle())
                 }
@@ -243,7 +330,7 @@ struct QuickImageEditorView: View {
                 } label: {
                     Image(systemName: "arrow.uturn.forward")
                         .font(.system(size: 14.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(canRedo ? 0.95 : 0.28))
+                        .foregroundStyle(canRedo ? p.toolbarIconActive : p.toolbarIconDisabled)
                         .frame(width: 34, height: 34)
                         .contentShape(Rectangle())
                 }
@@ -253,7 +340,7 @@ struct QuickImageEditorView: View {
 
                 if hasModifications {
                     Rectangle()
-                        .fill(Color.white.opacity(0.16))
+                        .fill(p.toolbarDivider)
                         .frame(width: 1, height: 16)
                         .padding(.horizontal, 2)
 
@@ -263,7 +350,7 @@ struct QuickImageEditorView: View {
                     } label: {
                         Image(systemName: "arrow.counterclockwise")
                             .font(.system(size: 14.5, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.9))
+                            .foregroundStyle(p.toolbarResetIcon)
                             .frame(width: 34, height: 34)
                             .contentShape(Rectangle())
                     }
@@ -273,7 +360,12 @@ struct QuickImageEditorView: View {
                 }
             }
             .padding(.horizontal, 4)
-            .background(Color.white.opacity(0.09), in: Capsule())
+            .background(p.topCapsuleFill, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(p.topCapsuleBorder, lineWidth: 0.6)
+            )
+            .shadow(color: p.topCapsuleShadow, radius: 6, x: 0, y: 2)
 
             Spacer(minLength: 4)
 
@@ -300,7 +392,8 @@ struct QuickImageEditorView: View {
     // MARK: - Stage
 
     private var editorStage: some View {
-        GeometryReader { geo in
+        let p = palette
+        return GeometryReader { geo in
             let inset: CGFloat = mode == .crop ? 24 : 10
             let availableSize = CGSize(
                 width: max(1, geo.size.width - inset * 2),
@@ -331,7 +424,14 @@ struct QuickImageEditorView: View {
                         .clipped()
                     }
                     .frame(width: displaySize.width, height: displaySize.height)
-                    .shadow(color: Color.black.opacity(0.45), radius: 14, x: 0, y: 4)
+                    .overlay {
+                        if !p.isDark {
+                            Rectangle()
+                                .stroke(p.imageBorder, lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .shadow(color: p.imageShadow, radius: p.isDark ? 14 : 12, x: 0, y: p.isDark ? 4 : 3)
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
                 } else {
                     let fullDisplaySize = Self.aspectFitSize(for: baseImage.size, inside: availableSize)
@@ -347,6 +447,7 @@ struct QuickImageEditorView: View {
                             .resizable()
                             .interpolation(.high)
                             .frame(width: imageFrame.width, height: imageFrame.height)
+                            .shadow(color: p.imageShadow, radius: p.isDark ? 14 : 12, x: 0, y: p.isDark ? 4 : 3)
                             .position(x: imageFrame.midX, y: imageFrame.midY)
 
                         if let preview = cropStageDrawingPreview {
@@ -360,6 +461,7 @@ struct QuickImageEditorView: View {
 
                         FreeCropOverlay(
                             imageFrame: imageFrame,
+                            isDark: p.isDark,
                             cropRect: $cropRect,
                             isDragging: $isDraggingCrop
                         )
@@ -373,7 +475,8 @@ struct QuickImageEditorView: View {
     // MARK: - Bottom Controls
 
     private var bottomControls: some View {
-        VStack(spacing: 12) {
+        let p = palette
+        return VStack(spacing: 12) {
             // Color & stroke width strip — only shown in Markup mode to keep Crop mode distraction-free
             if mode == .markup {
                 HStack(spacing: 14) {
@@ -392,14 +495,14 @@ struct QuickImageEditorView: View {
                                             Circle()
                                                 .stroke(
                                                     swatch.id == "white"
-                                                        ? Color.white.opacity(0.6)
-                                                        : Color.white.opacity(0.18),
+                                                        ? p.swatchWhiteBorder
+                                                        : p.swatchColorBorder,
                                                     lineWidth: 1
                                                 )
                                         )
                                     if isSelected {
                                         Circle()
-                                            .stroke(Color.white, lineWidth: 2.2)
+                                            .stroke(p.swatchSelectedRing, lineWidth: 2.2)
                                             .frame(width: 31, height: 31)
                                     }
                                 }
@@ -412,23 +515,26 @@ struct QuickImageEditorView: View {
                     }
 
                     Rectangle()
-                        .fill(Color.white.opacity(0.18))
+                        .fill(p.paletteDivider)
                         .frame(width: 1, height: 20)
 
                     HStack(spacing: 8) {
                         ForEach(Array(Self.strokeWidths.enumerated()), id: \.offset) { idx, _ in
                             let isSelected = idx == selectedWidthIndex
                             let dotDiameter: CGFloat = idx == 0 ? 6 : (idx == 1 ? 10 : 14)
+                            let selectedWell = selectedSwatch.id == "white"
+                                ? p.widthDotSelectedWhiteWell
+                                : p.widthDotSelectedWell
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 selectedWidthIndex = idx
                             } label: {
                                 ZStack {
                                     Circle()
-                                        .fill(isSelected ? Color.white.opacity(0.18) : Color.clear)
+                                        .fill(isSelected ? selectedWell : Color.clear)
                                         .frame(width: 28, height: 28)
                                     Circle()
-                                        .fill(isSelected ? selectedSwatch.color : Color.white.opacity(0.75))
+                                        .fill(isSelected ? selectedSwatch.color : p.widthDotUnselected)
                                         .frame(width: dotDiameter, height: dotDiameter)
                                 }
                                 .contentShape(Circle())
@@ -440,11 +546,12 @@ struct QuickImageEditorView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
-                .background(Color.white.opacity(0.10), in: Capsule())
+                .background(p.bottomPillFill, in: Capsule())
                 .overlay(
                     Capsule()
-                        .stroke(Color.white.opacity(0.12), lineWidth: 0.6)
+                        .stroke(p.bottomPillBorder, lineWidth: 0.6)
                 )
+                .shadow(color: p.bottomPillShadow, radius: 8, x: 0, y: 2)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
 
@@ -462,17 +569,19 @@ struct QuickImageEditorView: View {
                 )
             }
             .padding(4)
-            .background(Color.white.opacity(0.10), in: Capsule())
+            .background(p.bottomPillFill, in: Capsule())
             .overlay(
                 Capsule()
-                    .stroke(Color.white.opacity(0.12), lineWidth: 0.6)
+                    .stroke(p.bottomPillBorder, lineWidth: 0.6)
             )
+            .shadow(color: p.bottomPillShadow, radius: 8, x: 0, y: 2)
         }
         .animation(.easeOut(duration: 0.18), value: mode)
     }
 
     private func modeTabButton(title: String, systemImage: String, target: EditorMode) -> some View {
         let isActive = mode == target
+        let p = palette
         return Button {
             guard mode != target else { return }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -484,7 +593,7 @@ struct QuickImageEditorView: View {
                 Text(title)
                     .font(.system(size: 14.5, weight: .semibold))
             }
-            .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.68))
+            .foregroundStyle(isActive ? Color.white : p.modeInactiveForeground)
             .padding(.horizontal, 18)
             .padding(.vertical, 8)
             .background(
@@ -804,6 +913,7 @@ private struct PencilKitMarkupCanvas: UIViewRepresentable {
 
 private struct FreeCropOverlay: View {
     let imageFrame: CGRect
+    let isDark: Bool
     @Binding var cropRect: CGRect
     @Binding var isDragging: Bool
 
@@ -827,46 +937,67 @@ private struct FreeCropOverlay: View {
 
     var body: some View {
         let box = boxFrame
+        let gridPath = Path { path in
+            let thirdW = box.width / 3.0
+            let thirdH = box.height / 3.0
+            for i in 1...2 {
+                let x = box.minX + thirdW * CGFloat(i)
+                path.move(to: CGPoint(x: x, y: box.minY))
+                path.addLine(to: CGPoint(x: x, y: box.maxY))
+
+                let y = box.minY + thirdH * CGFloat(i)
+                path.move(to: CGPoint(x: box.minX, y: y))
+                path.addLine(to: CGPoint(x: box.maxX, y: y))
+            }
+        }
+        let handlesPath = cropHandlesPath(for: box)
+        let handleColor = isDark ? Color.white : Color(red: 0.11, green: 0.11, blue: 0.12)
+        let handleHaloColor = isDark ? Color.black.opacity(0.45) : Color.white.opacity(0.90)
+
         ZStack {
             // Dimmed backdrop outside the active crop cutout
             Path { path in
                 path.addRect(imageFrame)
                 path.addRect(box)
             }
-            .fill(Color.black.opacity(0.60), style: FillStyle(eoFill: true))
+            .fill(Color.black.opacity(isDark ? 0.60 : 0.52), style: FillStyle(eoFill: true))
             .allowsHitTesting(false)
 
-            // Rule-of-thirds gridlines
-            Path { path in
-                let thirdW = box.width / 3.0
-                let thirdH = box.height / 3.0
-                for i in 1...2 {
-                    let x = box.minX + thirdW * CGFloat(i)
-                    path.move(to: CGPoint(x: x, y: box.minY))
-                    path.addLine(to: CGPoint(x: x, y: box.maxY))
+            // Rule-of-thirds gridlines with subtle dark contrast backing for pure-white screenshots
+            gridPath
+                .stroke(Color.black.opacity(isDragging ? 0.24 : 0.12), lineWidth: 1.6)
+                .allowsHitTesting(false)
+            gridPath
+                .stroke(Color.white.opacity(isDragging ? 0.48 : 0.22), lineWidth: 0.75)
+                .allowsHitTesting(false)
 
-                    let y = box.minY + thirdH * CGFloat(i)
-                    path.move(to: CGPoint(x: box.minX, y: y))
-                    path.addLine(to: CGPoint(x: box.maxX, y: y))
-                }
-            }
-            .stroke(Color.white.opacity(isDragging ? 0.42 : 0.20), lineWidth: 0.75)
-            .allowsHitTesting(false)
-
-            // Crisp outer border
+            // Crisp outer border with dark contrast backing
             Path { path in
                 path.addRect(box)
             }
-            .stroke(Color.white.opacity(0.92), lineWidth: 1.0)
+            .stroke(Color.black.opacity(0.38), lineWidth: 2.0)
+            .allowsHitTesting(false)
+
+            Path { path in
+                path.addRect(box)
+            }
+            .stroke(Color.white.opacity(0.94), lineWidth: 1.0)
             .allowsHitTesting(false)
 
             // 4 corner L-brackets + 4 centered edge ticks (iOS Screenshot style)
-            cropHandlesPath(for: box)
+            handlesPath
                 .stroke(
-                    Color.white,
+                    handleHaloColor,
+                    style: StrokeStyle(lineWidth: 5.5, lineCap: .square, lineJoin: .miter)
+                )
+                .allowsHitTesting(false)
+
+            handlesPath
+                .stroke(
+                    handleColor,
                     style: StrokeStyle(lineWidth: 3.5, lineCap: .square, lineJoin: .miter)
                 )
-                .shadow(color: Color.black.opacity(0.45), radius: 2, x: 0, y: 1)
+                .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.18), radius: 2, x: 0, y: 1)
                 .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

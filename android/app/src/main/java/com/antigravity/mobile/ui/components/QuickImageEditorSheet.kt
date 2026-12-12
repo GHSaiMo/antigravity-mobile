@@ -121,6 +121,8 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import coil.size.Precision
+import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.theme.LightSystemGroupedBackground
 import com.antigravity.mobile.ui.util.ImageDecodeSafety
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
@@ -706,6 +708,90 @@ private data class QuickInkSwatch(
 )
 
 private val QUICK_EDITOR_PRIMARY_BLUE = Color(0xFF3B82F6)
+private const val QUICK_EDITOR_LIGHT_CANVAS_ARGB = 0xFFF2F2F7.toInt()
+
+@Immutable
+private data class QuickEditorPalette(
+    val isDark: Boolean,
+    val canvasBackground: Color,
+    val cancelText: Color,
+    val topCapsuleFill: Color,
+    val topCapsuleBorder: Color,
+    val toolbarIconActive: Color,
+    val toolbarIconDisabled: Color,
+    val toolbarResetIcon: Color,
+    val toolbarDivider: Color,
+    val imageBorder: Color,
+    val bottomPillFill: Color,
+    val bottomPillBorder: Color,
+    val paletteDivider: Color,
+    val swatchWhiteBorder: Color,
+    val swatchColorBorder: Color,
+    val swatchSelectedRing: Color,
+    val widthDotSelectedWell: Color,
+    val widthDotSelectedWhiteWell: Color,
+    val widthDotUnselected: Color,
+    val modeInactiveForeground: Color,
+    val cropScrim: Color,
+    val cropHandleColor: Color,
+    val cropHandleHaloColor: Color
+) {
+    companion object {
+        fun resolve(isDark: Boolean): QuickEditorPalette = if (isDark) {
+            QuickEditorPalette(
+                isDark = true,
+                canvasBackground = Color.Black,
+                cancelText = Color.White.copy(alpha = 0.9f),
+                topCapsuleFill = Color.White.copy(alpha = 0.09f),
+                topCapsuleBorder = Color.Transparent,
+                toolbarIconActive = Color.White.copy(alpha = 0.95f),
+                toolbarIconDisabled = Color.White.copy(alpha = 0.28f),
+                toolbarResetIcon = Color.White.copy(alpha = 0.9f),
+                toolbarDivider = Color.White.copy(alpha = 0.16f),
+                imageBorder = Color.Transparent,
+                bottomPillFill = Color.White.copy(alpha = 0.10f),
+                bottomPillBorder = Color.White.copy(alpha = 0.12f),
+                paletteDivider = Color.White.copy(alpha = 0.18f),
+                swatchWhiteBorder = Color.White.copy(alpha = 0.6f),
+                swatchColorBorder = Color.White.copy(alpha = 0.18f),
+                swatchSelectedRing = Color.White,
+                widthDotSelectedWell = Color.White.copy(alpha = 0.18f),
+                widthDotSelectedWhiteWell = Color.White.copy(alpha = 0.18f),
+                widthDotUnselected = Color.White.copy(alpha = 0.75f),
+                modeInactiveForeground = Color.White.copy(alpha = 0.68f),
+                cropScrim = Color.Black.copy(alpha = 0.60f),
+                cropHandleColor = Color.White,
+                cropHandleHaloColor = Color.Black.copy(alpha = 0.48f)
+            )
+        } else {
+            QuickEditorPalette(
+                isDark = false,
+                canvasBackground = LightSystemGroupedBackground,
+                cancelText = Color.Black.copy(alpha = 0.88f),
+                topCapsuleFill = Color.White,
+                topCapsuleBorder = Color.Black.copy(alpha = 0.08f),
+                toolbarIconActive = Color.Black.copy(alpha = 0.85f),
+                toolbarIconDisabled = Color.Black.copy(alpha = 0.22f),
+                toolbarResetIcon = Color.Black.copy(alpha = 0.82f),
+                toolbarDivider = Color.Black.copy(alpha = 0.12f),
+                imageBorder = Color.Black.copy(alpha = 0.08f),
+                bottomPillFill = Color.White,
+                bottomPillBorder = Color.Black.copy(alpha = 0.08f),
+                paletteDivider = Color.Black.copy(alpha = 0.12f),
+                swatchWhiteBorder = Color.Black.copy(alpha = 0.26f),
+                swatchColorBorder = Color.Black.copy(alpha = 0.10f),
+                swatchSelectedRing = Color.Black.copy(alpha = 0.82f),
+                widthDotSelectedWell = Color.Black.copy(alpha = 0.09f),
+                widthDotSelectedWhiteWell = Color.Black.copy(alpha = 0.48f),
+                widthDotUnselected = Color.Black.copy(alpha = 0.45f),
+                modeInactiveForeground = Color.Black.copy(alpha = 0.62f),
+                cropScrim = Color.Black.copy(alpha = 0.52f),
+                cropHandleColor = Color(0xFF1C1C1E),
+                cropHandleHaloColor = Color.White.copy(alpha = 0.90f)
+            )
+        }
+    }
+}
 
 private val QUICK_EDITOR_SWATCHES = listOf(
     QuickInkSwatch("red", Color(0xFFEF4444), 0xFFEF4444.toInt(), "红色"),
@@ -786,18 +872,20 @@ private tailrec fun Context.findHostActivity(): Activity? = when (this) {
 }
 
 /**
- * Configures a Jetpack Compose full-screen dark [Dialog] window so edge-to-edge rendering,
- * display cutouts, and white system bar icons behave consistently across API 26–36 and OEM ROMs.
+ * Configures a Jetpack Compose full-screen [Dialog] window so edge-to-edge rendering,
+ * display cutouts, and light/dark system bar icons behave consistently across API 26–36 and OEM ROMs.
  */
 @Composable
 internal fun ConfigureFullScreenDarkDialogWindow(
-    opaqueBlackBackground: Boolean = true
+    opaqueBlackBackground: Boolean = true,
+    lightSystemBars: Boolean = false,
+    opaqueBackgroundColor: Int = android.graphics.Color.BLACK
 ) {
     val view = LocalView.current
-    DisposableEffect(view, opaqueBlackBackground) {
+    DisposableEffect(view, opaqueBlackBackground, lightSystemBars, opaqueBackgroundColor) {
         val window = (view.parent as? DialogWindowProvider)?.window
         if (window != null) {
-            if (opaqueBlackBackground) {
+            if (opaqueBlackBackground && !lightSystemBars) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 window.setDimAmount(1f)
             } else {
@@ -812,7 +900,7 @@ internal fun ConfigureFullScreenDarkDialogWindow(
             )
             window.setBackgroundDrawable(
                 ColorDrawable(
-                    if (opaqueBlackBackground) android.graphics.Color.BLACK
+                    if (opaqueBlackBackground) opaqueBackgroundColor
                     else android.graphics.Color.TRANSPARENT
                 )
             )
@@ -839,8 +927,8 @@ internal fun ConfigureFullScreenDarkDialogWindow(
             }
             WindowCompat.setDecorFitsSystemWindows(window, false)
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = false
-                isAppearanceLightNavigationBars = false
+                isAppearanceLightStatusBars = lightSystemBars
+                isAppearanceLightNavigationBars = lightSystemBars
             }
             ViewCompat.requestApplyInsets(window.decorView)
         }
@@ -944,6 +1032,7 @@ internal fun QuickImageEditorDialog(
     onCancel: () -> Unit,
     onComplete: (Bitmap) -> Unit
 ) {
+    val isDark = AntigravityTheme.colors.isDark
     Dialog(
         onDismissRequest = onCancel,
         properties = DialogProperties(
@@ -953,13 +1042,59 @@ internal fun QuickImageEditorDialog(
             dismissOnClickOutside = false
         )
     ) {
-        ConfigureFullScreenDarkDialogWindow(opaqueBlackBackground = true)
+        ConfigureFullScreenDarkDialogWindow(
+            opaqueBlackBackground = true,
+            lightSystemBars = !isDark,
+            opaqueBackgroundColor = if (isDark) android.graphics.Color.BLACK else QUICK_EDITOR_LIGHT_CANVAS_ARGB
+        )
         QuickImageEditorContent(
             bitmap = bitmap,
             confirmTitle = confirmTitle,
+            isDark = isDark,
             onCancel = onCancel,
             onComplete = onComplete
         )
+    }
+}
+
+private fun Modifier.editorPillChrome(
+    isDark: Boolean,
+    fillColor: Color,
+    borderColor: Color,
+    elevationDp: androidx.compose.ui.unit.Dp,
+    borderInDark: Boolean = true
+): Modifier {
+    val withShadow = if (isDark) {
+        this
+    } else {
+        this.shadow(
+            elevation = elevationDp,
+            shape = CircleShape,
+            ambientColor = Color.Black.copy(alpha = 0.12f),
+            spotColor = Color.Black.copy(alpha = 0.12f)
+        )
+    }
+    val clipped = withShadow.clip(CircleShape).background(fillColor)
+    return if (!isDark || borderInDark) {
+        clipped.border(0.6.dp, borderColor, CircleShape)
+    } else {
+        clipped
+    }
+}
+
+private fun Modifier.editorStageFrameShadow(
+    palette: QuickEditorPalette,
+    includeLightBorder: Boolean
+): Modifier {
+    val shadowMod = this.shadow(
+        elevation = if (palette.isDark) 14.dp else 8.dp,
+        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.45f else 0.18f),
+        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.45f else 0.18f)
+    )
+    return if (includeLightBorder && !palette.isDark) {
+        shadowMod.border(0.5.dp, palette.imageBorder)
+    } else {
+        shadowMod
     }
 }
 
@@ -973,9 +1108,11 @@ internal fun QuickImageEditorDialog(
 internal fun QuickImageEditorContent(
     bitmap: Bitmap,
     confirmTitle: String = "完成".loc,
+    isDark: Boolean = AntigravityTheme.colors.isDark,
     onCancel: () -> Unit,
     onComplete: (Bitmap) -> Unit
 ) {
+    val palette = remember(isDark) { QuickEditorPalette.resolve(isDark) }
     val haptic = rememberHaptic()
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
@@ -1076,7 +1213,7 @@ internal fun QuickImageEditorContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(palette.canvasBackground)
             .onGloballyPositioned { coords ->
                 rootView.getLocationOnScreen(screenLocScratch)
                 val size = coords.size
@@ -1100,156 +1237,40 @@ internal fun QuickImageEditorContent(
                 .padding(safeSystemPadding)
         ) {
             // Top bar: Cancel | Undo / Redo / Reset | Confirm
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = !isExporting) {
-                            haptic.light()
-                            onCancel()
-                        }
-                        .padding(horizontal = 8.dp, vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "取消".loc,
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                // Compact Undo / Redo / Reset capsule
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.09f))
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable(enabled = canUndo && !isExporting && !isDraggingCrop, role = Role.Button) {
-                                performUndo()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Undo,
-                            contentDescription = "撤销上一步".loc,
-                            tint = Color.White.copy(alpha = if (canUndo) 0.95f else 0.28f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable(enabled = canRedo && !isExporting && !isDraggingCrop, role = Role.Button) {
-                                performRedo()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Redo,
-                            contentDescription = "重做".loc,
-                            tint = Color.White.copy(alpha = if (canRedo) 0.95f else 0.28f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = hasModifications,
-                        enter = fadeIn() + scaleIn(initialScale = 0.85f),
-                        exit = fadeOut() + scaleOut(targetScale = 0.85f)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(horizontal = 2.dp)
-                                    .width(1.dp)
-                                    .height(16.dp)
-                                    .background(Color.White.copy(alpha = 0.16f))
+            QuickImageEditorTopBar(
+                palette = palette,
+                confirmTitle = confirmTitle,
+                canUndo = canUndo,
+                canRedo = canRedo,
+                hasModifications = hasModifications,
+                isExporting = isExporting,
+                isDraggingCrop = isDraggingCrop,
+                onCancel = {
+                    haptic.light()
+                    onCancel()
+                },
+                onUndo = ::performUndo,
+                onRedo = ::performRedo,
+                onReset = ::resetAllEdits,
+                onConfirm = {
+                    if (isExporting || isDraggingCrop) return@QuickImageEditorTopBar
+                    haptic.medium()
+                    isExporting = true
+                    val finalCrop = cropRect
+                    val finalStrokes = committedStrokes
+                    coroutineScope.launch {
+                        val rendered = withContext(Dispatchers.Default) {
+                            QuickImageEditorRenderer.renderFinalBitmap(
+                                baseBitmap = baseBitmap,
+                                cropRect = finalCrop,
+                                strokes = finalStrokes
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .clickable(enabled = !isExporting && !isDraggingCrop, role = Role.Button) {
-                                        resetAllEdits()
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.RestartAlt,
-                                    contentDescription = "还原".loc,
-                                    tint = Color.White.copy(alpha = 0.9f),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
                         }
+                        isExporting = false
+                        onComplete(rendered)
                     }
                 }
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                // Confirm pill
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(QUICK_EDITOR_PRIMARY_BLUE)
-                        .clickable(enabled = !isExporting && !isDraggingCrop, role = Role.Button) {
-                            if (isExporting || isDraggingCrop) return@clickable
-                            haptic.medium()
-                            isExporting = true
-                            val finalCrop = cropRect
-                            val finalStrokes = committedStrokes
-                            coroutineScope.launch {
-                                val rendered = withContext(Dispatchers.Default) {
-                                    QuickImageEditorRenderer.renderFinalBitmap(
-                                        baseBitmap = baseBitmap,
-                                        cropRect = finalCrop,
-                                        strokes = finalStrokes
-                                    )
-                                }
-                                isExporting = false
-                                onComplete(rendered)
-                            }
-                        }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isExporting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = Color.White,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Text(
-                            text = confirmTitle,
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
+            )
 
             // Center Editor Stage
             BoxWithConstraints(
@@ -1286,7 +1307,7 @@ internal fun QuickImageEditorContent(
                         modifier = Modifier
                             .align(Alignment.Center)
                             .size(width = displayWdp, height = displayHdp)
-                            .shadow(14.dp)
+                            .editorStageFrameShadow(palette, includeLightBorder = true)
                             .clipToBounds()
                     ) {
                         Image(
@@ -1420,6 +1441,7 @@ internal fun QuickImageEditorContent(
                             modifier = Modifier
                                 .offset { IntOffset(imageLeft.roundToInt(), imageTop.roundToInt()) }
                                 .size(width = fullWdp, height = fullHdp)
+                                .editorStageFrameShadow(palette, includeLightBorder = false)
                                 .clipToBounds()
                         ) {
                             Image(
@@ -1442,6 +1464,9 @@ internal fun QuickImageEditorContent(
                             imageFrame = imageFrame,
                             cropRect = cropRect,
                             isDragging = isDraggingCrop,
+                            scrimColor = palette.cropScrim,
+                            handleColor = palette.cropHandleColor,
+                            handleHaloColor = palette.cropHandleHaloColor,
                             onCropRectChange = { cropRect = it },
                             onCropDragFinished = { finalRect ->
                                 if (editorHistory.commitCrop(finalRect)) {
@@ -1460,136 +1485,324 @@ internal fun QuickImageEditorContent(
             }
 
             // Bottom Controls: Color/Width strip (Markup only) + Mode toggle pill
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                AnimatedVisibility(
-                    visible = mode == QuickEditorMode.MARKUP,
-                    enter = fadeIn() + slideInVertically { it / 3 },
-                    exit = fadeOut() + slideOutVertically { it / 3 }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.10f))
-                            .border(0.6.dp, Color.White.copy(alpha = 0.12f), CircleShape)
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(11.dp)
-                        ) {
-                            QUICK_EDITOR_SWATCHES.forEach { swatch ->
-                                val isSelected = swatch.id == selectedSwatchId
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .semantics { contentDescription = swatch.labelKey.loc }
-                                        .clickable(role = Role.Button) {
-                                            haptic.light()
-                                            selectedSwatchId = swatch.id
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(swatch.color)
-                                            .border(
-                                                width = 1.dp,
-                                                color = if (swatch.id == "white") {
-                                                    Color.White.copy(alpha = 0.6f)
-                                                } else {
-                                                    Color.White.copy(alpha = 0.18f)
-                                                },
-                                                shape = CircleShape
-                                            )
-                                    )
-                                    if (isSelected) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(31.dp)
-                                                .border(2.2.dp, Color.White, CircleShape)
-                                        )
-                                    }
-                                }
-                            }
-                        }
+            QuickImageEditorBottomControls(
+                palette = palette,
+                mode = mode,
+                selectedSwatch = selectedSwatch,
+                selectedSwatchId = selectedSwatchId,
+                selectedWidthIndex = selectedWidthIndex,
+                onSelectSwatch = { id ->
+                    haptic.light()
+                    selectedSwatchId = id
+                },
+                onSelectWidthIndex = { idx ->
+                    haptic.light()
+                    selectedWidthIndex = idx
+                },
+                onSwitchMode = ::switchMode
+            )
+        }
+    }
+}
 
+@Composable
+private fun QuickImageEditorTopBar(
+    palette: QuickEditorPalette,
+    confirmTitle: String,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    hasModifications: Boolean,
+    isExporting: Boolean,
+    isDraggingCrop: Boolean,
+    onCancel: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onReset: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(enabled = !isExporting, onClick = onCancel)
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "取消".loc,
+                color = palette.cancelText,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        // Compact Undo / Redo / Reset capsule
+        Row(
+            modifier = Modifier
+                .editorPillChrome(
+                    isDark = palette.isDark,
+                    fillColor = palette.topCapsuleFill,
+                    borderColor = palette.topCapsuleBorder,
+                    elevationDp = 4.dp,
+                    borderInDark = false
+                )
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = canUndo && !isExporting && !isDraggingCrop, role = Role.Button, onClick = onUndo),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Undo,
+                    contentDescription = "撤销上一步".loc,
+                    tint = if (canUndo) palette.toolbarIconActive else palette.toolbarIconDisabled,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = canRedo && !isExporting && !isDraggingCrop, role = Role.Button, onClick = onRedo),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Redo,
+                    contentDescription = "重做".loc,
+                    tint = if (canRedo) palette.toolbarIconActive else palette.toolbarIconDisabled,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            AnimatedVisibility(
+                visible = hasModifications,
+                enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                exit = fadeOut() + scaleOut(targetScale = 0.85f)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 2.dp)
+                            .width(1.dp)
+                            .height(16.dp)
+                            .background(palette.toolbarDivider)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = !isExporting && !isDraggingCrop, role = Role.Button, onClick = onReset),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.RestartAlt,
+                            contentDescription = "还原".loc,
+                            tint = palette.toolbarResetIcon,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        // Confirm pill
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(QUICK_EDITOR_PRIMARY_BLUE)
+                .clickable(enabled = !isExporting && !isDraggingCrop, role = Role.Button, onClick = onConfirm)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isExporting) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Text(
+                    text = confirmTitle,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickImageEditorBottomControls(
+    palette: QuickEditorPalette,
+    mode: QuickEditorMode,
+    selectedSwatch: QuickInkSwatch,
+    selectedSwatchId: String,
+    selectedWidthIndex: Int,
+    onSelectSwatch: (String) -> Unit,
+    onSelectWidthIndex: (Int) -> Unit,
+    onSwitchMode: (QuickEditorMode) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        AnimatedVisibility(
+            visible = mode == QuickEditorMode.MARKUP,
+            enter = fadeIn() + slideInVertically { it / 3 },
+            exit = fadeOut() + slideOutVertically { it / 3 }
+        ) {
+            Row(
+                modifier = Modifier
+                    .editorPillChrome(
+                        isDark = palette.isDark,
+                        fillColor = palette.bottomPillFill,
+                        borderColor = palette.bottomPillBorder,
+                        elevationDp = 5.dp,
+                        borderInDark = true
+                    )
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
+                ) {
+                    QUICK_EDITOR_SWATCHES.forEach { swatch ->
+                        val isSelected = swatch.id == selectedSwatchId
                         Box(
                             modifier = Modifier
-                                .width(1.dp)
-                                .height(20.dp)
-                                .background(Color.White.copy(alpha = 0.18f))
-                        )
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .semantics { contentDescription = swatch.labelKey.loc }
+                                .clickable(role = Role.Button) {
+                                    onSelectSwatch(swatch.id)
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            QUICK_EDITOR_STROKE_WIDTHS_DP.indices.forEach { idx ->
-                                val isSelected = idx == selectedWidthIndex
-                                val dotSize = when (idx) {
-                                    0 -> 6.dp
-                                    1 -> 10.dp
-                                    else -> 14.dp
-                                }
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch.color)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (swatch.id == "white") {
+                                            palette.swatchWhiteBorder
+                                        } else {
+                                            palette.swatchColorBorder
+                                        },
+                                        shape = CircleShape
+                                    )
+                            )
+                            if (isSelected) {
                                 Box(
                                     modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isSelected) Color.White.copy(alpha = 0.18f) else Color.Transparent)
-                                        .semantics { contentDescription = "画笔粗细".loc }
-                                        .clickable(role = Role.Button) {
-                                            haptic.light()
-                                            selectedWidthIndex = idx
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(dotSize)
-                                            .clip(CircleShape)
-                                            .background(if (isSelected) selectedSwatch.color else Color.White.copy(alpha = 0.75f))
-                                    )
-                                }
+                                        .size(31.dp)
+                                        .border(2.2.dp, palette.swatchSelectedRing, CircleShape)
+                                )
                             }
                         }
                     }
                 }
 
-                // Mode Switcher: Markup vs Crop
-                Row(
+                Box(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .border(0.6.dp, Color.White.copy(alpha = 0.12f), CircleShape)
-                        .padding(4.dp),
+                        .width(1.dp)
+                        .height(20.dp)
+                        .background(palette.paletteDivider)
+                )
+
+                Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    EditorModeTabButton(
-                        title = "标记".loc,
-                        icon = Icons.Default.Draw,
-                        isActive = mode == QuickEditorMode.MARKUP,
-                        onClick = { switchMode(QuickEditorMode.MARKUP) }
-                    )
-                    EditorModeTabButton(
-                        title = "裁剪".loc,
-                        icon = Icons.Default.Crop,
-                        isActive = mode == QuickEditorMode.CROP,
-                        onClick = { switchMode(QuickEditorMode.CROP) }
-                    )
+                    val selectedWellColor = if (selectedSwatch.id == "white") {
+                        palette.widthDotSelectedWhiteWell
+                    } else {
+                        palette.widthDotSelectedWell
+                    }
+                    QUICK_EDITOR_STROKE_WIDTHS_DP.indices.forEach { idx ->
+                        val isSelected = idx == selectedWidthIndex
+                        val dotSize = when (idx) {
+                            0 -> 6.dp
+                            1 -> 10.dp
+                            else -> 14.dp
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) selectedWellColor else Color.Transparent)
+                                .semantics { contentDescription = "画笔粗细".loc }
+                                .clickable(role = Role.Button) {
+                                    onSelectWidthIndex(idx)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(dotSize)
+                                    .clip(CircleShape)
+                                    .background(if (isSelected) selectedSwatch.color else palette.widthDotUnselected)
+                            )
+                        }
+                    }
                 }
             }
+        }
+
+        // Mode Switcher: Markup vs Crop
+        Row(
+            modifier = Modifier
+                .editorPillChrome(
+                    isDark = palette.isDark,
+                    fillColor = palette.bottomPillFill,
+                    borderColor = palette.bottomPillBorder,
+                    elevationDp = 5.dp,
+                    borderInDark = true
+                )
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            EditorModeTabButton(
+                title = "标记".loc,
+                icon = Icons.Default.Draw,
+                isActive = mode == QuickEditorMode.MARKUP,
+                inactiveColor = palette.modeInactiveForeground,
+                onClick = { onSwitchMode(QuickEditorMode.MARKUP) }
+            )
+            EditorModeTabButton(
+                title = "裁剪".loc,
+                icon = Icons.Default.Crop,
+                isActive = mode == QuickEditorMode.CROP,
+                inactiveColor = palette.modeInactiveForeground,
+                onClick = { onSwitchMode(QuickEditorMode.CROP) }
+            )
         }
     }
 }
@@ -1599,6 +1812,7 @@ private fun EditorModeTabButton(
     title: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     isActive: Boolean,
+    inactiveColor: Color,
     onClick: () -> Unit
 ) {
     Row(
@@ -1613,12 +1827,12 @@ private fun EditorModeTabButton(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (isActive) Color.White else Color.White.copy(alpha = 0.68f),
+            tint = if (isActive) Color.White else inactiveColor,
             modifier = Modifier.size(16.dp)
         )
         Text(
             text = title,
-            color = if (isActive) Color.White else Color.White.copy(alpha = 0.68f),
+            color = if (isActive) Color.White else inactiveColor,
             fontSize = 14.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -1681,6 +1895,9 @@ private fun FreeCropOverlay(
     imageFrame: Rect,
     cropRect: NormalizedCropRect,
     isDragging: Boolean,
+    scrimColor: Color,
+    handleColor: Color,
+    handleHaloColor: Color,
     onCropRectChange: (NormalizedCropRect) -> Unit,
     onCropDragFinished: (NormalizedCropRect) -> Unit,
     onDraggingChange: (Boolean) -> Unit
@@ -1818,7 +2035,7 @@ private fun FreeCropOverlay(
             addRect(imageFrame)
             addRect(box)
         }
-        drawPath(path = dimPath, color = Color.Black.copy(alpha = 0.60f))
+        drawPath(path = dimPath, color = scrimColor)
 
         // Rule-of-thirds gridlines with subtle dark contrast halo for pure-white screenshots
         val thirdW = box.width / 3f
@@ -1890,10 +2107,10 @@ private fun FreeCropOverlay(
                 lineTo(maxX, midY + edgeTick * 0.5f)
             }
         }
-        // Dark contrast shadow backing underneath white handles (matches iOS QuickImageEditorView shadow)
+        // Contrast halo backing underneath handles (matches iOS QuickImageEditorView)
         drawPath(
             path = handlesPath,
-            color = Color.Black.copy(alpha = 0.48f),
+            color = handleHaloColor,
             style = Stroke(
                 width = handleShadowStrokePx,
                 cap = StrokeCap.Square,
@@ -1902,7 +2119,7 @@ private fun FreeCropOverlay(
         )
         drawPath(
             path = handlesPath,
-            color = Color.White,
+            color = handleColor,
             style = Stroke(
                 width = handleStrokePx,
                 cap = StrokeCap.Square,

@@ -66,6 +66,7 @@ import coil.compose.SubcomposeAsyncImageContent
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.antigravity.mobile.data.service.ApiClient
+import com.antigravity.mobile.ui.theme.AntigravityTheme
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -174,7 +175,13 @@ fun ImageViewerSheet(
             decorFitsSystemWindows = false
         )
     ) {
-        ConfigureFullScreenDarkDialogWindow(opaqueBlackBackground = editingTarget != null)
+        val isAppDark = AntigravityTheme.colors.isDark
+        val isEditorOpen = editingTarget != null
+        ConfigureFullScreenDarkDialogWindow(
+            opaqueBlackBackground = isEditorOpen,
+            lightSystemBars = isEditorOpen && !isAppDark,
+            opaqueBackgroundColor = if (isAppDark) android.graphics.Color.BLACK else 0xFFF2F2F7.toInt()
+        )
         val viewerView = LocalView.current
         val viewerLocScratch = remember(viewerView) { IntArray(2) }
         var viewerPositionKey by remember { mutableStateOf(0L) }
