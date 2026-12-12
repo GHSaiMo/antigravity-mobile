@@ -202,10 +202,19 @@ func TestApplySmallAttachmentUsesNativeMedia(t *testing.T) {
 		t.Fatalf("expected application/pdf mimeType, got %q", gotMime)
 	}
 	stagedPath := uriToFilePath(uri)
-	if stagedPath == a.Path {
+	sameCanonical := stagedPath == a.Path
+	if runtime.GOOS == "windows" {
+		sameCanonical = strings.EqualFold(stagedPath, a.Path)
+	}
+	if sameCanonical {
 		t.Fatalf("media uri must be staged separately so upstream move cannot delete canonical Inbox file: %s", stagedPath)
 	}
-	if !strings.HasPrefix(stagedPath, filepath.Join(inbox, ".tmp", "media-")) || filepath.Base(stagedPath) != filepath.Base(a.Path) {
+	expectedPrefix := filepath.Join(inbox, ".tmp", "media-")
+	hasPrefix := strings.HasPrefix(stagedPath, expectedPrefix)
+	if runtime.GOOS == "windows" {
+		hasPrefix = len(stagedPath) >= len(expectedPrefix) && strings.EqualFold(stagedPath[:len(expectedPrefix)], expectedPrefix)
+	}
+	if !hasPrefix || filepath.Base(stagedPath) != filepath.Base(a.Path) {
 		t.Fatalf("unexpected staged media path: %s (canonical=%s)", stagedPath, a.Path)
 	}
 	// Simulate Antigravity Language Server moving the staged media file into brain/<cid>/.user_uploaded/.
