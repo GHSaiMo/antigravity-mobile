@@ -716,10 +716,8 @@ public final class VoiceCallManager {
         soundLevels = Array(repeating: 0.12, count: 18)
 
         if wasInCall && !endedCascadeId.isEmpty && !endedLines.isEmpty {
-            let iso = ISO8601DateFormatter()
-            iso.formatOptions = [.withInternetDateTime]
-            let startedISO = endedStart.map { iso.string(from: $0) }
-            let stoppedISO = iso.string(from: Date())
+            let startedISO = endedStart.map { Self.isoStandardFormatter.string(from: $0) }
+            let stoppedISO = Self.isoStandardFormatter.string(from: Date())
             lastEndedCascadeId = endedCascadeId
             lastEndedVoiceChat = VoiceChatItem(
                 startedAt: startedISO,
@@ -1141,9 +1139,9 @@ public final class VoiceCallManager {
 
         var sumSquares: Float = 0
         pcmData.withUnsafeBytes { rawBuf in
-            guard let base = rawBuf.baseAddress?.assumingMemoryBound(to: Int16.self) else { return }
+            guard rawBuf.baseAddress != nil else { return }
             for i in 0..<sampleCount {
-                let s = Int16(littleEndian: base[i])
+                let s = Int16(littleEndian: rawBuf.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))
                 let f = Float(s) / 32768.0
                 floatChannel[i] = f
                 sumSquares += f * f
@@ -1237,9 +1235,7 @@ public final class VoiceCallManager {
     private func appendLiveSessionLine(text: String, role: TranscriptRole) {
         let roleKey = (role == .user) ? "user" : "ai"
         let now = Date()
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime]
-        let ts = iso.string(from: now)
+        let ts = Self.isoStandardFormatter.string(from: now)
 
         if let last = liveSessionLines.last, last.role == roleKey {
             if text == last.text {
@@ -1280,10 +1276,8 @@ public final class VoiceCallManager {
     public func pendingVoiceBubbleItem(for cascadeId: String, existingMessages: [ChatMessage]) -> (voiceChat: VoiceChatItem, isLive: Bool)? {
         guard !cascadeId.isEmpty else { return nil }
         if isInCall && activeCascadeId == cascadeId && !liveSessionLines.isEmpty {
-            let iso = ISO8601DateFormatter()
-            iso.formatOptions = [.withInternetDateTime]
             let vc = VoiceChatItem(
-                startedAt: liveSessionStartedAt.map { iso.string(from: $0) },
+                startedAt: liveSessionStartedAt.map { Self.isoStandardFormatter.string(from: $0) },
                 stoppedAt: nil,
                 durationSec: max(0, Int(round(duration))),
                 summary: nil,
@@ -1312,15 +1306,23 @@ public final class VoiceCallManager {
         return nil
     }
 
+    private static let isoStandardFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private static let isoFractionalFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
     private static func parseISODate(_ raw: String) -> Date? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let f1 = ISO8601DateFormatter()
-        f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = f1.date(from: trimmed) { return d }
-        let f2 = ISO8601DateFormatter()
-        f2.formatOptions = [.withInternetDateTime]
-        return f2.date(from: trimmed)
+        if let d = isoFractionalFormatter.date(from: trimmed) { return d }
+        return isoStandardFormatter.date(from: trimmed)
     }
 
     // MARK: - Protobuf Wire Encoding / Decoding (exa.remote_agent_proxy_pb)

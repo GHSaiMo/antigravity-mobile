@@ -66,33 +66,76 @@ public enum VideoAttachmentProcessor {
         for phAsset: PHAsset,
         onProgress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> AVAsset {
-        try await withCheckedThrowingContinuation { cont in
+        nonisolated final class RequestBox: @unchecked Sendable {
             let lock = NSLock()
             var finished = false
-            let options = PHVideoRequestOptions()
-            options.version = .current
-            options.deliveryMode = .highQualityFormat
-            options.isNetworkAccessAllowed = true
-            options.progressHandler = { progress, _, _, _ in
-                if progress > 0 && progress < 1 {
-                    onProgress?(progress * 0.25)
+            var requestID: PHImageRequestID = PHInvalidImageRequestID
+            var cancelledBeforeStart = false
+        }
+        let box = RequestBox()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { cont in
+                let options = PHVideoRequestOptions()
+                options.version = .current
+                options.deliveryMode = .highQualityFormat
+                options.isNetworkAccessAllowed = true
+                options.progressHandler = { progress, _, _, _ in
+                    if progress > 0 && progress < 1 {
+                        onProgress?(progress * 0.25)
+                    }
                 }
-            }
-            PHImageManager.default().requestAVAsset(forVideo: phAsset, options: options) { avAsset, _, info in
-                lock.lock()
-                defer { lock.unlock() }
-                guard !finished else { return }
-                finished = true
-                if let cancelled = info?[PHImageCancelledKey] as? Bool, cancelled {
+                let alreadyCancelled: Bool = {
+                    box.lock.lock()
+                    defer { box.lock.unlock() }
+                    if box.cancelledBeforeStart || Task.isCancelled {
+                        box.finished = true
+                        return true
+                    }
+                    return false
+                }()
+                if alreadyCancelled {
                     cont.resume(throwing: CancellationError())
                     return
                 }
-                if let avAsset {
-                    cont.resume(returning: avAsset)
-                } else {
-                    let err = (info?[PHImageErrorKey] as? NSError)?.localizedDescription ?? ""
-                    cont.resume(throwing: ProcessorError.exportFailed(err.isEmpty ? String(localized: "无法从相册加载视频") : err))
+                let reqID = PHImageManager.default().requestAVAsset(forVideo: phAsset, options: options) { avAsset, _, info in
+                    let shouldResume: Bool = {
+                        box.lock.lock()
+                        defer { box.lock.unlock() }
+                        guard !box.finished else { return false }
+                        box.finished = true
+                        return true
+                    }()
+                    guard shouldResume else { return }
+                    if let cancelled = info?[PHImageCancelledKey] as? Bool, cancelled {
+                        cont.resume(throwing: CancellationError())
+                        return
+                    }
+                    if let avAsset {
+                        cont.resume(returning: avAsset)
+                    } else {
+                        let err = (info?[PHImageErrorKey] as? NSError)?.localizedDescription ?? ""
+                        cont.resume(throwing: ProcessorError.exportFailed(err.isEmpty ? String(localized: "无法从相册加载视频") : err))
+                    }
                 }
+                let needImmediateCancel: Bool = {
+                    box.lock.lock()
+                    defer { box.lock.unlock() }
+                    box.requestID = reqID
+                    return box.cancelledBeforeStart && !box.finished
+                }()
+                if needImmediateCancel {
+                    PHImageManager.default().cancelImageRequest(reqID)
+                }
+            }
+        } onCancel: {
+            let idToCancel: PHImageRequestID = {
+                box.lock.lock()
+                defer { box.lock.unlock() }
+                box.cancelledBeforeStart = true
+                return box.requestID
+            }()
+            if idToCancel != PHInvalidImageRequestID {
+                PHImageManager.default().cancelImageRequest(idToCancel)
             }
         }
     }
@@ -493,8 +536,10 @@ public enum VideoAttachmentProcessor {
                 }
             }
         } onCancel: {
+            // Only signal cancelledFlag and drain writer inputs; never call reader.cancelReading()
+            // concurrently while vQueue/aQueue may still be inside copyNextSampleBuffer().
+            // group.notify cancels reader & writer safely once both queues finish.
             cancelledFlag.cancel()
-            rwBox.value.0.cancelReading()
             vQueue.async {
                 if videoDone.triggerIfNeeded() {
                     vBox.value.0.markAsFinished()

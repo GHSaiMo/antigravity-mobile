@@ -266,6 +266,24 @@ final class DraftVideoThumbnailCache {
     }
     private var entries: [String: Entry] = [:]
     private var localFileCache: [String: URL] = [:]
+    private var memoryWarningObserver: NSObjectProtocol?
+
+    private init() {
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.clearAll()
+            }
+        }
+    }
+
+    func clearAll() {
+        entries.removeAll(keepingCapacity: false)
+        localFileCache.removeAll(keepingCapacity: false)
+    }
 
     func cached(for key: String) -> Entry? { entries[key] }
 
@@ -320,18 +338,22 @@ final class DraftVideoThumbnailCache {
             CacheManager.shared.cachedMediaFileURL(forKey: key, preferredExtension: ext)
                 ?? (!lastSeg.isEmpty ? CacheManager.shared.cachedMediaFileURL(forKey: lastSeg, preferredExtension: ext) : nil)
         }).value {
+            if localFileCache.count >= 64 { localFileCache.removeAll(keepingCapacity: true) }
             localFileCache[key] = persistentHit
             return persistentHit
         }
+        let isGatewayOrigin = NetworkTransport.isConfiguredGatewayOrigin(url)
         var req = URLRequest(url: url)
         req.timeoutInterval = 90
-        if let token = AppSettings.shared.deviceToken, !token.isEmpty {
+        if isGatewayOrigin,
+           let token = KeychainHelper.shared.read(key: .deviceToken) ?? AppSettings.shared.deviceToken,
+           !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         do {
             // Stream remote video directly to disk via NetworkTransport.download (supports E2EE + auth)
             // instead of buffering multi-tens-of-MB videos into RAM.
-            let (tempURL, http) = try await NetworkTransport.shared.download(request: req)
+            let (tempURL, http) = try await NetworkTransport.shared.download(request: req, allowE2EE: isGatewayOrigin)
             defer { try? FileManager.default.removeItem(at: tempURL) }
             guard (200...299).contains(http.statusCode) else {
                 return nil
@@ -339,6 +361,7 @@ final class DraftVideoThumbnailCache {
             if let saved = await Task.detached(priority: .utility, operation: {
                 CacheManager.shared.storeMediaFile(from: tempURL, forKeys: [key, lastSeg], preferredExtension: ext)
             }).value {
+                if localFileCache.count >= 64 { localFileCache.removeAll(keepingCapacity: true) }
                 localFileCache[key] = saved
                 return saved
             }

@@ -26,6 +26,11 @@ public final class DocumentCacheManager: @unchecked Sendable {
     private let baseDirectory: URL
     private let lock = NSLock()
     private var storageNamespace: String = ""
+    private let pruneQueue = DispatchQueue(label: "com.multigravity.documentcache.prune", qos: .utility)
+    private var lastPruneDate: Date = .distantPast
+    private static let maxDiskBytes: Int64 = 256 * 1024 * 1024 // 256 MB cap per namespace
+    private static let maxRetentionSeconds: TimeInterval = 7 * 24 * 3600 // 7 days
+    private static let minPruneIntervalSeconds: TimeInterval = 60
 
     private var cacheDirectory: URL {
         lock.lock()
@@ -120,11 +125,33 @@ public final class DocumentCacheManager: @unchecked Sendable {
         } else {
             rawBase = (trimmedName as NSString).deletingPathExtension
         }
-        let base = (rawBase.isEmpty ? "document" : rawBase)
+        var sanitizedBase = (rawBase.isEmpty ? "document" : rawBase)
             .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
             .replacingOccurrences(of: ":", with: "_")
             .replacingOccurrences(of: "?", with: "_")
             .replacingOccurrences(of: "&", with: "_")
+            .replacingOccurrences(of: "\0", with: "")
+            .replacingOccurrences(of: "\r", with: "_")
+            .replacingOccurrences(of: "\n", with: "_")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        if sanitizedBase.isEmpty {
+            sanitizedBase = "document"
+        }
+        // Keep base safely below APFS 255-byte NAME_MAX even for 3-4 byte CJK/emoji scalars + suffix + ".cachemeta.json".
+        let maxBaseUTF8Bytes = 120
+        if sanitizedBase.utf8.count > maxBaseUTF8Bytes {
+            var truncated = ""
+            var byteCount = 0
+            for ch in sanitizedBase {
+                let chBytes = String(ch).utf8.count
+                if byteCount + chBytes > maxBaseUTF8Bytes { break }
+                truncated.append(ch)
+                byteCount += chBytes
+            }
+            sanitizedBase = truncated.isEmpty ? "document" : truncated
+        }
+        let base = sanitizedBase
         
         let finalFileName = ext.isEmpty ? "\(base)_\(hashPrefix)" : "\(base)_\(hashPrefix).\(ext)"
         return cacheDirectory.appendingPathComponent(finalFileName)
@@ -261,6 +288,10 @@ public final class DocumentCacheManager: @unchecked Sendable {
             try? fileManager.removeItem(at: destination)
         }
         try fileManager.moveItem(at: sourceURL, to: destination)
+        try? fileManager.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: destination.path
+        )
 
         let meta = CachedDocumentMetadata(
             etag: normalizedNonEmpty(etag),
@@ -279,6 +310,7 @@ public final class DocumentCacheManager: @unchecked Sendable {
                 try? fileManager.removeItem(at: cacheMetadataURL(for: legacyURL))
             }
         }
+        schedulePruneIfNeeded()
         return destination
     }
     
@@ -317,6 +349,7 @@ public final class DocumentCacheManager: @unchecked Sendable {
             }
             try? metaData.write(to: meta, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
+        schedulePruneIfNeeded()
         return (fileURL, response)
     }
     
@@ -374,6 +407,65 @@ public final class DocumentCacheManager: @unchecked Sendable {
         return nil
     }
     
+    /// Prunes expired (> 7d) or over-budget (> 256 MB) document cache entries in the current namespace.
+    public func pruneDiskCache() {
+        let dir = cacheDirectory
+        pruneQueue.async { [weak self] in
+            self?.performPrune(in: dir)
+        }
+    }
+
+    private func schedulePruneIfNeeded() {
+        let now = Date()
+        lock.lock()
+        let shouldRun = now.timeIntervalSince(lastPruneDate) >= Self.minPruneIntervalSeconds
+        if shouldRun {
+            lastPruneDate = now
+        }
+        let dir = directory(forNamespace: storageNamespace)
+        lock.unlock()
+        guard shouldRun else { return }
+        pruneQueue.async { [weak self] in
+            self?.performPrune(in: dir)
+        }
+    }
+
+    private func performPrune(in dir: URL) {
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+        guard let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else {
+            return
+        }
+        let cutoff = Date().addingTimeInterval(-Self.maxRetentionSeconds)
+        var entries: [(url: URL, size: Int64, mtime: Date)] = []
+        var totalBytes: Int64 = 0
+        for url in urls {
+            let name = url.lastPathComponent
+            if name == "profiles" || name == "wechat_archives" { continue }
+            if name.hasSuffix(".meta.json") || name.hasSuffix(".cachemeta.json") { continue }
+            guard let vals = try? url.resourceValues(forKeys: Set(keys)), vals.isRegularFile == true else { continue }
+            let size = Int64(vals.fileSize ?? 0)
+            let mtime = vals.contentModificationDate ?? .distantPast
+            if mtime < cutoff {
+                try? fm.removeItem(at: url)
+                try? fm.removeItem(at: metadataURL(for: url))
+                try? fm.removeItem(at: cacheMetadataURL(for: url))
+                continue
+            }
+            totalBytes += size
+            entries.append((url: url, size: size, mtime: mtime))
+        }
+        guard totalBytes > Self.maxDiskBytes else { return }
+        entries.sort { $0.mtime < $1.mtime }
+        for entry in entries {
+            guard totalBytes > Self.maxDiskBytes else { break }
+            try? fm.removeItem(at: entry.url)
+            try? fm.removeItem(at: metadataURL(for: entry.url))
+            try? fm.removeItem(at: cacheMetadataURL(for: entry.url))
+            totalBytes -= entry.size
+        }
+    }
+
     /// Clears all cached documents from disk
     public func clearCache() {
         try? fileManager.removeItem(at: cacheDirectory)

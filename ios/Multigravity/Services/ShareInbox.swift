@@ -175,6 +175,16 @@ public final class ShareInbox {
         for batch in loaded {
             let filesDir = batch.dir.appendingPathComponent(ShareExtensionHandoff.filesDirectoryName, isDirectory: true)
             let descriptors: [IncomingFileDescriptor] = batch.manifest.files.compactMap { entry in
+                let safeDisplayName = Self.sanitizeSingleFileName(entry.originalName)
+                if let oversized = entry.oversizedBytes, oversized > 0, entry.storedName.isEmpty {
+                    let placeholderURL = filesDir.appendingPathComponent(safeDisplayName)
+                    return IncomingFileDescriptor(
+                        url: placeholderURL,
+                        displayName: safeDisplayName,
+                        forceImage: entry.isImage,
+                        oversizedBytes: oversized
+                    )
+                }
                 guard Self.isSafeSinglePathComponent(entry.storedName) else {
                     return nil
                 }
@@ -182,7 +192,6 @@ public final class ShareInbox {
                 guard Self.isPathContained(sourceURL, inside: filesDir, resolveSymlinks: true) else {
                     return nil
                 }
-                let safeDisplayName = Self.sanitizeSingleFileName(entry.originalName)
                 return IncomingFileDescriptor(
                     url: sourceURL,
                     displayName: safeDisplayName,
@@ -366,7 +375,7 @@ public final class ShareInbox {
 
             let preSize = ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? -1
             if preSize > preCap {
-                if url.path.contains("/Inbox/") { try? fm.removeItem(at: url) }
+                if Self.isInsideAppDocumentsInbox(url) { try? fm.removeItem(at: url) }
                 let mb = preCap / 1024 / 1024
                 added.append(SharedFile(
                     id: UUID().uuidString,
@@ -402,8 +411,8 @@ public final class ShareInbox {
                 continue
             }
 
-            // The Inbox copy is ours to delete; anything else (in-place access) must be left alone.
-            if url.path.contains("/Inbox/") { try? fm.removeItem(at: url) }
+            // The app's Documents/Inbox copy is ours to delete; anything else (in-place Files/iCloud access) must be left alone.
+            if Self.isInsideAppDocumentsInbox(url) { try? fm.removeItem(at: url) }
 
             let size = ((try? fm.attributesOfItem(atPath: target.path))?[.size] as? NSNumber)?.int64Value ?? 0
             let reason: String? = {
@@ -427,6 +436,17 @@ public final class ShareInbox {
         }
 
         return added
+    }
+
+    /// Returns `true` only when `url` is a private copy inside this app's `Documents/Inbox` directory
+    /// (safe to delete after handoff, unlike in-place Files/iCloud URLs from `LSSupportsOpeningDocumentsInPlace`).
+    public static func isInsideAppDocumentsInbox(_ url: URL) -> Bool {
+        guard url.isFileURL,
+              let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return false
+        }
+        let inboxDir = docs.appendingPathComponent("Inbox", isDirectory: true)
+        return isPathContained(url, inside: inboxDir, resolveSymlinks: true)
     }
 
     private func pruneExpiredAppGroupBatches(fm: FileManager) {

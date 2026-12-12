@@ -3,6 +3,7 @@ import AudioToolbox
 import AVFoundation
 import Foundation
 import Observation
+import os
 import UIKit
 import UserNotifications
 
@@ -1198,19 +1199,29 @@ public final class PushNotificationManager: NSObject {
         }
 
         let app = UIApplication.shared
-        var bgTaskId: UIBackgroundTaskIdentifier = .invalid
-        bgTaskId = app.beginBackgroundTask(withName: "multigravity.quickApproval") {
-            if bgTaskId != .invalid {
-                app.endBackgroundTask(bgTaskId)
-                bgTaskId = .invalid
+        let bgBox = OSAllocatedUnfairLock<UIBackgroundTaskIdentifier>(initialState: .invalid)
+        let endBgTaskOnce: @Sendable () -> Void = {
+            let id = bgBox.withLock { current -> UIBackgroundTaskIdentifier in
+                let prev = current
+                current = .invalid
+                return prev
+            }
+            guard id != .invalid else { return }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    UIApplication.shared.endBackgroundTask(id)
+                }
+            } else {
+                Task { @MainActor in
+                    UIApplication.shared.endBackgroundTask(id)
+                }
             }
         }
-        defer {
-            if bgTaskId != .invalid {
-                app.endBackgroundTask(bgTaskId)
-                bgTaskId = .invalid
-            }
+        let startedId = app.beginBackgroundTask(withName: "multigravity.quickApproval") {
+            endBgTaskOnce()
         }
+        bgBox.withLock { $0 = startedId }
+        defer { endBgTaskOnce() }
 
         let api = APIClient()
         do {
@@ -1383,20 +1394,27 @@ public final class PushNotificationManager: NSObject {
         content.body = body
         content.sound = .default
         content.categoryIdentifier = categoryIdentifier
-        var targetURL = "antigravity://cascade/\(cascadeId)?action=review"
+        var comps = URLComponents()
+        comps.scheme = "antigravity"
+        comps.host = "cascade"
+        comps.path = "/\(cascadeId)"
+        var queryItems: [URLQueryItem] = [URLQueryItem(name: "action", value: "review")]
         var info: [String: Any] = [
             "cascadeId": cascadeId,
             "category": categoryIdentifier,
         ]
         if let step = expectedStepIndex, step >= 0 {
-            targetURL += "&step=\(step)"
+            queryItems.append(URLQueryItem(name: "step", value: "\(step)"))
             info["stepIndex"] = step
         }
         if let gw = gatewayId, !gw.isEmpty {
-            targetURL += "&gw=\(gw)"
+            queryItems.append(URLQueryItem(name: "gw", value: gw))
             info["gatewayId"] = gw
         }
-        info["url"] = targetURL
+        comps.queryItems = queryItems
+        if let targetURL = comps.url?.absoluteString {
+            info["url"] = targetURL
+        }
         content.userInfo = info
         let req = UNNotificationRequest(
             identifier: "mgy.quick.feedback.\(cascadeId)",

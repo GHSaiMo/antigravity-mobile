@@ -1879,16 +1879,21 @@ public nonisolated final class NetworkTransport: Sendable {
                 }
             }
             
-            let payload = HTTP11Codec.buildRequest(request, url: url, bareHost: bareHost, keepAlive: true)
+            let isHead = (request.httpMethod?.uppercased() == "HEAD")
+            let payload = HTTP11Codec.buildRequest(request, url: url, bareHost: bareHost, keepAlive: !isHead)
             var canReuse = false
             var requestDispatched = false
             do {
                 try await Self.sendAll(connection, payload)
                 requestDispatched = true
-                let (raw, isUntilClose) = try await Self.receiveHTTPMessage(connection, timeout: request.timeoutInterval > 0 ? max(request.timeoutInterval, 30) : 30)
-                let (data, response) = try HTTP11Codec.parseResponse(raw, url: url)
+                let (raw, mustClose) = try await Self.receiveHTTPMessage(
+                    connection,
+                    timeout: request.timeoutInterval > 0 ? max(request.timeoutInterval, 30) : 30,
+                    expectNoBody: isHead
+                )
+                let (data, response) = try HTTP11Codec.parseResponse(raw, url: url, expectNoBody: isHead)
                 
-                if isUntilClose {
+                if isHead || mustClose {
                     canReuse = false
                 } else if let http = response as? HTTPURLResponse,
                    let connHeader = http.value(forHTTPHeaderField: "Connection"),
@@ -1946,7 +1951,8 @@ public nonisolated final class NetworkTransport: Sendable {
             throw URLError(.appTransportSecurityRequiresSecureConnection)
         }
         if let token = KeychainHelper.shared.read(key: .deviceToken), !token.isEmpty,
-           Self.isConfiguredOrLocalGatewayHost(bareHost),
+           Self.isConfiguredGatewayOrigin(url),
+           !Self.isUnauthenticatedProbePath(url.path),
            req.value(forHTTPHeaderField: "Authorization") == nil {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -1987,7 +1993,8 @@ public nonisolated final class NetworkTransport: Sendable {
             throw URLError(.badURL)
         }
         if let token = KeychainHelper.shared.read(key: .deviceToken), !token.isEmpty,
-           Self.isConfiguredOrLocalGatewayHost(bareHost),
+           Self.isConfiguredGatewayOrigin(url),
+           !Self.isUnauthenticatedProbePath(url.path),
            req.value(forHTTPHeaderField: "Authorization") == nil {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -2093,7 +2100,8 @@ public nonisolated final class NetworkTransport: Sendable {
             throw URLError(.appTransportSecurityRequiresSecureConnection)
         }
         if let token = KeychainHelper.shared.read(key: .deviceToken), !token.isEmpty,
-           Self.isConfiguredOrLocalGatewayHost(bareHost),
+           Self.isConfiguredGatewayOrigin(url),
+           !Self.isUnauthenticatedProbePath(url.path),
            req.value(forHTTPHeaderField: "Authorization") == nil {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -2134,7 +2142,11 @@ public nonisolated final class NetworkTransport: Sendable {
         let initialBody = Data(headerBuffer[headerEnd.upperBound...])
 
         let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        guard FileManager.default.createFile(atPath: tempFile.path, contents: nil) else {
+        guard FileManager.default.createFile(
+            atPath: tempFile.path,
+            contents: nil,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+        ) else {
             throw URLError(.cannotCreateFile)
         }
         var succeeded = false
@@ -2296,8 +2308,12 @@ public nonisolated final class NetworkTransport: Sendable {
             do {
                 try await Self.sendAll(connection, payload)
                 requestDispatched = true
-                let (raw, mustClose) = try await Self.receiveHTTPMessage(connection, timeout: responseTimeout)
-                let (data, response) = try HTTP11Codec.parseResponse(raw, url: url)
+                let (raw, mustClose) = try await Self.receiveHTTPMessage(
+                    connection,
+                    timeout: responseTimeout,
+                    expectNoBody: isHead
+                )
+                let (data, response) = try HTTP11Codec.parseResponse(raw, url: url, expectNoBody: isHead)
 
                 let canReuse: Bool
                 if isHead || mustClose {
@@ -2480,8 +2496,12 @@ public nonisolated final class NetworkTransport: Sendable {
         }
     }
 
-    private static func receiveHTTPMessage(_ connection: NWConnection, timeout: TimeInterval = 30) async throws -> (Data, Bool) {
-        var accumulator = HTTP11Codec.ResponseAccumulator()
+    private static func receiveHTTPMessage(
+        _ connection: NWConnection,
+        timeout: TimeInterval = 30,
+        expectNoBody: Bool = false
+    ) async throws -> (Data, Bool) {
+        var accumulator = HTTP11Codec.ResponseAccumulator(expectNoBody: expectNoBody)
         let deadline = Date().addingTimeInterval(timeout)
         while true {
             let remaining = deadline.timeIntervalSinceNow
@@ -2499,7 +2519,14 @@ public nonisolated final class NetworkTransport: Sendable {
                 throw URLError(.dataLengthExceedsMaximum)
             }
             if accumulator.append(chunk) {
-                return (accumulator.buffer, accumulator.isUntilClose || accumulator.hasTrailingBytes)
+                if accumulator.hasMalformedHeader {
+                    connection.cancel()
+                    throw URLError(.cannotParseResponse)
+                }
+                return (
+                    accumulator.buffer,
+                    accumulator.isUntilClose || accumulator.hasTrailingBytes || accumulator.mustCloseConnection
+                )
             }
             if chunk.isEmpty {
                 if accumulator.buffer.isEmpty {
@@ -2611,6 +2638,7 @@ private nonisolated final class FileDownloadTaskHandler: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<(URL, HTTPURLResponse), Error>?
     private var pendingResult: Result<(URL, HTTPURLResponse), Error>?
+    private var isFinished: Bool = false
     private var lastReportedBytes: Int64 = 0
     private var lastReportedTime: CFAbsoluteTime = 0
 
@@ -2624,6 +2652,8 @@ private nonisolated final class FileDownloadTaskHandler: @unchecked Sendable {
         if let pending = pendingResult {
             pendingResult = nil
             immediate = pending
+        } else if isFinished {
+            immediate = .failure(CancellationError())
         } else {
             continuation = cont
             immediate = nil
@@ -2643,14 +2673,17 @@ private nonisolated final class FileDownloadTaskHandler: @unchecked Sendable {
         let cont: CheckedContinuation<(URL, HTTPURLResponse), Error>?
         var accepted = false
         lock.lock()
-        if let c = continuation {
-            continuation = nil
-            cont = c
-            accepted = true
-        } else if pendingResult == nil {
-            pendingResult = result
-            cont = nil
-            accepted = true
+        if !isFinished {
+            isFinished = true
+            if let c = continuation {
+                continuation = nil
+                cont = c
+                accepted = true
+            } else {
+                pendingResult = result
+                cont = nil
+                accepted = true
+            }
         } else {
             cont = nil
         }

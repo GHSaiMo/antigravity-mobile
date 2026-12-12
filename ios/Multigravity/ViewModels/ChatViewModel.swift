@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import UIKit
 import SwiftUI
 
@@ -247,8 +248,8 @@ public final class ChatViewModel {
         _cachedTimestampDecorationsBySlice[sliceKey] = (cacheKey, map)
         return map
     }
-    @ObservationIgnored private var draftSaveTask: Task<Void, Never>? = nil
-    @ObservationIgnored private var draftRestoreTask: Task<Void, Never>? = nil
+    @ObservationIgnored private nonisolated(unsafe) var draftSaveTask: Task<Void, Never>? = nil
+    @ObservationIgnored private nonisolated(unsafe) var draftRestoreTask: Task<Void, Never>? = nil
     @ObservationIgnored private var draftMutationGeneration: UInt64 = 0
     @ObservationIgnored var isApplyingRemoteOrRestoringDraft: Bool = false
     @ObservationIgnored var lastLocalSendAt: Date = .distantPast
@@ -359,6 +360,28 @@ public final class ChatViewModel {
         if let observer = networkRoutingObserver {
             NotificationCenter.default.removeObserver(observer)
             networkRoutingObserver = nil
+        }
+        pollTask?.cancel()
+        backgroundDisconnectTask?.cancel()
+        draftSaveTask?.cancel()
+        draftRestoreTask?.cancel()
+        if let box = activeBackgroundTaskBox {
+            let pendingId = box.withLock { current -> UIBackgroundTaskIdentifier in
+                let prev = current
+                current = .invalid
+                return prev
+            }
+            if pendingId != .invalid {
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated {
+                        UIApplication.shared.endBackgroundTask(pendingId)
+                    }
+                } else {
+                    DispatchQueue.main.async {
+                        UIApplication.shared.endBackgroundTask(pendingId)
+                    }
+                }
+            }
         }
     }
     /// One-shot flag to select the first `[placeholder]` after inserting a workflow template.
@@ -1306,7 +1329,7 @@ public final class ChatViewModel {
         recentlyDeliveredQueueClientIds.remove(cid)
         queueDeliveryClearTasks.removeValue(forKey: cid)?.cancel()
     }
-    var pollTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) var pollTask: Task<Void, Never>?
     var hasUserManuallySelectedModel: Bool = false
     var hasResolvedSessionModel: Bool = false
     public private(set) var streamClient: StreamWebSocketClient
@@ -1323,7 +1346,8 @@ public final class ChatViewModel {
     @ObservationIgnored private var pendingLoadMessagesFollowUp: (cascadeId: String, isPoll: Bool)? = nil
     @ObservationIgnored var lastConnectedRouteURL: String? = nil
     @ObservationIgnored var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
-    @ObservationIgnored var backgroundDisconnectTask: Task<Void, Never>? = nil
+    @ObservationIgnored nonisolated(unsafe) var activeBackgroundTaskBox: OSAllocatedUnfairLock<UIBackgroundTaskIdentifier>? = nil
+    @ObservationIgnored nonisolated(unsafe) var backgroundDisconnectTask: Task<Void, Never>? = nil
     @ObservationIgnored let streamFrameFence = StreamDisplayLinkFence()
     @ObservationIgnored var decodedStreamMediaCache: [String: (rawMedia: [String], decoded: [Data])] = [:]
     @ObservationIgnored var lastUserCancelledAt: Date = .distantPast

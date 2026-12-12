@@ -155,18 +155,37 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
 
             var extraHeaders: [(String, String)] = []
             var subprotocols: [String] = []
+            let stripControlChars: (String) -> String = { raw in
+                String(raw.unicodeScalars.filter { scalar in
+                    let v = scalar.value
+                    return v >= 0x20 && v != 0x7F
+                })
+            }
+            let isValidHeaderName: (String) -> Bool = { name in
+                guard !name.isEmpty else { return false }
+                for scalar in name.unicodeScalars {
+                    let v = scalar.value
+                    let isToken = (v >= 0x30 && v <= 0x39) || (v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A)
+                        || v == 0x2D || v == 0x5F || v == 0x2E
+                    if !isToken { return false }
+                }
+                return true
+            }
             if let fields = effectiveRequest.allHTTPHeaderFields {
                 for (key, value) in fields {
-                    let lower = key.trimmingCharacters(in: .whitespaces).lowercased()
+                    let cleanKey = key.trimmingCharacters(in: .whitespaces)
+                    guard isValidHeaderName(cleanKey) else { continue }
+                    let lower = cleanKey.lowercased()
                     if lower == "host" || lower == "connection" || lower == "upgrade" ||
                         lower == "sec-websocket-key" || lower == "sec-websocket-version" {
                         continue
                     }
+                    let cleanValue = stripControlChars(value)
                     if lower == "sec-websocket-protocol" {
-                        let parts = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                        let parts = cleanValue.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
                         subprotocols.append(contentsOf: parts)
                     } else {
-                        extraHeaders.append((key, value))
+                        extraHeaders.append((cleanKey, cleanValue))
                     }
                 }
             }
@@ -294,7 +313,6 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
     ) {
         let useSeq = stateLock.withLock { $0.useSeq }
         let seq = sendSeqBox.c2sSeq
-        sendSeqBox.c2sSeq &+= 1
         var plain = Data()
         switch message {
         case .string(let text):
@@ -314,6 +332,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             completionHandler(error)
             return
         }
+        sendSeqBox.c2sSeq &+= 1
         sendRaw(.data(enc), completionHandler: completionHandler)
     }
 
@@ -373,11 +392,15 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                     completionHandler(.failure(E2EEError.decryptionFailed))
                     return
                 }
-                let (useSeq, seq) = self?.stateLock.withLock { st -> (Bool, UInt64) in
+                guard let self else {
+                    completionHandler(.failure(URLError(.cancelled)))
+                    return
+                }
+                let (useSeq, seq) = self.stateLock.withLock { st -> (Bool, UInt64) in
                     let cur = st.s2cSeq
                     st.s2cSeq &+= 1
                     return (st.useSeq, cur)
-                } ?? (false, 0)
+                }
                 let aad = useSeq
                     ? E2EECrypto.frameSeqAAD(deviceID: e2ee.deviceID, direction: "ws-s2c", seq: seq)
                     : E2EECrypto.frameAAD(deviceID: e2ee.deviceID, direction: "ws-s2c")

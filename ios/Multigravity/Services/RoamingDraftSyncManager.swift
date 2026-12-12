@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import CryptoKit
+import os
 import UIKit
 
 /// Orchestrates cross-device Roaming Drafts synchronization with the Gateway (`/gateway/drafts`),
@@ -394,7 +395,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 queue.async {
                     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                     if let encoded = try? JSONEncoder().encode(snapshot) {
-                        try? encoded.write(to: url, options: .atomic)
+                        try? encoded.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                     }
                     continuation.resume()
                 }
@@ -769,21 +770,31 @@ public final class RoamingDraftSyncManager: ObservableObject {
         guard !scopesToFlush.isEmpty else { return }
         guard canSyncWithGateway else { return }
 
-        var bgTaskId: UIBackgroundTaskIdentifier = .invalid
-        bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "RoamingDraftFlush") {
-            if bgTaskId != .invalid {
-                UIApplication.shared.endBackgroundTask(bgTaskId)
-                bgTaskId = .invalid
+        let bgBox = OSAllocatedUnfairLock<UIBackgroundTaskIdentifier>(initialState: .invalid)
+        let endBgTaskOnce: @Sendable () -> Void = {
+            let id = bgBox.withLock { current -> UIBackgroundTaskIdentifier in
+                let prev = current
+                current = .invalid
+                return prev
             }
-        }
-
-        Task { @MainActor [weak self] in
-            defer {
-                if bgTaskId != .invalid {
-                    UIApplication.shared.endBackgroundTask(bgTaskId)
-                    bgTaskId = .invalid
+            guard id != .invalid else { return }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    UIApplication.shared.endBackgroundTask(id)
+                }
+            } else {
+                Task { @MainActor in
+                    UIApplication.shared.endBackgroundTask(id)
                 }
             }
+        }
+        let startedId = UIApplication.shared.beginBackgroundTask(withName: "RoamingDraftFlush") {
+            endBgTaskOnce()
+        }
+        bgBox.withLock { $0 = startedId }
+
+        Task { @MainActor [weak self] in
+            defer { endBgTaskOnce() }
             guard let self else { return }
             for scope in scopesToFlush {
                 await self.pushDraft(scopeKey: scope, force: false)

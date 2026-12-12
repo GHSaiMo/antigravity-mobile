@@ -86,8 +86,8 @@ public final class AudioDictationManager {
 
     private static let maxReconnectAttempts = 2
 
-    private var audioEngine: AVAudioEngine?
-    private var webSocketTask: GatewayWebSocketTask?
+    @ObservationIgnored private nonisolated(unsafe) var audioEngine: AVAudioEngine?
+    @ObservationIgnored private nonisolated(unsafe) var webSocketTask: GatewayWebSocketTask?
     private let pcmGate = DictationPCMGate()
     private var isReceiving = false
     private var sessionGeneration: UInt64 = 0
@@ -95,11 +95,11 @@ public final class AudioDictationManager {
     private var activeCascadeId: String = ""
     private var activeBaseURL: URL?
     private var reconnectAttempts = 0
-    private var reconnectTask: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var reconnectTask: Task<Void, Never>?
     private var authRejectedInAttempt = false
     private var relayUnavailableInAttempt = false
     private var receivedServerError = false
-    private var finalizeWaiters: [CheckedContinuation<String, Never>] = []
+    @ObservationIgnored private nonisolated(unsafe) var finalizeWaiters: [CheckedContinuation<String, Never>] = []
     private var onTranscriptUpdate: ((String) -> Void)?
     private var onError: ((String) -> Void)?
     @ObservationIgnored private nonisolated(unsafe) var backgroundObserver: NSObjectProtocol?
@@ -131,6 +131,16 @@ public final class AudioDictationManager {
         if let observer = backgroundObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        reconnectTask?.cancel()
+        if let engine = audioEngine {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+        }
+        webSocketTask?.cancel()
+        for waiter in finalizeWaiters {
+            waiter.resume(returning: "")
+        }
+        finalizeWaiters.removeAll()
     }
 
     public func start(
@@ -401,9 +411,24 @@ public final class AudioDictationManager {
         if !isReceiving && !isFinalizing {
             return currentMergedText
         }
-        return await withCheckedContinuation { continuation in
-            finalizeWaiters.append(continuation)
-            DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds) { [weak self] in
+        if Task.isCancelled {
+            cleanupWebSocket(expectedGeneration: gen)
+            return currentMergedText
+        }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled || (!isReceiving && !isFinalizing) {
+                    cleanupWebSocket(expectedGeneration: gen)
+                    continuation.resume(returning: currentMergedText)
+                    return
+                }
+                finalizeWaiters.append(continuation)
+                DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds) { [weak self] in
+                    self?.cleanupWebSocket(expectedGeneration: gen)
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
                 self?.cleanupWebSocket(expectedGeneration: gen)
             }
         }
@@ -685,7 +710,8 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
         isPlaying = true
         statusLabel = String(localized: "正在合成语音…")
 
-        playTask = Task {
+        playTask = Task { @MainActor [weak self] in
+            guard let self else { return }
             if let baseURL,
                let audioData = try? await APIClient.shared.synthesizeNarrationAudio(text: cleaned, baseURL: baseURL),
                !Task.isCancelled {
@@ -703,7 +729,7 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
                 }
             }
             if !Task.isCancelled {
-                speakWithSystemTTS(cleaned)
+                self.speakWithSystemTTS(cleaned)
             }
         }
     }
@@ -786,13 +812,17 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
     }
 
     nonisolated public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in
+        let finishedId = ObjectIdentifier(player)
+        Task { @MainActor [weak self] in
+            guard let self, self.audioPlayer.map(ObjectIdentifier.init) == finishedId else { return }
             self.stop()
         }
     }
 
     nonisolated public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in
+        let finishedId = ObjectIdentifier(synthesizer)
+        Task { @MainActor [weak self] in
+            guard let self, self.synthesizer.map(ObjectIdentifier.init) == finishedId else { return }
             self.stop()
         }
     }

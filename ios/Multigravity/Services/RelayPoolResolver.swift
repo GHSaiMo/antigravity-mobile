@@ -104,21 +104,23 @@ public nonisolated final class RelayPoolResolver: Sendable {
                 let nodes = manifest.nodes ?? []
                 guard !nodes.isEmpty else { continue }
                 var suffixes = Set<String>()
+                var validNodes: [PoolNode] = []
                 for node in nodes {
-                    if let dotIdx = node.host_template.firstIndex(of: ".") {
-                        let suffix = String(node.host_template[dotIdx...]).lowercased()
-                        if suffix.count > 2 {
-                            suffixes.insert(suffix)
-                        }
+                    guard Self.isValidHostTemplate(node.host_template) else { continue }
+                    validNodes.append(node)
+                    if let trusted = Self.validatedTrustedSuffix(from: node.host_template) {
+                        suffixes.insert(trusted)
                     }
                 }
+                guard !validNodes.isEmpty else { continue }
+                let finalNodes = validNodes
                 let finalSuffixes = suffixes
                 cacheLock.withLock { state in
-                    state.nodes = nodes
+                    state.nodes = finalNodes
                     state.fetchedAt = Date()
                     state.trustedSuffixes.formUnion(finalSuffixes)
                 }
-                return nodes
+                return finalNodes
             } catch {
                 continue
             }
@@ -395,6 +397,53 @@ public nonisolated final class RelayPoolResolver: Sendable {
         return nil
     }
 
+    private static func isValidHostname(_ host: String) -> Bool {
+        let lower = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lower.isEmpty, lower.count <= 253, !lower.hasPrefix("."), !lower.hasSuffix(".") else {
+            return false
+        }
+        let labels = lower.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count >= 2 else { return false }
+        for label in labels {
+            guard !label.isEmpty, label.count <= 63 else { return false }
+            guard !label.hasPrefix("-"), !label.hasSuffix("-") else { return false }
+            for scalar in label.unicodeScalars {
+                let v = scalar.value
+                let ok = (v >= 97 && v <= 122) || (v >= 48 && v <= 57) || v == 45
+                if !ok { return false }
+            }
+        }
+        return !NetworkTransport.isLocalOrPrivateHost(lower)
+    }
+
+    private static func isValidHostTemplate(_ rawTemplate: String) -> Bool {
+        let trimmed = rawTemplate.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard trimmed.contains("{sid}"),
+              !trimmed.contains("/"), !trimmed.contains("@"), !trimmed.contains("?"),
+              !trimmed.contains("#"), !trimmed.contains(":") else {
+            return false
+        }
+        let sample = trimmed.replacingOccurrences(of: "{sid}", with: "a1b2c3d4")
+        return isValidHostname(sample)
+    }
+
+    private static func validatedTrustedSuffix(from rawTemplate: String) -> String? {
+        let trimmed = rawTemplate.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard isValidHostTemplate(trimmed),
+              let dotIdx = trimmed.firstIndex(of: ".") else {
+            return nil
+        }
+        let suffix = String(trimmed[dotIdx...])
+        let bareSuffix = String(suffix.dropFirst())
+        guard !bareSuffix.contains("{sid}"),
+              bareSuffix.split(separator: ".").count >= 2,
+              isValidHostname(bareSuffix),
+              !NetworkTransport.isPublicOrDynamicDNSSuffix(bareSuffix) else {
+            return nil
+        }
+        return suffix
+    }
+
     private static func expandCandidateURLs(
         nodes: [PoolNode],
         sid: String,
@@ -402,11 +451,12 @@ public nonisolated final class RelayPoolResolver: Sendable {
     ) -> [String] {
         var result: [String] = []
         for node in nodes {
+            guard isValidHostTemplate(node.host_template) else { continue }
             let host = node.host_template
                 .replacingOccurrences(of: "{sid}", with: sid)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .lowercased()
-            guard !host.isEmpty, host.contains(".") else { continue }
+            guard isValidHostname(host) else { continue }
             let urlStr = "https://\(host)"
             if seen.insert(urlStr).inserted {
                 result.append(urlStr)

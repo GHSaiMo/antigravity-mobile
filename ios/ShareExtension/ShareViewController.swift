@@ -591,7 +591,13 @@ final class ShareViewController: UIViewController {
         let isImage = isImageFileName(displayName, forced: false)
 
         let fm = FileManager.default
-        let fileSize = ((try? fm.attributesOfItem(atPath: sourceURL.path))?[.size] as? NSNumber)?.int64Value ?? -1
+        // Use attributesOfItem directly (lstat on leaf) without resolvingSymlinksInPath()
+        // so leaf symlinks report .typeSymbolicLink and are rejected.
+        let attrs = try? fm.attributesOfItem(atPath: sourceURL.path)
+        if let fileType = attrs?[.type] as? FileAttributeType, fileType != .typeRegular {
+            return nil
+        }
+        let fileSize = (attrs?[.size] as? NSNumber)?.int64Value ?? -1
         if fileSize > ShareExtensionHandoff.maxCopyBytes {
             return ShareExtensionHandoff.FileEntry(
                 storedName: "",
@@ -603,14 +609,27 @@ final class ShareViewController: UIViewController {
 
         let storedName = "\(index)-\(displayName)"
         let targetURL = destDir.appendingPathComponent(storedName)
+        let stdDest = destDir.standardizedFileURL.path
+        let stdTarget = targetURL.standardizedFileURL.path
+        guard stdTarget.hasPrefix(stdDest.hasSuffix("/") ? stdDest : stdDest + "/") else {
+            return nil
+        }
         var coordinationError: NSError?
         var copied = false
         NSFileCoordinator().coordinate(readingItemAt: sourceURL, options: [], error: &coordinationError) { readURL in
+            guard let readType = (try? fm.attributesOfItem(atPath: readURL.path))?[.type] as? FileAttributeType,
+                  readType == .typeRegular else {
+                return
+            }
             try? fm.removeItem(at: targetURL)
-            copied = (try? fm.copyItem(at: readURL, to: targetURL)) != nil
+            if (try? fm.copyItem(at: readURL, to: targetURL)) != nil {
+                try? fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: targetURL.path)
+                copied = true
+            }
         }
         guard copied else { return nil }
-        let finalSize = ((try? fm.attributesOfItem(atPath: targetURL.path))?[.size] as? NSNumber)?.int64Value ?? 0
+        let finalAttrs = try? fm.attributesOfItem(atPath: targetURL.path)
+        let finalSize = (finalAttrs?[.size] as? NSNumber)?.int64Value ?? 0
         guard finalSize > 0 else {
             try? fm.removeItem(at: targetURL)
             return nil
@@ -666,7 +685,13 @@ final class ShareViewController: UIViewController {
                 let displayName = sanitizeFileName(rawName, defaultStem: defaultStem, fallbackExtension: extToUse)
                 let resolvedIsImage = isImageFileName(displayName, forced: isImage)
 
-                let fileSize = ((try? fm.attributesOfItem(atPath: tempURL.path))?[.size] as? NSNumber)?.int64Value ?? -1
+                // Check tempURL directly via lstat (without resolvingSymlinksInPath) to reject leaf symlinks.
+                let tempAttrs = try? fm.attributesOfItem(atPath: tempURL.path)
+                guard let fileType = tempAttrs?[.type] as? FileAttributeType, fileType == .typeRegular else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let fileSize = (tempAttrs?[.size] as? NSNumber)?.int64Value ?? -1
                 if fileSize > ShareExtensionHandoff.maxCopyBytes {
                     continuation.resume(returning: ShareExtensionHandoff.FileEntry(
                         storedName: "",
@@ -683,6 +708,12 @@ final class ShareViewController: UIViewController {
 
                 let storedName = "\(index)-\(displayName)"
                 let targetURL = destDir.appendingPathComponent(storedName)
+                let stdDest = destDir.standardizedFileURL.path
+                let stdTarget = targetURL.standardizedFileURL.path
+                guard stdTarget.hasPrefix(stdDest.hasSuffix("/") ? stdDest : stdDest + "/") else {
+                    continuation.resume(returning: nil)
+                    return
+                }
                 do {
                     if fm.fileExists(atPath: targetURL.path) {
                         try fm.removeItem(at: targetURL)
@@ -690,6 +721,18 @@ final class ShareViewController: UIViewController {
                     // MUST copy synchronously before returning from loadFileRepresentation,
                     // because iOS deletes `tempURL` as soon as this callback finishes.
                     try fm.copyItem(at: tempURL, to: targetURL)
+                    try? fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: targetURL.path)
+                    let copiedSize = ((try? fm.attributesOfItem(atPath: targetURL.path))?[.size] as? NSNumber)?.int64Value ?? 0
+                    if copiedSize > ShareExtensionHandoff.maxCopyBytes {
+                        try? fm.removeItem(at: targetURL)
+                        continuation.resume(returning: ShareExtensionHandoff.FileEntry(
+                            storedName: "",
+                            originalName: displayName,
+                            isImage: resolvedIsImage,
+                            oversizedBytes: copiedSize
+                        ))
+                        return
+                    }
                     continuation.resume(returning: ShareExtensionHandoff.FileEntry(
                         storedName: storedName,
                         originalName: displayName,
@@ -795,6 +838,10 @@ final class ShareViewController: UIViewController {
                 }
                 CGImageDestinationAddImage(destination, cgImage, props as CFDictionary)
                 if CGImageDestinationFinalize(destination) {
+                    try? FileManager.default.setAttributes(
+                        [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                        ofItemAtPath: targetURL.path
+                    )
                     return ShareExtensionHandoff.FileEntry(
                         storedName: storedName,
                         originalName: displayName,
@@ -875,7 +922,8 @@ final class ShareViewController: UIViewController {
         }
     }
 
-    // Kept on @MainActor because NSAttributedString HTML import uses WebKit and requires the main thread.
+    /// Extracts plain text from RTF via `NSAttributedString` and from HTML via a pure-Swift offline parser
+    /// (avoiding `NSAttributedString(.html)`, which spins up WebKit on the main thread and fetches external subresources).
     private static func loadRichTextAsPlain(provider: NSItemProvider, type: UTType) async -> String? {
         let data: Data? = await withCheckedContinuation { continuation in
             provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { raw, _ in
@@ -883,16 +931,98 @@ final class ShareViewController: UIViewController {
             }
         }
         guard let data, !data.isEmpty, data.count <= 64 * 1024 else { return nil }
-        let docType: NSAttributedString.DocumentType = (type == .rtf) ? .rtf : .html
-        let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [
-            .documentType: docType,
-            .characterEncoding: String.Encoding.utf8.rawValue,
-        ]
-        if let attr = try? NSAttributedString(data: data, options: options, documentAttributes: nil) {
-            let trimmed = attr.string.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
+        if type == .rtf {
+            let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [
+                .documentType: NSAttributedString.DocumentType.rtf,
+                .characterEncoding: String.Encoding.utf8.rawValue,
+            ]
+            if let attr = try? NSAttributedString(data: data, options: options, documentAttributes: nil) {
+                let trimmed = attr.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : trimmed
+            }
+            return nil
         }
-        return nil
+        let html = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+        let stripped = stripHTMLToPlainText(html)
+        return stripped.isEmpty ? nil : stripped
+    }
+
+    nonisolated private static func stripHTMLToPlainText(_ html: String) -> String {
+        var text = html
+        let blockStripPatterns = [
+            #"(?is)<script\b[^>]*>.*?</script>"#,
+            #"(?is)<style\b[^>]*>.*?</style>"#,
+            #"(?is)<!--.*?-->"#,
+        ]
+        for pattern in blockStripPatterns {
+            if let regex = try? NSRegularExpression(pattern: pattern) {
+                let range = NSRange(text.startIndex..<text.endIndex, in: text)
+                text = regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+            }
+        }
+        if let brRegex = try? NSRegularExpression(pattern: #"(?i)<(?:br\s*/?|/p|/div|/li|/tr|/h[1-6])>"#) {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            text = brRegex.stringByReplacingMatches(in: text, range: range, withTemplate: "\n")
+        }
+        if let tagRegex = try? NSRegularExpression(pattern: #"<[^>]+>"#) {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            text = tagRegex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+        }
+        // Decode common HTML entities offline
+        text = decodeHTMLEntities(text)
+        let lines = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        var collapsed: [String] = []
+        var prevEmpty = true
+        for line in lines {
+            if line.isEmpty {
+                if !prevEmpty {
+                    collapsed.append("")
+                    prevEmpty = true
+                }
+            } else {
+                collapsed.append(line)
+                prevEmpty = false
+            }
+        }
+        return collapsed.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    nonisolated private static func decodeHTMLEntities(_ input: String) -> String {
+        guard input.contains("&") else { return input }
+        var out = input
+        if let numRegex = try? NSRegularExpression(pattern: #"&#(?:x([0-9A-Fa-f]{1,6})|([0-9]{1,7}));"#) {
+            let ns = out as NSString
+            let matches = numRegex.matches(in: out, range: NSRange(location: 0, length: ns.length))
+            if !matches.isEmpty {
+                let mutable = NSMutableString(string: out)
+                for match in matches.reversed() {
+                    let codePoint: UInt32?
+                    if match.range(at: 1).location != NSNotFound {
+                        codePoint = UInt32(ns.substring(with: match.range(at: 1)), radix: 16)
+                    } else if match.range(at: 2).location != NSNotFound {
+                        codePoint = UInt32(ns.substring(with: match.range(at: 2)), radix: 10)
+                    } else {
+                        codePoint = nil
+                    }
+                    if let cp = codePoint, let scalar = UnicodeScalar(cp) {
+                        mutable.replaceCharacters(in: match.range, with: String(scalar))
+                    }
+                }
+                out = mutable as String
+            }
+        }
+        return out
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&amp;", with: "&")
     }
 
     nonisolated private static func mergeTextSegments(_ segments: [String]) -> String? {

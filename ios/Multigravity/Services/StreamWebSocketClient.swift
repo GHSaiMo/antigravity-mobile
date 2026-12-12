@@ -157,11 +157,11 @@ public final class StreamWebSocketClient {
     public var onProgress: ((StreamUpdatePayload) -> Void)?
     public var onStatusChange: ((StreamConnectionStatus) -> Void)?
 
-    private var wsTask: GatewayWebSocketTask?
+    @ObservationIgnored nonisolated(unsafe) private var wsTask: GatewayWebSocketTask?
     private var connectionGeneration: UInt64 = 0
-    private var reconnectTask: Task<Void, Never>?
-    private var connectionWatchdogTask: Task<Void, Never>?
-    private var pingTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var reconnectTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var connectionWatchdogTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var pingTask: Task<Void, Never>?
 
     private var activeURL: URL?
     private var activeCascadeId: String?
@@ -200,6 +200,10 @@ public final class StreamWebSocketClient {
         if let observer = routeObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        reconnectTask?.cancel()
+        connectionWatchdogTask?.cancel()
+        pingTask?.cancel()
+        wsTask?.cancel()
     }
 
     public func connect(baseURL: URL, cascadeId: String, force: Bool = false) {
@@ -212,10 +216,6 @@ public final class StreamWebSocketClient {
             lastStreamRev = 0
             revCascadeId = cascadeId
             useDeltaV2 = true
-            let processor = frameProcessor
-            Task.detached(priority: .userInitiated) {
-                await processor.reset()
-            }
         }
 
         disconnect(intentional: true)
@@ -384,10 +384,16 @@ public final class StreamWebSocketClient {
     private func startKeepAlivePing(generation gen: UInt64) {
         pingTask?.cancel()
         pingTask = Task { [weak self] in
+            var isFirstPing = true
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 25_000_000_000) // 25s (< Cloudflare 100s WS idle limit)
+                // First ping after 25s, then 15s + 10s pong-check window = 25s cadence (< Cloudflare 100s WS idle limit).
+                let sleepNanos: UInt64 = isFirstPing ? 25_000_000_000 : 15_000_000_000
+                isFirstPing = false
+                try? await Task.sleep(nanoseconds: sleepNanos)
                 guard let self, !Task.isCancelled, self.connectionGeneration == gen, let task = self.wsTask else { break }
+                let pongReceived = OSAllocatedUnfairLock(initialState: false)
                 task.sendPing { [weak self] error in
+                    pongReceived.withLock { $0 = true }
                     if let error {
                         print("[StreamWS] Keep-alive ping error: \(error.localizedDescription)")
                         Task { @MainActor [weak self] in
@@ -395,6 +401,13 @@ public final class StreamWebSocketClient {
                             self.handleConnectionLoss()
                         }
                     }
+                }
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard !Task.isCancelled, self.connectionGeneration == gen, !self.isIntentionallyClosed else { break }
+                if !pongReceived.withLock({ $0 }) {
+                    print("[StreamWS] Keep-alive ping timed out (10s), triggering reconnect")
+                    self.handleConnectionLoss()
+                    break
                 }
             }
         }
@@ -499,6 +512,9 @@ public final class StreamWebSocketClient {
     }
 
     private func handleConnectionLoss() {
+        // Bump generation immediately so simultaneous receive/onFail/onClose callbacks from the same
+        // socket drop cannot re-enter handleConnectionLoss() and double-increment reconnectAttempt.
+        connectionGeneration &+= 1
         if !isIntentionallyClosed {
             DiagnosticLogStore.shared.record(tag: "StreamWS", message: "Connection lost (attempt=\(reconnectAttempt + 1))", level: "WARN")
         }

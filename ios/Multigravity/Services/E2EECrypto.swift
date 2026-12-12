@@ -78,9 +78,14 @@ public nonisolated final class E2EECrypto: Sendable {
         currentDeviceID != nil && currentDeviceKey != nil
     }
 
-    public func saveDeviceKey(_ key: Data) {
+    public func saveDeviceKey(_ key: Data, profileId: String? = nil) {
         guard key.count == 32 else { return }
-        KeychainHelper.shared.save(key: .e2eeKey, value: Self.base64URLEncode(key))
+        let encoded = Self.base64URLEncode(key)
+        if let profileId, !profileId.isEmpty {
+            KeychainHelper.shared.save(key: .e2eeKey, value: encoded, profileId: profileId)
+        } else {
+            KeychainHelper.shared.save(key: .e2eeKey, value: encoded)
+        }
     }
 
     public func markHostRequiresE2EE(_ host: String) {
@@ -631,7 +636,10 @@ public nonisolated final class E2EECrypto: Sendable {
             statusCode = decoded.s
             headerFields = decoded.h
             if let b64 = decoded.b, !b64.isEmpty {
-                bodyData = Data(base64Encoded: b64) ?? Data()
+                guard let decodedBody = Data(base64Encoded: b64) else {
+                    throw E2EEError.invalidEnvelope
+                }
+                bodyData = decodedBody
             } else {
                 bodyData = Data()
             }
@@ -695,14 +703,15 @@ public nonisolated final class E2EECrypto: Sendable {
         privateKey: P256.KeyAgreement.PrivateKey,
         gatewayPubB64: String,
         saltB64: String,
-        deviceID: String
+        deviceID: String,
+        profileId: String? = nil
     ) throws -> Data {
         guard let salt = Self.decodeBase64Flexible(saltB64), !salt.isEmpty else {
             throw E2EEError.invalidEnvelope
         }
         let shared = try Self.sharedSecret(privateKey: privateKey, peerPubB64: gatewayPubB64)
         let devKey = Self.deriveDeviceKey(sharedSecret: shared, salt: salt, deviceID: deviceID)
-        saveDeviceKey(devKey)
+        saveDeviceKey(devKey, profileId: profileId)
         return devKey
     }
 
@@ -713,8 +722,15 @@ public nonisolated final class E2EECrypto: Sendable {
     @concurrent
     public func silentUpgradeIfNeeded(reachableBaseURL: String, expectedEpoch: UInt64? = nil) async {
         let reqEpoch = expectedEpoch ?? GatewayRuntimeState.shared.epoch
+        let startProfileId = KeychainHelper.shared.activeProfileId
         guard !isReady, GatewayRuntimeState.shared.epoch == reqEpoch else { return }
-        guard let token = KeychainHelper.shared.read(key: .deviceToken), !token.isEmpty else {
+        let token: String? = {
+            if let pid = startProfileId, !pid.isEmpty {
+                return KeychainHelper.shared.read(key: .deviceToken, profileId: pid)
+            }
+            return KeychainHelper.shared.read(key: .deviceToken)
+        }()
+        guard let token, !token.isEmpty else {
             return
         }
         let now = Date()
@@ -744,7 +760,8 @@ public nonisolated final class E2EECrypto: Sendable {
 
         do {
             let (data, resp) = try await NetworkTransport.shared.send(request: req)
-            guard GatewayRuntimeState.shared.epoch == reqEpoch else { return }
+            guard GatewayRuntimeState.shared.epoch == reqEpoch,
+                  KeychainHelper.shared.activeProfileId == startProfileId else { return }
             guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return }
             struct UpgradeResp: Decodable {
                 let device_id: String
@@ -753,14 +770,20 @@ public nonisolated final class E2EECrypto: Sendable {
                 let cloud_url: String?
             }
             let decoded = try JSONDecoder().decode(UpgradeResp.self, from: data)
-            guard GatewayRuntimeState.shared.epoch == reqEpoch else { return }
-            KeychainHelper.shared.save(key: .deviceID, value: decoded.device_id)
-            _ = try deriveAndSaveDeviceKey(
-                privateKey: ephemPriv,
-                gatewayPubB64: decoded.gateway_pub,
-                saltB64: decoded.e2ee_salt,
-                deviceID: decoded.device_id
-            )
+            let trimmedDeviceID = decoded.device_id.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedDeviceID.isEmpty else { return }
+            guard let salt = Self.decodeBase64Flexible(decoded.e2ee_salt), !salt.isEmpty else { return }
+            let shared = try Self.sharedSecret(privateKey: ephemPriv, peerPubB64: decoded.gateway_pub)
+            let devKey = Self.deriveDeviceKey(sharedSecret: shared, salt: salt, deviceID: trimmedDeviceID)
+            guard GatewayRuntimeState.shared.epoch == reqEpoch,
+                  KeychainHelper.shared.activeProfileId == startProfileId else { return }
+            // Derive and persist the key BEFORE publishing deviceID so a derivation failure never leaves a half-upgraded profile.
+            saveDeviceKey(devKey, profileId: startProfileId)
+            if let pid = startProfileId, !pid.isEmpty {
+                KeychainHelper.shared.save(key: .deviceID, value: trimmedDeviceID, profileId: pid)
+            } else {
+                KeychainHelper.shared.save(key: .deviceID, value: trimmedDeviceID)
+            }
             if let rawCloud = decoded.cloud_url?.trimmingCharacters(in: .whitespacesAndNewlines),
                !rawCloud.isEmpty {
                 let cleanCloud = rawCloud.trimmingCharacters(in: CharacterSet(charactersIn: "/"))

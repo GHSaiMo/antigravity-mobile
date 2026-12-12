@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import QuartzCore
 import UIKit
 import SwiftUI
@@ -349,6 +350,7 @@ extension ChatViewModel {
             self.isScheduledTask = true
         }
         
+        var didUseTailFastPath = false
         if let rawMessages = payload.messages {
             // O(1) tail-only fast path: during 20Hz streaming, if the preceding window is structurally
             // unchanged and ONLY the last agent message mutated in place, map and patch just that 1 message.
@@ -484,6 +486,7 @@ extension ChatViewModel {
                 }
                 return true
             }()
+            didUseTailFastPath = didApplyTailFastPath
 
             if !didApplyTailFastPath {
             let parsedMessages = rawMessages.map { item -> ChatMessage in
@@ -782,7 +785,7 @@ extension ChatViewModel {
             sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions,
             historyEpoch: self.historyEpoch
         ))
-        if self.pendingOptimisticMessageId == nil {
+        if self.pendingOptimisticMessageId == nil && !(didUseTailFastPath && self.knownServerMessageIds.count == toCache.count) {
             self.knownServerMessageIds = Set(toCache.map(\.id))
         }
         
@@ -979,15 +982,41 @@ extension ChatViewModel {
         }
         let graceSeconds: UInt64 = 3
 
+        let bgBox = OSAllocatedUnfairLock<UIBackgroundTaskIdentifier>(initialState: .invalid)
         let taskId = UIApplication.shared.beginBackgroundTask(withName: "MultigravityStreamGrace") { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.disconnectStream()
+            let idToEnd = bgBox.withLock { current -> UIBackgroundTaskIdentifier in
+                let prev = current
+                current = .invalid
+                return prev
+            }
+            let finishOnMain: @MainActor () -> Void = {
+                if let self {
+                    if self.backgroundTaskId == idToEnd {
+                        self.backgroundTaskId = .invalid
+                        self.activeBackgroundTaskBox = nil
+                    }
+                    self.disconnectStream()
+                }
+                if idToEnd != .invalid {
+                    UIApplication.shared.endBackgroundTask(idToEnd)
+                }
+            }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    finishOnMain()
+                }
+            } else {
+                Task { @MainActor in
+                    finishOnMain()
+                }
             }
         }
         guard taskId != .invalid else {
             disconnectStream()
             return
         }
+        bgBox.withLock { $0 = taskId }
+        activeBackgroundTaskBox = bgBox
         backgroundTaskId = taskId
         backgroundDisconnectTask?.cancel()
         backgroundDisconnectTask = Task { @MainActor [weak self] in

@@ -222,6 +222,8 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
         guard let recorder = audioRecorder else { return }
         if recorder.isRecording {
             recorder.pause()
+            timer?.invalidate()
+            timer = nil
             isPaused = true
             ActivityManager.shared.updateRecordingActivity(isPaused: true, pausedDuration: duration)
         } else {
@@ -237,6 +239,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
                 return
             }
             isPaused = false
+            startMonitoring()
             ActivityManager.shared.updateRecordingActivity(isPaused: false, pausedDuration: duration)
         }
     }

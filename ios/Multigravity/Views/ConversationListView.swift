@@ -3158,7 +3158,10 @@ public struct ConversationListView: View {
     /// A document handed over by another app ("用其他应用打开" / share sheet "open in").
     private func handleSharedFile(_ url: URL) {
         guard settings.isPaired else {
-            try? FileManager.default.removeItem(at: url)
+            // Only remove private app-container Documents/Inbox copies; never delete user in-place Files/iCloud documents.
+            if ShareInbox.isInsideAppDocumentsInbox(url) {
+                try? FileManager.default.removeItem(at: url)
+            }
             pairingErrorMessage = String(localized: "请先完成配对，再分享内容到 Multigravity")
             return
         }

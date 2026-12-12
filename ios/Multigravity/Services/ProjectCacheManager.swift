@@ -35,9 +35,11 @@ public final class ProjectCacheManager: @unchecked Sendable {
         lock.lock()
         storageNamespace = namespace
         memProjects = nil
+        let previousFetch = inFlightFetch
         inFlightFetch = nil
         lastSuccessfulFetchAtByKey.removeAll()
         lock.unlock()
+        previousFetch?.task.cancel()
     }
 
     public func clearStorage(forNamespace namespace: String) {
@@ -94,7 +96,7 @@ public final class ProjectCacheManager: @unchecked Sendable {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             if let data = try? encoder.encode(items) {
-                try? data.write(to: fileURL, options: .atomic)
+                try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             }
         }
     }

@@ -1157,6 +1157,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
     <html>
     <head>
       <meta charset="utf-8" />
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:;" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
       <link rel="stylesheet" href="katex.min.css" />
       <style>

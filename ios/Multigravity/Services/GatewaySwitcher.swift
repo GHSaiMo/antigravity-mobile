@@ -70,6 +70,8 @@ public final class GatewaySwitcher {
         DraftFileUploadManager.shared.cancelAll()
         DraftFileStore.shared.switchStorageNamespace(target.storageNamespace)
         RoamingDraftSyncManager.shared.switchStorageNamespace(target.storageNamespace)
+        AgentEmbedCache.shared.removeAll()
+        DraftVideoThumbnailCache.shared.clearAll()
         ChatScrollBookmarkStore.shared.clearAll()
         GatewayCompatStore.shared.update(GatewayCompat())
         ExternalPushChannelsStore.shared.resetForGatewaySwitch()

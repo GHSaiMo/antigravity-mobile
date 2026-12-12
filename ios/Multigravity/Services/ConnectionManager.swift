@@ -150,6 +150,7 @@ public final class ConnectionManager {
     private let monitorQueue = DispatchQueue(label: "antigravity.connection_monitor", qos: .utility)
     private var networkLostTask: Task<Void, Never>?
     private var inFlightProbeTask: Task<String?, Never>?
+    private var activeProbeGeneration: UInt64 = 0
     private var inFlightLanProbeTask: Task<Bool, Never>?
     private var opportunisticLanProbeTask: Task<Void, Never>?
     private var isAppForeground: Bool = true
@@ -218,6 +219,9 @@ public final class ConnectionManager {
 
     /// Cancels in-flight probes and clears cached endpoint health when switching between decoupled gateways.
     public func resetForGatewaySwitch() {
+        activeProbeGeneration &+= 1
+        foregroundVpnRefreshTask?.cancel()
+        foregroundVpnRefreshTask = nil
         inFlightProbeTask?.cancel()
         inFlightProbeTask = nil
         inFlightLanProbeTask?.cancel()
@@ -719,10 +723,14 @@ public final class ConnectionManager {
         
         guard !endpointsToTest.isEmpty else { return nil }
         
+        activeProbeGeneration &+= 1
+        let probeGen = activeProbeGeneration
         isProbing = true
         defer {
-            isProbing = false
-            lastProbeDate = Date()
+            if activeProbeGeneration == probeGen {
+                isProbing = false
+                lastProbeDate = Date()
+            }
         }
         
         let lanTimeoutOverride: TimeInterval? = !isDirectWifiNow ? Self.vpnLanProbeTimeout : nil

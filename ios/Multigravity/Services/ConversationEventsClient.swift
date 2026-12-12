@@ -250,89 +250,105 @@ public final class ConversationEventsClient {
 
         print("[EventsWS] Connecting via GatewayWebSocketTask to \(wsURL.absoluteString)")
 
-        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            var opened = false
-            var finished = false
-            let attemptAuthRejected = OSAllocatedUnfairLock(initialState: false)
+        if Task.isCancelled || self.generation != gen {
+            return false
+        }
 
-            let finish: @MainActor () -> Void = { [weak self] in
-                guard !finished else { return }
-                finished = true
-                let rejected = attemptAuthRejected.withLock { $0 }
-                if let self, self.generation == gen {
-                    if rejected {
-                        self.currentAuthRejected = true
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                var opened = false
+                var finished = false
+                let attemptAuthRejected = OSAllocatedUnfairLock(initialState: false)
+
+                let finish: @MainActor () -> Void = { [weak self] in
+                    guard !finished else { return }
+                    finished = true
+                    let rejected = attemptAuthRejected.withLock { $0 }
+                    if let self, self.generation == gen {
+                        if rejected {
+                            self.currentAuthRejected = true
+                        }
+                        self.finishCurrent = nil
+                        self.tearDown()
+                        self.setConnected(false)
                     }
-                    self.finishCurrent = nil
-                    self.tearDown()
-                    self.setConnected(false)
+                    continuation.resume(returning: opened)
                 }
-                continuation.resume(returning: opened)
+                self.finishCurrent = finish
+
+                if Task.isCancelled || self.generation != gen {
+                    finish()
+                    return
+                }
+
+                let markOpened: @MainActor () -> Void = { [weak self] in
+                    guard let self, self.generation == gen, !finished else { return }
+                    if !opened {
+                        print("[EventsWS] WebSocket handshake established")
+                        opened = true
+                        let openedNow = Date()
+                        self.currentOpenedAt = openedNow
+                        self.currentLastFrameAt = openedNow
+                        self.hasEverConnected = true
+                        self.connectionWatchdogTask?.cancel()
+                        self.connectionWatchdogTask = nil
+                        self.setConnected(true)
+                        self.startKeepAlivePing(generation: gen, finish: finish)
+                        self.startHeartbeatWatchdog(generation: gen, finish: finish)
+                    }
+                }
+
+                let wsTask = GatewayWebSocketTask(
+                    request: request,
+                    requestTimeout: 20,
+                    resourceTimeout: 86_400,
+                    waitsForConnectivity: false,
+                    onOpen: {
+                        Task { @MainActor in
+                            markOpened()
+                        }
+                    },
+                    onClose: {
+                        Task { @MainActor in
+                            print("[EventsWS] WebSocket closed normally")
+                            finish()
+                        }
+                    },
+                    onFail: { error in
+                        Task { @MainActor in
+                            print("[EventsWS] WebSocket disconnected with error: \(error.localizedDescription)")
+                            finish()
+                        }
+                    },
+                    onAuthRejected: { [weak self] in
+                        attemptAuthRejected.withLock { $0 = true }
+                        Task { @MainActor [weak self] in
+                            guard let self, self.generation == gen else { return }
+                            self.currentAuthRejected = true
+                        }
+                    },
+                    onRelayUnavailable: { [weak self] in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.generation == gen else { return }
+                            self.onNeedRouteProbe?()
+                        }
+                    }
+                )
+                self.currentTask = wsTask
+                wsTask.resume()
+                self.receiveLoop(task: wsTask, generation: gen, finish: finish, onOpened: markOpened)
+
+                connectionWatchdogTask = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 10_000_000_000)
+                    guard let self, !Task.isCancelled, self.generation == gen, !opened else { return }
+                    print("[EventsWS] Handshake watchdog timed out (10s), finishing attempt")
+                    finish()
+                }
             }
-            self.finishCurrent = finish
-
-            let markOpened: @MainActor () -> Void = { [weak self] in
-                guard let self, self.generation == gen, !finished else { return }
-                if !opened {
-                    print("[EventsWS] WebSocket handshake established")
-                    opened = true
-                    let openedNow = Date()
-                    self.currentOpenedAt = openedNow
-                    self.currentLastFrameAt = openedNow
-                    self.hasEverConnected = true
-                    self.connectionWatchdogTask?.cancel()
-                    self.connectionWatchdogTask = nil
-                    self.setConnected(true)
-                    self.startKeepAlivePing(generation: gen, finish: finish)
-                    self.startHeartbeatWatchdog(generation: gen, finish: finish)
-                }
-            }
-
-            let wsTask = GatewayWebSocketTask(
-                request: request,
-                requestTimeout: 20,
-                resourceTimeout: 86_400,
-                waitsForConnectivity: false,
-                onOpen: {
-                    Task { @MainActor in
-                        markOpened()
-                    }
-                },
-                onClose: {
-                    Task { @MainActor in
-                        print("[EventsWS] WebSocket closed normally")
-                        finish()
-                    }
-                },
-                onFail: { error in
-                    Task { @MainActor in
-                        print("[EventsWS] WebSocket disconnected with error: \(error.localizedDescription)")
-                        finish()
-                    }
-                },
-                onAuthRejected: { [weak self] in
-                    attemptAuthRejected.withLock { $0 = true }
-                    Task { @MainActor [weak self] in
-                        guard let self, self.generation == gen else { return }
-                        self.currentAuthRejected = true
-                    }
-                },
-                onRelayUnavailable: { [weak self] in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.generation == gen else { return }
-                        self.onNeedRouteProbe?()
-                    }
-                }
-            )
-            self.currentTask = wsTask
-            wsTask.resume()
-            self.receiveLoop(task: wsTask, generation: gen, finish: finish, onOpened: markOpened)
-
-            connectionWatchdogTask = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 10_000_000_000)
-                guard let self, !Task.isCancelled, self.generation == gen, !opened else { return }
-                print("[EventsWS] Handshake watchdog timed out (10s), finishing attempt")
-                finish()
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == gen else { return }
+                self.finishCurrent?()
             }
         }
     }

@@ -82,9 +82,7 @@ public nonisolated final class CloudflareAnycastAccelerator: @unchecked Sendable
     }
 
     public init() {
-        Task {
-            await probeFastestIPsConcurrently()
-        }
+        triggerProbeIfNeeded(force: true)
     }
 
     public static func isCloudflareTunnelHost(_ host: String) -> Bool {

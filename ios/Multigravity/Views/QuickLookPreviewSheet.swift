@@ -339,11 +339,14 @@ public struct QuickLookPreviewSheet: View {
                 return
             }
             
-            let performSave: (URL) -> Void = { fileURL in
+            let performSave: (URL, Bool) -> Void = { fileURL, deleteAfterSave in
                 PHPhotoLibrary.shared().performChanges {
                     let request = PHAssetCreationRequest.forAsset()
                     request.addResource(with: .video, fileURL: fileURL, options: nil)
                 } completionHandler: { success, error in
+                    if deleteAfterSave {
+                        try? FileManager.default.removeItem(at: fileURL)
+                    }
                     DispatchQueue.main.async {
                         self.isSavingPhoto = false
                         if success {
@@ -358,18 +361,19 @@ public struct QuickLookPreviewSheet: View {
             }
             
             if self.url.isFileURL {
-                performSave(self.url)
+                performSave(self.url, false)
             } else {
                 Task {
                     do {
+                        let isGatewayOrigin = NetworkTransport.isConfiguredGatewayOrigin(self.url)
                         var request = URLRequest(url: self.url)
                         request.timeoutInterval = 60
-                        let (tempURL, httpResp) = try await NetworkTransport.shared.download(request: request)
+                        let (tempURL, httpResp) = try await NetworkTransport.shared.download(request: request, allowE2EE: isGatewayOrigin)
                         guard (200...299).contains(httpResp.statusCode) else {
                             try? FileManager.default.removeItem(at: tempURL)
                             throw APIError.serverError(statusCode: httpResp.statusCode, message: "HTTP \(httpResp.statusCode)")
                         }
-                        let ext: String = {
+                        let rawExt: String = {
                             if !self.url.pathExtension.isEmpty { return self.url.pathExtension }
                             if let comps = URLComponents(url: self.url, resolvingAgainstBaseURL: false),
                                let uri = comps.queryItems?.first(where: { $0.name == "uri" })?.value {
@@ -378,10 +382,12 @@ public struct QuickLookPreviewSheet: View {
                             }
                             return "mp4"
                         }()
+                        let cleanExt = String(rawExt.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(8))
+                        let ext = cleanExt.isEmpty ? "mp4" : cleanExt
                         let destURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
                         try? FileManager.default.removeItem(at: destURL)
                         try FileManager.default.moveItem(at: tempURL, to: destURL)
-                        performSave(destURL)
+                        performSave(destURL, true)
                     } catch {
                         DispatchQueue.main.async {
                             self.isSavingPhoto = false
@@ -519,6 +525,7 @@ public struct NativeVideoPlayerViewer: View {
     }
     
     private func setupPlayer() {
+        tearDownPlayer()
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try AVAudioSession.sharedInstance().setActive(true)
@@ -590,6 +597,33 @@ public struct WebMWebViewRepresentable: UIViewRepresentable {
     public init(url: URL) {
         self.url = url
     }
+
+    public final class Coordinator: NSObject, WKNavigationDelegate {
+        let allowedBasePath: String
+        init(allowedBaseDir: URL) {
+            self.allowedBasePath = allowedBaseDir.resolvingSymlinksInPath().standardizedFileURL.path
+        }
+
+        public func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction
+        ) async -> WKNavigationActionPolicy {
+            guard let target = navigationAction.request.url else { return .cancel }
+            let lower = target.absoluteString.lowercased()
+            if lower == "about:blank" || lower == "about:srcdoc" {
+                return .allow
+            }
+            if target.isFileURL,
+               target.resolvingSymlinksInPath().standardizedFileURL.path == allowedBasePath {
+                return .allow
+            }
+            return .cancel
+        }
+    }
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(allowedBaseDir: url.deletingLastPathComponent())
+    }
     
     public func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -602,6 +636,7 @@ public struct WebMWebViewRepresentable: UIViewRepresentable {
         config.defaultWebpagePreferences = pagePrefs
         
         let webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = context.coordinator
         webView.isOpaque = false
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
@@ -613,8 +648,16 @@ public struct WebMWebViewRepresentable: UIViewRepresentable {
     }
     
     public func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    public static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.navigationDelegate = nil
+    }
     
     private func loadVideo(in webView: WKWebView) {
+        guard url.isFileURL else {
+            webView.loadHTMLString("<!DOCTYPE html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none';\"></head><body style=\"background:#000\"></body></html>", baseURL: URL(string: "about:blank"))
+            return
+        }
         let parentDir = url.deletingLastPathComponent()
         let rawName = url.lastPathComponent
         let encodedPath = rawName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? rawName
@@ -628,6 +671,8 @@ public struct WebMWebViewRepresentable: UIViewRepresentable {
         <!DOCTYPE html>
         <html>
         <head>
+        <meta charset="utf-8">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file:; style-src 'unsafe-inline';">
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
         <style>
           * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -959,11 +1004,15 @@ public final class HighResolutionImageViewController: UIViewController, UIScroll
     
     private func normalizeOrientation(_ image: UIImage) -> UIImage {
         if image.imageOrientation == .up { return image }
-        UIGraphicsBeginImageContextWithOptions(image.size, false, image.scale)
-        image.draw(in: CGRect(origin: .zero, size: image.size))
-        let normalized = UIGraphicsGetImageFromCurrentImageContext() ?? image
-        UIGraphicsEndImageContext()
-        return normalized
+        return autoreleasepool {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = image.scale
+            format.opaque = false
+            let renderer = UIGraphicsImageRenderer(size: image.size, format: format)
+            return renderer.image { _ in
+                image.draw(in: CGRect(origin: .zero, size: image.size))
+            }
+        }
     }
     
     private func generateSlices(for image: UIImage) -> [ImageSlice] {
@@ -1667,6 +1716,8 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
         var lastURL: URL?
         var lastIsDark: Bool = false
         var isGenerativeUI: Bool = false
+        var loadGeneration: UInt64 = 0
+        var loadTask: Task<Void, Never>?
 
         public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             MGYWebViewClipboardBridge.handleScriptMessage(message)
@@ -1685,10 +1736,9 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
             if lowerAbsolute == "about:blank" || lowerAbsolute == "about:srcdoc" {
                 return .allow
             }
+            // Documents are always loaded via loadHTMLString(..., baseURL: about:blank) with strict CSP.
+            // Never permit direct file:// navigation, which would reload raw HTML from disk without CSP.
             if scheme == "file" || targetURL.isFileURL {
-                if isMainFrame, let lastURL, targetURL.standardizedFileURL == lastURL.standardizedFileURL {
-                    return .allow
-                }
                 return .cancel
             }
             if isMainFrame {
@@ -1770,6 +1820,8 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
     }
 
     public static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        coordinator.loadTask?.cancel()
+        coordinator.loadTask = nil
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: MGYWebViewClipboardBridge.handlerName)
         MGYWebViewClipboardBridge.removeUserInteractionTracker(from: uiView)
         uiView.navigationDelegate = nil
@@ -1789,37 +1841,49 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
         }
     }
 
+    nonisolated private static func readBoundedHTML(from url: URL, maxBytes: Int = 20 * 1024 * 1024) -> String? {
+        if let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize), fileSize > maxBytes {
+            return nil
+        }
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), data.count <= maxBytes else {
+            return nil
+        }
+        if let utf8 = String(data: data, encoding: .utf8) {
+            return utf8
+        }
+        if let utf16 = String(data: data, encoding: .utf16) {
+            return utf16
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
     private func loadDocument(into webView: WKWebView, coordinator: Coordinator) {
         coordinator.lastURL = url
         coordinator.lastIsDark = isDark
-        let rawHTML: String? = {
-            var detectedEncoding: String.Encoding = .utf8
-            if let utf8 = try? String(contentsOf: url, encoding: .utf8) {
-                return utf8
+        coordinator.loadTask?.cancel()
+        coordinator.loadGeneration &+= 1
+        let gen = coordinator.loadGeneration
+        let targetURL = url
+        let darkSnapshot = isDark
+
+        coordinator.loadTask = Task { @MainActor [weak webView, weak coordinator] in
+            let rawHTML = await Task.detached(priority: .userInitiated) {
+                Self.readBoundedHTML(from: targetURL)
+            }.value
+            guard let webView, let coordinator, !Task.isCancelled, coordinator.loadGeneration == gen else { return }
+            let currentIsDark = coordinator.lastIsDark
+            if let rawHTML {
+                let prepared = AntigravityHTMLThemeHelper.prepareStandaloneHTML(rawHTML, isDark: currentIsDark)
+                coordinator.isGenerativeUI = prepared.isGenerativeUI
+                applyWebViewBackground(webView, isGenerativeUI: prepared.isGenerativeUI, isDark: currentIsDark)
+                webView.loadHTMLString(prepared.html, baseURL: URL(string: "about:blank"))
+            } else {
+                _ = darkSnapshot
+                coordinator.isGenerativeUI = false
+                applyWebViewBackground(webView, isGenerativeUI: false, isDark: currentIsDark)
+                let emptyHTML = "<!DOCTYPE html><html><head><meta charset=\"utf-8\">\(AntigravityHTMLThemeHelper.strictCSPMetaTag)</head><body></body></html>"
+                webView.loadHTMLString(emptyHTML, baseURL: URL(string: "about:blank"))
             }
-            if let detected = try? String(contentsOf: url, usedEncoding: &detectedEncoding) {
-                return detected
-            }
-            // Lossy UTF-8 decode fallback so malformed bytes never bypass CSP/about:blank sandboxing via loadFileURL.
-            let maxBytes = 20 * 1024 * 1024
-            if let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize), fileSize > maxBytes {
-                return nil
-            }
-            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), data.count <= maxBytes else {
-                return nil
-            }
-            return String(decoding: data, as: UTF8.self)
-        }()
-        if let rawHTML {
-            let prepared = AntigravityHTMLThemeHelper.prepareStandaloneHTML(rawHTML, isDark: isDark)
-            coordinator.isGenerativeUI = prepared.isGenerativeUI
-            applyWebViewBackground(webView, isGenerativeUI: prepared.isGenerativeUI, isDark: isDark)
-            webView.loadHTMLString(prepared.html, baseURL: URL(string: "about:blank"))
-        } else {
-            coordinator.isGenerativeUI = false
-            applyWebViewBackground(webView, isGenerativeUI: false, isDark: isDark)
-            let emptyHTML = "<!DOCTYPE html><html><head><meta charset=\"utf-8\">\(AntigravityHTMLThemeHelper.strictCSPMetaTag)</head><body></body></html>"
-            webView.loadHTMLString(emptyHTML, baseURL: URL(string: "about:blank"))
         }
     }
 

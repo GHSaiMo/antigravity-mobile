@@ -473,8 +473,18 @@ public struct MarkdownViewerSheet: View {
                 lower.hasSuffix(ext) || pathLower.hasSuffix(ext) || (uriParam?.lowercased().hasSuffix(ext) ?? false)
             }
             if isVideo {
-                previewQuickLookTitle = decodedFileName
-                previewQuickLookURL = url
+                if let baseURL = AppSettings.shared.serverURL {
+                    let resolved = APIClient.shared.resolveMediaURL(clean, baseURL: baseURL, cascadeId: cascadeId)
+                    if let videoURL = URL(string: resolved),
+                       let scheme = videoURL.scheme?.lowercased(),
+                       (scheme == "http" || scheme == "https") {
+                        previewQuickLookTitle = decodedFileName
+                        previewQuickLookURL = videoURL
+                    }
+                } else if let scheme = url.scheme?.lowercased(), (scheme == "http" || scheme == "https") {
+                    previewQuickLookTitle = decodedFileName
+                    previewQuickLookURL = url
+                }
                 return .handled
             }
             

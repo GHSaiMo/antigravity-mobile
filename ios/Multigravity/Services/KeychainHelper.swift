@@ -40,12 +40,7 @@ public nonisolated final class KeychainHelper: Sendable {
     public func save(key: Key, value: String) -> Bool {
         let pid = activeProfileId
         if let pid, !pid.isEmpty {
-            let ok = save(key: key, value: value, profileId: pid)
-            // Keep legacy key mirrored for legacy_primary profile so downgrade/migration never loses credentials.
-            if pid == "legacy_primary" {
-                _ = saveRaw(account: key.rawValue, value: value)
-            }
-            return ok
+            return save(key: key, value: value, profileId: pid)
         }
         return saveRaw(account: key.rawValue, value: value)
     }
@@ -54,7 +49,12 @@ public nonisolated final class KeychainHelper: Sendable {
     @discardableResult
     public func save(key: Key, value: String, profileId: String) -> Bool {
         let account = storageAccount(for: key, profileId: profileId)
-        return saveRaw(account: account, value: value)
+        let ok = saveRaw(account: account, value: value)
+        // Keep legacy key mirrored for legacy_primary profile so downgrade/migration never loses credentials.
+        if profileId == "legacy_primary" {
+            _ = saveRaw(account: key.rawValue, value: value)
+        }
+        return ok
     }
     
     /// Reads a string value from the Keychain for the active gateway profile (with automatic legacy fallback).
@@ -94,18 +94,18 @@ public nonisolated final class KeychainHelper: Sendable {
     public func delete(key: Key) -> Bool {
         let pid = activeProfileId
         if let pid, !pid.isEmpty {
-            let ok = delete(key: key, profileId: pid)
-            if pid == "legacy_primary" {
-                _ = deleteRaw(account: key.rawValue)
-            }
-            return ok
+            return delete(key: key, profileId: pid)
         }
         return deleteRaw(account: key.rawValue)
     }
 
     @discardableResult
     public func delete(key: Key, profileId: String) -> Bool {
-        deleteRaw(account: storageAccount(for: key, profileId: profileId))
+        let ok = deleteRaw(account: storageAccount(for: key, profileId: profileId))
+        if profileId == "legacy_primary" {
+            _ = deleteRaw(account: key.rawValue)
+        }
+        return ok
     }
 
     /// Deletes all credentials scoped to a specific gateway profile.

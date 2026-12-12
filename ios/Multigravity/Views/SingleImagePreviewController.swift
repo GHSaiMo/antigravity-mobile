@@ -84,14 +84,24 @@ final class SingleImagePreviewController: UIViewController, UIScrollViewDelegate
     private func loadImage() {
         if let url = item.url {
             if url.isFileURL {
-                if let data = try? Data(contentsOf: url), let img = UIImage(data: data) {
-                    imageView.image = img
-                    updateImageFrame()
-                    return
-                }
                 if let fallback = item.image {
                     imageView.image = fallback
                     updateImageFrame()
+                } else {
+                    spinner.startAnimating()
+                }
+                loadTask?.cancel()
+                loadTask = Task { @MainActor [weak self] in
+                    let decoded: UIImage? = await Task.detached(priority: .userInitiated) {
+                        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+                        return MarkdownImageCache.downsampleSync(data: data, maxPixelSize: 3200)
+                    }.value
+                    guard let self, !Task.isCancelled else { return }
+                    self.spinner.stopAnimating()
+                    if let img = decoded {
+                        self.imageView.image = img
+                        self.updateImageFrame()
+                    }
                 }
                 return
             }

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import UIKit
 import SwiftUI
 
@@ -130,9 +131,19 @@ extension ChatViewModel {
     func endBackgroundGraceTask() {
         backgroundDisconnectTask?.cancel()
         backgroundDisconnectTask = nil
-        if backgroundTaskId != .invalid {
-            UIApplication.shared.endBackgroundTask(backgroundTaskId)
-            backgroundTaskId = .invalid
+        var idToEnd = backgroundTaskId
+        backgroundTaskId = .invalid
+        if let box = activeBackgroundTaskBox {
+            activeBackgroundTaskBox = nil
+            let boxedId = box.withLock { current -> UIBackgroundTaskIdentifier in
+                let prev = current
+                current = .invalid
+                return prev
+            }
+            idToEnd = boxedId
+        }
+        if idToEnd != .invalid {
+            UIApplication.shared.endBackgroundTask(idToEnd)
         }
     }
 

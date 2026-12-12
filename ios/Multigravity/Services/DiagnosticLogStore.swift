@@ -259,7 +259,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         pattern: "(?i)([?&](?:token|auth_token|access_token|refresh_token|device_token|relay_token|session_token|code|pk|secret|key|api_key|apikey|auth|csrf|sig|signature|x-amz-signature|x-amz-credential|x-amz-security-token)=)([^&\\s\"']+)"
     )
     private nonisolated static let sensitiveKVRegex = try? NSRegularExpression(
-        pattern: "(?i)([\"']?\\b(?:[a-z0-9_\\-]*_(?:token|secret|key)|token|csrf|secret|password|passwd|apikey|jwt|sig|signature|x-auth-token|x-admin-token|x-codeium-csrf-token|x-amz-signature|pk|pair_code|pairing_code)\\b[\"']?\\s*[:=]\\s*[\"']?)([^\\s\"&,;'\\]\\}]+)"
+        pattern: "(?i)([\"']?\\b(?:[a-z0-9_\\-]*[_\\-](?:token|secret|key)|token|csrf|secret|password|passwd|apikey|jwt|sig|signature|x-auth-token|x-admin-token|x-antigravity-token|x-device-token|x-api-key|x-codeium-csrf-token|x-amz-signature|pk|pair_code|pairing_code)\\b[\"']?\\s*[:=]\\s*[\"']?)([^\\s\"&,;'\\]\\}]+)"
     )
     private nonisolated static let cliTokenFlagRegex = try? NSRegularExpression(
         pattern: "(?i)(--[a-z0-9_\\-]*(?:token|secret|key|password|passwd|auth|csrf)[a-z0-9_\\-]*(?:\\s*=\\s*|\\s+)[\"']?)([^\\s\"'&;]+)"
@@ -981,7 +981,9 @@ public final class DiagnosticLogStore: @unchecked Sendable {
                size > maxSessionFileBytes,
                let existing = try? String(contentsOf: url, encoding: .utf8) {
                 let keep = String(existing.suffix(maxSessionFileBytes / 2)) + chunk
-                try? keep.write(to: url, atomically: true, encoding: .utf8)
+                if let keepData = keep.data(using: .utf8) {
+                    try? keepData.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                }
                 return
             }
             if let fh = try? FileHandle(forWritingTo: url) {
@@ -991,7 +993,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
                 return
             }
         }
-        try? data.write(to: url, options: .atomic)
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     private func writeSessionState(cleanExit: Bool) {
@@ -1008,7 +1010,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
             cleanExit: cleanExit
         )
         if let data = try? JSONEncoder().encode(state) {
-            try? data.write(to: url, options: .atomic)
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
     }
 
@@ -1030,11 +1032,11 @@ public final class DiagnosticLogStore: @unchecked Sendable {
 
         if let url = savedReportsFileURL(),
            let data = try? JSONEncoder().encode(savedSnapshot) {
-            try? data.write(to: url, options: .atomic)
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
         if let url = pendingUploadsFileURL(),
            let data = try? JSONEncoder().encode(pendingSnapshot) {
-            try? data.write(to: url, options: .atomic)
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
         if persistFilesFallback {
             writeOfflineSnapshotToDocumentsAsync()
@@ -1079,7 +1081,9 @@ public final class DiagnosticLogStore: @unchecked Sendable {
             entryLines.append(contentsOf: tail)
         }
         let entry = entryLines.joined(separator: "\n")
-        try? entry.write(to: url, atomically: true, encoding: .utf8)
+        if let entryData = entry.data(using: .utf8) {
+            try? entryData.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
     }
 
     public func readSavedCrashes() -> String? {
@@ -1156,7 +1160,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
             }
             if let url = pendingUploadsFileURL(),
                let data = try? JSONEncoder().encode(remaining) {
-                try? data.write(to: url, options: .atomic)
+                try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             }
             record(tag: "DiagSync", message: "Uploaded \(batch.count) crash/hang report(s) to gateway")
         } catch {

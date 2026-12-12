@@ -40,7 +40,9 @@ public final class AgentEmbedCache: @unchecked Sendable {
     
     private init() {
         cache.countLimit = 100
+        cache.totalCostLimit = 16 * 1024 * 1024
         mcpContextCache.countLimit = 100
+        mcpContextCache.totalCostLimit = 4 * 1024 * 1024
     }
     
     public func content(for src: String) -> String? {
@@ -48,7 +50,7 @@ public final class AgentEmbedCache: @unchecked Sendable {
     }
     
     public func insert(_ content: String, for src: String) {
-        cache.setObject(content as NSString, forKey: src as NSString)
+        cache.setObject(content as NSString, forKey: src as NSString, cost: max(1, content.utf8.count))
     }
 
     public func mcpContext(for src: String) -> AgentEmbedMcpContext? {
@@ -57,7 +59,8 @@ public final class AgentEmbedCache: @unchecked Sendable {
 
     public func insertMcpContext(_ context: AgentEmbedMcpContext?, for src: String) {
         if let context, !context.isEmpty {
-            mcpContextCache.setObject(AgentEmbedMcpContextBox(context), forKey: src as NSString)
+            let cost = max(1, context.serverName.utf8.count + context.toolName.utf8.count + context.toolInput.utf8.count + context.toolResult.utf8.count)
+            mcpContextCache.setObject(AgentEmbedMcpContextBox(context), forKey: src as NSString, cost: cost)
         } else {
             mcpContextCache.removeObject(forKey: src as NSString)
         }
@@ -66,6 +69,11 @@ public final class AgentEmbedCache: @unchecked Sendable {
     public func remove(for src: String) {
         cache.removeObject(forKey: src as NSString)
         mcpContextCache.removeObject(forKey: src as NSString)
+    }
+
+    public func removeAll() {
+        cache.removeAllObjects()
+        mcpContextCache.removeAllObjects()
     }
 }
 
@@ -732,6 +740,12 @@ public struct AgentEmbedWebView: UIViewRepresentable {
             ]
         }
 
+        private static func escapeForJSExpression(_ jsonText: String) -> String {
+            jsonText
+                .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+                .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+        }
+
         @MainActor
         static func postBridgeNotification(to webView: WKWebView?, method: String, params: [String: Any]) {
             guard let webView else { return }
@@ -741,8 +755,9 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                 "params": params
             ]
             guard let jsonData = try? JSONSerialization.data(withJSONObject: envelope),
-                  let jsonText = String(data: jsonData, encoding: .utf8) else { return }
-            let js = "window.dispatchEvent(new MessageEvent('message', { data: \(jsonText), source: window.parent }));"
+                  let rawJSONText = String(data: jsonData, encoding: .utf8) else { return }
+            let safeJSON = escapeForJSExpression(rawJSONText)
+            let js = "window.dispatchEvent(new MessageEvent('message', { data: \(safeJSON), source: window.parent }));"
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
@@ -805,8 +820,9 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                 }
             }
             guard let jsonData = try? JSONSerialization.data(withJSONObject: envelope),
-                  let jsonText = String(data: jsonData, encoding: .utf8) else { return }
-            let js = "window.dispatchEvent(new MessageEvent('message', { data: \(jsonText), source: window.parent }));"
+                  let rawJSONText = String(data: jsonData, encoding: .utf8) else { return }
+            let safeJSON = escapeForJSExpression(rawJSONText)
+            let js = "window.dispatchEvent(new MessageEvent('message', { data: \(safeJSON), source: window.parent }));"
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
 

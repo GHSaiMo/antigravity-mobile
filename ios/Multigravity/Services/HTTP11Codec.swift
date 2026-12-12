@@ -8,7 +8,21 @@ import Compression
 nonisolated enum HTTP11Codec {
     private static func stripHeaderControlChars(_ raw: String) -> String {
         String(raw.unicodeScalars.filter { scalar in
-            scalar.value != 0x0D && scalar.value != 0x0A && scalar.value != 0x00
+            let v = scalar.value
+            return (v >= 0x20 && v != 0x7F) || v == 0x09
+        })
+    }
+
+    private static func sanitizeBareHost(_ raw: String) -> String {
+        String(raw.unicodeScalars.filter { scalar in
+            let v = scalar.value
+            guard v > 0x20 && v < 0x7F else { return false }
+            switch v {
+            case 0x2F, 0x40, 0x3F, 0x23, 0x5C: // '/', '@', '?', '#', '\'
+                return false
+            default:
+                return true
+            }
         })
     }
 
@@ -43,7 +57,7 @@ nonisolated enum HTTP11Codec {
             .replacingOccurrences(of: "\t", with: "%09")
         let rawMethod = stripHeaderControlChars(request.httpMethod ?? "GET")
         let method = isValidHTTPToken(rawMethod) ? rawMethod : "GET"
-        let cleanBareHost = stripHeaderControlChars(bareHost)
+        let cleanBareHost = sanitizeBareHost(bareHost)
         let defaultPort = (url.scheme?.lowercased() == "https") ? 443 : 80
         let port = url.port ?? defaultPort
         let hostHeader: String
@@ -97,6 +111,7 @@ nonisolated enum HTTP11Codec {
     }
 
     static let maxBodyBytes = 64 * 1024 * 1024
+    static let maxHeaderBytes = 64 * 1024
 
     /// Collects bytes read from a connection and reports when one complete response has arrived.
     /// The header is parsed once; afterwards only newly received bytes are inspected, so large
@@ -115,11 +130,20 @@ nonisolated enum HTTP11Codec {
             case done
         }
 
+        private let expectNoBody: Bool
         private(set) var buffer = Data()
         private var bodyStart: Int?
         private var framing: Framing?
         private var chunkCursor = 0
         private var chunkPhase: ChunkPhase = .readingSize
+        private var skippedInterimCount = 0
+        private static let maxInterimResponses = 8
+        private(set) var hasMalformedHeader = false
+        private(set) var mustCloseConnection = false
+
+        init(expectNoBody: Bool = false) {
+            self.expectNoBody = expectNoBody
+        }
 
         private static let headerTerminator = Data("\r\n\r\n".utf8)
         private static let crlf = Data("\r\n".utf8)
@@ -141,16 +165,59 @@ nonisolated enum HTTP11Codec {
             }
         }
 
-        /// Appends a received chunk and returns true once the response is complete.
+        /// Appends a received chunk and returns true once the response is complete (or malformed).
         mutating func append(_ chunk: Data) -> Bool {
             buffer.append(chunk)
-            if bodyStart == nil {
-                let searchFrom = max(0, buffer.count - chunk.count - 3)
-                guard let end = buffer.range(of: Self.headerTerminator, in: searchFrom..<buffer.count) else {
+            while bodyStart == nil {
+                guard let end = buffer.range(of: Self.headerTerminator, in: 0..<buffer.count) else {
+                    if buffer.count > HTTP11Codec.maxHeaderBytes {
+                        hasMalformedHeader = true
+                        mustCloseConnection = true
+                        return true
+                    }
                     return false
                 }
+                if end.lowerBound > HTTP11Codec.maxHeaderBytes {
+                    hasMalformedHeader = true
+                    mustCloseConnection = true
+                    return true
+                }
+                guard let parsedHeader = try? HTTP11Codec.parseResponseHeader(
+                    buffer.subdata(in: 0..<end.lowerBound),
+                    expectNoBody: expectNoBody
+                ) else {
+                    hasMalformedHeader = true
+                    mustCloseConnection = true
+                    return true
+                }
+                // RFC 9110 §15.2: Skip interim 1xx responses (e.g. 100 Continue, 103 Early Hints),
+                // except 101 Switching Protocols, so the final response header is framed properly.
+                if (100...199).contains(parsedHeader.statusCode) && parsedHeader.statusCode != 101 {
+                    skippedInterimCount += 1
+                    if skippedInterimCount > Self.maxInterimResponses {
+                        hasMalformedHeader = true
+                        mustCloseConnection = true
+                        return true
+                    }
+                    buffer.removeSubrange(0..<end.upperBound)
+                    continue
+                }
                 bodyStart = end.upperBound
-                framing = Self.framing(forHeader: buffer.subdata(in: 0..<end.lowerBound))
+                mustCloseConnection = parsedHeader.mustClose
+                switch parsedHeader.framing {
+                case .length(let len):
+                    if len < 0 || len > Int64(HTTP11Codec.maxBodyBytes) {
+                        hasMalformedHeader = true
+                        mustCloseConnection = true
+                        return true
+                    }
+                    framing = .length(Int(len))
+                case .chunked:
+                    framing = .chunked
+                case .untilClose:
+                    framing = .untilClose
+                    mustCloseConnection = true
+                }
                 chunkCursor = end.upperBound
                 chunkPhase = .readingSize
             }
@@ -173,11 +240,19 @@ nonisolated enum HTTP11Codec {
                 case .readingSize:
                     guard chunkCursor < buffer.count,
                           let lineEnd = buffer.range(of: Self.crlf, options: [], in: chunkCursor..<buffer.count) else {
+                        if buffer.count - chunkCursor > 4096 {
+                            hasMalformedHeader = true
+                            mustCloseConnection = true
+                            chunkPhase = .done
+                            return true
+                        }
                         return false
                     }
                     let lineData = buffer.subdata(in: chunkCursor..<lineEnd.lowerBound)
                     chunkCursor = lineEnd.upperBound
                     guard let lineStr = String(data: lineData, encoding: .ascii) else {
+                        hasMalformedHeader = true
+                        mustCloseConnection = true
                         chunkPhase = .done
                         return true
                     }
@@ -185,6 +260,8 @@ nonisolated enum HTTP11Codec {
                         .first
                         .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
                     guard !hexPart.isEmpty, let chunkSize = Int(hexPart, radix: 16), chunkSize >= 0 else {
+                        hasMalformedHeader = true
+                        mustCloseConnection = true
                         chunkPhase = .done
                         return true
                     }
@@ -196,6 +273,8 @@ nonisolated enum HTTP11Codec {
                 case .readingData(let remaining):
                     let (needed, overflow) = remaining.addingReportingOverflow(2)
                     if overflow || remaining > HTTP11Codec.maxBodyBytes {
+                        hasMalformedHeader = true
+                        mustCloseConnection = true
                         chunkPhase = .done
                         return true
                     }
@@ -204,6 +283,8 @@ nonisolated enum HTTP11Codec {
                     }
                     let crlfStart = chunkCursor + remaining
                     guard buffer.subdata(in: crlfStart..<(crlfStart + 2)) == Self.crlf else {
+                        hasMalformedHeader = true
+                        mustCloseConnection = true
                         chunkPhase = .done
                         return true
                     }
@@ -219,6 +300,12 @@ nonisolated enum HTTP11Codec {
                         return true
                     }
                     guard let trailerEnd = buffer.range(of: Self.headerTerminator, options: [], in: chunkCursor..<buffer.count) else {
+                        if buffer.count - chunkCursor > HTTP11Codec.maxHeaderBytes {
+                            hasMalformedHeader = true
+                            mustCloseConnection = true
+                            chunkPhase = .done
+                            return true
+                        }
                         return false
                     }
                     chunkCursor = trailerEnd.upperBound
@@ -227,55 +314,60 @@ nonisolated enum HTTP11Codec {
                 }
             }
         }
-
-        private static func framing(forHeader header: Data) -> Framing {
-            guard let text = String(data: header, encoding: .isoLatin1) else { return .untilClose }
-            let lines = text.split(separator: "\r\n")
-            if let status = lines.first {
-                let parts = status.split(separator: " ")
-                if parts.count >= 2, let code = Int(parts[1]), code == 204 || code == 304 || (100..<200).contains(code) {
-                    return .length(0)
-                }
-            }
-            var isChunked = false
-            var contentLength: Int?
-            for line in lines.dropFirst() {
-                let parts = line.split(separator: ":", maxSplits: 1)
-                guard parts.count == 2 else { continue }
-                let name = parts[0].trimmingCharacters(in: .whitespaces).lowercased()
-                let value = parts[1].trimmingCharacters(in: .whitespaces).lowercased()
-                if name == "transfer-encoding" && value.contains("chunked") {
-                    isChunked = true
-                } else if name == "content-length", let n = Int(value) {
-                    contentLength = n
-                }
-            }
-            // Transfer-Encoding wins over Content-Length (RFC 9112 §6.3).
-            if isChunked { return .chunked }
-            if let contentLength { return .length(contentLength) }
-            return .untilClose
-        }
     }
 
     /// Splits a complete raw response into its (de-chunked, decompressed) body and an HTTPURLResponse.
-    static func parseResponse(_ data: Data, url: URL) throws -> (Data, URLResponse) {
-        guard let headerEnd = data.range(of: Data("\r\n\r\n".utf8)) else {
+    static func parseResponse(_ data: Data, url: URL, expectNoBody: Bool = false) throws -> (Data, URLResponse) {
+        let separator = Data("\r\n\r\n".utf8)
+        var cursor = data.startIndex
+        var skippedInterim = 0
+        var finalParsed: ParsedResponseHeader?
+        var bodyOffset = data.endIndex
+        while true {
+            guard let headerEnd = data.range(of: separator, in: cursor..<data.endIndex),
+                  headerEnd.lowerBound - cursor <= maxHeaderBytes else {
+                throw URLError(.cannotParseResponse)
+            }
+            let parsed = try parseResponseHeader(
+                data.subdata(in: cursor..<headerEnd.lowerBound),
+                expectNoBody: expectNoBody
+            )
+            if (100...199).contains(parsed.statusCode) && parsed.statusCode != 101 {
+                skippedInterim += 1
+                if skippedInterim > 8 {
+                    throw URLError(.cannotParseResponse)
+                }
+                cursor = headerEnd.upperBound
+                continue
+            }
+            finalParsed = parsed
+            bodyOffset = headerEnd.upperBound
+            break
+        }
+        guard let parsed = finalParsed else {
             throw URLError(.cannotParseResponse)
         }
-        let parsed = try parseResponseHeader(data.subdata(in: data.startIndex..<headerEnd.lowerBound))
         var fields = parsed.fields
         func fieldKey(_ name: String) -> String? {
             fields.keys.first { $0.lowercased() == name }
         }
 
-        var body = data.subdata(in: headerEnd.upperBound..<data.endIndex)
+        var body = data.subdata(in: bodyOffset..<data.endIndex)
         if case .chunked = parsed.framing {
             body = try decodeChunkedBody(body)
             if let te = fieldKey("transfer-encoding") { fields.removeValue(forKey: te) }
-        } else if case .length(let len) = parsed.framing, len >= 0, Int64(body.count) > len {
-            body = body.prefix(Int(len))
+        } else if case .length(let len) = parsed.framing {
+            guard len >= 0 else {
+                throw URLError(.cannotParseResponse)
+            }
+            if Int64(body.count) < len {
+                throw URLError(.networkConnectionLost)
+            }
+            if Int64(body.count) > len {
+                body = body.prefix(Int(len))
+            }
         }
-        if parsed.isGzip {
+        if parsed.isGzip && !expectNoBody && !body.isEmpty {
             guard let inflated = gunzip(body) else {
                 throw URLError(.cannotDecodeContentData)
             }
@@ -283,7 +375,7 @@ nonisolated enum HTTP11Codec {
             // Describe the body callers actually receive, as URLSession does after decoding.
             if let ce = fieldKey("content-encoding") { fields.removeValue(forKey: ce) }
         }
-        if let cl = fieldKey("content-length") {
+        if !expectNoBody, let cl = fieldKey("content-length") {
             fields[cl] = String(body.count)
         }
         let response = HTTPURLResponse(url: url, statusCode: parsed.statusCode, httpVersion: "HTTP/1.1", headerFields: fields)
@@ -302,10 +394,12 @@ nonisolated enum HTTP11Codec {
         let fields: [String: String]
         let framing: BodyFraming
         let isGzip: Bool
+        let mustClose: Bool
     }
 
-    static func parseResponseHeader(_ headerData: Data) throws -> ParsedResponseHeader {
-        guard let headerText = String(data: headerData, encoding: .isoLatin1) else {
+    static func parseResponseHeader(_ headerData: Data, expectNoBody: Bool = false) throws -> ParsedResponseHeader {
+        guard headerData.count <= maxHeaderBytes,
+              let headerText = String(data: headerData, encoding: .isoLatin1) else {
             throw URLError(.cannotParseResponse)
         }
         var lines = headerText.split(separator: "\r\n", omittingEmptySubsequences: false).map(String.init)
@@ -314,46 +408,110 @@ nonisolated enum HTTP11Codec {
         }
         lines.removeFirst()
         let statusParts = statusLine.split(separator: " ")
-        let code = statusParts.count >= 2 ? (Int(statusParts[1]) ?? 500) : 500
+        guard statusParts.count >= 2,
+              statusParts[0].uppercased().hasPrefix("HTTP/"),
+              statusParts[1].count == 3,
+              let code = Int(statusParts[1]),
+              (100...599).contains(code) else {
+            throw URLError(.cannotParseResponse)
+        }
 
         var fields: [String: String] = [:]
-        var isChunked = false
+        var canonicalKeys: [String: String] = [:]
+        var transferEncodings: [String] = []
+        var sawTransferEncoding = false
         var contentLength: Int64?
         var isGzip = false
+        var connectionClose = false
 
         for line in lines {
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let key = String(line[..<colon])
+            guard let colon = line.firstIndex(of: ":") else {
+                if !line.trimmingCharacters(in: .whitespaces).isEmpty {
+                    throw URLError(.cannotParseResponse)
+                }
+                continue
+            }
+            let rawKey = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
+            guard !rawKey.isEmpty else { continue }
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            fields[key] = value
-
-            let lowerKey = key.trimmingCharacters(in: .whitespaces).lowercased()
+            let lowerKey = rawKey.lowercased()
             let lowerVal = value.lowercased()
-            if lowerKey == "transfer-encoding" && lowerVal.contains("chunked") {
-                isChunked = true
-            } else if lowerKey == "content-length", let n = Int64(lowerVal), n >= 0 {
-                contentLength = n
-            } else if lowerKey == "content-encoding" && lowerVal == "gzip" {
-                isGzip = true
+
+            if let existingKey = canonicalKeys[lowerKey], let existingVal = fields[existingKey] {
+                if lowerKey == "set-cookie" {
+                    fields[existingKey] = existingVal + ", " + value
+                } else {
+                    fields[existingKey] = existingVal + ", " + value
+                }
+            } else {
+                canonicalKeys[lowerKey] = rawKey
+                fields[rawKey] = value
+            }
+
+            if lowerKey == "transfer-encoding" {
+                sawTransferEncoding = true
+                let tokens = lowerVal
+                    .split(separator: ",")
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty }
+                transferEncodings.append(contentsOf: tokens)
+            } else if lowerKey == "content-length" {
+                let parts = lowerVal.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                guard !parts.isEmpty else {
+                    throw URLError(.cannotParseResponse)
+                }
+                for part in parts {
+                    guard !part.isEmpty,
+                          part.allSatisfy({ $0.isASCII && $0.isNumber }),
+                          let n = Int64(part), n >= 0 else {
+                        throw URLError(.cannotParseResponse)
+                    }
+                    if let existing = contentLength, existing != n {
+                        throw URLError(.cannotParseResponse)
+                    }
+                    contentLength = n
+                }
+            } else if lowerKey == "content-encoding" {
+                let tokens = lowerVal.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                if tokens.contains("gzip") {
+                    isGzip = true
+                }
+            } else if lowerKey == "connection" {
+                let tokens = lowerVal.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                if tokens.contains("close") {
+                    connectionClose = true
+                }
             }
         }
 
+        // RFC 9112 §6.3: chunked framing applies ONLY when "chunked" is the final transfer coding.
+        // If Transfer-Encoding is present without chunked as the final coding, read until close
+        // (never fall back to Content-Length) and never reuse the connection.
+        let isChunked = (transferEncodings.last == "chunked")
+        var mustClose = connectionClose || (sawTransferEncoding && contentLength != nil)
         let framing: BodyFraming
-        if code == 204 || code == 304 || (100..<200).contains(code) {
+        if expectNoBody || code == 204 || code == 304 || (100..<200).contains(code) {
             framing = .length(0)
-        } else if isChunked {
-            framing = .chunked
+        } else if sawTransferEncoding {
+            if isChunked {
+                framing = .chunked
+            } else {
+                framing = .untilClose
+                mustClose = true
+            }
         } else if let contentLength {
             framing = .length(contentLength)
         } else {
             framing = .untilClose
+            mustClose = true
         }
 
         return ParsedResponseHeader(
             statusCode: code,
             fields: fields,
             framing: framing,
-            isGzip: isGzip
+            isGzip: isGzip,
+            mustClose: mustClose
         )
     }
 
@@ -469,6 +627,8 @@ nonisolated enum HTTP11Codec {
         var unchunked = Data()
         var offset = data.startIndex
         let crlf = Data("\r\n".utf8)
+        let headerTerminator = Data("\r\n\r\n".utf8)
+        var sawTerminator = false
 
         while offset < data.endIndex {
             guard let range = data.range(of: crlf, options: [], in: offset..<data.endIndex) else {
@@ -486,6 +646,16 @@ nonisolated enum HTTP11Codec {
                 throw URLError(.cannotParseResponse)
             }
             if chunkSize == 0 {
+                let trailerStart = range.upperBound
+                guard trailerStart + 2 <= data.endIndex else {
+                    throw URLError(.networkConnectionLost)
+                }
+                if data.subdata(in: trailerStart..<(trailerStart + 2)) != crlf {
+                    guard data.range(of: headerTerminator, options: [], in: trailerStart..<data.endIndex) != nil else {
+                        throw URLError(.networkConnectionLost)
+                    }
+                }
+                sawTerminator = true
                 break
             }
             let chunkStart = range.upperBound
@@ -498,6 +668,9 @@ nonisolated enum HTTP11Codec {
             }
             unchunked.append(data.subdata(in: chunkStart..<chunkEnd))
             offset = chunkEnd + 2
+        }
+        guard sawTerminator else {
+            throw URLError(.networkConnectionLost)
         }
         return unchunked
     }

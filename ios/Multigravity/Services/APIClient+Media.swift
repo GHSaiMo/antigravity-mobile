@@ -407,20 +407,46 @@ extension APIClient {
         // Extract filename from Content-Disposition header if available
         var filename: String? = nil
         if let disp = httpResp.value(forHTTPHeaderField: "Content-Disposition") {
-            if let idx = disp.range(of: "filename*=UTF-8''") {
-                let encoded = String(disp[idx.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "\"; "))
-                filename = encoded.removingPercentEncoding
-            } else if let idx = disp.range(of: "filename=") {
-                let raw = String(disp[idx.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "\"; "))
+            let extractParamValue: (String.Index) -> String = { startIdx in
+                let remainder = String(disp[startIdx...])
+                let firstPart = remainder.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? remainder
+                return firstPart.trimmingCharacters(in: CharacterSet(charactersIn: "\"' \t\r\n"))
+            }
+            if let idx = disp.range(of: "filename*=UTF-8''", options: .caseInsensitive) {
+                let encoded = extractParamValue(idx.upperBound)
+                filename = encoded.removingPercentEncoding ?? encoded
+            } else if let idx = disp.range(of: "filename=", options: .caseInsensitive) {
+                let raw = extractParamValue(idx.upperBound)
                 filename = raw.removingPercentEncoding ?? raw
             }
+        }
+        if let rawName = filename {
+            let sanitized = (rawName.replacingOccurrences(of: "\\", with: "/") as NSString)
+                .lastPathComponent
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            filename = (sanitized.isEmpty || sanitized == "." || sanitized == "..") ? nil : sanitized
         }
         if filename == nil || filename?.isEmpty == true {
             filename = initialFileName
         }
         let resolvedFileName = filename?.isEmpty == false ? filename! : "document"
         let responseETag = httpResp.value(forHTTPHeaderField: "ETag")?.trimmingCharacters(in: .whitespacesAndNewlines)
-        
+
+        // Validate non-empty downloaded body BEFORE persisting to DocumentCacheManager so a 0-byte
+        // truncated/broken response never overwrites or poisons a valid cached document.
+        let tempAttrs = try? FileManager.default.attributesOfItem(atPath: tempDownloadedURL.path)
+        let fileSize = (tempAttrs?[.size] as? Int64) ?? 0
+        let dlMs = Int((CFAbsoluteTimeGetCurrent() - dlStartedAt) * 1000)
+        if fileSize == 0 {
+            try? FileManager.default.removeItem(at: tempDownloadedURL)
+            DiagnosticLogStore.shared.record(
+                tag: "File",
+                message: "downloadFile empty body file=\(resolvedFileName) host=\(dlHost) ms=\(dlMs)",
+                level: "ERROR"
+            )
+            throw APIError.serverError(statusCode: 500, message: String(localized: "下载的文件为空"))
+        }
+
         // Save persistently to DocumentCacheManager along with ETag metadata
         let cachedURL = try DocumentCacheManager.shared.saveToCache(
             from: tempDownloadedURL,
@@ -429,18 +455,6 @@ extension APIClient {
             cascadeId: cascadeId,
             etag: responseETag
         )
-        
-        let attributes = try? FileManager.default.attributesOfItem(atPath: cachedURL.path)
-        let fileSize = (attributes?[.size] as? Int64) ?? 0
-        let dlMs = Int((CFAbsoluteTimeGetCurrent() - dlStartedAt) * 1000)
-        if fileSize == 0 {
-            DiagnosticLogStore.shared.record(
-                tag: "File",
-                message: "downloadFile empty body file=\(resolvedFileName) host=\(dlHost) ms=\(dlMs)",
-                level: "ERROR"
-            )
-            throw APIError.serverError(statusCode: 500, message: String(localized: "下载的文件为空"))
-        }
         if dlMs >= 3000 {
             DiagnosticLogStore.shared.record(
                 tag: "File",
