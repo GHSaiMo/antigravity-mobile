@@ -72,7 +72,8 @@ public final class GatewaySwitcher {
         RoamingDraftSyncManager.shared.switchStorageNamespace(target.storageNamespace)
         AgentEmbedCache.shared.removeAll()
         DraftVideoThumbnailCache.shared.clearAll()
-        ChatScrollBookmarkStore.shared.clearAll()
+        ChatSessionStore.shared.clearAll()
+        AppSettings.purgeTransientRenderingCaches(includeSessions: false)
         GatewayCompatStore.shared.update(GatewayCompat())
         ExternalPushChannelsStore.shared.resetForGatewaySwitch()
 

@@ -303,7 +303,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
     private static let defaultStageSize = CGSize(width: 1200, height: 480)
     private static let idleTeardownNanoseconds: UInt64 = 45_000_000_000 // 45s foreground keep-alive
     private static let batchCoalesceNanoseconds: UInt64 = 6_000_000 // 6ms micro-batch window
-    private static let maxBatchJobs = 16
+    private static let maxBatchJobs = 8
 
     private var webView: WKWebView?
     private var hostContainer: UIView?
@@ -372,6 +372,12 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             guard !Task.isCancelled else { return }
             self?.teardownWebViewIfIdle(force: false)
         }
+    }
+
+    /// Releases L1 RAM bitmaps and tears down the offscreen WebView (used on unpair / gateway switch).
+    public func clearMemoryCaches() {
+        cache.removeAllObjects()
+        teardownWebViewIfIdle(force: true)
     }
 
     private func teardownWebViewIfIdle(force: Bool) {
@@ -746,8 +752,8 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         if !validRects.isEmpty {
             let batchRight = CGFloat(ceil((dict["batchWidth"] as? Double) ?? 0))
             let batchBottom = CGFloat(ceil((dict["batchHeight"] as? Double) ?? 0))
-            let snapW = min(max(batchRight, validRects.map { $0.left + $0.width }.max() ?? 1), 2200)
-            let snapH = min(max(batchBottom, validRects.map { $0.top + $0.height }.max() ?? 1), 1600)
+            let snapW = min(max(batchRight, validRects.map { $0.left + $0.width }.max() ?? 1), 1600)
+            let snapH = min(max(batchBottom, validRects.map { $0.top + $0.height }.max() ?? 1), 920)
 
             let requiredW = max(Self.defaultStageSize.width, snapW + 32)
             let requiredH = max(Self.defaultStageSize.height, snapH + 32)
@@ -1411,12 +1417,12 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             var h = Math.max(1, bottom - top);
 
             // Guard against oversized surfaces or vertical glyph bleed between adjacent rows.
-            if (acceptedCount > 0 && (bottom > 1400 || right > 1800 || top <= prevBottom)) {
+            if (acceptedCount > 0 && (bottom > 860 || right > 1500 || top <= prevBottom)) {
               overflowed = true;
               results[j] = { ok: false, deferred: true };
               continue;
             }
-            if (acceptedCount === 0 && (bottom > 1500 || right > 2000)) {
+            if (acceptedCount === 0 && (bottom > 900 || right > 1600)) {
               results[j] = { ok: false, fallbackSingle: true };
               continue;
             }

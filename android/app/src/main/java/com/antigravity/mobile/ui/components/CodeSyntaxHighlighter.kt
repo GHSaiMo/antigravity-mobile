@@ -22,7 +22,11 @@ object CodeSyntaxHighlighter {
         val annotated: AnnotatedString
     )
 
-    private val cache = object : LruCache<String, CacheEntry>(256) {}
+    private const val MAX_CACHE_CHARS = 512_000
+
+    private val cache = object : LruCache<String, CacheEntry>(MAX_CACHE_CHARS) {
+        override fun sizeOf(key: String, value: CacheEntry): Int = value.source.length.coerceAtLeast(64)
+    }
 
     fun cachedHighlight(
         code: String,

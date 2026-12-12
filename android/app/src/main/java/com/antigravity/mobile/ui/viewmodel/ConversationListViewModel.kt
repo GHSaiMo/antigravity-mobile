@@ -876,9 +876,30 @@ class ConversationListViewModel(
                 }
             }
         }
-        rawConversations = loadInitialConversations()
+        val initEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        val warmCachedJson = prefs.peekCachedConversationsJson()
+        if (!warmCachedJson.isNullOrBlank()) {
+            rawConversations = decodeAndApplyInitialConversations(warmCachedJson)
+        } else {
+            // Hydrate CacheManager disk JSON off the main thread so cold-start Activity.onCreate
+            // never blocks UI rendering on file I/O (eliminating StrictMode DiskReadViolation).
+            viewModelScope.launch {
+                val cachedList = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    readInitialConversationsFromDisk()
+                }
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != initEpoch) return@launch
+                if (cachedList.isNotEmpty() && rawConversations.isEmpty()) {
+                    val filtered = cachedList.filter { !deletedCascadeIds.contains(it.id) }
+                    if (filtered.isNotEmpty()) {
+                        rawConversations = filtered
+                        applyHydratedInitialConversations(filtered)
+                    }
+                }
+            }
+        }
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val cachedProjects = loadInitialProjects()
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != initEpoch) return@launch
             if (cachedProjects.isNotEmpty() && _projects.value.isEmpty()) {
                 _projects.value = cachedProjects
             }
@@ -2251,14 +2272,42 @@ class ConversationListViewModel(
     }
 
 
-    private fun loadInitialConversations(): List<ConversationItem> {
+    private fun applyHydratedInitialConversations(sorted: List<ConversationItem>) {
+        if (sorted.isEmpty()) return
+        markReorderedNow()
+        updateWorkspaceFilterStats(sorted)
+        updateWorkbenchDerivedState(
+            scoped = sorted.filter { !it.isArchived },
+            filtered = sorted.filter { !it.isArchived }
+        )
+        _uiState.value = ConversationListUiState.Success(sorted)
+        cacheManager?.prewarmSessions(sorted.take(15).map { it.id })
+        liveActivityManager?.syncWithConversations(sorted)
+    }
+
+    private fun decodeAndApplyInitialConversations(cachedJson: String): List<ConversationItem> {
+        prefs.purgeExpiredTombstones()
+        val drafts = prefs.loadLocalDraftConversations()
+        val serverItems = try {
+            val list = apiClient.json.decodeFromString<List<ConversationItem>>(cachedJson)
+            list.filter { !it.isDraft && !it.isSubagent && !deletedCascadeIds.contains(it.id) && !prefs.isDeletedConversation(it.id) }
+        } catch (e: Exception) {
+            Log.w("ConvListVM", "Failed to decode cached conversations: ${e.message}")
+            emptyList()
+        }
+        val sorted = sortConversations(drafts + serverItems)
+        applyHydratedInitialConversations(sorted)
+        return sorted
+    }
+
+    private fun readInitialConversationsFromDisk(): List<ConversationItem> {
         prefs.purgeExpiredTombstones()
         val drafts = prefs.loadLocalDraftConversations()
         val cached = prefs.cachedConversationsJson
         val serverItems = if (!cached.isNullOrBlank()) {
             try {
                 val list = apiClient.json.decodeFromString<List<ConversationItem>>(cached)
-                list.filter { !it.isDraft && !it.isSubagent && !deletedCascadeIds.contains(it.id) && !prefs.isDeletedConversation(it.id) }
+                list.filter { !it.isDraft && !it.isSubagent && !prefs.isDeletedConversation(it.id) }
             } catch (e: Exception) {
                 Log.w("ConvListVM", "Failed to decode cached conversations: ${e.message}")
                 emptyList()
@@ -2266,20 +2315,7 @@ class ConversationListViewModel(
         } else {
             emptyList()
         }
-        val all = drafts + serverItems
-        val sorted = sortConversations(all)
-        if (sorted.isNotEmpty()) {
-            markReorderedNow()
-            updateWorkspaceFilterStats(sorted)
-            updateWorkbenchDerivedState(
-                scoped = sorted.filter { !it.isArchived },
-                filtered = sorted.filter { !it.isArchived }
-            )
-            _uiState.value = ConversationListUiState.Success(sorted)
-            cacheManager?.prewarmSessions(sorted.take(15).map { it.id })
-            liveActivityManager?.syncWithConversations(sorted)
-        }
-        return sorted
+        return sortConversations(drafts + serverItems)
     }
 
     private var persistConversationsJob: kotlinx.coroutines.Job? = null

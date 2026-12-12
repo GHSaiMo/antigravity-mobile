@@ -122,6 +122,9 @@ extension MarkdownContentView {
         static let shared = InlineMarkdownCache()
         private let lock = NSLock()
         private let maxEntries = 1200
+        private let maxTotalChars = 240_000
+        private let maxSingleChars = 8_000
+        private var totalCachedChars = 0
         private var cache: [Key: AttributedString] = [:]
         private var insertionOrder: [Key] = []
         /// 1-slot buffer for active streaming frames so intermediate snapshots never evict completed history.
@@ -148,6 +151,7 @@ extension MarkdownContentView {
             lock.lock()
             cache.removeAll(keepingCapacity: false)
             insertionOrder.removeAll(keepingCapacity: false)
+            totalCachedChars = 0
             streamingSlot = nil
             lock.unlock()
         }
@@ -171,15 +175,28 @@ extension MarkdownContentView {
                 streamingSlot = (key, value)
                 return
             }
+            let cost = key.text.utf16.count
+            if cost > maxSingleChars {
+                return
+            }
             if cache[key] == nil {
-                if cache.count >= maxEntries {
-                    let evictCount = min(300, insertionOrder.count)
-                    for i in 0..<evictCount {
-                        cache.removeValue(forKey: insertionOrder[i])
+                if cache.count >= maxEntries || totalCachedChars + cost > maxTotalChars {
+                    let targetChars = (maxTotalChars * 4) / 5
+                    var evicted = 0
+                    while evicted < insertionOrder.count
+                        && (cache.count >= maxEntries || totalCachedChars + cost > targetChars) {
+                        let oldKey = insertionOrder[evicted]
+                        if cache.removeValue(forKey: oldKey) != nil {
+                            totalCachedChars = max(0, totalCachedChars - oldKey.text.utf16.count)
+                        }
+                        evicted += 1
                     }
-                    insertionOrder.removeFirst(evictCount)
+                    if evicted > 0 {
+                        insertionOrder.removeFirst(evicted)
+                    }
                 }
                 insertionOrder.append(key)
+                totalCachedChars += cost
             }
             cache[key] = value
         }
@@ -204,6 +221,9 @@ extension MarkdownContentView {
         static let shared = RichTextPreparedCache()
         private let lock = NSLock()
         private let maxEntries = 1000
+        private let maxTotalChars = 240_000
+        private let maxSingleChars = 8_000
+        private var totalCachedChars = 0
         private var cache: [Key: Entry] = [:]
         private var insertionOrder: [Key] = []
         /// 1-slot buffer for active streaming frames so 60Hz snapshots never evict completed history.
@@ -230,6 +250,7 @@ extension MarkdownContentView {
             lock.lock()
             cache.removeAll(keepingCapacity: false)
             insertionOrder.removeAll(keepingCapacity: false)
+            totalCachedChars = 0
             streamingSlot = nil
             lock.unlock()
         }
@@ -253,15 +274,28 @@ extension MarkdownContentView {
                 streamingSlot = (key, value)
                 return
             }
+            let cost = key.rawText.utf16.count
+            if cost > maxSingleChars {
+                return
+            }
             if cache[key] == nil {
-                if cache.count >= maxEntries {
-                    let evictCount = min(250, insertionOrder.count)
-                    for i in 0..<evictCount {
-                        cache.removeValue(forKey: insertionOrder[i])
+                if cache.count >= maxEntries || totalCachedChars + cost > maxTotalChars {
+                    let targetChars = (maxTotalChars * 4) / 5
+                    var evicted = 0
+                    while evicted < insertionOrder.count
+                        && (cache.count >= maxEntries || totalCachedChars + cost > targetChars) {
+                        let oldKey = insertionOrder[evicted]
+                        if cache.removeValue(forKey: oldKey) != nil {
+                            totalCachedChars = max(0, totalCachedChars - oldKey.rawText.utf16.count)
+                        }
+                        evicted += 1
                     }
-                    insertionOrder.removeFirst(evictCount)
+                    if evicted > 0 {
+                        insertionOrder.removeFirst(evicted)
+                    }
                 }
                 insertionOrder.append(key)
+                totalCachedChars += cost
             }
             cache[key] = value
         }

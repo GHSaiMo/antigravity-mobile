@@ -134,7 +134,10 @@ final class ChaosStressUITests: XCTestCase {
 
     private func launchPaired(reset: Bool = false) {
         let reqsBefore = chaosTotalRequests()
-        var args: [String] = []
+        var args: [String] = [
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+        ]
         if reset {
             args.append("-chaosReset")
         }
@@ -404,8 +407,11 @@ final class ChaosStressUITests: XCTestCase {
         activeMonkeyTraceLines = ["seed=\(monkeySeed) steps=\(monkeySteps)"]
         try? activeMonkeyTraceLines.joined(separator: "\n").write(toFile: traceFilePath, atomically: true, encoding: .utf8)
         let forbiddenWords = [
-            "unpair", "解绑", "取消配对", "解除设备配对", "解除配对", "移除网关", "remove gateway",
-            "删除", "delete", "logout", "退出", "清除所有", "clear all", "重置", "体验演示", "demo"
+            "mgy_destructive_",
+            "unpair", "解绑", "取消配对", "解除设备配对", "解除配对", "移除网关", "移除此主机",
+            "remove gateway", "remove this host", "nyahganding",
+            "删除", "delete", "logout", "退出", "清除所有", "清空本地缓存", "clear all", "clear cache",
+            "重置", "体验演示", "demo"
         ]
 
         for step in 1...monkeySteps {
@@ -485,11 +491,19 @@ final class ChaosStressUITests: XCTestCase {
 
             if step % 15 == 0 {
                 assertAlive("monkey checkpoint \(step)")
+                XCTAssertFalse(
+                    app.buttons["demoModeButton"].exists,
+                    "Monkey accidentally navigated back to OnboardingGuideView (unpaired) by step \(step)"
+                )
             }
         }
 
         try? activeMonkeyTraceLines.joined(separator: "\n").write(toFile: traceFilePath, atomically: true, encoding: .utf8)
         assertAlive("monkey final")
+        XCTAssertFalse(
+            app.buttons["demoModeButton"].exists,
+            "Monkey ended on OnboardingGuideView (unexpected unpair during exploration)"
+        )
     }
 }
 

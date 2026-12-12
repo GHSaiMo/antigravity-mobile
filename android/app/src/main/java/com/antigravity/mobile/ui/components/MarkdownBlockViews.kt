@@ -378,12 +378,39 @@ private fun AutoTableLayout(
     Layout(content = content) { measurables, constraints ->
         val maxW = IntArray(columnCount) { minColPx }
         val headerW = IntArray(columnCount)
-        measurables.forEachIndexed { i, m ->
-            val c = i % columnCount
-            val singleW = m.maxIntrinsicWidth(Constraints.Infinity)
-            maxW[c] = maxOf(maxW[c], singleW)
-            if (hasHeader && i < columnCount) {
-                headerW[c] = singleW
+        val totalRows = (measurables.size + columnCount - 1) / columnCount
+        if (!isExport && totalRows > 24) {
+            // Sample header + first 16 data rows + last 8 rows to avoid O(totalCells) unbounded
+            // intrinsic width scans on massive 80+ row tables during first-frame layout.
+            val headRowLimit = minOf(totalRows, if (hasHeader) 17 else 16)
+            val tailRowStart = maxOf(headRowLimit, totalRows - 8)
+            for (r in 0 until headRowLimit) {
+                for (c in 0 until columnCount) {
+                    val i = r * columnCount + c
+                    if (i >= measurables.size) break
+                    val singleW = measurables[i].maxIntrinsicWidth(Constraints.Infinity)
+                    if (singleW > maxW[c]) maxW[c] = singleW
+                    if (hasHeader && i < columnCount) {
+                        headerW[c] = singleW
+                    }
+                }
+            }
+            for (r in tailRowStart until totalRows) {
+                for (c in 0 until columnCount) {
+                    val i = r * columnCount + c
+                    if (i >= measurables.size) break
+                    val singleW = measurables[i].maxIntrinsicWidth(Constraints.Infinity)
+                    if (singleW > maxW[c]) maxW[c] = singleW
+                }
+            }
+        } else {
+            measurables.forEachIndexed { i, m ->
+                val c = i % columnCount
+                val singleW = m.maxIntrinsicWidth(Constraints.Infinity)
+                maxW[c] = maxOf(maxW[c], singleW)
+                if (hasHeader && i < columnCount) {
+                    headerW[c] = singleW
+                }
             }
         }
         val limit = if (constraints.hasBoundedWidth) minOf(limitPx, constraints.maxWidth) else limitPx

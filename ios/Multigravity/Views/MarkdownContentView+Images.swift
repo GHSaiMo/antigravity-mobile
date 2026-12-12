@@ -48,6 +48,10 @@ public final class VideoThumbnailCache: @unchecked Sendable {
             NotificationCenter.default.removeObserver(observer)
         }
     }
+
+    public func clearAll() {
+        cache.removeAllObjects()
+    }
     
     public func image(for url: URL) -> UIImage? {
         cache.object(forKey: url as NSURL)
@@ -82,6 +86,10 @@ public final class MarkdownImageCache: @unchecked Sendable {
         if let observer = memoryWarningObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+    }
+
+    public func clearAll() {
+        cache.removeAllObjects()
     }
 
     public static var defaultDisplayScale: CGFloat {

@@ -16,8 +16,21 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val CODE_LANG_WHITESPACE_REGEX = Regex("\\s+")
+private const val ASYNC_PARSE_CHAR_THRESHOLD = 8_000
+private const val ASYNC_PREVIEW_CHAR_LIMIT = 1_800
+private const val PROGRESSIVE_MOUNT_BLOCK_THRESHOLD = 16
+private const val PROGRESSIVE_INITIAL_BLOCKS = 10
+private const val PROGRESSIVE_STEP_BLOCKS = 6
+
+private fun quickPreviewMarkdownPrefix(content: String): String {
+    if (content.length <= ASYNC_PREVIEW_CHAR_LIMIT) return content
+    val cut = content.lastIndexOf('\n', ASYNC_PREVIEW_CHAR_LIMIT)
+    return if (cut > 200) content.substring(0, cut) else content.substring(0, ASYNC_PREVIEW_CHAR_LIMIT)
+}
 
 /**
  * Android Jetpack Compose Markdown Content Renderer matching iOS MarkdownContentView 1:1.
@@ -34,10 +47,43 @@ fun MarkdownContentView(
     blockSpacing: Dp = 10.dp,
     isStreaming: Boolean = false
 ) {
-    val blocks = remember(content, isStreaming) { MarkdownParser.parse(content, cacheResult = !isStreaming) }
     val colors = AntigravityTheme.colors
     val isExport = LocalShareExport.current
     val context = LocalContext.current
+
+    val syncBlocks = remember(content, isStreaming, isExport) {
+        when {
+            isExport || isStreaming || content.length < ASYNC_PARSE_CHAR_THRESHOLD ->
+                MarkdownParser.parse(content, cacheResult = !isStreaming)
+            else -> MarkdownParser.cachedParse(content)
+        }
+    }
+    var asyncParsedBlocks by remember(content) { mutableStateOf<List<MarkdownBlock>?>(null) }
+    LaunchedEffect(content, syncBlocks) {
+        if (syncBlocks == null) {
+            asyncParsedBlocks = withContext(Dispatchers.Default) {
+                MarkdownParser.parse(content, cacheResult = true)
+            }
+        }
+    }
+    val blocks = syncBlocks ?: asyncParsedBlocks ?: remember(content) {
+        MarkdownParser.parse(quickPreviewMarkdownPrefix(content), cacheResult = false)
+    }
+
+    val useProgressiveMount = !isExport && !isStreaming && blocks.size > PROGRESSIVE_MOUNT_BLOCK_THRESHOLD
+    var mountedBlockCount by remember(blocks, useProgressiveMount) {
+        mutableIntStateOf(if (useProgressiveMount) PROGRESSIVE_INITIAL_BLOCKS else blocks.size)
+    }
+    LaunchedEffect(blocks, useProgressiveMount) {
+        if (!useProgressiveMount) return@LaunchedEffect
+        var count = PROGRESSIVE_INITIAL_BLOCKS
+        while (count < blocks.size) {
+            withFrameNanos { }
+            count = minOf(blocks.size, count + PROGRESSIVE_STEP_BLOCKS)
+            mountedBlockCount = count
+        }
+    }
+    val visibleBlockCount = if (useProgressiveMount) minOf(mountedBlockCount, blocks.size) else blocks.size
 
     val mayContainMath = remember(content, blocks) {
         content.contains('$') ||
@@ -58,7 +104,8 @@ fun MarkdownContentView(
         verticalArrangement = Arrangement.spacedBy(blockSpacing)
     ) {
         val lastBlock = blocks.lastOrNull()
-        blocks.forEach { block ->
+        for (blockIdx in 0 until visibleBlockCount) {
+            val block = blocks[blockIdx]
             key(block.id) {
             val isTrailingBlock = isStreaming && block === lastBlock
             CompositionLocalProvider(LocalMarkdownStreamingTail provides isTrailingBlock) {

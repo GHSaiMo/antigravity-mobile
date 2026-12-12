@@ -151,6 +151,7 @@ public struct SettingsSheet: View {
                         }) {
                             Text(settings.isDemoMode ? String(localized: "退出演示模式") : String(localized: "解除设备配对"))
                         }
+                        .accessibilityIdentifier("mgy_destructive_unpair")
                     }
                 }
                 
@@ -598,6 +599,7 @@ public struct SettingsSheet: View {
                     }) {
                         Text("清空本地缓存")
                     }
+                    .accessibilityIdentifier("mgy_destructive_clear_cache")
                 }
                 
                 // MARK: - 8. 关于
@@ -977,6 +979,7 @@ public struct SettingsSheet: View {
             Button("清空", role: .destructive) {
                 CacheManager.shared.clearCache()
                 DocumentCacheManager.shared.clearCache()
+                AppSettings.purgeTransientRenderingCaches(includeSessions: false)
                 localCacheBytes = 0
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             }
@@ -3782,6 +3785,7 @@ private struct PairedHostsSettingsView: View {
                         } label: {
                             Label(String(localized: "移除此主机"), systemImage: "trash")
                         }
+                        .accessibilityIdentifier("mgy_destructive_remove_gateway")
                     } label: {
                         Color.primary.opacity(0.001)
                             .frame(width: 28, height: 32)

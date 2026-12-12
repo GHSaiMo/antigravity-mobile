@@ -1705,6 +1705,40 @@ public final class AppSettings {
         if self.isPaired != nextPaired { self.isPaired = nextPaired }
     }
 
+    /// Releases transient in-memory rendering, image, syntax, KaTeX, and retained chat session caches
+    /// when unpairing, clearing caches, or switching gateways so RSS drops promptly.
+    public static func purgeTransientRenderingCaches(includeSessions: Bool = true) {
+        MarkdownBlockCache.shared.clearAll()
+        MarkdownContentView.InlineMarkdownCache.shared.clearAll()
+        MarkdownContentView.RichTextPreparedCache.shared.clearAll()
+        CodeSyntaxHighlighter.clearCache()
+        MarkdownImageCache.shared.clearAll()
+        VideoThumbnailCache.shared.clearAll()
+        DraftVideoThumbnailCache.shared.clearAll()
+        AgentEmbedCache.shared.removeAll()
+        if includeSessions {
+            CacheManager.shared.handleMemoryWarning()
+            WeChatArchiveCacheManager.shared.handleMemoryWarning()
+        }
+        let mainCleanup: @MainActor () -> Void = {
+            if includeSessions {
+                ChatSessionStore.shared.clearAll()
+            }
+            KaTeXRenderEngine.shared.clearMemoryCaches()
+        }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                mainCleanup()
+            }
+        } else {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    mainCleanup()
+                }
+            }
+        }
+    }
+
     public func unpair() {
         clearActiveEndpointDefaults()
         if Thread.isMainThread {
@@ -1715,6 +1749,7 @@ public final class AppSettings {
             KeychainHelper.shared.clearAll()
             KeychainHelper.shared.clearLegacy()
         }
+        Self.purgeTransientRenderingCaches(includeSessions: true)
         QuotaWidgetStore.shared.clearAll()
         QuotaWidgetStore.shared.reloadWidgetTimelines()
     }
@@ -1726,6 +1761,7 @@ public final class AppSettings {
     public func unpairActiveProfile() -> Bool {
         if isDemoMode {
             clearActiveEndpointDefaults()
+            Self.purgeTransientRenderingCaches(includeSessions: true)
             QuotaWidgetStore.shared.clearAll()
             QuotaWidgetStore.shared.reloadWidgetTimelines()
             return false
@@ -1741,6 +1777,7 @@ public final class AppSettings {
             return true
         }
         clearActiveEndpointDefaults()
+        Self.purgeTransientRenderingCaches(includeSessions: true)
         QuotaWidgetStore.shared.clearAll()
         QuotaWidgetStore.shared.reloadWidgetTimelines()
         return false

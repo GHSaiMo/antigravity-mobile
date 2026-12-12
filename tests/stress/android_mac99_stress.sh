@@ -210,12 +210,16 @@ if [[ "$TABLET_MODE" == "1" ]]; then
   echo "[ANDROID-CHAOS] Applying simulated tablet/foldable split-layout display (1800x2400 @ 320dpi)..."
   adb shell wm size 1800x2400 || true
   adb shell wm density 320 || true
-  CENTER_X=900
+  LIST_TAP_X=360
+  DETAIL_X=1250
+  COMPOSER_X=1250
   sleep 1
 else
   adb shell wm size reset || true
   adb shell wm density reset || true
-  CENTER_X=540
+  LIST_TAP_X=540
+  DETAIL_X=540
+  COMPOSER_X=540
 fi
 
 # Start continuous logcat capture
@@ -265,13 +269,13 @@ sample_mem "baseline_paired"
 assert_alive "phase1_baseline"
 
 # Tap first conversation row, scroll, and hammer Back key (regression check for chat-back crash)
-adb shell input tap 540 520
+adb shell input tap "$LIST_TAP_X" 520
 sleep 1.5
-adb shell input swipe 540 1600 540 500 180
-adb shell input swipe 540 500 540 1600 180
+adb shell input swipe "$DETAIL_X" 1600 "$DETAIL_X" 500 180
+adb shell input swipe "$DETAIL_X" 500 "$DETAIL_X" 1600 180
 adb shell input keyevent 4
 sleep 0.4
-adb shell input tap 540 520
+adb shell input tap "$LIST_TAP_X" 520
 sleep 0.6
 adb shell input keyevent 4
 adb shell input keyevent 4
@@ -284,7 +288,7 @@ assert_alive "phase1_back_stress"
 # ---- Phase 2: Empty State ----
 echo "[ANDROID-CHAOS] Phase 2: empty_state resilience..."
 chaos_post "/_chaos/scenario" "{\"scenario\":\"empty_state\",\"seed\":$SEED}"
-adb shell input swipe 540 450 540 1500 250
+adb shell input swipe "$LIST_TAP_X" 450 "$LIST_TAP_X" 1500 250
 sleep 1.5
 assert_alive "phase2_empty"
 sample_mem "empty_state"
@@ -292,20 +296,20 @@ sample_mem "empty_state"
 # ---- Phase 3: Giant Scale (260 Chats + 110KB Torture Markdown/KaTeX) ----
 echo "[ANDROID-CHAOS] Phase 3: giant_scale (260 chats + 110KB torture payload)..."
 chaos_post "/_chaos/scenario" "{\"scenario\":\"giant_scale\",\"seed\":$SEED}"
-adb shell input swipe 540 450 540 1500 250
+adb shell input swipe "$LIST_TAP_X" 450 "$LIST_TAP_X" 1500 250
 sleep 2.5
 for _ in 1 2 3 4; do
-  adb shell input swipe 540 1800 540 400 120
+  adb shell input swipe "$LIST_TAP_X" 1800 "$LIST_TAP_X" 400 120
 done
 for _ in 1 2 3 4; do
-  adb shell input swipe 540 400 540 1800 120
+  adb shell input swipe "$LIST_TAP_X" 400 "$LIST_TAP_X" 1800 120
 done
 # Open top pinned 110KB torture conversation
-adb shell input tap 540 520
+adb shell input tap "$LIST_TAP_X" 520
 sleep 2.5
 for _ in 1 2 3 4 5; do
-  adb shell input swipe 540 600 540 1800 120
-  adb shell input swipe 540 1800 540 600 120
+  adb shell input swipe "$DETAIL_X" 600 "$DETAIL_X" 1800 120
+  adb shell input swipe "$DETAIL_X" 1800 "$DETAIL_X" 600 120
 done
 sample_mem "giant_scale"
 assert_alive "phase3_giant_scale"
@@ -315,17 +319,17 @@ sleep 1
 # ---- Phase 4: Stream Storm + Mid-Stream Switches + Network Chaos + Wi-Fi Oscillation ----
 echo "[ANDROID-CHAOS] Phase 4: stream_storm + concurrent switch/draft + network_chaos + Wi-Fi oscillation..."
 chaos_post "/_chaos/scenario" "{\"scenario\":\"stream_storm\",\"seed\":$SEED}"
-adb shell input swipe 540 450 540 1500 250
+adb shell input swipe "$LIST_TAP_X" 450 "$LIST_TAP_X" 1500 250
 sleep 1.5
 for row_y in 520 760 1000; do
-  adb shell input tap "$CENTER_X" "$row_y"
+  adb shell input tap "$LIST_TAP_X" "$row_y"
   sleep 1.2
   # Tap bottom composer area and inject quick text draft while 25Hz stream deltas arrive
-  adb shell input tap "$CENTER_X" 2220
+  adb shell input tap "$COMPOSER_X" 2220
   sleep 0.3
   adb shell input text "raceprobe" >/dev/null 2>&1 || true
   sleep 0.4
-  if [[ "$row_y" != "1000" ]]; then
+  if [[ "$row_y" != "1000" && "$TABLET_MODE" != "1" ]]; then
     adb shell input keyevent 4
     sleep 0.4
     adb shell input keyevent 4
@@ -376,13 +380,20 @@ assert_alive "phase5_cold_restore"
 # ---- Phase 6: Deterministic Seeded Monkey Fuzzing ----
 echo "[ANDROID-CHAOS] Phase 6: seeded monkey ($MONKEY_EVENTS events, seed=$SEED)..."
 chaos_post "/_chaos/scenario" "{\"scenario\":\"search_torture\",\"seed\":$SEED}"
-adb shell input swipe 540 450 540 1500 250
+adb shell input swipe "$LIST_TAP_X" 450 "$LIST_TAP_X" 1500 250
 sleep 1.5
+adb shell settings put global policy_control 'immersive.status=*' >/dev/null 2>&1 || true
+adb shell cmd statusbar collapse >/dev/null 2>&1 || true
 MONKEY_EXIT=0
 adb shell monkey -p "$PKG" -s "$SEED" --throttle 55 \
   --pct-syskeys 0 --pct-appswitch 5 --pct-touch 48 --pct-motion 30 --pct-nav 10 --pct-majornav 7 \
   "$MONKEY_EVENTS" > "$REMOTE_OUT/monkey.log" 2>&1 || MONKEY_EXIT=$?
 
+adb shell cmd statusbar collapse >/dev/null 2>&1 || true
+adb shell settings put global policy_control null >/dev/null 2>&1 || true
+adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || true
+adb shell settings put global airplane_mode_on 0 >/dev/null 2>&1 || true
+adb shell svc wifi enable >/dev/null 2>&1 || true
 sleep 1.5
 adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
 sleep 1.5

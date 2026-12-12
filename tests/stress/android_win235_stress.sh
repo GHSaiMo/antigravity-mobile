@@ -331,12 +331,18 @@ if [[ "$TABLET_MODE" == "1" ]]; then
   echo "[ANDROID-WIN235] Applying simulated tablet/foldable split-layout display (1800x2400 @ 320dpi)..."
   adbe shell wm size 1800x2400 || true
   adbe shell wm density 320 || true
-  CENTER_X=900
+  # In split-layout (1800x2400 @ 320dpi), the conversation list occupies the left pane (~0..640px)
+  # and the active chat detail occupies the right pane (~640..1800px).
+  LIST_TAP_X=360
+  DETAIL_X=1250
+  COMPOSER_X=1250
   sleep 1
 else
   adbe shell wm size reset || true
   adbe shell wm density reset || true
-  CENTER_X=540
+  LIST_TAP_X=540
+  DETAIL_X=540
+  COMPOSER_X=540
 fi
 
 # Wait AFTER APK install for delayed cold-boot / PACKAGE_ADDED I/O bursts
@@ -430,13 +436,13 @@ sleep 4
 sample_mem "baseline_paired"
 assert_alive "phase1_baseline"
 
-adbe shell input tap 540 520
+adbe shell input tap "$LIST_TAP_X" 520
 sleep 1.5
-adbe shell input swipe 540 1600 540 500 180
-adbe shell input swipe 540 500 540 1600 180
+adbe shell input swipe "$DETAIL_X" 1600 "$DETAIL_X" 500 180
+adbe shell input swipe "$DETAIL_X" 500 "$DETAIL_X" 1600 180
 adbe shell input keyevent 4
 sleep 0.4
-adbe shell input tap 540 520
+adbe shell input tap "$LIST_TAP_X" 520
 sleep 0.6
 adbe shell input keyevent 4
 adbe shell input keyevent 4
@@ -448,7 +454,7 @@ assert_alive "phase1_back_stress"
 # ---- Phase 2: Empty State ----
 echo "[ANDROID-WIN235] Phase 2: empty_state resilience..."
 chaos_post "/_chaos/scenario" "{\"scenario\":\"empty_state\",\"seed\":$SEED}"
-adbe shell input swipe 540 450 540 1500 250
+adbe shell input swipe "$LIST_TAP_X" 450 "$LIST_TAP_X" 1500 250
 sleep 1.5
 assert_alive "phase2_empty"
 sample_mem "empty_state"
@@ -456,19 +462,19 @@ sample_mem "empty_state"
 # ---- Phase 3: Giant Scale (260 Chats + 110KB Torture Markdown/KaTeX) ----
 echo "[ANDROID-WIN235] Phase 3: giant_scale (260 chats + 110KB torture payload)..."
 chaos_post "/_chaos/scenario" "{\"scenario\":\"giant_scale\",\"seed\":$SEED}"
-adbe shell input swipe 540 450 540 1500 250
+adbe shell input swipe "$LIST_TAP_X" 450 "$LIST_TAP_X" 1500 250
 sleep 2.5
 for _ in 1 2 3 4; do
-  adbe shell input swipe 540 1800 540 400 120
+  adbe shell input swipe "$LIST_TAP_X" 1800 "$LIST_TAP_X" 400 120
 done
 for _ in 1 2 3 4; do
-  adbe shell input swipe 540 400 540 1800 120
+  adbe shell input swipe "$LIST_TAP_X" 400 "$LIST_TAP_X" 1800 120
 done
-adbe shell input tap 540 520
+adbe shell input tap "$LIST_TAP_X" 520
 sleep 2.5
 for _ in 1 2 3 4 5; do
-  adbe shell input swipe 540 600 540 1800 120
-  adbe shell input swipe 540 1800 540 600 120
+  adbe shell input swipe "$DETAIL_X" 600 "$DETAIL_X" 1800 120
+  adbe shell input swipe "$DETAIL_X" 1800 "$DETAIL_X" 600 120
 done
 sample_mem "giant_scale"
 assert_alive "phase3_giant_scale"
@@ -478,16 +484,16 @@ sleep 1
 # ---- Phase 4: Stream Storm + Mid-Stream Switches + Network Chaos + Wi-Fi Oscillation ----
 echo "[ANDROID-WIN235] Phase 4: stream_storm + concurrent switch/draft + network_chaos + Wi-Fi oscillation..."
 chaos_post "/_chaos/scenario" "{\"scenario\":\"stream_storm\",\"seed\":$SEED}"
-adbe shell input swipe 540 450 540 1500 250
+adbe shell input swipe "$LIST_TAP_X" 450 "$LIST_TAP_X" 1500 250
 sleep 1.5
 for row_y in 520 760 1000; do
-  adbe shell input tap "$CENTER_X" "$row_y"
+  adbe shell input tap "$LIST_TAP_X" "$row_y"
   sleep 1.2
-  adbe shell input tap "$CENTER_X" 2220
+  adbe shell input tap "$COMPOSER_X" 2220
   sleep 0.3
   adbe shell input text "raceprobe" >/dev/null 2>&1 || true
   sleep 0.4
-  if [[ "$row_y" != "1000" ]]; then
+  if [[ "$row_y" != "1000" && "$TABLET_MODE" != "1" ]]; then
     adbe shell input keyevent 4
     sleep 0.4
     adbe shell input keyevent 4
@@ -537,13 +543,22 @@ assert_alive "phase5_cold_restore"
 # ---- Phase 6: Deterministic Seeded Monkey Fuzzing ----
 echo "[ANDROID-WIN235] Phase 6: seeded monkey ($MONKEY_EVENTS events, seed=$SEED)..."
 chaos_post "/_chaos/scenario" "{\"scenario\":\"search_torture\",\"seed\":$SEED}"
-adbe shell input swipe 540 450 540 1500 250
+adbe shell input swipe "$LIST_TAP_X" 450 "$LIST_TAP_X" 1500 250
 sleep 1.5
+# Keep the system status bar hidden/collapsed during Monkey so random top-edge drags never open
+# Quick Settings and toggle Airplane Mode.
+adbe shell settings put global policy_control 'immersive.status=*' >/dev/null 2>&1 || true
+adbe shell cmd statusbar collapse >/dev/null 2>&1 || true
 MONKEY_EXIT=0
 adbe shell monkey -p "$PKG" -s "$SEED" --throttle 55 \
   --pct-syskeys 0 --pct-appswitch 5 --pct-touch 48 --pct-motion 30 --pct-nav 10 --pct-majornav 7 \
   "$MONKEY_EVENTS" > "$REMOTE_OUT/monkey.log" 2>&1 || MONKEY_EXIT=$?
 
+adbe shell cmd statusbar collapse >/dev/null 2>&1 || true
+adbe shell settings put global policy_control null >/dev/null 2>&1 || true
+adbe shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || true
+adbe shell settings put global airplane_mode_on 0 >/dev/null 2>&1 || true
+adbe shell svc wifi enable >/dev/null 2>&1 || true
 sleep 1.5
 adbe shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
 sleep 1.5

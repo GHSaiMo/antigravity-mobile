@@ -12,12 +12,34 @@ internal val ALERT_REGEX = Regex("""^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?
  * 1:1 Markdown parser replicating iOS MarkdownContentView.swift AST generation.
  */
 object MarkdownParser {
-    private val blockCache = android.util.LruCache<String, List<MarkdownBlock>>(200)
-    private val prefixCache = android.util.LruCache<String, List<MarkdownBlock>>(32)
+    private const val MAX_BLOCK_CACHE_CHARS = 600_000
+    private const val MAX_PREFIX_CACHE_CHARS = 400_000
+    private const val MAX_SINGLE_CACHED_CHARS = 180_000
+
+    private val blockCache = object : android.util.LruCache<String, List<MarkdownBlock>>(MAX_BLOCK_CACHE_CHARS) {
+        override fun sizeOf(key: String, value: List<MarkdownBlock>): Int = key.length.coerceAtLeast(64)
+    }
+    private val prefixCache = object : android.util.LruCache<String, List<MarkdownBlock>>(MAX_PREFIX_CACHE_CHARS) {
+        override fun sizeOf(key: String, value: List<MarkdownBlock>): Int = key.length.coerceAtLeast(64)
+    }
+
+    fun cachedParse(rawText: String): List<MarkdownBlock>? {
+        if (rawText.isEmpty()) return emptyList()
+        val normalized = if (rawText.indexOf('\r') >= 0) {
+            rawText.replace("\r\n", "\n").replace('\r', '\n')
+        } else {
+            rawText
+        }
+        return blockCache.get(normalized)
+    }
 
     fun parse(rawText: String, cacheResult: Boolean = true): List<MarkdownBlock> {
         if (rawText.isEmpty()) return emptyList()
-        val normalized = rawText.replace("\r\n", "\n").replace('\r', '\n')
+        val normalized = if (rawText.indexOf('\r') >= 0) {
+            rawText.replace("\r\n", "\n").replace('\r', '\n')
+        } else {
+            rawText
+        }
         blockCache.get(normalized)?.let { return it }
 
         if (normalized.length >= 400) {
@@ -25,7 +47,9 @@ object MarkdownParser {
             if (splitOffset in 1 until normalized.length) {
                 val prefix = normalized.substring(0, splitOffset)
                 val prefixBlocks = prefixCache.get(prefix) ?: parseNormalized(prefix, startBlockIdx = 0).also {
-                    prefixCache.put(prefix, it)
+                    if (prefix.length <= MAX_SINGLE_CACHED_CHARS) {
+                        prefixCache.put(prefix, it)
+                    }
                 }
                 val tail = normalized.substring(splitOffset)
                 val tailBlocks = parseNormalized(tail, startBlockIdx = prefixBlocks.size)
@@ -33,7 +57,7 @@ object MarkdownParser {
                     addAll(prefixBlocks)
                     addAll(tailBlocks)
                 }
-                if (cacheResult) {
+                if (cacheResult && normalized.length <= MAX_SINGLE_CACHED_CHARS) {
                     blockCache.put(normalized, combined)
                 }
                 return combined
@@ -41,7 +65,7 @@ object MarkdownParser {
         }
 
         val parsed = parseNormalized(normalized, startBlockIdx = 0)
-        if (cacheResult) {
+        if (cacheResult && normalized.length <= MAX_SINGLE_CACHED_CHARS) {
             blockCache.put(normalized, parsed)
         }
         return parsed

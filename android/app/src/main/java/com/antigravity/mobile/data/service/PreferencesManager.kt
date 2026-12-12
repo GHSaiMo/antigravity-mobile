@@ -1575,6 +1575,19 @@ class PreferencesManager internal constructor(
         get() = readMigratedJsonCache(KEY_CACHED_PROJECTS, JSON_CACHE_PROJECTS)
         set(value) = writeMigratedJsonCache(KEY_CACHED_PROJECTS, JSON_CACHE_PROJECTS, value)
 
+    /**
+     * Zero-disk-I/O peek for cached conversations JSON: returns an already-warm in-memory entry
+     * or legacy SharedPreferences value without touching `cacheDir` on the Main Thread.
+     * Returns null when the JSON must be read from CacheManager on Dispatchers.IO.
+     */
+    fun peekCachedConversationsJson(namespace: String = currentNamespace()): String? {
+        val ns = namespace.trim()
+        peekMigratedJsonCache(JSON_CACHE_CONVERSATIONS, ns)?.let { cached ->
+            return if (cached === JSON_CACHE_NULL_SENTINEL || cached == JSON_CACHE_NULL_SENTINEL) null else cached
+        }
+        return prefs.getString(scopedKey(KEY_CACHED_CONVERSATIONS, ns), null)
+    }
+
     var cachedConversationsJson: String?
         get() = readMigratedJsonCache(KEY_CACHED_CONVERSATIONS, JSON_CACHE_CONVERSATIONS)
         set(value) = writeMigratedJsonCache(KEY_CACHED_CONVERSATIONS, JSON_CACHE_CONVERSATIONS, value)

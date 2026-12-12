@@ -83,8 +83,19 @@ public struct MarkdownContentView: View {
             : MarkdownBlockCache.shared.blocks(for: content, cacheExactResult: true)
     }
     
+    private var isOversizedStaticMessage: Bool {
+        !isShareExport && !isStreaming && (blocks.count >= 24 || content.utf16.count >= 28_000)
+    }
+
     private var shouldUseLazyBlockStack: Bool {
-        markdownAllowLazyBlockStack && !isShareExport && !isStreaming && (blocks.count > 12 || content.utf16.count > 16_000)
+        if isShareExport || isStreaming { return false }
+        if markdownAllowLazyBlockStack && (blocks.count > 12 || content.utf16.count > 16_000) {
+            return true
+        }
+        // Oversized static bubbles (e.g. 110KB torture payloads with dozens of code blocks / tables /
+        // formulas) must virtualize offscreen blocks to avoid materializing hundreds of MB of Retina
+        // backing stores at once; omit nested scrollTargetLayout so the outer chat anchor remains authoritative.
+        return isOversizedStaticMessage
     }
 
     private var mayContainMath: Bool {
@@ -126,10 +137,16 @@ public struct MarkdownContentView: View {
         let lastBlockID = isStreaming ? blocks.last?.id : nil
         Group {
             if shouldUseLazyBlockStack {
-                LazyVStack(alignment: .leading, spacing: markdownBlockSpacing) {
-                    renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
+                if markdownAllowLazyBlockStack {
+                    LazyVStack(alignment: .leading, spacing: markdownBlockSpacing) {
+                        renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
+                    }
+                    .scrollTargetLayout()
+                } else {
+                    LazyVStack(alignment: .leading, spacing: markdownBlockSpacing) {
+                        renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
+                    }
                 }
-                .scrollTargetLayout()
             } else {
                 VStack(alignment: .leading, spacing: markdownBlockSpacing) {
                     renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)

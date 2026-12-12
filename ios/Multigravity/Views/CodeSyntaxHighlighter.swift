@@ -55,6 +55,72 @@ public enum CodeSyntaxHighlighter {
     }()
 
     private static let maxHighlightUTF16Length = 24_000
+    public static let asyncHighlightUTF16Threshold = 400
+
+    public static func clearCache() {
+        cache.removeAllObjects()
+        streamingSlotLock.lock()
+        streamingSlot = nil
+        streamingSlotLock.unlock()
+    }
+
+    private static func resolveCacheIdentity(
+        code: String,
+        language: String,
+        isDark: Bool,
+        useNord: Bool,
+        themeID: String?
+    ) -> (utf16Len: Int, normLang: String, resolvedKey: String, cacheKeyStr: String)? {
+        let utf16Len = (code as NSString).length
+        guard utf16Len > 0, utf16Len <= maxHighlightUTF16Length else {
+            return nil
+        }
+        let normLang = normalizeLanguage(language)
+        if normLang == "text" {
+            return nil
+        }
+        let resolvedKey: String
+        if let themeID, !themeID.isEmpty {
+            resolvedKey = themeID
+        } else if useNord {
+            resolvedKey = "nord"
+        } else {
+            resolvedKey = isDark ? "default-dark" : "default-light"
+        }
+        let cacheKeyStr = "\(resolvedKey):\(isDark ? 1 : 0):\(normLang):\(utf16Len):\(code.hashValue)"
+        return (utf16Len, normLang, resolvedKey, cacheKeyStr)
+    }
+
+    public static func cachedHighlight(
+        code: String,
+        language: String,
+        isDark: Bool,
+        useNord: Bool = false,
+        themeID: String? = nil,
+        isStreaming: Bool = false
+    ) -> AttributedString? {
+        guard let id = resolveCacheIdentity(
+            code: code,
+            language: language,
+            isDark: isDark,
+            useNord: useNord,
+            themeID: themeID
+        ) else {
+            return AttributedString(code)
+        }
+        if let hit = cache.object(forKey: id.cacheKeyStr as NSString), hit.source == code {
+            return hit.attributed
+        }
+        if isStreaming {
+            streamingSlotLock.lock()
+            let slotHit = (streamingSlot?.key == id.cacheKeyStr && streamingSlot?.source == code) ? streamingSlot?.attributed : nil
+            streamingSlotLock.unlock()
+            if let slotHit {
+                return slotHit
+            }
+        }
+        return nil
+    }
 
     private typealias Palette = ThemeSyntaxPalette
 
@@ -91,25 +157,19 @@ public enum CodeSyntaxHighlighter {
         themeID: String? = nil,
         isStreaming: Bool = false
     ) -> AttributedString {
-        let utf16Len = (code as NSString).length
-        guard utf16Len > 0, utf16Len <= maxHighlightUTF16Length else {
+        guard let id = resolveCacheIdentity(
+            code: code,
+            language: language,
+            isDark: isDark,
+            useNord: useNord,
+            themeID: themeID
+        ) else {
             return AttributedString(code)
         }
-
-        let normLang = normalizeLanguage(language)
-        if normLang == "text" {
-            return AttributedString(code)
-        }
-
-        let resolvedKey: String
-        if let themeID, !themeID.isEmpty {
-            resolvedKey = themeID
-        } else if useNord {
-            resolvedKey = "nord"
-        } else {
-            resolvedKey = isDark ? "default-dark" : "default-light"
-        }
-        let cacheKeyStr = "\(resolvedKey):\(isDark ? 1 : 0):\(normLang):\(utf16Len):\(code.hashValue)"
+        let utf16Len = id.utf16Len
+        let normLang = id.normLang
+        let resolvedKey = id.resolvedKey
+        let cacheKeyStr = id.cacheKeyStr
         let cacheKey = cacheKeyStr as NSString
         if let hit = cache.object(forKey: cacheKey), hit.source == code {
             return hit.attributed

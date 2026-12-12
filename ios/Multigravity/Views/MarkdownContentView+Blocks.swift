@@ -86,36 +86,20 @@ extension MarkdownContentView {
             
             // Code text — slice tall code blocks (>36 lines) into 30-line AttributedString chunks
             // so CoreAnimation never allocates monolithic >40MB @3x backing surfaces for huge code blocks.
+            // Highlight large uncached blocks off the main thread (aligned with Android ASYNC_HIGHLIGHT_CHAR_THRESHOLD).
             let resolvedCodeScale = codeScale ?? ((isShareExport ? 1.0 : AppSettings.shared.fontSizeScale.codeScale) * markdownFontScaleMultiplier)
-            let highlighted = CodeSyntaxHighlighter.highlight(
+            let codeFg = sharePreset.flatMap { $0.isDefaultStyle ? nil : $0.fg } ?? .primary
+            AsyncHighlightedCodeBodyView(
                 code: code,
                 language: lang,
                 isDark: sharePreset?.isDark ?? (colorScheme == .dark),
                 useNord: sharePreset?.id == "nord",
                 themeID: sharePreset?.storageKey,
-                isStreaming: isStreaming
+                isStreaming: isStreaming,
+                isShareExport: isShareExport,
+                codeScale: resolvedCodeScale,
+                codeFg: codeFg
             )
-            let codeFg = sharePreset.flatMap { $0.isDefaultStyle ? nil : $0.fg } ?? .primary
-            let chunks: [AttributedString] = isShareExport
-                ? [highlighted]
-                : Self.splitCodeAttributedByLines(highlighted, maxLinesPerChunk: 30, minLinesToSplit: 36)
-            ExportAwareHorizontalScroll {
-                if chunks.count <= 1 {
-                    Text(highlighted)
-                        .font(.system(size: 12.5 * resolvedCodeScale, design: .monospaced))
-                        .foregroundColor(codeFg)
-                        .padding(10)
-                } else {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(chunks.enumerated()), id: \.offset) { _, chunk in
-                            Text(chunk)
-                                .font(.system(size: 12.5 * resolvedCodeScale, design: .monospaced))
-                                .foregroundColor(codeFg)
-                        }
-                    }
-                    .padding(10)
-                }
-            }
             .environment(\.layoutDirection, .leftToRight)
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -200,7 +184,7 @@ extension MarkdownContentView {
         return (nil, false, raw)
     }
     
-    private static func splitCodeAttributedByLines(
+    fileprivate static func splitCodeAttributedByLines(
         _ attributed: AttributedString,
         maxLinesPerChunk: Int,
         minLinesToSplit: Int
@@ -449,12 +433,40 @@ private struct AutoTableLayout: Layout {
         var maxW = [CGFloat](repeating: 44, count: columnCount)
         var headerW = [CGFloat](repeating: 0, count: columnCount)
 
-        for (i, v) in subviews.enumerated() {
-            let c = i % columnCount
-            let singleW = ceil(v.sizeThatFits(.unspecified).width)
-            maxW[c] = max(maxW[c], singleW)
-            if hasHeader && i < columnCount {
-                headerW[c] = singleW
+        let totalRows = (subviews.count + columnCount - 1) / columnCount
+        let shouldSampleRows = !isShareExport && totalRows > 24
+        if shouldSampleRows {
+            // Sample header + first 16 data rows + last 8 rows to avoid O(totalCells) unbounded
+            // single-line intrinsic scans on massive 80+ row tables during first-frame layout.
+            let headRowLimit = min(totalRows, hasHeader ? 17 : 16)
+            let tailRowStart = max(headRowLimit, totalRows - 8)
+            for r in 0..<headRowLimit {
+                for c in 0..<columnCount {
+                    let i = r * columnCount + c
+                    guard i < subviews.count else { break }
+                    let singleW = ceil(subviews[i].sizeThatFits(.unspecified).width)
+                    maxW[c] = max(maxW[c], singleW)
+                    if hasHeader && i < columnCount {
+                        headerW[c] = singleW
+                    }
+                }
+            }
+            for r in tailRowStart..<totalRows {
+                for c in 0..<columnCount {
+                    let i = r * columnCount + c
+                    guard i < subviews.count else { break }
+                    let singleW = ceil(subviews[i].sizeThatFits(.unspecified).width)
+                    maxW[c] = max(maxW[c], singleW)
+                }
+            }
+        } else {
+            for (i, v) in subviews.enumerated() {
+                let c = i % columnCount
+                let singleW = ceil(v.sizeThatFits(.unspecified).width)
+                maxW[c] = max(maxW[c], singleW)
+                if hasHeader && i < columnCount {
+                    headerW[c] = singleW
+                }
             }
         }
 
@@ -577,6 +589,99 @@ private struct AutoTableLayout: Layout {
                 x += widths[c]
             }
             y += h
+        }
+    }
+}
+
+private struct AsyncHighlightedCodeBodyView: View {
+    let code: String
+    let language: String
+    let isDark: Bool
+    let useNord: Bool
+    let themeID: String?
+    let isStreaming: Bool
+    let isShareExport: Bool
+    let codeScale: CGFloat
+    let codeFg: Color
+
+    @State private var asyncHighlighted: AttributedString? = nil
+    @State private var asyncHighlightKey: String = ""
+
+    private var highlightIdentity: String {
+        "\(language)|\(isDark ? 1 : 0)|\(useNord ? 1 : 0)|\(themeID ?? "")|\(code.utf16.count)|\(code.hashValue)"
+    }
+
+    private var synchronousOrCachedAttributed: AttributedString? {
+        if let cached = CodeSyntaxHighlighter.cachedHighlight(
+            code: code,
+            language: language,
+            isDark: isDark,
+            useNord: useNord,
+            themeID: themeID,
+            isStreaming: isStreaming
+        ) {
+            return cached
+        }
+        if isShareExport || isStreaming || code.utf16.count < CodeSyntaxHighlighter.asyncHighlightUTF16Threshold {
+            return CodeSyntaxHighlighter.highlight(
+                code: code,
+                language: language,
+                isDark: isDark,
+                useNord: useNord,
+                themeID: themeID,
+                isStreaming: isStreaming
+            )
+        }
+        return nil
+    }
+
+    var body: some View {
+        let syncAttr = synchronousOrCachedAttributed
+        let key = highlightIdentity
+        let displayed: AttributedString = syncAttr
+            ?? (asyncHighlightKey == key ? asyncHighlighted : nil)
+            ?? AttributedString(code)
+        let chunks: [AttributedString] = isShareExport
+            ? [displayed]
+            : MarkdownContentView.splitCodeAttributedByLines(displayed, maxLinesPerChunk: 30, minLinesToSplit: 36)
+
+        ExportAwareHorizontalScroll {
+            if chunks.count <= 1 {
+                Text(displayed)
+                    .font(.system(size: 12.5 * codeScale, design: .monospaced))
+                    .foregroundColor(codeFg)
+                    .padding(10)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(chunks.enumerated()), id: \.offset) { _, chunk in
+                        Text(chunk)
+                            .font(.system(size: 12.5 * codeScale, design: .monospaced))
+                            .foregroundColor(codeFg)
+                    }
+                }
+                .padding(10)
+            }
+        }
+        .task(id: syncAttr == nil ? key : "") {
+            guard syncAttr == nil else { return }
+            let src = code
+            let lang = language
+            let dark = isDark
+            let nord = useNord
+            let tid = themeID
+            let result = await Task.detached(priority: .userInitiated) {
+                CodeSyntaxHighlighter.highlight(
+                    code: src,
+                    language: lang,
+                    isDark: dark,
+                    useNord: nord,
+                    themeID: tid,
+                    isStreaming: false
+                )
+            }.value
+            guard !Task.isCancelled else { return }
+            asyncHighlightKey = key
+            asyncHighlighted = result
         }
     }
 }
