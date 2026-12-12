@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// Kind of inline highlighted span registered for one-tap copy inside rich Markdown text.
 nonisolated enum InlineCopyKind: String, Equatable, Hashable, Sendable {
@@ -328,54 +329,302 @@ func performInlineCopy(_ entry: InlineCopyEntry) {
     CopiedHUD.show(entry.kind == .code ? String(localized: "已复制代码") : String(localized: "已复制高亮文本"))
 }
 
+/// Passive window-level touch tracker that records the latest finger-down location in window
+/// coordinates without ever entering UIKit's active gesture graph (`shouldReceive` returns `false`).
+/// Used so `.externalLinkActionDialog` anchors its popover arrow directly onto the tapped link
+/// instead of drifting to the center/top of the full-screen container on iOS 26+.
+@MainActor
+private final class ExternalLinkTapLocationTracker {
+    static let shared = ExternalLinkTapLocationTracker()
+
+    private var lastWindowID: ObjectIdentifier?
+    private var lastPointInWindow: CGPoint?
+    private var lastTouchTimestamp: CFAbsoluteTime = 0
+
+    private init() {}
+
+    func installIfNeeded(on window: UIWindow) {
+        let alreadyInstalled = (window.gestureRecognizers ?? []).contains {
+            $0 is PassiveLinkTapLocationRecognizer
+        }
+        guard !alreadyInstalled else { return }
+        let recognizer = PassiveLinkTapLocationRecognizer { [weak self] point, timestamp, touchedWindow in
+            self?.recordTouch(point: point, timestamp: timestamp, in: touchedWindow)
+        }
+        window.addGestureRecognizer(recognizer)
+    }
+
+    func recentTouchPoint(in window: UIWindow, maxAge: CFAbsoluteTime = 2.5) -> CGPoint? {
+        guard !UIAccessibility.isVoiceOverRunning else { return nil }
+        guard lastWindowID == ObjectIdentifier(window),
+              let point = lastPointInWindow,
+              CFAbsoluteTimeGetCurrent() - lastTouchTimestamp <= maxAge else {
+            return nil
+        }
+        return point
+    }
+
+    private func recordTouch(point: CGPoint, timestamp: CFAbsoluteTime, in window: UIWindow) {
+        lastWindowID = ObjectIdentifier(window)
+        lastPointInWindow = point
+        lastTouchTimestamp = timestamp
+    }
+}
+
+private final class PassiveLinkTapLocationRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    private let onTouch: (CGPoint, CFAbsoluteTime, UIWindow) -> Void
+
+    init(onTouch: @escaping (CGPoint, CFAbsoluteTime, UIWindow) -> Void) {
+        self.onTouch = onTouch
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        requiresExclusiveTouchType = false
+        delegate = self
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if let window = (view as? UIWindow) ?? view?.window {
+            onTouch(touch.location(in: window), CFAbsoluteTimeGetCurrent(), window)
+        }
+        // Returning false keeps this recognizer completely outside UIKit's active gesture graph:
+        // zero touchesMoved callbacks during 120Hz scrolling and zero conflict with ScrollView,
+        // SwipeBack, LongPress, ContextMenu, or SwiftUI Text link taps.
+        return false
+    }
+}
+
+/// Invisible UIKit bridge inside the overlay container that:
+/// 1. Installs `ExternalLinkTapLocationTracker` on the hosting `UIWindow` on attach;
+/// 2. Exposes exact `UIWindow -> overlay local` coordinate conversion (accurate inside full-screen
+///    `NavigationStack` views as well as modal `.sheet` cards where SwiftUI `.global` differs from window coordinates).
+private struct ExternalLinkAnchorCoordinateBridge: UIViewRepresentable {
+    final class ProbeView: UIView {
+        var onAttach: ((ProbeView) -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let window {
+                ExternalLinkTapLocationTracker.shared.installIfNeeded(on: window)
+            }
+            onAttach?(self)
+        }
+
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            nil
+        }
+
+        func resolveLocalAnchorPoint() -> (point: CGPoint, overlayWidth: CGFloat, isTouchAnchored: Bool)? {
+            guard bounds.width > 0, bounds.height > 0 else { return nil }
+            if let window,
+               let windowPoint = ExternalLinkTapLocationTracker.shared.recentTouchPoint(in: window) {
+                let local = convert(windowPoint, from: window)
+                let hInset = min(20, bounds.width * 0.1)
+                let vInset = min(16, bounds.height * 0.1)
+                let clampedX = min(max(local.x, bounds.minX + hInset), bounds.maxX - hInset)
+                let clampedY = min(max(local.y, bounds.minY + vInset), bounds.maxY - vInset)
+                return (CGPoint(x: clampedX, y: clampedY), bounds.width, true)
+            }
+            return (CGPoint(x: bounds.midX, y: bounds.midY), bounds.width, false)
+        }
+    }
+
+    let onBindProbe: (ProbeView) -> Void
+    let onWindowAttach: (ProbeView) -> Void
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.onAttach = onWindowAttach
+        onBindProbe(view)
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        uiView.onAttach = onWindowAttach
+        if let window = uiView.window {
+            ExternalLinkTapLocationTracker.shared.installIfNeeded(on: window)
+        }
+        onBindProbe(uiView)
+    }
+}
+
+/// Isolated child overlay owning the positioned anchor frame and native `.confirmationDialog`
+/// so anchor coordinate updates never trigger re-evaluation of the host view (`ChatView` / `MarkdownViewerSheet`).
+private struct ExternalLinkAnchoredDialogOverlay: View {
+    @Binding var pending: PendingExternalLink?
+    let onOpen: (URL) -> Void
+
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var probeRef = ProbeReference()
+    @State private var anchorPoint: CGPoint = .zero
+    @State private var overlayWidth: CGFloat = 0
+    @State private var hasAnchorPoint: Bool = false
+    @State private var presentedLink: PendingExternalLink? = nil
+    @State private var scheduledLinkID: UUID? = nil
+
+    private final class ProbeReference {
+        weak var view: ExternalLinkAnchorCoordinateBridge.ProbeView?
+    }
+
+    // Tight ~20pt tall box centered on the tapped text line so the popover arrow points
+    // right at the top (or bottom when near the nav bar) edge of the link rather than drifting away.
+    private let anchorWidth: CGFloat = 4
+    private let anchorHeight: CGFloat = 20
+
+    private var anchorLeadingPadding: CGFloat {
+        guard hasAnchorPoint else { return 0 }
+        let logicalX: CGFloat
+        if layoutDirection == .rightToLeft, overlayWidth > 0 {
+            logicalX = overlayWidth - anchorPoint.x
+        } else {
+            logicalX = anchorPoint.x
+        }
+        return max(0, logicalX - anchorWidth * 0.5)
+    }
+
+    private var anchorTopPadding: CGFloat {
+        guard hasAnchorPoint else { return 0 }
+        return max(0, anchorPoint.y - anchorHeight * 0.5)
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ExternalLinkAnchorCoordinateBridge(
+                onBindProbe: { probe in
+                    probeRef.view = probe
+                },
+                onWindowAttach: { probe in
+                    probeRef.view = probe
+                    DispatchQueue.main.async {
+                        if let active = pending, presentedLink?.id != active.id, scheduledLinkID != active.id {
+                            stagePresentation(for: active)
+                        }
+                    }
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
+
+            Color.clear
+                .frame(width: anchorWidth, height: anchorHeight)
+                .allowsHitTesting(false)
+                .confirmationDialog(
+                    String(localized: "外部链接操作"),
+                    isPresented: Binding(
+                        get: { presentedLink != nil },
+                        set: { isPresented in
+                            if !isPresented {
+                                let dismissedID = presentedLink?.id
+                                presentedLink = nil
+                                if let dismissedID, pending?.id == dismissedID {
+                                    pending = nil
+                                }
+                            }
+                        }
+                    ),
+                    titleVisibility: .visible,
+                    presenting: presentedLink
+                ) { link in
+                    Button(String(localized: "打开链接")) {
+                        let targetURL = link.url
+                        presentedLink = nil
+                        if pending?.id == link.id {
+                            pending = nil
+                        }
+                        // Defer slightly past UIAlertController's dismissal transition so SwiftUI .sheet
+                        // presentations (SafariWebViewSheet / GitHubPRDetailSheet) are never dropped by UIKit.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                            onOpen(targetURL)
+                        }
+                    }
+                    Button(String(localized: "复制链接")) {
+                        presentedLink = nil
+                        if pending?.id == link.id {
+                            pending = nil
+                        }
+                        UIPasteboard.general.string = link.url.absoluteString
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        CopiedHUD.show(String(localized: "已复制链接"))
+                    }
+                    if link.shouldOfferCopyTitle,
+                       let title = link.displayTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !title.isEmpty {
+                        Button(String(localized: "复制文字")) {
+                            presentedLink = nil
+                            if pending?.id == link.id {
+                                pending = nil
+                            }
+                            UIPasteboard.general.string = title
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            CopiedHUD.show(String(localized: "已复制"))
+                        }
+                    }
+                    Button(String(localized: "取消"), role: .cancel) {
+                        presentedLink = nil
+                        if pending?.id == link.id {
+                            pending = nil
+                        }
+                    }
+                } message: { link in
+                    Text(link.url.absoluteString)
+                }
+                .padding(.leading, anchorLeadingPadding)
+                .padding(.top, anchorTopPadding)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(false)
+        .onChange(of: pending) { _, newValue in
+            guard let link = newValue else {
+                scheduledLinkID = nil
+                presentedLink = nil
+                return
+            }
+            stagePresentation(for: link)
+        }
+        .onDisappear {
+            scheduledLinkID = nil
+            presentedLink = nil
+        }
+    }
+
+    private func stagePresentation(for link: PendingExternalLink) {
+        if let resolved = probeRef.view?.resolveLocalAnchorPoint() {
+            anchorPoint = resolved.point
+            overlayWidth = resolved.overlayWidth
+            hasAnchorPoint = true
+        }
+        // Defer ~1 frame so SwiftUI commits the repositioned 4x20 anchor's layout frame
+        // BEFORE UIKit snapshots the popover's sourceRect (eliminating stale-anchor jumps).
+        scheduledLinkID = link.id
+        if presentedLink != nil && presentedLink?.id != link.id {
+            presentedLink = nil
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
+            guard scheduledLinkID == link.id, pending?.id == link.id else { return }
+            scheduledLinkID = nil
+            presentedLink = link
+        }
+    }
+}
+
 private struct ExternalLinkActionDialogModifier: ViewModifier {
     @Binding var pending: PendingExternalLink?
     let onOpen: (URL) -> Void
 
     func body(content: Content) -> some View {
-        content.confirmationDialog(
-            String(localized: "外部链接操作"),
-            isPresented: Binding(
-                get: { pending != nil },
-                set: { isPresented in
-                    if !isPresented {
-                        pending = nil
-                    }
-                }
-            ),
-            titleVisibility: .visible,
-            presenting: pending
-        ) { link in
-            Button(String(localized: "打开链接")) {
-                let targetURL = link.url
-                pending = nil
-                // Defer slightly past UIAlertController's dismissal transition so SwiftUI .sheet
-                // presentations (SafariWebViewSheet / GitHubPRDetailSheet) are never dropped by UIKit.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
-                    onOpen(targetURL)
-                }
-            }
-            Button(String(localized: "复制链接")) {
-                pending = nil
-                UIPasteboard.general.string = link.url.absoluteString
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                CopiedHUD.show(String(localized: "已复制链接"))
-            }
-            if link.shouldOfferCopyTitle,
-               let title = link.displayTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !title.isEmpty {
-                Button(String(localized: "复制文字")) {
-                    pending = nil
-                    UIPasteboard.general.string = title
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    CopiedHUD.show(String(localized: "已复制"))
-                }
-            }
-            Button(String(localized: "取消"), role: .cancel) {
-                pending = nil
-            }
-        } message: { link in
-            Text(link.url.absoluteString)
+        content.overlay(alignment: .topLeading) {
+            ExternalLinkAnchoredDialogOverlay(pending: $pending, onOpen: onOpen)
         }
     }
 }
