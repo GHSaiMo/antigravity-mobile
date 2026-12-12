@@ -547,25 +547,32 @@ func (p *Proxy) fetchAllTrajectoriesEntriesMaxAge(ctx context.Context, port int,
 	}
 	s.mu.Unlock()
 
-	_, idx, err := p.fetchAllTrajectoriesMaxAgeOpts(ctx, port, token, maxAge, false)
+	_, entries, idx, err := p.fetchAllTrajectoriesMaxAgeInternal(ctx, port, token, maxAge, false, true)
 	if err != nil {
 		return nil, nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.entries != nil {
-		cp := make(map[string]json.RawMessage, len(s.entries))
-		for k, v := range s.entries {
-			cp[k] = v
-		}
-		return cp, s.parsed, nil
+	return entries, idx, nil
+}
+
+func cloneRawEntriesMap(src map[string]json.RawMessage) map[string]json.RawMessage {
+	if src == nil {
+		return nil
 	}
-	return nil, idx, nil
+	cp := make(map[string]json.RawMessage, len(src))
+	for k, v := range src {
+		cp[k] = v
+	}
+	return cp
 }
 
 func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, token string, maxAge time.Duration, needBody bool) ([]byte, *allTrajectoriesParsed, error) {
+	body, _, idx, err := p.fetchAllTrajectoriesMaxAgeInternal(ctx, port, token, maxAge, needBody, false)
+	return body, idx, err
+}
+
+func (p *Proxy) fetchAllTrajectoriesMaxAgeInternal(ctx context.Context, port int, token string, maxAge time.Duration, needBody bool, needEntries bool) ([]byte, map[string]json.RawMessage, *allTrajectoriesParsed, error) {
 	if port == 0 {
-		return nil, nil, fmt.Errorf("antigravity upstream not connected")
+		return nil, nil, nil, fmt.Errorf("antigravity upstream not connected")
 	}
 	s := &p.allTrajectories
 
@@ -574,10 +581,7 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, to
 		if needBody && s.body == nil && s.entries != nil {
 			// Copy map header under lock and marshal outside s.mu so large 500+ session
 			// serialization never stalls concurrent readers or reactive summary updates.
-			entriesCopy := make(map[string]json.RawMessage, len(s.entries))
-			for k, v := range s.entries {
-				entriesCopy[k] = v
-			}
+			entriesCopy := cloneRawEntriesMap(s.entries)
 			var sorted []string
 			if s.parsed != nil {
 				sorted = s.parsed.sortedIDs
@@ -591,11 +595,18 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, to
 				s.body = marshaled
 			}
 			s.mu.Unlock()
-			return marshaled, idx, nil
+			if !needEntries {
+				entriesCopy = nil
+			}
+			return marshaled, entriesCopy, idx, nil
 		}
 		b, idx := s.body, s.parsed
+		var entriesCopy map[string]json.RawMessage
+		if needEntries {
+			entriesCopy = cloneRawEntriesMap(s.entries)
+		}
 		s.mu.Unlock()
-		return b, idx, nil
+		return b, entriesCopy, idx, nil
 	}
 	f := s.flight
 	if f == nil {
@@ -657,18 +668,27 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, to
 	select {
 	case <-f.done:
 		if f.err != nil {
-			return nil, nil, f.err
+			return nil, nil, nil, f.err
+		}
+		var entriesCopy map[string]json.RawMessage
+		if needEntries && f.entries != nil {
+			s.mu.Lock()
+			entriesCopy = cloneRawEntriesMap(f.entries)
+			s.mu.Unlock()
 		}
 		if needBody && f.body == nil && f.entries != nil {
 			s.mu.Lock()
 			if s.body != nil && s.port == port && s.token == token {
 				b, idx := s.body, s.parsed
+				if needEntries && s.entries != nil {
+					entriesCopy = cloneRawEntriesMap(s.entries)
+				}
 				s.mu.Unlock()
-				return b, idx, nil
+				return b, entriesCopy, idx, nil
 			}
-			entriesCopy := make(map[string]json.RawMessage, len(f.entries))
-			for k, v := range f.entries {
-				entriesCopy[k] = v
+			marshalEntries := entriesCopy
+			if marshalEntries == nil {
+				marshalEntries = cloneRawEntriesMap(f.entries)
 			}
 			var sorted []string
 			if f.parsed != nil {
@@ -676,17 +696,17 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, to
 			}
 			genAtRead := s.gen
 			s.mu.Unlock()
-			marshaled := marshalTrajectorySummariesMap(entriesCopy, sorted)
+			marshaled := marshalTrajectorySummariesMap(marshalEntries, sorted)
 			s.mu.Lock()
 			if f.cached && s.gen == genAtRead && s.gen == f.resultGen && s.port == port && s.token == token && f.port == port && f.token == token && s.body == nil && s.entries != nil {
 				s.body = marshaled
 			}
 			s.mu.Unlock()
-			return marshaled, f.parsed, nil
+			return marshaled, entriesCopy, f.parsed, nil
 		}
-		return f.body, f.parsed, nil
+		return f.body, entriesCopy, f.parsed, nil
 	case <-ctx.Done():
-		return nil, nil, ctx.Err()
+		return nil, nil, nil, ctx.Err()
 	}
 }
 

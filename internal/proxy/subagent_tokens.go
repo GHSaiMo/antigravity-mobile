@@ -364,6 +364,7 @@ func (p *Proxy) fetchSubagentLiveUsageCtx(ctx context.Context, subID string, por
 
 	reqOffset := 0
 	var prevSteps []sessionStepUsage
+	var prevUsage *cockpit.ConversationSessionUsage
 	subagentLiveUsageMu.Lock()
 	if ent, ok := subagentLiveUsageCache[subID]; ok {
 		if time.Since(ent.at) < ttl {
@@ -373,6 +374,7 @@ func (p *Proxy) fetchSubagentLiveUsageCtx(ctx context.Context, subID string, por
 		}
 		reqOffset = ent.nextOffset
 		prevSteps = ent.steps
+		prevUsage = ent.usage
 	}
 	subagentLiveUsageMu.Unlock()
 
@@ -423,6 +425,10 @@ func (p *Proxy) fetchSubagentLiveUsageCtx(ctx context.Context, subID string, por
 	if reqOffset > 0 && (!ok || item == nil || (!sum.hasMetrics && len(prevSteps) > 0)) {
 		reqOffset = 0
 		item, sum, ok = doQuery(0)
+	}
+	if !ok {
+		// Transient timeout or non-200 error: preserve previously cached usage/model instead of zeroing it.
+		return prevUsage
 	}
 
 	var resolved *cockpit.ConversationSessionUsage
@@ -592,11 +598,13 @@ func (p *Proxy) resolveSubagentRuntimeModelLive(subID string, isRunning bool, al
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode != http.StatusOK {
+		drainResponseBody(resp.Body)
+		return staleModel
+	}
 	resolved := ""
-	if resp.StatusCode == http.StatusOK {
-		if item, _ := parseGeneratorMetadataDetailedWithOffset(resp.Body, 0); item != nil {
-			resolved = strings.TrimSpace(item.ModelName)
-		}
+	if item, _ := parseGeneratorMetadataDetailedWithOffset(resp.Body, 0); item != nil {
+		resolved = strings.TrimSpace(item.ModelName)
 	}
 	if resolved == "" && staleModel != "" {
 		resolved = staleModel

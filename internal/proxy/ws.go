@@ -1026,28 +1026,80 @@ var voiceUpgrader = websocket.Upgrader{
 // stripGatewayAuthQuery removes gateway-specific query authentication parameters
 // and normalizes string plan_model IDs/enums (e.g., "gemini-3.8-flash-high" or "MODEL_PLACEHOLDER_M318")
 // into the integer exa.codeium_common_pb.Model enum (1000 + N) expected by /voice/ws.
+func isGatewayAuthQueryParam(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "ticket", "token", "auth_token":
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeVoicePlanModelValue(pm string) string {
+	pm = strings.TrimSpace(pm)
+	if pm == "" {
+		return ""
+	}
+	if _, err := strconv.Atoi(pm); err != nil {
+		enumStr := resolveModelEnum(pm)
+		if suffix, ok := strings.CutPrefix(enumStr, "MODEL_PLACEHOLDER_M"); ok {
+			if n, err := strconv.Atoi(suffix); err == nil && n > 0 {
+				return strconv.Itoa(1000 + n)
+			}
+		}
+	}
+	return pm
+}
+
 func stripGatewayAuthQuery(rawQuery string) string {
 	if rawQuery == "" {
 		return ""
 	}
+	clean := url.Values{}
 	q, err := url.ParseQuery(rawQuery)
-	if err != nil {
-		return rawQuery
-	}
-	q.Del("ticket")
-	q.Del("token")
-	q.Del("auth_token")
-	if pm := strings.TrimSpace(q.Get("plan_model")); pm != "" {
-		if _, err := strconv.Atoi(pm); err != nil {
-			enumStr := resolveModelEnum(pm)
-			if suffix, ok := strings.CutPrefix(enumStr, "MODEL_PLACEHOLDER_M"); ok {
-				if n, err := strconv.Atoi(suffix); err == nil && n > 0 {
-					q.Set("plan_model", strconv.Itoa(1000+n))
-				}
+	if err == nil {
+		for k, vals := range q {
+			if isGatewayAuthQueryParam(k) {
+				continue
+			}
+			for _, v := range vals {
+				clean.Add(k, v)
 			}
 		}
+	} else {
+		// Fail closed on semicolon-delimited or malformed percent-escape queries: never return
+		// rawQuery verbatim where a gateway ticket/token/auth_token could leak upstream or into logs.
+		for _, part := range strings.FieldsFunc(rawQuery, func(r rune) bool { return r == '&' || r == ';' }) {
+			if part == "" {
+				continue
+			}
+			rawKey, rawVal, hasEq := strings.Cut(part, "=")
+			key, kErr := url.QueryUnescape(rawKey)
+			if kErr != nil || isGatewayAuthQueryParam(key) || isGatewayAuthQueryParam(rawKey) {
+				continue
+			}
+			if !hasEq {
+				clean.Add(key, "")
+				continue
+			}
+			val, vErr := url.QueryUnescape(rawVal)
+			if vErr != nil {
+				continue
+			}
+			clean.Add(key, val)
+		}
 	}
-	return q.Encode()
+	if pm := strings.TrimSpace(clean.Get("plan_model")); pm != "" {
+		clean.Set("plan_model", normalizeVoicePlanModelValue(pm))
+	}
+	return clean.Encode()
+}
+
+func redactURLQueryForLog(rawURL string) string {
+	if idx := strings.IndexByte(rawURL, '?'); idx >= 0 {
+		return rawURL[:idx] + "?[redacted]"
+	}
+	return rawURL
 }
 
 const (
@@ -1142,9 +1194,11 @@ var (
 func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 	cascadeID := strings.TrimSpace(r.URL.Query().Get("conversation_id"))
 	port, token := p.ActiveUpstream()
-	if cur := p.insp.Current(); cur != nil && cur.IsHealthy && cur.Port > 0 {
-		port = cur.Port
-		token = cur.CSRFToken
+	if p.insp != nil {
+		if cur := p.insp.Current(); cur != nil && cur.IsHealthy && cur.Port > 0 {
+			port = cur.Port
+			token = cur.CSRFToken
+		}
 	}
 	if port <= 0 {
 		http.Error(w, "Antigravity language_server unavailable", http.StatusServiceUnavailable)
@@ -1193,7 +1247,7 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 		if resp != nil && resp.StatusCode == http.StatusNotFound {
 			p.markVoiceRelayDisabled()
-			slog.Warn(fmt.Sprintf("[VoiceWS] Upstream /voice/ws returned 404 (%s): real-time voice relay is disabled on this backend (e.g. agy CLI remote-control serve); use streaming voice dictation instead", upstreamURL))
+			slog.Warn(fmt.Sprintf("[VoiceWS] Upstream /voice/ws returned 404 (%s): real-time voice relay is disabled on this backend (e.g. agy CLI remote-control serve); use streaming voice dictation instead", redactURLQueryForLog(upstreamURL)))
 			frame := encodeVoiceSessionFailedFrame(voiceFailureReasonRelayDisabled, voiceRelayDisabledDefaultMessage)
 			_ = clientConn.SetWriteDeadline(time.Now().Add(2 * time.Second))
 			_ = clientConn.WriteMessage(websocket.BinaryMessage, frame)
@@ -1204,7 +1258,7 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 			)
 			return
 		}
-		slog.Warn(fmt.Sprintf("[VoiceWS] Upstream dial failed (%s)", upstreamURL), "err", err)
+		slog.Warn(fmt.Sprintf("[VoiceWS] Upstream dial failed (%s)", redactURLQueryForLog(upstreamURL)), "err", err)
 		if resp != nil {
 			slog.Info(fmt.Sprintf("[VoiceWS] Upstream response status: %d", resp.StatusCode))
 		}
@@ -1350,7 +1404,7 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 		for {
 			msgType, data, err := upstreamConn.ReadMessage()
 			if err != nil {
-				if ce, ok := err.(*websocket.CloseError); ok {
+				if ce, ok := err.(*websocket.CloseError); ok && ce.Code >= 1000 && ce.Code < 5000 && ce.Code != websocket.CloseNoStatusReceived && ce.Code != websocket.CloseAbnormalClosure {
 					_ = voiceClientWriter.WriteClose(ce.Code, ce.Text, time.Second)
 				}
 				break

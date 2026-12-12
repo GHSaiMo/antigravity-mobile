@@ -768,7 +768,7 @@ func syncAntigravityAppStorageOnboarding(email string, isGCPToS *bool) {
 			slog.Warn("[Cockpit] failed to write app_storage.json for onboarding sync", "path", path, "err", err)
 			continue
 		}
-		slog.Info(fmt.Sprintf("[Cockpit] synced app_storage.json onboarding keys (%s, is_gcp_tos=%s) at %s", email, wantGCP, path))
+		slog.Info(fmt.Sprintf("[Cockpit] synced app_storage.json onboarding keys (%s, is_gcp_tos=%s) at %s", logx.MaskEmail(email), wantGCP, path))
 	}
 }
 
@@ -791,6 +791,9 @@ func waitLiveUserEmail(d time.Duration) (string, error) {
 
 var liveUserHTTPClient = &http.Client{
 	Timeout: 2 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
 	Transport: &http.Transport{
 		TLSClientConfig:     localtls.ClientConfig(),
 		DialContext:         localtls.DialContext,

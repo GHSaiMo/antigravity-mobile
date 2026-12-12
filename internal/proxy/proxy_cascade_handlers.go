@@ -436,9 +436,15 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		bodyBytes = data
 		cleanup = func() {} // no pool to return to
 	} else {
-		bodyBytes, cleanup, err = readBodyToPool(r.Body, maxBodySize)
+		bodyBytes, cleanup, err = readBodyToPool(r.Body, maxBodySize+1)
 		if err != nil {
 			http.Error(w, "Failed to read request body", http.StatusBadRequest)
+			return
+		}
+		if int64(len(bodyBytes)) > maxBodySize {
+			cleanup()
+			w.Header().Set(HeaderMgyError, ErrCodePayloadTooLarge)
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
 			return
 		}
 	}

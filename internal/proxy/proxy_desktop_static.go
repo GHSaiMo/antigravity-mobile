@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"antigravity-mobile/internal/e2ee"
@@ -59,6 +61,7 @@ type desktopStaticFlight struct {
 var (
 	desktopStaticCacheMu   sync.RWMutex
 	desktopStaticCache     = make(map[string]*desktopStaticCacheItem)
+	desktopStaticCacheGen  atomic.Uint64
 	desktopStaticFlightsMu sync.Mutex
 	desktopStaticFlights   = make(map[string]*desktopStaticFlight)
 
@@ -179,7 +182,15 @@ func newDesktopStaticCacheItem(contentType, etag string, rawBytes []byte, gzLeve
 }
 
 func putDesktopStaticCache(key string, item *desktopStaticCacheItem) {
+	putDesktopStaticCacheIfGen(key, item, desktopStaticCacheGen.Load())
+}
+
+func putDesktopStaticCacheIfGen(key string, item *desktopStaticCacheItem, expectGen uint64) {
 	desktopStaticCacheMu.Lock()
+	if desktopStaticCacheGen.Load() != expectGen {
+		desktopStaticCacheMu.Unlock()
+		return
+	}
 	if strings.HasPrefix(key, "/main.js:") {
 		// Cap distinct localized /main.js variants so language switching never pins multiple 5 MiB blobs.
 		for {
@@ -219,6 +230,7 @@ func putDesktopStaticCache(key string, item *desktopStaticCacheItem) {
 // ClearDesktopStaticCache clears cached static assets when the upstream instance changes.
 func ClearDesktopStaticCache() {
 	desktopStaticCacheMu.Lock()
+	desktopStaticCacheGen.Add(1)
 	desktopStaticCache = make(map[string]*desktopStaticCacheItem)
 	desktopStaticCacheMu.Unlock()
 
@@ -227,6 +239,16 @@ func ClearDesktopStaticCache() {
 	desktopIndexCachePort = 0
 	desktopIndexCacheToken = ""
 	desktopIndexCacheMu.Unlock()
+}
+
+// marshalSafeInlineJSString encodes s as a JSON string literal safe for embedding inside HTML <script> blocks
+// (encoding/json escapes <, >, &, U+2028, and U+2029 so </script> breakout is impossible).
+func marshalSafeInlineJSString(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return `""`
+	}
+	return string(b)
 }
 
 func buildMainJSVariant(rawUpstream []byte, lang string) *desktopStaticCacheItem {
@@ -242,6 +264,7 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 	if port == 0 || p.mediumClient == nil {
 		return
 	}
+	startGen := desktopStaticCacheGen.Load()
 	targetURL := fmt.Sprintf("https://127.0.0.1:%d/main.js", port)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -271,7 +294,7 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 
 	defaultLang := i18n.GetLang()
 	item := buildMainJSVariant(rawBytes, defaultLang)
-	putDesktopStaticCache("/main.js:"+defaultLang, item)
+	putDesktopStaticCacheIfGen("/main.js:"+defaultLang, item, startGen)
 	slog.Info(fmt.Sprintf("[Proxy] ⚡ Pre-warmed desktop main.js [%s] (%d KB gzip)", defaultLang, len(item.gzipBody)/1024))
 
 	// Proactively pre-warm GetAuthStatus and GetCascadeNuxes in background so initial desktop load has 0ms latency
@@ -560,6 +583,7 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 			desktopStaticFlightsMu.Unlock()
 
 			func() {
+				startGen := desktopStaticCacheGen.Load()
 				defer func() {
 					desktopStaticFlightsMu.Lock()
 					delete(desktopStaticFlights, flightKey)
@@ -621,7 +645,7 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 
 				if reqPath == "/main.js" {
 					built := buildMainJSVariant(rawBytes, lang)
-					putDesktopStaticCache(cacheKey, built)
+					putDesktopStaticCacheIfGen(cacheKey, built, startGen)
 					fl.item = built
 					fl.status = http.StatusOK
 					return
@@ -635,7 +659,7 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 				}
 
 				built := newDesktopStaticCacheItem(cType, etag, rawBytes, gzip.BestSpeed)
-				putDesktopStaticCache(cacheKey, built)
+				putDesktopStaticCacheIfGen(cacheKey, built, startGen)
 				fl.item = built
 				fl.status = http.StatusOK
 			}()
@@ -3030,7 +3054,8 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	htmlStr := string(bodyBytes)
 
 	// 1. Ensure fresh CSRF token is injected into window.__APP_CONFIG__
-	htmlStr = reDesktopCSRF.ReplaceAllString(htmlStr, fmt.Sprintf(`"csrfToken":%q`, effectiveToken))
+	safeTokenJSON := marshalSafeInlineJSString(effectiveToken)
+	htmlStr = reDesktopCSRF.ReplaceAllLiteralString(htmlStr, `"csrfToken":`+safeTokenJSON)
 
 	// Set cookie so ConnectRPC client and WebSocket can read it
 	http.SetCookie(w, &http.Cookie{
@@ -3146,7 +3171,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
     <style id="mgy-system-fonts-css">:root,body{--font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;--font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;}</style>
 ` + forceE2EEScript + `    <script src="/js/e2ee.js?v=10"></script>
     <script>
-      window.__MGY_DESKTOP_LANG__ = ` + strconv.Quote(lang) + `;
+      window.__MGY_DESKTOP_LANG__ = ` + marshalSafeInlineJSString(lang) + `;
       // Sync remote browser clock offset against this gateway host so live elapsed timers (0s / Thinking for Ns) never freeze when client/server clocks differ.
       (() => {
         const srvMs = __MGY_SRV_MS__;
@@ -3157,7 +3182,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
       // Ensure csrfToken cookie is present even when HTML was decrypted inside E2EE RPC (where Set-Cookie is stripped)
       (() => {
         try {
-          const tok = ` + strconv.Quote(effectiveToken) + `;
+          const tok = ` + safeTokenJSON + `;
           if (tok) {
             document.cookie = "csrfToken=" + encodeURIComponent(tok) + "; Path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
           }
@@ -3285,8 +3310,8 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
     </script>
     <script>` + themePresetFix + desktopRPCMuxJS + desktopSidecarIframeShimJS + `</script>
     <script defer src="/gateway/desktop-bundle.js?v=` + bundleVer + `"></script>`
-	if reDesktopFavicon.MatchString(htmlStr) {
-		htmlStr = reDesktopFavicon.ReplaceAllLiteralString(htmlStr, multigravityIconsMeta)
+	if loc := reDesktopFavicon.FindStringIndex(htmlStr); loc != nil {
+		htmlStr = htmlStr[:loc[0]] + multigravityIconsMeta + reDesktopFavicon.ReplaceAllString(htmlStr[loc[1]:], "")
 	} else {
 		htmlStr = strings.Replace(htmlStr, "<head>", "<head>\n"+multigravityIconsMeta, 1)
 	}

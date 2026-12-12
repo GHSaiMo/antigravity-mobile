@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -239,6 +241,50 @@ func isBlockedAIAssistIP(ip net.IP) bool {
 	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
 }
 
+// parseAIAssistIP parses canonical IPv4/IPv6 literals (including zoned IPv6 such as fe80::1%en0
+// or ::1%lo0) and returns the zone-stripped net.IP.
+func parseAIAssistIP(host string) (net.IP, bool) {
+	h := normalizeAIAssistHost(host)
+	if h == "" {
+		return nil, false
+	}
+	if addr, err := netip.ParseAddr(h); err == nil {
+		clean := addr.WithZone("").Unmap()
+		return net.IP(clean.AsSlice()), true
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		return ip, true
+	}
+	return nil, false
+}
+
+// isNonCanonicalNumericIPv4Host detects alternative inet_aton IPv4 encodings (single decimal
+// integer like 2852039166, hex 0x7f000001, octal 0177.0.0.1, or short forms like 127.1) that
+// Go's net.ParseIP rejects as hostnames while OS resolvers/proxies may still resolve to IPs.
+func isNonCanonicalNumericIPv4Host(host string) bool {
+	h := normalizeAIAssistHost(host)
+	if h == "" || strings.Contains(h, ":") {
+		return false
+	}
+	if _, err := netip.ParseAddr(h); err == nil {
+		return false
+	}
+	labels := strings.Split(h, ".")
+	if len(labels) == 0 || len(labels) > 4 {
+		return false
+	}
+	for _, lbl := range labels {
+		if lbl == "" {
+			return false
+		}
+		// Check base 10 / 0x hex / 0 octal numeric labels.
+		if _, err := strconv.ParseUint(lbl, 0, 64); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func isLoopbackAIAssistHost(host string) bool {
 	h := normalizeAIAssistHost(host)
 	if h == "" {
@@ -247,7 +293,7 @@ func isLoopbackAIAssistHost(host string) bool {
 	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
 		return true
 	}
-	if ip := net.ParseIP(h); ip != nil {
+	if ip, ok := parseAIAssistIP(h); ok {
 		return ip.IsLoopback() || ip.IsUnspecified()
 	}
 	return false
@@ -273,10 +319,78 @@ func checkAIAssistResolvedIPs(ips []net.IPAddr, port int, isProtectedPort func(i
 	return nil
 }
 
+type guardedAIAssistRoundTripper struct {
+	directTransport *http.Transport
+	dialer          *net.Dialer
+	isProtectedPort func(int) bool
+	proxyFunc       func(*http.Request) (*url.URL, error)
+}
+
+func orderIPsV4First(ips []net.IPAddr) []net.IPAddr {
+	var v4, v6 []net.IPAddr
+	for _, ipa := range ips {
+		if ipa.IP.To4() != nil {
+			v4 = append(v4, ipa)
+		} else {
+			v6 = append(v6, ipa)
+		}
+	}
+	return append(v4, v6...)
+}
+
 func newGuardedAIAssistClient(isProtectedPort func(int) bool) *http.Client {
 	dialer := &net.Dialer{
 		Timeout:   10 * time.Second,
 		KeepAlive: 30 * time.Second,
+	}
+	directTr := &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, portStr, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			port, err := strconv.Atoi(portStr)
+			if err != nil || port <= 0 || port > 65535 {
+				return nil, fmt.Errorf("invalid target port %q", portStr)
+			}
+			normHost := normalizeAIAssistHost(host)
+			if isBlockedMetadataHost(normHost) {
+				return nil, fmt.Errorf("access to cloud metadata host %q is forbidden", normHost)
+			}
+			if isNonCanonicalNumericIPv4Host(normHost) {
+				return nil, fmt.Errorf("non-canonical numeric IP host %q is forbidden", normHost)
+			}
+			var ips []net.IPAddr
+			if ip, ok := parseAIAssistIP(normHost); ok {
+				ips = []net.IPAddr{{IP: ip}}
+			} else {
+				resolved, lookupErr := net.DefaultResolver.LookupIPAddr(ctx, normHost)
+				if lookupErr != nil {
+					return nil, lookupErr
+				}
+				if len(resolved) == 0 {
+					return nil, fmt.Errorf("no IP addresses resolved for %q", normHost)
+				}
+				ips = resolved
+			}
+			if chkErr := checkAIAssistResolvedIPs(ips, port, isProtectedPort); chkErr != nil {
+				return nil, chkErr
+			}
+			// Pin dial strictly to the already-validated IP literal(s) to prevent DNS rebinding.
+			var lastErr error
+			for _, ipa := range orderIPsV4First(ips) {
+				conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ipa.IP.String(), portStr))
+				if dialErr == nil {
+					return conn, nil
+				}
+				lastErr = dialErr
+			}
+			return nil, lastErr
+		},
+		MaxIdleConns:        16,
+		MaxIdleConnsPerHost: 8,
+		IdleConnTimeout:     60 * time.Second,
 	}
 	return &http.Client{
 		Timeout: 25 * time.Second,
@@ -285,108 +399,163 @@ func newGuardedAIAssistClient(isProtectedPort func(int) bool) *http.Client {
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
-		Transport: &http.Transport{
-			Proxy: func(req *http.Request) (*url.URL, error) {
-				if req == nil || req.URL == nil {
-					return nil, nil
-				}
-				host := normalizeAIAssistHost(req.URL.Hostname())
-				if isBlockedMetadataHost(host) {
-					return nil, fmt.Errorf("access to cloud metadata host %q is forbidden", host)
-				}
-				port := defaultPortForScheme(req.URL.Scheme)
-				if portStr := req.URL.Port(); portStr != "" {
-					if pn, err := strconv.Atoi(portStr); err == nil && pn > 0 && pn <= 65535 {
-						port = pn
-					}
-				}
-				if ip := net.ParseIP(host); ip != nil {
-					if isBlockedAIAssistIP(ip) {
-						return nil, fmt.Errorf("access to blocked IP %q is forbidden", host)
-					}
-					if ip.IsLoopback() {
-						if isProtectedPort != nil && isProtectedPort(port) {
-							return nil, fmt.Errorf("access to protected internal service port %d is forbidden", port)
-						}
-						return nil, nil
-					}
-					if ip.IsPrivate() {
-						return nil, nil
-					}
-				}
-				if isLoopbackAIAssistHost(host) {
-					if isProtectedPort != nil && isProtectedPort(port) {
-						return nil, fmt.Errorf("access to protected internal service port %d is forbidden", port)
-					}
-					return nil, nil
-				}
-				proxyURL, err := http.ProxyFromEnvironment(req)
-				if err != nil || proxyURL == nil {
-					return proxyURL, err
-				}
-				// Before handing off to an upstream HTTP_PROXY, resolve the target hostname
-				// locally so DNS names pointing to metadata or protected loopback ports cannot
-				// bypass DialContext checks via the proxy.
-				lookupCtx, cancel := context.WithTimeout(req.Context(), 3*time.Second)
-				ips, lookupErr := net.DefaultResolver.LookupIPAddr(lookupCtx, host)
-				cancel()
-				if lookupErr == nil && len(ips) > 0 {
-					if chkErr := checkAIAssistResolvedIPs(ips, port, isProtectedPort); chkErr != nil {
-						return nil, chkErr
-					}
-					for _, ipa := range ips {
-						if ipa.IP.IsLoopback() {
-							return nil, nil
-						}
-					}
-				}
-				return proxyURL, nil
-			},
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				host, portStr, err := net.SplitHostPort(addr)
-				if err != nil {
-					return nil, err
-				}
-				port, err := strconv.Atoi(portStr)
-				if err != nil || port <= 0 || port > 65535 {
-					return nil, fmt.Errorf("invalid target port %q", portStr)
-				}
-				normHost := normalizeAIAssistHost(host)
-				if isBlockedMetadataHost(normHost) {
-					return nil, fmt.Errorf("access to cloud metadata host %q is forbidden", normHost)
-				}
-				var ips []net.IPAddr
-				if ip := net.ParseIP(normHost); ip != nil {
-					ips = []net.IPAddr{{IP: ip}}
-				} else {
-					resolved, lookupErr := net.DefaultResolver.LookupIPAddr(ctx, normHost)
-					if lookupErr != nil {
-						return nil, lookupErr
-					}
-					if len(resolved) == 0 {
-						return nil, fmt.Errorf("no IP addresses resolved for %q", normHost)
-					}
-					ips = resolved
-				}
-				if chkErr := checkAIAssistResolvedIPs(ips, port, isProtectedPort); chkErr != nil {
-					return nil, chkErr
-				}
-				// Pin dial strictly to the already-validated IP literal(s) to prevent DNS rebinding.
-				var lastErr error
-				for _, ipa := range ips {
-					conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ipa.IP.String(), portStr))
-					if dialErr == nil {
-						return conn, nil
-					}
-					lastErr = dialErr
-				}
-				return nil, lastErr
-			},
-			MaxIdleConns:        16,
-			MaxIdleConnsPerHost: 8,
-			IdleConnTimeout:     60 * time.Second,
+		Transport: &guardedAIAssistRoundTripper{
+			directTransport: directTr,
+			dialer:          dialer,
+			isProtectedPort: isProtectedPort,
+			proxyFunc:       http.ProxyFromEnvironment,
 		},
 	}
+}
+
+func (rt *guardedAIAssistRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req == nil || req.URL == nil {
+		return nil, fmt.Errorf("invalid request URL")
+	}
+	origHostname := req.URL.Hostname()
+	host := normalizeAIAssistHost(origHostname)
+	if isBlockedMetadataHost(host) {
+		return nil, fmt.Errorf("access to cloud metadata host %q is forbidden", host)
+	}
+	port := defaultPortForScheme(req.URL.Scheme)
+	if portStr := req.URL.Port(); portStr != "" {
+		if pn, err := strconv.Atoi(portStr); err == nil && pn > 0 && pn <= 65535 {
+			port = pn
+		}
+	}
+	if isNonCanonicalNumericIPv4Host(host) {
+		return nil, fmt.Errorf("non-canonical numeric IP host %q is forbidden", host)
+	}
+	if ip, ok := parseAIAssistIP(host); ok {
+		if isBlockedAIAssistIP(ip) {
+			return nil, fmt.Errorf("access to blocked IP %q is forbidden", host)
+		}
+		if ip.IsLoopback() {
+			if rt.isProtectedPort != nil && rt.isProtectedPort(port) {
+				return nil, fmt.Errorf("access to protected internal service port %d is forbidden", port)
+			}
+			return rt.directTransport.RoundTrip(req)
+		}
+		if ip.IsPrivate() {
+			return rt.directTransport.RoundTrip(req)
+		}
+	}
+	if isLoopbackAIAssistHost(host) {
+		if rt.isProtectedPort != nil && rt.isProtectedPort(port) {
+			return nil, fmt.Errorf("access to protected internal service port %d is forbidden", port)
+		}
+		return rt.directTransport.RoundTrip(req)
+	}
+
+	pfn := rt.proxyFunc
+	if pfn == nil {
+		pfn = http.ProxyFromEnvironment
+	}
+	proxyURL, err := pfn(req)
+	if err != nil {
+		return nil, err
+	}
+	if proxyURL == nil {
+		return rt.directTransport.RoundTrip(req)
+	}
+
+	// Resolve locally once and pin the validated IP literal when forwarding through HTTP_PROXY/HTTPS_PROXY
+	// so the upstream proxy never re-resolves DNS (eliminating TTL=0 DNS-rebinding & split-horizon bypasses).
+	var ips []net.IPAddr
+	if ip, ok := parseAIAssistIP(host); ok {
+		ips = []net.IPAddr{{IP: ip}}
+	} else {
+		lookupCtx, cancel := context.WithTimeout(req.Context(), 3*time.Second)
+		resolved, lookupErr := net.DefaultResolver.LookupIPAddr(lookupCtx, host)
+		cancel()
+		if lookupErr != nil || len(resolved) == 0 {
+			if lookupErr != nil {
+				return nil, fmt.Errorf("failed to resolve host %q before proxy handoff: %w", host, lookupErr)
+			}
+			return nil, fmt.Errorf("no IP addresses resolved for %q before proxy handoff", host)
+		}
+		ips = resolved
+	}
+	if chkErr := checkAIAssistResolvedIPs(ips, port, rt.isProtectedPort); chkErr != nil {
+		return nil, chkErr
+	}
+	for _, ipa := range ips {
+		if ipa.IP.IsLoopback() || ipa.IP.IsPrivate() {
+			// Bypass upstream proxy for loopback/private targets so directTransport dials the validated IP.
+			return rt.directTransport.RoundTrip(req)
+		}
+	}
+
+	portStr := strconv.Itoa(port)
+	origHostHeader := req.Host
+	if origHostHeader == "" {
+		origHostHeader = req.URL.Host
+	}
+	ordered := orderIPsV4First(ips)
+	var lastErr error
+	for idx, ipa := range ordered {
+		if req.Context().Err() != nil {
+			return nil, req.Context().Err()
+		}
+		pinnedReq := req.Clone(req.Context())
+		if idx > 0 && req.GetBody != nil {
+			b, gErr := req.GetBody()
+			if gErr != nil {
+				return nil, gErr
+			}
+			pinnedReq.Body = b
+		}
+		pinnedHostPort := net.JoinHostPort(ipa.IP.String(), portStr)
+		pinnedReq.Host = origHostHeader
+		pinnedReq.URL.Host = pinnedHostPort
+		if strings.EqualFold(req.URL.Scheme, "http") && (strings.EqualFold(proxyURL.Scheme, "http") || strings.EqualFold(proxyURL.Scheme, "https")) {
+			// Go's net/http replaces URL.Host with req.Host in plain-HTTP proxy request-lines unless URL.Opaque is set.
+			// Use "//<ip>:<port><escapedPath>" so URL.String()/WriteProxy emits "http://<ip>:<port><path>?<rawQuery>" without duplicating RawQuery.
+			escapedPath := pinnedReq.URL.EscapedPath()
+			if escapedPath == "" {
+				escapedPath = "/"
+			}
+			pinnedReq.URL.Opaque = "//" + pinnedHostPort + escapedPath
+		}
+
+		tr := &http.Transport{
+			Proxy:             http.ProxyURL(proxyURL),
+			DisableKeepAlives: true,
+		}
+		if strings.EqualFold(req.URL.Scheme, "https") {
+			tr.TLSClientConfig = &tls.Config{
+				ServerName: origHostname,
+				MinVersion: tls.VersionTLS12,
+			}
+		}
+		if strings.EqualFold(proxyURL.Scheme, "https") {
+			proxyHost := proxyURL.Hostname()
+			tr.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				rawConn, dErr := rt.dialer.DialContext(ctx, network, addr)
+				if dErr != nil {
+					return nil, dErr
+				}
+				tlsConn := tls.Client(rawConn, &tls.Config{
+					ServerName: proxyHost,
+					MinVersion: tls.VersionTLS12,
+				})
+				if hErr := tlsConn.HandshakeContext(ctx); hErr != nil {
+					_ = rawConn.Close()
+					return nil, hErr
+				}
+				return tlsConn, nil
+			}
+		}
+		resp, rErr := tr.RoundTrip(pinnedReq)
+		if rErr == nil {
+			return resp, nil
+		}
+		lastErr = rErr
+		if req.Context().Err() != nil || (req.Body != nil && req.GetBody == nil) {
+			break
+		}
+	}
+	return nil, lastErr
 }
 
 func (p *Proxy) aiAssistHTTPClient() *http.Client {
@@ -433,7 +602,10 @@ func (p *Proxy) validateAIAssistBaseURL(rawURL, reqHost string, lang string) err
 	if isBlockedMetadataHost(host) {
 		return fmt.Errorf("%s", i18n.T20For(lang, "出于安全限制，禁止访问云元数据地址", "出於安全限制，禁止存取雲端中繼資料位址", "Access to cloud metadata hosts is forbidden", "セキュリティ上の理由によりメタデータアドレスへのアクセスは禁止されています", "Bulut meta veri adreslerine erişim yasaktır", "Cấm truy cập máy chủ siêu dữ liệu đám mây", "보안상 클라우드 메타데이터 호스트 접근이 금지되어 있습니다", "O acesso a hosts de metadados de nuvem é proibido", "Доступ к хостам облачных метаданных запрещён", "El acceso a hosts de metadatos en la nube está prohibido", "Der Zugriff auf Cloud-Metadaten-Hosts ist nicht zulässig", "L'accès aux hôtes de métadonnées cloud est interdit", "Akses ke host metadata cloud dilarang", "ไม่อนุญาตให้เข้าถึงโฮสต์เมตาดาต้าของคลาวด์", "L'accesso agli host di metadati cloud non è consentito", "Dostęp do hostów metadanych chmury jest zabroniony", "غير مسموح بالوصول إلى مضيفي البيانات الوصفية السحابية", "Доступ до хостів хмарних метаданих заборонено", "הגישה למארחי מטא-דאטה בענן אסורה", "Akses ke hos metadata awan dilarang"))
 	}
-	if ip := net.ParseIP(host); ip != nil && isBlockedAIAssistIP(ip) {
+	if isNonCanonicalNumericIPv4Host(host) {
+		return fmt.Errorf("%s", i18n.T20For(lang, "Base URL 不支持非标准数字 IP 地址格式", "Base URL 不支援非標準數字 IP 位址格式", "Non-canonical numeric IP hosts are not allowed in Base URL", "Base URL で非標準の数値 IP 形式は使用できません", "Base URL içinde standart dışı sayısal IP biçimi kullanılamaz", "Base URL không hỗ trợ địa chỉ IP dạng số không chuẩn", "Base URL에서는 비표준 숫자 IP 형식을 사용할 수 없습니다", "Endereços IP numéricos não canônicos não são permitidos na Base URL", "Неканонические числовые IP-адреса в Base URL запрещены", "No se permiten direcciones IP numéricas no canónicas en la URL base", "Nicht-kanonische numerische IP-Adressen sind in der Base-URL nicht zulässig", "Les adresses IP numériques non canoniques ne sont pas autorisées dans la Base URL", "Format IP numerik non-kanonik tidak diizinkan pada Base URL", "ไม่อนุญาตให้ใช้รูปแบบ IP ตัวเลขที่ไม่เป็นมาตรฐานใน Base URL", "Gli indirizzi IP numerici non canonici non sono consentiti nel Base URL", "Niekanoniczne numeryczne adresy IP nie są dozwolone w Base URL", "لا يُسمح بعناوين IP الرقمية غير القياسية في Base URL", "Неканонічні числові IP-адреси в Base URL заборонені", "כתובות IP מספריות לא תקניות אסורות ב-Base URL", "Hos IP berangka bukan kanonik tidak dibenarkan dalam Base URL"))
+	}
+	if ip, ok := parseAIAssistIP(host); ok && isBlockedAIAssistIP(ip) {
 		if ip4 := ip.To4(); ip4 != nil && ip4[0] == 169 && ip4[1] == 254 {
 			return fmt.Errorf("%s", i18n.T20For(lang, "出于安全限制，禁止访问云元数据地址 (169.254.x.x)", "出於安全限制，禁止存取雲端中繼資料位址 (169.254.x.x)", "Access to cloud metadata range (169.254.x.x) is forbidden", "クラウドメタデータ範囲 (169.254.x.x) へのアクセスは禁止されています", "Bulut meta veri aralığına (169.254.x.x) erişim yasaktır", "Cấm truy cập dải địa chỉ siêu dữ liệu đám mây (169.254.x.x)", "보안상 클라우드 메타데이터 대역(169.254.x.x) 접근이 금지되어 있습니다", "O acesso à faixa de metadados de nuvem (169.254.x.x) é proibido", "Доступ к диапазону облачных метаданных (169.254.x.x) запрещён", "El acceso al rango de metadatos en la nube (169.254.x.x) está prohibido", "Der Zugriff auf den Cloud-Metadatenbereich (169.254.x.x) ist nicht zulässig", "L'accès à la plage de métadonnées cloud (169.254.x.x) est interdit", "Akses ke rentang metadata cloud (169.254.x.x) dilarang", "ไม่อนุญาตให้เข้าถึงช่วงเมตาดาต้าของคลาวด์ (169.254.x.x)", "L'accesso all'intervallo di metadati cloud (169.254.x.x) non è consentito", "Dostęp do zakresu metadanych chmury (169.254.x.x) jest zabroniony", "غير مسموح بالوصول إلى نطاق البيانات الوصفية السحابية (169.254.x.x)", "Доступ до діапазону хмарних метаданих (169.254.x.x) заборонено", "הגישה לטווח המטא-דאטה בענן (169.254.x.x) אסורה", "Akses ke julat metadata awan (169.254.x.x) dilarang"))
 		}
@@ -959,9 +1131,14 @@ func (p *Proxy) CallLSModelResponseStream(
 		model = p.resolveBuiltinAIAssistModel(ctx)
 	}
 
+	if err := p.checkAIAssistRateLimit(ctx); err != nil {
+		return "", model, err
+	}
+
 	var (
-		fullText        strings.Builder
-		fallbackToUnary bool
+		fullText            strings.Builder
+		fallbackToUnary     bool
+		fallbackModelRetried *AIAssistModelInfo
 	)
 	streamErr := func() error {
 		select {
@@ -1009,11 +1186,21 @@ func (p *Proxy) CallLSModelResponseStream(
 		defer resp.Body.Close()
 
 		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusNotImplemented {
+			drainResponseBody(resp.Body)
 			fallbackToUnary = true
 			return nil
 		}
 		if resp.StatusCode != http.StatusOK {
 			errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			if modelOverride == nil && model.Enum == preferredAIAssistModels[0].Enum &&
+				(resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnprocessableEntity) {
+				p.builtinPrimaryRejected.Store(true)
+				if fb := p.ResolveAIAssistFallbackModel(ctx, model.Enum); fb != nil {
+					fallbackModelRetried = fb
+					fallbackToUnary = true
+					return nil
+				}
+			}
 			return fmt.Errorf("StreamModelResponse HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(errBody)))
 		}
 
@@ -1066,8 +1253,13 @@ func (p *Proxy) CallLSModelResponseStream(
 		return nil
 	}()
 	if fallbackToUnary {
-		// Older language_server without StreamModelResponse: fall back transparently after releasing semaphore.
-		text, info, ferr := p.callBuiltinLSModelResponse(ctx, prompt, &model)
+		// Older language_server without StreamModelResponse or rejected default model:
+		// fall back transparently after releasing semaphore without double-counting rate limits.
+		targetModel := &model
+		if fallbackModelRetried != nil {
+			targetModel = fallbackModelRetried
+		}
+		text, info, ferr := p.callBuiltinLSModelResponse(withAIAssistBypassRateLimit(ctx), prompt, targetModel)
 		if ferr == nil && text != "" && onDelta != nil {
 			onDelta(text, "")
 		}
@@ -1575,12 +1767,14 @@ func callCustomAIAssistEndpointWithUsage(ctx context.Context, client *http.Clien
 			if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 				return "", AIAssistTokenUsage{}, fmt.Errorf("OpenAI API HTTP %d: redirects are not allowed", resp.StatusCode)
 			}
-			if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity) && attachedThinkingParam {
+			if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity) && attachedThinkingParam && attempt < 2 {
 				nextLevel := 2
 				if isOpenAIMinimalEffortModel(modelID) && fbLevel == 0 {
 					nextLevel = 1
 				}
-				customThinkingParamFallback.Store(fbKey, nextLevel)
+				if nextLevel > getThinkingFallbackLevel(fbKey) {
+					customThinkingParamFallback.Store(fbKey, nextLevel)
+				}
 				continue
 			}
 			if resp.StatusCode < 200 || resp.StatusCode >= 300 {

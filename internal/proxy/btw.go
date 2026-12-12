@@ -831,6 +831,11 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 	msgMap := map[string]interface{}{
 		"items": items,
 	}
+	defer func() {
+		if !sendCommitted {
+			cleanupStagedMediaPaths(msgMap)
+		}
+	}()
 	if len(req.Media) > 0 {
 		mediaCopy := make([]interface{}, len(req.Media))
 		copy(mediaCopy, req.Media)
@@ -856,40 +861,33 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.Attachments) > 0 {
 		msgMap["attachments"] = req.Attachments
-		if _, err := applyAttachmentsToMessage(msgMap); err != nil {
+		_, attMediaIDs, err := applyAttachmentsToMessageDetailed(msgMap, false)
+		if err != nil {
 			w.Header().Set(HeaderMgyError, ErrCodeInvalidAttachments)
 			writeRPCError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		hydratedMediaIDs = append(hydratedMediaIDs, attMediaIDs...)
 	}
 	if _, hasMedia := msgMap["media"]; hasMedia {
 		if imgErr := validateInlineMediaImages(msgMap); imgErr != nil {
-			cleanupStagedMediaPaths(msgMap)
 			w.Header().Set(HeaderMgyError, ErrCodeInvalidImage)
 			writeRPCError(w, http.StatusBadRequest, imgErr.Error())
 			return
 		}
 	}
-	if len(hydratedMediaIDs) > 0 {
-		if inbox, err := AttachmentInboxDir(); err == nil && inbox != "" {
-			MarkAttachmentsSentInInbox(inbox, hydratedMediaIDs)
-		}
-	}
 	if len(req.ContextItems) > 0 {
 		msgMap["contextItems"] = req.ContextItems
 		if _, err := appendNormalizedContextItems(msgMap); err != nil {
-			cleanupStagedMediaPaths(msgMap)
 			writeRPCError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}
 	if err := validateRawScopeItems(msgMap); err != nil {
-		cleanupStagedMediaPaths(msgMap)
 		writeRPCError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if _, slashErr := p.expandSlashCommandsForLang(r.Context(), msgMap, resolveRequestUILang(r)); slashErr != nil {
-		cleanupStagedMediaPaths(msgMap)
 		w.Header().Set(HeaderMgyError, ErrCodeInvalidSlashCommand)
 		writeRPCError(w, http.StatusBadRequest, slashErr.Error())
 		return
@@ -1015,6 +1013,11 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sendCommitted = true
+	if len(hydratedMediaIDs) > 0 {
+		if inbox, err := AttachmentInboxDir(); err == nil && inbox != "" {
+			MarkAttachmentsSentInInbox(inbox, hydratedMediaIDs)
+		}
+	}
 	if dedupKey != "" {
 		recordBtwStartDedupCascadeID(dedupKey, sideID)
 	}
@@ -1056,21 +1059,14 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 
 	// Best-effort annotation sync onto parent cascade so Antigravity desktop shows this side question too.
 	if parentID != "" {
-		entries := defaultBtwTracker.listForParent(parentID)
-		sideIDs := make([]string, 0, len(entries))
-		titles := make(map[string]string, len(entries))
-		for _, e := range entries {
-			sideIDs = append(sideIDs, e.CascadeID)
-			if e.Title != "" {
-				titles[e.CascadeID] = e.Title
-			}
-		}
-		pid, ids, tmap := parentID, sideIDs, titles
+		pid := parentID
+		entryCopy := entry
 		safeGo("btw.syncParentAnnotations", func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
+			ids, tmap := p.collectMergedParentSideQuestions(ctx, pid, "", &entryCopy)
 			_, _, _ = p.callUpstreamRPC(ctx, "UpdateConversationAnnotations", map[string]interface{}{
-				"cascadeId":        pid,
+				"cascadeIds":       []string{pid},
 				"mergeAnnotations": true,
 				"annotations": map[string]interface{}{
 					"sideQuestionCascadeIds": ids,
@@ -1157,6 +1153,11 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 		"cascadeId": sideID,
 		"items":     replyItems,
 	}
+	defer func() {
+		if !sendCommitted {
+			cleanupStagedMediaPaths(msgMap)
+		}
+	}()
 	if len(req.Media) > 0 {
 		mediaCopy := make([]interface{}, len(req.Media))
 		copy(mediaCopy, req.Media)
@@ -1182,40 +1183,33 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.Attachments) > 0 {
 		msgMap["attachments"] = req.Attachments
-		if _, err := applyAttachmentsToMessage(msgMap); err != nil {
+		_, attMediaIDs, err := applyAttachmentsToMessageDetailed(msgMap, false)
+		if err != nil {
 			w.Header().Set(HeaderMgyError, ErrCodeInvalidAttachments)
 			writeRPCError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		hydratedMediaIDs = append(hydratedMediaIDs, attMediaIDs...)
 	}
 	if _, hasMedia := msgMap["media"]; hasMedia {
 		if imgErr := validateInlineMediaImages(msgMap); imgErr != nil {
-			cleanupStagedMediaPaths(msgMap)
 			w.Header().Set(HeaderMgyError, ErrCodeInvalidImage)
 			writeRPCError(w, http.StatusBadRequest, imgErr.Error())
 			return
 		}
 	}
-	if len(hydratedMediaIDs) > 0 {
-		if inbox, err := AttachmentInboxDir(); err == nil && inbox != "" {
-			MarkAttachmentsSentInInbox(inbox, hydratedMediaIDs)
-		}
-	}
 	if len(req.ContextItems) > 0 {
 		msgMap["contextItems"] = req.ContextItems
 		if _, err := appendNormalizedContextItems(msgMap); err != nil {
-			cleanupStagedMediaPaths(msgMap)
 			writeRPCError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}
 	if err := validateRawScopeItems(msgMap); err != nil {
-		cleanupStagedMediaPaths(msgMap)
 		writeRPCError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if _, slashErr := p.expandSlashCommandsForLang(r.Context(), msgMap, resolveRequestUILang(r)); slashErr != nil {
-		cleanupStagedMediaPaths(msgMap)
 		w.Header().Set(HeaderMgyError, ErrCodeInvalidSlashCommand)
 		writeRPCError(w, http.StatusBadRequest, slashErr.Error())
 		return
@@ -1281,6 +1275,11 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sendCommitted = true
+	if len(hydratedMediaIDs) > 0 {
+		if inbox, err := AttachmentInboxDir(); err == nil && inbox != "" {
+			MarkAttachmentsSentInInbox(inbox, hydratedMediaIDs)
+		}
+	}
 
 	ClearTrajectoryCache(sideID)
 	p.invalidateAllTrajectories()
@@ -1514,12 +1513,10 @@ func (p *Proxy) handleBtwPromote(w http.ResponseWriter, r *http.Request) {
 	keepSideTitles := make(map[string]string)
 	hasParentAnnotationUpdate := false
 	if parentID != "" && port > 0 {
-		if rawAll, errAll := p.fetchAllTrajectoriesRaw(forkCtx, port, token); errAll == nil {
-			var parsed struct {
-				Summaries map[string]parsedSummaryForBtw `json:"trajectorySummaries"`
-			}
-			if json.Unmarshal(rawAll, &parsed) == nil {
-				if parentSum, ok := parsed.Summaries[parentID]; ok {
+		if rawEntries, _, errAll := p.fetchAllTrajectoriesEntriesMaxAge(forkCtx, port, token, 0); errAll == nil {
+			if rawParent, ok := rawEntries[parentID]; ok && len(rawParent) > 0 {
+				var parentSum parsedSummaryForBtw
+				if json.Unmarshal(rawParent, &parentSum) == nil {
 					for _, sid := range parentSum.Annotations.SideQuestionCascadeIDs {
 						if sid == "" || sid == sideID || IsDeletedCascade(sid) {
 							continue
@@ -1578,7 +1575,7 @@ func (p *Proxy) handleBtwPromote(w http.ResponseWriter, r *http.Request) {
 			keepSideIDs = []string{}
 		}
 		_, _, _ = p.callUpstreamRPC(cleanupCtx, "UpdateConversationAnnotations", map[string]interface{}{
-			"cascadeId":        parentID,
+			"cascadeIds":       []string{parentID},
 			"mergeAnnotations": true,
 			"annotations": map[string]interface{}{
 				"sideQuestionCascadeIds": keepSideIDs,
@@ -1602,6 +1599,52 @@ func (p *Proxy) handleBtwPromote(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// collectMergedParentSideQuestions merges upstream parent annotations with locally tracked
+// side questions so desktop-created or pre-restart siblings are never clobbered on add/delete.
+func (p *Proxy) collectMergedParentSideQuestions(ctx context.Context, parentID, excludeSideID string, extraEntry *BtwSideQuestionEntry) ([]string, map[string]string) {
+	ids := make([]string, 0, 8)
+	titles := make(map[string]string)
+	seen := make(map[string]bool)
+	addOne := func(sid, title string) {
+		sid = strings.TrimSpace(sid)
+		if sid == "" || sid == excludeSideID || IsDeletedCascade(sid) {
+			return
+		}
+		if !seen[sid] {
+			seen[sid] = true
+			ids = append(ids, sid)
+		}
+		if t := strings.TrimSpace(title); t != "" {
+			if _, has := titles[sid]; !has {
+				titles[sid] = t
+			}
+		}
+	}
+
+	if p != nil && parentID != "" {
+		port, token := p.ActiveUpstream()
+		if port > 0 {
+			if rawEntries, _, err := p.fetchAllTrajectoriesEntriesMaxAge(ctx, port, token, 0); err == nil {
+				if rawParent, ok := rawEntries[parentID]; ok && len(rawParent) > 0 {
+					var parentSum parsedSummaryForBtw
+					if json.Unmarshal(rawParent, &parentSum) == nil {
+						for _, sid := range parentSum.Annotations.SideQuestionCascadeIDs {
+							addOne(sid, parentSum.Annotations.SideQuestionTitles[sid])
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, e := range defaultBtwTracker.listForParent(parentID) {
+		addOne(e.CascadeID, e.Title)
+	}
+	if extraEntry != nil {
+		addOne(extraEntry.CascadeID, extraEntry.Title)
+	}
+	return ids, titles
+}
+
 // notifySideQuestionDeleted cleans up tracker state and refreshes the parent's stream when a side question is deleted.
 func (p *Proxy) notifySideQuestionDeleted(sideID string) {
 	if sideID == "" {
@@ -1610,24 +1653,13 @@ func (p *Proxy) notifySideQuestionDeleted(sideID string) {
 	parentID := defaultBtwTracker.remove(sideID)
 	if parentID != "" {
 		p.notifyStreamTouch(parentID)
-		entries := defaultBtwTracker.listForParent(parentID)
-		ids := make([]string, 0, len(entries))
-		tmap := make(map[string]string, len(entries))
-		for _, e := range entries {
-			if e.CascadeID == sideID || IsDeletedCascade(e.CascadeID) {
-				continue
-			}
-			ids = append(ids, e.CascadeID)
-			if e.Title != "" {
-				tmap[e.CascadeID] = e.Title
-			}
-		}
-		pid, keepIDs, titlesMap := parentID, ids, tmap
+		pid, sidCopy := parentID, sideID
 		safeGo("btw.pruneParentAnnotations", func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
+			keepIDs, titlesMap := p.collectMergedParentSideQuestions(ctx, pid, sidCopy, nil)
 			_, _, _ = p.callUpstreamRPC(ctx, "UpdateConversationAnnotations", map[string]interface{}{
-				"cascadeId":        pid,
+				"cascadeIds":       []string{pid},
 				"mergeAnnotations": true,
 				"annotations": map[string]interface{}{
 					"sideQuestionCascadeIds": keepIDs,
@@ -1935,21 +1967,21 @@ func (p *Proxy) sideQuestionLiveSignature(parentID string) string {
 		return ""
 	}
 	tracked := defaultBtwTracker.listForParent(parentID)
-	raw, err := p.fetchAllTrajectoriesRaw(context.Background(), port, token)
+	rawEntries, _, err := p.fetchAllTrajectoriesEntriesMaxAge(context.Background(), port, token, 0)
 	if err != nil && len(tracked) == 0 {
 		return ""
 	}
 	var sideIDs []string
 	seen := map[string]bool{}
-	var parsed struct {
-		Summaries map[string]parsedSummaryForBtw `json:"trajectorySummaries"`
-	}
-	if err == nil && json.Unmarshal(raw, &parsed) == nil {
-		if parentSum, ok := parsed.Summaries[parentID]; ok {
-			for _, sid := range parentSum.Annotations.SideQuestionCascadeIDs {
-				if sid != "" && !IsDeletedCascade(sid) && !seen[sid] {
-					seen[sid] = true
-					sideIDs = append(sideIDs, sid)
+	if err == nil {
+		if rawParent, ok := rawEntries[parentID]; ok && len(rawParent) > 0 {
+			var parentSum parsedSummaryForBtw
+			if json.Unmarshal(rawParent, &parentSum) == nil {
+				for _, sid := range parentSum.Annotations.SideQuestionCascadeIDs {
+					if sid != "" && !IsDeletedCascade(sid) && !seen[sid] {
+						seen[sid] = true
+						sideIDs = append(sideIDs, sid)
+					}
 				}
 			}
 		}
@@ -1967,7 +1999,14 @@ func (p *Proxy) sideQuestionLiveSignature(parentID string) string {
 	for _, sid := range sideIDs {
 		sb.WriteString(sid)
 		sb.WriteByte(':')
-		if sum, ok := parsed.Summaries[sid]; ok {
+		var sum parsedSummaryForBtw
+		hasUpstream := false
+		if err == nil {
+			if rawSide, ok := rawEntries[sid]; ok && len(rawSide) > 0 && json.Unmarshal(rawSide, &sum) == nil {
+				hasUpstream = true
+			}
+		}
+		if hasUpstream {
 			fmt.Fprintf(&sb, "%s:%d:%s;", sum.Status, sum.StepCount, sum.Summary)
 		} else if e, ok := defaultBtwTracker.getSide(sid); ok {
 			fmt.Fprintf(&sb, "%s:%d:%s;", e.Status, e.TurnCount, e.Title)

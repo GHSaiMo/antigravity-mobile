@@ -297,6 +297,10 @@ type quotaAlerter struct {
 	lastSeenAt  int64  // last metric UpdatedAt processed (unix ms)
 	lastAccount string // normalized account identity (email or ID)
 	state       map[string]alertState
+	saveSeq     uint64
+
+	saveMu   sync.Mutex
+	savedSeq uint64
 }
 
 func newQuotaAlerter(cfg QuotaAlertConfig) *quotaAlerter {
@@ -387,9 +391,11 @@ func (a *quotaAlerter) rapidConfirmDuration() time.Duration {
 	return defaultRapidConfirmDuration
 }
 
-func (a *quotaAlerter) saveState() {
+// prepareStateSaveLocked prunes expired alert entries and serializes a.state under a.mu,
+// returning the encoded bytes and monotonic sequence number for lock-free disk persistence.
+func (a *quotaAlerter) prepareStateSaveLocked() ([]byte, uint64) {
 	if a.cfg.StatePath == "" {
-		return
+		return nil, 0
 	}
 	// 清理早已过期的周期与冷却记录，文件不会无限增长
 	now := a.cfg.Now()
@@ -420,9 +426,24 @@ func (a *quotaAlerter) saveState() {
 	}
 	data, err := json.Marshal(a.state)
 	if err != nil {
+		return nil, 0
+	}
+	a.saveSeq++
+	return data, a.saveSeq
+}
+
+func (a *quotaAlerter) persistStateBytes(data []byte, seq uint64) {
+	if a.cfg.StatePath == "" || len(data) == 0 {
 		return
 	}
-	_ = writeFileAtomic0600(a.cfg.StatePath, data)
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
+	if seq > 0 && seq <= a.savedSeq {
+		return
+	}
+	if err := writeFileAtomic0600(a.cfg.StatePath, data); err == nil && seq > a.savedSeq {
+		a.savedSeq = seq
+	}
 }
 
 // pickMonitoredAccount returns the account to watch: the one the running language_server uses when known,
@@ -955,11 +976,19 @@ func (a *quotaAlerter) Observe(q *CockpitQuotaResponse, liveEmail string) {
 		toSend = append(toSend, alert)
 	}
 
+	var (
+		stateBytes []byte
+		stateSeq   uint64
+	)
 	if stateDirty {
-		a.saveState()
+		stateBytes, stateSeq = a.prepareStateSaveLocked()
 	}
 	notifyFn := a.cfg.Notify
 	a.mu.Unlock()
+
+	if len(stateBytes) > 0 {
+		a.persistStateBytes(stateBytes, stateSeq)
+	}
 
 	if notifyFn != nil {
 		for _, alert := range toSend {

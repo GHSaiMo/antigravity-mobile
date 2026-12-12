@@ -197,18 +197,29 @@ func getOrBuildImagePreview(filePath, ext string, fi os.FileInfo, f *os.File, mo
 	mediaPreviewCache.flights[cacheKey] = fl
 	mediaPreviewCache.Unlock()
 
-	mediaThumbSem <- struct{}{}
-	entry := buildImagePreviewFromFile(ext, fi.Size(), f, spec)
-	<-mediaThumbSem
+	var entry mediaPreviewEntry
+	built := false
+	defer func() {
+		mediaPreviewCache.Lock()
+		if built {
+			fl.entry = entry
+			if entry.passthrough || (len(entry.data) > 0 && len(entry.data) <= maxPreviewCacheItemSize) {
+				putPreviewCacheLocked(cacheKey, entry)
+			}
+		} else {
+			fl.entry = mediaPreviewEntry{passthrough: true}
+		}
+		delete(mediaPreviewCache.flights, cacheKey)
+		mediaPreviewCache.Unlock()
+		close(fl.done)
+	}()
 
-	mediaPreviewCache.Lock()
-	fl.entry = entry
-	delete(mediaPreviewCache.flights, cacheKey)
-	if entry.passthrough || (len(entry.data) > 0 && len(entry.data) <= maxPreviewCacheItemSize) {
-		putPreviewCacheLocked(cacheKey, entry)
-	}
-	mediaPreviewCache.Unlock()
-	close(fl.done)
+	mediaThumbSem <- struct{}{}
+	func() {
+		defer func() { <-mediaThumbSem }()
+		entry = buildImagePreviewFromFile(ext, fi.Size(), f, spec)
+		built = true
+	}()
 
 	if entry.passthrough || len(entry.data) == 0 {
 		return nil, false
@@ -325,11 +336,16 @@ func buildImagePreviewFromFile(ext string, fileSize int64, f *os.File, spec imag
 	if err != nil {
 		return mediaPreviewEntry{passthrough: true}
 	}
-	if orient > 1 && orient <= 8 {
-		src = applyEXIFOrientation(src, orient)
+	// Downscale directly on decoded *image.YCbCr before EXIF rotation so rotated phone photos
+	// avoid allocating and rotating a full-resolution RGBA buffer (50x-100x less RAM & CPU).
+	preW, preH := dw, dh
+	if orient >= 5 && orient <= 8 {
+		preW, preH = dh, dw
 	}
-
-	outImg := downscaleImageArea(src, dw, dh)
+	outImg := downscaleImageArea(src, preW, preH)
+	if orient > 1 && orient <= 8 {
+		outImg = applyEXIFOrientation(outImg, orient)
+	}
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, outImg, &jpeg.Options{Quality: spec.primaryQuality}); err != nil {
 		return mediaPreviewEntry{passthrough: true}
@@ -997,6 +1013,40 @@ func applyEXIFOrientation(src image.Image, orient int) image.Image {
 		dw, dh = h, w
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	if rgba, ok := src.(*image.RGBA); ok {
+		srcPix := rgba.Pix
+		dstPix := dst.Pix
+		dstStride := dst.Stride
+		for y := 0; y < h; y++ {
+			srcRow := srcPix[rgba.PixOffset(b.Min.X, b.Min.Y+y):]
+			for x := 0; x < w; x++ {
+				var dx, dy int
+				switch orient {
+				case 2:
+					dx, dy = w-1-x, y
+				case 3:
+					dx, dy = w-1-x, h-1-y
+				case 4:
+					dx, dy = x, h-1-y
+				case 5:
+					dx, dy = y, x
+				case 6:
+					dx, dy = h-1-y, x
+				case 7:
+					dx, dy = h-1-y, w-1-x
+				case 8:
+					dx, dy = y, w-1-x
+				}
+				si := x * 4
+				di := dy*dstStride + dx*4
+				dstPix[di+0] = srcRow[si+0]
+				dstPix[di+1] = srcRow[si+1]
+				dstPix[di+2] = srcRow[si+2]
+				dstPix[di+3] = srcRow[si+3]
+			}
+		}
+		return dst
+	}
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {
 			c := src.At(b.Min.X+x, b.Min.Y+y)

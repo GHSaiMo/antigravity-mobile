@@ -159,12 +159,12 @@ func (h *reactiveAgentStateHub) StopAll() {
 	}
 }
 
-// OnUpstreamChanged restarts active streams when language_server port changes.
-func (h *reactiveAgentStateHub) OnUpstreamChanged(p *Proxy, newPort int) {
+// OnUpstreamChanged restarts active streams when language_server port changes or forceRestart is true.
+func (h *reactiveAgentStateHub) OnUpstreamChanged(p *Proxy, newPort int, forceRestart bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for id, slot := range h.slots {
-		if slot.port == newPort && slot.cancel != nil {
+		if !forceRestart && slot.port == newPort && slot.cancel != nil {
 			continue
 		}
 		slot.runGen++
@@ -1086,10 +1086,10 @@ func (h *reactiveSummariesHub) StopAll() {
 	h.resetStateLocked()
 }
 
-func (h *reactiveSummariesHub) OnUpstreamChanged(p *Proxy, newPort int) {
+func (h *reactiveSummariesHub) OnUpstreamChanged(p *Proxy, newPort int, forceRestart bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.port == newPort && h.cancel != nil {
+	if !forceRestart && h.port == newPort && h.cancel != nil {
 		return
 	}
 	h.runGen++

@@ -32,6 +32,9 @@ func setupIsolatedProxyHome(t *testing.T) string {
 	t.Setenv("ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
 	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
+	t.Setenv("MGY_NARRATION_RATE", "")
+	t.Setenv("MGY_NARRATION_SPEED", "")
+	t.Setenv("MULTIGRAVITY_NARRATION_RATE", "")
 	return home
 }
 

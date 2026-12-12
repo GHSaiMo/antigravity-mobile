@@ -1338,9 +1338,10 @@ type quotaCacheEntry struct {
 }
 
 type decryptedQuotaCacheEntry struct {
-	modTime int64
-	size    int64
-	quota   *storedAccountQuota
+	modTime  int64
+	size     int64
+	quota    *storedAccountQuota
+	disabled bool
 }
 
 type rawQuotaFileCacheEntry struct {
@@ -1462,10 +1463,18 @@ func loadCachedQuotaPayloadFile(cachePath string) (cachePayload, bool) {
 }
 
 func getCachedStoredAccountQuota(dataDir, accountID string) *storedAccountQuota {
+	sq, _, _ := getCachedStoredAccountQuotaAndDisabled(dataDir, accountID)
+	return sq
+}
+
+func getCachedStoredAccountQuotaAndDisabled(dataDir, accountID string) (*storedAccountQuota, bool, bool) {
+	if !isSafeAccountFileID(accountID) {
+		return nil, false, false
+	}
 	accountFilePath := filepath.Join(dataDir, "accounts", accountID+".json")
 	fi, err := os.Stat(accountFilePath)
 	if err != nil || fi.IsDir() {
-		return nil
+		return nil, false, false
 	}
 	mtime := fi.ModTime().UnixNano()
 	sz := fi.Size()
@@ -1473,13 +1482,13 @@ func getCachedStoredAccountQuota(dataDir, accountID string) *storedAccountQuota 
 	quotaCacheMu.RLock()
 	if cached, ok := decryptedQuotaCache[accountFilePath]; ok && cached.modTime == mtime && cached.size == sz {
 		quotaCacheMu.RUnlock()
-		return cached.quota
+		return cached.quota, cached.disabled, true
 	}
 	quotaCacheMu.RUnlock()
 
 	detail, dErr := DecryptAccountByExactID(accountID)
 	if dErr != nil || detail == nil {
-		return nil
+		return nil, false, false
 	}
 	sq := extractStoredAccountQuota(detail.Quota)
 
@@ -1488,12 +1497,13 @@ func getCachedStoredAccountQuota(dataDir, accountID string) *storedAccountQuota 
 		decryptedQuotaCache = make(map[string]decryptedQuotaCacheEntry)
 	}
 	decryptedQuotaCache[accountFilePath] = decryptedQuotaCacheEntry{
-		modTime: mtime,
-		size:    sz,
-		quota:   sq,
+		modTime:  mtime,
+		size:     sz,
+		quota:    sq,
+		disabled: detail.Disabled,
 	}
 	quotaCacheMu.Unlock()
-	return sq
+	return sq, detail.Disabled, true
 }
 
 // GetQuotas reads Cockpit Tools' local storage and cache to construct the full quota snapshot.
@@ -1734,7 +1744,7 @@ func GetQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 		CurrentAccount: currentAcc,
 		Accounts:       ordered,
 		UpdatedAt:      maxUpdatedAt,
-		AccountEpoch:   CurrentAccountEpoch(),
+		AccountEpoch:   startEpoch,
 	}
 
 	writeQuotaCacheIfEpoch(emailKey, startEpoch, resp, quotaCacheTTL)
@@ -1823,11 +1833,11 @@ func selectBackupAccountsForRefresh(activeEmail string) ([]string, time.Time, er
 		// and track the freshest stored quota timestamp for Cockpit Tools v1.5+ (which no
 		// longer writes cache/quota_api_v1_desktop/authorized/).
 		var storedUpdatedAt time.Time
-		if detail, dErr := DecryptAccountByExactID(acc.ID); dErr == nil && detail != nil {
-			if detail.Disabled {
+		if sq, disabled, ok := getCachedStoredAccountQuotaAndDisabled(dataDir, acc.ID); ok {
+			if disabled {
 				continue
 			}
-			if sq := extractStoredAccountQuota(detail.Quota); sq != nil {
+			if sq != nil {
 				if sq.IsForbidden {
 					continue
 				}
@@ -1873,16 +1883,12 @@ func runCockpitBackupRefresh(backupIDs []string) (string, error) {
 	}
 
 	// 2. Legacy fallback: Cockpit Tools < v1.5 without automation_version uses local HTTP /report
-	// only when Cockpit Tools is already running and report service is configured.
+	// only when Cockpit Tools is already running and verified by tokenless ResolveActiveReportPort.
 	cfg, cfgErr := getCockpitConfig()
 	if cfgErr == nil && cfg != nil && cfg.ReportEnabled {
 		token := strings.TrimSpace(cfg.ReportToken)
 		if token != "" && token != "change-this-token" {
-			reportPort := cfg.ReportPort
-			if resolved, rErr := ResolveActiveReportPort(token, cfg.ReportPort); rErr == nil && resolved > 0 {
-				reportPort = resolved
-			}
-			if reportPort > 0 && IsCockpitListening(reportPort, 300*time.Millisecond) {
+			if reportPort, rErr := ResolveActiveReportPort(token, cfg.ReportPort); rErr == nil && reportPort > 0 {
 				if qErr := QueryReport(reportPort, token); qErr == nil {
 					InvalidateQuotaCache()
 					slog.Info("[Cockpit] Backup accounts refreshed via legacy Cockpit Tools HTTP /report", "port", reportPort)
@@ -1906,6 +1912,16 @@ func runCockpitBackupRefresh(backupIDs []string) (string, error) {
 }
 
 func triggerBackupRefresh(mode RefreshMode, activeEmail string) (<-chan struct{}, RefreshOutcome) {
+	// Fast-path short-circuit when a refresh is already in flight to avoid redundant account index
+	// and encrypted detail reads on concurrent quota-sheet opens.
+	refreshMutex.Lock()
+	if isRefreshing {
+		ch := refreshDone
+		refreshMutex.Unlock()
+		return ch, RefreshOutcome{Status: RefreshStatusInFlight}
+	}
+	refreshMutex.Unlock()
+
 	backupIDs, newestCacheAt, err := selectBackupAccountsForRefresh(activeEmail)
 	if err != nil {
 		return nil, RefreshOutcome{Status: RefreshStatusCockpitOffline, Err: err}

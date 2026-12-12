@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/config"
@@ -1280,13 +1281,19 @@ func isWithinMemoryRoots(target string, roots []string) bool {
 	if fi, lerr := os.Lstat(cleanLex); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
 		return false
 	}
-	cleanTarget := evalSymlinksExistingPrefix(cleanLex)
+	cleanTarget, ok := evalSymlinksExistingPrefixChecked(cleanLex)
+	if !ok {
+		return false
+	}
 	for _, root := range roots {
 		cleanRootLex, err := filepath.Abs(filepath.Clean(root))
 		if err != nil {
 			continue
 		}
-		cleanRoot := evalSymlinksExistingPrefix(cleanRootLex)
+		cleanRoot, rootOK := evalSymlinksExistingPrefixChecked(cleanRootLex)
+		if !rootOK {
+			continue
+		}
 		if cleanTarget == cleanRoot {
 			return true
 		}
@@ -1429,8 +1436,8 @@ func (p *Proxy) HandleMemories(w http.ResponseWriter, r *http.Request) {
 		writeRPCError(w, http.StatusForbidden, err.Error())
 		return
 	}
-	resolvedTarget := evalSymlinksExistingPrefix(targetPath)
-	if !isWithinMemoryRoots(resolvedTarget, roots) {
+	resolvedTarget, ok := evalSymlinksExistingPrefixChecked(targetPath)
+	if !ok || !isWithinMemoryRoots(resolvedTarget, roots) {
 		writeRPCError(w, http.StatusForbidden, "路径不在允许的记忆与规则目录内")
 		return
 	}
@@ -1549,15 +1556,23 @@ func sanitizeFileSlug(s string) string {
 	if s == "" {
 		return ""
 	}
+	const maxSlugRunes = 96
 	var b strings.Builder
+	written := 0
 	for _, r := range s {
+		if written >= maxSlugRunes {
+			break
+		}
 		switch {
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
 			b.WriteRune(r)
+			written++
 		case r == '-' || r == '_' || r == ' ':
 			b.WriteByte('-')
-		case r > 127:
+			written++
+		case r > 127 && !unicode.IsControl(r) && !unicode.Is(unicode.Cf, r) && !unicode.IsSpace(r) && r != '\uFFFD':
 			b.WriteRune(r)
+			written++
 		}
 	}
 	return strings.Trim(b.String(), "-")

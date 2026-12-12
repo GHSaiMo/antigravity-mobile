@@ -125,6 +125,8 @@ func ensureDynamicPricingLoadedLocked() {
 	dynamicPricingData = &cat
 }
 
+var publicPricingHTTPClient = newPublicHTTPSClient(dynamicPricingHTTPTimeout)
+
 func defaultFetchModelsDevJSON(ctx context.Context) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, modelsDevPricingURL, nil)
 	if err != nil {
@@ -132,8 +134,7 @@ func defaultFetchModelsDevJSON(ctx context.Context) ([]byte, error) {
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Multigravity-Gateway/pricing-sync")
-	client := &http.Client{Timeout: dynamicPricingHTTPTimeout}
-	resp, err := client.Do(req)
+	resp, err := publicPricingHTTPClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -359,10 +360,19 @@ func lookupBuiltInPriceRate(model string) ModelPriceRate {
 func ResolveModelPriceRate(model string) ModelPriceRate {
 	key := canonicalPricingKey(model)
 	if key != "" {
-		pricingMu.Lock()
-		ensureDynamicPricingLoadedLocked()
-		cat := dynamicPricingData
-		pricingMu.Unlock()
+		wantPath := pricingCacheFilePath()
+		var cat *dynamicPricingCatalog
+		pricingMu.RLock()
+		if dynamicPricingLoaded && dynamicPricingCachePath == wantPath {
+			cat = dynamicPricingData
+			pricingMu.RUnlock()
+		} else {
+			pricingMu.RUnlock()
+			pricingMu.Lock()
+			ensureDynamicPricingLoadedLocked()
+			cat = dynamicPricingData
+			pricingMu.Unlock()
+		}
 
 		if cat != nil && len(cat.Models) > 0 {
 			if rate, ok := cat.Models[key]; ok && (rate.InputPerM > 0 || rate.OutputPerM > 0) {

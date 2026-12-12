@@ -1795,7 +1795,10 @@ func resolveRepoSubpath(repoRoot, rel string) string {
 	if err != nil {
 		return ""
 	}
-	realRoot := evalSymlinksExistingPrefix(cleanRoot)
+	realRoot, ok := evalSymlinksExistingPrefixChecked(cleanRoot)
+	if !ok {
+		return ""
+	}
 	cand := rel
 	if !filepath.IsAbs(cand) {
 		cand = filepath.Join(realRoot, filepath.FromSlash(cand))
@@ -1808,14 +1811,14 @@ func resolveRepoSubpath(repoRoot, rel string) string {
 	if err != nil || r == "." || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
 		return ""
 	}
-	// Ensure no parent component escapes realRoot via symbolic links.
-	parentReal := evalSymlinksExistingPrefix(filepath.Dir(abs))
-	if parentReal != realRoot && !strings.HasPrefix(parentReal, realRoot+string(filepath.Separator)) {
+	// Ensure no parent component escapes realRoot via symbolic links (including dangling symlinks).
+	parentReal, parentOK := evalSymlinksExistingPrefixChecked(filepath.Dir(abs))
+	if !parentOK || (parentReal != realRoot && !strings.HasPrefix(parentReal, realRoot+string(filepath.Separator))) {
 		return ""
 	}
 	if fi, lerr := os.Lstat(abs); lerr == nil && fi.Mode()&os.ModeSymlink == 0 {
-		targetReal := evalSymlinksExistingPrefix(abs)
-		if targetReal != realRoot && !strings.HasPrefix(targetReal, realRoot+string(filepath.Separator)) {
+		targetReal, targetOK := evalSymlinksExistingPrefixChecked(abs)
+		if !targetOK || (targetReal != realRoot && !strings.HasPrefix(targetReal, realRoot+string(filepath.Separator))) {
 			return ""
 		}
 	}

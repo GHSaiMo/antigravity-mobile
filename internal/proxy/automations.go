@@ -296,13 +296,29 @@ func buildScheduleArgsWithReuse(origArgs []string, cronPattern string, newModel 
 	return out
 }
 
+func readLocalSidecarJSON(sidecarsAnchor, localPath string) ([]byte, error) {
+	if err := ensureNoSymlinkBelowAnchor(sidecarsAnchor, localPath); err != nil {
+		return nil, err
+	}
+	anchorReal, ok := evalSymlinksExistingPrefixChecked(sidecarsAnchor)
+	if !ok || anchorReal == "" {
+		return nil, fmt.Errorf("invalid sidecars directory")
+	}
+	return readRegularFileLimitedNoFollowWithValidator(localPath, 1<<20, func(finalPath string) bool {
+		return isPathWithinHome(anchorReal, finalPath)
+	})
+}
+
 func isSafeSidecarID(id string) bool {
 	s := strings.TrimSpace(id)
-	if s == "" || s == "." || s == ".." {
+	if s == "" || len(s) > 128 || s == "." || s == ".." || strings.Contains(s, "..") {
 		return false
 	}
-	if strings.Contains(s, "..") || strings.ContainsRune(s, '/') || strings.ContainsRune(s, '\\') {
-		return false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-') {
+			return false
+		}
 	}
 	return true
 }
@@ -326,7 +342,7 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if port > 0 {
+	if port > 0 && p.mediumClient != nil {
 		sidecarsURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetSidecars", port)
 		req, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, sidecarsURL, strings.NewReader("{}"))
 		req.Header.Set("Content-Type", "application/json")
@@ -677,11 +693,8 @@ func (p *Proxy) HandleManageAutomation(w http.ResponseWriter, r *http.Request) {
 	case "run_now", "run", "trigger", "execute", "sidecar_action_run_now":
 		mappedAction = "SIDECAR_ACTION_RUN_NOW"
 	default:
-		if strings.HasPrefix(strings.ToUpper(req.Action), "SIDECAR_ACTION_") {
-			mappedAction = strings.ToUpper(req.Action)
-		} else {
-			mappedAction = req.Action
-		}
+		writeJSONError(w, "unsupported action: "+req.Action, http.StatusBadRequest)
+		return
 	}
 
 	// Upstream ManageSidecar RPC call (let language_server own config.json when online)
@@ -693,7 +706,7 @@ func (p *Proxy) HandleManageAutomation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if port > 0 {
+	if port > 0 && p.mediumClient != nil {
 		manageURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/ManageSidecar", port)
 		bodyBytes, _ := json.Marshal(map[string]interface{}{
 			"sidecarId": req.SidecarID,
@@ -718,6 +731,7 @@ func (p *Proxy) HandleManageAutomation(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
 			return
 		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	} else {
 		switch mappedAction {
 		case "SIDECAR_ACTION_ENABLE":
@@ -821,12 +835,17 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Fallback to reading local sidecar.json
-		var localPath string
+		var sidecarsAnchor, localPath string
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			localPath = filepath.Join(home, ".gemini", "config", "sidecars", sid, "sidecar.json")
+			sidecarsAnchor = filepath.Join(home, ".gemini", "config", "sidecars")
+			localPath = filepath.Join(sidecarsAnchor, sid, "sidecar.json")
+			if err := ensureNoSymlinkBelowAnchor(sidecarsAnchor, localPath); err != nil {
+				writeJSONError(w, "invalid local automation path: "+err.Error(), http.StatusForbidden)
+				return
+			}
 		}
 		if cfgMap == nil && localPath != "" {
-			if data, err := os.ReadFile(localPath); err == nil {
+			if data, err := readLocalSidecarJSON(sidecarsAnchor, localPath); err == nil {
 				var localMap map[string]interface{}
 				if json.Unmarshal(data, &localMap) == nil {
 					cfgMap = normalizeSidecarConfigToCamel(localMap)
@@ -915,7 +934,14 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 				writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
 				return
 			}
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		} else if localPath != "" {
+			if sidecarsAnchor != "" {
+				if err := ensureNoSymlinkBelowAnchor(sidecarsAnchor, localPath); err != nil {
+					writeJSONError(w, "invalid local automation path: "+err.Error(), http.StatusForbidden)
+					return
+				}
+			}
 			// Offline fallback: update sidecar.json in snake_case format atomically via CreateTemp + fsync.
 			snakeMap := normalizeSidecarConfigToSnake(cfgMap)
 			out, err := json.MarshalIndent(snakeMap, "", "  ")
@@ -923,7 +949,7 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 				writeJSONError(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			if err := writeFileAtomicSync(localPath, append(out, '\n'), 0o644); err != nil {
+			if err := writeFileAtomicSync(localPath, append(out, '\n'), 0o600); err != nil {
 				writeJSONError(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
@@ -957,6 +983,7 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 				writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
 				return
 			}
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		} else {
 			if err := updateLocalSidecarProject(sid, projID); err != nil {
 				writeJSONError(w, "failed to update local projectId: "+err.Error(), http.StatusInternalServerError)
@@ -1169,8 +1196,11 @@ func readLocalSidecars() map[string]*AutomationSchedule {
 			continue
 		}
 		sid := entry.Name()
+		if !isSafeSidecarID(sid) {
+			continue
+		}
 		sidecarJSONPath := filepath.Join(sidecarsDir, sid, "sidecar.json")
-		scBytes, err := os.ReadFile(sidecarJSONPath)
+		scBytes, err := readLocalSidecarJSON(sidecarsDir, sidecarJSONPath)
 		if err != nil {
 			continue
 		}

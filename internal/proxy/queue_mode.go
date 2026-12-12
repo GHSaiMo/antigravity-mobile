@@ -60,20 +60,34 @@ type dispatchedQueueMarker struct {
 	DispatchedAt    time.Time
 }
 
-const dispatchedQueueMarkerTTL = 35 * time.Second
+const (
+	dispatchedQueueMarkerTTL      = 35 * time.Second
+	maxManagedQueueItemsPerCascade = 50
+)
 
 var (
-	queueCoordMu          sync.Mutex
-	queueCoordLoaded      bool
-	queueCoordDir         string
-	managedQueueEnabled   bool // Global feature switch; defaults to false (classic upstream passthrough)
-	queueModesByCascade   = make(map[string]string)
-	pausedByRevert        = make(map[string]bool)
-	managedQueues         = make(map[string][]managedQueueEntry)
-	dispatchingCascades   = make(map[string]bool)
-	dispatchBackoff       = make(map[string]time.Time)
-	recentlyDispatchedMap = make(map[string][]dispatchedQueueMarker)
+	queueCoordMu             sync.Mutex
+	queuePersistMu           sync.Mutex
+	queueCoordLoaded         bool
+	queueCoordDir            string
+	managedQueueEnabled      bool // Global feature switch; defaults to false (classic upstream passthrough)
+	queueModesByCascade      = make(map[string]string)
+	pausedByRevert           = make(map[string]bool)
+	managedQueues            = make(map[string][]managedQueueEntry)
+	dispatchingCascades      = make(map[string]bool)
+	dispatchBackoff          = make(map[string]time.Time)
+	recentlyDispatchedMap    = make(map[string][]dispatchedQueueMarker)
+	queueModesPersistSeq     uint64
+	queueModesPersistedSeq   uint64
+	managedQueuePersistSeq   uint64
+	managedQueuePersistedSeq uint64
 )
+
+type pendingQueueFileWrite struct {
+	path string
+	raw  []byte
+	seq  uint64
+}
 
 func normalizeQueueMode(raw string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
@@ -141,7 +155,7 @@ func ensureQueueCoordLoadedLocked() {
 	}
 }
 
-func persistQueueModesLocked() {
+func prepareQueueModesPersistLocked() pendingQueueFileWrite {
 	if len(queueModesByCascade) > maxQueueModeMapEntries {
 		// Trim arbitrary excess entries to keep disk state bounded.
 		excess := len(queueModesByCascade) - maxQueueModeMapEntries
@@ -174,7 +188,6 @@ func persistQueueModesLocked() {
 		}
 	}
 	path := queueModeFilePath()
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	snap := queueModeDiskSnapshot{
 		Enabled:        managedQueueEnabled,
 		Modes:          queueModesByCascade,
@@ -182,11 +195,23 @@ func persistQueueModesLocked() {
 	}
 	raw, err := json.Marshal(snap)
 	if err != nil {
+		return pendingQueueFileWrite{}
+	}
+	queueModesPersistSeq++
+	return pendingQueueFileWrite{path: path, raw: raw, seq: queueModesPersistSeq}
+}
+
+func commitQueueModesPersist(w pendingQueueFileWrite) {
+	if w.path == "" || len(w.raw) == 0 {
 		return
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err == nil {
-		_ = os.Rename(tmp, path)
+	queuePersistMu.Lock()
+	defer queuePersistMu.Unlock()
+	if w.seq <= queueModesPersistedSeq {
+		return
+	}
+	if err := writeFileAtomic(w.path, w.raw, 0o600); err == nil {
+		queueModesPersistedSeq = w.seq
 	}
 }
 
@@ -204,14 +229,16 @@ func (p *Proxy) PauseManagedQueueForRevert(cascadeID string) bool {
 		return false
 	}
 	newlyPaused := false
+	var modeWrite pendingQueueFileWrite
 	queueCoordMu.Lock()
 	ensureQueueCoordLoadedLocked()
 	if len(managedQueues[cid]) > 0 && !pausedByRevert[cid] {
 		pausedByRevert[cid] = true
-		persistQueueModesLocked()
+		modeWrite = prepareQueueModesPersistLocked()
 		newlyPaused = true
 	}
 	queueCoordMu.Unlock()
+	commitQueueModesPersist(modeWrite)
 	if newlyPaused && p != nil {
 		p.notifyStreamTouch(cid)
 	}
@@ -225,14 +252,16 @@ func (p *Proxy) ResumeManagedQueueForRevert(cascadeID string) {
 		return
 	}
 	changed := false
+	var modeWrite pendingQueueFileWrite
 	queueCoordMu.Lock()
 	ensureQueueCoordLoadedLocked()
 	if pausedByRevert[cid] {
 		delete(pausedByRevert, cid)
-		persistQueueModesLocked()
+		modeWrite = prepareQueueModesPersistLocked()
 		changed = true
 	}
 	queueCoordMu.Unlock()
+	commitQueueModesPersist(modeWrite)
 	if changed && p != nil {
 		p.notifyStreamTouch(cid)
 	}
@@ -283,8 +312,9 @@ func (p *Proxy) SetManagedQueueEnabled(enabled bool) bool {
 	queueCoordMu.Lock()
 	ensureQueueCoordLoadedLocked()
 	managedQueueEnabled = enabled
-	persistQueueModesLocked()
+	modeWrite := prepareQueueModesPersistLocked()
 	queueCoordMu.Unlock()
+	commitQueueModesPersist(modeWrite)
 	if p != nil {
 		if enabled {
 			p.ensureManagedQueueWatcherStarted()
@@ -300,8 +330,8 @@ func ClearManagedQueueStateForCascade(cascadeID string) {
 	if cid == "" {
 		return
 	}
+	var modeWrite, queueWrite pendingQueueFileWrite
 	queueCoordMu.Lock()
-	defer queueCoordMu.Unlock()
 	ensureQueueCoordLoadedLocked()
 	changedModes := false
 	if _, ok := queueModesByCascade[cid]; ok {
@@ -321,25 +351,63 @@ func ClearManagedQueueStateForCascade(cascadeID string) {
 	delete(dispatchBackoff, cid)
 	delete(recentlyDispatchedMap, cid)
 	if changedModes {
-		persistQueueModesLocked()
+		modeWrite = prepareQueueModesPersistLocked()
 	}
 	if changedQueues {
-		persistManagedQueuesLocked()
+		queueWrite = prepareManagedQueuesPersistLocked()
 	}
+	queueCoordMu.Unlock()
+	commitQueueModesPersist(modeWrite)
+	commitManagedQueuesPersist(queueWrite)
 }
 
-func persistManagedQueuesLocked() {
+func prepareManagedQueuesPersistLocked() pendingQueueFileWrite {
 	path := managedQueueFilePath()
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	snap := managedQueueDiskSnapshot{Queues: managedQueues}
 	raw, err := json.Marshal(snap)
 	if err != nil {
+		return pendingQueueFileWrite{}
+	}
+	managedQueuePersistSeq++
+	return pendingQueueFileWrite{path: path, raw: raw, seq: managedQueuePersistSeq}
+}
+
+func commitManagedQueuesPersist(w pendingQueueFileWrite) {
+	if w.path == "" || len(w.raw) == 0 {
 		return
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err == nil {
-		_ = os.Rename(tmp, path)
+	queuePersistMu.Lock()
+	defer queuePersistMu.Unlock()
+	if w.seq <= managedQueuePersistedSeq {
+		return
 	}
+	if err := writeFileAtomic(w.path, w.raw, 0o600); err == nil {
+		managedQueuePersistedSeq = w.seq
+	}
+}
+
+// SweepManagedQueueMaps prunes expired dispatch backoff deadlines and recently-dispatched markers.
+func SweepManagedQueueMaps(now time.Time) int {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	pruned := 0
+	queueCoordMu.Lock()
+	for cid, until := range dispatchBackoff {
+		if !now.Before(until) {
+			delete(dispatchBackoff, cid)
+			pruned++
+		}
+	}
+	for cid := range recentlyDispatchedMap {
+		before := len(recentlyDispatchedMap[cid])
+		pruneDispatchedLocked(cid, now)
+		if after := len(recentlyDispatchedMap[cid]); after < before {
+			pruned += before - after
+		}
+	}
+	queueCoordMu.Unlock()
+	return pruned
 }
 
 // GetQueueMode returns the active queue dispatch mode ("merge" by default, or "sequential") for a cascade.
@@ -369,8 +437,9 @@ func (p *Proxy) SetQueueMode(cascadeID, rawMode string) (string, error) {
 	queueCoordMu.Lock()
 	ensureQueueCoordLoadedLocked()
 	queueModesByCascade[cid] = mode
-	persistQueueModesLocked()
+	modeWrite := prepareQueueModesPersistLocked()
 	queueCoordMu.Unlock()
+	commitQueueModesPersist(modeWrite)
 
 	if p != nil {
 		p.notifyStreamTouch(cid)
@@ -599,13 +668,16 @@ func extractDisplayFromRawMessage(rawMap map[string]interface{}) (text string, m
 }
 
 func cloneRawPayloadMap(src map[string]interface{}) map[string]interface{} {
+	if src == nil {
+		return map[string]interface{}{}
+	}
 	raw, err := json.Marshal(src)
 	if err != nil {
 		return src
 	}
 	var out map[string]interface{}
-	if json.Unmarshal(raw, &out) != nil {
-		return src
+	if json.Unmarshal(raw, &out) != nil || out == nil {
+		return map[string]interface{}{}
 	}
 	return out
 }
@@ -689,9 +761,24 @@ func (p *Proxy) EnqueueManagedQueueItemWithMediaIDsAndLang(cascadeID, clientMsgI
 			}
 		}
 	}
-	managedQueues[cid] = append(managedQueues[cid], entry)
-	persistManagedQueuesLocked()
+	curList := managedQueues[cid]
+	if len(curList) >= maxManagedQueueItemsPerCascade {
+		// Evict oldest non-in-flight entries so a single cascade cannot grow unbounded in RAM/disk.
+		trimmed := make([]managedQueueEntry, 0, len(curList))
+		excess := len(curList) - maxManagedQueueItemsPerCascade + 1
+		for _, item := range curList {
+			if excess > 0 && !item.InFlight {
+				excess--
+				continue
+			}
+			trimmed = append(trimmed, item)
+		}
+		curList = trimmed
+	}
+	managedQueues[cid] = append(curList, entry)
+	queueWrite := prepareManagedQueuesPersistLocked()
 	queueCoordMu.Unlock()
+	commitManagedQueuesPersist(queueWrite)
 
 	if p != nil {
 		p.ensureManagedQueueWatcherStarted()
@@ -894,19 +981,22 @@ func (p *Proxy) RemoveManagedQueueItem(cascadeID, messageID, clientMsgID string)
 		}
 		kept = append(kept, e)
 	}
+	var modeWrite, queueWrite pendingQueueFileWrite
 	if removed {
 		if len(kept) == 0 {
 			delete(managedQueues, cid)
 			if pausedByRevert[cid] {
 				delete(pausedByRevert, cid)
-				persistQueueModesLocked()
+				modeWrite = prepareQueueModesPersistLocked()
 			}
 		} else {
 			managedQueues[cid] = kept
 		}
-		persistManagedQueuesLocked()
+		queueWrite = prepareManagedQueuesPersistLocked()
 	}
 	queueCoordMu.Unlock()
+	commitQueueModesPersist(modeWrite)
+	commitManagedQueuesPersist(queueWrite)
 
 	if removed && p != nil {
 		p.notifyStreamTouch(cid)
@@ -1375,6 +1465,7 @@ func (p *Proxy) HandleQueueModeDispatch(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var popped []managedQueueEntry
+	var queueWrite pendingQueueFileWrite
 	alreadyDispatching := false
 	queueCoordMu.Lock()
 	ensureQueueCoordLoadedLocked()
@@ -1409,10 +1500,11 @@ func (p *Proxy) HandleQueueModeDispatch(w http.ResponseWriter, r *http.Request) 
 			managedQueues[cid] = entries
 			dispatchingCascades[cid] = true
 			recordDispatchedEntriesLocked(cid, popped)
-			persistManagedQueuesLocked()
+			queueWrite = prepareManagedQueuesPersistLocked()
 		}
 	}
 	queueCoordMu.Unlock()
+	commitManagedQueuesPersist(queueWrite)
 
 	if alreadyDispatching {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -1436,6 +1528,30 @@ func (p *Proxy) HandleQueueModeDispatch(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	dispatchHandedOff := false
+	defer func() {
+		if !dispatchHandedOff {
+			queueCoordMu.Lock()
+			delete(dispatchingCascades, cid)
+			if cur := managedQueues[cid]; len(cur) > 0 {
+				popIDs := make(map[string]bool, len(popped))
+				for _, e := range popped {
+					popIDs[e.ID] = true
+				}
+				for i := range cur {
+					if popIDs[cur[i].ID] {
+						cur[i].InFlight = false
+					}
+				}
+				managedQueues[cid] = cur
+			}
+			clearDispatchedEntriesLocked(cid, popped)
+			qw := prepareManagedQueuesPersistLocked()
+			queueCoordMu.Unlock()
+			commitManagedQueuesPersist(qw)
+		}
+	}()
+
 	payloadMap, targetModel := buildMergedDispatchPayload(popped)
 	dispatchCID := strings.TrimSpace(req.DispatchClient)
 	if dispatchCID == "" {
@@ -1448,6 +1564,7 @@ func (p *Proxy) HandleQueueModeDispatch(w http.ResponseWriter, r *http.Request) 
 	ClearPendingMessagesCache(cid)
 	p.notifyStreamTouch(cid)
 
+	dispatchHandedOff = true
 	safeGo("queue.dispatchManual", func() {
 		defer func() {
 			queueCoordMu.Lock()
@@ -1590,8 +1707,9 @@ func (p *Proxy) runManagedQueueDispatch(cascadeID string, verifyStatus bool) {
 	}
 	managedQueues[cascadeID] = entries
 	recordDispatchedEntriesLocked(cascadeID, toSend)
-	persistManagedQueuesLocked()
+	queueWrite := prepareManagedQueuesPersistLocked()
 	queueCoordMu.Unlock()
+	commitManagedQueuesPersist(queueWrite)
 
 	// Immediately clear cached pending messages and wake streams BEFORE the slow upstream RPC
 	// so the queue card disappears on frame 1 instead of lingering below while the message appears above.
@@ -1613,7 +1731,11 @@ func isPermanentQueueHTTPStatus(code int) bool {
 }
 
 func (p *Proxy) dispatchEntriesToUpstream(cascadeID string, toSend []managedQueueEntry, payloadMap map[string]interface{}, targetModel string, mode string) {
-	if p == nil || len(toSend) == 0 || payloadMap == nil {
+	if p == nil || len(toSend) == 0 {
+		return
+	}
+	if payloadMap == nil {
+		p.completeInFlightEntries(cascadeID, toSend)
 		return
 	}
 	port, token, _ := p.ensureActiveUpstream(context.Background())
@@ -1632,11 +1754,19 @@ func (p *Proxy) dispatchEntriesToUpstream(cascadeID string, toSend []managedQueu
 	if len(pendingMediaIDs) > 0 {
 		payloadMap["mediaAttachmentIds"] = pendingMediaIDs
 	}
-	if _, attErr := applyAttachmentsToMessage(payloadMap); attErr != nil {
+	_, hydratedMediaIDs, attErr := applyAttachmentsToMessageDetailed(payloadMap, false)
+	if attErr != nil {
+		cleanupStagedMediaPaths(payloadMap)
 		slog.Warn("[ManagedQueue] attachment re-hydration failed; dropping permanent failure", "cascadeId", shortCascadeID(cascadeID), "err", attErr)
 		p.completeInFlightEntries(cascadeID, toSend)
 		return
 	}
+	dispatchedOK := false
+	defer func() {
+		if !dispatchedOK {
+			cleanupStagedMediaPaths(payloadMap)
+		}
+	}()
 
 	bodyBytes, err := json.Marshal(payloadMap)
 	if err != nil {
@@ -1691,6 +1821,12 @@ func (p *Proxy) dispatchEntriesToUpstream(cascadeID string, toSend []managedQueu
 		return
 	}
 
+	dispatchedOK = true
+	if len(hydratedMediaIDs) > 0 {
+		if inbox, err := AttachmentInboxDir(); err == nil && inbox != "" {
+			MarkAttachmentsSentInInbox(inbox, hydratedMediaIDs)
+		}
+	}
 	p.completeInFlightEntries(cascadeID, toSend)
 	slog.Info("[ManagedQueue] dispatched queued messages", "cascadeId", shortCascadeID(cascadeID), "mode", mode, "count", len(toSend))
 	ClearAttentionDismissed(cascadeID, "all")
@@ -1722,8 +1858,9 @@ func (p *Proxy) completeInFlightEntries(cascadeID string, sent []managedQueueEnt
 	} else {
 		managedQueues[cascadeID] = kept
 	}
-	persistManagedQueuesLocked()
+	queueWrite := prepareManagedQueuesPersistLocked()
 	queueCoordMu.Unlock()
+	commitManagedQueuesPersist(queueWrite)
 	if p != nil {
 		p.notifyStreamTouch(cascadeID)
 	}
@@ -1771,8 +1908,9 @@ func (p *Proxy) retryOrDropInFlightEntries(cascadeID string, entries []managedQu
 		}
 		dispatchBackoff[cascadeID] = time.Now().Add(backoff)
 	}
-	persistManagedQueuesLocked()
+	queueWrite := prepareManagedQueuesPersistLocked()
 	queueCoordMu.Unlock()
+	commitManagedQueuesPersist(queueWrite)
 	if p != nil {
 		p.notifyStreamTouch(cascadeID)
 	}

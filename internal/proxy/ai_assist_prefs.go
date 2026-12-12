@@ -424,9 +424,29 @@ func (s *aiAssistPrefsStore) pruneSlotProfilesLocked() {
 	}
 	for _, slot := range keyed {
 		if len(s.slotProfiles) <= maxSavedAIAssistSlotProfiles {
-			return
+			break
 		}
 		delete(s.slotProfiles, slot)
+		delete(s.customAPIKeys, slot)
+	}
+	if len(s.customAPIKeys) > maxSavedAIAssistSlotProfiles {
+		var staleKeys []string
+		for slot := range s.customAPIKeys {
+			if _, keep := protected[slot]; keep {
+				continue
+			}
+			if _, hasProf := s.slotProfiles[slot]; hasProf {
+				continue
+			}
+			staleKeys = append(staleKeys, slot)
+		}
+		sort.Strings(staleKeys)
+		for _, slot := range staleKeys {
+			if len(s.customAPIKeys) <= maxSavedAIAssistSlotProfiles {
+				break
+			}
+			delete(s.customAPIKeys, slot)
+		}
 	}
 }
 

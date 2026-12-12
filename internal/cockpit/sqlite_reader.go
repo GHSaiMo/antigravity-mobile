@@ -1111,7 +1111,7 @@ func readGenMetadataBlobsPureGo(dbPath string) ([][]byte, error) {
 
 	var blobs [][]byte
 	visited := make(map[uint32]bool)
-	err = db.walkTableBTree(rootPage, visited, func(row sqliteRow) error {
+	err = db.walkTableBTreeProjected(rootPage, visited, makeNeededColsMask(dataColIdx), func(row sqliteRow) error {
 		if dataColIdx >= len(row.Values) {
 			return nil
 		}
@@ -1153,7 +1153,7 @@ func readSummaryParentsPureGo(dbPath string) (map[string]string, error) {
 			return
 		}
 		visited := make(map[uint32]bool)
-		_ = db.walkTableBTree(rootPage, visited, func(row sqliteRow) error {
+		_ = db.walkTableBTreeProjected(rootPage, visited, makeNeededColsMask(cIdx, pIdx), func(row sqliteRow) error {
 			if cIdx >= len(row.Values) || pIdx >= len(row.Values) {
 				return nil
 			}

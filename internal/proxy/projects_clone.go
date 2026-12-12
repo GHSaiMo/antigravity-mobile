@@ -245,6 +245,11 @@ func (p *Proxy) cancelAllCloneJobs() {
 	}
 }
 
+const (
+	maxActiveCloneJobs   = 4
+	maxRetainedCloneJobs = 64
+)
+
 func (p *Proxy) pruneExpiredCloneJobsLocked(now time.Time) {
 	if p.cloneJobs == nil {
 		return
@@ -257,6 +262,40 @@ func (p *Proxy) pruneExpiredCloneJobsLocked(now time.Time) {
 			delete(p.cloneJobs, id)
 		}
 	}
+	// Hard-cap total retained entries by evicting oldest completed jobs when bursts occur.
+	for len(p.cloneJobs) >= maxRetainedCloneJobs {
+		var oldestID string
+		var oldestFinished time.Time
+		for id, job := range p.cloneJobs {
+			job.mu.RLock()
+			finished := job.finishedAt
+			job.mu.RUnlock()
+			if finished.IsZero() {
+				continue
+			}
+			if oldestID == "" || finished.Before(oldestFinished) {
+				oldestID = id
+				oldestFinished = finished
+			}
+		}
+		if oldestID == "" {
+			break
+		}
+		delete(p.cloneJobs, oldestID)
+	}
+}
+
+func (p *Proxy) activeCloneJobsCountLocked() int {
+	active := 0
+	for _, job := range p.cloneJobs {
+		job.mu.RLock()
+		isDone := !job.finishedAt.IsZero()
+		job.mu.RUnlock()
+		if !isDone {
+			active++
+		}
+	}
+	return active
 }
 
 func formatDisplayPath(fullPath, home string) string {
@@ -1006,6 +1045,12 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 		p.cloneJobs = make(map[string]*cloneRepoJob)
 	}
 	p.pruneExpiredCloneJobsLocked(time.Now())
+	if p.activeCloneJobsCountLocked() >= maxActiveCloneJobs {
+		p.cloneJobsMu.Unlock()
+		cancel()
+		writeRPCError(w, http.StatusTooManyRequests, "当前并行克隆任务过多，请稍后再试")
+		return
+	}
 	p.cloneJobs[jobID] = job
 	p.cloneJobsMu.Unlock()
 	targetHandedOff = true

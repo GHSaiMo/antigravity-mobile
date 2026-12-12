@@ -735,6 +735,10 @@ func (p *Proxy) HandleRemotePlugins(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusOK, parsed)
 
 	case http.MethodPost:
+		if admin := p.fetchAdminControls(ctx); admin.Applicable && admin.PluginsDisabled {
+			writeRPCError(w, http.StatusForbidden, "插件功能已被管理员策略禁用")
+			return
+		}
 		var req struct {
 			Action    string `json:"action"` // "set_default" | "disconnect"
 			PluginID  string `json:"pluginId"`

@@ -26,6 +26,8 @@ func (p *Proxy) SweepIdleCaches(now time.Time) CacheSweepStats {
 	var stats CacheSweepStats
 	stats.TrajEvicted, stats.TrajTrimmed, stats.TrajRawCleared = defaultTrajCache.SweepIdle(now)
 	stats.PreviewEvicted = SweepMediaPreviewCache(now)
+	SweepVoiceChatsCache(now)
+	SweepManagedQueueMaps(now)
 
 	sweepProxy := func(pr *Proxy) {
 		if pr == nil {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -205,7 +204,7 @@ func collectNextPromptChecklist(cascadeID string, details *TrajectoryDetails) ne
 	// 2. Secondary source: read-only brain/<cascadeId>/task.md checkboxes.
 	if cascadeID != "" && cascadeIDRe.MatchString(cascadeID) {
 		if taskPath := resolveAntigravitySubPath("brain", cascadeID, "task.md"); taskPath != "" {
-			if raw, err := os.ReadFile(taskPath); err == nil && len(raw) > 0 && len(raw) <= 256*1024 {
+			if raw, err := readRegularFileLimitedNoFollow(taskPath, 256*1024); err == nil && len(raw) > 0 {
 				for _, line := range strings.Split(string(raw), "\n") {
 					m := reTaskMdLine.FindStringSubmatch(line)
 					if len(m) != 3 {

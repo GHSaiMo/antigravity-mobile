@@ -61,6 +61,7 @@ type liveTextCacheEntry struct {
 
 type liveTextTranslatorState struct {
 	mu                     sync.Mutex
+	flushMu                sync.Mutex
 	loaded                 bool
 	cachePath              string
 	cache                  map[string]liveTextCacheEntry
@@ -68,10 +69,13 @@ type liveTextTranslatorState struct {
 	failBackoff            map[string]time.Time
 	cascadeVersion         map[string]uint64
 	focusDebounceTimers    map[string]*time.Timer
+	focusDebounceGen       map[string]uint64
 	focusPendingText       map[string]string
 	lastSummaryEventNotify time.Time
 	prefsVersion           uint64
 	dirty                  bool
+	flushSeq               uint64
+	flushedSeq             uint64
 	flushTimer             *time.Timer
 }
 
@@ -97,6 +101,9 @@ func (lt *liveTextTranslatorState) ensureLoadedLocked() {
 	}
 	if lt.focusDebounceTimers == nil {
 		lt.focusDebounceTimers = make(map[string]*time.Timer)
+	}
+	if lt.focusDebounceGen == nil {
+		lt.focusDebounceGen = make(map[string]uint64)
 	}
 	if lt.focusPendingText == nil {
 		lt.focusPendingText = make(map[string]string)
@@ -135,6 +142,8 @@ func (lt *liveTextTranslatorState) flushToDisk() {
 		return
 	}
 	lt.dirty = false
+	lt.flushSeq++
+	seq := lt.flushSeq
 	path := lt.cachePath
 	snap := make(map[string]liveTextCacheEntry, len(lt.cache))
 	for k, v := range lt.cache {
@@ -142,19 +151,27 @@ func (lt *liveTextTranslatorState) flushToDisk() {
 	}
 	lt.mu.Unlock()
 
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return
-	}
 	data, err := json.Marshal(snap)
 	if err != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0600); err != nil {
+	payload := append(data, '\n')
+
+	lt.flushMu.Lock()
+	if seq <= lt.flushedSeq {
+		lt.flushMu.Unlock()
 		return
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	writeErr := writeFileAtomic(path, payload, 0o600)
+	if writeErr == nil {
+		lt.flushedSeq = seq
+	}
+	lt.flushMu.Unlock()
+
+	if writeErr != nil {
+		lt.mu.Lock()
+		lt.scheduleDiskFlushLocked()
+		lt.mu.Unlock()
 	}
 }
 
@@ -249,6 +266,7 @@ func (lt *liveTextTranslatorState) PurgeCascade(cascadeID string) {
 		tmr.Stop()
 		delete(lt.focusDebounceTimers, cid)
 	}
+	delete(lt.focusDebounceGen, cid)
 	delete(lt.focusPendingText, cid)
 	lt.mu.Unlock()
 }
@@ -1312,13 +1330,22 @@ func (p *Proxy) scheduleFocusTranslationDebounced(cascadeID, focus, targetLang, 
 		lt.mu.Unlock()
 		return
 	}
+	if lt.focusDebounceGen == nil {
+		lt.focusDebounceGen = make(map[string]uint64)
+	}
 	lt.focusPendingText[cascadeID] = orig
+	lt.focusDebounceGen[cascadeID]++
+	gen := lt.focusDebounceGen[cascadeID]
 	if oldTmr := lt.focusDebounceTimers[cascadeID]; oldTmr != nil {
 		oldTmr.Stop()
 	}
 	cidCopy, langCopy, nameCopy := cascadeID, targetLang, targetLangName
 	lt.focusDebounceTimers[cascadeID] = time.AfterFunc(liveTextFocusDebounce, func() {
 		lt.mu.Lock()
+		if lt.focusDebounceGen[cidCopy] != gen {
+			lt.mu.Unlock()
+			return
+		}
 		pending := lt.focusPendingText[cidCopy]
 		delete(lt.focusPendingText, cidCopy)
 		delete(lt.focusDebounceTimers, cidCopy)

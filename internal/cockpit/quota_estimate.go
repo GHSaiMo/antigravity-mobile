@@ -69,8 +69,10 @@ var (
 	poolUsageSeq          uint64
 	poolUsageFlushRunning bool
 	poolUsageFlushPending bool
-	poolUsageFlushDone    chan struct{}
-	poolUsageSaveMu       sync.Mutex
+	poolUsageFlushDone     chan struct{}
+	poolUsageFlushTimer    *time.Timer
+	poolUsageFlushTimerGen uint64
+	poolUsageSaveMu        sync.Mutex
 	poolUsageSavedSeq     uint64
 
 	quotaCalMu            sync.Mutex
@@ -87,6 +89,11 @@ var (
 // and synchronously flushes pending pool-usage state (used by tests & shutdown).
 func FlushQuotaEstimateCaches() {
 	poolUsageMu.Lock()
+	if poolUsageFlushTimer != nil {
+		poolUsageFlushTimerGen++
+		poolUsageFlushTimer.Stop()
+		poolUsageFlushTimer = nil
+	}
 	done := poolUsageFlushDone
 	poolUsageMu.Unlock()
 	if done != nil {
@@ -113,6 +120,11 @@ func ResetQuotaEstimateCaches() {
 		poolUsageMu.Lock()
 		done := poolUsageFlushDone
 		if done == nil {
+			poolUsageFlushTimerGen++
+			if poolUsageFlushTimer != nil {
+				poolUsageFlushTimer.Stop()
+				poolUsageFlushTimer = nil
+			}
 			poolUsageLoaded = false
 			poolUsagePath = ""
 			poolUsageState = poolUsageDiskState{}
@@ -287,13 +299,52 @@ func RecordPoolUsageEvent(ts time.Time, model string, input, cacheRead, output i
 	}
 
 	var flushDone chan struct{}
-	if poolUsagePath != "" && (poolUsageLastFlush.IsZero() || time.Since(poolUsageLastFlush) >= poolUsageFlushDebounce) {
-		poolUsageLastFlush = time.Now()
-		poolUsageFlushPending = true
-		if !poolUsageFlushRunning {
-			poolUsageFlushRunning = true
-			flushDone = make(chan struct{})
-			poolUsageFlushDone = flushDone
+	if poolUsagePath != "" {
+		if poolUsageLastFlush.IsZero() || time.Since(poolUsageLastFlush) >= poolUsageFlushDebounce {
+			if poolUsageFlushTimer != nil {
+				poolUsageFlushTimerGen++
+				poolUsageFlushTimer.Stop()
+				poolUsageFlushTimer = nil
+			}
+			poolUsageLastFlush = time.Now()
+			poolUsageFlushPending = true
+			if !poolUsageFlushRunning {
+				poolUsageFlushRunning = true
+				flushDone = make(chan struct{})
+				poolUsageFlushDone = flushDone
+			}
+		} else if poolUsageFlushTimer == nil {
+			expectedPath := poolUsagePath
+			delay := poolUsageFlushDebounce - time.Since(poolUsageLastFlush)
+			if delay < 100*time.Millisecond {
+				delay = 100 * time.Millisecond
+			}
+			poolUsageFlushTimerGen++
+			myGen := poolUsageFlushTimerGen
+			poolUsageFlushTimer = time.AfterFunc(delay, func() {
+				var doneCh chan struct{}
+				poolUsageMu.Lock()
+				if poolUsageFlushTimerGen != myGen {
+					poolUsageMu.Unlock()
+					return
+				}
+				poolUsageFlushTimer = nil
+				if !poolUsageLoaded || poolUsagePath != expectedPath || poolUsageFilePath() != expectedPath {
+					poolUsageMu.Unlock()
+					return
+				}
+				poolUsageLastFlush = time.Now()
+				poolUsageFlushPending = true
+				if !poolUsageFlushRunning {
+					poolUsageFlushRunning = true
+					doneCh = make(chan struct{})
+					poolUsageFlushDone = doneCh
+				}
+				poolUsageMu.Unlock()
+				if doneCh != nil {
+					go drainPoolUsageFlushLoop(doneCh)
+				}
+			})
 		}
 	}
 	poolUsageMu.Unlock()

@@ -40,6 +40,7 @@ var (
 	}
 
 	slashUsageMu        sync.Mutex
+	slashUsageScanMu    sync.Mutex
 	slashUsageHome      string
 	slashUsageLastScan  time.Time
 	slashUsageFileCache = map[string]slashUsageFileEntry{}
@@ -107,20 +108,66 @@ func GetSlashCommandUsageStats() map[string]int {
 	}
 
 	slashUsageMu.Lock()
-	defer slashUsageMu.Unlock()
-
 	if slashUsageHome != home {
 		slashUsageHome = home
 		slashUsageLastScan = time.Time{}
 		slashUsageFileCache = map[string]slashUsageFileEntry{}
 		slashUsageLiveHits = map[string]int{}
 	}
+	needsScan := slashUsageLastScan.IsZero() || time.Since(slashUsageLastScan) >= slashUsageScanTTL
+	slashUsageMu.Unlock()
 
-	if slashUsageLastScan.IsZero() || time.Since(slashUsageLastScan) >= slashUsageScanTTL {
-		scanSlashUsageLocked(home)
-		slashUsageLastScan = time.Now()
+	if needsScan {
+		// Serialize filesystem/SQLite scans on slashUsageScanMu without holding slashUsageMu,
+		// so RecordSlashCommandUsage on chat sends never blocks behind up to 400 SQLite reads.
+		slashUsageScanMu.Lock()
+		slashUsageMu.Lock()
+		if slashUsageHome != home {
+			slashUsageHome = home
+			slashUsageLastScan = time.Time{}
+			slashUsageFileCache = map[string]slashUsageFileEntry{}
+			slashUsageLiveHits = map[string]int{}
+		}
+		stillNeeds := slashUsageLastScan.IsZero() || time.Since(slashUsageLastScan) >= slashUsageScanTTL
+		var prevMeta map[string]slashUsageFileEntry
+		if stillNeeds {
+			prevMeta = make(map[string]slashUsageFileEntry, len(slashUsageFileCache))
+			for k, v := range slashUsageFileCache {
+				prevMeta[k] = slashUsageFileEntry{
+					size:    v.size,
+					modNano: v.modNano,
+					walSize: v.walSize,
+					walMod:  v.walMod,
+				}
+			}
+		}
+		slashUsageMu.Unlock()
+
+		if stillNeeds {
+			updated, seenPaths := scanSlashUsageUnlocked(home, prevMeta)
+			now := time.Now()
+			slashUsageMu.Lock()
+			if slashUsageHome == home {
+				for k, v := range updated {
+					slashUsageFileCache[k] = v
+				}
+				for p := range slashUsageFileCache {
+					if !seenPaths[p] {
+						delete(slashUsageFileCache, p)
+					}
+				}
+				slashUsageLastScan = now
+			}
+			slashUsageMu.Unlock()
+		}
+		slashUsageScanMu.Unlock()
 	}
 
+	slashUsageMu.Lock()
+	defer slashUsageMu.Unlock()
+	if slashUsageHome != home {
+		return nil
+	}
 	merged := make(map[string]int, len(slashUsageLiveHits)+16)
 	for _, entry := range slashUsageFileCache {
 		for k, v := range entry.counts {
@@ -136,12 +183,13 @@ func GetSlashCommandUsageStats() map[string]int {
 	return merged
 }
 
-func scanSlashUsageLocked(home string) {
+func scanSlashUsageUnlocked(home string, prevMeta map[string]slashUsageFileEntry) (map[string]slashUsageFileEntry, map[string]bool) {
 	dirs := []string{
 		filepath.Join(home, ".gemini", "antigravity", "conversations"),
 		filepath.Join(home, ".gemini", "antigravity-cli", "conversations"),
 	}
 
+	updated := make(map[string]slashUsageFileEntry)
 	seenPaths := make(map[string]bool)
 	scanned := 0
 
@@ -172,7 +220,7 @@ func scanSlashUsageLocked(home string) {
 			}
 
 			modNano := info.ModTime().UnixNano()
-			if prev, ok := slashUsageFileCache[dbPath]; ok &&
+			if prev, ok := prevMeta[dbPath]; ok &&
 				prev.size == info.Size() &&
 				prev.modNano == modNano &&
 				prev.walSize == walSize &&
@@ -184,7 +232,7 @@ func scanSlashUsageLocked(home string) {
 			if err != nil {
 				continue
 			}
-			slashUsageFileCache[dbPath] = slashUsageFileEntry{
+			updated[dbPath] = slashUsageFileEntry{
 				size:    info.Size(),
 				modNano: modNano,
 				walSize: walSize,
@@ -194,12 +242,7 @@ func scanSlashUsageLocked(home string) {
 		}
 	}
 
-	// Evict removed DB files from cache.
-	for p := range slashUsageFileCache {
-		if !seenPaths[p] {
-			delete(slashUsageFileCache, p)
-		}
-	}
+	return updated, seenPaths
 }
 
 func readUserStepSlashUsagePureGo(dbPath string) (map[string]int, error) {
@@ -225,7 +268,8 @@ func readUserStepSlashUsagePureGo(dbPath string) (map[string]int, error) {
 
 	counts := make(map[string]int)
 	visited := make(map[uint32]bool)
-	err = db.walkTableBTree(rootPage, visited, func(row sqliteRow) error {
+	needed := makeNeededColsMask(stepTypeIdx, payloadIdx)
+	err = db.walkTableBTreeProjected(rootPage, visited, needed, func(row sqliteRow) error {
 		if stepTypeIdx >= len(row.Values) || payloadIdx >= len(row.Values) {
 			return nil
 		}

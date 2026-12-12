@@ -2567,6 +2567,10 @@ func resolveLedgerSessionFallbackModel(convID, source string, cache *tokenHistor
 // sanitizeLedgerDefaultEntries reclassifies any legacy "default" entries when a concrete model
 // can be recovered from local DB/parent metadata, or drops them if unrecoverable.
 func sanitizeLedgerDefaultEntries(ledger *tokenHistoryLedger, cache *tokenHistoryScanCache) bool {
+	return sanitizeLedgerDefaultEntriesWithResolved(ledger, cache, nil)
+}
+
+func sanitizeLedgerDefaultEntriesWithResolved(ledger *tokenHistoryLedger, cache *tokenHistoryScanCache, preResolved map[string]string) bool {
 	if ledger == nil || len(ledger.Sessions) == 0 {
 		return false
 	}
@@ -2580,7 +2584,18 @@ func sanitizeLedgerDefaultEntries(ledger *tokenHistoryLedger, cache *tokenHistor
 			source = sess.Source
 			convID = key
 		}
-		resolvedModel := resolveLedgerSessionFallbackModel(convID, source, cache)
+		var resolvedModel string
+		if preResolved != nil {
+			val, ok := preResolved[key]
+			if !ok {
+				// Session was concurrently inserted after the pre-resolve snapshot; leave its
+				// "default" entries intact so a subsequent pass resolves them without data loss.
+				continue
+			}
+			resolvedModel = val
+		} else {
+			resolvedModel = resolveLedgerSessionFallbackModel(convID, source, cache)
+		}
 
 		for dateKey, day := range sess.Days {
 			var defaultCnt int64
@@ -2813,16 +2828,7 @@ func ArchiveConversationTokens(cascadeID string) {
 		archiveSeq   uint64
 	)
 
-	historyMu.Lock()
-	ledgerPath, err = tokenLedgerFilePath()
-	if err != nil {
-		historyMu.Unlock()
-		return
-	}
-	ledger := getOrLoadTokenLedgerLocked(ledgerPath)
-	scanCache := newTokenHistoryScanCache(false)
-	scanCache.registerCandidateConvID(targetSource, cascadeID)
-	if upsertSessionFromFile(ledger, transcriptJob{
+	job := transcriptJob{
 		convID:      cascadeID,
 		path:        targetPath,
 		source:      targetSource,
@@ -2830,7 +2836,40 @@ func ArchiveConversationTokens(cascadeID string) {
 		hasStat:     true,
 		size:        targetSize,
 		modTimeNano: targetModNano,
-	}, false, scanCache) {
+	}
+	sessionKey := targetSource + ":" + cascadeID
+
+	// Fast check under lock whether reparse is needed, then run transcript/SQLite parsing lock-free.
+	historyMu.Lock()
+	ledgerPath, err = tokenLedgerFilePath()
+	if err != nil {
+		historyMu.Unlock()
+		return
+	}
+	ledger := getOrLoadTokenLedgerLocked(ledgerPath)
+	ledgerVersion := ledger.Version
+	existing, exists := ledger.Sessions[sessionKey]
+	historyMu.Unlock()
+
+	if exists && !sessionNeedsReparse(ledgerVersion, existing, job, targetSize, targetModNano) {
+		return
+	}
+
+	scanCache := newTokenHistoryScanCache(false)
+	scanCache.registerCandidateConvID(targetSource, cascadeID)
+	parsedSess, ok := parseTranscriptJobToSession(job, targetSize, targetModNano, scanCache)
+	if !ok {
+		return
+	}
+
+	historyMu.Lock()
+	ledger = getOrLoadTokenLedgerLocked(ledgerPath)
+	if cur, hasCur := ledger.Sessions[sessionKey]; !hasCur ||
+		ledger.Version < currentTokenHistoryLedgerVersion ||
+		cur.ModTimeNano < parsedSess.ModTimeNano ||
+		(cur.ModTimeNano == parsedSess.ModTimeNano && cur.Size <= parsedSess.Size) ||
+		sessionNeedsReparse(ledger.Version, cur, job, targetSize, targetModNano) {
+		ledger.Sessions[sessionKey] = parsedSess
 		if b, mErr := json.Marshal(ledger); mErr == nil {
 			ledgerSeq++
 			archiveBytes = b
@@ -3115,6 +3154,35 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 		wg.Wait()
 	}
 
+	// Pre-resolve fallback models for any sessions still carrying legacy "default" entries
+	// outside historyMu so sanitizeLedgerDefaultEntries never performs SQLite/subprocess I/O under lock.
+	preResolvedDefaults := make(map[string]string)
+	for key, snap := range existingSnaps {
+		if !snap.hasDefault {
+			continue
+		}
+		src, cid, hasSep := strings.Cut(key, ":")
+		if !hasSep {
+			src = snap.source
+			cid = key
+		}
+		preResolvedDefaults[key] = resolveLedgerSessionFallbackModel(cid, src, scanCache)
+	}
+	for _, res := range parsedResults {
+		if !res.ok || !sessionHasDefaultModel(res.sess) {
+			continue
+		}
+		if _, already := preResolvedDefaults[res.key]; already {
+			continue
+		}
+		src, cid, hasSep := strings.Cut(res.key, ":")
+		if !hasSep {
+			src = res.sess.Source
+			cid = res.key
+		}
+		preResolvedDefaults[res.key] = resolveLedgerSessionFallbackModel(cid, src, scanCache)
+	}
+
 	var ledgerDiskBytes []byte
 	var ledgerDiskSeq uint64
 	planTier, planMonthlyUSD := PlanMonthlyUSDForTier(LastKnownSubscriptionTier())
@@ -3124,13 +3192,22 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 	historyMu.Lock()
 	ledger = getOrLoadTokenLedgerLocked(ledgerPath)
 	dirty := false
+	upgradingVersion := ledger.Version < currentTokenHistoryLedgerVersion
 	for _, res := range parsedResults {
-		if res.ok {
-			ledger.Sessions[res.key] = res.sess
-			dirty = true
+		if !res.ok {
+			continue
 		}
+		if existing, exists := ledger.Sessions[res.key]; exists && !upgradingVersion {
+			// Do not clobber a newer session archived concurrently (e.g. ArchiveConversationTokens before delete).
+			if existing.ModTimeNano > res.sess.ModTimeNano ||
+				(existing.ModTimeNano == res.sess.ModTimeNano && existing.Size > res.sess.Size) {
+				continue
+			}
+		}
+		ledger.Sessions[res.key] = res.sess
+		dirty = true
 	}
-	if sanitizeLedgerDefaultEntries(ledger, scanCache) {
+	if sanitizeLedgerDefaultEntriesWithResolved(ledger, scanCache, preResolvedDefaults) {
 		dirty = true
 	}
 	if ledger.Version < currentTokenHistoryLedgerVersion {

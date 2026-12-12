@@ -1460,20 +1460,7 @@ func (p *Proxy) HandleGitHubPullRequests(w http.ResponseWriter, r *http.Request)
 		}
 
 		gitPRRefCacheMu.Lock()
-		if len(gitPRRefCache) >= 256 {
-			for k, v := range gitPRRefCache {
-				if time.Since(v.fetchedAt) >= gitPRTTL {
-					delete(gitPRRefCache, k)
-				}
-			}
-		}
-		storeAt := time.Now()
-		for _, ref := range missing {
-			key := prRefCacheKey(ref)
-			if item, ok := resultsByKey[key]; ok {
-				gitPRRefCache[key] = gitPRRefCacheEntry{item: item, fetchedAt: storeAt}
-			}
-		}
+		storeGitPRRefCacheLocked(missing, resultsByKey, time.Now())
 		gitPRRefCacheMu.Unlock()
 	}
 
@@ -1484,6 +1471,30 @@ func (p *Proxy) HandleGitHubPullRequests(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	writeJSONStatus(w, http.StatusOK, map[string]interface{}{"pullRequests": out})
+}
+
+func storeGitPRRefCacheLocked(refs []GitHubPullRequestRef, resultsByKey map[string]GitPullRequestItem, storeAt time.Time) {
+	if len(gitPRRefCache) >= 256 {
+		for k, v := range gitPRRefCache {
+			if storeAt.Sub(v.fetchedAt) >= gitPRTTL {
+				delete(gitPRRefCache, k)
+			}
+		}
+		for len(gitPRRefCache) >= 256 {
+			for k := range gitPRRefCache {
+				delete(gitPRRefCache, k)
+				if len(gitPRRefCache) <= 128 {
+					break
+				}
+			}
+		}
+	}
+	for _, ref := range refs {
+		key := prRefCacheKey(ref)
+		if item, ok := resultsByKey[key]; ok {
+			gitPRRefCache[key] = gitPRRefCacheEntry{item: item, fetchedAt: storeAt}
+		}
+	}
 }
 
 type gitRepoRootFastEntry struct {

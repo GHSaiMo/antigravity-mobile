@@ -205,9 +205,9 @@ func InvalidateCascadeValidCache(cascadeID string) {
 	cascadeValidCacheMu.Unlock()
 }
 
-// isValidCascade verifies that a cascade ID is not deleted, has a brain directory, and is not a ghost.
+// isValidCascade verifies that a cascade ID is well-formed, not deleted, has a brain directory, and is not a ghost.
 func isValidCascade(cascadeID string) bool {
-	if cascadeID == "" || IsDeletedCascade(cascadeID) {
+	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) || IsDeletedCascade(cascadeID) {
 		return false
 	}
 
@@ -241,6 +241,14 @@ func isValidCascade(cascadeID string) bool {
 			}
 			if now.Sub(v.checkedAt) > ttl {
 				delete(cascadeValidCache, k)
+			}
+		}
+		for len(cascadeValidCache) > 512 {
+			for k := range cascadeValidCache {
+				delete(cascadeValidCache, k)
+				if len(cascadeValidCache) <= 256 {
+					break
+				}
 			}
 		}
 	}
@@ -385,6 +393,10 @@ func (p *Proxy) handleFocusSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cascadeID := strings.TrimSpace(req.CascadeID)
+	if !cascadeIDRe.MatchString(cascadeID) {
+		writeJSONError(w, "Invalid cascadeId", http.StatusBadRequest)
+		return
+	}
 	port, token := p.ActiveUpstream()
 	title := p.lookupCascadeTitle(cascadeID, port, token)
 	if title == "" || title == "未命名会话" {

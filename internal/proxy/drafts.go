@@ -128,9 +128,13 @@ type draftsDiskSnapshot struct {
 
 var (
 	draftsMu            sync.Mutex
+	draftsPersistMu     sync.Mutex
+	draftsHistoryMu     sync.Mutex
 	draftsLoaded        bool
 	draftsPath          string
 	draftsGlobalRev     uint64
+	draftsPersistSeq    uint64
+	draftsPersistedSeq  uint64
 	draftsStore         = make(map[string]*RoamingDraft)
 	draftsInFlightSends = make(map[cloudDraftClaimKey]cloudDraftSendClaim)
 	draftsInFlightSeq   uint64
@@ -252,30 +256,26 @@ func sanitizeDraftAttachments(list []DraftAttachment) []DraftAttachment {
 			MimeType:        strings.TrimSpace(raw.MimeType),
 			SizeBytes:       raw.SizeBytes,
 			SHA256:          strings.ToLower(strings.TrimSpace(raw.SHA256)),
-			GatewayPath:     strings.TrimSpace(raw.GatewayPath),
+			GatewayPath:     "", // Always derived server-side from AttachmentInboxDir; never trust client paths.
 			EstimatedTokens: raw.EstimatedTokens,
 			AddedAtMs:       raw.AddedAtMs,
 			AddedByDeviceID: strings.TrimSpace(raw.AddedByDeviceID),
 		}
-		if a.Filename == "" || a.MimeType == "" || a.GatewayPath == "" || a.Kind == "" || a.SizeBytes <= 0 {
-			if inbox != "" {
-				if resolved, ok := findAttachment(inbox, id); ok {
-					if a.Filename == "" {
-						a.Filename = resolved.Name
-					}
-					if a.MimeType == "" {
-						a.MimeType = resolved.Mime
-					}
-					if a.Kind == "" {
-						a.Kind = resolved.Kind
-					}
-					if a.SizeBytes <= 0 {
-						a.SizeBytes = resolved.Size
-					}
-					if a.GatewayPath == "" {
-						a.GatewayPath = resolved.Path
-					}
+		if inbox != "" {
+			if resolved, ok := findAttachment(inbox, id); ok {
+				if a.Filename == "" {
+					a.Filename = resolved.Name
 				}
+				if a.MimeType == "" {
+					a.MimeType = resolved.Mime
+				}
+				if a.Kind == "" {
+					a.Kind = resolved.Kind
+				}
+				if a.SizeBytes <= 0 {
+					a.SizeBytes = resolved.Size
+				}
+				a.GatewayPath = resolved.Path
 			}
 		}
 		if a.Kind == "" {
@@ -485,12 +485,16 @@ func pruneDraftsLocked(now time.Time) {
 	}
 }
 
-func persistDraftsLocked() error {
+type pendingDraftsWrite struct {
+	path string
+	raw  []byte
+	seq  uint64
+	err  error
+}
+
+func prepareDraftsPersistLocked() pendingDraftsWrite {
 	pruneDraftsLocked(time.Now())
 	path := draftsFilePath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
 	snap := draftsDiskSnapshot{
 		Version:   1,
 		GlobalRev: draftsGlobalRev,
@@ -498,13 +502,33 @@ func persistDraftsLocked() error {
 	}
 	raw, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
+		return pendingDraftsWrite{err: err}
+	}
+	draftsPersistSeq++
+	return pendingDraftsWrite{
+		path: path,
+		raw:  raw,
+		seq:  draftsPersistSeq,
+	}
+}
+
+func commitDraftsPersist(w pendingDraftsWrite) error {
+	if w.err != nil {
+		return w.err
+	}
+	if w.path == "" || len(w.raw) == 0 {
+		return nil
+	}
+	draftsPersistMu.Lock()
+	defer draftsPersistMu.Unlock()
+	if w.seq <= draftsPersistedSeq {
+		return nil
+	}
+	if err := writeFileAtomic(w.path, w.raw, 0o600); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	draftsPersistedSeq = w.seq
+	return nil
 }
 
 const maxDraftHistoryEntries = 100
@@ -524,14 +548,19 @@ func draftsHistoryFilePath() string {
 	return filepath.Join(filepath.Dir(draftsFilePath()), "drafts_history.jsonl")
 }
 
-// appendDraftHistoryLocked preserves a bounded ring buffer of non-empty drafts right before
-// they are cleared, deleted, or substantially shrunk so accidental client wipes remain recoverable.
-func appendDraftHistoryLocked(existing *RoamingDraft, event, byDevice string) {
+type pendingDraftHistoryWrite struct {
+	path string
+	line []byte
+}
+
+// prepareDraftHistoryLocked snapshots a non-empty draft entry under draftsMu so disk I/O
+// can execute after releasing draftsMu via commitDraftHistory.
+func prepareDraftHistoryLocked(existing *RoamingDraft, event, byDevice string) pendingDraftHistoryWrite {
 	if existing == nil || existing.Deleted {
-		return
+		return pendingDraftHistoryWrite{}
 	}
 	if strings.TrimSpace(existing.Text) == "" && len(existing.Attachments) == 0 {
-		return
+		return pendingDraftHistoryWrite{}
 	}
 	entry := draftHistoryEntry{
 		SavedAtMs:   time.Now().UnixMilli(),
@@ -545,19 +574,29 @@ func appendDraftHistoryLocked(existing *RoamingDraft, event, byDevice string) {
 	}
 	line, err := json.Marshal(entry)
 	if err != nil {
+		return pendingDraftHistoryWrite{}
+	}
+	return pendingDraftHistoryWrite{
+		path: draftsHistoryFilePath(),
+		line: line,
+	}
+}
+
+func commitDraftHistory(w pendingDraftHistoryWrite) {
+	if w.path == "" || len(w.line) == 0 {
 		return
 	}
-	histPath := draftsHistoryFilePath()
-	_ = os.MkdirAll(filepath.Dir(histPath), 0o700)
+	draftsHistoryMu.Lock()
+	defer draftsHistoryMu.Unlock()
 	var lines [][]byte
-	if raw, rerr := os.ReadFile(histPath); rerr == nil && len(raw) > 0 {
+	if raw, rerr := os.ReadFile(w.path); rerr == nil && len(raw) > 0 {
 		for _, ln := range bytes.Split(raw, []byte("\n")) {
 			if len(bytes.TrimSpace(ln)) > 0 {
 				lines = append(lines, ln)
 			}
 		}
 	}
-	lines = append(lines, line)
+	lines = append(lines, w.line)
 	if len(lines) > maxDraftHistoryEntries {
 		lines = lines[len(lines)-maxDraftHistoryEntries:]
 	}
@@ -566,10 +605,7 @@ func appendDraftHistoryLocked(existing *RoamingDraft, event, byDevice string) {
 		out.Write(ln)
 		out.WriteByte('\n')
 	}
-	tmp := histPath + ".tmp"
-	if err := os.WriteFile(tmp, out.Bytes(), 0o600); err == nil {
-		_ = os.Rename(tmp, histPath)
-	}
+	_ = writeFileAtomic(w.path, out.Bytes(), 0o600)
 }
 
 func sanitizeRichText(rt *DraftRichText, textHash string) *DraftRichText {
@@ -687,10 +723,11 @@ func (p *Proxy) ClearSentDraftTombstoneForCascade(cascadeID string) {
 		DeletedReason:        "reverted",
 	}
 	draftsStore[scopeKey] = updated
-	if err := persistDraftsLocked(); err != nil {
+	pw := prepareDraftsPersistLocked()
+	draftsMu.Unlock()
+	if err := commitDraftsPersist(pw); err != nil {
 		slog.Warn("[Drafts] failed to persist reverted tombstone unlock", "err", err)
 	}
-	draftsMu.Unlock()
 	slog.Info("[Drafts] unlocked sent tombstone after revert", "scope", scopeKey, "rev", updated.Rev)
 }
 
@@ -753,7 +790,7 @@ func markDraftDeletedForCascadeInternal(p *Proxy, cascadeID string) {
 		return
 	}
 	prevAttIDs := attachmentIDsFromDraft(existing)
-	appendDraftHistoryLocked(existing, "deleted", "Gateway")
+	hw := prepareDraftHistoryLocked(existing, "deleted", "Gateway")
 	draftsGlobalRev++
 	tomb := &RoamingDraft{
 		ScopeKey:             scopeKey,
@@ -774,11 +811,13 @@ func markDraftDeletedForCascadeInternal(p *Proxy, cascadeID string) {
 		}
 	}
 	orphanIDs := collectUnreferencedAttachmentIDsLocked(prevAttIDs)
-	if err := persistDraftsLocked(); err != nil {
-		slog.Warn("[Drafts] failed to persist cascade-deleted draft tombstone", "err", err)
-	}
+	pw := prepareDraftsPersistLocked()
 	snap := cloneDraft(tomb)
 	draftsMu.Unlock()
+	commitDraftHistory(hw)
+	if err := commitDraftsPersist(pw); err != nil {
+		slog.Warn("[Drafts] failed to persist cascade-deleted draft tombstone", "err", err)
+	}
 
 	if len(orphanIDs) > 0 {
 		MarkAttachmentsOrphaned(orphanIDs, time.Now())
@@ -1179,12 +1218,16 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, hydratedM
 		}
 		changed = append(changed, cloneDraft(tomb))
 	}
+	var pw pendingDraftsWrite
 	if len(changed) > 0 {
-		if err := persistDraftsLocked(); err != nil {
+		pw = prepareDraftsPersistLocked()
+	}
+	draftsMu.Unlock()
+	if len(changed) > 0 {
+		if err := commitDraftsPersist(pw); err != nil {
 			slog.Warn("[Drafts] failed to persist sent tombstone", "err", err)
 		}
 	}
-	draftsMu.Unlock()
 
 	if len(sentAttachmentIDs) > 0 {
 		MarkAttachmentsSent(sentAttachmentIDs)
@@ -1701,12 +1744,13 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 		draftsStore[scopeKey] = saved
 		activeIDs := attachmentIDsFromDraft(saved)
 		orphanIDs := collectUnreferencedAttachmentIDsLocked(append(prevAttIDs, mergedRem...))
-		if err := persistDraftsLocked(); err != nil {
-			slog.Warn("[Drafts] failed to persist auto-merged draft", "err", err)
-		}
+		pw := prepareDraftsPersistLocked()
 		snap := cloneDraft(saved)
 		gRev := draftsGlobalRev
 		draftsMu.Unlock()
+		if err := commitDraftsPersist(pw); err != nil {
+			slog.Warn("[Drafts] failed to persist auto-merged draft", "err", err)
+		}
 
 		if len(activeIDs) > 0 {
 			ClearAttachmentsOrphaned(activeIDs)
@@ -1749,8 +1793,9 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 		prevAttIDs := append(attachmentIDsFromDraft(existing), cleanRemoved...)
 		prevTextLen := len(existing.Text)
 		prevAttCount := len(existing.Attachments)
+		var hw pendingDraftHistoryWrite
 		if clearReason != "sent" {
-			appendDraftHistoryLocked(existing, clearReason, deviceLabel)
+			hw = prepareDraftHistoryLocked(existing, clearReason, deviceLabel)
 		}
 		nextRev := existing.Rev + 1
 		draftsGlobalRev++
@@ -1771,12 +1816,14 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 		if clearReason != "sent" {
 			orphanIDs = collectUnreferencedAttachmentIDsLocked(prevAttIDs)
 		}
-		if err := persistDraftsLocked(); err != nil {
-			slog.Warn("[Drafts] failed to persist cleared draft", "err", err)
-		}
+		pw := prepareDraftsPersistLocked()
 		snap := cloneDraft(saved)
 		gRev := draftsGlobalRev
 		draftsMu.Unlock()
+		commitDraftHistory(hw)
+		if err := commitDraftsPersist(pw); err != nil {
+			slog.Warn("[Drafts] failed to persist cleared draft", "err", err)
+		}
 
 		slog.Info("[Drafts] cleared", "scope", scopeKey, "rev", snap.Rev, "globalRev", gRev, "device", deviceLabel, "reason", clearReason, "prevTextLen", prevTextLen, "prevAtts", prevAttCount, "force", req.Force)
 
@@ -1851,11 +1898,12 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prevAttIDs := attachmentIDsFromDraft(existing)
+	var hw pendingDraftHistoryWrite
 	if existing != nil && !existing.Deleted {
 		shrunkSignificantly := len(existing.Text)-len(req.Text) >= 32
 		lostAttachments := len(existing.Attachments) > 0 && len(cleanAtts) < len(existing.Attachments)
 		if shrunkSignificantly || lostAttachments {
-			appendDraftHistoryLocked(existing, "shrunk", deviceLabel)
+			hw = prepareDraftHistoryLocked(existing, "shrunk", deviceLabel)
 		}
 	}
 	draftsGlobalRev++
@@ -1880,12 +1928,14 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 	draftsStore[scopeKey] = saved
 	activeIDs := attachmentIDsFromDraft(saved)
 	orphanIDs := collectUnreferencedAttachmentIDsLocked(append(prevAttIDs, combinedRemoved...))
-	if err := persistDraftsLocked(); err != nil {
-		slog.Warn("[Drafts] failed to persist draft", "err", err)
-	}
+	pw := prepareDraftsPersistLocked()
 	snap := cloneDraft(saved)
 	gRev := draftsGlobalRev
 	draftsMu.Unlock()
+	commitDraftHistory(hw)
+	if err := commitDraftsPersist(pw); err != nil {
+		slog.Warn("[Drafts] failed to persist draft", "err", err)
+	}
 
 	if len(activeIDs) > 0 {
 		ClearAttachmentsOrphaned(activeIDs)
@@ -1947,8 +1997,9 @@ func (p *Proxy) handleDraftsDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prevAttIDs := attachmentIDsFromDraft(existing)
+	var hw pendingDraftHistoryWrite
 	if reason != "sent" {
-		appendDraftHistoryLocked(existing, reason, deviceLabel)
+		hw = prepareDraftHistoryLocked(existing, reason, deviceLabel)
 	}
 	var nextRev uint64 = 1
 	if existing != nil {
@@ -1972,12 +2023,14 @@ func (p *Proxy) handleDraftsDelete(w http.ResponseWriter, r *http.Request) {
 	if reason != "sent" {
 		orphanIDs = collectUnreferencedAttachmentIDsLocked(prevAttIDs)
 	}
-	if err := persistDraftsLocked(); err != nil {
-		slog.Warn("[Drafts] failed to persist deleted draft", "err", err)
-	}
+	pw := prepareDraftsPersistLocked()
 	snap := cloneDraft(tomb)
 	gRev := draftsGlobalRev
 	draftsMu.Unlock()
+	commitDraftHistory(hw)
+	if err := commitDraftsPersist(pw); err != nil {
+		slog.Warn("[Drafts] failed to persist deleted draft", "err", err)
+	}
 
 	if reason == "sent" {
 		if len(prevAttIDs) > 0 {

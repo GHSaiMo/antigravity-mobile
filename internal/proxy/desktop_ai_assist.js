@@ -1578,6 +1578,54 @@
   const FAIL_BACKOFF_MS = 10 * 60 * 1000;
   const NETWORK_FAIL_BACKOFF_MS = 5 * 60 * 1000;
 
+  function pruneFailedUntil(now) {
+    const tsNow = typeof now === "number" ? now : Date.now();
+    for (const [fk, ts] of state.failedUntil.entries()) {
+      if (ts <= tsNow) state.failedUntil.delete(fk);
+    }
+    while (state.failedUntil.size > 500) {
+      const oldest = state.failedUntil.keys().next().value;
+      if (oldest === undefined) break;
+      state.failedUntil.delete(oldest);
+    }
+  }
+
+  function recordFailedUntil(ck, ttlMs) {
+    if (!ck) return;
+    const now = Date.now();
+    if (state.failedUntil.has(ck)) state.failedUntil.delete(ck);
+    state.failedUntil.set(ck, now + ttlMs);
+    if (state.failedUntil.size > 500) {
+      pruneFailedUntil(now);
+    }
+  }
+
+  function pruneDetachedDomTracking() {
+    for (const node of Array.from(state.translatedTextNodes)) {
+      if (!node || !node.isConnected) {
+        state.translatedTextNodes.delete(node);
+      }
+    }
+    for (const blk of Array.from(state.translatedBlocks)) {
+      if (!blk || !blk.isConnected) {
+        state.translatedBlocks.delete(blk);
+      }
+    }
+    for (const panelEl of Array.from(state.thoughtPanels)) {
+      if (!panelEl || !panelEl.isConnected) {
+        const st = state.thoughtStates.get(panelEl);
+        if (st) {
+          if (st.sealedTimer) { clearTimeout(st.sealedTimer); st.sealedTimer = null; }
+          if (st.tailTimer) { clearTimeout(st.tailTimer); st.tailTimer = null; }
+        }
+        state.thoughtPanels.delete(panelEl);
+      }
+    }
+    if (state.failedUntil.size > 0) {
+      pruneFailedUntil(Date.now());
+    }
+  }
+
   function setCache(key, val) {
     if (state.cache.has(key)) state.cache.delete(key);
     state.cache.set(key, val);
@@ -1586,10 +1634,7 @@
       state.cache.delete(oldest);
     }
     if (state.failedUntil.size > 500) {
-      const now = Date.now();
-      for (const [fk, ts] of state.failedUntil.entries()) {
-        if (ts <= now) state.failedUntil.delete(fk);
-      }
+      pruneFailedUntil(Date.now());
     }
   }
 
@@ -1804,6 +1849,7 @@
     const cid = getActiveCascadeId();
     if (!cid || cid === lastSeenCascadeId) return;
     lastSeenCascadeId = cid;
+    pruneDetachedDomTracking();
     newConvoKickTimers.forEach((t) => clearTimeout(t));
     newConvoKickTimers = [];
     if (!state.prefs.titleTranslateEnabled) return;
@@ -2601,14 +2647,14 @@
                 });
               }
             } else {
-              state.failedUntil.set(it.ck, Date.now() + FAIL_BACKOFF_MS);
+              recordFailedUntil(it.ck, FAIL_BACKOFF_MS);
             }
           }
         })
         .catch(() => {
           for (const it of batchItems) {
             state.inFlight.delete(it.ck);
-            state.failedUntil.set(it.ck, Date.now() + NETWORK_FAIL_BACKOFF_MS);
+            recordFailedUntil(it.ck, NETWORK_FAIL_BACKOFF_MS);
           }
         });
     }
@@ -2837,7 +2883,7 @@
           if (tr && tr.trim()) {
             setCache(ck, tr.trim());
           } else {
-            state.failedUntil.set(ck, Date.now() + FAIL_BACKOFF_MS);
+            recordFailedUntil(ck, FAIL_BACKOFF_MS);
           }
         }
       }
@@ -2846,7 +2892,7 @@
       }
     } catch (_) {
       for (const it of items) {
-        state.failedUntil.set(ckById.get(it.id), Date.now() + NETWORK_FAIL_BACKOFF_MS);
+        recordFailedUntil(ckById.get(it.id), NETWORK_FAIL_BACKOFF_MS);
       }
     } finally {
       for (const it of items) {
@@ -5750,6 +5796,7 @@
 
     // Periodically refresh quota bar countdowns when visible (avoid redundant full trajectory dumps)
     setInterval(() => {
+      pruneDetachedDomTracking();
       if (document.visibilityState === "visible") {
         checkCascadeNavigationForTitleSync();
         if (Date.now() - quotaState.lastFetchedAt > 180000) {

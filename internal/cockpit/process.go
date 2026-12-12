@@ -587,18 +587,17 @@ func findWindowsAntigravityPIDs() (desktopPIDs []int, allPIDs []int) {
 }
 
 func gracefulCloseWindowsAntigravity(desktopPIDs []int) {
-	_ = runCmdRunTimeout(5*time.Second, "taskkill", "/IM", "Antigravity.exe")
+	seen := make(map[int]bool, len(desktopPIDs))
 	for _, pid := range desktopPIDs {
-		if pid > 0 {
-			_ = runCmdRunTimeout(3*time.Second, "taskkill", "/PID", strconv.Itoa(pid))
+		if pid <= 0 || seen[pid] {
+			continue
 		}
+		seen[pid] = true
+		_ = runCmdRunTimeout(3*time.Second, "taskkill", "/PID", strconv.Itoa(pid))
 	}
 }
 
-func forceKillWindowsPIDs(desktopPIDs, allPIDs []int) {
-	if len(desktopPIDs) > 0 {
-		_ = runCmdRunTimeout(5*time.Second, "taskkill", "/F", "/IM", "Antigravity.exe", "/T")
-	}
+func forceKillWindowsPIDs(_ []int, allPIDs []int) {
 	seen := make(map[int]bool, len(allPIDs))
 	for _, pid := range allPIDs {
 		if pid <= 0 || seen[pid] {

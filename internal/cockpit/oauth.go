@@ -116,7 +116,7 @@ func RefreshGoogleOAuthToken(refreshToken string) (*GoogleTokenResponse, error) 
 
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Google token endpoint returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, fmt.Errorf("Google token endpoint returned HTTP %d: %s", resp.StatusCode, truncateCockpitErrSnippet(body, 256))
 	}
 
 	var res GoogleTokenResponse

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +28,17 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-var safeNarrationVoiceRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _().-]{0,63}$`)
+var (
+	safeNarrationVoiceRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _().-]{0,63}$`)
+	safeBrowserWhitelistHostRe = regexp.MustCompile(`^(\*\.)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$`)
+	narrationSaySem           = make(chan struct{}, 2)
+)
+
+const (
+	maxBrowserWhitelistEntryLen = 512
+	maxBrowserWhitelistEntries  = 256
+	maxLocalNarrationAudioBytes = 16 << 20
+)
 
 func buildConnectFrame(payload interface{}) ([]byte, error) {
 	raw, err := json.Marshal(payload)
@@ -262,7 +273,11 @@ func (p *Proxy) HandleTerminalStream(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if flag == 2 {
-			_ = writeJSONMsg(map[string]interface{}{"type": "end", "raw": json.RawMessage(body)})
+			endMsg := map[string]interface{}{"type": "end"}
+			if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && json.Valid(trimmed) {
+				endMsg["raw"] = json.RawMessage(trimmed)
+			}
+			_ = writeJSONMsg(endMsg)
 			break
 		}
 		if err := writeRawMsg(websocket.TextMessage, body); err != nil {
@@ -447,9 +462,9 @@ func (p *Proxy) HandleBrowserSubagent(w http.ResponseWriter, r *http.Request) {
 			URL string `json:"url"`
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req)
-		targetURL := strings.TrimSpace(req.URL)
-		if targetURL == "" {
-			writeRPCError(w, http.StatusBadRequest, "缺少 url")
+		targetURL, valErr := validateBrowserWhitelistEntry(req.URL)
+		if valErr != nil {
+			writeRPCError(w, http.StatusBadRequest, valErr.Error())
 			return
 		}
 		// Antigravity 2.35.0 removed AddToBrowserWhitelist RPC; persist directly to ~/.gemini/config/config.json.
@@ -467,6 +482,49 @@ func (p *Proxy) HandleBrowserSubagent(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func validateBrowserWhitelistEntry(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", fmt.Errorf("缺少 url")
+	}
+	if len(s) > maxBrowserWhitelistEntryLen {
+		return "", fmt.Errorf("url 过长")
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] <= 0x20 || s[i] == 0x7f {
+			return "", fmt.Errorf("url 包含非法控制字符或空白")
+		}
+	}
+	if strings.Contains(s, "://") {
+		u, err := url.Parse(s)
+		if err != nil {
+			return "", fmt.Errorf("无效的 url")
+		}
+		scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+		if scheme != "http" && scheme != "https" {
+			return "", fmt.Errorf("仅支持 http/https URL")
+		}
+		if u.User != nil {
+			return "", fmt.Errorf("url 不允许包含凭据")
+		}
+		host := strings.TrimSpace(u.Hostname())
+		if host == "" || host == "*" || strings.Contains(host, "..") {
+			return "", fmt.Errorf("无效的主机名")
+		}
+		return s, nil
+	}
+	if strings.Contains(s, "..") || !safeBrowserWhitelistHostRe.MatchString(s) {
+		return "", fmt.Errorf("无效的域名或 URL 格式")
+	}
+	if idx := strings.LastIndexByte(s, ':'); idx >= 0 {
+		portNum, err := strconv.Atoi(s[idx+1:])
+		if err != nil || portNum <= 0 || portNum > 65535 {
+			return "", fmt.Errorf("无效的端口号")
+		}
+	}
+	return s, nil
+}
+
 func appendLocalBrowserWhitelist(targetURL string) error {
 	return mutateLocalGeminiConfig(true, func(doc map[string]interface{}) (bool, error) {
 		us, _ := doc["userSettings"].(map[string]interface{})
@@ -478,6 +536,9 @@ func appendLocalBrowserWhitelist(targetURL string) error {
 			if s, ok := it.(string); ok && s == targetURL {
 				return false, nil
 			}
+		}
+		if len(existing) >= maxBrowserWhitelistEntries {
+			return false, fmt.Errorf("browserUrlAllowlist 已达上限 (%d)", maxBrowserWhitelistEntries)
 		}
 		us["browserUrlAllowlist"] = append(existing, targetURL)
 		doc["userSettings"] = us
@@ -869,6 +930,13 @@ func (p *Proxy) HandleNarration(w http.ResponseWriter, r *http.Request) {
 	// Guard strictly on runtime.GOOS == "darwin" and feed text via stdin (`-f -`) so narration text never appears in argv/ps.
 	if runtime.GOOS == "darwin" {
 		if _, err := exec.LookPath("say"); err == nil {
+			select {
+			case narrationSaySem <- struct{}{}:
+				defer func() { <-narrationSaySem }()
+			case <-r.Context().Done():
+				writeRPCError(w, http.StatusRequestTimeout, "语音播报请求已取消")
+				return
+			}
 			narrDir := filepath.Join(config.GetDataDir(), "cache", "narration")
 			if dirErr := ensurePrivateCacheDir(narrDir); dirErr == nil {
 				if f, tmpErr := os.CreateTemp(narrDir, "mgy-narr-*.m4a"); tmpErr == nil {
@@ -903,7 +971,7 @@ func (p *Proxy) HandleNarration(w http.ResponseWriter, r *http.Request) {
 					}
 					_ = os.Chmod(tmpFile, 0o600)
 					if runErr == nil {
-						if data, readErr := os.ReadFile(tmpFile); readErr == nil && len(data) > 0 {
+						if data, readErr := readRegularFileLimitedNoFollowWithValidator(tmpFile, maxLocalNarrationAudioBytes, func(string) bool { return true }); readErr == nil && len(data) > 0 {
 							w.Header().Set("Content-Type", "audio/mp4")
 							w.Header().Set("X-Narration-Source", "macos-say")
 							if voice != "" {

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -49,11 +50,16 @@ func InvalidatePortCache() {
 // SEC (MED-08): Probes without sending the secret report token so blind port scans never leak credentials
 // to arbitrary local listeners, and requires a Cockpit signature when HTTP 200 is returned.
 func VerifyReportPort(port int, _ string, timeout time.Duration) bool {
+	ok, _ := verifyReportPortDetailed(port, timeout)
+	return ok
+}
+
+func verifyReportPortDetailed(port int, timeout time.Duration) (ok bool, hasSignature bool) {
 	if port <= 0 {
-		return false
+		return false, false
 	}
 	if !IsCockpitListening(port, timeout) {
-		return false
+		return false, false
 	}
 
 	reqURL := fmt.Sprintf("http://127.0.0.1:%d/report?format=yaml", port)
@@ -61,28 +67,28 @@ func VerifyReportPort(port int, _ string, timeout time.Duration) bool {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
-		return false
+		return false, false
 	}
 
 	resp, err := cockpitLoopbackHTTPClient.Do(req)
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer resp.Body.Close()
 
 	// Cockpit Tools responds with 401 Unauthorized when token is omitted/invalid
 	if resp.StatusCode == http.StatusUnauthorized {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
-		return true
+		return true, false
 	}
 
 	buf, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	content := string(buf)
-	hasSignature := strings.Contains(content, "service:") || strings.Contains(content, "metric:") || strings.Contains(content, "Cockpit")
+	hasSig := strings.Contains(content, "service:") || strings.Contains(content, "metric:") || strings.Contains(content, "Cockpit")
 	if resp.StatusCode == http.StatusOK {
-		return hasSignature
+		return hasSig, hasSig
 	}
-	return hasSignature
+	return hasSig, hasSig
 }
 
 // VerifyWsPort tests whether a given TCP port accepts WebSocket connections.
@@ -220,8 +226,14 @@ func isTrustedCockpitPID(pid int) bool {
 	return isCockpitCommandLine(cmdPart)
 }
 
+var findCockpitPIDsFn = findCockpitPIDsImpl
+
 // FindCockpitPIDs locates running Cockpit Tools PIDs owned by the current user.
 func FindCockpitPIDs() []int {
+	return findCockpitPIDsFn()
+}
+
+func findCockpitPIDsImpl() []int {
 	var pids []int
 	seen := make(map[int]bool)
 
@@ -265,14 +277,25 @@ func FindCockpitPIDs() []int {
 	return pids
 }
 
-// isCandidatePortOwnedByTrustedProcess verifies that an unconfigured fallback port belongs to a verified
-// Cockpit Tools process (or the current process in unit tests) before sending any credentials to it.
+var checkPortOwnerFn = isCandidatePortOwnedByTrustedProcess
+
+// isCandidatePortOwnedByTrustedProcess verifies that a port belongs to a verified
+// Cockpit Tools process (in unit tests, in-process httptest listeners owned by os.Getpid() are also permitted).
 func isCandidatePortOwnedByTrustedProcess(port int, trustedPIDs []int) bool {
 	if port <= 0 {
 		return false
 	}
 	trustedSet := make(map[int]bool, len(trustedPIDs)+1)
-	trustedSet[os.Getpid()] = true
+	if testing.Testing() {
+		trustedSet[os.Getpid()] = true
+		if runtime.GOOS == "windows" {
+			for _, lp := range GetListeningPortsForPID(os.Getpid()) {
+				if lp == port {
+					return true
+				}
+			}
+		}
+	}
 	for _, p := range trustedPIDs {
 		trustedSet[p] = true
 		for _, lp := range GetListeningPortsForPID(p) {
@@ -369,14 +392,16 @@ func ResolveActiveReportPort(token string, configuredPort int) (int, error) {
 		}
 	}
 
-	// 2. Check configured port directly (tokenless VerifyReportPort)
-	if configuredPort > 0 && VerifyReportPort(configuredPort, token, 400*time.Millisecond) {
-		updateReportCache(configuredPort)
-		return configuredPort, nil
+	// 2. Check configured port directly (tokenless probe; 401-only requires verified PID ownership)
+	pids := FindCockpitPIDs()
+	if configuredPort > 0 {
+		if ok, hasSig := verifyReportPortDetailed(configuredPort, 400*time.Millisecond); ok && (hasSig || checkPortOwnerFn(configuredPort, pids)) {
+			updateReportCache(configuredPort)
+			return configuredPort, nil
+		}
 	}
 
 	// 3. Process-level discovery: inspect ports listening by verified cockpit-tools PIDs
-	pids := FindCockpitPIDs()
 	for _, pid := range pids {
 		ports := GetListeningPortsForPID(pid)
 		for _, port := range ports {
@@ -395,7 +420,7 @@ func ResolveActiveReportPort(token string, configuredPort int) (int, error) {
 			if port == configuredPort {
 				continue
 			}
-			if !isCandidatePortOwnedByTrustedProcess(port, pids) {
+			if !checkPortOwnerFn(port, pids) {
 				continue
 			}
 			if VerifyReportPort(port, token, 250*time.Millisecond) {
@@ -433,14 +458,14 @@ func ResolveActiveWsPort() (int, string, error) {
 		}
 	}
 
-	// 2. Check server.json port
-	if serverJsonPort > 0 && VerifyWsPort(serverJsonPort, 400*time.Millisecond) {
+	// 2. Check server.json port (requires verified PID ownership so stale server.json never leaks AuthToken)
+	pids := FindCockpitPIDs()
+	if serverJsonPort > 0 && checkPortOwnerFn(serverJsonPort, pids) && VerifyWsPort(serverJsonPort, 400*time.Millisecond) {
 		updateWsCache(serverJsonPort)
 		return serverJsonPort, authToken, nil
 	}
 
 	// 3. Process-level discovery (verified Cockpit PIDs only)
-	pids := FindCockpitPIDs()
 	for _, pid := range pids {
 		ports := GetListeningPortsForPID(pid)
 		for _, port := range ports {
@@ -452,7 +477,7 @@ func ResolveActiveWsPort() (int, string, error) {
 		}
 	}
 
-	// 4. Candidate port pool (configured port directly; unconfigured ports require trusted PID ownership)
+	// 4. Candidate port pool (all candidate ports require trusted PID ownership)
 	var configuredWsPort int
 	if cfg, err := getCockpitConfig(); err == nil && cfg != nil {
 		type cfgWithWs struct {
@@ -468,8 +493,8 @@ func ResolveActiveWsPort() (int, string, error) {
 		}
 	}
 
-	if configuredWsPort > 0 && VerifyWsPort(configuredWsPort, 250*time.Millisecond) {
-		slog.Info(fmt.Sprintf("[Cockpit] 🎯 Auto-detected active WebSocket port via configured ws_port: %d", configuredWsPort))
+	if configuredWsPort > 0 && len(pids) > 0 && checkPortOwnerFn(configuredWsPort, pids) && VerifyWsPort(configuredWsPort, 250*time.Millisecond) {
+		slog.Info(fmt.Sprintf("[Cockpit] 🎯 Auto-detected active WebSocket port via verified configured ws_port: %d", configuredWsPort))
 		updateWsCache(configuredWsPort)
 		return configuredWsPort, authToken, nil
 	}
@@ -480,7 +505,7 @@ func ResolveActiveWsPort() (int, string, error) {
 			if port == serverJsonPort || port == configuredWsPort {
 				continue
 			}
-			if !isCandidatePortOwnedByTrustedProcess(port, pids) {
+			if !checkPortOwnerFn(port, pids) {
 				continue
 			}
 			if VerifyWsPort(port, 250*time.Millisecond) {

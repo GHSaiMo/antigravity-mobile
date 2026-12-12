@@ -114,17 +114,24 @@ func (p *Proxy) fetchAdminControls(ctx context.Context) AdminControlsSnapshot {
 	}
 
 	adminControlsMu.RLock()
-	if entry, ok := adminControlsCache[p]; ok && entry.port == port && time.Since(entry.fetchedAt) < adminControlsCacheTTL {
-		snap := entry.snapshot
+	priorEntry, hadPrior := adminControlsCache[p]
+	if hadPrior && priorEntry.port == port && time.Since(priorEntry.fetchedAt) < adminControlsCacheTTL {
+		snap := priorEntry.snapshot
 		adminControlsMu.RUnlock()
 		return snap
 	}
 	adminControlsMu.RUnlock()
 
-	qctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	baseCtx := ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	// Detach caller cancellation so an aborted client request cannot poison the shared policy cache.
+	qctx, cancel := context.WithTimeout(context.WithoutCancel(baseCtx), 1500*time.Millisecond)
 	defer cancel()
 	body, status, err := p.callUpstreamRPC(qctx, "FetchAdminControls", map[string]interface{}{})
 	var snap AdminControlsSnapshot
+	shouldCache := false
 	if err == nil && status == http.StatusOK && len(body) > 0 {
 		var raw struct {
 			AdminControlsApplicable bool `json:"adminControlsApplicable"`
@@ -147,7 +154,18 @@ func (p *Proxy) fetchAdminControls(ctx context.Context) AdminControlsSnapshot {
 				snap.PermissionPresetLocked = raw.AgentControls.PermissionPresetLocked
 				snap.MaxPermissionPreset = strings.TrimSpace(raw.AgentControls.MaxPermissionPreset)
 			}
+			shouldCache = true
 		}
+	} else if err == nil && isUnimplementedRPCResponse(status, body) {
+		// Definitive older Antigravity version without enterprise FetchAdminControls.
+		shouldCache = true
+	}
+
+	if !shouldCache {
+		if hadPrior && priorEntry.port == port {
+			return priorEntry.snapshot
+		}
+		return AdminControlsSnapshot{}
 	}
 
 	adminControlsMu.Lock()

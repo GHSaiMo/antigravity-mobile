@@ -268,6 +268,9 @@ func FetchLiveQuota(client *http.Client, baseURL, token string) (*AccountQuota, 
 
 var liveQuotaHTTPClient = &http.Client{
 	Timeout: 5 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
 	Transport: &http.Transport{
 		TLSClientConfig:     localtls.ClientConfig(),
 		DialContext:         localtls.DialContext,
@@ -322,6 +325,7 @@ func IsCockpitInstalled() bool {
 // language-server values (fresher). Otherwise the live account alone is returned.
 // live may be nil if the language server is unreachable.
 func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResponse, error) {
+	entryEpoch := CurrentAccountEpoch()
 	if config.StrictAntigravityDataDirEnabled() {
 		var currentCopy *AccountQuota
 		if live != nil {
@@ -335,7 +339,7 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 			Source:           "live",
 			CockpitInstalled: false,
 			ProfileIsolated:  true,
-			AccountEpoch:     CurrentAccountEpoch(),
+			AccountEpoch:     entryEpoch,
 		}
 		if currentCopy != nil {
 			ApplyQuotaTokenEstimates(res, time.Now())
@@ -356,7 +360,9 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 		out.Accounts = append([]AccountQuota(nil), resp.Accounts...) // don't mutate the shared cache
 		out.Source = "cockpit"
 		out.CockpitInstalled = true
-		out.AccountEpoch = CurrentAccountEpoch()
+		if out.AccountEpoch == 0 || out.AccountEpoch > entryEpoch {
+			out.AccountEpoch = entryEpoch
+		}
 		liveMerged := false
 		if live != nil && out.CurrentAccount != nil &&
 			strings.EqualFold(out.CurrentAccount.Email, live.Email) {
@@ -458,7 +464,7 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 		Source:           "live",
 		CockpitInstalled: false,
 		CockpitHint:      CockpitInstallHint,
-		AccountEpoch:     CurrentAccountEpoch(),
+		AccountEpoch:     entryEpoch,
 	}
 	if currentCopy != nil {
 		ApplyQuotaTokenEstimates(res, time.Now())

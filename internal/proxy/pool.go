@@ -146,7 +146,13 @@ func (p *pooledGzipReadCloser) Read(b []byte) (int, error) {
 }
 
 func (p *pooledGzipReadCloser) Close() error {
-	PutGzipReader(p.gz)
-	return p.body.Close()
+	if p.gz != nil {
+		PutGzipReader(p.gz)
+		p.gz = nil
+	}
+	if p.body != nil {
+		return p.body.Close()
+	}
+	return nil
 }
 

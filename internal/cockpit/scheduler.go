@@ -190,14 +190,15 @@ func StartQuotaAutoRefresherLocalized(ctx context.Context, defaultInterval time.
 			}
 
 			activePort, portErr := ResolveActiveReportPort(cfg.ReportToken, cfg.ReportPort)
-			if portErr != nil && cfg.ReportPort > 0 {
-				activePort = cfg.ReportPort
-			}
 
-			// First check reachability and execute report query
+			// First check verified report port and execute report query (never leak ReportToken to unverified listeners)
 			var queryErr error
-			if activePort <= 0 || !IsCockpitListening(activePort, 2*time.Second) {
-				queryErr = fmt.Errorf("port %d not listening (connection refused)", activePort)
+			if portErr != nil || activePort <= 0 {
+				if portErr != nil {
+					queryErr = portErr
+				} else {
+					queryErr = fmt.Errorf("cockpit report port not resolved")
+				}
 			} else {
 				queryErr = QueryReport(activePort, cfg.ReportToken)
 			}
@@ -245,15 +246,18 @@ func StartQuotaAutoRefresherLocalized(ctx context.Context, defaultInterval time.
 				case <-time.After(appStartupWait):
 				}
 
-				// Re-resolve active report port after app launch in case port changed
-				activePort, _ = ResolveActiveReportPort(cfg.ReportToken, cfg.ReportPort)
-				if activePort <= 0 {
-					activePort = cfg.ReportPort
-				}
+				// Re-resolve active report port after app launch in case port changed.
+				// Never fall back to raw cfg.ReportPort without tokenless verification.
+				var rePortErr error
+				activePort, rePortErr = ResolveActiveReportPort(cfg.ReportToken, cfg.ReportPort)
 
 				slog.Info(fmt.Sprintf("[Cockpit] Probing Cockpit Tools port %d after Round %d launch...", activePort, round))
-				if !IsCockpitListening(activePort, 3*time.Second) {
-					queryErr = fmt.Errorf("port %d not listening", activePort)
+				if rePortErr != nil || activePort <= 0 {
+					if rePortErr != nil {
+						queryErr = rePortErr
+					} else {
+						queryErr = fmt.Errorf("cockpit report port not verified after launch")
+					}
 				} else {
 					queryErr = QueryReport(activePort, cfg.ReportToken)
 				}
@@ -271,8 +275,12 @@ func StartQuotaAutoRefresherLocalized(ctx context.Context, defaultInterval time.
 			// Both rounds failed: notify via push alert and enter backoff cooldown
 			slog.Error("[Cockpit] ❌ Cockpit Tools failed to recover after 2 launch rounds", "err", queryErr)
 			if alertCallback != nil {
-				timedOut := IsCockpitListening(activePort, 2*time.Second)
-				alertCallback(activePort, timedOut)
+				reportPort := activePort
+				if reportPort <= 0 {
+					reportPort = cfg.ReportPort
+				}
+				timedOut := activePort > 0 && IsCockpitListening(activePort, 2*time.Second)
+				alertCallback(reportPort, timedOut)
 			}
 
 			schedulerMutex.Lock()

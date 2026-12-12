@@ -447,12 +447,17 @@ func findWeChatLogEntry(files []*zip.File) *zip.File {
 	return best
 }
 
+const maxWeChatZipEntries = 10000
+
 func ParseWeChatZipFile(zipPath string) (*WeChatChatArchive, error) {
 	rc, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open zip archive: %w", err)
 	}
 	defer rc.Close()
+	if len(rc.File) > maxWeChatZipEntries {
+		return nil, fmt.Errorf("zip archive contains too many entries (%d > %d)", len(rc.File), maxWeChatZipEntries)
+	}
 
 	lookup := buildZipEntryLookup(rc.File)
 	baseZipName := filepath.Base(zipPath)
@@ -620,7 +625,14 @@ func maybePruneZipEntryCacheAsync() {
 }
 
 func materializeZipEntryFile(zipPath string, f *zip.File) (string, error) {
-	if f.UncompressedSize64 > maxWeChatZipEntryReadBytes {
+	return materializeZipEntryFileLimited(zipPath, f, maxWeChatZipEntryReadBytes)
+}
+
+func materializeZipEntryFileLimited(zipPath string, f *zip.File, maxBytes int64) (string, error) {
+	if maxBytes <= 0 || maxBytes > maxWeChatZipEntryReadBytes {
+		maxBytes = maxWeChatZipEntryReadBytes
+	}
+	if f.UncompressedSize64 > uint64(maxBytes) {
 		return "", fmt.Errorf("zip entry exceeds size limit")
 	}
 	st, err := os.Stat(zipPath)
@@ -667,7 +679,7 @@ func materializeZipEntryFile(zipPath string, f *zip.File) (string, error) {
 			_ = os.Remove(tmpPath)
 			return "", err
 		}
-		n, copyErr := io.Copy(dst, io.LimitReader(src, maxWeChatZipEntryReadBytes+1))
+		n, copyErr := io.Copy(dst, io.LimitReader(src, maxBytes+1))
 		syncErr := dst.Sync()
 		closeErr := dst.Close()
 		if copyErr != nil || syncErr != nil || closeErr != nil {
@@ -680,7 +692,7 @@ func materializeZipEntryFile(zipPath string, f *zip.File) (string, error) {
 			}
 			return "", closeErr
 		}
-		if n > maxWeChatZipEntryReadBytes {
+		if n > maxBytes {
 			_ = os.Remove(tmpPath)
 			return "", fmt.Errorf("zip entry exceeds size limit")
 		}
@@ -782,7 +794,7 @@ func probeZipVideoDuration(zipPath string, f *zip.File) string {
 	if !isSafeZipVideoEntry(f.Name, f) {
 		return ""
 	}
-	localPath, err := materializeZipEntryFile(zipPath, f)
+	localPath, err := materializeZipEntryFileLimited(zipPath, f, 64*1024*1024)
 	if err != nil {
 		return ""
 	}
@@ -831,7 +843,7 @@ func generateZipVideoThumb(zipPath string, f *zip.File) (string, error) {
 	if ffmpegBin == "" {
 		return "", errors.New("ffmpeg unavailable")
 	}
-	localPath, err := materializeZipEntryFile(zipPath, f)
+	localPath, err := materializeZipEntryFileLimited(zipPath, f, 64*1024*1024)
 	if err != nil {
 		return "", err
 	}

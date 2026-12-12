@@ -13,16 +13,21 @@ import (
 const delta2MinBaseBytes = 128
 
 type deltaMsgBaseline struct {
-	text        string
-	thinking    string
-	nonTextHash uint64
+	text             string
+	thinking         string
+	textUTF16Len     int
+	thinkingUTF16Len int
+	nonTextHash      uint64
 }
 
 type deltaPlannerBaseline struct {
-	response    string
-	thinking    string
-	rawThinking string
-	nonTextHash uint64
+	response            string
+	thinking            string
+	rawThinking         string
+	responseUTF16Len    int
+	thinkingUTF16Len    int
+	rawThinkingUTF16Len int
+	nonTextHash         uint64
 }
 
 // utf16Len returns the exact UTF-16 code unit length of s (matching JS .length,
@@ -183,7 +188,33 @@ func hashSubagentItem(h *fnv64, sa *SubagentItem) {
 	h.num(sa.StepIndex)
 	h.str(sa.Status)
 	h.num(sa.StepCount)
+	h.flag(sa.Waiting)
 	h.str(sa.Title)
+}
+
+func hashVoiceChatItem(h *fnv64, vc *VoiceChatItem) {
+	if vc == nil {
+		h.u8(0)
+		return
+	}
+	h.u8(1)
+	h.str(vc.StartedAt)
+	h.str(vc.StoppedAt)
+	h.num(vc.DurationSec)
+	h.str(vc.Summary)
+	h.flag(vc.SummaryPending)
+	h.num(len(vc.SummaryPoints))
+	for _, pt := range vc.SummaryPoints {
+		h.str(pt)
+	}
+	h.num(len(vc.Lines))
+	for i := range vc.Lines {
+		ln := &vc.Lines[i]
+		h.str(ln.Role)
+		h.str(ln.Text)
+		h.str(ln.Time)
+		h.num(ln.SpokenChars)
+	}
 }
 
 func hashMessageItem(m *CascadeMessageItem) uint64 {
@@ -284,28 +315,7 @@ func hashMessageItemMode(m *CascadeMessageItem, includeTextAndThinking bool) uin
 	h.i64(m.DurationMs)
 	h.str(m.ClientMessageID)
 	h.flag(m.IsScheduledTask)
-	if m.VoiceChat != nil {
-		h.u8(1)
-		h.str(m.VoiceChat.StartedAt)
-		h.str(m.VoiceChat.StoppedAt)
-		h.num(m.VoiceChat.DurationSec)
-		h.str(m.VoiceChat.Summary)
-		h.flag(m.VoiceChat.SummaryPending)
-		h.num(len(m.VoiceChat.SummaryPoints))
-		for _, pt := range m.VoiceChat.SummaryPoints {
-			h.str(pt)
-		}
-		h.num(len(m.VoiceChat.Lines))
-		for i := range m.VoiceChat.Lines {
-			ln := &m.VoiceChat.Lines[i]
-			h.str(ln.Role)
-			h.str(ln.Text)
-			h.str(ln.Time)
-			h.num(ln.SpokenChars)
-		}
-	} else {
-		h.u8(0)
-	}
+	hashVoiceChatItem(&h, m.VoiceChat)
 	return uint64(h)
 }
 
@@ -739,9 +749,11 @@ func (d *streamDeltaState) applyWithStepHashes(p *StreamUpdatePayload, precomput
 					newPrevMsgs[m.ID] = prevBase
 				} else if len(m.Text) >= delta2MinBaseBytes || len(m.Thinking) >= delta2MinBaseBytes {
 					newPrevMsgs[m.ID] = deltaMsgBaseline{
-						text:        m.Text,
-						thinking:    m.Thinking,
-						nonTextHash: hashMessageItemNonText(m),
+						text:             m.Text,
+						thinking:         m.Thinking,
+						textUTF16Len:     utf16Len(m.Text),
+						thinkingUTF16Len: utf16Len(m.Thinking),
+						nonTextHash:      hashMessageItemNonText(m),
 					}
 				}
 			}
@@ -750,17 +762,15 @@ func (d *streamDeltaState) applyWithStepHashes(p *StreamUpdatePayload, precomput
 
 		var nonTextHash uint64
 		hasNonTextHash := false
-		if isDelta2 && (len(m.Text) >= delta2MinBaseBytes || len(m.Thinking) >= delta2MinBaseBytes) {
+		storeNextBaseline := isDelta2 && (len(m.Text) >= delta2MinBaseBytes || len(m.Thinking) >= delta2MinBaseBytes)
+		if storeNextBaseline {
 			nonTextHash = hashMessageItemNonText(m)
 			hasNonTextHash = true
-			newPrevMsgs[m.ID] = deltaMsgBaseline{
-				text:        m.Text,
-				thinking:    m.Thinking,
-				nonTextHash: nonTextHash,
-			}
 		}
 
 		wire := *m
+		nextTextU16 := -1
+		nextThinkU16 := -1
 		if !isInit && isDelta2 {
 			if prevBase, hasPrev := d.prevMsgs[m.ID]; hasPrev {
 				if !hasNonTextHash {
@@ -778,20 +788,43 @@ func (d *streamDeltaState) applyWithStepHashes(p *StreamUpdatePayload, precomput
 					thinkOK := thinkApp || m.Thinking == prevBase.thinking
 					if textOK && thinkOK && (textApp || thinkApp) {
 						if textApp {
-							bl := utf16Len(prevBase.text)
-							wire.TextAppend = m.Text[len(prevBase.text):]
+							bl := prevBase.textUTF16Len
+							app := m.Text[len(prevBase.text):]
+							wire.TextAppend = app
 							wire.TextBaseLen = &bl
 							wire.Text = ""
 							wire.Content = ""
+							nextTextU16 = bl + utf16Len(app)
+						} else if m.Text == prevBase.text {
+							nextTextU16 = prevBase.textUTF16Len
 						}
 						if thinkApp {
-							bl := utf16Len(prevBase.thinking)
-							wire.ThinkingAppend = m.Thinking[len(prevBase.thinking):]
+							bl := prevBase.thinkingUTF16Len
+							app := m.Thinking[len(prevBase.thinking):]
+							wire.ThinkingAppend = app
 							wire.ThinkingBaseLen = &bl
 							wire.Thinking = ""
+							nextThinkU16 = bl + utf16Len(app)
+						} else if m.Thinking == prevBase.thinking {
+							nextThinkU16 = prevBase.thinkingUTF16Len
 						}
 					}
 				}
+			}
+		}
+		if storeNextBaseline {
+			if nextTextU16 < 0 {
+				nextTextU16 = utf16Len(m.Text)
+			}
+			if nextThinkU16 < 0 {
+				nextThinkU16 = utf16Len(m.Thinking)
+			}
+			newPrevMsgs[m.ID] = deltaMsgBaseline{
+				text:             m.Text,
+				thinking:         m.Thinking,
+				textUTF16Len:     nextTextU16,
+				thinkingUTF16Len: nextThinkU16,
+				nonTextHash:      nonTextHash,
 			}
 		}
 		changed = append(changed, wire)
@@ -848,19 +881,12 @@ func (d *streamDeltaState) applyWithStepHashes(p *StreamUpdatePayload, precomput
 			pr := st.PlannerResponse
 			var nonTextHash uint64
 			hasHash := false
-			if pr != nil && (len(pr.Response) >= delta2MinBaseBytes || len(pr.Thinking) >= delta2MinBaseBytes || len(pr.RawThinking) >= delta2MinBaseBytes) {
+			storePlannerBase := pr != nil && (len(pr.Response) >= delta2MinBaseBytes || len(pr.Thinking) >= delta2MinBaseBytes || len(pr.RawThinking) >= delta2MinBaseBytes)
+			if storePlannerBase {
 				nonTextHash = hashStepNonPlannerText(&st)
 				hasHash = true
-				if newPrevStepPlanner == nil {
-					newPrevStepPlanner = make(map[int]deltaPlannerBaseline, 4)
-				}
-				newPrevStepPlanner[i] = deltaPlannerBaseline{
-					response:    pr.Response,
-					thinking:    pr.Thinking,
-					rawThinking: pr.RawThinking,
-					nonTextHash: nonTextHash,
-				}
 			}
+			nextRespU16, nextThinkU16, nextRawThinkU16 := -1, -1, -1
 			if wireSteps != nil {
 				if pr != nil {
 					if prevBase, hasPrev := d.prevStepPlanner[i]; hasPrev {
@@ -883,22 +909,34 @@ func (d *streamDeltaState) applyWithStepHashes(p *StreamUpdatePayload, precomput
 							if respOK && thinkOK && rawThinkOK && (respApp || thinkApp || rawThinkApp) {
 								prCopy := *pr
 								if respApp {
-									bl := utf16Len(prevBase.response)
-									prCopy.ResponseAppend = pr.Response[len(prevBase.response):]
+									bl := prevBase.responseUTF16Len
+									app := pr.Response[len(prevBase.response):]
+									prCopy.ResponseAppend = app
 									prCopy.ResponseBaseLen = &bl
 									prCopy.Response = ""
+									nextRespU16 = bl + utf16Len(app)
+								} else if pr.Response == prevBase.response {
+									nextRespU16 = prevBase.responseUTF16Len
 								}
 								if thinkApp {
-									bl := utf16Len(prevBase.thinking)
-									prCopy.ThinkingAppend = pr.Thinking[len(prevBase.thinking):]
+									bl := prevBase.thinkingUTF16Len
+									app := pr.Thinking[len(prevBase.thinking):]
+									prCopy.ThinkingAppend = app
 									prCopy.ThinkingBaseLen = &bl
 									prCopy.Thinking = ""
+									nextThinkU16 = bl + utf16Len(app)
+								} else if pr.Thinking == prevBase.thinking {
+									nextThinkU16 = prevBase.thinkingUTF16Len
 								}
 								if rawThinkApp {
-									bl := utf16Len(prevBase.rawThinking)
-									prCopy.RawThinkingAppend = pr.RawThinking[len(prevBase.rawThinking):]
+									bl := prevBase.rawThinkingUTF16Len
+									app := pr.RawThinking[len(prevBase.rawThinking):]
+									prCopy.RawThinkingAppend = app
 									prCopy.RawThinkingBaseLen = &bl
 									prCopy.RawThinking = ""
+									nextRawThinkU16 = bl + utf16Len(app)
+								} else if pr.RawThinking == prevBase.rawThinking {
+									nextRawThinkU16 = prevBase.rawThinkingUTF16Len
 								}
 								st.PlannerResponse = &prCopy
 							}
@@ -906,6 +944,29 @@ func (d *streamDeltaState) applyWithStepHashes(p *StreamUpdatePayload, precomput
 					}
 				}
 				wireSteps[i-from] = st
+			}
+			if storePlannerBase {
+				if nextRespU16 < 0 {
+					nextRespU16 = utf16Len(pr.Response)
+				}
+				if nextThinkU16 < 0 {
+					nextThinkU16 = utf16Len(pr.Thinking)
+				}
+				if nextRawThinkU16 < 0 {
+					nextRawThinkU16 = utf16Len(pr.RawThinking)
+				}
+				if newPrevStepPlanner == nil {
+					newPrevStepPlanner = make(map[int]deltaPlannerBaseline, 4)
+				}
+				newPrevStepPlanner[i] = deltaPlannerBaseline{
+					response:            pr.Response,
+					thinking:            pr.Thinking,
+					rawThinking:         pr.RawThinking,
+					responseUTF16Len:    nextRespU16,
+					thinkingUTF16Len:    nextThinkU16,
+					rawThinkingUTF16Len: nextRawThinkU16,
+					nonTextHash:         nonTextHash,
+				}
 			}
 		}
 	}

@@ -179,6 +179,10 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 				mh.str(p.Messages[i].ID)
 				hashSubagentItem(&mh, p.Messages[i].Subagent)
 			}
+			if p.Messages[i].VoiceChat != nil {
+				mh.str(p.Messages[i].ID)
+				hashVoiceChatItem(&mh, p.Messages[i].VoiceChat)
+			}
 		}
 		for i := range p.TurnOutline {
 			mh.str(p.TurnOutline[i].Timestamp)

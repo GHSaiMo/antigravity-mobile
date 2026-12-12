@@ -2,11 +2,16 @@ package cockpit
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,6 +126,219 @@ func ensureDynamicFXLoadedLocked() {
 	dynamicFXData = &cat
 }
 
+var (
+	nonPublicRedirectPrefixes = []netip.Prefix{
+		// IPv4 non-public / special-use ranges (beyond IsLoopback/IsPrivate/IsLinkLocal/IsMulticast/IsUnspecified)
+		netip.MustParsePrefix("0.0.0.0/8"),
+		netip.MustParsePrefix("100.64.0.0/10"),   // RFC 6598 CGNAT
+		netip.MustParsePrefix("192.0.0.0/24"),    // RFC 6890 IETF protocol assignments
+		netip.MustParsePrefix("192.0.2.0/24"),    // TEST-NET-1
+		netip.MustParsePrefix("198.18.0.0/15"),   // RFC 2544 benchmark
+		netip.MustParsePrefix("198.51.100.0/24"), // TEST-NET-2
+		netip.MustParsePrefix("203.0.113.0/24"),  // TEST-NET-3
+		netip.MustParsePrefix("240.0.0.0/4"),     // RFC 1112 reserved / broadcast
+		// IPv6 NAT64 / tunneling / documentation / deprecated site-local ranges
+		netip.MustParsePrefix("64:ff9b::/96"),   // RFC 6052 well-known NAT64
+		netip.MustParsePrefix("64:ff9b:1::/48"), // RFC 8215 local-use NAT64
+		netip.MustParsePrefix("100::/64"),       // RFC 6666 discard-only
+		netip.MustParsePrefix("2001::/32"),      // RFC 4380 Teredo
+		netip.MustParsePrefix("2001:db8::/32"),  // RFC 3849 documentation
+		netip.MustParsePrefix("2002::/16"),      // RFC 3056 6to4
+		netip.MustParsePrefix("fec0::/10"),      // RFC 3879 deprecated site-local
+	}
+	publicFXHTTPClient = newPublicHTTPSClient(dynamicFXHTTPTimeout)
+)
+
+func isNonPublicRedirectAddr(addr netip.Addr) bool {
+	addr = addr.Unmap().WithZone("")
+	if !addr.IsValid() {
+		return true
+	}
+	if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsUnspecified() || addr.IsMulticast() {
+		return true
+	}
+	for _, pfx := range nonPublicRedirectPrefixes {
+		if pfx.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+func resolveValidatedPublicIPs(ctx context.Context, host string) ([]netip.Addr, error) {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "" || h == "localhost" || strings.HasSuffix(h, ".localhost") || strings.HasSuffix(h, ".local") || strings.HasSuffix(h, ".internal") {
+		return nil, fmt.Errorf("blocked non-public host %q", host)
+	}
+	if addr, err := netip.ParseAddr(h); err == nil {
+		clean := addr.Unmap().WithZone("")
+		if isNonPublicRedirectAddr(clean) {
+			return nil, fmt.Errorf("blocked non-public IP %q", host)
+		}
+		return []netip.Addr{clean}, nil
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupIPAddr(lookupCtx, h)
+	if err != nil || len(addrs) == 0 {
+		return nil, fmt.Errorf("failed to resolve host %q", host)
+	}
+	var v4, v6 []netip.Addr
+	for _, a := range addrs {
+		addr, ok := netip.AddrFromSlice(a.IP)
+		if !ok {
+			return nil, fmt.Errorf("invalid resolved IP for %q", host)
+		}
+		clean := addr.Unmap().WithZone("")
+		if isNonPublicRedirectAddr(clean) {
+			return nil, fmt.Errorf("blocked non-public resolved IP %s for %q", clean.String(), host)
+		}
+		if clean.Is4() {
+			v4 = append(v4, clean)
+		} else {
+			v6 = append(v6, clean)
+		}
+	}
+	// Prefer IPv4 first for compatibility with IPv4-only proxies/networks, falling back to IPv6.
+	return append(v4, v6...), nil
+}
+
+type publicHTTPSRoundTripper struct {
+	directTransport *http.Transport
+	dialer          *net.Dialer
+}
+
+func newPublicHTTPSClient(timeout time.Duration) *http.Client {
+	dialer := &net.Dialer{
+		Timeout:   10 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+	directTr := &http.Transport{
+		Proxy:               nil,
+		MaxIdleConns:        8,
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     60 * time.Second,
+		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, portStr, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := resolveValidatedPublicIPs(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			var lastErr error
+			for _, ip := range ips {
+				conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+				if dialErr == nil {
+					return conn, nil
+				}
+				lastErr = dialErr
+			}
+			return nil, lastErr
+		},
+	}
+	return &http.Client{
+		Timeout:       timeout,
+		CheckRedirect: checkSafePublicHTTPSRedirect,
+		Transport: &publicHTTPSRoundTripper{
+			directTransport: directTr,
+			dialer:          dialer,
+		},
+	}
+}
+
+func (rt *publicHTTPSRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req == nil || req.URL == nil {
+		return nil, errors.New("invalid request URL")
+	}
+	if !strings.EqualFold(req.URL.Scheme, "https") {
+		return nil, fmt.Errorf("blocked non-HTTPS scheme %q", req.URL.Scheme)
+	}
+	proxyURL, err := http.ProxyFromEnvironment(req)
+	if err != nil {
+		return nil, err
+	}
+	if proxyURL == nil {
+		return rt.directTransport.RoundTrip(req)
+	}
+
+	origHostname := req.URL.Hostname()
+	ips, err := resolveValidatedPublicIPs(req.Context(), origHostname)
+	if err != nil {
+		return nil, err
+	}
+	portStr := req.URL.Port()
+	if portStr == "" {
+		portStr = "443"
+	}
+	origHostHeader := req.Host
+	if origHostHeader == "" {
+		origHostHeader = req.URL.Host
+	}
+
+	var lastErr error
+	for _, ip := range ips {
+		if req.Context().Err() != nil {
+			return nil, req.Context().Err()
+		}
+		pinnedReq := req.Clone(req.Context())
+		pinnedReq.Host = origHostHeader
+		pinnedReq.URL.Host = net.JoinHostPort(ip.String(), portStr)
+
+		tr := &http.Transport{
+			Proxy:             http.ProxyURL(proxyURL),
+			DisableKeepAlives: true,
+			TLSClientConfig: &tls.Config{
+				ServerName: origHostname,
+				MinVersion: tls.VersionTLS12,
+			},
+		}
+		if strings.EqualFold(proxyURL.Scheme, "https") {
+			proxyHost := proxyURL.Hostname()
+			tr.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				rawConn, dErr := rt.dialer.DialContext(ctx, network, addr)
+				if dErr != nil {
+					return nil, dErr
+				}
+				tlsConn := tls.Client(rawConn, &tls.Config{
+					ServerName: proxyHost,
+					MinVersion: tls.VersionTLS12,
+				})
+				if hErr := tlsConn.HandshakeContext(ctx); hErr != nil {
+					_ = rawConn.Close()
+					return nil, hErr
+				}
+				return tlsConn, nil
+			}
+		}
+		resp, rErr := tr.RoundTrip(pinnedReq)
+		if rErr == nil {
+			return resp, nil
+		}
+		lastErr = rErr
+		if req.Context().Err() != nil || (req.Body != nil && req.GetBody == nil) {
+			break
+		}
+	}
+	return nil, lastErr
+}
+
+func checkSafePublicHTTPSRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 5 {
+		return errors.New("stopped after 5 redirects")
+	}
+	if req == nil || req.URL == nil {
+		return errors.New("invalid redirect URL")
+	}
+	if !strings.EqualFold(req.URL.Scheme, "https") {
+		return fmt.Errorf("blocked non-HTTPS redirect scheme %q", req.URL.Scheme)
+	}
+	_, err := resolveValidatedPublicIPs(req.Context(), req.URL.Hostname())
+	return err
+}
+
 func fetchFXURL(ctx context.Context, targetURL string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
@@ -128,8 +346,7 @@ func fetchFXURL(ctx context.Context, targetURL string) ([]byte, error) {
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Multigravity-Gateway/fx-sync")
-	client := &http.Client{Timeout: dynamicFXHTTPTimeout}
-	resp, err := client.Do(req)
+	resp, err := publicFXHTTPClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -273,10 +490,19 @@ func MaybeRefreshDynamicFXRatesAsync() {
 // SnapshotFXRates returns a complete map of supported USD exchange rates,
 // merging live cached rates over the built-in fallback table.
 func SnapshotFXRates() (map[string]float64, int64, string) {
-	fxMu.Lock()
-	ensureDynamicFXLoadedLocked()
-	cat := dynamicFXData
-	fxMu.Unlock()
+	wantPath := fxCacheFilePath()
+	var cat *dynamicFXCatalog
+	fxMu.RLock()
+	if dynamicFXLoaded && dynamicFXCachePath == wantPath {
+		cat = dynamicFXData
+		fxMu.RUnlock()
+	} else {
+		fxMu.RUnlock()
+		fxMu.Lock()
+		ensureDynamicFXLoadedLocked()
+		cat = dynamicFXData
+		fxMu.Unlock()
+	}
 
 	out := make(map[string]float64, len(builtInFallbackFXRates))
 	for k, v := range builtInFallbackFXRates {

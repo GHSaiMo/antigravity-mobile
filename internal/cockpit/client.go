@@ -238,15 +238,8 @@ func SwitchAccount(accountID string) (err error) {
 	}
 
 	// Fallback path: WebSocket switch via running Cockpit Tools desktop process.
-	// Auto-align Cockpit config only on the legacy WS fallback path to prevent APP_PATH_NOT_FOUND.
-	_ = EnsureCockpitAntigravityConfig()
-
-	if err = quitAntigravityBeforeSwitch(); err != nil {
-		return fmt.Errorf("quit Antigravity before switch: %w", err)
-	}
-	prepareAntigravityProfileForSwitch(accountID)
-	afterProfilePrepare()
-
+	// Verify Cockpit WS availability and establish connection BEFORE quitting Antigravity or
+	// mutating legacy bind state, so an offline Cockpit desktop app never leaves the IDE stopped.
 	serverInfo, err := GetCockpitServerInfo()
 	if err != nil {
 		return fmt.Errorf("%w: cannot connect to Cockpit Tools: %v", ErrSwitchCockpitWSUnavailable, err)
@@ -267,6 +260,15 @@ func SwitchAccount(accountID string) (err error) {
 		return fmt.Errorf("%w: failed to connect to Cockpit Tools ws (%s): %v", ErrSwitchCockpitWSUnavailable, wsURL.String(), err)
 	}
 	defer conn.Close()
+
+	// Auto-align Cockpit config only on the legacy WS fallback path to prevent APP_PATH_NOT_FOUND.
+	_ = EnsureCockpitAntigravityConfig()
+
+	if err = quitAntigravityBeforeSwitch(); err != nil {
+		return fmt.Errorf("quit Antigravity before switch: %w", err)
+	}
+	prepareAntigravityProfileForSwitch(accountID)
+	afterProfilePrepare()
 
 	reqID := generateRequestID()
 	reqPayload, _ := json.Marshal(switchAccountPayload{

@@ -83,6 +83,8 @@ type voiceChatsCacheStore struct {
 	recentUntil          map[string]time.Time
 }
 
+const maxVoiceChatsCacheEntries = 256
+
 var (
 	defaultVoiceChatsCache = &voiceChatsCacheStore{
 		entries:              make(map[string]cachedVoiceChatsEntry),
@@ -93,6 +95,34 @@ var (
 	voiceChatsFlights flightGroup[[]upstreamVoiceChat]
 )
 
+func pruneExpiredVoiceChatMapsLocked(now time.Time) int {
+	pruned := 0
+	for cid, until := range defaultVoiceChatsCache.recentUntil {
+		if !now.Before(until) {
+			delete(defaultVoiceChatsCache.recentUntil, cid)
+			pruned++
+		}
+	}
+	for port, until := range defaultVoiceChatsCache.storageDisabledUntil {
+		if !now.Before(until) {
+			delete(defaultVoiceChatsCache.storageDisabledUntil, port)
+			pruned++
+		}
+	}
+	return pruned
+}
+
+// SweepVoiceChatsCache reclaims expired voice-call freshness markers and disabled-port tombstones.
+func SweepVoiceChatsCache(now time.Time) int {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	defaultVoiceChatsCache.mu.Lock()
+	pruned := pruneExpiredVoiceChatMapsLocked(now)
+	defaultVoiceChatsCache.mu.Unlock()
+	return pruned
+}
+
 // ClearVoiceChatsCache invalidates the cached /voice/chats payload for cascadeID.
 func ClearVoiceChatsCache(cascadeID string) {
 	cid := strings.TrimSpace(cascadeID)
@@ -101,6 +131,7 @@ func ClearVoiceChatsCache(cascadeID string) {
 	}
 	defaultVoiceChatsCache.mu.Lock()
 	delete(defaultVoiceChatsCache.entries, cid)
+	delete(defaultVoiceChatsCache.recentUntil, cid)
 	defaultVoiceChatsCache.mu.Unlock()
 }
 
@@ -124,6 +155,9 @@ func MarkVoiceCallActive(cascadeID string, active bool) {
 		}
 		defaultVoiceChatsCache.recentUntil[cid] = now.Add(25 * time.Second)
 	}
+	if len(defaultVoiceChatsCache.recentUntil) > 64 {
+		pruneExpiredVoiceChatMapsLocked(now)
+	}
 	defaultVoiceChatsCache.mu.Unlock()
 }
 
@@ -133,10 +167,14 @@ func TouchVoiceCallRecent(cascadeID string, window time.Duration) {
 	if cid == "" || window <= 0 {
 		return
 	}
-	until := time.Now().Add(window)
+	now := time.Now()
+	until := now.Add(window)
 	defaultVoiceChatsCache.mu.Lock()
 	if prev, ok := defaultVoiceChatsCache.recentUntil[cid]; !ok || until.After(prev) {
 		defaultVoiceChatsCache.recentUntil[cid] = until
+	}
+	if len(defaultVoiceChatsCache.recentUntil) > 64 {
+		pruneExpiredVoiceChatMapsLocked(now)
 	}
 	defaultVoiceChatsCache.mu.Unlock()
 }
@@ -264,8 +302,12 @@ func markVoiceChatsStorageDisabled(port int, d time.Duration) {
 	if port <= 0 {
 		return
 	}
+	now := time.Now()
 	defaultVoiceChatsCache.mu.Lock()
-	defaultVoiceChatsCache.storageDisabledUntil[port] = time.Now().Add(d)
+	defaultVoiceChatsCache.storageDisabledUntil[port] = now.Add(d)
+	if len(defaultVoiceChatsCache.storageDisabledUntil) > 32 {
+		pruneExpiredVoiceChatMapsLocked(now)
+	}
 	defaultVoiceChatsCache.mu.Unlock()
 }
 
@@ -326,10 +368,24 @@ func (p *Proxy) fetchUpstreamVoiceChats(ctx context.Context, cascadeID string, p
 		}
 
 		sig, pending := computeVoiceChatsSignature(parsed.Chats)
+		now := time.Now()
 		defaultVoiceChatsCache.mu.Lock()
+		if _, exists := defaultVoiceChatsCache.entries[cid]; !exists && len(defaultVoiceChatsCache.entries) >= maxVoiceChatsCacheEntries {
+			oldestKey := ""
+			var oldestAt time.Time
+			for k, v := range defaultVoiceChatsCache.entries {
+				if oldestKey == "" || v.fetchedAt.Before(oldestAt) {
+					oldestKey = k
+					oldestAt = v.fetchedAt
+				}
+			}
+			if oldestKey != "" {
+				delete(defaultVoiceChatsCache.entries, oldestKey)
+			}
+		}
 		defaultVoiceChatsCache.entries[cid] = cachedVoiceChatsEntry{
 			chats:          parsed.Chats,
-			fetchedAt:      time.Now(),
+			fetchedAt:      now,
 			sig:            sig,
 			summaryPending: pending,
 		}

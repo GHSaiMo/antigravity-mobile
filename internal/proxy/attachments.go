@@ -451,7 +451,7 @@ func commitInboxBytes(inbox string, delta int64, quota int64) bool {
 		trackedInboxBytes = inboxSizeScan(clean)
 		trackedInboxInit = true
 	}
-	if quota > 0 && delta > 0 && trackedInboxBytes >= quota {
+	if quota > 0 && delta > 0 && (trackedInboxBytes >= quota || trackedInboxBytes+delta > quota) {
 		return false
 	}
 	trackedInboxBytes += delta
@@ -953,7 +953,14 @@ func hydrateMediaAttachmentIDs(rawMap map[string]interface{}, inbox string, mark
 		if attMime != "" && attMime != "application/octet-stream" && !strings.HasPrefix(attMime, "image/") {
 			return nil, fmt.Errorf("media attachment %s is not an image (mime=%s)", cleanID, att.Mime)
 		}
-		rawBytes, err := os.ReadFile(att.Path)
+		resolvedInbox, inboxOK := evalSymlinksExistingPrefixChecked(inbox)
+		rawBytes, err := readRegularFileLimitedNoFollowWithValidator(att.Path, maxHydratedImageBytes, func(p string) bool {
+			if !inboxOK {
+				return false
+			}
+			rp, rpOK := evalSymlinksExistingPrefixChecked(p)
+			return rpOK && isPathWithinHome(resolvedInbox, rp)
+		})
 		if err != nil {
 			return nil, fmt.Errorf("failed reading media attachment %s: %w", cleanID, err)
 		}

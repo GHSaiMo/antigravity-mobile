@@ -61,6 +61,7 @@ type AIAssistTranslateResponse struct {
 // live_text_translations.json so long thinking paragraphs cannot bloat or evict Live Activity phrases.
 type stepDetailTranslatorState struct {
 	mu          sync.Mutex
+	flushMu     sync.Mutex
 	loaded      bool
 	cachePath   string
 	cache       map[string]liveTextCacheEntry
@@ -68,6 +69,8 @@ type stepDetailTranslatorState struct {
 	inFlight    map[string]chan struct{}
 	failBackoff map[string]time.Time
 	dirty       bool
+	flushSeq    uint64
+	flushedSeq  uint64
 	flushTimer  *time.Timer
 }
 
@@ -127,6 +130,8 @@ func (sd *stepDetailTranslatorState) flushToDisk() {
 		return
 	}
 	sd.dirty = false
+	sd.flushSeq++
+	seq := sd.flushSeq
 	path := sd.cachePath
 	snap := make(map[string]liveTextCacheEntry, len(sd.cache))
 	for k, v := range sd.cache {
@@ -134,19 +139,27 @@ func (sd *stepDetailTranslatorState) flushToDisk() {
 	}
 	sd.mu.Unlock()
 
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return
-	}
 	data, err := json.Marshal(snap)
 	if err != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0600); err != nil {
+	payload := append(data, '\n')
+
+	sd.flushMu.Lock()
+	if seq <= sd.flushedSeq {
+		sd.flushMu.Unlock()
 		return
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	writeErr := writeFileAtomic(path, payload, 0o600)
+	if writeErr == nil {
+		sd.flushedSeq = seq
+	}
+	sd.flushMu.Unlock()
+
+	if writeErr != nil {
+		sd.mu.Lock()
+		sd.scheduleDiskFlushLocked()
+		sd.mu.Unlock()
 	}
 }
 

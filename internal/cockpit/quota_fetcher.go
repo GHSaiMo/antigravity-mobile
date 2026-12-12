@@ -70,12 +70,25 @@ func cockpitTransportProxy(req *http.Request) (*url.URL, error) {
 
 var cockpitHTTPClient = &http.Client{
 	Timeout: 15 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
 	Transport: &http.Transport{
 		Proxy:               cockpitTransportProxy,
 		MaxIdleConns:        32,
 		MaxIdleConnsPerHost: 16,
 		IdleConnTimeout:     90 * time.Second,
 	},
+}
+
+func truncateCockpitErrSnippet(body []byte, maxLen int) string {
+	s := strings.TrimSpace(string(body))
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	if maxLen > 0 && len(s) > maxLen {
+		return s[:maxLen] + "..."
+	}
+	return s
 }
 
 // FetchRemoteQuotaForAccount queries Google's Cloud Code APIs directly using the account's access token
@@ -87,7 +100,7 @@ func FetchRemoteQuotaForAccount(detail *CockpitAccountDetail) error {
 
 	freshTok, refreshed, err := EnsureFreshToken(&detail.Token)
 	if err != nil {
-		return fmt.Errorf("ensure fresh token for %s: %w", detail.Email, err)
+		return fmt.Errorf("ensure fresh token for %s: %w", logx.MaskEmail(detail.Email), err)
 	}
 	if refreshed {
 		detail.Token = *freshTok
@@ -114,7 +127,7 @@ func FetchRemoteQuotaForAccount(detail *CockpitAccountDetail) error {
 
 	summaryBody, _ := io.ReadAll(io.LimitReader(summaryResp.Body, 1<<20))
 	if summaryResp.StatusCode != http.StatusOK {
-		return fmt.Errorf("retrieveUserQuotaSummary returned HTTP %d: %s", summaryResp.StatusCode, strings.TrimSpace(string(summaryBody)))
+		return fmt.Errorf("retrieveUserQuotaSummary returned HTTP %d: %s", summaryResp.StatusCode, truncateCockpitErrSnippet(summaryBody, 256))
 	}
 
 	var summaryData struct {

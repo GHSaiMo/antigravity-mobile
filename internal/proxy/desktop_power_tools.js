@@ -2552,9 +2552,25 @@
   // whereas standard browsers block `navigator.clipboard.writeText` without `allow="clipboard-write"`
   // and omit `navigator.clipboard` altogether on non-HTTPS LAN origins.
 
+  function generateClipboardBridgeToken() {
+    try {
+      if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        let hex = "";
+        for (let i = 0; i < bytes.length; i++) {
+          hex += bytes[i].toString(16).padStart(2, "0");
+        }
+        return hex;
+      }
+    } catch (_) {}
+    return "mgy_" + Math.random().toString(36).slice(2) + "_" + Date.now().toString(36);
+  }
+
   const IFRAME_CLIPBOARD_BRIDGE_BODY = `(function(){
     if (window.__MGY_IFRAME_CLIPBOARD_BRIDGE__) return;
     window.__MGY_IFRAME_CLIPBOARD_BRIDGE__ = true;
+    var bridgeToken = "__MGY_CB_TOKEN__";
     var seq = 0;
     var pending = Object.create(null);
     window.addEventListener("message", function(e) {
@@ -2563,7 +2579,7 @@
       if (!entry) return;
       delete pending[e.data.id];
       clearTimeout(entry.timer);
-      if (e.data.ok !== false) entry.resolve();
+      if (e.data.ok !== false || entry.alreadyCopied) entry.resolve();
       else entry.reject(new Error(e.data.error || "Clipboard write failed"));
     });
     function execCopySync(text) {
@@ -2616,13 +2632,13 @@
             delete pending[id];
             resolve();
           }, 300);
-          pending[id] = { resolve: resolve, reject: reject, timer: timer };
+          pending[id] = { resolve: resolve, reject: reject, timer: timer, alreadyCopied: !!alreadyCopied };
           try {
             window.parent.postMessage({
               type: "mgy:clipboard-write",
               id: id,
-              text: text,
-              syncCopied: !!alreadyCopied
+              token: bridgeToken,
+              text: text
             }, "*");
           } catch (err) {
             delete pending[id];
@@ -2640,8 +2656,8 @@
                 window.parent.postMessage({
                   type: "mgy:clipboard-write",
                   id: "mgy_cb_native_" + (++seq),
-                  text: text,
-                  syncCopied: true
+                  token: bridgeToken,
+                  toastOnly: true
                 }, "*");
               }
             } catch (_) {}
@@ -2691,7 +2707,9 @@
     } catch (_) {}
   })();`;
 
-  function injectClipboardBridgeIntoSrcdoc(rawHtml) {
+  const SAFE_CSP_NONCE_RE = /^[A-Za-z0-9+/=_-]{1,128}$/;
+
+  function injectClipboardBridgeIntoSrcdoc(rawHtml, bridgeToken) {
     if (typeof rawHtml !== "string" || !rawHtml) return rawHtml;
     if (rawHtml.includes('id="mgy-iframe-clipboard-bridge"')) return rawHtml;
 
@@ -2708,7 +2726,7 @@
           if (/\b'none'/i.test(dir)) return rawHtml;
           if (!/'unsafe-inline'/i.test(dir)) {
             const nonceMatch = dir.match(/'nonce-([^']+)'/i);
-            if (!nonceMatch) return rawHtml;
+            if (!nonceMatch || !SAFE_CSP_NONCE_RE.test(nonceMatch[1])) return rawHtml;
             nonceAttr = ` nonce="${nonceMatch[1]}"`;
           }
         } else if (/(?:^|;)\s*default-src\s+[^;]*'none'/i.test(policy)) {
@@ -2717,7 +2735,9 @@
       }
     }
 
-    const scriptTag = `<script id="mgy-iframe-clipboard-bridge"${nonceAttr}>${IFRAME_CLIPBOARD_BRIDGE_BODY}\x3c/script>`;
+    const tok = (typeof bridgeToken === "string" && bridgeToken) ? bridgeToken : generateClipboardBridgeToken();
+    const bridgeBody = IFRAME_CLIPBOARD_BRIDGE_BODY.replace('"__MGY_CB_TOKEN__"', () => JSON.stringify(tok));
+    const scriptTag = `<script id="mgy-iframe-clipboard-bridge"${nonceAttr}>${bridgeBody}\x3c/script>`;
     if (cspMatch && typeof cspMatch.index === "number") {
       const insertPos = cspMatch.index + cspMatch[0].length;
       return rawHtml.slice(0, insertPos) + scriptTag + rawHtml.slice(insertPos);
@@ -2794,12 +2814,24 @@
 
   function installSandboxedIframeClipboardBridge() {
     const prevSetAttribute = Element.prototype.setAttribute;
+    const srcdocBridgeTokens = new WeakMap();
     function ensureAllowClipboardWrite(iframe) {
       if (!iframe || iframe.tagName !== "IFRAME") return;
       const cur = iframe.getAttribute("allow") || "";
       if (/\bclipboard-write\b/i.test(cur)) return;
       const next = cur.trim() ? `${cur.trim().replace(/;\s*$/, "")}; clipboard-write` : "clipboard-write";
       prevSetAttribute.call(iframe, "allow", next);
+    }
+
+    function applyBridgeToSrcdoc(iframe, str) {
+      const tok = generateClipboardBridgeToken();
+      const injected = injectClipboardBridgeIntoSrcdoc(str, tok);
+      if (injected !== str && injected.includes('id="mgy-iframe-clipboard-bridge"')) {
+        srcdocBridgeTokens.set(iframe, tok);
+      } else if (!str.includes('id="mgy-iframe-clipboard-bridge"')) {
+        srcdocBridgeTokens.delete(iframe);
+      }
+      return injected;
     }
 
     if (typeof HTMLIFrameElement !== "undefined" && HTMLIFrameElement.prototype) {
@@ -2814,8 +2846,9 @@
               ensureAllowClipboardWrite(this);
               if (val != null) {
                 const str = typeof val === "string" ? val : String(val);
-                return desc.set.call(this, injectClipboardBridgeIntoSrcdoc(str));
+                return desc.set.call(this, applyBridgeToSrcdoc(this, str));
               }
+              srcdocBridgeTokens.delete(this);
             } catch (_) {}
             return desc.set.call(this, val);
           }
@@ -2828,7 +2861,7 @@
         const lower = name.toLowerCase();
         if (lower === "srcdoc") {
           ensureAllowClipboardWrite(this);
-          val = injectClipboardBridgeIntoSrcdoc(String(val == null ? "" : val));
+          val = applyBridgeToSrcdoc(this, String(val == null ? "" : val));
         } else if (lower === "sandbox" && String(val || "").includes("allow-scripts")) {
           ensureAllowClipboardWrite(this);
         }
@@ -2840,9 +2873,12 @@
     window.addEventListener("message", async (e) => {
       if (!e || !e.data || typeof e.data !== "object" || e.data.type !== "mgy:clipboard-write") return;
       const sourceFrame = findMountedSourceIframe(e.source);
-      if (!sourceFrame) return;
+      if (!sourceFrame || !sourceFrame.hasAttribute("srcdoc")) return;
+      const expectedToken = srcdocBridgeTokens.get(sourceFrame);
+      if (!expectedToken || typeof e.data.token !== "string" || e.data.token !== expectedToken) return;
       e.stopImmediatePropagation();
 
+      const toastOnly = e.data.toastOnly === true;
       const text = typeof e.data.text === "string" ? e.data.text : "";
       const reqId = e.data.id;
       const reply = (ok, error) => {
@@ -2856,7 +2892,12 @@
         } catch (_) {}
       };
 
-      if (!text || text.length > 1048576) {
+      if (navigator.userActivation && !navigator.userActivation.isActive) {
+        reply(false, "User activation required");
+        return;
+      }
+
+      if (!toastOnly && (!text || text.length > 1048576)) {
         reply(false, "Invalid clipboard payload");
         return;
       }
@@ -2871,7 +2912,15 @@
       }
       copyWriteTimestamps.push(now);
 
-      let copied = !!e.data.syncCopied;
+      if (toastOnly) {
+        // Iframe's own native navigator.clipboard.writeText() already succeeded; do not call
+        // parent clipboard or execParentCopyFallback (which would steal focus from the iframe).
+        reply(true);
+        showCompactCopyToast();
+        return;
+      }
+
+      let copied = false;
       if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
         try {
           await navigator.clipboard.writeText(text);

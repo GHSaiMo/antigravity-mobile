@@ -1988,6 +1988,9 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 	if err != nil {
 		return nil, fmt.Errorf("failed to read file")
 	}
+	if len(contentBytes) > textPreviewMax {
+		return nil, fmt.Errorf("file size exceeds %dMB preview limit", textPreviewMax/(1024*1024))
+	}
 
 	if !utf8.Valid(contentBytes) {
 		return nil, fmt.Errorf("file contains binary data and cannot be displayed as text")

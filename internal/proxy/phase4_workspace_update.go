@@ -704,6 +704,7 @@ func localFallbackCodeSearch(ctx context.Context, rootDir, query string, isRegex
 	roots := AllowedReadableFileRoots()
 	resolvedRoot := evalSymlinksExistingPrefix(filepath.Clean(rootDir))
 	hits := make([]CodeSearchHit, 0, 32)
+	scanBuf := make([]byte, 32*1024)
 	scannedFiles := 0
 	const maxFiles = 2500
 
@@ -768,7 +769,7 @@ func localFallbackCodeSearch(ctx context.Context, rootDir, query string, isRegex
 		uri := filePathToURI(path)
 
 		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 32*1024), 256*1024)
+		sc.Buffer(scanBuf, 256*1024)
 		lineNo := 0
 		for sc.Scan() {
 			lineNo++

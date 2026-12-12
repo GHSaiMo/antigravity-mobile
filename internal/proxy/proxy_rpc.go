@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -338,6 +339,18 @@ func (p *Proxy) handleGetCascadeNuxes(w http.ResponseWriter, r *http.Request, rp
 		reqBody, _ = io.ReadAll(io.LimitReader(r.Body, 64*1024))
 	}
 
+	// Snapshot leader request metadata synchronously BEFORE entering doCtx so the detached
+	// singleflight goroutine never reads/clones *http.Request concurrently with net/http finishing it.
+	reqMethod := r.Method
+	reqHost := r.Host
+	reqHeaders := r.Header.Clone()
+	var reqURLCopy url.URL
+	if r.URL != nil {
+		reqURLCopy = *r.URL
+	}
+	reqURLCopy.Path = reqPath
+	reqURLCopy.RawPath = ""
+
 	flightKey := reqPath
 	res, err := p.nuxFlights.doCtx(r.Context(), flightKey, func() (cachedRPCResponse, error) {
 		p.nuxCacheMu.RLock()
@@ -353,8 +366,16 @@ func (p *Proxy) handleGetCascadeNuxes(w http.ResponseWriter, r *http.Request, rp
 		rec := newBufferedResponseWriter()
 		defer rec.release()
 
-		fwdReq, cancel := cloneCachedRPCRequest(r, reqPath, reqBody)
+		fwdCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
+		fwdURL := reqURLCopy
+		fwdReq, reqErr := http.NewRequestWithContext(fwdCtx, reqMethod, fwdURL.String(), bytes.NewReader(reqBody))
+		if reqErr != nil {
+			return cachedRPCResponse{statusCode: http.StatusBadGateway}, nil
+		}
+		fwdReq.Host = reqHost
+		fwdReq.Header = reqHeaders.Clone()
+		fwdReq.ContentLength = int64(len(reqBody))
 		rp.ServeHTTP(rec, fwdReq)
 
 		if !rec.wroteHeader {
@@ -383,6 +404,9 @@ func (p *Proxy) handleGetCascadeNuxes(w http.ResponseWriter, r *http.Request, rp
 		}, nil
 	})
 	if err != nil {
+		if r.Context().Err() == nil {
+			http.Error(w, "Upstream RPC error", http.StatusBadGateway)
+		}
 		return
 	}
 
@@ -440,6 +464,18 @@ func (p *Proxy) handleGetAuthStatus(w http.ResponseWriter, r *http.Request, rp h
 		reqBody, _ = io.ReadAll(io.LimitReader(r.Body, 64*1024))
 	}
 
+	// Snapshot leader request metadata synchronously BEFORE entering doCtx so the detached
+	// singleflight goroutine never reads/clones *http.Request concurrently with net/http finishing it.
+	reqMethod := r.Method
+	reqHost := r.Host
+	reqHeaders := r.Header.Clone()
+	var reqURLCopy url.URL
+	if r.URL != nil {
+		reqURLCopy = *r.URL
+	}
+	reqURLCopy.Path = reqPath
+	reqURLCopy.RawPath = ""
+
 	flightKey := reqPath
 	res, err := p.authStatusFlights.doCtx(r.Context(), flightKey, func() (cachedRPCResponse, error) {
 		p.authStatusCacheMu.RLock()
@@ -455,8 +491,16 @@ func (p *Proxy) handleGetAuthStatus(w http.ResponseWriter, r *http.Request, rp h
 		rec := newBufferedResponseWriter()
 		defer rec.release()
 
-		fwdReq, cancel := cloneCachedRPCRequest(r, reqPath, reqBody)
+		fwdCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
+		fwdURL := reqURLCopy
+		fwdReq, reqErr := http.NewRequestWithContext(fwdCtx, reqMethod, fwdURL.String(), bytes.NewReader(reqBody))
+		if reqErr != nil {
+			return cachedRPCResponse{statusCode: http.StatusBadGateway}, nil
+		}
+		fwdReq.Host = reqHost
+		fwdReq.Header = reqHeaders.Clone()
+		fwdReq.ContentLength = int64(len(reqBody))
 		rp.ServeHTTP(rec, fwdReq)
 
 		if !rec.wroteHeader {
@@ -485,6 +529,9 @@ func (p *Proxy) handleGetAuthStatus(w http.ResponseWriter, r *http.Request, rp h
 		}, nil
 	})
 	if err != nil {
+		if r.Context().Err() == nil {
+			http.Error(w, "Upstream RPC error", http.StatusBadGateway)
+		}
 		return
 	}
 
@@ -3113,11 +3160,11 @@ func isGrpcWebFramed(data []byte) bool {
 		if flag != 0x00 && flag != 0x01 && flag != 0x80 {
 			return false
 		}
-		msgLen := int(binary.BigEndian.Uint32(data[idx+1 : idx+5]))
-		if idx+5+msgLen > len(data) {
+		rawLen := binary.BigEndian.Uint32(data[idx+1 : idx+5])
+		if uint64(rawLen) > uint64(len(data)-idx-5) {
 			return false
 		}
-		idx += 5 + msgLen
+		idx += 5 + int(rawLen)
 	}
 	return idx == len(data)
 }
@@ -3184,7 +3231,11 @@ func normalizeFileTypes(body []byte) []byte {
 	idx := 0
 	for idx < len(body) {
 		flag := body[idx]
-		msgLen := int(binary.BigEndian.Uint32(body[idx+1 : idx+5]))
+		rawLen := binary.BigEndian.Uint32(body[idx+1 : idx+5])
+		if uint64(rawLen) > uint64(len(body)-idx-5) {
+			return body
+		}
+		msgLen := int(rawLen)
 		payload := body[idx+5 : idx+5+msgLen]
 
 		if flag == 0x00 || flag == 0x01 {

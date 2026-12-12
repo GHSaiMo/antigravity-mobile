@@ -160,11 +160,7 @@ func runCockpitStatusCmd() {
 	} else if reportToken == "change-this-token" {
 		tokenDesc = "⚠️ 默认占位符 (change-this-token，未激活)"
 	} else {
-		masked := reportToken
-		if len(masked) > 8 {
-			masked = masked[:4] + "...." + masked[len(masked)-4:]
-		}
-		tokenDesc = fmt.Sprintf("✅ 已配置专属 Token (%s)", masked)
+		tokenDesc = fmt.Sprintf("✅ 已配置专属 Token (%s)", redactTokenDisplay(reportToken))
 	}
 	fmt.Fprintf(w, "访问 Token\t%s\t%s\n", redactTokenDisplay(reportToken), tokenDesc)
 

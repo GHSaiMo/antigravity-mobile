@@ -129,28 +129,37 @@ func cachedMediaThumbnail(key, b64 string) string {
 	mediaThumbCache.flights[key] = fl
 	mediaThumbCache.Unlock()
 
-	mediaThumbSem <- struct{}{}
-	thumb := makeMediaThumbnail(b64)
-	<-mediaThumbSem
-
-	mediaThumbCache.Lock()
-	fl.thumb = thumb
-	delete(mediaThumbCache.flights, key)
-	if _, exists := mediaThumbCache.m[key]; !exists {
-		if mediaThumbCache.size == maxMediaThumbCacheEntries {
-			evictKey := mediaThumbCache.ring[mediaThumbCache.head]
-			delete(mediaThumbCache.m, evictKey)
-			mediaThumbCache.ring[mediaThumbCache.head] = key
-			mediaThumbCache.head = (mediaThumbCache.head + 1) % maxMediaThumbCacheEntries
-		} else {
-			idx := (mediaThumbCache.head + mediaThumbCache.size) % maxMediaThumbCacheEntries
-			mediaThumbCache.ring[idx] = key
-			mediaThumbCache.size++
+	var thumb string
+	built := false
+	defer func() {
+		mediaThumbCache.Lock()
+		fl.thumb = thumb
+		delete(mediaThumbCache.flights, key)
+		if built {
+			if _, exists := mediaThumbCache.m[key]; !exists {
+				if mediaThumbCache.size == maxMediaThumbCacheEntries {
+					evictKey := mediaThumbCache.ring[mediaThumbCache.head]
+					delete(mediaThumbCache.m, evictKey)
+					mediaThumbCache.ring[mediaThumbCache.head] = key
+					mediaThumbCache.head = (mediaThumbCache.head + 1) % maxMediaThumbCacheEntries
+				} else {
+					idx := (mediaThumbCache.head + mediaThumbCache.size) % maxMediaThumbCacheEntries
+					mediaThumbCache.ring[idx] = key
+					mediaThumbCache.size++
+				}
+				mediaThumbCache.m[key] = thumb
+			}
 		}
-		mediaThumbCache.m[key] = thumb
-	}
-	mediaThumbCache.Unlock()
-	close(fl.done)
+		mediaThumbCache.Unlock()
+		close(fl.done)
+	}()
+
+	mediaThumbSem <- struct{}{}
+	func() {
+		defer func() { <-mediaThumbSem }()
+		thumb = makeMediaThumbnail(b64)
+		built = true
+	}()
 	return thumb
 }
 
@@ -179,11 +188,12 @@ func makeMediaThumbnail(b64 string) string {
 	if err != nil {
 		return ""
 	}
+	outImg := downscaleImage(src, mediaThumbMaxDim)
 	if orient > 1 && orient <= 8 {
-		src = applyEXIFOrientation(src, orient)
+		outImg = applyEXIFOrientation(outImg, orient)
 	}
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, downscaleImage(src, mediaThumbMaxDim), &jpeg.Options{Quality: mediaThumbJPEGQuality}); err != nil {
+	if err := jpeg.Encode(&buf, outImg, &jpeg.Options{Quality: mediaThumbJPEGQuality}); err != nil {
 		return ""
 	}
 	return base64.StdEncoding.EncodeToString(buf.Bytes())

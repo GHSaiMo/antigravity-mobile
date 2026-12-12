@@ -333,6 +333,12 @@ type Proxy struct {
 	wsConns       map[*websocket.Conn]struct{}
 	wsConnDevices map[*websocket.Conn]string
 
+	// Serializes asynchronous reactive-hub upstream connect/disconnect transitions so a delayed
+	// port=0 teardown cannot clobber a newer reconnect.
+	hubTransitionMu        sync.Mutex
+	hubTransitionGen       atomic.Uint64
+	hubPendingForceRestart atomic.Bool
+
 	// Gateway's own listening ports (HTTP + optional native TLS) so loopback OAuth forwarding
 	// can never target the gateway itself even when r.Host omits an explicit port (Relay / CF / 443).
 	gatewayListenPortsMu sync.RWMutex
@@ -1379,6 +1385,30 @@ func (p *Proxy) Shutdown() {
 // for file-type enum normalization; larger responses fall back to streaming passthrough.
 var fileTypeNormalizeLimitBytes int64 = 16 * 1024 * 1024
 
+// scheduleUpstreamHubTransition serializes reactive hub connect/disconnect notifications with a
+// monotonic generation guard so a stale disconnect goroutine can never tear down a newer upstream.
+// If a disconnect or process change is coalesced before running, hubPendingForceRestart ensures the
+// next connect forces full teardown + restart even when the new upstream reuses the same port.
+func (p *Proxy) scheduleUpstreamHubTransition(port int, ensureStarted bool, forceRestart bool) {
+	if port == 0 || forceRestart {
+		p.hubPendingForceRestart.Store(true)
+	}
+	gen := p.hubTransitionGen.Add(1)
+	safeGo("proxy.upstreamHubTransition", func() {
+		p.hubTransitionMu.Lock()
+		defer p.hubTransitionMu.Unlock()
+		if p.hubTransitionGen.Load() != gen {
+			return
+		}
+		force := forceRestart || p.hubPendingForceRestart.Swap(false)
+		p.agentStateHub.OnUpstreamChanged(p, port, force)
+		p.summariesHub.OnUpstreamChanged(p, port, force)
+		if ensureStarted && port > 0 {
+			p.summariesHub.EnsureStarted(p, port)
+		}
+	})
+}
+
 func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	if !info.IsHealthy || info.Port <= 0 {
 		p.mu.Lock()
@@ -1400,10 +1430,7 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 			p.invalidateAllTrajectories()
 			p.invalidateProjectsCache()
 			p.invalidateDesktopRemoteUpdateCache()
-			safeGo("proxy.upstreamDisconnectedHubs", func() {
-				p.agentStateHub.OnUpstreamChanged(p, 0)
-				p.summariesHub.OnUpstreamChanged(p, 0)
-			})
+			p.scheduleUpstreamHubTransition(0, false, true)
 		}
 		return
 	}
@@ -1582,7 +1609,6 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 			}
 			ClearDesktopStaticCache()
 			cockpit.InvalidateQuotaCache()
-			p.events.requestCheck()
 			if p.shortClient != nil {
 				probePort, probeToken := port, token
 				safeGo("proxy.refreshUserStatus", func() {
@@ -1590,14 +1616,10 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 				})
 			}
 		}
-		prt := port
-		safeGo("proxy.upstreamChangedHubs", func() {
-			p.agentStateHub.OnUpstreamChanged(p, prt)
-			p.summariesHub.OnUpstreamChanged(p, prt)
-			if prt > 0 {
-				p.summariesHub.EnsureStarted(p, prt)
-			}
-		})
+	}
+	if endpointChanged || !sameProcessInstance {
+		p.events.requestCheck()
+		p.scheduleUpstreamHubTransition(port, true, !sameProcessInstance)
 	}
 	if verboseRPC {
 		slog.Info(fmt.Sprintf("[Proxy] Updated upstream proxy to 127.0.0.1:%d", port))
