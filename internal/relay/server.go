@@ -453,20 +453,66 @@ func (g *tunnelGroup) openStream(ctx context.Context) (net.Conn, error) {
 // Server terminates inbound gateway WSS tunnels and routes public HTTPS/WSS traffic
 // by Host header to the corresponding gateway's multiplexed yamux session pool.
 // Strict zero-logging: request paths, headers, tokens, and bodies are never logged.
+// defaultRelayCloudflareCIDRs lists Cloudflare's published edge proxy IPv4/IPv6 ranges so
+// CF-Connecting-IP + CF-Ray are trusted only when the TCP peer is actually Cloudflare or listed
+// in ServerConfig.TrustedProxyCIDRs (never implicit loopback/private reverse proxies).
+var defaultRelayCloudflareCIDRs = mustParseRelayCIDRs([]string{
+	"173.245.48.0/20",
+	"103.21.244.0/22",
+	"103.22.200.0/22",
+	"103.31.4.0/22",
+	"141.101.64.0/18",
+	"108.162.192.0/18",
+	"190.93.240.0/20",
+	"188.114.96.0/20",
+	"197.234.240.0/22",
+	"198.41.128.0/17",
+	"162.158.0.0/15",
+	"104.16.0.0/13",
+	"104.24.0.0/14",
+	"172.64.0.0/13",
+	"131.0.72.0/22",
+	"2400:cb00::/32",
+	"2606:4700::/32",
+	"2803:f800::/32",
+	"2405:b500::/32",
+	"2405:8100::/32",
+	"2a06:98c0::/29",
+	"2c0f:f248::/32",
+})
+
+func mustParseRelayCIDRs(raws []string) []*net.IPNet {
+	out := make([]*net.IPNet, 0, len(raws))
+	for _, r := range raws {
+		_, n, err := net.ParseCIDR(r)
+		if err == nil && n != nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 type Server struct {
-	cfg           ServerConfig
-	logger        *slog.Logger
-	startedAt     time.Time
-	controlHosts  map[string]bool
-	reservedHosts map[string]bool
-	suffixes      []string
-	upgrader      websocket.Upgrader
-	proxyBufPool  *relayBufferPool
+	cfg               ServerConfig
+	logger            *slog.Logger
+	startedAt         time.Time
+	controlHosts      map[string]bool
+	reservedHosts     map[string]bool
+	suffixes          []string
+	trustedProxyCIDRs []*net.IPNet
+	upgrader          websocket.Upgrader
+	proxyBufPool      *relayBufferPool
 
 	mu            sync.RWMutex
 	tunnels       map[string]*tunnelGroup // domain -> active tunnel group (1..N yamux conns)
 	activeStreams atomic.Int64
 	totalStreams  atomic.Int64
+
+	healthzMu       sync.Mutex
+	healthzCachedAt time.Time
+	healthzCachedGen uint64
+	healthzBody     []byte
+	healthzGen      atomic.Uint64
 
 	rateMu        sync.Mutex
 	ipRates       map[string]*ipBucket
@@ -489,6 +535,17 @@ type Server struct {
 }
 
 type relayResponseControllerKey struct{}
+
+type relayDeadlineState struct {
+	rc       *http.ResponseController
+	upgraded atomic.Bool
+}
+
+const (
+	relayControlTimeout     = 15 * time.Second
+	relayDrainTimeout       = 5 * time.Second
+	relayHealthzCacheWindow = 2 * time.Second
+)
 
 const maxSIDQuotaEntries = 8192
 
@@ -666,12 +723,13 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 
 	srv := &Server{
-		cfg:           cfg,
-		logger:        logger,
-		startedAt:     time.Now(),
-		controlHosts:  ctrl,
-		reservedHosts: reserved,
-		suffixes:      suffixes,
+		cfg:               cfg,
+		logger:            logger,
+		startedAt:         time.Now(),
+		controlHosts:      ctrl,
+		reservedHosts:     reserved,
+		suffixes:          suffixes,
+		trustedProxyCIDRs: append(append([]*net.IPNet(nil), defaultRelayCloudflareCIDRs...), cfg.TrustedProxyCIDRs...),
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  relayWSReadBufferSize,
 			WriteBufferSize: relayWSWriteBufferSize,
@@ -754,6 +812,29 @@ func (s *Server) Close() {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	rc := http.NewResponseController(w)
+	ds := &relayDeadlineState{rc: rc}
+	hasBody := r.Body != nil && r.Body != http.NoBody
+	now := time.Now()
+	// Bound all control, auth-error, and early-return paths so unauthenticated HTTP/1.1 callers
+	// withholding body bytes cannot pin net/http finishRequest() draining up to 256 KiB forever.
+	if hasBody {
+		_ = rc.SetReadDeadline(now.Add(relayControlTimeout))
+	}
+	_ = rc.SetWriteDeadline(now.Add(relayControlTimeout))
+	defer func() {
+		if ds.upgraded.Load() {
+			return
+		}
+		if hasBody {
+			_ = rc.SetReadDeadline(time.Now().Add(relayDrainTimeout))
+		} else {
+			_ = rc.SetReadDeadline(time.Time{})
+		}
+		_ = rc.SetWriteDeadline(time.Now().Add(relayDrainTimeout))
+	}()
+	r = r.WithContext(context.WithValue(r.Context(), relayResponseControllerKey{}, ds))
+
 	host := normalizeHost(r.Host)
 
 	// 1. Gateway reverse-tunnel registration endpoint
@@ -1123,8 +1204,22 @@ func (s *Server) quotaMetrics(now time.Time) relayQuotaSnapshot {
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
-	qm := s.quotaMetrics(time.Now())
-	writeRelayJSON(w, http.StatusOK, map[string]any{
+	now := time.Now()
+	curGen := s.healthzGen.Load()
+	s.healthzMu.Lock()
+	if len(s.healthzBody) > 0 && s.healthzCachedGen == curGen && now.Sub(s.healthzCachedAt) < relayHealthzCacheWindow {
+		cached := s.healthzBody
+		s.healthzMu.Unlock()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(cached)
+		return
+	}
+	s.healthzMu.Unlock()
+
+	qm := s.quotaMetrics(now)
+	payload := map[string]any{
 		"status":                         "ok",
 		"service":                        "mgy-relay",
 		"version":                        RelayVersion,
@@ -1141,7 +1236,24 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 		"active_throttled_ips":           qm.activeThrottledIPs,
 		"top_ip_bytes_24h_mb":            qm.topIPMB,
 		"legacy_cf_tunnels":              s.LegacyCFTunnels(),
-	})
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		writeRelayJSON(w, http.StatusOK, payload)
+		return
+	}
+	s.healthzMu.Lock()
+	if s.healthzGen.Load() == curGen {
+		s.healthzBody = raw
+		s.healthzCachedAt = time.Now()
+		s.healthzCachedGen = curGen
+	}
+	s.healthzMu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
 }
 
 func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
@@ -1206,6 +1318,9 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	if ds, ok := r.Context().Value(relayResponseControllerKey{}).(*relayDeadlineState); ok && ds != nil {
+		ds.upgraded.Store(true)
+	}
 
 	wsc := newWSNetConn(ws)
 	ycfg := defaultYamuxConfig()
@@ -1221,6 +1336,15 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 		session:     sess,
 		connectedAt: time.Now(),
 	}
+
+	// Pre-fetch SID and IP quota buckets OUTSIDE s.mu.Lock() so quota map sweeps never stall
+	// concurrent handlePublicProxy RLock readers.
+	quotaKey := claims.ShortID
+	if quotaKey == "" {
+		quotaKey = claims.Domain
+	}
+	sidQuota := s.getOrCreateSIDQuota(quotaKey, claims.ShortID)
+	ipQuota := s.getOrCreateIPQuota(clientIP)
 
 	// Register atomically into the domain's tunnelGroup.
 	// - Legacy clients (no ?conn= slot) replace all existing connections (1:1 backwards-compatible).
@@ -1245,10 +1369,10 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 			_ = sess.Close()
 			return
 		}
-		g = s.newTunnelGroup(claims)
+		g = s.newTunnelGroupWithQuota(claims, sidQuota)
 		s.tunnels[claims.Domain] = g
 	}
-	g.ipQuota.Store(s.getOrCreateIPQuota(clientIP))
+	g.ipQuota.Store(ipQuota)
 	g.mu.Lock()
 	if slotID == "" {
 		toClose = append(toClose, g.conns...)
@@ -1277,6 +1401,7 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 	g.mu.Unlock()
 	total := len(s.tunnels)
 	s.mu.Unlock()
+	s.healthzGen.Add(1)
 
 	for _, prev := range toClose {
 		_ = prev.session.Close()
@@ -1307,6 +1432,7 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	remainingTunnels := len(s.tunnels)
 	s.mu.Unlock()
+	s.healthzGen.Add(1)
 
 	s.logger.Info("tunnel disconnected", "sid", claims.ShortID, "slot", slotID, "conns", remainingConns, "active_tunnels", remainingTunnels)
 }
@@ -1316,12 +1442,16 @@ func (s *Server) newTunnelGroup(claims *TokenClaims) *tunnelGroup {
 	if quotaKey == "" {
 		quotaKey = claims.Domain
 	}
+	return s.newTunnelGroupWithQuota(claims, s.getOrCreateSIDQuota(quotaKey, claims.ShortID))
+}
+
+func (s *Server) newTunnelGroupWithQuota(claims *TokenClaims, quota *sidQuotaState) *tunnelGroup {
 	g := &tunnelGroup{
 		domain:       claims.Domain,
 		shortID:      claims.ShortID,
 		ownerHash:    claims.OwnerHash,
 		sem:          make(chan struct{}, s.cfg.MaxStreamsPerTunnel),
-		quota:        s.getOrCreateSIDQuota(quotaKey, claims.ShortID),
+		quota:        quota,
 		maxStreamsIP: s.cfg.MaxStreamsPerIPPerTunnel,
 		ipStreams:    make(map[string]int),
 	}
@@ -1353,12 +1483,12 @@ func (s *Server) newTunnelGroup(claims *TokenClaims) *tunnelGroup {
 			pr.Out.Header.Del("CF-Connecting-IP")
 			pr.Out.Header.Del("CF-Ray")
 			if s.isTrustedProxyPeer(pr.In.RemoteAddr) {
-				if cfIP := strings.TrimSpace(pr.In.Header.Get("CF-Connecting-IP")); cfIP != "" {
-					if parsed := net.ParseIP(strings.Trim(cfIP, "[]")); parsed != nil {
-						pr.Out.Header.Set("CF-Connecting-IP", parsed.String())
-					}
-				}
 				if cfRay := strings.TrimSpace(pr.In.Header.Get("CF-Ray")); cfRay != "" {
+					if cfIP := strings.TrimSpace(pr.In.Header.Get("CF-Connecting-IP")); cfIP != "" {
+						if parsed := net.ParseIP(strings.Trim(cfIP, "[]")); parsed != nil {
+							pr.Out.Header.Set("CF-Connecting-IP", parsed.String())
+						}
+					}
 					pr.Out.Header.Set("CF-Ray", cfRay)
 				}
 			}
@@ -1367,12 +1497,14 @@ func (s *Server) newTunnelGroup(claims *TokenClaims) *tunnelGroup {
 			if resp == nil || resp.Request == nil {
 				return nil
 			}
-			if rc, ok := resp.Request.Context().Value(relayResponseControllerKey{}).(*http.ResponseController); ok && rc != nil {
+			if ds, ok := resp.Request.Context().Value(relayResponseControllerKey{}).(*relayDeadlineState); ok && ds != nil && ds.rc != nil {
 				if resp.StatusCode == http.StatusSwitchingProtocols {
-					_ = rc.SetReadDeadline(time.Time{})
-					_ = rc.SetWriteDeadline(time.Time{})
+					ds.upgraded.Store(true)
+					_ = ds.rc.SetReadDeadline(time.Time{})
+					_ = ds.rc.SetWriteDeadline(time.Time{})
 				} else if strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
-					_ = rc.SetWriteDeadline(time.Time{})
+					_ = ds.rc.SetReadDeadline(time.Time{})
+					_ = ds.rc.SetWriteDeadline(time.Time{})
 				}
 			}
 			if isRelayCORSPath(resp.Request.URL.Path) {
@@ -1551,31 +1683,33 @@ func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host 
 		return
 	}
 
-	rc := http.NewResponseController(w)
+	ds, _ := r.Context().Value(relayResponseControllerKey{}).(*relayDeadlineState)
+	var rc *http.ResponseController
+	if ds != nil && ds.rc != nil {
+		rc = ds.rc
+	} else {
+		rc = http.NewResponseController(w)
+		ds = &relayDeadlineState{rc: rc}
+		r = r.WithContext(context.WithValue(r.Context(), relayResponseControllerKey{}, ds))
+	}
+	hasBody := r.Body != nil && r.Body != http.NoBody
 	if !wsUpgrade {
 		// Bound slow-body uploads and response drains on plain HTTP requests without imposing a
 		// server-wide ReadTimeout that would break long-lived WebSocket tunnels.
-		// Never trust client Accept: text/event-stream to skip write deadlines; ModifyResponse
-		// clears the write deadline only after the upstream actually confirms text/event-stream.
-		_ = rc.SetReadDeadline(time.Now().Add(nonWSReadTimeoutForRequest(r)))
+		// Only set a read deadline when the request actually carries a body: on bodyless HTTP/1.1
+		// requests Go's net/http runs cr.backgroundRead() concurrently, and a 60s conn read deadline
+		// would cancel r.Context() and kill long-lived SSE streams, slow GET RPCs, and large downloads.
+		if hasBody {
+			_ = rc.SetReadDeadline(time.Now().Add(nonWSReadTimeoutForRequest(r)))
+		}
 		_ = rc.SetWriteDeadline(time.Now().Add(nonWSProxyWriteTimeout))
-		defer func() {
-			_ = rc.SetReadDeadline(time.Time{})
-			_ = rc.SetWriteDeadline(time.Time{})
-		}()
 		if s.cfg.MaxRequestBodyBytes > 0 && r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxRequestBodyBytes)
 		}
-		r = r.WithContext(context.WithValue(r.Context(), relayResponseControllerKey{}, rc))
 	} else {
 		// Enforce handshake deadlines until the upstream confirms 101 Switching Protocols in ModifyResponse.
 		_ = rc.SetReadDeadline(time.Now().Add(nonWSProxyReadTimeout))
 		_ = rc.SetWriteDeadline(time.Now().Add(nonWSProxyWriteTimeout))
-		defer func() {
-			_ = rc.SetReadDeadline(time.Time{})
-			_ = rc.SetWriteDeadline(time.Time{})
-		}()
-		r = r.WithContext(context.WithValue(r.Context(), relayResponseControllerKey{}, rc))
 	}
 
 	s.activeStreams.Add(1)
@@ -1633,11 +1767,8 @@ func (s *Server) isTrustedProxyPeer(remoteAddr string) bool {
 	if ip == nil {
 		return false
 	}
-	if ip.IsLoopback() || ip.IsPrivate() {
-		return true
-	}
 	if s != nil {
-		for _, cidr := range s.cfg.TrustedProxyCIDRs {
+		for _, cidr := range s.trustedProxyCIDRs {
 			if cidr != nil && cidr.Contains(ip) {
 				return true
 			}
@@ -1647,7 +1778,7 @@ func (s *Server) isTrustedProxyPeer(remoteAddr string) bool {
 }
 
 func (s *Server) extractClientIP(r *http.Request) string {
-	if s.isTrustedProxyPeer(r.RemoteAddr) {
+	if s.isTrustedProxyPeer(r.RemoteAddr) && strings.TrimSpace(r.Header.Get("CF-Ray")) != "" {
 		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
 			if parsed := net.ParseIP(strings.Trim(cf, "[]")); parsed != nil {
 				return parsed.String()

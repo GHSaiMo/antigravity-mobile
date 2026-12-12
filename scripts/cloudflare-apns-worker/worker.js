@@ -120,9 +120,57 @@ function evictMapFIFO(map, maxEntries, idleMs, now) {
   }
 }
 
+export function normalizeRateLimitIP(raw) {
+  let s = String(raw || "").trim();
+  if (!s) return "unknown";
+  if (s.startsWith("[") && s.endsWith("]")) s = s.slice(1, -1);
+  const pct = s.indexOf("%");
+  if (pct >= 0) s = s.slice(0, pct);
+  if (!s.includes(":")) {
+    return s.slice(0, 64) || "unknown";
+  }
+  const lower = s.toLowerCase();
+  const v4Mapped = lower.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (v4Mapped) return v4Mapped[1];
+  let work = lower;
+  const lastColon = work.lastIndexOf(":");
+  if (lastColon >= 0 && work.slice(lastColon + 1).includes(".")) {
+    const octs = work.slice(lastColon + 1).split(".").map((n) => Number(n));
+    if (octs.length === 4 && octs.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
+      const hi = ((octs[0] << 8) | octs[1]).toString(16);
+      const lo = ((octs[2] << 8) | octs[3]).toString(16);
+      work = `${work.slice(0, lastColon)}:${hi}:${lo}`;
+    } else {
+      return lower.slice(0, 64);
+    }
+  }
+  const halves = work.split("::");
+  if (halves.length > 2) return lower.slice(0, 64);
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  let groups;
+  if (halves.length === 2) {
+    const missing = 8 - left.length - right.length;
+    if (missing < 0) return lower.slice(0, 64);
+    groups = [...left, ...Array(missing).fill("0"), ...right];
+  } else {
+    if (left.length !== 8) return lower.slice(0, 64);
+    groups = left;
+  }
+  const nums = [];
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return lower.slice(0, 64);
+    nums.push(parseInt(g, 16));
+  }
+  if (nums[0] === 0 && nums[1] === 0 && nums[2] === 0 && nums[3] === 0 && nums[4] === 0 && nums[5] === 0xffff) {
+    return `${nums[6] >> 8}.${nums[6] & 0xff}.${nums[7] >> 8}.${nums[7] & 0xff}`;
+  }
+  return `${nums[0].toString(16)}:${nums[1].toString(16)}:${nums[2].toString(16)}:${nums[3].toString(16)}::/64`;
+}
+
 function checkIPBucket(clientIP, bucket, maxPerWindow) {
   const now = Date.now();
-  const ipPart = String(clientIP || "unknown").slice(0, 64);
+  const ipPart = normalizeRateLimitIP(clientIP);
   const key = `${bucket}:${ipPart}`;
   if (!ipThrottleMap.has(key)) {
     evictMapFIFO(ipThrottleMap, IP_THROTTLE_MAX_ENTRIES, 60_000, now);
@@ -450,7 +498,7 @@ export default {
       return jsonResponse({ ok: false, error: "unauthorized" }, 401);
     }
 
-    const clientIP = request.headers.get("CF-Connecting-IP") || "unknown";
+    const clientIP = normalizeRateLimitIP(request.headers.get("CF-Connecting-IP") || "unknown");
     // Pre-parse flood shield only (high ceiling so normal NAT users & critical alerts are unaffected).
     if (!checkIPBucket(clientIP, "g", IP_GLOBAL_ABUSE_MAX_PER_WINDOW)) {
       recordMetric(env, { endpoint: url.pathname, outcome: "ratelimited", status: 429, reason: "GlobalIPFlood" });

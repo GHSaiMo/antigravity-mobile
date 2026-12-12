@@ -24,6 +24,7 @@
 | `RELAY_POLICY` | Variable | `prefer`（推荐：优先多地域 E2EE 中继池）/ `spillover`（CF 配额满时溢流）/ `off`（关闭） |
 | `RELAY_POOL` | Variable | 多节点 JSON 数组，例如：`[{"id":"jp1","region":"ap","endpoint":"wss://jp1.relay.example.com/_mgy_tunnel","base_domain":"jp1.example.com","priority":10},{"id":"us1","region":"us","endpoint":"wss://us1.relay.example.com/_mgy_tunnel","base_domain":"us1.example.com","priority":20}]` |
 | `RELAY_SIGNING_SECRET` | **Secret** | 用于签发无状态 HMAC-SHA256 中继令牌（`mgyr1.<payload>.<sig>`）的共享密钥，须与所有 `mgy-relay` 节点一致 |
+| `RELAY_OWNERS` | **KV Namespace** | **公网调度器必配**：持久化绑定 8 位 `shortId -> ownerHash` 归属关系，防止跨 PoP 碰撞抢注（仅配 `INVITE_CODE` 的私有调度器可选） |
 | `RELAY_SUBDOMAIN_PREFIX` | Variable | 可选，中继子域名前缀 |
 | `INVITE_CODE` | **Secret** | 可选，私有准入暗号；留空则允许任意持有该 Worker 地址的网关接入 |
 
@@ -63,6 +64,7 @@ This Cloudflare Worker (`v1.8.1`) dispatches multi-region zero-knowledge `mgy-re
    - `RELAY_POLICY=prefer`
    - `RELAY_POOL` (JSON array of `{id, region, endpoint, base_domain, priority}` entries)
    - `RELAY_SIGNING_SECRET` *(Secret, matching your `mgy-relay` nodes)*
+   - `RELAY_OWNERS` *(KV Namespace binding, required for public dispatchers without `INVITE_CODE` to enforce persistent `shortId -> ownerHash` ownership)*
    - Optional: `INVITE_CODE` *(Secret)*, plus `CF_ACCOUNT_ID` / `CF_ZONE_ID` / `BASE_DOMAIN` / `CF_API_TOKEN` / `CF_ALLOW_NEW_TUNNELS` if also managing Cloudflare Tunnels.
 3. Point your desktop gateway `~/.multigravity/.env` to your worker:
    ```env

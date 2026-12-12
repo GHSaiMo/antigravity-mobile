@@ -29,7 +29,7 @@ func (i *Inspector) findProcessCandidates(ctx context.Context) processScanResult
 	cmdCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
-	psScript := `Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*language_server*' -or $_.Name -eq 'agy.exe' -or $_.Name -eq 'antigravity-cli.exe' -or $_.Name -like 'Antigravity*' } | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress`
+	psScript := `$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter "Name LIKE '%language_server%' OR Name='agy.exe' OR Name='antigravity-cli.exe' OR Name LIKE 'Antigravity%'" | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress`
 	cmd := procutil.HideWindow(exec.CommandContext(cmdCtx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", psScript))
 	out, err := cmd.Output()
 	if err != nil {

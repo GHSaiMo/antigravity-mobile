@@ -526,7 +526,13 @@ func (s *CLISupervisor) runLoop(ctx context.Context) {
 		case <-ctx.Done():
 			cancelProbe()
 			_ = proc.Stop(s.stopTimeout)
-			<-waitCh
+			waitTimer := time.NewTimer(500 * time.Millisecond)
+			select {
+			case <-waitCh:
+			case <-waitTimer.C:
+				slog.Warn("[CLI-Supervisor] Timed out waiting for child Wait() after Stop", "pid", pid)
+			}
+			waitTimer.Stop()
 			s.clearActiveProcess(proc)
 			slog.Info("[CLI-Supervisor] 🛑 已停止托管 Antigravity CLI 子进程", "pid", pid)
 			return

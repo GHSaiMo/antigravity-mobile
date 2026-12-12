@@ -134,10 +134,12 @@ type Notifier struct {
 	upstreamIsCLI      func() bool
 	upstreamAppID      func() proxy.DesktopAppIdentity
 	approvalVerifier   func(cascadeID, approvalKey string) (bool, *proxy.TrajectoryDetails)
-	deferredMu         sync.Mutex
-	deferredApprovals  map[string]*deferredApproval
-	inFlightApprovals  map[string]struct{}
-	escalatedApprovals map[string]time.Time
+	deferredMu           sync.Mutex
+	deferredApprovals    map[string]*deferredApproval
+	inFlightApprovals    map[string]struct{}
+	inFlightDeferredMeta map[string]*deferredApproval
+	cancelledInFlight    map[string]struct{}
+	escalatedApprovals   map[string]time.Time
 	nowFunc            func() time.Time
 
 	trajWorkMu          sync.Mutex
@@ -837,14 +839,23 @@ func redactForwardedPushPayload(payload PushPayload) PushPayload {
 			return msgTitleProceedFor(lang), msgRedactedProceedBodyFor(lang, totalSteps)
 		case cat == "antigravity_error" || eventType == "error" || eventType == "failed":
 			return msgTitleFailedFor(lang), msgRedactedFailedBodyFor(lang)
-		case cat == "antigravity_stall" || eventType == "stall":
+		case cat == "antigravity_stall" || cat == "task_stall_alert" || eventType == "stall":
 			return msgTitleStallAlertFor(lang), msgRedactedFailedBodyFor(lang)
+		case cat == "cache_miss_alert" || eventType == "cache_miss":
+			return msgTitleCacheMissAlertFor(lang), msgRedactedCacheMissBodyFor(lang)
 		case cat == "cockpit_alert" || eventType == "cockpit":
 			return msgTitleCockpitOfflineFor(lang), msgRedactedCockpitBodyFor(lang)
 		case strings.HasPrefix(cat, "quota_") || eventType == "quota":
-			lvl := "warn"
-			if strings.EqualFold(payload.Level, "critical") || strings.Contains(cat, "critical") {
-				lvl = "critical"
+			lvl := ""
+			if payload.Meta != nil {
+				lvl = strings.ToLower(strings.TrimSpace(payload.Meta.QuotaLevel))
+			}
+			if lvl == "" {
+				if strings.EqualFold(payload.Level, "critical") || strings.EqualFold(payload.Level, "timeSensitive") || strings.Contains(cat, "critical") {
+					lvl = "critical"
+				} else {
+					lvl = "warn"
+				}
 			}
 			return msgRedactedQuotaCopyFor(lang, lvl)
 		default:
@@ -1032,7 +1043,7 @@ func emitWebAlertIfNeeded(webSink func(kind, cascadeID, title, body string), pay
 		webKind = "done"
 	case "antigravity_action", "antigravity_action_high", "antigravity_proceed":
 		webKind = "action"
-	case "antigravity_error", "antigravity_stall":
+	case "antigravity_error", "antigravity_stall", "task_stall_alert":
 		webKind = "error"
 	}
 	if webKind != "" {

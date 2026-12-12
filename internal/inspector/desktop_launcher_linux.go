@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -117,20 +118,44 @@ func defaultLinuxStartDesktopGUI(binPath string, guiEnv map[string]string, opts 
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start Antigravity on Linux: %w", err)
 	}
-	if cmd.Process != nil {
-		_ = cmd.Process.Release()
-	}
+	// Reap the child asynchronously so launched GUI wrappers never accumulate as <defunct> zombies.
+	go func() {
+		_ = cmd.Wait()
+	}()
 	return nil
 }
 
-func probeDesktopLaunchCapabilityOS(_ string) DesktopLaunchCapability {
-	if svc := detectLinuxAntigravityUserService(); svc != "" {
-		return DesktopLaunchCapability{
-			CanLaunch: true,
-			AppPath:   "systemd:" + svc,
-		}
+func resolveStrictLinuxDesktopBinary(strictTarget string) string {
+	p := strings.TrimSpace(strictTarget)
+	if p == "" || strings.ContainsAny(p, "\r\n\x00") {
+		return ""
 	}
-	appPath := DetectDesktopAppPath()
+	p = expandStrictDesktopPathTilde(p)
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	info, err := os.Stat(p)
+	if err != nil || info.IsDir() {
+		return ""
+	}
+	return p
+}
+
+func probeDesktopLaunchCapabilityOS(strictTarget string) DesktopLaunchCapability {
+	var appPath string
+	if strings.TrimSpace(strictTarget) != "" {
+		// Strict profile mode: honor ONLY the explicitly configured target; never fall back
+		// to the global systemd --user service or primary DetectDesktopAppPath().
+		appPath = resolveStrictLinuxDesktopBinary(strictTarget)
+	} else {
+		if svc := detectLinuxAntigravityUserService(); svc != "" {
+			return DesktopLaunchCapability{
+				CanLaunch: true,
+				AppPath:   "systemd:" + svc,
+			}
+		}
+		appPath = DetectDesktopAppPath()
+	}
 	if appPath == "" {
 		return DesktopLaunchCapability{
 			CanLaunch: false,
@@ -151,15 +176,20 @@ func probeDesktopLaunchCapabilityOS(_ string) DesktopLaunchCapability {
 	}
 }
 
-func launchDesktopAppOS(opts DesktopLaunchOptions, _ string) error {
-	if svc := detectLinuxAntigravityUserService(); svc != "" {
-		out, err := linuxSystemctlOutputFn(10*time.Second, "start", svc)
-		if err != nil {
-			return fmt.Errorf("systemctl --user start %s: %w (%s)", svc, err, strings.TrimSpace(string(out)))
+func launchDesktopAppOS(opts DesktopLaunchOptions, strictTarget string) error {
+	var appPath string
+	if strings.TrimSpace(strictTarget) != "" {
+		appPath = resolveStrictLinuxDesktopBinary(strictTarget)
+	} else {
+		if svc := detectLinuxAntigravityUserService(); svc != "" {
+			out, err := linuxSystemctlOutputFn(10*time.Second, "start", svc)
+			if err != nil {
+				return fmt.Errorf("systemctl --user start %s: %w (%s)", svc, err, strings.TrimSpace(string(out)))
+			}
+			return nil
 		}
-		return nil
+		appPath = DetectDesktopAppPath()
 	}
-	appPath := DetectDesktopAppPath()
 	if appPath == "" {
 		return ErrDesktopAppNotFound
 	}

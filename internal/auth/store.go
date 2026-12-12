@@ -360,6 +360,23 @@ func (s *AuthStore) IssueWSTicket(deviceID string) (string, error) {
 	return s.wsTickets.Issue(deviceID)
 }
 
+// PeekWSTicketDevice returns the owning device ID of a valid, unexpired one-time ticket
+// without consuming it (also verifying the device is still registered or admin-local).
+func (s *AuthStore) PeekWSTicketDevice(ticket string) (string, bool) {
+	if s == nil || s.wsTickets == nil || ticket == "" {
+		return "", false
+	}
+	deviceID, ok := s.wsTickets.PeekDevice(ticket)
+	if !ok || deviceID == "" {
+		return "", false
+	}
+	dev, valid := s.resolveSessionDevice(deviceID)
+	if !valid || dev == nil {
+		return "", false
+	}
+	return dev.DeviceID, true
+}
+
 // ValidateWSTicket validates and consumes a one-time ticket, returning the paired device.
 func (s *AuthStore) ValidateWSTicket(ticket string) (*PairedDevice, bool) {
 	if s.wsTickets == nil || ticket == "" {
@@ -873,9 +890,9 @@ func (s *AuthStore) ClearAll() (int, error) {
 	cb := s.onClearAll
 	s.mu.Unlock()
 
-	if err := s.persistSnapshot(snap, seq); err != nil {
-		return 0, err
-	}
+	err := s.persistSnapshot(snap, seq)
+	// In-memory device table was already cleared; always revoke pending tickets, sidecar sessions,
+	// and active WS/push handles even if disk persistence failed (matches RemoveDevice / AddDevice).
 	if s.wsTickets != nil {
 		s.wsTickets.ClearAll()
 	}
@@ -884,6 +901,9 @@ func (s *AuthStore) ClearAll() (int, error) {
 	}
 	if cb != nil {
 		cb()
+	}
+	if err != nil {
+		return 0, err
 	}
 	return count, nil
 }

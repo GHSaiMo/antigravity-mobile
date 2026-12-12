@@ -139,6 +139,7 @@ function Invoke-CurlWithOptionalProxy {
         [string]$ProxyUrl = $null,
         [bool]$BypassProxy = $false
     )
+    $httpsGuards = @("--proto", "=https", "--proto-redir", "=https", "--tlsv1.2")
     $prevHttps = $env:HTTPS_PROXY
     $prevHttp = $env:HTTP_PROXY
     $prevAll = $env:ALL_PROXY
@@ -147,14 +148,21 @@ function Invoke-CurlWithOptionalProxy {
             $env:HTTPS_PROXY = $null
             $env:HTTP_PROXY = $null
             $env:ALL_PROXY = $null
-            & curl.exe --noproxy "*" @CurlArgs
+            & curl.exe --noproxy "*" @httpsGuards @CurlArgs
         } elseif ($ProxyUrl) {
             $env:HTTPS_PROXY = $ProxyUrl
             $env:HTTP_PROXY = $ProxyUrl
             $env:ALL_PROXY = $ProxyUrl
-            & curl.exe @CurlArgs
+            & curl.exe @httpsGuards @CurlArgs
+            if ($LASTEXITCODE -ne 0) {
+                # Auto-detected local proxy may be SOCKS5-only or stale; retry direct HTTPS cleanly.
+                $env:HTTPS_PROXY = $null
+                $env:HTTP_PROXY = $null
+                $env:ALL_PROXY = $null
+                & curl.exe --noproxy "*" @httpsGuards @CurlArgs
+            }
         } else {
-            & curl.exe @CurlArgs
+            & curl.exe @httpsGuards @CurlArgs
         }
         return $LASTEXITCODE
     } finally {
@@ -162,6 +170,78 @@ function Invoke-CurlWithOptionalProxy {
         $env:HTTP_PROXY = $prevHttp
         $env:ALL_PROXY = $prevAll
     }
+}
+
+function Invoke-HttpsDownloadStrict {
+    param(
+        [string]$Url,
+        [string]$OutFile = $null,
+        [string]$ProxyUrl = $null,
+        [bool]$BypassProxy = $false,
+        [hashtable]$Headers = @{},
+        [int]$TimeoutMs = 25000
+    )
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $doFetch = {
+        param([string]$TargetUrl, [string]$UseProxy, [bool]$NoProxy)
+        $current = $TargetUrl
+        for ($hop = 0; $hop -lt 10; $hop++) {
+            $uri = [System.Uri]$current
+            if ($uri.Scheme -ne "https") {
+                throw "Refusing non-HTTPS URL or redirect: $current"
+            }
+            $req = [System.Net.HttpWebRequest]::Create($uri)
+            $req.AllowAutoRedirect = $false
+            $req.Timeout = $TimeoutMs
+            $req.ReadWriteTimeout = $TimeoutMs
+            $req.UserAgent = "Multigravity-Installer/1.0"
+            if ($NoProxy) {
+                $req.Proxy = $null
+            } elseif ($UseProxy -and $UseProxy -match "^https?://") {
+                $req.Proxy = New-Object System.Net.WebProxy($UseProxy)
+            }
+            foreach ($hk in $Headers.Keys) {
+                if ($hk -ieq "Accept") { $req.Accept = $Headers[$hk] }
+                elseif ($hk -ieq "User-Agent") { $req.UserAgent = $Headers[$hk] }
+                else { $req.Headers.Add($hk, $Headers[$hk]) }
+            }
+            $resp = $req.GetResponse()
+            try {
+                $code = [int]$resp.StatusCode
+                if ($code -in @(301, 302, 303, 307, 308)) {
+                    $loc = $resp.Headers["Location"]
+                    if (-not $loc) { throw "Redirect missing Location header" }
+                    $nextUri = New-Object System.Uri($uri, $loc)
+                    if ($nextUri.Scheme -ne "https") {
+                        throw "Refusing HTTPS downgrade redirect to: $($nextUri.AbsoluteUri)"
+                    }
+                    $current = $nextUri.AbsoluteUri
+                    continue
+                }
+                $stream = $resp.GetResponseStream()
+                if ($OutFile) {
+                    $fs = [System.IO.File]::Create($OutFile)
+                    try { $stream.CopyTo($fs) } finally { $fs.Dispose() }
+                    return $true
+                } else {
+                    $sr = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
+                    try { return $sr.ReadToEnd() } finally { $sr.Dispose() }
+                }
+            } finally {
+                $resp.Dispose()
+            }
+        }
+        throw "Too many HTTPS redirects"
+    }
+    if ($BypassProxy) {
+        return (& $doFetch $Url $null $true)
+    }
+    if ($ProxyUrl) {
+        try { return (& $doFetch $Url $ProxyUrl $false) } catch {
+            return (& $doFetch $Url $null $true)
+        }
+    }
+    return (& $doFetch $Url $null $false)
 }
 
 # 3. 准备安装与配置目录 (收紧当前用户专属 ACL 权限)
@@ -263,7 +343,11 @@ MULTIGRAVITY_TRUST_LAN=0
 }
 
 # 5. 下载预编译 Release 包 (多镜像容灾)
-$repo = if ($env:MULTIGRAVITY_REPO) { $env:MULTIGRAVITY_REPO } else { "GHSaiMo/antigravity-mobile" }
+$repo = if ($env:MULTIGRAVITY_REPO) { $env:MULTIGRAVITY_REPO.Trim() } else { "GHSaiMo/antigravity-mobile" }
+if ($repo -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' -or $repo.Contains("..")) {
+    Write-Error "Invalid MULTIGRAVITY_REPO format (expected owner/repo): $repo"
+    exit 1
+}
 $zipName = "multigravity-windows-$pkgArch.zip"
 
 # 自动探测本机系统代理 (Windows Internet Settings) 及常用代理端口 (Clash / Clash Verge Rev / v2rayN / NekoBox / Surge 等)
@@ -428,11 +512,7 @@ try {
         $csExit = Invoke-CurlWithOptionalProxy -CurlArgs $csArgs -ProxyUrl $proxyUrl
         if ($csExit -ne 0) { throw "curl checksums failed" }
     } else {
-        $wcCs = New-Object System.Net.WebClient
-        if ($proxyUrl -and $proxyUrl -match "^https?://") {
-            $wcCs.Proxy = New-Object System.Net.WebProxy($proxyUrl)
-        }
-        $wcCs.DownloadFile($officialChecksumsUrl, $checksumsFile)
+        [void](Invoke-HttpsDownloadStrict -Url $officialChecksumsUrl -OutFile $checksumsFile -ProxyUrl $proxyUrl -TimeoutMs 25000)
     }
     foreach ($csLine in (Get-Content $checksumsFile -ErrorAction SilentlyContinue)) {
         $trimmed = $csLine.Trim()
@@ -463,13 +543,8 @@ if (-not $expectedZipSha) {
                 }
             }
         } else {
-            $wcApi = New-Object System.Net.WebClient
-            $wcApi.Headers.Add("Accept", "application/vnd.github+json")
-            $wcApi.Headers.Add("User-Agent", "Multigravity-Installer/1.0")
-            if ($proxyUrl -and $proxyUrl -match "^https?://") {
-                $wcApi.Proxy = New-Object System.Net.WebProxy($proxyUrl)
-            }
-            $relJson = $wcApi.DownloadString($officialReleaseApiUrl) | ConvertFrom-Json
+            $relRaw = Invoke-HttpsDownloadStrict -Url $officialReleaseApiUrl -ProxyUrl $proxyUrl -Headers @{ "Accept" = "application/vnd.github+json"; "User-Agent" = "Multigravity-Installer/1.0" } -TimeoutMs 20000
+            $relJson = $relRaw | ConvertFrom-Json
             foreach ($asset in $relJson.assets) {
                 if ($asset.name -ieq $zipName -and $asset.digest -match "^sha256:([0-9a-fA-F]{64})$") {
                     $expectedZipSha = $Matches[1].ToLowerInvariant()
@@ -532,12 +607,11 @@ foreach ($url in $urls) {
             }
             if ($dlExit -ne 0) { throw "curl download failed" }
         } else {
-            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-            $wc = New-Object System.Net.WebClient
-            if ($isOfficial -and $proxyUrl -and $proxyUrl -match "^https?://") {
-                $wc.Proxy = New-Object System.Net.WebProxy($proxyUrl)
+            if ($isOfficial) {
+                [void](Invoke-HttpsDownloadStrict -Url $url -OutFile $zipFile -ProxyUrl $proxyUrl -TimeoutMs 60000)
+            } else {
+                [void](Invoke-HttpsDownloadStrict -Url $url -OutFile $zipFile -BypassProxy $true -TimeoutMs 60000)
             }
-            $wc.DownloadFile($url, $zipFile)
         }
         if (Test-Path $zipFile) {
             $gotSha = (Get-FileHash -Path $zipFile -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -741,12 +815,11 @@ if ($cfExisting) {
                         [void](Invoke-CurlWithOptionalProxy -CurlArgs $curlArgs)
                     }
                 } else {
-                    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-                    $wc = New-Object System.Net.WebClient
-                    if ($isOfficial -and $cfProxyUrl -and $cfProxyUrl -match "^https?://") {
-                        $wc.Proxy = New-Object System.Net.WebProxy($cfProxyUrl)
+                    if ($isOfficial) {
+                        [void](Invoke-HttpsDownloadStrict -Url $url -OutFile $tmpFile -ProxyUrl $cfProxyUrl -TimeoutMs 300000)
+                    } else {
+                        [void](Invoke-HttpsDownloadStrict -Url $url -OutFile $tmpFile -BypassProxy $true -TimeoutMs 300000)
                     }
-                    $wc.DownloadFile($url, $tmpFile)
                 }
 
                 if (Test-Path $tmpFile) {

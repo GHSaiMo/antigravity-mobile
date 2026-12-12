@@ -111,12 +111,25 @@ func defaultPlistBinaryToXML(data []byte) ([]byte, error) {
 //   - otherwise the launcher is discovered by ResolveProfileLauncher for the active profile.
 //
 // On other systems the existing rule is kept: remote launch is allowed only with an explicit path.
+func expandStrictDesktopPathTilde(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			if p == "~" {
+				return home
+			}
+			return filepath.Join(home, p[2:])
+		}
+	}
+	return p
+}
+
 func ResolveStrictDesktopLaunchTarget() ProfileLauncherResolution {
 	explicit := strings.Trim(strings.TrimSpace(config.GetDesktopAppPath()), `"'`)
 	if profileLauncherGOOS != "darwin" {
-		if explicit == "" {
+		if explicit == "" || strings.ContainsAny(explicit, "\r\n\x00") {
 			return ProfileLauncherResolution{Problem: LauncherProblemNotFound}
 		}
+		explicit = expandStrictDesktopPathTilde(explicit)
 		return ProfileLauncherResolution{Path: explicit, Explicit: true}
 	}
 	active := config.ActiveProfile()

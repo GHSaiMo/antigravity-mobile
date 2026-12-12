@@ -1246,16 +1246,21 @@ func discoverDaemonCandidatesForScope(scope TargetScope, lookupCmdlines func([]i
 				}
 				seenFiles[key] = struct{}{}
 
-				st, err := os.Stat(f)
-				if err != nil || st.IsDir() {
+				st, err := os.Lstat(f)
+				if err != nil || !st.Mode().IsRegular() || st.Size() > 64*1024 {
 					continue
 				}
-				data, err := os.ReadFile(f)
+				fh, err := os.Open(f)
 				if err != nil {
 					continue
 				}
+				data, readErr := io.ReadAll(io.LimitReader(fh, 64*1024+1))
+				_ = fh.Close()
+				if readErr != nil || len(data) > 64*1024 {
+					continue
+				}
 				var d daemonDiscoveryInfo
-				if err := json.Unmarshal(data, &d); err != nil || d.HTTPSPort <= 0 {
+				if err := json.Unmarshal(data, &d); err != nil || d.HTTPSPort <= 0 || d.HTTPSPort > 65535 {
 					continue
 				}
 				// Skip stale daemon discovery files whose recorded PID has already exited.

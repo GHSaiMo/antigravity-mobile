@@ -35,9 +35,57 @@ const OWNER_CACHE_MAX_ENTRIES = 4096;
 
 let lastOpportunisticGcAt = 0;
 
+export function normalizeRateLimitIP(raw) {
+  let s = String(raw || "").trim();
+  if (!s) return "unknown";
+  if (s.startsWith("[") && s.endsWith("]")) s = s.slice(1, -1);
+  const pct = s.indexOf("%");
+  if (pct >= 0) s = s.slice(0, pct);
+  if (!s.includes(":")) {
+    return s.slice(0, 64) || "unknown";
+  }
+  const lower = s.toLowerCase();
+  const v4Mapped = lower.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (v4Mapped) return v4Mapped[1];
+  let work = lower;
+  const lastColon = work.lastIndexOf(":");
+  if (lastColon >= 0 && work.slice(lastColon + 1).includes(".")) {
+    const octs = work.slice(lastColon + 1).split(".").map((n) => Number(n));
+    if (octs.length === 4 && octs.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
+      const hi = ((octs[0] << 8) | octs[1]).toString(16);
+      const lo = ((octs[2] << 8) | octs[3]).toString(16);
+      work = `${work.slice(0, lastColon)}:${hi}:${lo}`;
+    } else {
+      return lower.slice(0, 64);
+    }
+  }
+  const halves = work.split("::");
+  if (halves.length > 2) return lower.slice(0, 64);
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  let groups;
+  if (halves.length === 2) {
+    const missing = 8 - left.length - right.length;
+    if (missing < 0) return lower.slice(0, 64);
+    groups = [...left, ...Array(missing).fill("0"), ...right];
+  } else {
+    if (left.length !== 8) return lower.slice(0, 64);
+    groups = left;
+  }
+  const nums = [];
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return lower.slice(0, 64);
+    nums.push(parseInt(g, 16));
+  }
+  if (nums[0] === 0 && nums[1] === 0 && nums[2] === 0 && nums[3] === 0 && nums[4] === 0 && nums[5] === 0xffff) {
+    return `${nums[6] >> 8}.${nums[6] & 0xff}.${nums[7] >> 8}.${nums[7] & 0xff}`;
+  }
+  return `${nums[0].toString(16)}:${nums[1].toString(16)}:${nums[2].toString(16)}:${nums[3].toString(16)}::/64`;
+}
+
 function checkIPRegisterLimit(clientIP) {
   const now = Date.now();
-  const key = String(clientIP || "unknown").slice(0, 64);
+  const key = normalizeRateLimitIP(clientIP);
   if (!ipRegisterMap.has(key) && ipRegisterMap.size >= IP_RATE_MAX_ENTRIES) {
     for (const [k, v] of ipRegisterMap) {
       if (now - v.windowStartAt >= IP_RATE_WINDOW_MS) {
@@ -86,12 +134,89 @@ function rememberRelayOwner(shortId, ownerHash) {
   relayOwnerCache.set(shortId, ownerHash);
 }
 
-// Enforces persistent shortId -> ownerHash ownership for Relay V1 when optional KV binding
-// `env.RELAY_OWNERS` is configured (fail-closed on mismatch or KV error), plus best-effort
-// in-isolate TOFU collision defense when KV is not bound. Keeps 8-char shortId unchanged.
-async function verifyAndBindRelayOwner(env, shortId, ownerHash) {
+async function readRequestTextLimited(request, maxBytes) {
+  if (!request.body || typeof request.body.getReader !== "function") {
+    const text = await request.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      return { tooLarge: true, text: "" };
+    }
+    return { tooLarge: false, text };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        try { await reader.cancel(); } catch {}
+        return { tooLarge: true, text: "" };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const c of chunks) {
+    combined.set(c, offset);
+    offset += c.byteLength;
+  }
+  return { tooLarge: false, text: new TextDecoder().decode(combined) };
+}
+
+// Enforces persistent shortId -> ownerHash ownership for Relay V1 using `env.RELAY_OWNERS` KV
+// (fail-closed on mismatch, KV error, or pre-existing Cloudflare Tunnel owner conflict).
+// Keeps the 8-char shortId format unchanged while blocking 32-bit shortId collision hijacks.
+async function verifyAndBindRelayOwner(env, shortId, ownerHash, opts = {}) {
+  const cfg = opts && opts.cfg;
+  const checkExistingCF = Boolean(opts && opts.checkExistingCF && cfg && cfg.hasCFConfig);
   const kv = env && env.RELAY_OWNERS;
-  if (kv && typeof kv.get === "function" && typeof kv.put === "function") {
+  const hasKV = kv && typeof kv.get === "function" && typeof kv.put === "function";
+
+  const verifyNoConflictingCFTunnel = async () => {
+    if (!checkExistingCF) {
+      return { ok: true };
+    }
+    const tunnelName = `mgy-${shortId}`;
+    try {
+      const searchRes = await fetch(
+        `https://api.cloudflare.com/client/v4/accounts/${cfg.accountId}/cfd_tunnel?name=${encodeURIComponent(tunnelName)}&is_deleted=false`,
+        { headers: cfg.headers }
+      );
+      if (!searchRes.ok) {
+        return { ok: false, status: 503, error: "Relay ownership verification temporarily unavailable" };
+      }
+      const searchData = await searchRes.json();
+      if (!searchData || !searchData.success) {
+        return { ok: false, status: 503, error: "Relay ownership verification temporarily unavailable" };
+      }
+      if (Array.isArray(searchData.result) && searchData.result.length > 0) {
+        const existingTunnel = searchData.result[0];
+        const existingMeta = (existingTunnel && typeof existingTunnel.metadata === "object" && existingTunnel.metadata)
+          ? existingTunnel.metadata
+          : {};
+        const storedOwnerHash = String(existingMeta.owner_hash || ownerBindCache.get(existingTunnel.id) || "").trim();
+        if (storedOwnerHash) {
+          const ownerOK = await constantTimeStringEqual(ownerHash, storedOwnerHash);
+          if (!ownerOK) {
+            return { ok: false, status: 403, error: "Forbidden: relay subdomain ownership verification failed" };
+          }
+          rememberOwnerBinding(existingTunnel.id, storedOwnerHash);
+        }
+      }
+      return { ok: true };
+    } catch (e) {
+      console.error("Failed to verify existing CF tunnel owner for relay_v1:", shortId, e);
+      return { ok: false, status: 503, error: "Relay ownership verification temporarily unavailable" };
+    }
+  };
+
+  if (hasKV) {
     const key = `relay-owner:${shortId}`;
     let stored;
     try {
@@ -108,6 +233,10 @@ async function verifyAndBindRelayOwner(env, shortId, ownerHash) {
       rememberRelayOwner(shortId, stored.trim());
       return { ok: true };
     }
+    const cfCheck = await verifyNoConflictingCFTunnel();
+    if (!cfCheck.ok) {
+      return cfCheck;
+    }
     try {
       await kv.put(key, ownerHash);
     } catch (e) {
@@ -118,6 +247,14 @@ async function verifyAndBindRelayOwner(env, shortId, ownerHash) {
     return { ok: true };
   }
 
+  // Public dispatchers without INVITE_CODE MUST bind RELAY_OWNERS KV so cross-PoP isolates cannot
+  // issue colliding mgyr1.* tokens for another user's shortId.
+  const hasInvite = Boolean(env && String(env.INVITE_CODE || "").trim());
+  const allowUnbound = Boolean(env && String(env.ALLOW_UNBOUND_RELAY_OWNERS || "").trim().toLowerCase() === "true");
+  if (!hasInvite && !allowUnbound) {
+    return { ok: false, status: 503, error: "Relay ownership KV (RELAY_OWNERS) must be bound on public dispatchers" };
+  }
+
   const cached = relayOwnerCache.get(shortId);
   if (cached) {
     const ownerOK = await constantTimeStringEqual(ownerHash, cached);
@@ -125,6 +262,10 @@ async function verifyAndBindRelayOwner(env, shortId, ownerHash) {
       return { ok: false, status: 403, error: "Forbidden: relay subdomain ownership verification failed" };
     }
     return { ok: true };
+  }
+  const cfCheck = await verifyNoConflictingCFTunnel();
+  if (!cfCheck.ok) {
+    return cfCheck;
   }
   rememberRelayOwner(shortId, ownerHash);
   return { ok: true };
@@ -525,7 +666,7 @@ async function handleTunnelRegister(request, env, ctx) {
     }, 500);
   }
 
-  const clientIP = request.headers.get("CF-Connecting-IP") || "unknown";
+  const clientIP = normalizeRateLimitIP(request.headers.get("CF-Connecting-IP") || "unknown");
   if (!checkIPRegisterLimit(clientIP)) {
     return jsonResponse({ error: "Too many registration requests, please retry later" }, 429);
   }
@@ -535,21 +676,24 @@ async function handleTunnelRegister(request, env, ctx) {
     return jsonResponse({ error: "Payload too large" }, 413);
   }
 
-  let rawText;
+  let readResult;
   try {
-    rawText = await request.text();
+    readResult = await readRequestTextLimited(request, MAX_REGISTER_BODY_BYTES);
   } catch {
     return jsonResponse({ error: "Failed to read request body" }, 400);
   }
-  if (new TextEncoder().encode(rawText).byteLength > MAX_REGISTER_BODY_BYTES) {
+  if (readResult.tooLarge) {
     return jsonResponse({ error: "Payload too large" }, 413);
   }
 
   let body;
   try {
-    body = JSON.parse(rawText);
+    body = JSON.parse(readResult.text);
   } catch {
     return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return jsonResponse({ error: "JSON body must be an object" }, 400);
   }
 
   const machineId = String(body.machine_id || "").trim();
@@ -586,7 +730,7 @@ async function handleTunnelRegister(request, env, ctx) {
   const relayOnlyReq = capabilities.has("relay_v1") && !capabilities.has("cloudflare");
   if ((cfg.relayPolicy === "prefer" || (relayOnlyReq && cfg.relayPolicy !== "off")) &&
       capabilities.has("relay_v1") && canDispatchRelay(cfg, region)) {
-    const ownerCheck = await verifyAndBindRelayOwner(env, shortId, ownerHash);
+    const ownerCheck = await verifyAndBindRelayOwner(env, shortId, ownerHash, { cfg, checkExistingCF: true });
     if (!ownerCheck.ok) {
       return jsonResponse({ error: ownerCheck.error }, ownerCheck.status);
     }

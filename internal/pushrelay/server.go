@@ -808,6 +808,14 @@ func (s *Server) handleFCM(w http.ResponseWriter, r *http.Request, rawBody []byt
 		}
 	}
 
+	collapseKey := strings.TrimSpace(body.CollapseKey)
+	if len(collapseKey) > 64 {
+		collapseKey = collapseKey[:64]
+	}
+	if collapseKey != "" && !safeCollapseKeyRe.MatchString(collapseKey) {
+		collapseKey = ""
+	}
+
 	isSilent := body.Silent || strings.EqualFold(strings.TrimSpace(cleanData["silent"]), "true")
 	if isSilent {
 		action := strings.TrimSpace(cleanData["action"])
@@ -829,7 +837,7 @@ func (s *Server) handleFCM(w http.ResponseWriter, r *http.Request, rawBody []byt
 			}, nil)
 			return
 		}
-		bgSig := action + "|" + strings.TrimSpace(cleanData["cascadeId"]) + "|" + strings.TrimSpace(body.CollapseKey)
+		bgSig := action + "|" + strings.TrimSpace(cleanData["cascadeId"]) + "|" + collapseKey
 		dec := s.throttle.checkToken("fcm_bg", deviceToken, "background", "5", bgSig)
 		if dec.Action == actionCoalesce {
 			markResponseCoalesced(w)
@@ -885,14 +893,6 @@ func (s *Server) handleFCM(w http.ResponseWriter, r *http.Request, rawBody []byt
 		} else if ttlSec > 86400 {
 			ttlSec = 86400
 		}
-	}
-
-	collapseKey := strings.TrimSpace(body.CollapseKey)
-	if len(collapseKey) > 64 {
-		collapseKey = collapseKey[:64]
-	}
-	if collapseKey != "" && !safeCollapseKeyRe.MatchString(collapseKey) {
-		collapseKey = ""
 	}
 
 	// Strictly Data-only message (NO top-level notification block) so Android

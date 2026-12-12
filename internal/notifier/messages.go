@@ -765,6 +765,31 @@ func msgRedactedQuotaCopyFor(lang, level string) (string, string) {
 	}
 }
 
+func msgRedactedCacheMissBodyFor(lang string) string {
+	return i18n.T20For(i18n.ResolveLang(lang),
+		"检测到连续缓存未命中，请打开客户端查看详情。",
+		"偵測到連續快取未命中，請開啟用戶端檢視詳情。",
+		"Repeated prompt cache misses detected. Open app for details.",
+		"キャッシュの連続ミスを検知しました。アプリで詳細を確認してください。",
+		"Art arda önbellek kaçırmaları tespit edildi. Ayrıntılar için uygulamayı açın.",
+		"Phát hiện bỏ lỡ cache liên tiếp. Mở ứng dụng để xem chi tiết.",
+		"연속 캐시 미스가 감지되었습니다. 앱을 열어 확인하세요.",
+		"Falhas seguidas de cache detectadas. Abra o app para detalhes.",
+		"Обнаружена серия промахов кэша. Откройте приложение для подробностей.",
+		"Se detectaron fallos seguidos de caché. Abre la app para ver los detalles.",
+		"Wiederholte Cache-Misses erkannt. Details in der App ansehen.",
+		"Échecs de cache répétés détectés. Ouvrez l'app pour les détails.",
+		"Cache miss beruntun terdeteksi. Buka aplikasi untuk detail.",
+		"ตรวจพบแคชไม่ตรงต่อเนื่อง เปิดแอปเพื่อดูรายละเอียด",
+		"Rilevati cache miss consecutivi. Apri l'app per i dettagli.",
+		"Wykryto kolejne braki trafienia w cache. Otwórz aplikację, aby zobaczyć szczegóły.",
+		"تم رصد إخفاقات متتالية لذاكرة التخزين المؤقت. افتح التطبيق للتفاصيل.",
+		"Виявлено серію промахів кешу. Відкрийте застосунок для деталей.",
+		"זוהו החטאות מטמון רצופות. פתחו את האפליקציה לפרטים.",
+		"Kegagalan cache berturut-turut dikesan. Buka apl untuk butiran.",
+	)
+}
+
 func msgRedactedCockpitBodyFor(lang string) string {
 	return i18n.T20For(i18n.ResolveLang(lang),
 		"本地配额服务未能连接，请打开客户端或电脑查看。",

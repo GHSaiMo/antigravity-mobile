@@ -77,7 +77,7 @@ type wsNetConn struct {
 	pendingHdr     [yamuxHeaderSize]byte
 	hasPendingHdr  bool
 	pendingHdrAt   time.Time
-	closed         bool
+	closed         atomic.Bool
 	done           chan struct{}
 	once           sync.Once
 
@@ -178,7 +178,7 @@ func newWSNetConnWithOptions(ws *websocket.Conn, opts wsConnOptions) *wsNetConn 
 		c.refreshReadDeadline(now)
 		c.writeMu.Lock()
 		defer c.writeMu.Unlock()
-		if c.closed {
+		if c.closed.Load() {
 			return net.ErrClosed
 		}
 		c.refreshWriteDeadlineLocked(now, opts.writeWait, false)
@@ -200,7 +200,7 @@ func (c *wsNetConn) flushPendingHdrLocked(now time.Time) error {
 
 func (c *wsNetConn) sendPing(writeTimeout time.Duration) error {
 	c.writeMu.Lock()
-	if c.closed {
+	if c.closed.Load() {
 		c.writeMu.Unlock()
 		return net.ErrClosed
 	}
@@ -329,7 +329,7 @@ func (c *wsNetConn) Write(p []byte) (int, error) {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 
-	if c.closed {
+	if c.closed.Load() {
 		return 0, net.ErrClosed
 	}
 
@@ -377,10 +377,11 @@ func (c *wsNetConn) Write(p []byte) (int, error) {
 func (c *wsNetConn) Close() error {
 	var err error
 	c.once.Do(func() {
+		// Mark closed and interrupt the underlying socket immediately WITHOUT acquiring writeMu,
+		// so an in-flight Write()/sendPing() stalled on a full send buffer unblocks right away
+		// instead of hanging Server.Close() or PoolProvider.Stop() for up to wsWriteWait (15s).
+		c.closed.Store(true)
 		close(c.done)
-		c.writeMu.Lock()
-		c.closed = true
-		c.writeMu.Unlock()
 		err = c.ws.Close()
 	})
 	return err

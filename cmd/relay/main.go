@@ -534,11 +534,20 @@ func newHostDispatchHandler(relayHandler, pushHandler http.Handler, pushHosts []
 			if _, ok := hostSet[normalizeHostname(r.Host)]; ok {
 				rc := http.NewResponseController(w)
 				now := time.Now()
-				_ = rc.SetReadDeadline(now.Add(15 * time.Second))
+				hasBody := r.Body != nil && r.Body != http.NoBody
+				if hasBody {
+					_ = rc.SetReadDeadline(now.Add(15 * time.Second))
+				}
 				_ = rc.SetWriteDeadline(now.Add(15 * time.Second))
 				defer func() {
-					_ = rc.SetReadDeadline(time.Time{})
-					_ = rc.SetWriteDeadline(time.Time{})
+					// Keep a short bounded drain deadline when a request carries a body so
+					// net/http finishRequest() draining up to 256 KiB cannot pin a goroutine forever.
+					if hasBody {
+						_ = rc.SetReadDeadline(time.Now().Add(5 * time.Second))
+					} else {
+						_ = rc.SetReadDeadline(time.Time{})
+					}
+					_ = rc.SetWriteDeadline(time.Now().Add(5 * time.Second))
 				}()
 				pushHandler.ServeHTTP(w, r)
 				return

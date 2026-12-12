@@ -66,7 +66,7 @@ func lookupProcessDetails(pid int) ProcessDetails {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 
-	script := fmt.Sprintf(`Get-CimInstance Win32_Process -Filter "ProcessId=%d" | Select-Object ExecutablePath,CommandLine | ConvertTo-Json -Compress`, pid)
+	script := fmt.Sprintf(`$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter "ProcessId=%d" | Select-Object ExecutablePath,CommandLine | ConvertTo-Json -Compress`, pid)
 	out, err := procutil.HideWindow(exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)).Output()
 	if err != nil {
 		return ProcessDetails{}
@@ -145,7 +145,7 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 		for idx, pid := range chunk {
 			clauses[idx] = fmt.Sprintf("ProcessId=%d", pid)
 		}
-		script := fmt.Sprintf(`Get-CimInstance Win32_Process -Filter "%s" | Select-Object ProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress`, strings.Join(clauses, " OR "))
+		script := fmt.Sprintf(`$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter "%s" | Select-Object ProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress`, strings.Join(clauses, " OR "))
 
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		out, err := procutil.HideWindow(exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)).Output()

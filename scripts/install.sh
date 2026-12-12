@@ -12,6 +12,10 @@ set -euo pipefail
 # ==============================================================================
 
 REPO="${MULTIGRAVITY_REPO:-GHSaiMo/antigravity-mobile}"
+if ! [[ "${REPO}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || [[ "${REPO}" == *".."* ]]; then
+    echo "Invalid MULTIGRAVITY_REPO format (expected owner/repo): ${REPO}" >&2
+    exit 1
+fi
 INSTALL_DIR="${HOME}/.local/bin"
 CONF_DIR="${HOME}/.multigravity"
 APP_STORE_URL="https://apps.apple.com/app/id6835508934"
@@ -454,16 +458,73 @@ UNIV_PKG="multigravity-darwin-universal.tar.gz"
 CHECKSUMS_FILE="${TMP_DIR}/checksums.txt"
 OFFICIAL_CHECKSUMS_URL="${RELEASE_DL_BASE}/checksums.txt"
 
-# HIGH-02: 仅从 GitHub 官方 HTTPS 源获取 checksums.txt (严禁回退第三方镜像获取校验和，Fail-Closed)
+# HIGH-02: 仅从 GitHub 官方 HTTPS 源获取 SHA-256（优先 checksums.txt，失败回退直连或官方 api.github.com 资产 digest；严禁回退第三方镜像）
 msg \
     "🔒 正在从 GitHub 官方源获取 SHA-256 校验清单..." \
     "🔒 Fetching official SHA-256 checksums from GitHub..." \
     "🔒 GitHub 公式ソースから SHA-256 チェックサムを取得しています..."
-CHECKSUM_CURL=(curl -fsSL --connect-timeout 10 --max-time 25)
-if [ -n "${PROXY_PORT}" ]; then
-    CHECKSUM_CURL+=(--proxy "http://127.0.0.1:${PROXY_PORT}")
+CURL_HTTPS_FLAGS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
+fetch_official_https() {
+    local url="$1"
+    local out_file="$2"
+    shift 2
+    if [ -n "${PROXY_PORT}" ]; then
+        if curl -fsSL "${CURL_HTTPS_FLAGS[@]}" --connect-timeout 10 --max-time 25 --proxy "http://127.0.0.1:${PROXY_PORT}" "$@" -o "${out_file}" "${url}"; then
+            return 0
+        fi
+        # Local proxy may be SOCKS5-only or stale; retry directly over HTTPS before failing.
+        curl -fsSL "${CURL_HTTPS_FLAGS[@]}" --connect-timeout 10 --max-time 25 --noproxy "*" "$@" -o "${out_file}" "${url}"
+        return $?
+    fi
+    curl -fsSL "${CURL_HTTPS_FLAGS[@]}" --connect-timeout 10 --max-time 25 "$@" -o "${out_file}" "${url}"
+}
+
+CHECKSUMS_AVAILABLE=false
+if fetch_official_https "${OFFICIAL_CHECKSUMS_URL}" "${CHECKSUMS_FILE}"; then
+    CHECKSUMS_AVAILABLE=true
 fi
-if ! "${CHECKSUM_CURL[@]}" -o "${CHECKSUMS_FILE}" "${OFFICIAL_CHECKSUMS_URL}"; then
+
+RELEASE_API_FILE="${TMP_DIR}/release-api.json"
+RELEASE_API_AVAILABLE=false
+if [ "${CHECKSUMS_AVAILABLE}" != "true" ]; then
+    if [[ "${RELEASE_DL_BASE}" == */releases/download/beta ]]; then
+        OFFICIAL_RELEASE_API_URL="https://api.github.com/repos/${REPO}/releases/tags/beta"
+    else
+        OFFICIAL_RELEASE_API_URL="https://api.github.com/repos/${REPO}/releases/latest"
+    fi
+    if fetch_official_https "${OFFICIAL_RELEASE_API_URL}" "${RELEASE_API_FILE}" -H "Accept: application/vnd.github+json" -H "User-Agent: Multigravity-Installer/1.0"; then
+        RELEASE_API_AVAILABLE=true
+    fi
+fi
+
+lookup_release_api_digest() {
+    local api_file="$1"
+    local asset_name="$2"
+    if [ ! -s "${api_file}" ]; then
+        return 0
+    fi
+    if command -v python3 >/dev/null 2>&1; then
+        python3 - "${api_file}" "${asset_name}" <<'PY' 2>/dev/null || true
+import json, re, sys
+with open(sys.argv[1], "r", encoding="utf-8", errors="ignore") as f:
+    doc = json.load(f)
+want = sys.argv[2]
+for a in doc.get("assets") or []:
+    if a.get("name") == want:
+        dig = str(a.get("digest") or "")
+        m = re.match(r"^sha256:([0-9a-fA-F]{64})$", dig)
+        if m:
+            print(m.group(1).lower())
+            break
+PY
+        return 0
+    fi
+    if command -v jq >/dev/null 2>&1; then
+        jq -r --arg name "${asset_name}" '.assets[]? | select(.name == $name) | .digest // empty' "${api_file}" 2>/dev/null | awk '/^sha256:[0-9a-fA-F]{64}$/ { print tolower(substr($0, 8)); exit }'
+    fi
+}
+
+if [ "${CHECKSUMS_AVAILABLE}" != "true" ] && [ "${RELEASE_API_AVAILABLE}" != "true" ]; then
     msg \
         "❌ 安全校验失败: 无法从 GitHub 官方 HTTPS 源获取 checksums.txt (${OFFICIAL_CHECKSUMS_URL})。" \
         "❌ Security check failed: unable to fetch checksums.txt from GitHub (${OFFICIAL_CHECKSUMS_URL})." \
@@ -489,7 +550,13 @@ msg \
     "📥 Multigravity (${OS_DESC} ${PKG_ARCH}) の最新リリースをダウンロードしています..."
 
 for pkg_name in "${CANDIDATE_PKGS[@]}"; do
-    EXPECTED_SHA="$(lookup_checksum_for_asset "${CHECKSUMS_FILE}" "${pkg_name}")"
+    EXPECTED_SHA=""
+    if [ "${CHECKSUMS_AVAILABLE}" = "true" ]; then
+        EXPECTED_SHA="$(lookup_checksum_for_asset "${CHECKSUMS_FILE}" "${pkg_name}")"
+    fi
+    if [ -z "${EXPECTED_SHA}" ] && [ "${RELEASE_API_AVAILABLE}" = "true" ]; then
+        EXPECTED_SHA="$(lookup_release_api_digest "${RELEASE_API_FILE}" "${pkg_name}")"
+    fi
     if [ -z "${EXPECTED_SHA}" ]; then
         continue
     fi
@@ -531,7 +598,7 @@ for pkg_name in "${CANDIDATE_PKGS[@]}"; do
             CURL_EXTRA_ARGS=(--noproxy "*")
         fi
 
-        CURL_CMD=(curl -fL)
+        CURL_CMD=(curl -fL --proto '=https' --proto-redir '=https' --tlsv1.2)
         if [ ${#CURL_EXTRA_ARGS[@]} -gt 0 ]; then
             CURL_CMD+=("${CURL_EXTRA_ARGS[@]}")
         fi
@@ -876,7 +943,7 @@ else
                     CURL_EXTRA=(--noproxy "*")
                 fi
 
-                CURL_CMD=(curl -fL)
+                CURL_CMD=(curl -fL --proto '=https' --proto-redir '=https' --tlsv1.2)
                 if [ ${#CURL_EXTRA[@]} -gt 0 ]; then
                     CURL_CMD+=("${CURL_EXTRA[@]}")
                 fi

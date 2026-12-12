@@ -49,7 +49,7 @@ func selectClipboardCommand(
 		if p, ok := has("powershell.exe"); ok {
 			return clipboardCmdSpec{
 				name: p,
-				args: []string{"-NoProfile", "-NonInteractive", "-Command", "Set-Clipboard"},
+				args: []string{"-NoProfile", "-NonInteractive", "-Command", "[Console]::In.ReadToEnd() | Set-Clipboard"},
 			}, true
 		}
 	default:

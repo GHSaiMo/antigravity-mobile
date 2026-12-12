@@ -449,8 +449,11 @@ func (t *CloudflareTunnel) supervise(ctx context.Context, binPath string) {
 		failures++
 
 		if shouldRefresh {
-			_ = InvalidateTunnelCache()
-			if refreshed, err := RegisterOrFetchTunnel(ctx, workerURL, inviteCode); err == nil && refreshed != nil && refreshed.Token != "" {
+			refreshed, err := RegisterOrFetchTunnelWithOptions(ctx, workerURL, inviteCode, RegisterOptions{
+				Capabilities: []string{ModeCloudflare},
+				SkipCache:    true,
+			})
+			if err == nil && refreshed != nil && refreshed.Token != "" && refreshed.EffectiveMode() == ModeCloudflare {
 				t.mu.Lock()
 				t.result = refreshed
 				t.needsRefresh = false
@@ -458,7 +461,16 @@ func (t *CloudflareTunnel) supervise(ctx context.Context, binPath string) {
 				failures = 0
 				delay = minReconnectBackoff
 				slog.Info(fmt.Sprintf("✅ [Cloudflare] 专属隧道凭据已自动刷新: %s", refreshed.URL))
+			} else if err != nil && (strings.Contains(err.Error(), "HTTP 410") || strings.Contains(err.Error(), "cloudflare_tunnel_deprecated")) {
+				slog.Warn("⚠️  [Cloudflare] 调度端已停用新 Cloudflare Tunnel 分配，停止 cloudflared 自动刷新", "err", err)
+				t.mu.Lock()
+				t.needsRefresh = false
+				t.mu.Unlock()
+				return
 			} else {
+				if err == nil && refreshed != nil && refreshed.EffectiveMode() != ModeCloudflare {
+					err = fmt.Errorf("dispatcher returned incompatible mode %q for cloudflared refresh", refreshed.EffectiveMode())
+				}
 				slog.Warn("⚠️  [Cloudflare] 重新申请专属隧道凭据失败，稍后退避重试", "err", err, "retry_in", delay.Round(100*time.Millisecond))
 			}
 		} else {

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -310,16 +311,79 @@ func isOfficialGitHubURL(rawURL string) bool {
 	return host == "github.com" || host == "api.github.com" || host == "objects.githubusercontent.com" || host == "release-assets.githubusercontent.com"
 }
 
+var (
+	updaterCGNATPrefix = netip.MustParsePrefix("100.64.0.0/10")
+	updaterLookupIPFn  = func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		return net.DefaultResolver.LookupIPAddr(ctx, host)
+	}
+)
+
+func isNonPublicUpdaterAddr(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	return !addr.IsValid() ||
+		addr.IsLoopback() ||
+		addr.IsPrivate() ||
+		addr.IsLinkLocalUnicast() ||
+		addr.IsLinkLocalMulticast() ||
+		addr.IsMulticast() ||
+		addr.IsUnspecified() ||
+		updaterCGNATPrefix.Contains(addr)
+}
+
+func safePublicDialContext(base *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid updater dial address %q: %w", addr, err)
+		}
+		cleanHost := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+		if cleanHost == "" || cleanHost == "localhost" || strings.HasSuffix(cleanHost, ".localhost") || strings.HasSuffix(cleanHost, ".local") {
+			return nil, fmt.Errorf("refusing updater dial to local host: %s", cleanHost)
+		}
+		if parsed, parseErr := netip.ParseAddr(strings.Trim(cleanHost, "[]")); parseErr == nil {
+			if isNonPublicUpdaterAddr(parsed) {
+				return nil, fmt.Errorf("refusing updater dial to non-public IP: %s", parsed.Unmap().String())
+			}
+			return base.DialContext(ctx, network, net.JoinHostPort(parsed.Unmap().String(), port))
+		}
+		ips, err := updaterLookupIPFn(ctx, cleanHost)
+		if err != nil {
+			return nil, err
+		}
+		if len(ips) == 0 {
+			return nil, fmt.Errorf("no IP addresses resolved for %q", cleanHost)
+		}
+		publicIPs := make([]string, 0, len(ips))
+		for _, ipAddr := range ips {
+			parsed, ok := netip.AddrFromSlice(ipAddr.IP)
+			if !ok || isNonPublicUpdaterAddr(parsed) {
+				return nil, fmt.Errorf("refusing updater dial to host %q resolving to non-public IP %s", cleanHost, ipAddr.IP.String())
+			}
+			publicIPs = append(publicIPs, parsed.Unmap().String())
+		}
+		var lastErr error
+		for _, ipStr := range publicIPs {
+			conn, dialErr := base.DialContext(ctx, network, net.JoinHostPort(ipStr, port))
+			if dialErr == nil {
+				return conn, nil
+			}
+			lastErr = dialErr
+		}
+		return nil, lastErr
+	}
+}
+
 func (o Options) newHTTPTransport(rawURL string, disableProxy bool) *http.Transport {
+	dialer := &net.Dialer{
+		Timeout:   8 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
 	transport := &http.Transport{
-		DialContext: (&net.Dialer{
-			Timeout:   8 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
+		DialContext:           dialer.DialContext,
 		TLSHandshakeTimeout:   8 * time.Second,
 		ResponseHeaderTimeout: 10 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
-		IdleConnTimeout:       60 * time.Second,
+		DisableKeepAlives:     true, // ephemeral per-request transport: prevent idle socket/goroutine leaks
 	}
 
 	if !disableProxy && isOfficialGitHubURL(rawURL) {
@@ -329,8 +393,10 @@ func (o Options) newHTTPTransport(rawURL string, disableProxy bool) *http.Transp
 			transport.Proxy = http.ProxyFromEnvironment
 		}
 	} else {
-		// Domestic mirrors (and explicit direct fallback) connect directly to avoid proxy interference.
+		// Domestic mirrors (and explicit direct fallback) connect directly to avoid proxy interference;
+		// guard DNS resolution against redirects pointing to private/loopback/link-local/CGNAT IPs.
 		transport.Proxy = nil
+		transport.DialContext = safePublicDialContext(dialer)
 	}
 	return transport
 }
@@ -988,9 +1054,8 @@ func enforceHTTPSRedirect(req *http.Request, via []*http.Request) error {
 		return fmt.Errorf("refusing redirect to local host: %s", host)
 	}
 	if addr, err := netip.ParseAddr(host); err == nil {
-		addr = addr.Unmap()
-		if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsUnspecified() {
-			return fmt.Errorf("refusing redirect to non-public IP: %s", addr.String())
+		if isNonPublicUpdaterAddr(addr) {
+			return fmt.Errorf("refusing redirect to non-public IP: %s", addr.Unmap().String())
 		}
 	}
 	return nil
@@ -2932,7 +2997,9 @@ func syncWindowsSiblingCopy(targetPath, localAppData, homeDir string) {
 		if err != nil || fi.IsDir() {
 			continue
 		}
-		_ = copyFileBestEffort(cleanTarget, cleanSibling)
+		if err := copyFileBestEffort(cleanTarget, cleanSibling); err != nil {
+			slog.Warn("[Updater] failed to sync Windows sibling binary copy", "src", cleanTarget, "dst", cleanSibling, "err", err)
+		}
 	}
 }
 
@@ -2966,7 +3033,21 @@ func copyFileBestEffort(src, dst string) error {
 		return err
 	}
 	if err := os.Rename(tmp, dst); err != nil {
-		return err
+		if runtime.GOOS != "windows" {
+			return err
+		}
+		// Windows refuses to overwrite a mapped running .exe in place, but allows renaming it aside
+		// to .old first (mirroring replaceBinary). Roll back .old -> dst if the second rename fails.
+		oldPath := dst + ".old"
+		_ = os.Remove(oldPath)
+		if mvErr := os.Rename(dst, oldPath); mvErr != nil {
+			return fmt.Errorf("rename running sibling aside: %w (direct rename: %v)", mvErr, err)
+		}
+		if mvErr := os.Rename(tmp, dst); mvErr != nil {
+			_ = os.Rename(oldPath, dst)
+			return fmt.Errorf("install sibling after rename-aside: %w", mvErr)
+		}
+		_ = os.Remove(oldPath)
 	}
 	cleanup = false
 	return nil

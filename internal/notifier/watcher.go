@@ -441,7 +441,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		w.mu.RLock()
 		if w.hasInitialSync {
 			for _, st := range w.knownSessions {
-				if st != nil && st.pendingApprovalKey != "" {
+				if st != nil && (st.pendingApprovalKey != "" || st.lastStatus == "CASCADE_RUN_STATUS_RUNNING" || st.waitingForBackground) {
 					hasOrphanPending = true
 					break
 				}
@@ -694,13 +694,17 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		})
 	}
 
-	// Track any session with an unresolved pendingApprovalKey (or active Live Activity) that
-	// disappeared from top-level summaries (e.g. deleted externally by desktop/raft.build or
-	// reclassified as a child subagent after initial fetch).
+	// Track any active/pending session (unresolved pendingApprovalKey, RUNNING, waitingForBackground,
+	// or active Live Activity) that disappeared from top-level summaries (e.g. deleted externally by
+	// desktop/raft.build or reclassified as a child subagent after initial fetch) so IdleSince(),
+	// pending approvals, and Live Activities can never wedge permanently.
 	type orphanPendingCheck struct {
-		id         string
-		prev       *sessionTrackingState
-		pendingKey string
+		id           string
+		prev         *sessionTrackingState
+		title        string
+		steps        int
+		pendingKey   string
+		wasWaitingBg bool
 	}
 	type evictedKnownSession struct {
 		id         string
@@ -729,13 +733,17 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			delete(w.knownSessions, id)
 			continue
 		}
-		if st.pendingApprovalKey == "" {
+		isActive := st.lastStatus == "CASCADE_RUN_STATUS_RUNNING" || st.waitingForBackground
+		if st.pendingApprovalKey == "" && !isActive {
 			continue
 		}
 		orphanChecks = append(orphanChecks, orphanPendingCheck{
-			id:         id,
-			prev:       st,
-			pendingKey: st.pendingApprovalKey,
+			id:           id,
+			prev:         st,
+			title:        st.title,
+			steps:        st.lastSteps,
+			pendingKey:   st.pendingApprovalKey,
+			wasWaitingBg: st.waitingForBackground,
 		})
 	}
 	w.mu.Unlock()
@@ -755,13 +763,13 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 	}
 	for _, oc := range orphanChecks {
 		if proxy.IsCascadeDeletedOrEvicted(oc.id) {
-			if hasAlert {
+			if oc.pendingKey != "" && hasAlert {
 				cid, dismissKey := oc.id, oc.pendingKey
 				_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 			}
 			if hasLive {
 				if la := w.notifier.LiveActivity(); la != nil && la.HasStateForCascade(oc.id) {
-					cid, dTitle, stSteps := oc.id, oc.prev.title, oc.prev.lastSteps
+					cid, dTitle, stSteps := oc.id, oc.title, oc.steps
 					_ = w.dispatchAlert(func() {
 						la.EndSessionImmediate(context.Background(), cid, dTitle, "CANCELLED", stSteps)
 					})
@@ -788,25 +796,31 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					if retries > 3 {
 						st.pendingApprovalKey = ""
 						st.pendingApprovalSince = time.Time{}
+						st.waitingForBackground = false
+						st.wasWaitingSwarm = false
+						st.swarmIdleSince = time.Time{}
 						st.fetchRetryCount = 0
+						if st.lastStatus == "CASCADE_RUN_STATUS_RUNNING" {
+							st.lastStatus = "CASCADE_RUN_STATUS_IDLE"
+						}
 					}
 				}
 			}
 			w.mu.Unlock()
 			if isConfirmedGone {
-				if hasAlert {
+				if oc.pendingKey != "" && hasAlert {
 					cid, dismissKey := oc.id, oc.pendingKey
 					_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 				}
 				if hasLive {
 					if la := w.notifier.LiveActivity(); la != nil && la.HasStateForCascade(oc.id) {
-						cid, dTitle, stSteps := oc.id, oc.prev.title, oc.prev.lastSteps
+						cid, dTitle, stSteps := oc.id, oc.title, oc.steps
 						_ = w.dispatchAlert(func() {
 							la.EndSessionImmediate(context.Background(), cid, dTitle, "CANCELLED", stSteps)
 						})
 					}
 				}
-			} else if retries > 3 && hasAlert {
+			} else if retries > 3 && oc.pendingKey != "" && hasAlert {
 				cid, dismissKey := oc.id, oc.pendingKey
 				_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 			} else if retries <= 3 {
@@ -815,31 +829,40 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			continue
 		}
 		curKey := approvalKeyForDetails(d)
-		if curKey == "" {
+		stillRunning := d.Status == "CASCADE_RUN_STATUS_RUNNING"
+		stillWaitingBg := false
+		if oc.wasWaitingBg && !stillRunning {
+			stillWaitingBg, _ = IsCascadeInProgressWithSignals(d, CascadeProgressSignals{})
+		}
+		if oc.pendingKey != "" && curKey == "" {
 			if hasAlert {
 				cid, dismissKey := oc.id, oc.pendingKey
 				_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 			}
-			w.mu.Lock()
-			if st, ok := w.knownSessions[oc.id]; ok && st == oc.prev {
+		}
+		w.mu.Lock()
+		if st, ok := w.knownSessions[oc.id]; ok && st == oc.prev {
+			st.fetchRetryCount = 0
+			if curKey == "" {
 				st.pendingApprovalKey = ""
 				st.pendingApprovalSince = time.Time{}
-				st.fetchRetryCount = 0
-				if d.Status != "" {
-					st.lastStatus = d.Status
-				}
+			} else if curKey != st.pendingApprovalKey {
+				st.pendingApprovalKey = curKey
+				st.pendingApprovalSince = now
 			}
-			w.mu.Unlock()
-		} else {
-			w.mu.Lock()
-			if st, ok := w.knownSessions[oc.id]; ok && st == oc.prev {
-				st.fetchRetryCount = 0
-				if curKey != st.pendingApprovalKey {
-					st.pendingApprovalKey = curKey
-					st.pendingApprovalSince = now
-				}
+			if d.Status != "" {
+				st.lastStatus = d.Status
+			} else if !stillRunning && st.lastStatus == "CASCADE_RUN_STATUS_RUNNING" {
+				st.lastStatus = "CASCADE_RUN_STATUS_IDLE"
 			}
-			w.mu.Unlock()
+			if !stillWaitingBg {
+				st.waitingForBackground = false
+				st.wasWaitingSwarm = false
+				st.swarmIdleSince = time.Time{}
+			}
+		}
+		w.mu.Unlock()
+		if curKey != "" || stillRunning || stillWaitingBg {
 			runningCount++
 		}
 	}
@@ -1381,6 +1404,29 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						w.dispatchLiveUpdate(details)
 					}
 				}
+			} else {
+				// Bound background-wait trajectory fetch failures so a permanently unreadable
+				// session cannot wedge waitingForBackground=true and IdleSince()=false forever.
+				nextRetries++
+				if nextRetries <= 3 {
+					w.mu.Lock()
+					if st, ok := w.knownSessions[id]; ok && st == job.prev {
+						st.fetchRetryCount = nextRetries
+					}
+					w.mu.Unlock()
+					runningCount++
+					continue
+				}
+				slog.Warn(fmt.Sprintf("[Watcher] ⚠️ Session %s background-wait fetch retries exhausted, clearing background wait", shortID(id)))
+				if job.prevPendingApprovalKey != "" && hasAlert {
+					cid, dismissKey := id, job.prevPendingApprovalKey
+					_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
+				}
+				setPending("")
+				nextWaitingBg = false
+				nextWasWaitingSwarm = false
+				nextSwarmIdleSince = time.Time{}
+				nextRetries = 0
 			}
 		} else if job.prevPendingApprovalKey != "" {
 			// Session was idle/waiting with a tracked approval; detect external resolution (e.g., rejected/cancelled on desktop).

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import worker from "./worker.js";
+import worker, { normalizeRateLimitIP } from "./worker.js";
 
 function makeTestAPNsEnv(extra = {}) {
   const { privateKey } = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -744,5 +744,54 @@ test("streaming body size limit, non-object JSON rejection, collapse_id validati
     assert.equal(apnsCalls, 1);
   } finally {
     globalThis.fetch = origFetch;
+  }
+});
+
+test("IPv6 /64 normalization shares IP rate-limit bucket across /128 siblings", async () => {
+  assert.equal(normalizeRateLimitIP("2001:db8:face:0001::1"), "2001:db8:face:1::/64");
+  assert.equal(normalizeRateLimitIP("[2001:db8:face:1::ffff]"), "2001:db8:face:1::/64");
+  assert.equal(normalizeRateLimitIP("::ffff:198.51.100.99"), "198.51.100.99");
+
+  const env = makeTestAPNsEnv();
+  const origFetch = globalThis.fetch;
+  const origNow = Date.now;
+  let fakeNow = 1_800_900_000_000;
+  let upstreamCalls = 0;
+
+  Date.now = () => fakeNow;
+  globalThis.fetch = async () => {
+    upstreamCalls += 1;
+    return new Response("", { status: 200, headers: { "apns-id": `v6-${upstreamCalls}` } });
+  };
+
+  try {
+    // 41 routine Live Activity requests from 41 DIFFERENT /128 addresses in the SAME /64 prefix:
+    // the 41st MUST coalesce under coalesced_ip_limit instead of bypassing per-IP limits.
+    for (let i = 0; i < 41; i++) {
+      const siblingIP = `2001:db8:9999:1::${(i + 1).toString(16)}`;
+      const r = await worker.fetch(new Request("https://push.multigravity.app/v1/push/live-activity", {
+        method: "POST",
+        headers: { "content-type": "application/json", "CF-Connecting-IP": siblingIP },
+        body: JSON.stringify({
+          push_token: hexToken((1000 + i).toString(16)),
+          env: "production",
+          event: "update",
+          priority: 5,
+          content_state: { status: "RUNNING", stepCount: i + 1 },
+        }),
+      }), env);
+      const j = await r.json();
+      assert.equal(r.status, 200);
+      if (i < 40) {
+        assert.equal(j.throttled, undefined, `request #${i + 1} should pass`);
+      } else {
+        assert.equal(j.throttled, true);
+        assert.equal(j.reason, "coalesced_ip_limit");
+      }
+    }
+    assert.equal(upstreamCalls, 40);
+  } finally {
+    globalThis.fetch = origFetch;
+    Date.now = origNow;
   }
 });

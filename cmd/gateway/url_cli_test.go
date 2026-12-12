@@ -216,7 +216,7 @@ func TestProbeLiveGatewayHeaders(t *testing.T) {
 		w.Header().Set("X-Antigravity-Cloud-URL", "https://r-1122aabb.tw2.multigravity.app")
 		w.Header().Set("X-Antigravity-Lan-URL", "http://192.168.50.20:58900")
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"version":"1.3.3"}`))
+		_, _ = w.Write([]byte(`{"app_name":"Multigravity","version":"1.3.3"}`))
 	}))
 	defer srv.Close()
 

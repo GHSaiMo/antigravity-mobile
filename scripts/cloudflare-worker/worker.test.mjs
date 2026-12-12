@@ -5,6 +5,7 @@ import worker, {
   buildPortalCandidateOrigins,
   renderDedicatedPortalHTML,
   readWorkerConfig,
+  normalizeRateLimitIP,
 } from "./worker.js";
 
 const DAY_MS = 86400 * 1000;
@@ -334,6 +335,109 @@ test("DNS-provision-failed relay_v1 spillover enforces RELAY_OWNERS KV binding",
       body: JSON.stringify({ machine_id: machineId, capabilities: ["relay_v1"] }),
     }), env, {});
     assert.equal(res2.status, 403);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("normalizeRateLimitIP canonicalizes IPv6 /64 prefixes and IPv4-mapped IPv6", () => {
+  assert.equal(normalizeRateLimitIP("2001:db8:abcd:0001::1"), "2001:db8:abcd:1::/64");
+  assert.equal(normalizeRateLimitIP("[2001:db8:abcd:1:dead:beef::99]"), "2001:db8:abcd:1::/64");
+  assert.equal(normalizeRateLimitIP("2001:db8:abcd:2::1"), "2001:db8:abcd:2::/64");
+  assert.equal(normalizeRateLimitIP("::ffff:203.0.113.42"), "203.0.113.42");
+  assert.equal(normalizeRateLimitIP("198.51.100.5"), "198.51.100.5");
+});
+
+test("register rejects chunked >4KiB bodies with 413, non-object JSON with 400, and fails closed when RELAY_OWNERS unbound on public relay", async () => {
+  const env = {
+    RELAY_POLICY: "prefer",
+    RELAY_SIGNING_SECRET: "0123456789abcdef0123456789abcdef",
+    RELAY_POOL: JSON.stringify([
+      { id: "tw2-direct", region: "ap", priority: 4, endpoint: "wss://ctl.tw2.multigravity.app/_mgy_tunnel", host_template: "r-{sid}.tw2.multigravity.app" },
+    ]),
+  };
+
+  // 1. Streaming body >4 KiB without Content-Length returns 413.
+  const bigStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("x".repeat(5000)));
+      controller.close();
+    },
+  });
+  const bigRes = await worker.fetch(new Request("https://dispatcher.multigravity.app/api/tunnel/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.201" },
+    body: bigStream,
+    duplex: "half",
+  }), env, {});
+  assert.equal(bigRes.status, 413);
+
+  // 2. Non-object JSON payloads return 400 (never 500 TypeError).
+  for (const raw of ["null", "[]", "\"str\""]) {
+    const r = await worker.fetch(new Request("https://dispatcher.multigravity.app/api/tunnel/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.202" },
+      body: raw,
+    }), env, {});
+    assert.equal(r.status, 400);
+  }
+
+  // 3. Public dispatcher without INVITE_CODE and without RELAY_OWNERS KV fails closed with 503.
+  const unboundRes = await worker.fetch(new Request("https://dispatcher.multigravity.app/api/tunnel/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.203" },
+    body: JSON.stringify({
+      machine_id: "machine-unbound-kv-0123456789abcdef",
+      capabilities: ["relay_v1"],
+    }),
+  }), env, {});
+  assert.equal(unboundRes.status, 503);
+});
+
+test("relay_v1 registration cross-checks existing CF Tunnel metadata.owner_hash on KV miss", async () => {
+  const kvStore = new Map();
+  const mockKV = {
+    async get(k) { return kvStore.has(k) ? kvStore.get(k) : null; },
+    async put(k, v) { kvStore.set(k, v); },
+  };
+  const env = {
+    CF_ACCOUNT_ID: "acct-test-cf",
+    CF_API_TOKEN: "token-test-cf",
+    CF_ZONES: JSON.stringify([{ zone_id: "zone-test-cf", base_domain: "test.multigravity.app" }]),
+    RELAY_POLICY: "prefer",
+    RELAY_SIGNING_SECRET: "0123456789abcdef0123456789abcdef",
+    RELAY_POOL: JSON.stringify([
+      { id: "tw2-direct", region: "ap", priority: 4, endpoint: "wss://ctl.tw2.multigravity.app/_mgy_tunnel", host_template: "r-{sid}.tw2.multigravity.app" },
+    ]),
+    RELAY_OWNERS: mockKV,
+  };
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/cfd_tunnel?")) {
+      return new Response(JSON.stringify({
+        success: true,
+        result: [{
+          id: "tun-existing-owner",
+          metadata: { owner_hash: "1111111111111111111111111111111111111111111111111111111111111111" },
+        }],
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ success: false }), { status: 500 });
+  };
+
+  try {
+    const res = await worker.fetch(new Request("https://dispatcher.multigravity.app/api/tunnel/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.204" },
+      body: JSON.stringify({
+        machine_id: "machine-cf-collide-0123456789abcdef",
+        capabilities: ["relay_v1"],
+      }),
+    }), env, {});
+    assert.equal(res.status, 403);
+    assert.equal(kvStore.size, 0, "conflicting CF tunnel owner must NOT write KV binding");
   } finally {
     globalThis.fetch = origFetch;
   }

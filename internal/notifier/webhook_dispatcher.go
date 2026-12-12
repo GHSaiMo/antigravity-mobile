@@ -3,6 +3,7 @@ package notifier
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -41,10 +42,12 @@ type WebhookDispatcherOptions struct {
 // (Bark, Feishu, DingTalk, Telegram, Discord, Slack, Generic JSON Webhook) with SSRF protection,
 // per-channel localization, event filtering, redaction, and bounded parallel fan-out.
 type WebhookDispatcher struct {
-	store  *WebhookChannelStore
-	opts   WebhookDispatcherOptions
-	client *http.Client
-	sem    chan struct{}
+	store           *WebhookChannelStore
+	opts            WebhookDispatcherOptions
+	client          *http.Client
+	dialer          *net.Dialer
+	directTransport *http.Transport
+	sem             chan struct{}
 
 	mu          sync.RWMutex
 	redact      bool
@@ -66,7 +69,7 @@ func NewWebhookDispatcher(store *WebhookChannelStore, opts WebhookDispatcherOpti
 		Timeout:   5 * time.Second,
 		KeepAlive: 30 * time.Second,
 	}
-	transport := &http.Transport{
+	baseTransport := &http.Transport{
 		Proxy:               d.safeProxyFunc(),
 		DialContext:         d.safeDialContext(dialer),
 		ForceAttemptHTTP2:   true,
@@ -75,9 +78,20 @@ func NewWebhookDispatcher(store *WebhookChannelStore, opts WebhookDispatcherOpti
 		IdleConnTimeout:     60 * time.Second,
 		TLSHandshakeTimeout: 5 * time.Second,
 	}
+	directTransport := &http.Transport{
+		Proxy:               nil,
+		DialContext:         d.safeDialContext(dialer),
+		ForceAttemptHTTP2:   true,
+		MaxIdleConns:        16,
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     60 * time.Second,
+		TLSHandshakeTimeout: 5 * time.Second,
+	}
+	d.dialer = dialer
+	d.directTransport = directTransport
 	d.client = &http.Client{
 		Timeout:   webhookHTTPTimeout,
-		Transport: transport,
+		Transport: baseTransport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			// Match APNs/FCM redirect policy: never follow HTTP redirects on external push POSTs
 			// so payloads, signing headers, and webhook tokens cannot be bounced cross-origin.
@@ -495,6 +509,199 @@ func (d *WebhookDispatcher) safeProxyFunc() func(*http.Request) (*url.URL, error
 	}
 }
 
+// doWebhookHTTP executes req while preventing DNS-rebinding TOCTOU when HTTP_PROXY/HTTPS_PROXY
+// is configured: for proxied hostname targets, it resolves DNS once, validates every returned IP,
+// bypasses the proxy for private/Tailscale/self-host destinations, and pins a validated public IP
+// on the proxied hop while preserving the original HTTP Host header and TLS SNI ServerName.
+func (d *WebhookDispatcher) doWebhookHTTP(req *http.Request) (*http.Response, error) {
+	if req == nil || req.URL == nil {
+		return d.client.Do(req)
+	}
+	origHost := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(req.URL.Hostname()), "."))
+	if origHost == "" || origHost == "localhost" || strings.HasSuffix(origHost, ".localhost") {
+		return d.client.Do(req)
+	}
+	if isBlockedMetadataHost(origHost) {
+		return nil, fmt.Errorf("blocked dial to cloud metadata host %q", origHost)
+	}
+	// Literal IP destinations cannot DNS-rebind; delegate to d.client (safeProxyFunc + safeDialContext).
+	if _, isIP := parseWebhookIP(origHost); isIP {
+		return d.client.Do(req)
+	}
+
+	proxyURL, proxyErr := proxyFromEnvFn(req)
+	if proxyErr != nil {
+		return nil, proxyErr
+	}
+	if proxyURL == nil {
+		return d.client.Do(req)
+	}
+
+	lookupCtx := req.Context()
+	if lookupCtx == nil {
+		lookupCtx = context.Background()
+	}
+	if _, hasDeadline := lookupCtx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		lookupCtx, cancel = context.WithTimeout(lookupCtx, 5*time.Second)
+		defer cancel()
+	}
+	ips, err := lookupIPAddrFn(lookupCtx, origHost)
+	if err != nil {
+		return nil, fmt.Errorf("blocked proxied webhook to unresolvable host %q: %w", origHost, err)
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("no IP addresses resolved for %q", origHost)
+	}
+	for _, ipAddr := range ips {
+		if isBlockedSSRFIP(ipAddr.IP) {
+			return nil, fmt.Errorf("resolved host %q to forbidden IP %s", origHost, ipAddr.IP.String())
+		}
+	}
+	for _, ipAddr := range ips {
+		if isPrivateOrTailscaleIP(ipAddr.IP) || isSelfHostIP(ipAddr.IP) {
+			// Bypass proxy so safeDialContext enforces local port & SSRF protections directly.
+			directClient := &http.Client{
+				Timeout:       d.client.Timeout,
+				Transport:     d.directTransport,
+				CheckRedirect: d.client.CheckRedirect,
+			}
+			return directClient.Do(req)
+		}
+	}
+
+	// Collect all validated public IPs (IPv4 first, then IPv6) so dual-stack targets behind
+	// IPv4-only local/corporate proxies succeed and fall back cleanly on connect errors.
+	var ipv4s, ipv6s []net.IP
+	seenIPs := make(map[string]struct{}, len(ips))
+	for _, ipAddr := range ips {
+		norm := normalizeIP(ipAddr.IP)
+		if norm == nil {
+			continue
+		}
+		key := norm.String()
+		if _, dup := seenIPs[key]; dup {
+			continue
+		}
+		seenIPs[key] = struct{}{}
+		if norm.To4() != nil {
+			ipv4s = append(ipv4s, norm)
+		} else {
+			ipv6s = append(ipv6s, norm)
+		}
+	}
+	candidateIPs := append(ipv4s, ipv6s...)
+	if len(candidateIPs) == 0 {
+		return nil, fmt.Errorf("no valid IP addresses resolved for %q", origHost)
+	}
+	port := req.URL.Port()
+	if port == "" {
+		if strings.EqualFold(req.URL.Scheme, "https") {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+
+	dialer := d.dialer
+	if dialer == nil {
+		dialer = &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
+	}
+
+	var baseTLSCfg *tls.Config
+	if baseTr, ok := d.client.Transport.(*http.Transport); ok && baseTr != nil && baseTr.TLSClientConfig != nil {
+		baseTLSCfg = baseTr.TLSClientConfig.Clone()
+	} else {
+		baseTLSCfg = &tls.Config{}
+	}
+	if baseTLSCfg.MinVersion < tls.VersionTLS12 {
+		baseTLSCfg.MinVersion = tls.VersionTLS12
+	}
+
+	targetTLSCfg := baseTLSCfg.Clone()
+	if strings.EqualFold(req.URL.Scheme, "https") {
+		targetTLSCfg.ServerName = origHost
+	} else {
+		targetTLSCfg.ServerName = ""
+	}
+
+	proxiedTransport := &http.Transport{
+		Proxy:               http.ProxyURL(proxyURL),
+		DialContext:         dialer.DialContext,
+		DisableKeepAlives:   true,
+		ForceAttemptHTTP2:   true,
+		TLSHandshakeTimeout: 5 * time.Second,
+		TLSClientConfig:     targetTLSCfg,
+	}
+	if strings.EqualFold(proxyURL.Scheme, "https") {
+		// Separate the first-hop HTTPS proxy TLS handshake (SNI/cert verified against proxyURL.Hostname())
+		// from proxiedTransport.TLSClientConfig (used for the inner target TLS hop after CONNECT).
+		proxyTLSCfg := baseTLSCfg.Clone()
+		proxyTLSCfg.ServerName = proxyURL.Hostname()
+		proxyTLSCfg.NextProtos = []string{"http/1.1"}
+		proxiedTransport.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			rawConn, dialErr := dialer.DialContext(ctx, network, addr)
+			if dialErr != nil {
+				return nil, dialErr
+			}
+			tlsConn := tls.Client(rawConn, proxyTLSCfg.Clone())
+			if hsErr := tlsConn.HandshakeContext(ctx); hsErr != nil {
+				_ = rawConn.Close()
+				return nil, hsErr
+			}
+			return tlsConn, nil
+		}
+	}
+	defer proxiedTransport.CloseIdleConnections()
+	proxiedClient := &http.Client{
+		Timeout:       d.client.Timeout,
+		Transport:     proxiedTransport,
+		CheckRedirect: d.client.CheckRedirect,
+	}
+
+	isHTTPForwardProxy := strings.EqualFold(proxyURL.Scheme, "http") || strings.EqualFold(proxyURL.Scheme, "https")
+	var lastErr error
+	for idx, pinnedIP := range candidateIPs {
+		cloned := req.Clone(req.Context())
+		if idx > 0 {
+			if req.Body != nil && req.Body != http.NoBody {
+				if req.GetBody == nil {
+					break
+				}
+				bodyCopy, bodyErr := req.GetBody()
+				if bodyErr != nil {
+					return nil, bodyErr
+				}
+				cloned.Body = bodyCopy
+			}
+		}
+		if cloned.Host == "" {
+			cloned.Host = req.URL.Host
+		}
+		pinnedHostPort := net.JoinHostPort(pinnedIP.String(), port)
+		cloned.URL.Host = pinnedHostPort
+		// For plain HTTP via an HTTP/HTTPS forward proxy, net/http Request.write overwrites the
+		// proxy request-URI authority with req.Host unless URL.Opaque is set. Setting Opaque pins
+		// the forward proxy's upstream dial target to the validated IP while preserving Host:.
+		if strings.EqualFold(cloned.URL.Scheme, "http") && isHTTPForwardProxy {
+			escapedPath := cloned.URL.EscapedPath()
+			if escapedPath == "" {
+				escapedPath = "/"
+			}
+			cloned.URL.Opaque = "//" + pinnedHostPort + escapedPath
+		}
+		resp, doErr := proxiedClient.Do(cloned)
+		if doErr == nil {
+			return resp, nil
+		}
+		lastErr = doErr
+		if req.Context().Err() != nil || strings.Contains(strings.ToLower(doErr.Error()), "redirect") {
+			break
+		}
+	}
+	return nil, lastErr
+}
+
 func (d *WebhookDispatcher) safeDialContext(dialer *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, portStr, err := net.SplitHostPort(addr)
@@ -877,7 +1084,7 @@ func (d *WebhookDispatcher) doPostJSON(
 			req.Header.Set(k, v)
 		}
 
-		resp, err := d.client.Do(req)
+		resp, err := d.doWebhookHTTP(req)
 		if err != nil {
 			lastErr = err
 			// Never retry SSRF/redirect-blocked errors or context cancellation.

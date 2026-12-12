@@ -6082,7 +6082,8 @@ func buildRouterWithOptions(
 			}
 			return dev.DeviceID, true
 		},
-		LocalWSAddr:    localWSAddr,
+		PeekTicketDevice: authStore.PeekWSTicketDevice,
+		LocalWSAddr:      localWSAddr,
 		PairDispatcher: authHandler.PairFromEncryptedPayload,
 		StrictReplay:   opts.StrictReplay,
 	}
@@ -6138,8 +6139,19 @@ func buildRouterWithOptions(
 
 		authedDev, _ := auth.DeviceFromContext(r.Context())
 		if authedDev != nil && strings.HasPrefix(authedDev.DeviceID, "lan-") {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: pairing required to register push tokens"})
-			return
+			// Under TrustLAN, still allow genuinely paired clients carrying a valid Bearer/Cookie device token
+			// while promoting authedDev so per-device ownership checks remain strictly enforced.
+			var pairedDev *auth.PairedDevice
+			if tok := auth.ExtractToken(r); tok != "" && authStore != nil {
+				if dev, ok := authStore.ValidateToken(tok); ok && dev != nil {
+					pairedDev = dev
+				}
+			}
+			if pairedDev == nil {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: pairing required to register push tokens"})
+				return
+			}
+			authedDev = pairedDev
 		}
 
 		platform := strings.ToLower(strings.TrimSpace(req.Platform))
@@ -6381,8 +6393,17 @@ func buildRouterWithOptions(
 		setJSONDeadline(w)
 		authedDev, _ := auth.DeviceFromContext(r.Context())
 		if authedDev != nil && strings.HasPrefix(authedDev.DeviceID, "lan-") {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: pairing required to remove push tokens"})
-			return
+			var pairedDev *auth.PairedDevice
+			if tok := auth.ExtractToken(r); tok != "" && authStore != nil {
+				if dev, ok := authStore.ValidateToken(tok); ok && dev != nil {
+					pairedDev = dev
+				}
+			}
+			if pairedDev == nil {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: pairing required to remove push tokens"})
+				return
+			}
+			authedDev = pairedDev
 		}
 		requestedID := strings.TrimSpace(r.URL.Query().Get("device_id"))
 		deviceID := requestedID

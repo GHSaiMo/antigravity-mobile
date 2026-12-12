@@ -474,6 +474,33 @@ func BuildWindowsTaskStateCOMScript(taskName string) string {
 	)
 }
 
+// IsWindowsTaskAccessDenied reports whether schtasks/Task Scheduler COM output indicates
+// an existing elevated scheduled task denied read/query access to the current non-admin user.
+func IsWindowsTaskAccessDenied(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	if lower == "" {
+		return false
+	}
+	for _, needle := range []string{
+		"access_denied",
+		"0x80070005",
+		"access is denied",
+		"拒绝访问",
+		"存取被拒",
+		"アクセスが拒否されました",
+		"액세스가 거부",
+		"zugriff verweigert",
+		"accès refusé",
+		"acceso denegado",
+		"отказано в доступе",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 // ParseWindowsTaskStateOutput maps a Task Scheduler COM TASK_STATE integer (0..4),
 // "NOT_FOUND", or Get-ScheduledTask enum name into a canonical English state string
 // and running flag. When the task is explicitly missing ("NOT_FOUND"), state is ""

@@ -90,6 +90,7 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 	_ = outerWS.SetReadDeadline(time.Now().Add(10 * time.Second))
 	mt, frame0, err := outerWS.ReadMessage()
 	if err != nil || mt != websocket.BinaryMessage {
+		h.recordDecryptFailure(r, deviceID)
 		_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "missing_open_frame"))
 		return
 	}
@@ -142,15 +143,20 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		useSeq = true
 	}
 
-	// 2. Explicitly verify ALL credential candidates (Bearer, Cookie agy_dt, query auth_token/token)
-	// inside decrypted Frame 0 BEFORE dialing loopback (prevents revoked devices or cross-device
-	// Cookie/Header/Query smuggling from authenticating as another device on loopback).
-	// If the client authenticates purely via a short-lived one-time `?ticket=` query parameter,
-	// strip any smuggled Cookie/Authorization and let loopback AuthMiddleware consume it.
+	// 2. Explicitly verify ALL credential candidates (Bearer, Cookie agy_dt, query auth_token/token,
+	// and one-time ?ticket=) inside decrypted Frame 0 BEFORE dialing loopback so revoked devices or
+	// cross-device Cookie/Header/Query/Ticket smuggling cannot authenticate as another device or admin.
 	openQuery := parsedOpenURL.Query()
 	ticketVal := strings.TrimSpace(openQuery.Get("ticket"))
 	allTokens := extractInnerAuthTokens(openReq.Headers, openReq.Path)
 	hasTicketOnly := ticketVal != "" && len(allTokens) == 0
+	if ticketVal != "" && h.PeekTicketDevice != nil {
+		ticketDevID, valid := h.PeekTicketDevice(ticketVal)
+		if !valid || ticketDevID != deviceID {
+			_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid_auth"))
+			return
+		}
+	}
 	if h.ValidateToken != nil {
 		if len(allTokens) > 0 {
 			for _, rawToken := range allTokens {
@@ -202,6 +208,15 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		}
 		if hasTicketOnly && (lower == "cookie" || lower == "authorization") {
 			continue
+		}
+		if lower == "cookie" {
+			// Strip agy_sidecar_st from E2EE WS cookies so another device's sidecar session cookie
+			// cannot override the validated E2EE device identity on /gateway/sidecar-ui/ WS routes.
+			filtered := stripSidecarSessionCookie(v)
+			if filtered == "" {
+				continue
+			}
+			v = filtered
 		}
 		innerHeaders.Set(k, v)
 	}
@@ -513,4 +528,22 @@ func (h *Handler) closeAllWSWithReason(closeCode int, reason string) {
 		_ = c.WriteControl(websocket.CloseMessage, closePayload, time.Now().Add(time.Second))
 		_ = c.Close()
 	}
+}
+
+const sidecarSessionCookieName = "agy_sidecar_st"
+
+func stripSidecarSessionCookie(rawCookie string) string {
+	probe := http.Request{Header: http.Header{"Cookie": []string{rawCookie}}}
+	cookies := probe.Cookies()
+	if len(cookies) == 0 {
+		return ""
+	}
+	kept := make([]string, 0, len(cookies))
+	for _, c := range cookies {
+		if c.Name == sidecarSessionCookieName {
+			continue
+		}
+		kept = append(kept, c.Name+"="+c.Value)
+	}
+	return strings.Join(kept, "; ")
 }

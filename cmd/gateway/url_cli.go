@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -52,51 +53,91 @@ type gatewayURLResolveDeps struct {
 	ProbeLive      func(port int) liveGatewayProbeResult
 }
 
+func sanitizeHTTPURLHeader(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.ContainsAny(s, "\r\n\x00") {
+		return ""
+	}
+	u, err := url.Parse(s)
+	if err != nil || u == nil || strings.TrimSpace(u.Host) == "" {
+		return ""
+	}
+	scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+	if scheme != "http" && scheme != "https" {
+		return ""
+	}
+	return s
+}
+
 func probeLiveGatewayHeaders(port int) liveGatewayProbeResult {
 	if port <= 0 {
 		port = defaultPort()
 	}
-	adminToken := strings.TrimSpace(auth.GetAdminToken())
-	if adminToken == "" {
-		if path, _, err := auth.EnsureAdminToken(false); err == nil && path != "" {
-			if b, err := os.ReadFile(path); err == nil {
-				adminToken = strings.TrimSpace(string(b))
-			}
-		}
-	}
 
 	u := fmt.Sprintf("http://%s:%d/api/v1/version", localControlHost(), port)
-	req, err := http.NewRequest(http.MethodGet, u, nil)
-	if err != nil {
-		return liveGatewayProbeResult{}
-	}
-	if adminToken != "" {
-		req.Header.Set("Authorization", "Bearer "+adminToken)
-	}
-
 	client := &http.Client{
 		Timeout:   1500 * time.Millisecond,
 		Transport: localtls.NewLoopbackTransport(),
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	// Step 1: Credential-free identity check so admin_token is NEVER disclosed to an unrelated
+	// local listener or redirected cross-origin, and read-only CLI probes never mutate disk.
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return liveGatewayProbeResult{}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return liveGatewayProbeResult{}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	var payload struct {
+		Version   string `json:"version"`
+		AppName   string `json:"app_name"`
+		GatewayID string `json:"gateway_id"`
+	}
+	if resp.StatusCode == http.StatusOK {
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 16*1024)).Decode(&payload)
+	}
+	cloudURL := sanitizeHTTPURLHeader(resp.Header.Get("X-Antigravity-Cloud-URL"))
+	lanURL := sanitizeHTTPURLHeader(resp.Header.Get("X-Antigravity-Lan-URL"))
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.EqualFold(strings.TrimSpace(payload.AppName), "Multigravity") {
+		return liveGatewayProbeResult{}
+	}
+	expectedGWID := readLocalGatewayIDReadOnly(config.GetDataDir())
+	payloadGWID := strings.TrimSpace(payload.GatewayID)
+	if expectedGWID != "" && payloadGWID != "" && !strings.EqualFold(expectedGWID, payloadGWID) {
 		return liveGatewayProbeResult{}
 	}
 
-	var payload struct {
-		Version string `json:"version"`
+	// Step 2: Only after verifying this listener is our Multigravity gateway (and matching our
+	// local gateway_id when one exists on disk), optionally re-query with the existing read-only
+	// admin_token if URL headers were withheld for unauthenticated probes.
+	gwIdentityVerified := expectedGWID == "" || strings.EqualFold(expectedGWID, payloadGWID)
+	if cloudURL == "" && lanURL == "" && gwIdentityVerified {
+		if adminToken := readLocalAdminTokenReadOnly(); adminToken != "" {
+			if authReq, rErr := http.NewRequest(http.MethodGet, u, nil); rErr == nil {
+				authReq.Header.Set("Authorization", "Bearer "+adminToken)
+				if authResp, aErr := client.Do(authReq); aErr == nil {
+					if authResp.StatusCode == http.StatusOK {
+						cloudURL = sanitizeHTTPURLHeader(authResp.Header.Get("X-Antigravity-Cloud-URL"))
+						lanURL = sanitizeHTTPURLHeader(authResp.Header.Get("X-Antigravity-Lan-URL"))
+					}
+					_, _ = io.Copy(io.Discard, io.LimitReader(authResp.Body, 16*1024))
+					_ = authResp.Body.Close()
+				}
+			}
+		}
 	}
-	_ = json.NewDecoder(io.LimitReader(resp.Body, 16*1024)).Decode(&payload)
 
 	return liveGatewayProbeResult{
 		Online:   true,
 		Version:  strings.TrimSpace(payload.Version),
-		CloudURL: strings.TrimSpace(resp.Header.Get("X-Antigravity-Cloud-URL")),
-		LANURL:   strings.TrimSpace(resp.Header.Get("X-Antigravity-Lan-URL")),
+		CloudURL: cloudURL,
+		LANURL:   lanURL,
 	}
 }
 
@@ -666,7 +707,13 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 		if openFn == nil {
 			openFn = openLocalFileInBrowser
 		}
-		if err := openFn(openTarget); err != nil {
+		var err error
+		if sanitizeHTTPURLHeader(openTarget) == "" {
+			err = fmt.Errorf("refusing to open non-HTTP(S) URL")
+		} else {
+			err = openFn(openTarget)
+		}
+		if err != nil {
 			fmt.Fprintf(errOut, i18n.T20(
 				"  ⚠️  未能自动打开浏览器 (%s): %v\n",
 				"  ⚠️  無法自動開啟瀏覽器 (%s): %v\n",

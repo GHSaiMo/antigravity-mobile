@@ -468,6 +468,7 @@ type Handler struct {
 	LookupKey        KeyLookup
 	LookupAEAD       AEADLookup
 	ValidateToken    TokenValidator
+	PeekTicketDevice func(ticket string) (deviceID string, ok bool) // non-consuming ticket ownership check for E2EE WS
 	InnerHandler     http.Handler
 	LocalWSAddr      func() string
 	PairDispatcher   func(rawPairBody []byte, clientPubB64 string, outerReq *http.Request) (pairRespJSON []byte, deviceID string, status int, err error)

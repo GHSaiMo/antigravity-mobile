@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -56,14 +58,36 @@ func defaultWindowsStartDesktopProcess(exePath string, opts DesktopLaunchOptions
 	return nil
 }
 
-func probeDesktopLaunchCapabilityOS(_ string) DesktopLaunchCapability {
+func resolveStrictWindowsDesktopBinary(strictTarget string) string {
+	p := strings.TrimSpace(strictTarget)
+	if p == "" || strings.ContainsAny(p, "\r\n\x00") {
+		return ""
+	}
+	p = expandStrictDesktopPathTilde(p)
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	info, err := os.Stat(p)
+	if err != nil || info.IsDir() {
+		return ""
+	}
+	return p
+}
+
+func probeDesktopLaunchCapabilityOS(strictTarget string) DesktopLaunchCapability {
 	if windowsIsSessionZeroFn() {
 		return DesktopLaunchCapability{
 			CanLaunch: false,
 			Reason:    LaunchReasonNonInteractiveSession,
 		}
 	}
-	appPath := DetectDesktopAppPath()
+	var appPath string
+	if strings.TrimSpace(strictTarget) != "" {
+		// Strict profile mode: honor ONLY the explicitly configured target; never fall back to primary app.
+		appPath = resolveStrictWindowsDesktopBinary(strictTarget)
+	} else {
+		appPath = DetectDesktopAppPath()
+	}
 	if appPath == "" {
 		return DesktopLaunchCapability{
 			CanLaunch: false,
@@ -76,11 +100,16 @@ func probeDesktopLaunchCapabilityOS(_ string) DesktopLaunchCapability {
 	}
 }
 
-func launchDesktopAppOS(opts DesktopLaunchOptions, _ string) error {
+func launchDesktopAppOS(opts DesktopLaunchOptions, strictTarget string) error {
 	if windowsIsSessionZeroFn() {
 		return ErrDesktopNonInteractiveSession
 	}
-	appPath := DetectDesktopAppPath()
+	var appPath string
+	if strings.TrimSpace(strictTarget) != "" {
+		appPath = resolveStrictWindowsDesktopBinary(strictTarget)
+	} else {
+		appPath = DetectDesktopAppPath()
+	}
 	if appPath == "" {
 		return ErrDesktopAppNotFound
 	}

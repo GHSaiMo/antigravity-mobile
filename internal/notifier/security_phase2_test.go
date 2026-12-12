@@ -169,6 +169,9 @@ func TestBarkDismissApprovalEventFilterAndNoOpWebhookDoesNotMaskError(t *testing
 	failingPrimary := &phase2CaptureSender{failErr: errors.New("apns down")}
 
 	n := NewNotifier(config.NotificationConfig{Enabled: true})
+	n.mu.Lock()
+	n.desktopPresence = nil
+	n.mu.Unlock()
 	n.AddSender(failingPrimary)
 	n.AttachWebhookDispatcher(wh)
 

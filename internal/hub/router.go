@@ -1975,13 +1975,12 @@ func (h *Hub) handleNodeRegister(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadRequest, "hub_challenge_nonce must be 16..128 characters")
 			return
 		}
-		secProof, codeProof := h.store.ChallengeProofs(challengeNonce)
+		secProof, _ := h.store.ChallengeProofs(challengeNonce)
 		writeJSON(w, http.StatusOK, RegisterNodeResponse{
 			Status:         "challenge",
 			HubID:          h.hubID,
 			HubName:        h.hubName,
 			HubProofSecret: secProof,
-			HubProofCode:   codeProof,
 		})
 		return
 	}

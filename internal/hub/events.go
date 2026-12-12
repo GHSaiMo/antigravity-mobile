@@ -721,10 +721,10 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 			WriteBufferPool:  hubWSWriteBufferPool,
 		}
 		conn, resp, err := dialer.DialContext(ctx, wsURL, header)
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
 		if err != nil {
-			if resp != nil && resp.Body != nil {
-				_ = resp.Body.Close()
-			}
 			select {
 			case <-ctx.Done():
 				return

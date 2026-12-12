@@ -163,8 +163,8 @@ func selectOpenFileCommand(
 		if p, ok := has("rundll32.exe"); ok {
 			return openCmdSpec{name: p, args: []string{"url.dll,FileProtocolHandler", targetPath}}, nil
 		}
-		if p, ok := has("cmd.exe"); ok {
-			return openCmdSpec{name: p, args: []string{"/c", "start", "", targetPath}}, nil
+		if p, ok := has("explorer.exe"); ok {
+			return openCmdSpec{name: p, args: []string{targetPath}}, nil
 		}
 		return openCmdSpec{}, errors.New("no Windows shell opener available")
 

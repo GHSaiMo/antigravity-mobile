@@ -7,12 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/securefile"
 )
 
 const (
@@ -468,6 +468,7 @@ func (a *CacheMissShadowAuditor) Observe(obs CacheMissObservation) (bool, bool) 
 			wouldNotify = false
 		}
 		if wouldNotify {
+			a.pruneLastNotifiedLocked(now)
 			a.state.LastNotifiedAt[cascadeID] = now
 			a.state.TotalWouldNotify++
 			hourKey := fmt.Sprintf("%02d", now.Local().Hour())
@@ -631,8 +632,17 @@ func (a *CacheMissShadowAuditor) ExpireStale(maxAge time.Duration, nowOverride t
 			ep.Status = "stale_expired"
 			ep.ResolvedAt = &resolvedAt
 			delete(a.ongoingByCascade, cid)
+			delete(a.lastSample, cid)
 			a.state.TotalStaleExpired++
 			expired++
+		}
+	}
+	if a.pruneLastNotifiedLocked(now) {
+		a.markDirtyLocked()
+	}
+	for cid := range a.lastSample {
+		if ts, ok := a.state.ObservedSessions[cid]; !ok || now.Sub(ts) >= maxAge {
+			delete(a.lastSample, cid)
 		}
 	}
 	spawnFlush := false
@@ -769,8 +779,23 @@ func (a *CacheMissShadowAuditor) recordObservedSessionLocked(cascadeID string, n
 		}
 		for i := 0; i < drop; i++ {
 			delete(a.state.ObservedSessions, list[i].id)
+			delete(a.lastSample, list[i].id)
 		}
 	}
+}
+
+func (a *CacheMissShadowAuditor) pruneLastNotifiedLocked(now time.Time) bool {
+	if len(a.state.LastNotifiedAt) == 0 {
+		return false
+	}
+	pruned := false
+	for cid, ts := range a.state.LastNotifiedAt {
+		if now.Sub(ts) >= cacheMissAlertCooldown {
+			delete(a.state.LastNotifiedAt, cid)
+			pruned = true
+		}
+	}
+	return pruned
 }
 
 func (a *CacheMissShadowAuditor) trimEpisodesLocked() {
@@ -932,14 +957,14 @@ func (a *CacheMissShadowAuditor) flushSnapshot(force bool) error {
 		raw, err := json.MarshalIndent(snap, "", "  ")
 		if err != nil {
 			firstErr = err
-		} else if err := writeFileAtomic(statePath, raw, 0600); err != nil {
+		} else if err := securefile.WriteFileAtomic(statePath, raw); err != nil {
 			firstErr = err
 			slog.Warn("[CacheMissShadow] Failed to persist audit state", "path", statePath, "err", err)
 		}
 	}
 	if reportPath != "" {
 		md := renderMarkdownFromState(&snap, statePath, now)
-		if err := writeFileAtomic(reportPath, []byte(md), 0644); err != nil {
+		if err := securefile.WriteFileAtomic(reportPath, []byte(md)); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -1280,19 +1305,4 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
-}
-
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return err
-	}
-	tmpPath := path + ".tmp." + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := os.WriteFile(tmpPath, data, perm); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
 }

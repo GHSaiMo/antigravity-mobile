@@ -161,15 +161,27 @@ func TestHostDispatchResetsDeadlinesAfterPush(t *testing.T) {
 	})
 	h := newHostDispatchHandler(relayHandler, pushHandler, []string{"push.multigravity.app"})
 
+	// Bodyless request: read deadline cleared on return, write deadline stays bounded for finishRequest flush.
 	rw := &deadlineTrackingRW{ResponseRecorder: httptest.NewRecorder()}
 	req := httptest.NewRequest(http.MethodPost, "/api/push", nil)
 	req.Host = "push.multigravity.app"
 	h.ServeHTTP(rw, req)
 
-	if len(rw.readDeadlines) < 2 || !rw.readDeadlines[len(rw.readDeadlines)-1].IsZero() {
-		t.Fatalf("expected read deadline to be set and reset to zero, got %v", rw.readDeadlines)
+	if len(rw.readDeadlines) == 0 || !rw.readDeadlines[len(rw.readDeadlines)-1].IsZero() {
+		t.Fatalf("expected bodyless read deadline to be cleared on return, got %v", rw.readDeadlines)
 	}
-	if len(rw.writeDeadlines) < 2 || !rw.writeDeadlines[len(rw.writeDeadlines)-1].IsZero() {
-		t.Fatalf("expected write deadline to be set and reset to zero, got %v", rw.writeDeadlines)
+	if len(rw.writeDeadlines) < 2 || rw.writeDeadlines[len(rw.writeDeadlines)-1].IsZero() {
+		t.Fatalf("expected bounded write drain deadline on return, got %v", rw.writeDeadlines)
+	}
+
+	// Body-bearing request: read deadline must stay bounded (non-zero) so net/http finishRequest()
+	// cannot hang forever draining an unconsumed HTTP/1.1 request body.
+	rwBody := &deadlineTrackingRW{ResponseRecorder: httptest.NewRecorder()}
+	reqBody := httptest.NewRequest(http.MethodPost, "/api/push", strings.NewReader(`{"ok":true}`))
+	reqBody.Host = "push.multigravity.app"
+	h.ServeHTTP(rwBody, reqBody)
+
+	if len(rwBody.readDeadlines) < 2 || rwBody.readDeadlines[len(rwBody.readDeadlines)-1].IsZero() {
+		t.Fatalf("expected body-bearing read deadline to stay bounded for drain, got %v", rwBody.readDeadlines)
 	}
 }

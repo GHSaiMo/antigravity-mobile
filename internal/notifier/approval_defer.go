@@ -435,7 +435,24 @@ func (n *Notifier) fireDeferredApproval(dedupKey, trigger string) {
 	if entry.timer != nil {
 		entry.timer.Stop()
 	}
+	if n.inFlightApprovals == nil {
+		n.inFlightApprovals = make(map[string]struct{})
+	}
+	if n.inFlightDeferredMeta == nil {
+		n.inFlightDeferredMeta = make(map[string]*deferredApproval)
+	}
+	n.inFlightApprovals[dedupKey] = struct{}{}
+	n.inFlightDeferredMeta[dedupKey] = entry
+	delete(n.cancelledInFlight, dedupKey)
 	n.deferredMu.Unlock()
+
+	defer func() {
+		n.deferredMu.Lock()
+		delete(n.inFlightApprovals, dedupKey)
+		delete(n.inFlightDeferredMeta, dedupKey)
+		delete(n.cancelledInFlight, dedupKey)
+		n.deferredMu.Unlock()
+	}()
 
 	if !n.IsEnabled() || proxy.IsCascadeMuted(entry.cascadeID) {
 		return
@@ -453,7 +470,17 @@ func (n *Notifier) fireDeferredApproval(dedupKey, trigger string) {
 		return
 	}
 
-	if !n.dedup.TryNotify(dedupKey, 2*time.Hour) {
+	// Atomically check whether a concurrent dismissal/shutdown cancelled this escalation
+	// while verifyApprovalStillPending was in flight, and claim dedup before dispatching.
+	n.deferredMu.Lock()
+	_, cancelled := n.cancelledInFlight[dedupKey]
+	if cancelled {
+		n.deferredMu.Unlock()
+		return
+	}
+	claimed := n.dedup.TryNotify(dedupKey, 2*time.Hour)
+	n.deferredMu.Unlock()
+	if !claimed {
 		return
 	}
 
@@ -576,6 +603,28 @@ func (n *Notifier) cancelDeferredApprovalsForCascade(cascadeID, dismissKey strin
 			allUnpushed = false
 		}
 	}
+	// Also abort any in-flight deferred escalation currently inside verifyApprovalStillPending
+	// so it cannot push after NotifyDismissApproval already fired.
+	for dk, entry := range n.inFlightDeferredMeta {
+		if entry == nil || entry.cascadeID != cascadeID {
+			continue
+		}
+		match := broad ||
+			entry.approvalKey == key ||
+			entry.dedupKey == key ||
+			(strings.HasPrefix(key, "proceed") && strings.HasPrefix(entry.approvalKey, "proceed:"))
+		if !match {
+			continue
+		}
+		if n.cancelledInFlight == nil {
+			n.cancelledInFlight = make(map[string]struct{})
+		}
+		n.cancelledInFlight[dk] = struct{}{}
+		cancelled++
+		if n.dedup.IsNotified(dk, 2*time.Hour) {
+			allUnpushed = false
+		}
+	}
 	if broad || cancelled > 0 {
 		delete(n.escalatedApprovals, cascadeID)
 	}
@@ -603,6 +652,12 @@ func (n *Notifier) CloseDeferredApprovals() {
 			entry.timer.Stop()
 		}
 		delete(n.deferredApprovals, dk)
+	}
+	for dk := range n.inFlightDeferredMeta {
+		if n.cancelledInFlight == nil {
+			n.cancelledInFlight = make(map[string]struct{})
+		}
+		n.cancelledInFlight[dk] = struct{}{}
 	}
 	n.deferredMu.Unlock()
 }

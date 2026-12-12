@@ -113,6 +113,25 @@ func (s *WSTicketStore) Issue(deviceID string) (string, error) {
 	return ticket, nil
 }
 
+// PeekDevice checks whether ticket exists and is unexpired without consuming it,
+// returning the owning device ID. Used to enforce device ownership before ticket redemption.
+func (s *WSTicketStore) PeekDevice(ticket string) (deviceID string, ok bool) {
+	if s == nil || ticket == "" {
+		return "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, exists := s.tickets[ticket]
+	if !exists {
+		return "", false
+	}
+	if time.Since(t.createdAt) > wsTicketTTL {
+		delete(s.tickets, ticket)
+		return "", false
+	}
+	return t.deviceID, true
+}
+
 // Validate checks and consumes a ticket. Returns the device ID if valid.
 // The ticket is deleted after first use (one-time).
 func (s *WSTicketStore) Validate(ticket string) (deviceID string, ok bool) {

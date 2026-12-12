@@ -111,10 +111,10 @@ func (h *Hub) bridgeWSToNode(w http.ResponseWriter, r *http.Request, node NodeCo
 	}
 
 	upstreamConn, resp, err := dialer.DialContext(r.Context(), upstreamURL, dialHeader)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
 	if err != nil {
-		if resp != nil && resp.Body != nil {
-			_ = resp.Body.Close()
-		}
 		isClientCancel := r.Context().Err() != nil || errors.Is(err, context.Canceled)
 		isClient4xx := resp != nil && resp.StatusCode >= 400 && resp.StatusCode < 500
 		if !isClientCancel && !isClient4xx {
@@ -124,8 +124,13 @@ func (h *Hub) bridgeWSToNode(w http.ResponseWriter, r *http.Request, node NodeCo
 		return
 	}
 
+	var upgradeHeader http.Header
+	if negotiated := strings.TrimSpace(upstreamConn.Subprotocol()); negotiated != "" {
+		upgradeHeader = http.Header{"Sec-WebSocket-Protocol": []string{negotiated}}
+	}
+
 	deviceID := h.resolveDeviceID(r)
-	clientConn, err := hubWSUpgrader.Upgrade(w, r, nil)
+	clientConn, err := hubWSUpgrader.Upgrade(w, r, upgradeHeader)
 	if err != nil {
 		_ = upstreamConn.Close()
 		slog.Warn("[HubWS] Client upgrade failed", "node", node.ID, "path", reqPath, "err", err)

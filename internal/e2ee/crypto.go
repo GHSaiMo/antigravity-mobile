@@ -105,11 +105,17 @@ func WithE2EEDecrypted(ctx context.Context, deviceID string) context.Context {
 
 // IsE2EEDecrypted reports whether the request was decrypted inside the E2EE RPC handler.
 func IsE2EEDecrypted(ctx context.Context) bool {
+	return DecryptedDeviceID(ctx) != ""
+}
+
+// DecryptedDeviceID returns the paired deviceID that cryptographically authenticated and decrypted
+// the inner E2EE request context, or "" if the request did not come through E2EE decryption.
+func DecryptedDeviceID(ctx context.Context) string {
 	if ctx == nil {
-		return false
+		return ""
 	}
 	v, _ := ctx.Value(e2eeDecryptedContextKey{}).(string)
-	return v != ""
+	return strings.TrimSpace(v)
 }
 
 // Identity holds the gateway's persistent P-256 ECDH keypair.

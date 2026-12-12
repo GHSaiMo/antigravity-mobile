@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/netip"
 	"sort"
 	"strings"
 	"sync"
@@ -117,18 +118,32 @@ func (s *throttleStore) now() time.Time {
 	return time.Now()
 }
 
+// normalizeThrottleIP canonicalizes IPv4/IPv6 client addresses and groups IPv6 clients
+// by /64 prefix so a single IPv6 /64 allocation cannot multiply per-IP rate-limit buckets.
+func normalizeThrottleIP(raw string) string {
+	s := strings.TrimSpace(strings.Trim(raw, "[]"))
+	if s == "" {
+		return "unknown"
+	}
+	if addr, err := netip.ParseAddr(s); err == nil {
+		addr = addr.Unmap()
+		if addr.Is6() {
+			return netip.PrefixFrom(addr, 64).Masked().String()
+		}
+		return addr.String()
+	}
+	if len(s) > 64 {
+		return s[:64]
+	}
+	return s
+}
+
 func (s *throttleStore) checkIPBucket(clientIP, bucket string, maxPerWindow int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	now := s.now()
-	ipPart := strings.TrimSpace(clientIP)
-	if ipPart == "" {
-		ipPart = "unknown"
-	}
-	if len(ipPart) > 64 {
-		ipPart = ipPart[:64]
-	}
+	ipPart := normalizeThrottleIP(clientIP)
 	key := bucket + ":" + ipPart
 
 	entry, ok := s.ipEntries[key]

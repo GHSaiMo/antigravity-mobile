@@ -25,9 +25,10 @@ func quoteSystemdArg(s string) string {
 func quoteSystemdExecArg(s string) string {
 	// ExecStart= performs $VAR / ${VAR} environment expansion even inside double quotes;
 	// double '$' -> '$$' so literal dollar signs in paths or arguments are preserved.
+	// Also quote ';' so standalone semicolons are never parsed as systemd command separators.
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`, `$`, `$$`)
 	escaped := r.Replace(s)
-	if escaped == "" || strings.ContainsAny(escaped, " \t'\"\\$") {
+	if escaped == "" || strings.ContainsAny(escaped, " \t'\"\\$;") {
 		return `"` + escaped + `"`
 	}
 	return escaped
@@ -35,6 +36,17 @@ func quoteSystemdExecArg(s string) string {
 
 func escapeSystemdValue(s string) string {
 	return strings.ReplaceAll(s, "%", "%%")
+}
+
+// escapeSystemdWorkingDir formats WorkingDirectory= safely without outer quotes (systemd's
+// config_parse_working_directory does not unquote "..."), escaping '%' -> '%%' and appending
+// '/' if a trailing '\' would otherwise trigger systemd line-continuation into ExecStart=.
+func escapeSystemdWorkingDir(s string) string {
+	escaped := escapeSystemdValue(s)
+	if strings.HasSuffix(escaped, `\`) {
+		escaped += "/"
+	}
+	return escaped
 }
 
 // RenderLinuxUnit generates a systemd --user service unit for mgy.
@@ -81,7 +93,7 @@ StandardError=journal
 [Install]
 WantedBy=default.target
 `,
-		escapeSystemdValue(norm.DataDir),
+		escapeSystemdWorkingDir(norm.DataDir),
 		strings.Join(tokens, " "),
 		quoteSystemdArg("PATH="+strings.Join(pathParts, ":")),
 	)

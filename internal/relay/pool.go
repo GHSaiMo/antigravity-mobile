@@ -1248,10 +1248,16 @@ func (p *PoolProvider) runNodeEpoch(parentCtx context.Context, node NodeConfig) 
 				}
 			}
 
-			// Connected cleanly
-			allDownFailures.Store(0)
+			// Connected: only reset allDownFailures once the session survives stably (>= 30s)
+			// so a broken node that accepts HTTP 101 WS upgrades and drops immediately still triggers failover.
 			connectedAt := time.Now()
+			stableTimer := time.AfterFunc(30*time.Second, func() {
+				if epochCtx.Err() == nil {
+					allDownFailures.Store(0)
+				}
+			})
 			serveErr := p.serveSession(epochCtx, wsc, sess)
+			stableTimer.Stop()
 			wsc = nil
 			sess = nil
 			if epochCtx.Err() != nil {
@@ -1259,9 +1265,17 @@ func (p *PoolProvider) runNodeEpoch(parentCtx context.Context, node NodeConfig) 
 			}
 			recordErr(serveErr)
 			if time.Since(connectedAt) >= 30*time.Second {
+				allDownFailures.Store(0)
 				backoff = 0
 			} else {
 				backoff++
+				if serveErr != nil && p.activeSessionCount() == 0 {
+					if allDownFailures.Add(1) >= 3 {
+						outageTriggered.Store(true)
+						epochCancel()
+						return
+					}
+				}
 			}
 			// Brief jitter before reconnecting this slot while sibling slots keep serving traffic
 			delay := nextClientBackoff(backoff)

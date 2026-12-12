@@ -304,10 +304,11 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 			return
 		}
 
+		e2eeDevID := e2ee.DecryptedDeviceID(r.Context())
 		// 1. Genuine Localhost access (no pairing required)
 		// Implicit (address-based) trust is only granted when Host/Origin look legitimate AND no
-		// reverse-proxy forwarding headers are present (CRIT-01, HIGH-01).
-		implicitOK := ImplicitTrustRequestOK(r)
+		// reverse-proxy forwarding headers or E2EE outer envelope are present (CRIT-01, HIGH-01).
+		implicitOK := ImplicitTrustRequestOK(r) && e2eeDevID == ""
 		isLocalhost := implicitOK && IsLoopbackAddr(r.RemoteAddr) && !proxied
 
 		// 2. Genuine Private LAN access when policy.TrustLAN is enabled
@@ -391,6 +392,20 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 
 		if (isWS || isRawFile || isSidecarUI) && r.URL.Query().Get("ticket") != "" {
 			ticket := strings.TrimSpace(r.URL.Query().Get("ticket"))
+			if e2eeDevID != "" {
+				// Inside E2EE RPC, verify ticket ownership BEFORE consuming it so Device A
+				// can neither hijack nor burn Device B's or admin-local's one-time ticket.
+				if ticketDevID, peekOK := store.PeekWSTicketDevice(ticket); !peekOK || ticketDevID != e2eeDevID {
+					auditWarn("AUTH_FAILURE", "reason", "e2ee_cross_device_ticket", "ip", ExtractClientIP(r), "path", r.URL.Path, "e2ee_device", e2eeDevID)
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("X-Mgy-Error", "invalid_auth")
+					w.WriteHeader(http.StatusUnauthorized)
+					json.NewEncoder(w).Encode(map[string]string{
+						"error": "unauthorized: invalid or cross-device ticket",
+					})
+					return
+				}
+			}
 			device, ok = store.ValidateWSTicket(ticket)
 			if ok && device != nil && isSidecarUI {
 				// Mint a short-lived cookie strictly scoped to /gateway/sidecar-ui/ so subsequent
@@ -453,7 +468,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 					})
 					return
 				}
-				if !isWS && !isRawFile && !CookieWriteCSRFOK(r) {
+				if !isWS && !CookieWriteCSRFOK(r) {
 					auditWarn("CSRF_REJECTED", "ip", ExtractClientIP(r), "path", r.URL.Path, "origin", r.Header.Get("Origin"))
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusForbidden)
@@ -486,6 +501,19 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 			w.WriteHeader(http.StatusUnauthorized)
 			json.NewEncoder(w).Encode(map[string]string{
 				"error": "unauthorized: invalid or revoked token",
+			})
+			return
+		}
+
+		// Defense-in-depth: an inner E2EE request cryptographically bound to e2eeDevID must NEVER
+		// authenticate as a different device, admin-local, or Hub controller via smuggled credentials.
+		if e2eeDevID != "" && device.DeviceID != e2eeDevID {
+			auditWarn("AUTH_FAILURE", "reason", "e2ee_device_mismatch", "ip", ExtractClientIP(r), "path", r.URL.Path, "e2ee_device", e2eeDevID, "auth_device", device.DeviceID)
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Mgy-Error", "invalid_auth")
+			w.WriteHeader(http.StatusUnauthorized)
+			json.NewEncoder(w).Encode(map[string]string{
+				"error": "unauthorized: credential does not match E2EE device identity",
 			})
 			return
 		}

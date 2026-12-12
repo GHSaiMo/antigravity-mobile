@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"antigravity-mobile/internal/securefile"
 	"antigravity-mobile/internal/service"
 )
 
@@ -72,8 +73,18 @@ func windowsDirectHelperCreationFlags(breakaway bool) uint32 {
 	return flags
 }
 
+// powerShellSingleQuoteReplacer escapes ASCII apostrophe plus all 4 Unicode single-quote
+// characters that PowerShell 5.1/7 lex identically as single-quoted string delimiters.
+var powerShellSingleQuoteReplacer = strings.NewReplacer(
+	"'", "''",
+	"\u2018", "\u2018\u2018",
+	"\u2019", "\u2019\u2019",
+	"\u201a", "\u201a\u201a",
+	"\u201b", "\u201b\u201b",
+)
+
 func escapePowerShellSingleQuoted(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+	return "'" + powerShellSingleQuoteReplacer.Replace(s) + "'"
 }
 
 func windowsRestartOnceTaskName(taskName string) string {
@@ -100,32 +111,24 @@ func buildWindowsScriptStager(scriptPath string) string {
 }
 
 // writeWindowsRestartHelperScriptFile persists a self-restart helper PowerShell script as UTF-8
-// inside preferredDir (falling back to os.TempDir()) with owner-only permissions and cleans up
-// any stale leftover restart scripts older than winRestartScriptStaleMaxAge.
+// inside preferredDir with owner-only permissions (including Windows owner-only DACL via securefile)
+// and cleans up any stale leftover restart scripts older than winRestartScriptStaleMaxAge.
+// Refuses to fall back to shared os.TempDir() so callers fall back to inline EncodedFallback instead.
 func writeWindowsRestartHelperScriptFile(preferredDir, script string) (string, error) {
 	dir := strings.TrimSpace(preferredDir)
-	if dir != "" {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			dir = ""
-		}
-	}
 	if dir == "" {
-		dir = os.TempDir()
+		return "", fmt.Errorf("restart helper script directory is required")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", fmt.Errorf("create restart helper script dir: %w", err)
 	}
 	cleanupStaleWindowsRestartScripts(dir, time.Now())
 
 	f, err := os.CreateTemp(dir, winRestartScriptFilePrefix+"*"+winRestartScriptFileSuffix)
 	if err != nil {
-		if dir != os.TempDir() {
-			dir = os.TempDir()
-			f, err = os.CreateTemp(dir, winRestartScriptFilePrefix+"*"+winRestartScriptFileSuffix)
-		}
-		if err != nil {
-			return "", fmt.Errorf("create restart helper script: %w", err)
-		}
+		return "", fmt.Errorf("create restart helper script: %w", err)
 	}
 	path := f.Name()
-	_ = os.Chmod(path, 0600)
 	if _, err := f.WriteString(script); err != nil {
 		_ = f.Close()
 		_ = os.Remove(path)
@@ -139,6 +142,10 @@ func writeWindowsRestartHelperScriptFile(preferredDir, script string) (string, e
 	if err := f.Close(); err != nil {
 		_ = os.Remove(path)
 		return "", fmt.Errorf("close restart helper script: %w", err)
+	}
+	if err := securefile.Restrict(path); err != nil {
+		_ = os.Remove(path)
+		return "", fmt.Errorf("restrict restart helper script permissions: %w", err)
 	}
 	if abs, absErr := filepath.Abs(path); absErr == nil && abs != "" {
 		path = abs
@@ -185,31 +192,26 @@ func cleanupStaleWindowsRestartScripts(dir string, now time.Time) {
 // gateway process exits.
 func createWindowsRestartReadyFile(preferredDir string) (string, error) {
 	dir := strings.TrimSpace(preferredDir)
-	if dir != "" {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			dir = ""
-		}
-	}
 	if dir == "" {
-		dir = os.TempDir()
+		return "", fmt.Errorf("restart ready marker directory is required")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", fmt.Errorf("create restart ready marker dir: %w", err)
 	}
 	cleanupStaleWindowsRestartScripts(dir, time.Now())
 
 	f, err := os.CreateTemp(dir, winRestartReadyFilePrefix+"*"+winRestartReadyFileSuffix)
 	if err != nil {
-		if dir != os.TempDir() {
-			dir = os.TempDir()
-			f, err = os.CreateTemp(dir, winRestartReadyFilePrefix+"*"+winRestartReadyFileSuffix)
-		}
-		if err != nil {
-			return "", fmt.Errorf("create restart ready marker: %w", err)
-		}
+		return "", fmt.Errorf("create restart ready marker: %w", err)
 	}
 	path := f.Name()
-	_ = os.Chmod(path, 0600)
 	if err := f.Close(); err != nil {
 		_ = os.Remove(path)
 		return "", fmt.Errorf("close restart ready marker: %w", err)
+	}
+	if err := securefile.Restrict(path); err != nil {
+		_ = os.Remove(path)
+		return "", fmt.Errorf("restrict restart ready marker permissions: %w", err)
 	}
 	if abs, absErr := filepath.Abs(path); absErr == nil && abs != "" {
 		path = abs

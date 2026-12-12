@@ -30,7 +30,7 @@ func isAntigravityDesktopProcessLine(line string) bool {
 func (i *Inspector) findProcessCandidates(ctx context.Context) processScanResult {
 	cmdCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cmdCtx, "ps", "-eo", "pid,command")
+	cmd := exec.CommandContext(cmdCtx, "ps", "-ww", "-eo", "pid,command")
 	out, err := cmd.Output()
 	if err != nil {
 		return processScanResult{Err: fmt.Errorf("failed to run ps: %w", err)}

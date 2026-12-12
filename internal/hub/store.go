@@ -370,19 +370,16 @@ func ComputeHubAuthProof(credential, nonce string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// ChallengeProofs computes Hub identity proofs over nonce using the configured cluster secret
-// and (if currently unexpired) the active join code.
+// ChallengeProofs computes Hub identity proofs over nonce using the high-entropy cluster secret.
+// Short 6-char interactive join codes (30 bits) are intentionally NEVER used in unauthenticated
+// HMAC challenge responses, because a single fast-HMAC response would permit offline brute force.
 func (s *Store) ChallengeProofs(nonce string) (secretProof, codeProof string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.hubSecret != "" {
 		secretProof = ComputeHubAuthProof(s.hubSecret, nonce)
 	}
-	now := s.now()
-	if s.joinCode != "" && (s.joinCodeExpiresAt.IsZero() || !now.After(s.joinCodeExpiresAt)) {
-		codeProof = ComputeHubAuthProof(strings.ToUpper(s.joinCode), nonce)
-	}
-	return secretProof, codeProof
+	return secretProof, ""
 }
 
 // RegisterNode atomically verifies join authorization (shared secret or non-expired single-use join code),

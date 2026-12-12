@@ -26,6 +26,10 @@ if [[ "$TAG" != v* ]]; then
   TAG="v${TAG}"
 fi
 VERSION="${TAG#v}"
+if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+  echo "Error: invalid SemVer tag/version: ${TAG}" >&2
+  exit 1
+fi
 
 TMP_DIR="$(mktemp -d /tmp/mgy-homebrew-tap-XXXXXX)"
 trap 'rm -rf "$TMP_DIR"' EXIT
@@ -36,7 +40,7 @@ if [ -z "$CHECKSUMS_FILE" ]; then
   if command -v gh >/dev/null 2>&1; then
     gh release download "$TAG" --repo "$SOURCE_REPO" -p checksums.txt -O "$CHECKSUMS_FILE"
   else
-    curl -fsSL "https://github.com/${SOURCE_REPO}/releases/download/${TAG}/checksums.txt" -o "$CHECKSUMS_FILE"
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://github.com/${SOURCE_REPO}/releases/download/${TAG}/checksums.txt" -o "$CHECKSUMS_FILE"
   fi
 fi
 
@@ -48,9 +52,20 @@ fi
 lookup_sha() {
   local asset="$1"
   local sha
-  sha="$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$CHECKSUMS_FILE")"
-  if [ -z "$sha" ]; then
-    echo "Error: SHA-256 for ${asset} not found in ${CHECKSUMS_FILE}" >&2
+  sha="$(awk -v f="$asset" '
+    NF >= 2 && $1 ~ /^[0-9a-fA-F]{64}$/ {
+      name = $2
+      sub(/^\*/, "", name)
+      sub(/^\.\//, "", name)
+      sub(/^.*\//, "", name)
+      if (name == f) {
+        print tolower($1)
+        exit
+      }
+    }
+  ' "$CHECKSUMS_FILE")"
+  if [ -z "$sha" ] || ! [[ "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "Error: valid SHA-256 for ${asset} not found in ${CHECKSUMS_FILE}" >&2
     exit 1
   fi
   printf '%s' "$sha"

@@ -1538,34 +1538,44 @@ func TestRelayExtractClientIP_TrustedProxyBoundary(t *testing.T) {
 	}
 	defer srv.Close()
 
-	mkReq := func(remote, cfIP string) *http.Request {
+	mkReq := func(remote, cfIP, cfRay string) *http.Request {
 		r := httptest.NewRequest(http.MethodGet, TunnelUpgradePath, nil)
 		r.RemoteAddr = remote
 		if cfIP != "" {
 			r.Header.Set("CF-Connecting-IP", cfIP)
 		}
+		if cfRay != "" {
+			r.Header.Set("CF-Ray", cfRay)
+		}
 		return r
 	}
 
-	// Untrusted public peer cannot spoof CF-Connecting-IP.
-	if got := srv.extractClientIP(mkReq("198.51.100.55:4444", "1.2.3.4")); got != "198.51.100.55" {
+	// Untrusted public peer cannot spoof CF-Connecting-IP even with CF-Ray.
+	if got := srv.extractClientIP(mkReq("198.51.100.55:4444", "1.2.3.4", "ray-1")); got != "198.51.100.55" {
 		t.Fatalf("untrusted public peer spoofed IP: got %q, want 198.51.100.55", got)
 	}
-	// Loopback reverse proxy peer honors valid CF-Connecting-IP.
-	if got := srv.extractClientIP(mkReq("127.0.0.1:4444", "198.51.100.9")); got != "198.51.100.9" {
-		t.Fatalf("loopback proxy peer expected 198.51.100.9, got %q", got)
+	// Unconfigured loopback/private reverse proxy peers MUST NOT implicitly trust CF-Connecting-IP.
+	if got := srv.extractClientIP(mkReq("127.0.0.1:4444", "198.51.100.9", "ray-2")); got != "127.0.0.1" {
+		t.Fatalf("unconfigured loopback peer spoofed IP: got %q, want 127.0.0.1", got)
 	}
-	// Private reverse proxy peer honors valid CF-Connecting-IP.
-	if got := srv.extractClientIP(mkReq("10.0.0.5:4444", "198.51.100.10")); got != "198.51.100.10" {
-		t.Fatalf("private proxy peer expected 198.51.100.10, got %q", got)
+	if got := srv.extractClientIP(mkReq("10.0.0.5:4444", "198.51.100.10", "ray-3")); got != "10.0.0.5" {
+		t.Fatalf("unconfigured private peer spoofed IP: got %q, want 10.0.0.5", got)
+	}
+	// Default Cloudflare edge CIDR honors valid CF-Connecting-IP when CF-Ray is present.
+	if got := srv.extractClientIP(mkReq("173.245.48.10:443", "198.51.100.11", "ray-cf")); got != "198.51.100.11" {
+		t.Fatalf("Cloudflare CIDR peer with CF-Ray expected 198.51.100.11, got %q", got)
+	}
+	// Trusted peer WITHOUT CF-Ray ignores bare CF-Connecting-IP.
+	if got := srv.extractClientIP(mkReq("203.0.113.12:443", "198.51.100.42", "")); got != "203.0.113.12" {
+		t.Fatalf("trusted CIDR peer without CF-Ray expected 203.0.113.12, got %q", got)
 	}
 	// Invalid CF-Connecting-IP from trusted peer falls back to RemoteAddr.
-	if got := srv.extractClientIP(mkReq("127.0.0.1:4444", "not-an-ip")); got != "127.0.0.1" {
-		t.Fatalf("invalid CF-Connecting-IP expected 127.0.0.1, got %q", got)
+	if got := srv.extractClientIP(mkReq("203.0.113.12:443", "not-an-ip", "ray-4")); got != "203.0.113.12" {
+		t.Fatalf("invalid CF-Connecting-IP expected 203.0.113.12, got %q", got)
 	}
-	// Explicitly configured TrustedProxyCIDRs peer honors valid CF-Connecting-IP.
-	if got := srv.extractClientIP(mkReq("203.0.113.12:443", "198.51.100.42")); got != "198.51.100.42" {
-		t.Fatalf("trusted CIDR peer expected 198.51.100.42, got %q", got)
+	// Explicitly configured TrustedProxyCIDRs peer honors valid CF-Connecting-IP with CF-Ray.
+	if got := srv.extractClientIP(mkReq("203.0.113.12:443", "198.51.100.42", "ray-5")); got != "198.51.100.42" {
+		t.Fatalf("trusted CIDR peer with CF-Ray expected 198.51.100.42, got %q", got)
 	}
 }
 
@@ -1716,10 +1726,12 @@ func TestRelayServer_SelfHostedOfflineIsolationAndStrictAutoHealValidator(t *tes
 
 func TestRelayServer_PerClientIPStreamCapPreventsTunnelStarvation(t *testing.T) {
 	const secret = "per-ip-stream-secret"
+	_, loopbackNet, _ := net.ParseCIDR("127.0.0.1/32")
 	srv, err := NewServer(ServerConfig{
 		SigningSecret:            secret,
 		ControlHosts:             []string{"ctl.tw2.multigravity.app"},
 		AllowedSuffixes:          []string{".tw2.multigravity.app"},
+		TrustedProxyCIDRs:        []*net.IPNet{loopbackNet},
 		MaxStreamsPerTunnel:      8,
 		MaxStreamsPerIPPerTunnel: 2,
 		PerTunnelRPS:             -1,
@@ -1796,6 +1808,7 @@ func TestRelayServer_PerClientIPStreamCapPreventsTunnelStarvation(t *testing.T) 
 			req, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/slow", nil)
 			req.Host = "r-a1b2c3d4.tw2.multigravity.app"
 			req.Header.Set("CF-Connecting-IP", "203.0.113.10")
+			req.Header.Set("CF-Ray", "ray-test-1")
 			resp, err := http.DefaultClient.Do(req)
 			if err == nil {
 				_, _ = io.Copy(io.Discard, resp.Body)
@@ -1816,6 +1829,7 @@ func TestRelayServer_PerClientIPStreamCapPreventsTunnelStarvation(t *testing.T) 
 	req3, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/fast", nil)
 	req3.Host = "r-a1b2c3d4.tw2.multigravity.app"
 	req3.Header.Set("CF-Connecting-IP", "203.0.113.10")
+	req3.Header.Set("CF-Ray", "ray-test-2")
 	resp3, err := http.DefaultClient.Do(req3)
 	if err != nil {
 		close(releaseCh)
@@ -1831,6 +1845,7 @@ func TestRelayServer_PerClientIPStreamCapPreventsTunnelStarvation(t *testing.T) 
 	reqOther, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/fast", nil)
 	reqOther.Host = "r-a1b2c3d4.tw2.multigravity.app"
 	reqOther.Header.Set("CF-Connecting-IP", "198.51.100.20")
+	reqOther.Header.Set("CF-Ray", "ray-test-3")
 	respOther, err := http.DefaultClient.Do(reqOther)
 	if err != nil {
 		close(releaseCh)

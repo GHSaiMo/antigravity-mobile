@@ -44,14 +44,32 @@ func newNodeTransportWithDialer(dialCtx func(context.Context, string, string) (n
 
 func (h *Hub) applyNodeHeaders(dst http.Header, src http.Header, node NodeConfig) {
 	if src != nil {
+		// Strip RFC 7230 §6.1 dynamic hop-by-hop headers declared via Connection.
+		var dynamicHop map[string]struct{}
+		for _, connVal := range src.Values("Connection") {
+			for _, tok := range strings.Split(connVal, ",") {
+				if name := strings.ToLower(strings.TrimSpace(tok)); name != "" {
+					if dynamicHop == nil {
+						dynamicHop = make(map[string]struct{})
+					}
+					dynamicHop[name] = struct{}{}
+				}
+			}
+		}
 		for k, vals := range src {
-			if isHopByHopHeader(k) ||
+			lk := strings.ToLower(strings.TrimSpace(k))
+			if isHopByHopHeader(lk) ||
 				strings.EqualFold(k, "Authorization") ||
 				strings.EqualFold(k, "Cookie") ||
 				strings.EqualFold(k, "Host") ||
 				strings.EqualFold(k, "Accept-Encoding") ||
 				strings.EqualFold(k, HeaderHubForwarded) ||
-				strings.EqualFold(k, HeaderHubToken) {
+				strings.EqualFold(k, HeaderHubToken) ||
+				strings.EqualFold(k, HeaderHubURL) ||
+				strings.EqualFold(k, HeaderHubNodeID) {
+				continue
+			}
+			if _, isDyn := dynamicHop[lk]; isDyn {
 				continue
 			}
 			for _, v := range vals {
@@ -66,6 +84,8 @@ func (h *Hub) applyNodeHeaders(dst http.Header, src http.Header, node NodeConfig
 	}
 	if adv := NormalizeBaseURL(h.opts.AdvertiseURL); adv != "" {
 		dst.Set(HeaderHubURL, adv)
+	} else {
+		dst.Del(HeaderHubURL)
 	}
 }
 

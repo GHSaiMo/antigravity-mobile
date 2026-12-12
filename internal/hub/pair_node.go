@@ -291,7 +291,33 @@ func isLocalAdminCaller(r *http.Request) bool {
 	return false
 }
 
+// sanitizeHubDisplayName strips ANSI/control/BiDi characters from an untrusted LAN Hub display name
+// so printing it to a terminal cannot inject escape sequences or spoof confirmation prompts.
+func sanitizeHubDisplayName(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	count := 0
+	for _, r := range raw {
+		if r == '\t' {
+			r = ' '
+		}
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) ||
+			(r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) ||
+			r == 0x200e || r == 0x200f {
+			continue
+		}
+		b.WriteRune(r)
+		count++
+		if count >= 64 {
+			break
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
 func defaultPrintHubPairPrompt(hubName, requesterIP, formattedCode string) {
+	hubName = sanitizeHubDisplayName(hubName)
+	requesterIP = sanitizeHubDisplayName(requesterIP)
 	fmt.Println()
 	fmt.Println("  ==================================================================")
 	fmt.Print(i18n.Sprintf20(
@@ -322,6 +348,8 @@ func defaultPrintHubPairPrompt(hubName, requesterIP, formattedCode string) {
 }
 
 func defaultPrintHubPairApproved(hubName, hubID string) {
+	hubName = sanitizeHubDisplayName(hubName)
+	hubID = sanitizeHubDisplayName(hubID)
 	fmt.Print(i18n.Sprintf20(
 		"  ✅ 已授权 Hub「%s」(%s) 接入本机（可随时通过 `mgy hub links` 查看或 `mgy hub unlink` 吊销）\n",
 		"  ✅ 已授權 Hub「%s」(%s) 連線至本機（可隨時透過 `mgy hub links` 檢視或 `mgy hub unlink` 撤銷）\n",
@@ -421,7 +449,7 @@ func (a *NodeAgent) HandleHubPairRequest(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusBadRequest, "hub_id is required")
 		return
 	}
-	hubName := strings.TrimSpace(req.HubName)
+	hubName := sanitizeHubDisplayName(req.HubName)
 	if hubName == "" {
 		hubName = hubID
 	}
@@ -552,7 +580,7 @@ func (a *NodeAgent) HandleHubPairConfirm(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusBadRequest, "hub_id is required")
 		return
 	}
-	hubName := strings.TrimSpace(req.HubName)
+	hubName := sanitizeHubDisplayName(req.HubName)
 	if hubName == "" {
 		hubName = hubID
 	}
@@ -827,7 +855,8 @@ func (a *NodeAgent) UpsertHubLink(link HubLink) error {
 	if link.HubID == "" || link.NodeToken == "" {
 		return fmt.Errorf("hub_id and node_token are required")
 	}
-	if strings.TrimSpace(link.HubName) == "" {
+	link.HubName = sanitizeHubDisplayName(link.HubName)
+	if link.HubName == "" {
 		link.HubName = link.HubID
 	}
 	if link.PairedAt.IsZero() {

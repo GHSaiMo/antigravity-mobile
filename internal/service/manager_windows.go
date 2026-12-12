@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -191,9 +192,9 @@ func (m *windowsManager) Install(ctx context.Context, cfg InstallConfig) (Instal
 			_ = RemoveWindowsUserServiceSpec(norm.DataDir)
 			note = "Standard-user mode: installed via Task Scheduler (LeastPrivilege + AtLogOn headless, no Admin required). Run as Administrator for pre-logon S4U startup."
 		} else {
-			// Guard: if an elevated Scheduled Task already exists and we failed to overwrite it without Admin,
+			// Guard: if an elevated Scheduled Task already exists (readable or access-denied without Admin),
 			// refuse to add a second HKCU Run entry that would race on login.
-			if _, qErr := m.queryTaskXML(ctx); qErr == nil {
+			if _, qErr := m.queryTaskXML(ctx); qErr == nil || errors.Is(qErr, ErrElevationRequired) {
 				return InstallResult{}, fmt.Errorf("%w: existing elevated scheduled task cannot be updated without Administrator rights (%v)", ErrElevationRequired, taskErr)
 			}
 
@@ -311,6 +312,9 @@ func (m *windowsManager) grantTaskUserExecuteACL(ctx context.Context, userID str
 
 func (m *windowsManager) Uninstall(ctx context.Context) (bool, error) {
 	_, taskErr := m.queryTaskXML(ctx)
+	if errors.Is(taskErr, ErrElevationRequired) {
+		return false, fmt.Errorf("%w: existing elevated scheduled task cannot be uninstalled without Administrator rights", ErrElevationRequired)
+	}
 	hasTask := taskErr == nil
 	hasHKCU, _ := m.hasHKCURunFallback()
 	_, specErr := LoadWindowsUserServiceSpec(m.dataDir)
@@ -364,6 +368,8 @@ func (m *windowsManager) Start(ctx context.Context) error {
 			return fmt.Errorf("schtasks /run failed: %w (%s)", err, strings.TrimSpace(out))
 		}
 		return nil
+	} else if errors.Is(err, ErrElevationRequired) {
+		return fmt.Errorf("%w: existing elevated scheduled task cannot be started without Administrator rights", ErrElevationRequired)
 	}
 	if ok, _ := m.hasHKCURunFallback(); ok {
 		m.activeBackend = windowsBackendHKCURun
@@ -395,6 +401,8 @@ func (m *windowsManager) Stop(ctx context.Context) error {
 			time.Sleep(250 * time.Millisecond)
 		}
 		return nil
+	} else if errors.Is(err, ErrElevationRequired) {
+		return fmt.Errorf("%w: existing elevated scheduled task cannot be stopped without Administrator rights", ErrElevationRequired)
 	}
 	if ok, _ := m.hasHKCURunFallback(); ok {
 		m.activeBackend = windowsBackendHKCURun
@@ -405,6 +413,9 @@ func (m *windowsManager) Stop(ctx context.Context) error {
 
 func (m *windowsManager) Restart(ctx context.Context) error {
 	_, taskErr := m.queryTaskXML(ctx)
+	if errors.Is(taskErr, ErrElevationRequired) {
+		return fmt.Errorf("%w: existing elevated scheduled task cannot be restarted without Administrator rights", ErrElevationRequired)
+	}
 	hasHKCU, _ := m.hasHKCURunFallback()
 	if taskErr != nil && !hasHKCU {
 		return ErrNotInstalled
@@ -426,6 +437,9 @@ func (m *windowsManager) Status(ctx context.Context) (Status, error) {
 	}
 
 	rawXML, err := m.queryTaskXML(ctx)
+	if errors.Is(err, ErrElevationRequired) {
+		return Status{}, fmt.Errorf("%w: existing elevated scheduled task cannot be inspected without Administrator rights", ErrElevationRequired)
+	}
 	if err == nil {
 		m.activeBackend = windowsBackendTaskScheduler
 		st.Installed = true
@@ -682,7 +696,25 @@ func (m *windowsManager) queryTaskXML(ctx context.Context) ([]byte, error) {
 	cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	cmd := procutil.HideWindow(exec.CommandContext(cctx, "schtasks.exe", "/query", "/tn", m.taskName, "/xml"))
-	return cmd.Output()
+	out, err := cmd.Output()
+	if err == nil {
+		return out, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && IsWindowsTaskAccessDenied(string(exitErr.Stderr)) {
+		return nil, fmt.Errorf("%w: schtasks /query denied: %s", ErrElevationRequired, strings.TrimSpace(string(exitErr.Stderr)))
+	}
+	// Fallback COM check: localized Windows error messages may not match English/CJK strings,
+	// while Schedule.Service HRESULT 0x80070005 unambiguously reports ACCESS_DENIED.
+	if !isWindowsElevated() {
+		encoded := EncodePowerShellCommand(BuildWindowsTaskStateCOMScript(m.taskName))
+		if comOut, comErr := runHiddenStdout(ctx, 8*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded); comErr == nil {
+			if IsWindowsTaskAccessDenied(comOut) {
+				return nil, fmt.Errorf("%w: Task Scheduler COM reported ACCESS_DENIED", ErrElevationRequired)
+			}
+		}
+	}
+	return nil, err
 }
 
 // IsWindowsScheduledTaskRunning reports whether the named Windows Task Scheduler task

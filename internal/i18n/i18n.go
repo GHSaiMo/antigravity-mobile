@@ -51,30 +51,30 @@ func Init(override string) {
 	defer mu.Unlock()
 
 	if raw := strings.TrimSpace(override); raw != "" && !strings.EqualFold(raw, "auto") && !strings.EqualFold(raw, "system") {
-		if native := cleanNativeLocaleTag(raw); native != "" {
-			activeNativeLocale = native
-		} else {
-			activeNativeLocale = LangEn
-		}
 		if norm := normalizeLang(raw); norm != "" {
 			activeLang = norm
 		} else {
 			activeLang = LangEn
+		}
+		if native := cleanNativeLocaleTag(raw); native != "" {
+			activeNativeLocale = native
+		} else {
+			activeNativeLocale = activeLang
 		}
 		return
 	}
 
 	for _, envKey := range []string{"MGY_LANG", "MULTIGRAVITY_LANG"} {
 		if raw := strings.TrimSpace(os.Getenv(envKey)); raw != "" && !strings.EqualFold(raw, "auto") && !strings.EqualFold(raw, "system") {
-			if native := cleanNativeLocaleTag(raw); native != "" {
-				activeNativeLocale = native
-			} else {
-				activeNativeLocale = LangEn
-			}
 			if norm := normalizeLang(raw); norm != "" {
 				activeLang = norm
 			} else {
 				activeLang = LangEn
+			}
+			if native := cleanNativeLocaleTag(raw); native != "" {
+				activeNativeLocale = native
+			} else {
+				activeNativeLocale = activeLang
 			}
 			return
 		}
@@ -116,15 +116,15 @@ func SetLang(lang string) {
 func SetNativeLocale(locale string) {
 	mu.Lock()
 	defer mu.Unlock()
-	if native := cleanNativeLocaleTag(locale); native != "" {
-		activeNativeLocale = native
-	} else {
-		activeNativeLocale = LangEn
-	}
 	if norm := normalizeLang(locale); norm != "" {
 		activeLang = norm
 	} else {
 		activeLang = LangEn
+	}
+	if native := cleanNativeLocaleTag(locale); native != "" {
+		activeNativeLocale = native
+	} else {
+		activeNativeLocale = activeLang
 	}
 }
 
@@ -1246,6 +1246,32 @@ func CleanLocaleTag(raw string) string {
 	return cleanNativeLocaleTag(raw)
 }
 
+func isASCIIAlpha(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIIAlphaNum(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+			return false
+		}
+	}
+	return true
+}
+
 func cleanNativeLocaleTag(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -1264,13 +1290,16 @@ func cleanNativeLocaleTag(raw string) string {
 	s = strings.ReplaceAll(s, "_", "-")
 	parts := strings.Split(s, "-")
 	var cleaned []string
-	for i, part := range parts {
+	for _, part := range parts {
 		part = strings.TrimSpace(part)
 		if part == "" {
-			continue
+			return ""
 		}
-		switch {
-		case i == 0:
+		if len(cleaned) == 0 {
+			// Primary BCP-47 language subtag: strictly 2..8 ASCII letters.
+			if len(part) < 2 || len(part) > 8 || !isASCIIAlpha(part) {
+				return ""
+			}
 			primary := strings.ToLower(part)
 			// Canonicalize deprecated ISO 639-1 subtags ("in" -> "id", "iw" -> "he", e.g. Android/Java "in-ID", "iw-IL").
 			if primary == "in" {
@@ -1279,14 +1308,21 @@ func cleanNativeLocaleTag(raw string) string {
 				primary = LangHe
 			}
 			cleaned = append(cleaned, primary)
-		case len(part) == 4:
+			continue
+		}
+		// Subsequent BCP-47 subtags: strictly 1..8 ASCII alphanumerics.
+		if len(part) < 1 || len(part) > 8 || !isASCIIAlphaNum(part) {
+			return ""
+		}
+		switch {
+		case len(part) == 4 && isASCIIAlpha(part):
 			// BCP-47 script subtag (e.g. Hans, Hant, Latn)
 			cleaned = append(cleaned, strings.ToUpper(part[:1])+strings.ToLower(part[1:]))
-		case len(part) == 2:
+		case len(part) == 2 && isASCIIAlpha(part):
 			// ISO 3166-1 alpha-2 region subtag (e.g. FR, KR, CN, TW, US, JP, BR)
 			cleaned = append(cleaned, strings.ToUpper(part))
 		default:
-			cleaned = append(cleaned, part)
+			cleaned = append(cleaned, strings.ToLower(part))
 		}
 	}
 	if len(cleaned) == 0 {
