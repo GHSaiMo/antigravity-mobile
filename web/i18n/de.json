@@ -1,5 +1,9 @@
 {
   "dict": {
+    "机器翻译": "Maschinelle Übersetzung",
+    "免费免密钥": "Kostenlos, ohne Schlüssel",
+    "选填": "Optional",
+    "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Bei leerer Base URL gilt Free für Schlüssel mit der Endung :fx, sonst Pro.",
     "1": "1",
     "2": "2",
     "桌面端: --": "Desktop: --",

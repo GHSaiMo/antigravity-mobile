@@ -1,5 +1,9 @@
 {
   "dict": {
+    "机器翻译": "Terjemahan mesin",
+    "免费免密钥": "Percuma, tanpa kunci",
+    "选填": "Pilihan",
+    "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Jika Base URL kosong, kunci berakhir dengan :fx menggunakan Free, yang lain menggunakan Pro.",
     "1": "1",
     "2": "2",
     "桌面端: --": "Desktop: --",

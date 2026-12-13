@@ -1921,6 +1921,7 @@ function initApp() {
     isFetchingModels: false,
     fetchModelsController: null,
     engineDraft: {
+      draftVersion: 0,
       target: "assist", // "assist" | "translate"
       mode: "openai",
       baseUrl: "",
@@ -3023,7 +3024,23 @@ function initApp() {
     return spec?.name || id;
   }
 
-  function getAIAssistProvidersWeb() {
+  const aiAssistHeaders = { "X-MGY-AI-Assist-Capabilities": "translation-providers-v1" };
+
+  function getAIAssistProvidersWeb(target = "assist") {
+    return allAIAssistProvidersWeb().filter((spec) => target === "translate" || !spec.translationOnly);
+  }
+
+  function engineSpecWeb(draft) {
+    return getAIAssistProvidersWeb(draft.target).find((spec) => spec.id === draft.mode);
+  }
+
+  function activeMachineNameWeb() {
+    if (!aiAssistState.translateAvailable) return "";
+    const spec = aiAssistState.providers.find((item) => item.id === aiAssistState.prefs.translateEngineMode);
+    return spec?.translationOnly ? spec.name || aiAssistState.translateModelName || spec.id : "";
+  }
+
+  function allAIAssistProvidersWeb() {
     if (Array.isArray(aiAssistState.providers) && aiAssistState.providers.length > 0) {
       return aiAssistState.providers;
     }
@@ -3072,14 +3089,32 @@ function initApp() {
         supportsModelFetch: false,
         requiresApiKey: false,
       },
-    ];
+    ].map(normalizeProviderWeb);
+  }
+
+  function normalizeProviderWeb(spec) {
+    const custom = spec.id !== "builtin";
+    return {
+      ...spec,
+      translationOnly: spec.translationOnly === true,
+      usesModel: spec.usesModel ?? custom,
+      usesBaseUrl: spec.usesBaseUrl ?? custom,
+      acceptsApiKey: spec.acceptsApiKey ?? custom,
+    };
   }
 
   function originSlotKeyWeb(mode, baseUrl) {
     const m = String(mode || "").trim().toLowerCase() || "openai";
     if (m === "builtin" || m === "inherit") return "";
-    const providers = getAIAssistProvidersWeb();
+    const providers = allAIAssistProvidersWeb();
     const spec = providers.find((item) => item.id === m);
+    if (!spec?.acceptsApiKey) return "";
+    if (m === "deepl" && !String(baseUrl || "").trim()) {
+      const slots = aiAssistState.savedKeySlots;
+      const free = "deepl|https://api-free.deepl.com";
+      const pro = "deepl|https://api.deepl.com";
+      return slots[free] && !slots[pro] ? free : pro;
+    }
     const fallbackUrl = spec?.defaultBaseUrl || (
       m === "gemini" ? "https://generativelanguage.googleapis.com"
         : m === "openai" ? "https://api.openai.com/v1"
@@ -3104,8 +3139,17 @@ function initApp() {
     }
   }
 
-  function getSavedMaskedKeyForSlotWeb(mode, baseUrl, target = "assist") {
-    const slot = originSlotKeyWeb(mode, baseUrl);
+  function clearKeySlotWeb(mode, baseUrl) {
+    // 激活的 DeepL 清空地址再删密钥时，网关按原地址删；普通保存仍按 Free/Pro 自动选择。
+    if (mode === "deepl" && !String(baseUrl || "").trim() && aiAssistState.prefs.translateEngineMode === mode) {
+      baseUrl = aiAssistState.prefs.translateCustomBaseUrl || "https://api.deepl.com";
+    }
+    return originSlotKeyWeb(mode, baseUrl);
+  }
+
+  function getSavedMaskedKeyForSlotWeb(mode, baseUrl, target = "assist", useActiveFallback = true) {
+    if (!getAIAssistProvidersWeb(target).some((spec) => spec.id === mode && spec.acceptsApiKey)) return "";
+    const slot = useActiveFallback ? clearKeySlotWeb(mode, baseUrl) : originSlotKeyWeb(mode, baseUrl);
     const slots = aiAssistState.savedKeySlots || {};
     if (slot && typeof slots[slot] === "string" && slots[slot].trim()) {
       return slots[slot].trim();
@@ -3113,7 +3157,7 @@ function initApp() {
     if (Object.keys(slots).length === 0) {
       if (target === "translate" && aiAssistState.translateHasCustomApiKey) {
         const activeMode = String(aiAssistState.prefs.translateEngineMode || "").trim().toLowerCase();
-        const activeSlot = originSlotKeyWeb(activeMode, aiAssistState.prefs.translateCustomBaseUrl);
+        const activeSlot = clearKeySlotWeb(activeMode, aiAssistState.prefs.translateCustomBaseUrl);
         if (slot && slot === activeSlot) {
           return aiAssistState.translateMaskedApiKey || "••••••••";
         }
@@ -3196,6 +3240,8 @@ function initApp() {
       if (!includeResolved) return followShort;
       return `${followShort} · ${getEngineSummaryLabelWeb()}`;
     }
+    const machineName = activeMachineNameWeb();
+    if (machineName) return machineName;
     if (aiAssistState.translateUsingCustomEngine) {
       const m = String(aiAssistState.prefs.translateCustomModel || "").trim();
       if (m) return m;
@@ -3250,9 +3296,9 @@ function initApp() {
     aiAssistState.translateMaskedApiKey = hasV2Tr ? (typeof data.translateMaskedApiKey === "string" ? data.translateMaskedApiKey : "") : aiAssistState.maskedApiKey;
     aiAssistState.translateModelName = hasV2Tr ? (typeof data.translateModelName === "string" ? data.translateModelName : (typeof data.translateModelId === "string" ? data.translateModelId : "")) : aiAssistState.modelName;
     if (Array.isArray(data.providers) && data.providers.length > 0) {
-      aiAssistState.providers = data.providers;
+      aiAssistState.providers = data.providers.map(normalizeProviderWeb);
     }
-    if (!aiAssistState.engineDraft.dirty) {
+    if (!aiAssistState.engineDraft.dirty && !aiAssistState.engineDraft.busy) {
       if (aiAssistState.engineDraft.target === "translate") {
         aiAssistState.engineDraft.mode = String(aiAssistState.prefs.translateEngineMode || "").trim().toLowerCase() || "inherit";
         aiAssistState.engineDraft.baseUrl = aiAssistState.prefs.translateCustomBaseUrl || "";
@@ -3370,7 +3416,8 @@ function initApp() {
       } else if (aiAssistState.translateUsingCustomEngine && String(p.translateEngineMode || "").trim()) {
         label = p4("自有 API", "自訂 API", "Custom API", "カスタム API", "Özel API", "API tùy chỉnh", "사용자 지정 API", "API própria", "Свой API", "API propia", "Eigene API", "API personnalisée", "API Kustom", "API กำหนดเอง", "API personalizzata", "Własne API", "API مخصص", "Власний API", "API מותאם", "API Tersuai");
       }
-      smartTrSummaryEl.textContent = label;
+      const machineName = activeMachineNameWeb();
+      smartTrSummaryEl.textContent = machineName ? (count ? `${machineName} · ${label}` : machineName) : label;
     }
 
     const translationSection = document.getElementById("ai-assist-translation-section");
@@ -3955,6 +4002,9 @@ function initApp() {
             "המנוע הראשי של עוזר AI טרם הוגדר. הקישו למעלה כדי להגדיר אותו או לבחור ערוץ תרגום נפרד.",
             "Enjin utama Pembantu AI belum dikonfigurasi. Ketik di atas untuk mengaturnya atau pilih saluran terjemahan berasingan."
           );
+      } else if (activeMachineNameWeb()) {
+        const spec = aiAssistState.providers.find((item) => item.id === trMode);
+        trFooter.textContent = [activeMachineNameWeb(), spec.notice].filter(Boolean).join(" · ");
       } else if (aiAssistState.translateUsingCustomEngine) {
         const activeName = aiAssistState.translateModelName || p4("自定义引擎", "自訂引擎", "Custom", "カスタム", "Özel", "Tùy chỉnh", "사용자 지정", "Personalizado", "Свой движок", "Personalizado", "Eigene API", "API personnalisée", "Kustom", "กำหนดเอง", "Personalizzata", "Własne API", "مخصص", "Власний API", "מותאם אישית", "Tersuai");
         trFooter.textContent = p4(
@@ -4029,6 +4079,15 @@ function initApp() {
     }
 
     renderAIAssistEngineSubpage();
+  }
+
+  function editEngineDraftWeb() {
+    const draft = aiAssistState.engineDraft;
+    draft.draftVersion++;
+    draft.dirty = true;
+    draft.feedbackOk = null;
+    draft.feedbackMsg = "";
+    draft.feedbackLatencyMs = 0;
   }
 
   function invalidateRemoteModelsWeb() {
@@ -4107,10 +4166,8 @@ function initApp() {
         btn.appendChild(check);
       }
       btn.addEventListener("click", () => {
-        aiAssistState.engineDraft.dirty = true;
+        editEngineDraftWeb();
         aiAssistState.engineDraft.model = item.id || "";
-        aiAssistState.engineDraft.feedbackOk = null;
-        aiAssistState.engineDraft.feedbackMsg = "";
         const modelInput = document.getElementById("settings-ai-model-input");
         if (modelInput) modelInput.value = aiAssistState.engineDraft.model;
         renderAIAssistEngineSubpage();
@@ -4124,7 +4181,8 @@ function initApp() {
 
   async function fetchRemoteModelsWeb(openDialogOnSuccess = true) {
     const draft = aiAssistState.engineDraft;
-    if (draft.mode === "builtin" || draft.mode === "inherit") return;
+    const spec = engineSpecWeb(draft);
+    if (!spec?.usesModel || !spec.supportsModelFetch) return;
     if (aiAssistState.fetchModelsController) {
       try { aiAssistState.fetchModelsController.abort(); } catch (_) {}
     }
@@ -4144,7 +4202,7 @@ function initApp() {
       if (k) payload.customApiKey = k;
       const resp = await fetch("/gateway/ai-assist/models", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...aiAssistHeaders, "Content-Type": "application/json" },
         body: JSON.stringify(payload),
         signal: controller.signal,
       });
@@ -4188,20 +4246,23 @@ function initApp() {
     if (!root) return;
     const draft = aiAssistState.engineDraft;
     const isTr = draft.target === "translate";
-    const providers = getAIAssistProvidersWeb();
-    const spec = providers.find((item) => item.id === draft.mode) || providers[0];
+    const providers = getAIAssistProvidersWeb(draft.target);
+    const unavailable = !isTr && !providers.length;
+    const spec = providers.find((item) => item.id === draft.mode);
     const currentSlot = originSlotKeyWeb(draft.mode, draft.baseUrl);
     const slotMasked = getSavedMaskedKeyForSlotWeb(draft.mode, draft.baseUrl, draft.target);
     const hasCachedForSlot = aiAssistState.remoteModels.length > 0 && aiAssistState.remoteModelsSlotKey === currentSlot;
 
     const selectEl = document.getElementById("settings-ai-engine-mode");
     if (selectEl) {
+      selectEl.disabled = unavailable;
       const labeled = [];
       if (isTr) {
         labeled.push({ id: "inherit", label: getFollowAssistOptionLabelWeb() });
       }
       for (const x of providers) {
-        labeled.push({ id: x.id, label: localizeAIAssistProviderNameWeb(x) });
+        const tag = x.translationOnly ? (x.acceptsApiKey ? t("机器翻译") : t("免费免密钥")) : "";
+        labeled.push({ id: x.id, label: localizeAIAssistProviderNameWeb(x) + (tag ? ` · ${tag}` : "") });
       }
       const sig = `${isTr ? "tr" : "as"}|${labeled.map((x) => `${x.id}:${x.label}`).join("|")}`;
       if (selectEl.dataset.providersSig !== sig) {
@@ -4221,14 +4282,15 @@ function initApp() {
 
     const activeModelEl = document.getElementById("settings-ai-engine-active-model");
     if (activeModelEl) {
-      activeModelEl.textContent = isTr ? getTranslateEngineSummaryLabelWeb(true) : getEngineSummaryLabelWeb();
+      activeModelEl.textContent = unavailable ? t("不可用") : isTr ? getTranslateEngineSummaryLabelWeb(true) : getEngineSummaryLabelWeb();
     }
 
     const builtinNoticeEl = document.getElementById("ai-engine-builtin-notice");
     if (builtinNoticeEl) {
-      const showBuiltinNotice = draft.mode === "builtin";
-      builtinNoticeEl.classList.toggle("hidden", !showBuiltinNotice);
-      if (showBuiltinNotice) {
+      const hint = spec?.id === "deepl" ? t("Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。") : "";
+      builtinNoticeEl.textContent = unavailable ? `${t("服务商")} · ${t("不可用")}` : [spec?.notice, hint].filter(Boolean).join(" ");
+      builtinNoticeEl.classList.toggle("hidden", !builtinNoticeEl.textContent && draft.mode !== "builtin");
+      if (spec?.id === "builtin" && !spec.notice) {
         builtinNoticeEl.textContent = p4AI(
           "说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。",
           "說明：Antigravity 內建引擎透過本機 language_server 的 GetModelResponse RPC 呼叫輕量模型執行翻譯／推理，會消耗少量 Antigravity 訂閱額度。如果您擔心額度或帳號風控風險，建議選擇 OpenAI 相容、Gemini 或 Anthropic 等自訂推理／翻譯引擎。",
@@ -4372,16 +4434,16 @@ function initApp() {
       ? savedTrMode === "builtin"
       : String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() === "builtin";
     if (switchWrap) {
-      switchWrap.classList.toggle("hidden", !(draft.mode === "builtin" && !savedIsBuiltin));
+      switchWrap.classList.toggle("hidden", !(spec?.id === "builtin" && !savedIsBuiltin));
     }
     if (switchBtn) {
-      switchBtn.disabled = draft.busy;
+      switchBtn.disabled = unavailable || draft.busy;
       switchBtn.textContent = p4AI("切换为 Antigravity 内置通道", "切換為 Antigravity 內建通道", "Use Antigravity Built-in", "Antigravity 内蔵を使用する", "Antigravity Yerleşik Kullan", "Dùng kênh tích hợp Antigravity", "Antigravity 내장 사용", "Usar integrado ao Antigravity", "Использовать встроенный Antigravity", "Usar integrado en Antigravity", "Antigravity integriert nutzen", "Utiliser Antigravity intégré", "Gunakan bawaan Antigravity", "ใช้ Antigravity ในตัว", "Usa Antigravity integrato", "Użyj wbudowanego Antigravity", "استخدام Antigravity المدمج", "Використовувати вбудований Antigravity", "שימוש ב-Antigravity מובנה", "Guna Antigravity Terbina Dalam");
     }
 
     const draftNoteEl = document.getElementById("settings-ai-engine-draft-note");
     if (draftNoteEl) {
-      draftNoteEl.classList.toggle("hidden", showFollowBox && savedIsInherit);
+      draftNoteEl.classList.toggle("hidden", unavailable || (showFollowBox && savedIsInherit));
       draftNoteEl.textContent = p4AI(
         "切换服务商仅编辑草稿，不会自动覆盖网关配置；确认后点击下方按钮保存生效。",
         "切換服務商僅編輯草稿，不會自動覆寫閘道設定；確認後點擊下方按鈕儲存生效。",
@@ -4407,12 +4469,22 @@ function initApp() {
     }
 
     const customWrap = document.getElementById("ai-engine-custom-fields");
-    if (customWrap) customWrap.classList.toggle("hidden", draft.mode === "builtin" || draft.mode === "inherit");
+    if (customWrap) customWrap.classList.toggle("hidden", !spec || draft.mode === "builtin");
+    const hideForm = !spec?.usesModel && !spec?.usesBaseUrl && !spec?.acceptsApiKey;
+    document.getElementById("ai-engine-form-title")?.classList.toggle("hidden", hideForm);
+    document.getElementById("ai-engine-form")?.classList.toggle("hidden", hideForm);
+    document.getElementById("ai-engine-key-field")?.classList.toggle("hidden", !spec?.acceptsApiKey);
+    document.getElementById("ai-engine-url-field")?.classList.toggle("hidden", !spec?.usesBaseUrl);
+    document.getElementById("ai-engine-model-field")?.classList.toggle("hidden", !spec?.usesModel);
+    const keyLabel = document.getElementById("ai-engine-key-label");
+    const urlLabel = document.getElementById("ai-engine-url-label");
+    if (keyLabel) keyLabel.textContent = spec?.translationOnly ? `API Key · ${spec.requiresApiKey ? t("必填") : t("选填")}` : "API Key";
+    if (urlLabel) urlLabel.textContent = spec?.id === "deeplx" ? `Base URL · ${t("必填")}` : "Base URL";
 
     // Endpoint presets
     const presetsWrap = document.getElementById("ai-engine-presets-wrap");
     const presetsList = document.getElementById("ai-engine-presets-list");
-    const presets = Array.isArray(spec?.endpointPresets) ? spec.endpointPresets : [];
+    const presets = spec?.usesBaseUrl && Array.isArray(spec.endpointPresets) ? spec.endpointPresets : [];
     if (presetsWrap) presetsWrap.classList.toggle("hidden", presets.length === 0);
     if (presetsList) {
       presetsList.textContent = "";
@@ -4423,7 +4495,7 @@ function initApp() {
         btn.className = "ai-engine-pill" + (isActive ? " is-active" : "");
         btn.textContent = preset.label || preset.id;
         btn.addEventListener("click", () => {
-          draft.dirty = true;
+          editEngineDraftWeb();
           const slotSaved = getSavedSlotProfileWeb(draft.mode, preset.baseUrl || "", draft.target);
           draft.baseUrl = (slotSaved && slotSaved.baseUrl) ? slotSaved.baseUrl : (preset.baseUrl || "");
           const restoredModel = (slotSaved && slotSaved.model) ? slotSaved.model : (preset.defaultModel || "");
@@ -4486,7 +4558,7 @@ function initApp() {
       if (document.activeElement !== urlInput && urlInput.value !== draft.baseUrl) {
         urlInput.value = draft.baseUrl;
       }
-      urlInput.placeholder = spec?.defaultBaseUrl || "https://...";
+      urlInput.placeholder = spec?.id === "deepl" ? "Free / Pro" : spec?.defaultBaseUrl || "https://...";
     }
 
     const modelInput = document.getElementById("settings-ai-model-input");
@@ -4499,8 +4571,8 @@ function initApp() {
 
     const fetchBtn = document.getElementById("btn-ai-fetch-models");
     if (fetchBtn) {
-      fetchBtn.classList.toggle("hidden", !spec?.supportsModelFetch);
-      fetchBtn.disabled = aiAssistState.isFetchingModels;
+      fetchBtn.classList.toggle("hidden", !spec?.usesModel || !spec.supportsModelFetch);
+      fetchBtn.disabled = !spec?.usesModel || !spec.supportsModelFetch || aiAssistState.isFetchingModels;
       if (aiAssistState.isFetchingModels) {
         fetchBtn.textContent = p4AI("拉取中...", "取得中...", "Fetching...", "取得中...", "Getiriliyor...", "Đang tải...", "불러오는 중...", "Buscando...", "Загрузка...", "Obteniendo...", "Lädt...", "Chargement...", "Memuat...", "กำลังดึงข้อมูล...", "Caricamento...", "Pobieranie...", "جارٍ الجلب...", "Завантаження...", "טוען...", "Memuat...");
       } else if (hasCachedForSlot) {
@@ -4540,7 +4612,7 @@ function initApp() {
     const recList = document.getElementById("ai-engine-rec-models");
     if (recList) {
       recList.textContent = "";
-      const recs = Array.isArray(spec?.recommendedModels) ? spec.recommendedModels : [];
+      const recs = spec?.usesModel && Array.isArray(spec.recommendedModels) ? spec.recommendedModels : [];
       for (const rec of recs) {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -4548,10 +4620,8 @@ function initApp() {
         btn.className = "ai-engine-pill mono" + (isActive ? " is-active" : "");
         btn.textContent = rec;
         btn.addEventListener("click", () => {
-          draft.dirty = true;
+          editEngineDraftWeb();
           draft.model = rec;
-          draft.feedbackOk = null;
-          draft.feedbackMsg = "";
           if (modelInput) modelInput.value = rec;
           renderAIAssistEngineSubpage();
         });
@@ -4562,11 +4632,11 @@ function initApp() {
     const saveBtn = document.getElementById("btn-ai-engine-save");
     const saveTestBtn = document.getElementById("btn-ai-engine-save-test");
     if (saveBtn) {
-      saveBtn.disabled = draft.busy;
+      saveBtn.disabled = !spec || draft.busy;
       saveBtn.textContent = p4AI("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet", "Lưu", "저장", "Salvar", "Сохранить", "Guardar", "Speichern", "Enregistrer", "Simpan", "บันทึก", "Salva", "Zapisz", "حفظ", "Зберегти", "שמירה", "Simpan");
     }
     if (saveTestBtn) {
-      saveTestBtn.disabled = draft.busy;
+      saveTestBtn.disabled = !spec || draft.busy;
       saveTestBtn.textContent = draft.busy
         ? p4AI("测试中...", "測試中...", "Testing...", "テスト中...", "Test ediliyor...", "Đang kiểm tra...", "테스트 중...", "Testando...", "Проверка...", "Probando...", "Teste...", "Test en cours...", "Menguji...", "กำลังทดสอบ...", "Verifica...", "Testowanie...", "جارٍ الاختبار...", "Перевірка...", "בודק...", "Menguji...")
         : p4AI("保存并测试", "儲存並測試", "Save & Test", "保存してテスト", "Kaydet ve Test Et", "Lưu & Kiểm tra", "저장 및 테스트", "Salvar e testar", "Сохранить и тест", "Guardar y probar", "Speichern & testen", "Enregistrer et tester", "Simpan & Uji", "บันทึกและทดสอบ", "Salva e testa", "Zapisz i testuj", "حفظ واختبار", "Зберегти й перевірити", "שמירה ובדיקה", "Simpan & Uji");
@@ -4574,6 +4644,7 @@ function initApp() {
 
     const subFooter = document.getElementById("settings-ai-engine-sub-footer");
     if (subFooter) {
+      subFooter.classList.toggle("hidden", !spec?.acceptsApiKey);
       subFooter.textContent = p4AI(
         "API Key 仅保存在本机网关配置文件（~/.multigravity/ai_assist_prefs.json，权限 0600），按服务商与域名隔离存储且不回传明文；切换服务商或地址后需重新配置对应凭据。",
         "API Key 僅儲存在本機閘道設定檔（~/.multigravity/ai_assist_prefs.json，權限 0600），依服務商與網域隔離儲存且不回傳明文；切換服務商或端點位址後需重新設定對應憑證。",
@@ -4601,7 +4672,7 @@ function initApp() {
     const banner = document.getElementById("ai-engine-test-banner");
     if (banner) {
       if (draft.feedbackMsg) {
-        const suffix = draft.feedbackOk && draft.feedbackLatencyMs > 0 ? ` (${draft.feedbackLatencyMs} ms)` : "";
+        const suffix = draft.feedbackLatencyMs > 0 ? ` (${draft.feedbackLatencyMs} ms)` : "";
         banner.textContent = `${draft.feedbackOk ? "✓ " : "✕ "}${draft.feedbackMsg}${suffix}`;
         banner.classList.remove("hidden", "is-success", "is-error");
         banner.classList.add(draft.feedbackOk ? "is-success" : "is-error");
@@ -4614,6 +4685,19 @@ function initApp() {
   async function submitEnginePatchWeb(patchObj, isTest = false) {
     const draft = aiAssistState.engineDraft;
     if (draft.busy) return;
+    const spec = engineSpecWeb(draft);
+    if (!spec && !(draft.target === "translate" && draft.mode === "inherit")) return;
+    if (spec?.translationOnly) {
+      const missingUrl = spec.usesBaseUrl && !spec.defaultBaseUrl && !patchObj.translateCustomBaseUrl;
+      const missingKey = spec.requiresApiKey && patchObj.translateCustomApiKey === undefined &&
+        !getSavedMaskedKeyForSlotWeb(draft.mode, draft.baseUrl, draft.target, false);
+      if (missingUrl || missingKey) {
+        draft.feedbackOk = false;
+        draft.feedbackMsg = `${spec.name} · ${missingUrl ? "Base URL" : "API Key"} · ${t("必填")}`;
+        renderAIAssistEngineSubpage();
+        return;
+      }
+    }
     if (draft.target === "translate" && aiAssistState.engineSchemaVersion < 2 && draft.mode !== "inherit") {
       draft.feedbackOk = false;
       draft.feedbackMsg = p4AI(
@@ -4641,6 +4725,7 @@ function initApp() {
       renderAIAssistEngineSubpage();
       return;
     }
+    const draftVersion = draft.draftVersion;
     draft.busy = true;
     draft.feedbackOk = null;
     draft.feedbackMsg = "";
@@ -4649,6 +4734,21 @@ function initApp() {
 
     const res = await window.AIAssist.patch(patchObj, { optimistic: false });
     draft.busy = false;
+    if (draftVersion !== draft.draftVersion) {
+      if (res.ok && !draft.dirty) {
+        if (draft.target === "translate") {
+          draft.mode = String(aiAssistState.prefs.translateEngineMode || "").trim().toLowerCase() || "inherit";
+          draft.baseUrl = aiAssistState.prefs.translateCustomBaseUrl || "";
+          draft.model = aiAssistState.prefs.translateCustomModel || "";
+        } else {
+          draft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "openai";
+          draft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
+          draft.model = aiAssistState.prefs.customModel || "";
+        }
+      }
+      renderAIAssistEngineSubpage();
+      return;
+    }
     if (res.ok) {
       draft.apiKey = "";
       draft.dirty = false;
@@ -4666,7 +4766,7 @@ function initApp() {
       if (isTest && typeof res.data?.testOk === "boolean") {
         draft.feedbackOk = res.data.testOk;
         draft.feedbackLatencyMs = Number(res.data.testLatencyMs) || 0;
-        draft.feedbackMsg = res.data.testMessage || (
+        draft.feedbackMsg = res.data.testMessage || res.data.error || (
           res.data.testOk
             ? p4AI("连接测试成功", "連線測試成功", "Connection verified", "接続テストに成功しました", "Bağlantı doğrulandı", "Kiểm tra kết nối thành công", "연결 테스트에 성공했어요", "Conexão verificada", "Подключение проверено", "Conexión verificada", "Verbindung erfolgreich", "Connexion vérifiée", "Koneksi terverifikasi", "ทดสอบการเชื่อมต่อสำเร็จ", "Connessione verificata", "Połączenie zweryfikowane", "تم التحقق من الاتصال", "Підключення перевірено", "החיבור אומת", "Sambungan disahkan")
             : p4AI("连接测试失败", "連線測試失敗", "Connection test failed", "接続テストに失敗しました", "Bağlantı testi başarısız", "Kiểm tra kết nối thất bại", "연결 테스트에 실패했어요", "Falha no teste de conexão", "Ошибка проверки подключения", "Falló la prueba de conexión", "Verbindungstest fehlgeschlagen", "Échec du test de connexion", "Tes koneksi gagal", "ทดสอบการเชื่อมต่อไม่สำเร็จ", "Test di connessione fallito", "Test połączenia nieudany", "فشل اختبار الاتصال", "Помилка перевірки підключення", "בדיקת החיבור נכשלה", "Ujian sambungan gagal")
@@ -4734,6 +4834,7 @@ function initApp() {
     },
     mountEngineSubpage(target = "assist") {
       const normalizedTarget = target === "translate" ? "translate" : "assist";
+      aiAssistState.engineDraft.draftVersion++;
       aiAssistState.engineDraft.target = normalizedTarget;
       aiAssistState.engineDraft.dirty = false;
       aiAssistState.engineDraft.apiKey = "";
@@ -4755,6 +4856,7 @@ function initApp() {
       this.refresh();
     },
     unmountEngineSubpage() {
+      aiAssistState.engineDraft.draftVersion++;
       invalidateRemoteModelsWeb();
       aiAssistState.engineDraft.apiKey = "";
       aiAssistState.engineDraft.showKey = false;
@@ -4763,15 +4865,16 @@ function initApp() {
       if (dlg?.open) dlg.close();
     },
     async refresh(force = false) {
+      const reqGen = window.__MGY_AI_PREFS_GEN__ || 0;
       try {
         let data = null;
         if (typeof window.__MGY_FETCH_AI_PREFS__ === "function") {
           data = await window.__MGY_FETCH_AI_PREFS__(force);
         } else {
-          const resp = await fetch("/gateway/ai-assist/prefs");
+          const resp = await fetch("/gateway/ai-assist/prefs", { headers: aiAssistHeaders });
           if (resp && resp.ok) data = await resp.json();
         }
-        if (data) {
+        if (data && reqGen === (window.__MGY_AI_PREFS_GEN__ || 0)) {
           applyAIAssistStatusResponse(data);
         }
       } catch (_) {}
@@ -4789,12 +4892,12 @@ function initApp() {
       try {
         const resp = await fetch("/gateway/ai-assist/prefs", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { ...aiAssistHeaders, "Content-Type": "application/json" },
           body: JSON.stringify(patchObj),
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp || !resp.ok) {
-          const errMsg = data?.error || (typeof t === "function" ? t("同步失败，请稍后重试") : "同步失败，请稍后重试");
+          const errMsg = `HTTP ${resp.status} · ${data?.error || t("同步失败，请稍后重试")}`;
           if (optimistic) {
             aiAssistState.prefs = prev;
             syncAIAssistUI(errMsg);
@@ -4802,6 +4905,7 @@ function initApp() {
           }
           return { ok: false, error: errMsg, data };
         }
+        window.__MGY_AI_PREFS_GEN__ = (window.__MGY_AI_PREFS_GEN__ || 0) + 1;
         applyAIAssistStatusResponse(data);
         if (data && typeof data === "object") {
           window.__MGY_AI_PREFS_CACHE__ = { data, at: Date.now() };
@@ -5639,7 +5743,7 @@ function initApp() {
     const fallbackMode = draft.target === "translate" ? "inherit" : "openai";
     const newMode = String(e.target.value || fallbackMode).trim().toLowerCase() || fallbackMode;
     if (newMode === draft.mode) return;
-    draft.dirty = true;
+    editEngineDraftWeb();
     draft.mode = newMode;
     draft.apiKey = "";
     draft.showKey = false;
@@ -5650,10 +5754,10 @@ function initApp() {
       draft.baseUrl = "";
       draft.model = "";
     } else {
-      const spec = getAIAssistProvidersWeb().find((item) => item.id === newMode);
+      const spec = engineSpecWeb(draft);
       const saved = getSavedProfileWeb(newMode, draft.target);
-      draft.baseUrl = (saved && saved.baseUrl) ? saved.baseUrl : (spec?.defaultBaseUrl || "");
-      draft.model = (saved && saved.model) ? saved.model : (spec?.defaultModel || "");
+      draft.baseUrl = spec?.usesBaseUrl ? saved?.baseUrl || (newMode === "deepl" ? "" : spec.defaultBaseUrl || "") : "";
+      draft.model = spec?.usesModel ? saved?.model || spec.defaultModel || "" : "";
     }
     const keyInput = document.getElementById("settings-ai-api-key");
     const urlInput = document.getElementById("settings-ai-base-url");
@@ -5677,10 +5781,8 @@ function initApp() {
   });
 
   document.getElementById("settings-ai-api-key")?.addEventListener("input", (e) => {
-    aiAssistState.engineDraft.dirty = true;
+    editEngineDraftWeb();
     aiAssistState.engineDraft.apiKey = e.target.value || "";
-    aiAssistState.engineDraft.feedbackOk = null;
-    aiAssistState.engineDraft.feedbackMsg = "";
     renderAIAssistEngineSubpage();
   });
 
@@ -5691,39 +5793,34 @@ function initApp() {
 
   document.getElementById("btn-ai-engine-key-clear")?.addEventListener("click", () => {
     const draft = aiAssistState.engineDraft;
-    const patch = draft.target === "translate"
-      ? {
-          translateEngineMode: draft.mode,
-          translateCustomBaseUrl: String(draft.baseUrl || "").trim(),
-          translateCustomModel: String(draft.model || "").trim(),
-          translateCustomApiKey: "",
-        }
-      : {
-          engineMode: draft.mode,
-          customBaseUrl: String(draft.baseUrl || "").trim(),
-          customModel: String(draft.model || "").trim(),
-          customApiKey: "",
-        };
+    if (!getSavedMaskedKeyForSlotWeb(draft.mode, draft.baseUrl, draft.target)) return;
+    const patch = buildEngineSavePatchWeb(false);
+    patch[draft.target === "translate" ? "translateCustomApiKey" : "customApiKey"] = "";
+    if (draft.mode === "deepl" && !patch.translateCustomBaseUrl) {
+      const activeUrl = aiAssistState.prefs.translateEngineMode === "deepl"
+        ? String(aiAssistState.prefs.translateCustomBaseUrl || "").trim()
+        : "";
+      patch.translateCustomBaseUrl = activeUrl || clearKeySlotWeb("deepl", "").split("|")[1];
+    }
     submitEnginePatchWeb(patch, false);
   });
 
   document.getElementById("settings-ai-base-url")?.addEventListener("input", (e) => {
-    aiAssistState.engineDraft.dirty = true;
+    editEngineDraftWeb();
     aiAssistState.engineDraft.baseUrl = e.target.value || "";
     invalidateRemoteModelsWeb();
     renderAIAssistEngineSubpage();
   });
 
   document.getElementById("settings-ai-model-input")?.addEventListener("input", (e) => {
-    aiAssistState.engineDraft.dirty = true;
+    editEngineDraftWeb();
     aiAssistState.engineDraft.model = e.target.value || "";
-    aiAssistState.engineDraft.feedbackOk = null;
-    aiAssistState.engineDraft.feedbackMsg = "";
     renderAIAssistEngineSubpage();
   });
 
   document.getElementById("btn-ai-fetch-models")?.addEventListener("click", () => {
     const draft = aiAssistState.engineDraft;
+    if (!engineSpecWeb(draft)?.usesModel) return;
     const slot = originSlotKeyWeb(draft.mode, draft.baseUrl);
     if (aiAssistState.remoteModels.length > 0 && aiAssistState.remoteModelsSlotKey === slot) {
       const dlg = document.getElementById("dialog-ai-remote-models");
@@ -5741,12 +5838,11 @@ function initApp() {
     const isTr = draft.target === "translate";
     const k = String(draft.apiKey || "").trim();
     if (isTr) {
-      const patch = {
-        translateEngineMode: draft.mode === "inherit" ? "" : draft.mode,
-        translateCustomBaseUrl: String(draft.baseUrl || "").trim(),
-        translateCustomModel: String(draft.model || "").trim(),
-      };
-      if (k) patch.translateCustomApiKey = k;
+      const spec = engineSpecWeb(draft);
+      const patch = { translateEngineMode: draft.mode === "inherit" ? "" : draft.mode };
+      if (spec?.usesBaseUrl) patch.translateCustomBaseUrl = draft.baseUrl.trim();
+      if (spec?.usesModel) patch.translateCustomModel = draft.model.trim();
+      if (spec?.acceptsApiKey && k) patch.translateCustomApiKey = k;
       if (withTest) {
         patch.testConnection = true;
         patch.testTarget = "translate";
