@@ -1259,6 +1259,7 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 		}
 		var snapCopy map[string]json.RawMessage
 		var prevLocalIDs []string
+		var committedIDs []string
 		committed := false
 		h.mu.Lock()
 		if h.port == port && h.runGen == gen {
@@ -1283,6 +1284,10 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 				}
 				prevLocalIDs = append(prevLocalIDs, oldID)
 			}
+			committedIDs = make([]string, 0, len(staging))
+			for id := range staging {
+				committedIDs = append(committedIDs, id)
+			}
 			h.entriesByBackend[backendTypeLocal] = staging
 			merged := h.rebuildMergedEntriesLocked()
 			snapCopy = make(map[string]json.RawMessage, len(merged))
@@ -1294,7 +1299,7 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 		}
 		h.mu.Unlock()
 		if committed {
-			for id := range staging {
+			for _, id := range committedIDs {
 				ClearExternallyEvictedCascade(id)
 			}
 			if len(prevLocalIDs) > 0 {
