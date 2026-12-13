@@ -895,9 +895,24 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 	}
 
 	// 3. Pass 2: bounded concurrent FetchTrajectoryDetails (cap = 4)
+	fetchJobDetails := func(job watcherDetailJob) (*proxy.TrajectoryDetails, error) {
+		// 仅在稳态 RUNNING 且无后台任务/子代理/Swarm/待审批时允许走增量尾部拉取；
+		// 状态切换（RUNNING->IDLE、IDLE->RUNNING）与所有终态判定始终走完整 FetchTrajectoryDetails。
+		if job.status == "CASCADE_RUN_STATUS_RUNNING" &&
+			job.prevStatus == "CASCADE_RUN_STATUS_RUNNING" &&
+			!job.wasWaitingBg &&
+			!job.hasSubagent &&
+			!job.wasWaitingSwarm &&
+			!job.summaryNotFullyIdle &&
+			job.summaryBgTaskCount == 0 &&
+			job.prevPendingApprovalKey == "" {
+			return w.proxy.FetchTrajectoryDetailsForRunningWatcher(job.id, 250*time.Millisecond, job.status, job.steps)
+		}
+		return w.proxy.FetchTrajectoryDetails(job.id, 250*time.Millisecond)
+	}
 	results := make([]watcherDetailResult, len(jobs))
 	if len(jobs) == 1 {
-		d, fErr := w.proxy.FetchTrajectoryDetails(jobs[0].id, 250*time.Millisecond)
+		d, fErr := fetchJobDetails(jobs[0])
 		results[0] = watcherDetailResult{details: d, err: fErr}
 	} else {
 		sem := make(chan struct{}, watcherDetailFetchConcurrency)
@@ -908,7 +923,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
-				d, fErr := w.proxy.FetchTrajectoryDetails(jobs[i].id, 250*time.Millisecond)
+				d, fErr := fetchJobDetails(jobs[i])
 				results[i] = watcherDetailResult{details: d, err: fErr}
 			}(idx)
 		}

@@ -88,6 +88,68 @@ func PutHugeBuffer(buf *bytes.Buffer) {
 	hugeBufferPool.Put(buf)
 }
 
+// copyScratchPool 复用 32 KiB 临时读片，避免按上限读取响应体时触发 bytes.Buffer.ReadFrom 的超额倍增扩容。
+var copyScratchPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 32*1024)
+		return &b
+	},
+}
+
+// readUpToLimit 从 r 最多读取 limit 字节并写入 buf。
+// 相比 buf.ReadFrom(io.LimitReader(r, limit+1))，本函数不会在刚好读满 limit 字节时为探测多出的 1 字节
+// 触发 bytes.Buffer 翻倍扩容（避免 2 MiB 缓冲扩至 4 MiB+512 B 后被 hugeBufferPool 丢弃）。
+func readUpToLimit(buf *bytes.Buffer, r io.Reader, limit int64) (int64, error) {
+	if limit <= 0 {
+		return 0, nil
+	}
+	sp := copyScratchPool.Get().(*[]byte)
+	scratch := *sp
+	defer copyScratchPool.Put(sp)
+
+	var total int64
+	for total < limit {
+		want := len(scratch)
+		if rem := limit - total; rem < int64(want) {
+			want = int(rem)
+		}
+		n, err := r.Read(scratch[:want])
+		if n > 0 {
+			_, _ = buf.Write(scratch[:n])
+			total += int64(n)
+		}
+		if err != nil {
+			if err == io.EOF {
+				return total, nil
+			}
+			return total, err
+		}
+	}
+	return total, nil
+}
+
+// readOneByte 从 r 读取单字节用于溢出边界探测。
+// 相比 io.ReadFull(r, buf[:1])，本函数在底层 reader 同时返回 (1, nonEOFError) 时会保留错误，
+// 避免在临界字节处静默吞掉网络或解压校验失败。
+func readOneByte(r io.Reader) (byte, bool, error) {
+	var buf [1]byte
+	for {
+		n, err := r.Read(buf[:])
+		if n > 0 {
+			if err != nil && err != io.EOF {
+				return buf[0], true, err
+			}
+			return buf[0], true, nil
+		}
+		if err != nil {
+			if err == io.EOF {
+				return 0, false, nil
+			}
+			return 0, false, err
+		}
+	}
+}
+
 // gzipReaderPool pools gzip.Reader instances to eliminate repeated ~32KB decompression buffer allocations.
 var gzipReaderPool sync.Pool
 
