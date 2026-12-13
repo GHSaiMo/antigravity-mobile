@@ -45,30 +45,40 @@ public final class AgentEmbedCache: @unchecked Sendable {
         mcpContextCache.totalCostLimit = 4 * 1024 * 1024
     }
     
-    public func content(for src: String) -> String? {
-        cache.object(forKey: src as NSString) as String?
+    public static func cacheKey(src: String, cascadeId: String?) -> String {
+        let cid = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return "\(cid)|\(src)"
+    }
+
+    public func content(for src: String, cascadeId: String? = nil) -> String? {
+        let key = Self.cacheKey(src: src, cascadeId: cascadeId)
+        return cache.object(forKey: key as NSString) as String?
     }
     
-    public func insert(_ content: String, for src: String) {
-        cache.setObject(content as NSString, forKey: src as NSString, cost: max(1, content.utf8.count))
+    public func insert(_ content: String, for src: String, cascadeId: String? = nil) {
+        let key = Self.cacheKey(src: src, cascadeId: cascadeId)
+        cache.setObject(content as NSString, forKey: key as NSString, cost: max(1, content.utf8.count))
     }
 
-    public func mcpContext(for src: String) -> AgentEmbedMcpContext? {
-        mcpContextCache.object(forKey: src as NSString)?.value
+    public func mcpContext(for src: String, cascadeId: String? = nil) -> AgentEmbedMcpContext? {
+        let key = Self.cacheKey(src: src, cascadeId: cascadeId)
+        return mcpContextCache.object(forKey: key as NSString)?.value
     }
 
-    public func insertMcpContext(_ context: AgentEmbedMcpContext?, for src: String) {
+    public func insertMcpContext(_ context: AgentEmbedMcpContext?, for src: String, cascadeId: String? = nil) {
+        let key = Self.cacheKey(src: src, cascadeId: cascadeId)
         if let context, !context.isEmpty {
             let cost = max(1, context.serverName.utf8.count + context.toolName.utf8.count + context.toolInput.utf8.count + context.toolResult.utf8.count)
-            mcpContextCache.setObject(AgentEmbedMcpContextBox(context), forKey: src as NSString, cost: cost)
+            mcpContextCache.setObject(AgentEmbedMcpContextBox(context), forKey: key as NSString, cost: cost)
         } else {
-            mcpContextCache.removeObject(forKey: src as NSString)
+            mcpContextCache.removeObject(forKey: key as NSString)
         }
     }
     
-    public func remove(for src: String) {
-        cache.removeObject(forKey: src as NSString)
-        mcpContextCache.removeObject(forKey: src as NSString)
+    public func remove(for src: String, cascadeId: String? = nil) {
+        let key = Self.cacheKey(src: src, cascadeId: cascadeId)
+        cache.removeObject(forKey: key as NSString)
+        mcpContextCache.removeObject(forKey: key as NSString)
     }
 
     public func removeAll() {
@@ -142,7 +152,7 @@ public struct AgentEmbedView: View {
                 // Refresh Button
                 Button(action: {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    AgentEmbedCache.shared.remove(for: src)
+                    AgentEmbedCache.shared.remove(for: src, cascadeId: currentCascadeId)
                     reloadKey += 1
                     Task {
                         await loadHtmlContent()
@@ -284,7 +294,7 @@ public struct AgentEmbedView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
         )
-        .task(id: src) {
+        .task(id: AgentEmbedCache.cacheKey(src: src, cascadeId: currentCascadeId)) {
             await loadHtmlContent()
         }
         .sheet(isPresented: $isFullscreen) {
@@ -302,9 +312,9 @@ public struct AgentEmbedView: View {
     }
     
     private func loadHtmlContent() async {
-        if let cached = AgentEmbedCache.shared.content(for: src) {
+        if let cached = AgentEmbedCache.shared.content(for: src, cascadeId: currentCascadeId) {
             self.htmlContent = cached
-            self.mcpContext = AgentEmbedCache.shared.mcpContext(for: src)
+            self.mcpContext = AgentEmbedCache.shared.mcpContext(for: src, cascadeId: currentCascadeId)
             self.errorMessage = nil
             return
         }
@@ -330,8 +340,8 @@ public struct AgentEmbedView: View {
                 toolInput: resp.mcpToolInput ?? "",
                 toolResult: resp.mcpToolResult ?? ""
             )
-            AgentEmbedCache.shared.insert(resp.content, for: src)
-            AgentEmbedCache.shared.insertMcpContext(ctx.isEmpty ? nil : ctx, for: src)
+            AgentEmbedCache.shared.insert(resp.content, for: src, cascadeId: currentCascadeId)
+            AgentEmbedCache.shared.insertMcpContext(ctx.isEmpty ? nil : ctx, for: src, cascadeId: currentCascadeId)
             self.htmlContent = resp.content
             self.mcpContext = ctx.isEmpty ? nil : ctx
             self.errorMessage = nil
@@ -503,10 +513,16 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.disableZoomGestures()
         if context.coordinator.lastHtml != htmlContent ||
-            context.coordinator.lastReloadKey != reloadKey {
+            context.coordinator.lastReloadKey != reloadKey ||
+            context.coordinator.lastMcpContext != mcpContext ||
+            context.coordinator.lastEmbedSrc != embedSrc ||
+            context.coordinator.lastBoundCascadeId != boundCascadeId {
             context.coordinator.lastHtml = htmlContent
             context.coordinator.lastIsDark = isDark
             context.coordinator.lastReloadKey = reloadKey
+            context.coordinator.lastMcpContext = mcpContext
+            context.coordinator.lastEmbedSrc = embedSrc
+            context.coordinator.lastBoundCascadeId = boundCascadeId
             loadContent(into: uiView)
         } else if context.coordinator.lastIsDark != isDark {
             context.coordinator.lastIsDark = isDark
@@ -534,12 +550,18 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         var lastHtml: String = ""
         var lastIsDark: Bool = false
         var lastReloadKey: Int = 0
+        var lastMcpContext: AgentEmbedMcpContext? = nil
+        var lastEmbedSrc: String = ""
+        var lastBoundCascadeId: String = ""
         
         init(_ parent: AgentEmbedWebView) {
             self.parent = parent
             self.lastHtml = parent.htmlContent
             self.lastIsDark = parent.isDark
             self.lastReloadKey = parent.reloadKey
+            self.lastMcpContext = parent.mcpContext
+            self.lastEmbedSrc = parent.embedSrc
+            self.lastBoundCascadeId = parent.boundCascadeId
         }
         
         // MARK: - UIScrollViewDelegate (Disable Zooming)

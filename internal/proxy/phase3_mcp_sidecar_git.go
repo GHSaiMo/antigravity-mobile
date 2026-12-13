@@ -266,7 +266,7 @@ type mcpAppStepContext struct {
 	UpdatedAt      time.Time
 }
 
-const maxMcpAppStepCacheEntries = 256
+const maxMcpAppStepCacheEntries = 2048
 
 var (
 	mcpAppStepCacheMu sync.RWMutex
@@ -365,13 +365,19 @@ func lookupMcpAppStepContext(cascadeID, serverName, cleanURI string, stepIdx int
 
 	if cid != "" && hasStep && stepIdx >= 0 {
 		if v, ok := mcpAppStepCache["step:"+cid+":"+strconv.Itoa(stepIdx)]; ok {
-			return v, true
+			if v.ResourceURI == "" || strings.EqualFold(strings.TrimSpace(v.ResourceURI), uriKey) {
+				return v, true
+			}
 		}
+		// Never fall back across steps or conversations when cascade + step were explicitly requested.
+		return mcpAppStepContext{}, false
 	}
 	if cid != "" {
 		if v, ok := mcpAppStepCache["uri:"+cid+"|"+uriKey]; ok {
 			return v, true
 		}
+		// Never fall back to global latest entries when cascadeID is specified.
+		return mcpAppStepContext{}, false
 	}
 	if srv != "" {
 		if v, ok := mcpAppStepCache["latest:"+srv+"|"+uriKey]; ok {
@@ -384,39 +390,126 @@ func lookupMcpAppStepContext(cascadeID, serverName, cleanURI string, stepIdx int
 	return mcpAppStepContext{}, false
 }
 
+// rehydrateMcpAppStepContext refills mcpAppStepCache for cascadeID on cache miss
+// (e.g. after gateway restart or LRU eviction). It first scans the in-memory trajectory
+// cache without issuing an upstream RPC (avoiding ParseTrajectoryDetailsCached's fast
+// path skipping cacheMcpAppStepContexts), then falls back to a bounded upstream fetch
+// when the trajectory is absent, stale, or missing the requested step index.
+func (p *Proxy) rehydrateMcpAppStepContext(ctx context.Context, cascadeID, serverName, cleanURI string, stepIdx int, hasStep bool) (mcpAppStepContext, bool) {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		return mcpAppStepContext{}, false
+	}
+
+	var cachedSteps []TrajectoryStep
+	var hasCachedEntry bool
+	var cachedFetchedAt time.Time
+	defaultTrajCache.trajCacheMu.RLock()
+	if entry, ok := defaultTrajCache.trajCache[cid]; ok && entry != nil && entry.data != nil {
+		hasCachedEntry = true
+		cachedSteps = entry.data.Trajectory.Steps
+		cachedFetchedAt = entry.fetchedAt
+	}
+	defaultTrajCache.trajCacheMu.RUnlock()
+
+	if len(cachedSteps) > 0 {
+		cacheMcpAppStepContexts(cid, cachedSteps)
+		if v, ok := lookupMcpAppStepContext(cid, serverName, cleanURI, stepIdx, hasStep); ok {
+			return v, true
+		}
+	}
+
+	needUpstream := !hasCachedEntry || (hasStep && stepIdx >= len(cachedSteps)) || time.Since(cachedFetchedAt) > 5*time.Second
+	if !needUpstream {
+		return mcpAppStepContext{}, false
+	}
+
+	port, token := p.ActiveUpstream()
+	if port == 0 {
+		return mcpAppStepContext{}, false
+	}
+	rehydrateCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	maxAge := 60 * time.Second
+	if hasCachedEntry {
+		maxAge = 0
+	}
+	rawResp, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(rehydrateCtx, cid, port, token, maxAge)
+	if err != nil || rawResp == nil {
+		return mcpAppStepContext{}, false
+	}
+	cacheMcpAppStepContexts(cid, rawResp.Trajectory.Steps)
+	return lookupMcpAppStepContext(cid, serverName, cleanURI, stepIdx, hasStep)
+}
+
+// appendMcpAppScopeFragment appends Multigravity's synthetic cascade+step scope marker
+// to a ui:// embed URI's fragment (preserving any pre-existing fragment via ~mgy=).
+func appendMcpAppScopeFragment(rawURI, cascadeID string, stepIdx int) string {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" || stepIdx < 0 {
+		return rawURI
+	}
+	marker := "mgy=" + url.PathEscape(cid) + ":" + strconv.Itoa(stepIdx)
+	if hashIdx := strings.IndexByte(rawURI, '#'); hashIdx >= 0 {
+		frag := rawURI[hashIdx+1:]
+		if strings.HasPrefix(frag, "mgy=") || strings.Contains(frag, "~mgy=") {
+			return rawURI
+		}
+		if frag == "" {
+			return rawURI + marker
+		}
+		return rawURI + "~" + marker
+	}
+	return rawURI + "#" + marker
+}
+
 // splitMcpAppURI separates an explicit serverName/server query parameter, the URI host
 // fallback, optional synthetic mgyStep index, and the clean upstream ui:// resource URI
-// (with Multigravity's synthetic routing query parameters stripped so upstream MCP servers
+// (with Multigravity's synthetic routing query/fragment parameters stripped so upstream MCP servers
 // receive the exact registered resource URI).
 func splitMcpAppURI(rawURI string) (explicitServer, hostServer, cleanURI string, stepIdx int, hasStep bool) {
+	explicitServer, hostServer, cleanURI, _, stepIdx, hasStep = splitMcpAppURIWithCascade(rawURI)
+	return explicitServer, hostServer, cleanURI, stepIdx, hasStep
+}
+
+func splitMcpAppURIWithCascade(rawURI string) (explicitServer, hostServer, cleanURI, uriCascadeID string, stepIdx int, hasStep bool) {
 	cleanURI = strings.TrimSpace(rawURI)
 	if !strings.HasPrefix(strings.ToLower(cleanURI), "ui://") {
-		return "", "", cleanURI, 0, false
+		return "", "", cleanURI, "", 0, false
 	}
 	u, err := url.Parse(cleanURI)
 	if err != nil {
-		return "", "", cleanURI, 0, false
+		return "", "", cleanURI, "", 0, false
 	}
 	hostServer = strings.TrimSpace(u.Host)
 	q := u.Query()
-	queryModified := false
+	uriModified := false
 	if sn := strings.TrimSpace(q.Get("serverName")); sn != "" {
 		explicitServer = sn
 		q.Del("serverName")
-		queryModified = true
+		uriModified = true
 	} else if q.Has("serverName") {
 		q.Del("serverName")
-		queryModified = true
+		uriModified = true
 	}
 	if sn := strings.TrimSpace(q.Get("server")); sn != "" {
 		if explicitServer == "" {
 			explicitServer = sn
 		}
 		q.Del("server")
-		queryModified = true
+		uriModified = true
 	} else if q.Has("server") {
 		q.Del("server")
-		queryModified = true
+		uriModified = true
+	}
+	if cidRaw := strings.TrimSpace(q.Get("mgyCascade")); cidRaw != "" {
+		uriCascadeID = cidRaw
+		q.Del("mgyCascade")
+		uriModified = true
+	} else if q.Has("mgyCascade") {
+		q.Del("mgyCascade")
+		uriModified = true
 	}
 	if stepRaw := strings.TrimSpace(q.Get("mgyStep")); stepRaw != "" {
 		if n, convErr := strconv.Atoi(stepRaw); convErr == nil && n >= 0 {
@@ -424,17 +517,47 @@ func splitMcpAppURI(rawURI string) (explicitServer, hostServer, cleanURI string,
 			hasStep = true
 		}
 		q.Del("mgyStep")
-		queryModified = true
+		uriModified = true
 	} else if q.Has("mgyStep") {
 		q.Del("mgyStep")
-		queryModified = true
+		uriModified = true
 	}
-	if queryModified {
+	// Parse and strip synthetic #mgy=<cascadeID>:<stepIdx> or trailing ~mgy=<cascadeID>:<stepIdx> fragment.
+	parseScopePayload := func(payload string) {
+		if colon := strings.LastIndex(payload, ":"); colon > 0 {
+			cidPart := strings.TrimSpace(payload[:colon])
+			stepPart := strings.TrimSpace(payload[colon+1:])
+			if unescaped, uErr := url.PathUnescape(cidPart); uErr == nil {
+				cidPart = strings.TrimSpace(unescaped)
+			}
+			if cidPart != "" && uriCascadeID == "" {
+				uriCascadeID = cidPart
+			}
+			if !hasStep {
+				if n, convErr := strconv.Atoi(stepPart); convErr == nil && n >= 0 {
+					stepIdx = n
+					hasStep = true
+				}
+			}
+		}
+	}
+	if frag := strings.TrimSpace(u.Fragment); frag != "" {
+		if strings.HasPrefix(frag, "mgy=") {
+			parseScopePayload(strings.TrimPrefix(frag, "mgy="))
+			u.Fragment = ""
+			uriModified = true
+		} else if markerIdx := strings.LastIndex(frag, "~mgy="); markerIdx >= 0 {
+			parseScopePayload(frag[markerIdx+len("~mgy="):])
+			u.Fragment = frag[:markerIdx]
+			uriModified = true
+		}
+	}
+	if uriModified {
 		u.RawQuery = q.Encode()
 		u.ForceQuery = false
 		cleanURI = u.String()
 	}
-	return explicitServer, hostServer, cleanURI, stepIdx, hasStep
+	return explicitServer, hostServer, cleanURI, uriCascadeID, stepIdx, hasStep
 }
 
 // parseMcpAppURI extracts an optional serverName and cleaned ui:// URI.

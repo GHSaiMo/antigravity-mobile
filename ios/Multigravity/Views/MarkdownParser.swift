@@ -575,6 +575,18 @@ public enum MarkdownParser {
         options: [.caseInsensitive]
     )
     
+    private static func decodeHtmlAttributeEntities(_ raw: String) -> String {
+        guard raw.contains("&") else { return raw }
+        return raw
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#039;", with: "'")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&amp;", with: "&")
+    }
+
     static func findAgentEmbeds(in text: String) -> [(src: String, range: NSRange)] {
         guard !text.isEmpty, let regex = agentEmbedRegex else { return [] }
         let ns = text as NSString
@@ -591,7 +603,9 @@ public enum MarkdownParser {
             if match.numberOfRanges > 1 {
                 let srcRange = match.range(at: 1)
                 if srcRange.location != NSNotFound {
-                    let rawSrc = ns.substring(with: srcRange).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let rawSrc = decodeHtmlAttributeEntities(
+                        ns.substring(with: srcRange).trimmingCharacters(in: .whitespacesAndNewlines)
+                    )
                     let cleanSrc = cleanImageURL(rawSrc)
                     if !cleanSrc.isEmpty {
                         results.append((src: cleanSrc, range: range))

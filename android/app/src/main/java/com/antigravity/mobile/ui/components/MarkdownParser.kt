@@ -900,13 +900,25 @@ object MarkdownParser {
         return spans.any { index in it }
     }
 
+    private fun decodeHtmlAttributeEntities(raw: String): String {
+        if (!raw.contains('&')) return raw
+        return raw
+            .replace("&quot;", "\"")
+            .replace("&#039;", "'")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&")
+    }
+
     private fun findAgentEmbeds(text: String): List<FoundEmbed> {
         if (text.isEmpty() || !text.contains("agent-embed", ignoreCase = true)) return emptyList()
         val codeSpans = inlineCodeSpanRanges(text)
         val results = mutableListOf<FoundEmbed>()
         agentEmbedRegex.findAll(text).forEach { match ->
             if (isInsideCodeSpan(match.range.first, codeSpans)) return@forEach
-            val rawSrc = match.groups[1]?.value.orEmpty()
+            val rawSrc = decodeHtmlAttributeEntities(match.groups[1]?.value.orEmpty())
             val cleaned = cleanImageURL(rawSrc)
             if (cleaned.isNotBlank()) {
                 results.add(FoundEmbed(cleaned, match.range))

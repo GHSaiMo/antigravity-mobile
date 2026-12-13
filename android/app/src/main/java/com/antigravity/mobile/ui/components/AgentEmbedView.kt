@@ -84,21 +84,29 @@ object AgentEmbedCache {
     private val cache = LruCache<String, String>(100)
     private val mcpContextCache = LruCache<String, AgentEmbedMcpContext>(100)
 
-    fun get(src: String): String? = cache.get(src)
-    fun put(src: String, content: String) {
-        cache.put(src, content)
+    fun cacheKey(src: String, cascadeId: String? = null): String {
+        val cid = cascadeId?.trim().orEmpty()
+        return "$cid|$src"
     }
-    fun getMcpContext(src: String): AgentEmbedMcpContext? = mcpContextCache.get(src)
-    fun putMcpContext(src: String, ctx: AgentEmbedMcpContext?) {
+
+    fun get(src: String, cascadeId: String? = null): String? = cache.get(cacheKey(src, cascadeId))
+    fun put(src: String, content: String, cascadeId: String? = null) {
+        cache.put(cacheKey(src, cascadeId), content)
+    }
+    fun getMcpContext(src: String, cascadeId: String? = null): AgentEmbedMcpContext? =
+        mcpContextCache.get(cacheKey(src, cascadeId))
+    fun putMcpContext(src: String, ctx: AgentEmbedMcpContext?, cascadeId: String? = null) {
+        val key = cacheKey(src, cascadeId)
         if (ctx != null && !ctx.isEmpty) {
-            mcpContextCache.put(src, ctx)
+            mcpContextCache.put(key, ctx)
         } else {
-            mcpContextCache.remove(src)
+            mcpContextCache.remove(key)
         }
     }
-    fun remove(src: String) {
-        cache.remove(src)
-        mcpContextCache.remove(src)
+    fun remove(src: String, cascadeId: String? = null) {
+        val key = cacheKey(src, cascadeId)
+        cache.remove(key)
+        mcpContextCache.remove(key)
     }
     fun clear() {
         cache.evictAll()
@@ -152,11 +160,11 @@ fun AgentEmbedView(
         }
     }
 
-    LaunchedEffect(src, reloadTrigger) {
-        val cached = AgentEmbedCache.get(src)
+    LaunchedEffect(src, hostCascadeId, reloadTrigger) {
+        val cached = AgentEmbedCache.get(src, hostCascadeId)
         if (cached != null) {
             htmlContent = cached
-            mcpContext = AgentEmbedCache.getMcpContext(src)
+            mcpContext = AgentEmbedCache.getMcpContext(src, hostCascadeId)
             errorMessage = null
             return@LaunchedEffect
         }
@@ -179,8 +187,8 @@ fun AgentEmbedView(
                     toolInput = resp.mcpToolInput.orEmpty(),
                     toolResult = resp.mcpToolResult.orEmpty()
                 ).takeUnless { it.isEmpty }
-                AgentEmbedCache.put(src, resp.content)
-                AgentEmbedCache.putMcpContext(src, ctx)
+                AgentEmbedCache.put(src, resp.content, hostCascadeId)
+                AgentEmbedCache.putMcpContext(src, ctx, hostCascadeId)
                 htmlContent = resp.content
                 mcpContext = ctx
                 errorMessage = null
@@ -231,8 +239,10 @@ fun AgentEmbedView(
                 } else {
                     respStr
                 }
-                AgentEmbedCache.put(src, content)
+                AgentEmbedCache.put(src, content, hostCascadeId)
+                AgentEmbedCache.putMcpContext(src, null, hostCascadeId)
                 htmlContent = content
+                mcpContext = null
                 errorMessage = null
             } catch (ce: CancellationException) {
                 throw ce
@@ -327,7 +337,7 @@ fun AgentEmbedView(
                 IconButton(
                     onClick = {
                         haptic.light()
-                        AgentEmbedCache.remove(src)
+                        AgentEmbedCache.remove(src, hostCascadeId)
                         reloadTrigger++
                     },
                     modifier = Modifier.size(24.dp)
@@ -408,7 +418,7 @@ fun AgentEmbedView(
 
                         Button(
                             onClick = {
-                                AgentEmbedCache.remove(src)
+                                AgentEmbedCache.remove(src, hostCascadeId)
                                 reloadTrigger++
                             },
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
@@ -431,6 +441,7 @@ fun AgentEmbedView(
                         embedSrc = src,
                         boundCascadeId = hostCascadeId,
                         mcpContext = mcpContext,
+                        reloadKey = reloadTrigger,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(embedHeightDp),
@@ -541,7 +552,7 @@ fun AgentEmbedView(
 
                         IconButton(onClick = {
                             haptic.light()
-                            AgentEmbedCache.remove(src)
+                            AgentEmbedCache.remove(src, hostCascadeId)
                             reloadTrigger++
                         }) {
                             Icon(
@@ -561,6 +572,7 @@ fun AgentEmbedView(
                         embedSrc = src,
                         boundCascadeId = hostCascadeId,
                         mcpContext = mcpContext,
+                        reloadKey = reloadTrigger,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
@@ -573,7 +585,15 @@ fun AgentEmbedView(
     }
 }
 
-private data class LoadedHtmlState(val url: String, val rawHtml: String, val isDark: Boolean)
+private data class LoadedHtmlState(
+    val url: String,
+    val rawHtml: String,
+    val isDark: Boolean,
+    val embedSrc: String,
+    val boundCascadeId: String,
+    val mcpContext: AgentEmbedMcpContext?,
+    val reloadKey: Int
+)
 
 private data class PendingEmbedMessageConfirmation(
     val cascadeId: String,
@@ -722,6 +742,7 @@ private fun AgentEmbedWebViewContainer(
     embedSrc: String,
     boundCascadeId: String,
     mcpContext: AgentEmbedMcpContext? = null,
+    reloadKey: Int = 0,
     modifier: Modifier = Modifier,
     onHeightMeasured: ((Int) -> Unit)? = null,
     onTitleDetected: ((String) -> Unit)? = null
@@ -1255,7 +1276,7 @@ private fun AgentEmbedWebViewContainer(
                     GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME
                 )
 
-                tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark)
+                tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark, embedSrc, boundCascadeId, mcpContext, reloadKey)
                 loadDataWithBaseURL(targetBaseUrl, enhancedHtml, "text/html", "UTF-8", null)
             }
             container.addView(created)
@@ -1278,9 +1299,16 @@ private fun AgentEmbedWebViewContainer(
                 val webView = container.getChildAt(0) as? WebView ?: return@AndroidView
                 runCatching {
                     val lastState = webView.tag as? LoadedHtmlState
-                    if (lastState?.url != targetBaseUrl || lastState.rawHtml != htmlContent) {
-                        webView.tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark)
-                        webView.loadDataWithBaseURL(targetBaseUrl, enhancedHtml, "text/html", "UTF-8", null)
+                    if (lastState?.url != targetBaseUrl ||
+                        lastState.rawHtml != htmlContent ||
+                        lastState.embedSrc != embedSrc ||
+                        lastState.boundCascadeId != boundCascadeId ||
+                        lastState.mcpContext != mcpContext ||
+                        lastState.reloadKey != reloadKey
+                    ) {
+                        val reloadHtml = AgentEmbedHtmlBuilder.build(htmlContent, isDark)
+                        webView.tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark, embedSrc, boundCascadeId, mcpContext, reloadKey)
+                        webView.loadDataWithBaseURL(targetBaseUrl, reloadHtml, "text/html", "UTF-8", null)
                     } else if (lastState.isDark != isDark) {
                         webView.tag = lastState.copy(isDark = isDark)
                         webView.evaluateJavascript(

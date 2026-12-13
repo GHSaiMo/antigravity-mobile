@@ -2040,13 +2040,24 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 	// Transparently bridge MCP App ui:// resources into the standard file content endpoint
 	// so <agent-embed src="ui://..."> renders cleanly across all clients without extra UI.
 	if strings.HasPrefix(strings.ToLower(uri), "ui://") {
-		explicitServer, _, cleanURI, stepIdx, hasStep := splitMcpAppURI(uri)
+		explicitServer, _, cleanURI, uriCascadeID, stepIdx, hasStep := splitMcpAppURIWithCascade(uri)
+		effectiveCascadeID := cascadeID
+		if effectiveCascadeID == "" {
+			effectiveCascadeID = uriCascadeID
+		} else if uriCascadeID != "" && !strings.EqualFold(effectiveCascadeID, uriCascadeID) {
+			// Guard against mismatched cascade_id vs synthetic URI scope: never resolve another conversation's step index.
+			hasStep = false
+			stepIdx = 0
+		}
 		reqServer := strings.TrimSpace(q.Get("serverName"))
 		lookupServer := reqServer
 		if lookupServer == "" {
 			lookupServer = explicitServer
 		}
-		stepCtx, hasStepCtx := lookupMcpAppStepContext(cascadeID, lookupServer, cleanURI, stepIdx, hasStep)
+		stepCtx, hasStepCtx := lookupMcpAppStepContext(effectiveCascadeID, lookupServer, cleanURI, stepIdx, hasStep)
+		if !hasStepCtx && effectiveCascadeID != "" {
+			stepCtx, hasStepCtx = p.rehydrateMcpAppStepContext(r.Context(), effectiveCascadeID, lookupServer, cleanURI, stepIdx, hasStep)
+		}
 		fetchServer := reqServer
 		if fetchServer == "" && explicitServer == "" && hasStepCtx && stepCtx.ServerName != "" {
 			fetchServer = stepCtx.ServerName

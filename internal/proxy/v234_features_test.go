@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestV234_NeonAndOrchestratorModelMappings(t *testing.T) {
@@ -285,12 +286,12 @@ func TestMcpApp_StripsSyntheticServerNameQueryAndHydratesStepContext(t *testing.
 		},
 	}
 	details := p.ParseTrajectoryDetails(raw)
-	if len(details.AllMessages) == 0 || !strings.Contains(details.AllMessages[0].Text, `src="ui://github/actions.html?serverName=github_plugin"`) {
+	if len(details.AllMessages) == 0 || !strings.Contains(details.AllMessages[0].Text, `src="ui://github/actions.html?serverName=github_plugin#mgy=cid-actions-1:0"`) {
 		t.Fatalf("unexpected embed message: %+v", details.AllMessages)
 	}
 
-	// 2. Request /api/v1/files/content with the synthesized ?serverName= embed URI.
-	embedURI := "ui://github/actions.html?serverName=github_plugin"
+	// 2. Request /api/v1/files/content with the synthesized ?serverName=...#mgy=<cid>:<step> embed URI.
+	embedURI := "ui://github/actions.html?serverName=github_plugin#mgy=cid-actions-1:0"
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/content?uri="+url.QueryEscape(embedURI)+"&cascade_id=cid-actions-1", nil)
 	rec := httptest.NewRecorder()
 	p.HandleFileContent(rec, req)
@@ -439,5 +440,224 @@ func TestMcpApp_NamespaceMismatchFallbackAndProtoTranslation(t *testing.T) {
 	}
 	if stringField(launchBodies[0]["argumentsJson"]) != `{"view":"all"}` || stringField(launchBodies[0]["toolName"]) != "open_tasks" {
 		t.Fatalf("unexpected LaunchMcpApp payload: %+v", launchBodies[0])
+	}
+}
+
+func TestMcpApp_CrossConversationAndMultiStepIsolation(t *testing.T) {
+	var seenResourceURIs []string
+	var seenCallURIs []string
+	var upstreamTrajCalls int
+
+	makeMcpStep := func(uri, argsJSON, resultJSON string) TrajectoryStep {
+		return TrajectoryStep{
+			Type:   "CORTEX_STEP_TYPE_MCP_TOOL",
+			Status: "CORTEX_STEP_STATUS_DONE",
+			McpTool: &struct {
+				ServerName    string `json:"serverName,omitempty"`
+				ToolName      string `json:"toolName,omitempty"`
+				ArgumentsJson string `json:"argumentsJson,omitempty"`
+				ToolCall      *struct {
+					ID            string `json:"id,omitempty"`
+					Name          string `json:"name,omitempty"`
+					ArgumentsJson string `json:"argumentsJson,omitempty"`
+				} `json:"toolCall,omitempty"`
+				ResultString string `json:"resultString,omitempty"`
+				AppView      *struct {
+					ResourceURI        string `json:"resourceUri,omitempty"`
+					CallToolResultJSON string `json:"callToolResultJson,omitempty"`
+				} `json:"appView,omitempty"`
+			}{
+				ServerName:    "quick-choice_cards",
+				ToolName:      "show_choices",
+				ArgumentsJson: argsJSON,
+				AppView: &struct {
+					ResourceURI        string `json:"resourceUri,omitempty"`
+					CallToolResultJSON string `json:"callToolResultJson,omitempty"`
+				}{
+					ResourceURI:        uri,
+					CallToolResultJSON: resultJSON,
+				},
+			},
+		}
+	}
+
+	rawA := &upstreamTrajectoryResp{}
+	rawA.Trajectory.CascadeID = "cid-iso-A"
+	rawA.Trajectory.Steps = []TrajectoryStep{
+		makeMcpStep("ui://quick-choice/card.html", `{"q":"A-step0"}`, `{"structuredContent":{"choice":"A0"}}`),
+		makeMcpStep("ui://quick-choice/card.html", `{"q":"A-step1"}`, `{"structuredContent":{"choice":"A1"}}`),
+		makeMcpStep("ui://quick-choice/card.html#view=detail", `{"q":"A-frag"}`, `{"structuredContent":{"choice":"AFrag"}}`),
+	}
+	rawB := &upstreamTrajectoryResp{}
+	rawB.Trajectory.CascadeID = "cid-iso-B"
+	rawB.Trajectory.Steps = []TrajectoryStep{
+		makeMcpStep("ui://quick-choice/card.html", `{"q":"B-step0"}`, `{"structuredContent":{"choice":"B0"}}`),
+	}
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetMcpAppResource"):
+			u := stringField(body["uri"])
+			seenResourceURIs = append(seenResourceURIs, u)
+			if strings.Contains(u, "mgy=") || strings.Contains(u, "serverName=") {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"message":"leaked synthetic param: ` + u + `"}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"html":"<div>static-card</div>","mimeType":"text/html;profile=mcp-app"}`))
+		case strings.HasSuffix(r.URL.Path, "/CallMcpAppTool"):
+			seenCallURIs = append(seenCallURIs, stringField(body["appResourceUri"]))
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"callToolResultJson":"{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}"}`))
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			upstreamTrajCalls++
+			cid := stringField(body["cascadeId"])
+			w.Header().Set("Content-Type", "application/json")
+			if cid == "cid-iso-B" {
+				_ = json.NewEncoder(w).Encode(rawB)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(rawA)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	// Clear shared caches for deterministic isolation testing.
+	mcpAppStepCacheMu.Lock()
+	mcpAppStepCache = map[string]mcpAppStepContext{}
+	mcpAppStepCacheMu.Unlock()
+	defaultTrajCache.trajCacheMu.Lock()
+	delete(defaultTrajCache.trajCache, "cid-iso-A")
+	delete(defaultTrajCache.trajCache, "cid-iso-B")
+	delete(defaultTrajCache.trajCache, "cid-iso-uncached")
+	defaultTrajCache.trajCacheMu.Unlock()
+
+	detailsA := p.ParseTrajectoryDetails(rawA)
+	detailsB := p.ParseTrajectoryDetails(rawB)
+
+	// 1. Distinct scoped embed URIs across conversations, steps, and pre-existing fragments.
+	if len(detailsA.AllMessages) != 3 {
+		t.Fatalf("expected 3 messages in A, got %d", len(detailsA.AllMessages))
+	}
+	wantA0 := `src="ui://quick-choice/card.html?serverName=quick-choice_cards#mgy=cid-iso-A:0"`
+	wantA1 := `src="ui://quick-choice/card.html?serverName=quick-choice_cards#mgy=cid-iso-A:1"`
+	wantA2 := `src="ui://quick-choice/card.html?serverName=quick-choice_cards#view=detail~mgy=cid-iso-A:2"`
+	wantB0 := `src="ui://quick-choice/card.html?serverName=quick-choice_cards#mgy=cid-iso-B:0"`
+	if !strings.Contains(detailsA.AllMessages[0].Text, wantA0) {
+		t.Fatalf("A[0] missing %s: %s", wantA0, detailsA.AllMessages[0].Text)
+	}
+	if !strings.Contains(detailsA.AllMessages[1].Text, wantA1) {
+		t.Fatalf("A[1] missing %s: %s", wantA1, detailsA.AllMessages[1].Text)
+	}
+	if !strings.Contains(detailsA.AllMessages[2].Text, wantA2) {
+		t.Fatalf("A[2] missing %s: %s", wantA2, detailsA.AllMessages[2].Text)
+	}
+	if len(detailsB.AllMessages) != 1 || !strings.Contains(detailsB.AllMessages[0].Text, wantB0) {
+		t.Fatalf("B[0] missing %s: %+v", wantB0, detailsB.AllMessages)
+	}
+
+	fetchEmbed := func(embedURI, cid string) FileContentResult {
+		t.Helper()
+		u := "/api/v1/files/content?uri=" + url.QueryEscape(embedURI)
+		if cid != "" {
+			u += "&cascade_id=" + url.QueryEscape(cid)
+		}
+		req := httptest.NewRequest(http.MethodGet, u, nil)
+		rec := httptest.NewRecorder()
+		p.HandleFileContent(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("HandleFileContent(%s, %s) status=%d body=%s", embedURI, cid, rec.Code, rec.Body.String())
+		}
+		var fc FileContentResult
+		if err := json.Unmarshal(rec.Body.Bytes(), &fc); err != nil {
+			t.Fatalf("unmarshal FileContentResult: %v", err)
+		}
+		return fc
+	}
+
+	// 2. Per-step and cross-conversation hydration stays exact; upstream receives clean URIs (including original #view=detail).
+	fcA0 := fetchEmbed("ui://quick-choice/card.html?serverName=quick-choice_cards#mgy=cid-iso-A:0", "cid-iso-A")
+	fcA1 := fetchEmbed("ui://quick-choice/card.html?serverName=quick-choice_cards#mgy=cid-iso-A:1", "cid-iso-A")
+	fcA2 := fetchEmbed("ui://quick-choice/card.html?serverName=quick-choice_cards#view=detail~mgy=cid-iso-A:2", "cid-iso-A")
+	fcB0 := fetchEmbed("ui://quick-choice/card.html?serverName=quick-choice_cards#mgy=cid-iso-B:0", "cid-iso-B")
+
+	if !strings.Contains(fcA0.McpToolResult, `"A0"`) || !strings.Contains(fcA0.McpToolInput, `"A-step0"`) {
+		t.Fatalf("A0 context mismatch: %+v", fcA0)
+	}
+	if !strings.Contains(fcA1.McpToolResult, `"A1"`) || !strings.Contains(fcA1.McpToolInput, `"A-step1"`) {
+		t.Fatalf("A1 context mismatch: %+v", fcA1)
+	}
+	if !strings.Contains(fcA2.McpToolResult, `"AFrag"`) || !strings.Contains(fcA2.McpToolInput, `"A-frag"`) {
+		t.Fatalf("A2 (pre-existing fragment) context mismatch: %+v", fcA2)
+	}
+	if !strings.Contains(fcB0.McpToolResult, `"B0"`) || !strings.Contains(fcB0.McpToolInput, `"B-step0"`) {
+		t.Fatalf("B0 context mismatch: %+v", fcB0)
+	}
+	if len(seenResourceURIs) < 4 || seenResourceURIs[0] != "ui://quick-choice/card.html" || seenResourceURIs[2] != "ui://quick-choice/card.html#view=detail" {
+		t.Fatalf("unexpected upstream GetMcpAppResource URIs: %v", seenResourceURIs)
+	}
+
+	// 3. Uncached conversation must NEVER receive A or B's payload via global latest fallback.
+	if _, ok := lookupMcpAppStepContext("cid-iso-uncached", "quick-choice_cards", "ui://quick-choice/card.html", 0, true); ok {
+		t.Fatalf("uncached cascade must not hit global latest fallback with stepIdx")
+	}
+	if _, ok := lookupMcpAppStepContext("cid-iso-uncached", "quick-choice_cards", "ui://quick-choice/card.html", 0, false); ok {
+		t.Fatalf("uncached cascade must not hit global latest fallback without stepIdx")
+	}
+
+	// 4. Warm trajCache + evicted mcpAppStepCache must rehydrate in-memory without an upstream RPC.
+	parsedSigA := rawTrajectorySignature(rawA)
+	defaultTrajCache.trajCacheMu.Lock()
+	defaultTrajCache.trajCache["cid-iso-A"] = &trajectoryCacheEntry{
+		fetchedAt: time.Now(),
+		data:      rawA,
+		parsed:    &detailsA,
+		parsedSig: parsedSigA,
+	}
+	defaultTrajCache.trajCacheMu.Unlock()
+	mcpAppStepCacheMu.Lock()
+	mcpAppStepCache = map[string]mcpAppStepContext{}
+	mcpAppStepCacheMu.Unlock()
+
+	beforeCalls := upstreamTrajCalls
+	fcA0Warm := fetchEmbed("ui://quick-choice/card.html?serverName=quick-choice_cards#mgy=cid-iso-A:0", "cid-iso-A")
+	if !strings.Contains(fcA0Warm.McpToolResult, `"A0"`) {
+		t.Fatalf("warm trajCache rehydration failed for A0: %+v", fcA0Warm)
+	}
+	if upstreamTrajCalls != beforeCalls {
+		t.Fatalf("warm trajCache rehydration should not call upstream, got %d new calls", upstreamTrajCalls-beforeCalls)
+	}
+
+	// 5. Cold cache (after gateway restart: both mcpAppStepCache and trajCache empty) must rehydrate via upstream fetch.
+	mcpAppStepCacheMu.Lock()
+	mcpAppStepCache = map[string]mcpAppStepContext{}
+	mcpAppStepCacheMu.Unlock()
+	defaultTrajCache.trajCacheMu.Lock()
+	delete(defaultTrajCache.trajCache, "cid-iso-B")
+	defaultTrajCache.trajCacheMu.Unlock()
+
+	fcB0Cold := fetchEmbed("ui://quick-choice/card.html?serverName=quick-choice_cards#mgy=cid-iso-B:0", "")
+	if !strings.Contains(fcB0Cold.McpToolResult, `"B0"`) {
+		t.Fatalf("cold cache rehydration via #mgy fragment failed for B0: %+v", fcB0Cold)
+	}
+	if upstreamTrajCalls != beforeCalls+1 {
+		t.Fatalf("expected 1 upstream trajectory call for cold rehydration, got %d", upstreamTrajCalls-beforeCalls)
+	}
+
+	// 6. CallMcpAppTool strips #mgy=... before forwarding appResourceUri upstream.
+	callReq := httptest.NewRequest(http.MethodPost, "/gateway/mcp/app/call", strings.NewReader(`{"toolName":"show_choices","arguments":{"pick":"x"},"appUri":"ui://quick-choice/card.html?serverName=quick-choice_cards#mgy=cid-iso-B:0","serverName":"quick-choice_cards","cascadeId":"cid-iso-B"}`))
+	callRec := httptest.NewRecorder()
+	p.HandleMcpApp(callRec, callReq)
+	if callRec.Code != http.StatusOK || len(seenCallURIs) != 1 || seenCallURIs[0] != "ui://quick-choice/card.html" {
+		t.Fatalf("CallMcpAppTool status=%d seenCallURIs=%v body=%s", callRec.Code, seenCallURIs, callRec.Body.String())
+	}
+
+	// 7. Mismatched step ResourceURI (e.g. after conversation revert) must not return stale step context.
+	if _, ok := lookupMcpAppStepContext("cid-iso-B", "quick-choice_cards", "ui://other-app/card.html", 0, true); ok {
+		t.Fatalf("mismatched ResourceURI on step:<cid>:<idx> must not return stale context")
 	}
 }

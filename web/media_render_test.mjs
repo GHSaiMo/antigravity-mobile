@@ -1016,6 +1016,78 @@ test("parseMcpEmbedNamespace distinguishes explicit serverName from URI host and
   const cardHtml = media.renderMarkdown('<agent-embed src="ui://github/actions.html?serverName=github_plugin" title="open_actions"></agent-embed>');
   assert.match(cardHtml, /data-mcp-server="github(?:_|&#95;)plugin"/);
   assert.match(cardHtml, /<span class="agent-embed-title">actions\.html<\/span>/);
+
+  // Standalone <agent-embed> with HTML-escaped &amp; and synthetic #mgy=<cid>:<step> fragment
+  const scopedCardHtml = media.renderMarkdown(
+    '<agent-embed src="ui://github/actions.html?tab=runs&amp;serverName=github_plugin#mgy=cid-1:3" title="open_actions"></agent-embed>'
+  );
+  assert.match(scopedCardHtml, /data-mcp-server="github(?:_|&#95;)plugin"/);
+  assert.match(scopedCardHtml, /<span class="agent-embed-title">actions\.html<\/span>/);
+  assert.match(scopedCardHtml, /data-src="ui:\/\/github\/actions\.html\?tab&#61;runs&amp;serverName&#61;github(?:_|&#95;)plugin#mgy&#61;cid-1:3"/);
+});
+
+test("loadAgentEmbedContent isolates cache by cascadeId even when bare ui:// src is shared", async () => {
+  const fetched = [];
+  const rt = loadMediaRuntime();
+  rt.document = {
+    documentElement: {
+      getAttribute: () => "dark",
+      classList: { contains: () => true },
+    },
+  };
+  rt.fetch = async (url) => {
+    fetched.push(url);
+    const parsed = new URL(url, "http://localhost:8080");
+    const cid = parsed.searchParams.get("cascade_id") || "";
+    return {
+      ok: true,
+      headers: { get: () => "" },
+      json: async () => ({
+        content: "<div>static-card</div>",
+        mcp_server_name: "quick-choice_cards",
+        mcp_tool_name: "show_choices",
+        mcp_tool_input: JSON.stringify({ cid }),
+        mcp_tool_result: JSON.stringify({ structuredContent: { choice: cid } }),
+      }),
+    };
+  };
+
+  const makeCard = (cascadeId) => {
+    const attrs = {
+      "data-src": "ui://quick-choice/card.html?serverName=quick-choice_cards",
+      "data-cascade-id": cascadeId,
+    };
+    const frame = { dataset: {}, srcdoc: "" };
+    return {
+      isConnected: true,
+      classList: { contains: (c) => c === "agent-embed-card" },
+      dataset: { src: attrs["data-src"] },
+      getAttribute: (k) => attrs[k] || "",
+      setAttribute: (k, v) => { attrs[k] = v; },
+      querySelector: (sel) => (sel === ".agent-embed-frame" ? frame : null),
+      _frame: frame,
+    };
+  };
+
+  const cardA = makeCard("cid-A");
+  const cardB = makeCard("cid-B");
+
+  rt.window.loadAgentEmbedContent(cardA, cardA.dataset.src, false);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetched.length, 1);
+  assert.equal(cardA.__mgyMcpContext?.toolResult, JSON.stringify({ structuredContent: { choice: "cid-A" } }));
+
+  // Switching to conversation B with the exact same bare src must NOT hit conversation A's cache entry.
+  rt.window.loadAgentEmbedContent(cardB, cardB.dataset.src, false);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetched.length, 2);
+  assert.equal(cardB.__mgyMcpContext?.toolResult, JSON.stringify({ structuredContent: { choice: "cid-B" } }));
+
+  // Re-opening conversation A hits A's isolated cache entry (no 3rd fetch) with A's payload intact.
+  const cardA2 = makeCard("cid-A");
+  rt.window.loadAgentEmbedContent(cardA2, cardA2.dataset.src, false);
+  assert.equal(fetched.length, 2);
+  assert.equal(cardA2.__mgyMcpContext?.toolResult, JSON.stringify({ structuredContent: { choice: "cid-A" } }));
 });
 
 test("bare top-level LaTeX math environments render via KaTeX without $$ delimiters", () => {

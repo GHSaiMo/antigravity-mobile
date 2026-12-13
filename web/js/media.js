@@ -2528,24 +2528,28 @@ window.loadAgentEmbedContent = function(cardOrId, src, forceRefresh = false) {
       if (mcpCtx.serverName && !card.getAttribute("data-mcp-server")) {
         card.setAttribute("data-mcp-server", mcpCtx.serverName);
       }
+    } else {
+      delete card.__mgyMcpContext;
     }
     const isDark = window.isWebDarkTheme();
     const themedHtml = window.buildAntigravityThemedHtml(rawContent || "", isDark, { mode: "inline" });
     window.renderSandboxedHtmlInFrame(frame, themedHtml);
   };
 
-  if (!forceRefresh && agentEmbedContentCache.has(src)) {
-    const cached = agentEmbedContentCache.get(src);
+  const cascadeId = card.getAttribute("data-cascade-id") || (typeof activeCascadeId !== "undefined" && activeCascadeId ? activeCascadeId : "");
+  const cacheKey = `${cascadeId}|${src}`;
+
+  if (!forceRefresh && agentEmbedContentCache.has(cacheKey)) {
+    const cached = agentEmbedContentCache.get(cacheKey);
     if (cached && (Date.now() - cached.ts) < AGENT_EMBED_CACHE_TTL_MS) {
       applyRawHtml(cached.content, cached.mcpCtx || null);
       return;
     }
-    agentEmbedContentCache.delete(src);
+    agentEmbedContentCache.delete(cacheKey);
   }
 
   const params = new URLSearchParams();
   params.set("uri", src);
-  const cascadeId = card.getAttribute("data-cascade-id") || (typeof activeCascadeId !== "undefined" && activeCascadeId ? activeCascadeId : "");
   if (cascadeId) {
     params.set("cascade_id", cascadeId);
   }
@@ -2579,7 +2583,7 @@ window.loadAgentEmbedContent = function(cardOrId, src, forceRefresh = false) {
         const oldestKey = agentEmbedContentCache.keys().next().value;
         if (oldestKey !== undefined) agentEmbedContentCache.delete(oldestKey);
       }
-      agentEmbedContentCache.set(src, { content, mcpCtx, ts: Date.now() });
+      agentEmbedContentCache.set(cacheKey, { content, mcpCtx, ts: Date.now() });
       if (!card.isConnected) return;
       applyRawHtml(content, mcpCtx);
     })
@@ -4747,7 +4751,7 @@ function renderMarkdown(md, options = {}) {
     // 6.6 Standalone Agent Embed Block
     const standaloneEmbedMatch = trimmed.match(/^<agent-embed\b[^>]*?\bsrc=["']([^"']+)["'][^>]*>(?:\s*<\/agent-embed>)?$/i);
     if (standaloneEmbedMatch) {
-      blocks.push(buildAgentEmbedCard(standaloneEmbedMatch[1]));
+      blocks.push(buildAgentEmbedCard(htmlUnescape(standaloneEmbedMatch[1])));
       i++;
       continue;
     }

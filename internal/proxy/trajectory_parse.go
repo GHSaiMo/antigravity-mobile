@@ -31,7 +31,7 @@ func (p *Proxy) ParseTrajectoryDetailsWithCache(rawResp *upstreamTrajectoryResp,
 	steps := rawResp.Trajectory.Steps
 	totalSteps := len(steps)
 
-	allMessages, totalToolsCount, nextParseCache := buildTrajectoryMessagesIncremental(steps, stepHashes, prev)
+	allMessages, totalToolsCount, nextParseCache := buildTrajectoryMessagesIncremental(rawResp.Trajectory.CascadeID, steps, stepHashes, prev)
 	cacheMcpAppStepContexts(rawResp.Trajectory.CascadeID, steps)
 	turnOutline := buildTurnOutline(allMessages)
 	duration := trajectoryDuration(steps)
@@ -426,6 +426,7 @@ type stepParseCheckpoint struct {
 }
 
 type stepParseCache struct {
+	cascadeID   string
 	stepHashes  []uint64
 	checkpoints []stepParseCheckpoint
 }
@@ -477,11 +478,12 @@ func longestMatchingHashPrefix(a, b []uint64) int {
 // buildTrajectoryMessages folds raw steps into chat messages: user/agent/error messages, with
 // consecutive tool steps collapsed into a single "tools" capsule. It also returns the tool total.
 func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int) {
-	msgs, total, _ := buildTrajectoryMessagesIncremental(steps, nil, nil)
+	msgs, total, _ := buildTrajectoryMessagesIncremental("", steps, nil, nil)
 	return msgs, total
 }
 
 func buildTrajectoryMessagesIncremental(
+	cascadeID string,
 	steps []TrajectoryStep,
 	stepHashes []uint64,
 	prev *stepParseCache,
@@ -510,7 +512,7 @@ func buildTrajectoryMessagesIncremental(
 
 	var keptCheckpoints []stepParseCheckpoint
 	startIdx := 0
-	if prev != nil && len(stepHashes) == len(steps) && len(prev.stepHashes) > 0 && len(prev.checkpoints) > 0 {
+	if prev != nil && prev.cascadeID == cascadeID && len(stepHashes) == len(steps) && len(prev.stepHashes) > 0 && len(prev.checkpoints) > 0 {
 		lcp := longestMatchingHashPrefix(prev.stepHashes, stepHashes)
 		bestIdx := -1
 		for i := range prev.checkpoints {
@@ -1182,12 +1184,23 @@ func buildTrajectoryMessagesIncremental(
 			// them (or adjacent agent replies) inside a collapsed "Worked for" tools batch.
 			flushTools()
 			embedSrc := strings.TrimSpace(s.McpTool.AppView.ResourceURI)
-			if srv := strings.TrimSpace(s.McpTool.ServerName); srv != "" && strings.HasPrefix(strings.ToLower(embedSrc), "ui://") && !strings.Contains(embedSrc, "serverName=") {
-				sep := "?"
-				if strings.Contains(embedSrc, "?") {
-					sep = "&"
+			if strings.HasPrefix(strings.ToLower(embedSrc), "ui://") {
+				if srv := strings.TrimSpace(s.McpTool.ServerName); srv != "" && !strings.Contains(embedSrc, "serverName=") {
+					basePart, fragPart, hasHash := strings.Cut(embedSrc, "#")
+					sep := "?"
+					if strings.Contains(basePart, "?") {
+						sep = "&"
+					}
+					embedSrc = basePart + sep + "serverName=" + url.QueryEscape(srv)
+					if hasHash {
+						embedSrc += "#" + fragPart
+					}
 				}
-				embedSrc = embedSrc + sep + "serverName=" + url.QueryEscape(srv)
+				// Scope each MCP App embed URI by cascadeId + step index so client caches & gateway hydration
+				// stay isolated across conversations and turns without introducing an extra '&' query separator.
+				if cid := strings.TrimSpace(cascadeID); cid != "" {
+					embedSrc = appendMcpAppScopeFragment(embedSrc, cid, idx)
+				}
 			}
 			embedTitle := strings.TrimSpace(s.McpTool.ToolName)
 			if embedTitle == "" && s.McpTool.ToolCall != nil {
@@ -1272,6 +1285,7 @@ func buildTrajectoryMessagesIncremental(
 	var nextCache *stepParseCache
 	if len(stepHashes) == len(steps) && len(keptCheckpoints) > 0 {
 		nextCache = &stepParseCache{
+			cascadeID:   cascadeID,
 			stepHashes:  stepHashes,
 			checkpoints: keptCheckpoints,
 		}

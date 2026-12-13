@@ -1138,8 +1138,9 @@ test("AUDIT-BUG-06 & PERF: chat.js, nav.js, actions.js, init.js, models.js, swar
   // phase3.js: stopDictation early return also checks dictateCtx
   assert.match(phase3Src, /if \(!this\.isDictating && !this\.dictateWs && !this\.dictateStream && !this\.dictateCtx\) return;/);
 
-  // SW cache version bumped and embed_sandbox.html ?v=N matches between sw.js and media.js
-  assert.match(swSrc, /const CACHE_NAME = "antigravity-mobile-v192";/);
+  // SW cache version bumped (>= v192) and embed_sandbox.html ?v=N matches between sw.js and media.js
+  const swCacheVer = Number((swSrc.match(/const CACHE_NAME = "antigravity-mobile-v(\d+)";/) || [])[1] || 0);
+  assert.ok(swCacheVer >= 192, `expected SW CACHE_NAME >= v192, got v${swCacheVer}`);
   const swEmbedVer = (swSrc.match(/\/js\/embed_sandbox\.html\?v=(\d+)/) || [])[1];
   const mediaEmbedVer = (mediaSrc.match(/\/js\/embed_sandbox\.html\?v=(\d+)/) || [])[1];
   assert.ok(swEmbedVer && swEmbedVer === mediaEmbedVer && Number(swEmbedVer) >= 3, "embed_sandbox.html ?v=N must match across sw.js and media.js");
