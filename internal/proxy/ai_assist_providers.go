@@ -37,6 +37,11 @@ type AIAssistModelsResponse struct {
 
 func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 	return []AIAssistProviderSpec{
+		machineProvider(engineBing, lang),
+		machineProvider(engineGoogle, lang),
+		machineProvider(engineDeepL, lang),
+		machineProvider(engineDeepLX, lang),
+		machineProvider(engineLibre, lang),
 		{
 			ID:             AIAssistEngineOpenAI,
 			Name:           i18n.T20For(lang, "OpenAI 兼容接口", "OpenAI 相容介面", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API", "API tương thích OpenAI", "OpenAI 호환 API", "API compatível com OpenAI", "OpenAI-совместимый API", "API compatible con OpenAI", "OpenAI-kompatible API", "API compatible OpenAI", "API Kompatibel OpenAI", "API ที่เข้ากันได้กับ OpenAI", "API compatibile con OpenAI", "API zgodne z OpenAI", "واجهة API متوافقة مع OpenAI", "API, сумісний з OpenAI", "API תואם OpenAI", "API Serasi OpenAI"),
@@ -567,6 +572,7 @@ func fetchRemoteAIAssistModelsWithClient(ctx context.Context, client *http.Clien
 // selected custom API provider. Persisted keys are ONLY reused when (engineMode, scheme://host[:port])
 // matches an exact saved slot, preventing cross-origin key exfiltration.
 func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
+	setAssistCapabilities(w)
 	if r.Method != http.MethodPost {
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		return
@@ -581,6 +587,10 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 
 	prefs := p.AIAssistPrefs()
 	rawReqMode := strings.TrimSpace(req.EngineMode)
+	if isMachineMode(normalizeTranslateEngineMode(rawReqMode)) {
+		writeJSONError(w, "Machine translation providers do not use models.", http.StatusBadRequest)
+		return
+	}
 	mode := normalizeAIAssistEngineMode(rawReqMode)
 	if rawReqMode == "" && strings.TrimSpace(prefs.EngineMode) != "" {
 		mode = normalizeAIAssistEngineMode(prefs.EngineMode)

@@ -200,19 +200,19 @@ type Proxy struct {
 	lastConnectedToken string
 	modelsWarmCancel   context.CancelFunc
 	notifier           NotificationSink
-	gatewayID       string
-	gatewayName     string
-	gatewayVersion  string
-	selfRestartFn   func(binaryPath string)
-	selfRestartMode string
+	gatewayID          string
+	gatewayName        string
+	gatewayVersion     string
+	selfRestartFn      func(binaryPath string)
+	selfRestartMode    string
 
 	// Gateway self-update job state & test hooks
-	selfUpdate        gatewaySelfUpdateState
+	selfUpdate            gatewaySelfUpdateState
 	selfUpdateCapFn       func(curVer string) updater.SelfUpdateCapability
 	selfUpdateCheckFn     func(ctx context.Context, curVer string, force bool) (string, error)
 	selfUpdateCheckBetaFn func(ctx context.Context, curVer string, force bool) (string, error)
 	selfUpdateRunFn       func(ctx context.Context, opts updater.Options) (*updater.Result, error)
-	selfRestartDelay  time.Duration
+	selfRestartDelay      time.Duration
 
 	// Desktop remote manifest update check cache & test hook
 	desktopRemoteUpdate        desktopRemoteUpdateState
@@ -355,6 +355,7 @@ type Proxy struct {
 	// optional sibling proxies in dual-mode so neither proxy can SSRF the other's language_server.
 	aiAssistClientOnce sync.Once
 	aiAssistClient     *http.Client
+	machineOrigins     sync.Map
 	siblingProxiesMu   sync.RWMutex
 	siblingProxies     []*Proxy
 
@@ -1063,9 +1064,9 @@ func NewProxy(insp inspector.UpstreamDiscoverer) *Proxy {
 	}
 
 	p := &Proxy{
-		insp:         insp,
-		transport:    tr,
-		startTime:    time.Now(),
+		insp:          insp,
+		transport:     tr,
+		startTime:     time.Now(),
 		msgDedup:      make(map[string]time.Time),
 		cascadeDedup:  make(map[string]cascadeDedupEntry),
 		wsConns:       make(map[*websocket.Conn]struct{}),

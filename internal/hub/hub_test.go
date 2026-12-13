@@ -968,6 +968,76 @@ func writeMaybeGzip(w http.ResponseWriter, r *http.Request, v any) {
 	_, _ = w.Write(data)
 }
 
+func TestHubMachineCapabilities(t *testing.T) {
+	testutil.TempHome(t)
+	const header = "X-MGY-AI-Assist-Capabilities"
+	for _, tc := range []struct {
+		name                      string
+		headless, missing, single bool
+	}{
+		{"broadcast", true, false, false}, {"legacy", true, true, false}, {"single", true, false, true}, {"local", false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nodes := []string{}
+			for _, name := range []string{"one", "two"} {
+				node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path == "/gateway/status" {
+						writeJSON(w, 200, proxy.GatewayStatus{Status: "connected", GatewayName: name})
+						return
+					}
+					if r.URL.Path != "/gateway/ai-assist/prefs" {
+						http.NotFound(w, r)
+						return
+					}
+					if r.Header.Get(header) != "client" {
+						t.Error("request capability lost")
+					}
+					if !tc.missing || name == "two" {
+						w.Header().Set(header, name)
+					}
+					if tc.missing && name == "two" {
+						w.WriteHeader(503)
+						return
+					}
+					writeJSON(w, 200, name)
+				}))
+				defer node.Close()
+				nodes = append(nodes, name+"="+node.URL)
+			}
+			h, err := NewHub(Options{HubID: "caps", DataDir: t.TempDir(), Headless: tc.headless, StaticNodes: nodes, DisableDiscovery: true, Inspector: &stubInspector{healthy: true, port: 59001}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Stop()
+			h.ProbeAllNodes(context.Background())
+			body := `{"focusTranslateEnabled":true}`
+			if tc.single {
+				body = `{"translateEngineMode":"google_translate"}`
+			}
+			req := httptest.NewRequest("POST", "/gateway/ai-assist/prefs", strings.NewReader(body))
+			req.Header.Set(header, "client")
+			rec := httptest.NewRecorder()
+			h.handleHubAIAssistPrefs(rec, req, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set(header, "local")
+				writeJSON(w, 200, "local")
+			}))
+			var name string
+			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &name) != nil {
+				t.Fatalf("%d: %s", rec.Code, rec.Body.String())
+			}
+			if !tc.headless && name != "local" {
+				t.Fatal(name)
+			}
+			if tc.missing {
+				name = ""
+			}
+			if rec.Header().Get(header) != name {
+				t.Fatalf("headers %v, body %s", rec.Header(), rec.Body.String())
+			}
+		})
+	}
+}
+
 func TestHub_AIAssistPrefsBroadcastAndWSAcceptLanguage(t *testing.T) {
 	testutil.TempHome(t)
 

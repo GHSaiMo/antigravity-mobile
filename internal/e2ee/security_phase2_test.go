@@ -235,6 +235,7 @@ func TestHandleRPC_AllowlistsClientMgyHeadersAndEmitsClockSkewHeader(t *testing.
 	const devID = "dev-hdr-allow"
 
 	var gotQueueAware, gotDraftScope, gotLang, gotHubToken, gotRelay string
+	var capabilities, spoof string
 	h := &Handler{
 		LookupAEAD: func(id string) (cipher.AEAD, bool) {
 			if id == devID {
@@ -246,6 +247,8 @@ func TestHandleRPC_AllowlistsClientMgyHeadersAndEmitsClockSkewHeader(t *testing.
 			gotQueueAware = r.Header.Get("X-Mgy-Queue-Aware")
 			gotDraftScope = r.Header.Get("X-Mgy-Draft-Scope")
 			gotLang = r.Header.Get("X-Mgy-Lang")
+			capabilities = r.Header.Get("X-MGY-AI-Assist-Capabilities")
+			spoof = r.Header.Get("X-MGY-AI-Assist-Capabilities-Internal")
 			gotHubToken = r.Header.Get("X-Mgy-Hub-Token")
 			gotRelay = r.Header.Get("X-Mgy-Relay")
 			w.WriteHeader(http.StatusOK)
@@ -257,11 +260,13 @@ func TestHandleRPC_AllowlistsClientMgyHeadersAndEmitsClockSkewHeader(t *testing.
 		Method: http.MethodPost,
 		Path:   "/gateway/cascade/send",
 		Headers: map[string]string{
-			"X-Mgy-Queue-Aware": "1",
-			"X-Mgy-Draft-Scope": "mobile",
-			"X-Mgy-Lang":        "ja",
-			"X-Mgy-Hub-Token":   "forged-hub-secret",
-			"X-Mgy-Relay":       "1",
+			"X-Mgy-Queue-Aware":                     "1",
+			"x-mgy-ai-assist-capabilities":          "translation-providers-v1",
+			"X-MGY-AI-Assist-Capabilities-Internal": "1",
+			"X-Mgy-Draft-Scope":                     "mobile",
+			"X-Mgy-Lang":                            "ja",
+			"X-Mgy-Hub-Token":                       "forged-hub-secret",
+			"X-Mgy-Relay":                           "1",
 		},
 	})
 	ct, _ := EncryptWithAEAD(aead, rawReq, FrameAAD(devID, "c2s"))
@@ -277,6 +282,9 @@ func TestHandleRPC_AllowlistsClientMgyHeadersAndEmitsClockSkewHeader(t *testing.
 	}
 	if gotHubToken != "" || gotRelay != "" {
 		t.Fatalf("restricted internal headers leaked: hubToken=%q relay=%q", gotHubToken, gotRelay)
+	}
+	if capabilities != "translation-providers-v1" || spoof != "" {
+		t.Fatalf("capabilities=%q spoof=%q", capabilities, spoof)
 	}
 
 	// 2. Clock skew 401 must emit X-Mgy-Error: e2ee_replay_clock_skew header.

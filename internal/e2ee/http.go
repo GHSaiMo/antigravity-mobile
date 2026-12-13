@@ -310,7 +310,7 @@ const maxE2EECompressBytes = 32 << 20 // 32 MiB: keep large conversation lists d
 func isRestrictedInnerHeader(name string) bool {
 	lower := strings.ToLower(strings.TrimSpace(name))
 	switch lower {
-	case "x-mgy-queue-aware", "x-mgy-draft-scope", "x-mgy-lang":
+	case "x-mgy-queue-aware", "x-mgy-draft-scope", "x-mgy-lang", "x-mgy-ai-assist-capabilities":
 		return false
 	case "accept-encoding", "cf-connecting-ip", "cf-ipcountry", "cf-ray",
 		"x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-real-ip", "forwarded":
