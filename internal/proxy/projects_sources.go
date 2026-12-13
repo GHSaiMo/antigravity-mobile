@@ -12,8 +12,10 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"antigravity-mobile/internal/procutil"
@@ -101,81 +103,232 @@ type sidecarProjectInfo struct {
 	IsAutomation bool
 }
 
+type geminiCfgRoot struct {
+	projDir   string
+	configDir string
+	cfgFile   string
+	cfgExists bool
+}
+
+type geminiFileStamp struct {
+	path        string
+	exists      bool
+	size        int64
+	modTimeNano int64
+}
+
+type codeWorkspaceStamp struct {
+	requestedPath string
+	resolvedPath  string
+	allowed       bool
+	target        geminiFileStamp
+}
+
+type geminiProjFileEntry struct {
+	configDir   string
+	filePath    string
+	name        string
+	size        int64
+	modTime     time.Time
+	modTimeNano int64
+}
+
+type parsedGeminiProjCacheEntry struct {
+	size        int64
+	modTimeNano int64
+	cachedAt    time.Time
+	writtenSeq  uint64
+	prj         geminiProjectConfigFile
+}
+
+type geminiProjectCandidate struct {
+	item            ProjectItem
+	isLocal         bool
+	isWorkspaceOnly bool
+}
+
+// geminiConfigSnapshot holds the unified parsed state of Antigravity 2.0 config.json,
+// projects/*.json, and referenced sidecars/*/sidecar.json files. All Gemini config readers
+// share this single snapshot keyed by file-level (name, size, mtime) fingerprints with a
+// long safety-net TTL so steady state incurs zero file reads or JSON unmarshaling.
+type geminiConfigSnapshot struct {
+	baseFingerprint      string
+	fullFingerprint      string
+	sidecarFiles         []geminiFileStamp
+	sidecarByID          map[string]sidecarProjectInfo
+	sidecarBySID         map[string]sidecarProjectInfo
+	virtualNamesByID     map[string]string
+	hasVirtualIDConflict bool
+	projectCandidates    []geminiProjectCandidate
+	autoWorkspaceRoots   []string
+	builtAt              time.Time
+	writtenSeq           uint64
+}
+
+type wsStorageSnapshot struct {
+	baseFingerprint string
+	codeWSFiles     []codeWorkspaceStamp
+	roots           []string
+	builtAt         time.Time
+	writtenSeq      uint64
+}
+
+const (
+	geminiCfgParsedFileCacheCap  = 256
+	geminiCfgWorkspaceStatMaxAge = 2 * time.Second
+	geminiCfgSnapshotMaxAge      = 5 * time.Minute
+)
+
 var (
 	geminiCfgCacheMu            sync.RWMutex
-	cachedSidecarProjStamp      string
-	cachedSidecarProjAt         time.Time
-	cachedSidecarProjByID       map[string]sidecarProjectInfo
-	cachedSidecarProjBySID      map[string]sidecarProjectInfo
-	cachedGeminiCfgProjStamp    string
+	geminiCfgCacheGen           uint64
+	cachedGeminiCfgSnap         *geminiConfigSnapshot
+	cachedGeminiCfgProjFP       string
 	cachedGeminiCfgProjAt       time.Time
 	cachedGeminiCfgProjects     []ProjectItem
-	cachedGeminiVirtualProjByID map[string]string
-	cachedGeminiAutoRootStamp   string
-	cachedGeminiAutoRootAt      time.Time
-	cachedGeminiAutoRoots       []string
-	cachedWSStorageRootStamp    string
-	cachedWSStorageRootAt       time.Time
-	cachedWSStorageAutoRoots    []string
+	cachedGeminiParsedProjFiles = make(map[string]parsedGeminiProjCacheEntry)
+	cachedWSStorageSnap         *wsStorageSnapshot
+
+	geminiCfgBuildSeq atomic.Uint64
+	wsStorageBuildSeq atomic.Uint64
+
+	// Optional race-safe test hooks for counting/injecting file read errors in projects_sources.go.
+	geminiCfgReadFileHook atomic.Pointer[func(string) ([]byte, error)]
+	codeWSReadFileHook    atomic.Pointer[func(string, int64, func(string) bool) ([]byte, error)]
 )
+
+func readGeminiConfigFile(path string) ([]byte, error) {
+	if fn := geminiCfgReadFileHook.Load(); fn != nil && *fn != nil {
+		return (*fn)(path)
+	}
+	return os.ReadFile(path)
+}
+
+func readCodeWorkspaceFile(path string, maxBytes int64, validateFinalPath func(string) bool) ([]byte, error) {
+	if fn := codeWSReadFileHook.Load(); fn != nil && *fn != nil {
+		return (*fn)(path, maxBytes, validateFinalPath)
+	}
+	return readRegularFileLimitedNoFollowWithValidator(path, maxBytes, validateFinalPath)
+}
 
 func invalidateGeminiConfigCaches() {
 	geminiCfgCacheMu.Lock()
-	cachedSidecarProjStamp = ""
-	cachedSidecarProjByID = nil
-	cachedSidecarProjBySID = nil
-	cachedGeminiCfgProjStamp = ""
+	geminiCfgCacheGen++
+	cachedGeminiCfgSnap = nil
+	cachedGeminiCfgProjFP = ""
+	cachedGeminiCfgProjAt = time.Time{}
 	cachedGeminiCfgProjects = nil
-	cachedGeminiVirtualProjByID = nil
-	cachedGeminiAutoRootStamp = ""
-	cachedGeminiAutoRoots = nil
-	cachedWSStorageRootStamp = ""
-	cachedWSStorageAutoRoots = nil
+	clear(cachedGeminiParsedProjFiles)
+	cachedWSStorageSnap = nil
 	geminiCfgCacheMu.Unlock()
 }
 
-// isSidecarAutomationByID determines whether a sidecar is a scheduled task / automation
-// (mirroring Antigravity desktop's eS(): !hasWebUi && !strings.Contains(sidecarId, "/")).
-func isSidecarAutomationByID(configDir, sidecarID string) bool {
-	sid := strings.TrimSpace(sidecarID)
-	if sid == "" || strings.Contains(sid, "/") {
-		return false
+func statGeminiFileStamp(filePath string) geminiFileStamp {
+	fi, err := os.Stat(filePath)
+	if err != nil || fi.IsDir() {
+		return geminiFileStamp{path: filePath, exists: false}
 	}
-	if configDir != "" && isSafeSidecarID(sid) {
-		scPath := filepath.Join(configDir, "sidecars", sid, "sidecar.json")
-		if data, err := os.ReadFile(scPath); err == nil && len(data) > 0 {
-			var sc struct {
-				HasWebUI    bool            `json:"has_web_ui"`
-				HasWebUIAlt bool            `json:"hasWebUi"`
-				UIConfig    json.RawMessage `json:"ui_config"`
-				UIConfigAlt json.RawMessage `json:"uiConfig"`
+	return geminiFileStamp{
+		path:        filePath,
+		exists:      true,
+		size:        fi.Size(),
+		modTimeNano: fi.ModTime().UnixNano(),
+	}
+}
+
+func geminiFileStampsMatch(stamps []geminiFileStamp) bool {
+	for _, want := range stamps {
+		got := statGeminiFileStamp(want.path)
+		if got.exists != want.exists {
+			return false
+		}
+		if want.exists && (got.size != want.size || got.modTimeNano != want.modTimeNano) {
+			return false
+		}
+	}
+	return true
+}
+
+func codeWorkspaceStampsMatch(stamps []codeWorkspaceStamp) bool {
+	for _, want := range stamps {
+		curResolved := evalSymlinksExistingPrefix(want.requestedPath)
+		curAllowed := isSafeCodeWorkspaceTargetPath(curResolved)
+		if curResolved != want.resolvedPath || curAllowed != want.allowed {
+			return false
+		}
+		if curAllowed {
+			got := statGeminiFileStamp(curResolved)
+			if got.exists != want.target.exists {
+				return false
 			}
-			if json.Unmarshal(data, &sc) == nil {
-				hasUI := sc.HasWebUI || sc.HasWebUIAlt ||
-					(len(sc.UIConfig) > 0 && string(sc.UIConfig) != "null") ||
-					(len(sc.UIConfigAlt) > 0 && string(sc.UIConfigAlt) != "null")
-				if hasUI {
-					return false
-				}
+			if want.target.exists && (got.size != want.target.size || got.modTimeNano != want.target.modTimeNano) {
+				return false
 			}
 		}
 	}
 	return true
 }
 
-// fetchSidecarProjectsInfo reads Antigravity 2.0 config.json and projects/*.json files to index
-// shadow projects created for sidecars (scheduled tasks / automations & UI plugins), returning
-// lookup maps keyed by projectId and sidecarId.
-func fetchSidecarProjectsInfo() (map[string]sidecarProjectInfo, map[string]sidecarProjectInfo) {
-	dirs := getGeminiConfigProjectsDirs()
-	type cfgRootEntry struct {
-		projDir   string
-		configDir string
-		cfgFile   string
+func appendFileStampsToBuilder(buf *strings.Builder, stamps []geminiFileStamp) {
+	for _, st := range stamps {
+		buf.WriteString(st.path)
+		if st.exists {
+			fmt.Fprintf(buf, ":%d:%d|", st.modTimeNano, st.size)
+		} else {
+			buf.WriteString(":missing|")
+		}
 	}
-	var roots []cfgRootEntry
+}
+
+// isSidecarAutomationByID determines whether a sidecar is a scheduled task / automation
+// (mirroring Antigravity desktop's eS(): !hasWebUi && !strings.Contains(sidecarId, "/")).
+func isSidecarAutomationByID(configDir, sidecarID string) bool {
+	isAuto, _, _ := inspectSidecarAutomationByID(configDir, sidecarID)
+	return isAuto
+}
+
+func inspectSidecarAutomationByID(configDir, sidecarID string) (bool, *geminiFileStamp, bool) {
+	sid := strings.TrimSpace(sidecarID)
+	if sid == "" || strings.Contains(sid, "/") {
+		return false, nil, false
+	}
+	if configDir != "" && isSafeSidecarID(sid) {
+		scPath := filepath.Join(configDir, "sidecars", sid, "sidecar.json")
+		stamp := statGeminiFileStamp(scPath)
+		if stamp.exists {
+			data, err := readGeminiConfigFile(scPath)
+			if err != nil {
+				return true, &stamp, true
+			}
+			if len(data) > 0 {
+				var sc struct {
+					HasWebUI    bool            `json:"has_web_ui"`
+					HasWebUIAlt bool            `json:"hasWebUi"`
+					UIConfig    json.RawMessage `json:"ui_config"`
+					UIConfigAlt json.RawMessage `json:"uiConfig"`
+				}
+				if json.Unmarshal(data, &sc) == nil {
+					hasUI := sc.HasWebUI || sc.HasWebUIAlt ||
+						(len(sc.UIConfig) > 0 && string(sc.UIConfig) != "null") ||
+						(len(sc.UIConfigAlt) > 0 && string(sc.UIConfigAlt) != "null")
+					if hasUI {
+						return false, &stamp, false
+					}
+				}
+			}
+		}
+		return true, &stamp, false
+	}
+	return true, nil, false
+}
+
+func scanGeminiConfigInventory() ([]geminiCfgRoot, []geminiProjFileEntry, string) {
+	dirs := getGeminiConfigProjectsDirs()
+	roots := make([]geminiCfgRoot, 0, len(dirs))
+	projFiles := make([]geminiProjFileEntry, 0, 16)
 	seenDirs := make(map[string]bool, len(dirs))
 	var stampBuf strings.Builder
+
 	for _, rawDir := range dirs {
 		projDir := filepath.Clean(rawDir)
 		if seenDirs[projDir] {
@@ -184,53 +337,114 @@ func fetchSidecarProjectsInfo() (map[string]sidecarProjectInfo, map[string]sidec
 		seenDirs[projDir] = true
 		configDir := filepath.Dir(projDir)
 		cfgFile := filepath.Clean(filepath.Join(configDir, "config.json"))
-		roots = append(roots, cfgRootEntry{projDir: projDir, configDir: configDir, cfgFile: cfgFile})
+		cfgStamp := statGeminiFileStamp(cfgFile)
+		roots = append(roots, geminiCfgRoot{
+			projDir:   projDir,
+			configDir: configDir,
+			cfgFile:   cfgFile,
+			cfgExists: cfgStamp.exists,
+		})
 
+		stampBuf.WriteString("cfg:")
 		stampBuf.WriteString(cfgFile)
-		if fi, err := os.Stat(cfgFile); err == nil {
-			fmt.Fprintf(&stampBuf, ":%d:%d|", fi.ModTime().UnixNano(), fi.Size())
+		if cfgStamp.exists {
+			fmt.Fprintf(&stampBuf, ":%d:%d|", cfgStamp.modTimeNano, cfgStamp.size)
 		} else {
 			stampBuf.WriteString(":missing|")
 		}
-		stampBuf.WriteString(projDir)
-		if fi, err := os.Stat(projDir); err == nil {
-			fmt.Fprintf(&stampBuf, ":%d|", fi.ModTime().UnixNano())
-		} else {
-			stampBuf.WriteString(":missing|")
-		}
-		sidecarsDir := filepath.Join(configDir, "sidecars")
-		if fi, err := os.Stat(sidecarsDir); err == nil {
-			fmt.Fprintf(&stampBuf, "sc:%d|", fi.ModTime().UnixNano())
-		} else {
-			stampBuf.WriteString("sc:missing|")
-		}
-	}
-	stamp := stampBuf.String()
-	now := time.Now()
 
-	geminiCfgCacheMu.RLock()
-	if cachedSidecarProjByID != nil && cachedSidecarProjStamp == stamp && now.Sub(cachedSidecarProjAt) < 5*time.Second {
-		cpByID := make(map[string]sidecarProjectInfo, len(cachedSidecarProjByID))
-		for k, v := range cachedSidecarProjByID {
-			cpByID[k] = v
+		stampBuf.WriteString("dir:")
+		stampBuf.WriteString(projDir)
+		entries, err := os.ReadDir(projDir)
+		if err != nil {
+			stampBuf.WriteString(":missing|")
+			continue
 		}
-		cpBySID := make(map[string]sidecarProjectInfo, len(cachedSidecarProjBySID))
-		for k, v := range cachedSidecarProjBySID {
-			cpBySID[k] = v
+		stampBuf.WriteString(":ok[")
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			if !strings.HasSuffix(strings.ToLower(name), ".json") || strings.EqualFold(name, "outside-of-project.json") {
+				continue
+			}
+			filePath := filepath.Join(projDir, name)
+			var fi os.FileInfo
+			var infoErr error
+			if entry.Type()&os.ModeSymlink != 0 {
+				fi, infoErr = os.Stat(filePath)
+			} else {
+				fi, infoErr = entry.Info()
+			}
+			if infoErr != nil || fi.IsDir() {
+				continue
+			}
+			modTime := fi.ModTime()
+			modNano := modTime.UnixNano()
+			size := fi.Size()
+			fmt.Fprintf(&stampBuf, "%s:%d:%d;", name, modNano, size)
+			projFiles = append(projFiles, geminiProjFileEntry{
+				configDir:   configDir,
+				filePath:    filePath,
+				name:        name,
+				size:        size,
+				modTime:     modTime,
+				modTimeNano: modNano,
+			})
 		}
-		geminiCfgCacheMu.RUnlock()
-		return cpByID, cpBySID
+		stampBuf.WriteString("]|")
 	}
+
+	return roots, projFiles, stampBuf.String()
+}
+
+func loadGeminiConfigSnapshot() *geminiConfigSnapshot {
+	buildSeq := geminiCfgBuildSeq.Add(1)
+	now := time.Now()
+	geminiCfgCacheMu.RLock()
+	gen := geminiCfgCacheGen
 	geminiCfgCacheMu.RUnlock()
 
+	roots, projFiles, baseFP := scanGeminiConfigInventory()
+
+	geminiCfgCacheMu.RLock()
+	cached := cachedGeminiCfgSnap
+	geminiCfgCacheMu.RUnlock()
+	if cached != nil &&
+		now.Sub(cached.builtAt) < geminiCfgSnapshotMaxAge &&
+		cached.baseFingerprint == baseFP &&
+		geminiFileStampsMatch(cached.sidecarFiles) {
+		return cached
+	}
+
+	hadReadErr := false
 	byID := make(map[string]sidecarProjectInfo)
 	bySID := make(map[string]sidecarProjectInfo)
 	configDirByPID := make(map[string]string)
+	sidecarStampByPath := make(map[string]geminiFileStamp)
+	sidecarStampOrder := make([]string, 0, 8)
+	recordSidecarStamp := func(st *geminiFileStamp) {
+		if st == nil || st.path == "" {
+			return
+		}
+		if _, exists := sidecarStampByPath[st.path]; !exists {
+			sidecarStampOrder = append(sidecarStampOrder, st.path)
+		}
+		sidecarStampByPath[st.path] = *st
+	}
 
-	// 1. Seed from config.json sidecars registry (sidecarId -> projectId).
+	// 1. Seed sidecar shadow projects from config.json (sidecarId -> projectId).
 	for _, root := range roots {
-		data, err := os.ReadFile(root.cfgFile)
-		if err != nil || len(data) == 0 {
+		if !root.cfgExists {
+			continue
+		}
+		data, err := readGeminiConfigFile(root.cfgFile)
+		if err != nil {
+			hadReadErr = true
+			continue
+		}
+		if len(data) == 0 {
 			continue
 		}
 		var cfg struct {
@@ -247,7 +461,11 @@ func fetchSidecarProjectsInfo() (map[string]sidecarProjectInfo, map[string]sidec
 			if pid == "" {
 				continue
 			}
-			isAuto := isSidecarAutomationByID(root.configDir, sid)
+			isAuto, scStamp, scReadErr := inspectSidecarAutomationByID(root.configDir, sid)
+			if scReadErr {
+				hadReadErr = true
+			}
+			recordSidecarStamp(scStamp)
 			info := sidecarProjectInfo{
 				ProjectID:    pid,
 				SidecarID:    sid,
@@ -266,293 +484,108 @@ func fetchSidecarProjectsInfo() (map[string]sidecarProjectInfo, map[string]sidec
 		}
 	}
 
-	// 2. Enrich names & catch any sidecar projects declared via `sidecar.sidecarId` in projects/*.json.
-	for _, root := range roots {
-		entries, err := os.ReadDir(root.projDir)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".json") {
-				continue
-			}
-			if strings.EqualFold(entry.Name(), "outside-of-project.json") {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(root.projDir, entry.Name()))
-			if err != nil || len(data) == 0 {
-				continue
-			}
-			var prj geminiProjectConfigFile
-			if err := json.Unmarshal(data, &prj); err != nil || prj.ID == "" || prj.ID == "outside-of-project" {
-				continue
-			}
-			existing, known := byID[prj.ID]
-			fileSID := ""
-			if prj.Sidecar != nil {
-				fileSID = strings.TrimSpace(prj.Sidecar.SidecarID)
-			}
-			if !known && fileSID == "" {
-				continue
-			}
-			sid := existing.SidecarID
-			if sid == "" {
-				sid = fileSID
-			}
-			cfgDir := configDirByPID[prj.ID]
-			if cfgDir == "" {
-				cfgDir = root.configDir
-			}
-			name := strings.TrimSpace(prj.Name)
-			if name == "" {
-				name = sid
-			}
-			isAuto := isSidecarAutomationByID(cfgDir, sid)
-			info := sidecarProjectInfo{
-				ProjectID:    prj.ID,
-				SidecarID:    sid,
-				Name:         name,
-				IsAutomation: isAuto,
-			}
-			byID[prj.ID] = info
-			if sid != "" {
-				bySID[sid] = info
-			}
-		}
+	// 2. Parse projects/*.json once (reusing per-file parsed entries whose size+mtime are unchanged).
+	type loadedProjFile struct {
+		meta geminiProjFileEntry
+		prj  geminiProjectConfigFile
 	}
-
-	geminiCfgCacheMu.Lock()
-	cachedSidecarProjStamp = stamp
-	cachedSidecarProjAt = now
-	cachedSidecarProjByID = make(map[string]sidecarProjectInfo, len(byID))
-	for k, v := range byID {
-		cachedSidecarProjByID[k] = v
-	}
-	cachedSidecarProjBySID = make(map[string]sidecarProjectInfo, len(bySID))
-	for k, v := range bySID {
-		cachedSidecarProjBySID[k] = v
-	}
-	geminiCfgCacheMu.Unlock()
-
-	return byID, bySID
-}
-
-// fetchSidecarProjectIDs returns shadow project IDs automatically created for scheduled tasks /
-// sidecars so they can be excluded from the New Conversation workspace picker.
-func fetchSidecarProjectIDs() map[string]bool {
-	byID, _ := fetchSidecarProjectsInfo()
-	ids := make(map[string]bool, len(byID))
-	for pid := range byID {
-		ids[pid] = true
-	}
-	return ids
-}
-
-// fetchProjectsFromGeminiConfig reads Antigravity 2.0 project JSON configs from ~/.gemini/config/projects/.
-func fetchProjectsFromGeminiConfig() []ProjectItem {
-	dirs := getGeminiConfigProjectsDirs()
-	sidecarIDs := fetchSidecarProjectIDs()
-
-	var stampBuf strings.Builder
-	for _, dir := range dirs {
-		cleanDir := filepath.Clean(dir)
-		stampBuf.WriteString(cleanDir)
-		if fi, err := os.Stat(cleanDir); err == nil {
-			fmt.Fprintf(&stampBuf, ":%d|", fi.ModTime().UnixNano())
-		} else {
-			stampBuf.WriteString(":missing|")
-		}
-	}
-	fmt.Fprintf(&stampBuf, "#sc=%d", len(sidecarIDs))
-	stamp := stampBuf.String()
-	now := time.Now()
+	loadedFiles := make([]loadedProjFile, 0, len(projFiles))
+	newParsedEntries := make(map[string]parsedGeminiProjCacheEntry)
 
 	geminiCfgCacheMu.RLock()
-	if cachedGeminiCfgProjects != nil && cachedGeminiCfgProjStamp == stamp && now.Sub(cachedGeminiCfgProjAt) < 2*time.Second {
-		cp := cloneProjectItems(cachedGeminiCfgProjects)
-		geminiCfgCacheMu.RUnlock()
-		return cp
+	canReuseParsed := geminiCfgCacheGen == gen
+	for _, pf := range projFiles {
+		if canReuseParsed {
+			if cachedEntry, ok := cachedGeminiParsedProjFiles[pf.filePath]; ok &&
+				cachedEntry.size == pf.size &&
+				cachedEntry.modTimeNano == pf.modTimeNano &&
+				now.Sub(cachedEntry.cachedAt) < geminiCfgSnapshotMaxAge {
+				loadedFiles = append(loadedFiles, loadedProjFile{meta: pf, prj: cachedEntry.prj})
+				continue
+			}
+		}
+		loadedFiles = append(loadedFiles, loadedProjFile{meta: pf})
 	}
 	geminiCfgCacheMu.RUnlock()
 
-	items := make([]ProjectItem, 0, 16)
-	virtualNamesByID := make(map[string]string)
-	seenIDs := make(map[string]bool)
-
-	for _, dir := range dirs {
-		cleanDir := filepath.Clean(dir)
-		entries, err := os.ReadDir(cleanDir)
-		if err != nil {
-			continue
-		}
-
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".json") {
-				continue
-			}
-			if strings.EqualFold(entry.Name(), "outside-of-project.json") {
-				continue
-			}
-
-			filePath := filepath.Join(cleanDir, entry.Name())
-			fi, err := os.Stat(filePath)
+	filteredLoaded := loadedFiles[:0]
+	for i := range loadedFiles {
+		item := loadedFiles[i]
+		if item.prj.ID == "" {
+			data, err := readGeminiConfigFile(item.meta.filePath)
 			if err != nil {
+				hadReadErr = true
 				continue
 			}
-
-			data, err := os.ReadFile(filePath)
-			if err != nil || len(data) == 0 {
+			if len(data) == 0 {
 				continue
 			}
-
 			var prj geminiProjectConfigFile
 			if err := json.Unmarshal(data, &prj); err != nil || prj.ID == "" || prj.ID == "outside-of-project" {
 				continue
 			}
-
-			if sidecarIDs[prj.ID] || seenIDs[prj.ID] {
-				continue
+			item.prj = prj
+			newParsedEntries[item.meta.filePath] = parsedGeminiProjCacheEntry{
+				size:        item.meta.size,
+				modTimeNano: item.meta.modTimeNano,
+				cachedAt:    now,
+				writtenSeq:  buildSeq,
+				prj:         prj,
 			}
+		}
+		filteredLoaded = append(filteredLoaded, item)
+	}
+	loadedFiles = filteredLoaded
 
-			uri := ""
-			if prj.ProjectResources != nil {
-				for _, r := range prj.ProjectResources.Resources {
-					if r.FolderURI != "" {
-						uri = r.FolderURI
-						break
-					}
-					if r.GitFolder != nil && r.GitFolder.FolderURI != "" {
-						uri = r.GitFolder.FolderURI
-						break
-					}
-				}
-			}
-
-			if uri == "" {
-				// Antigravity 2.0 virtual projects (e.g. custom pure-chat projects with empty
-				// projectResources) have no folderUri; include them both in the ID->name map
-				// and in the returned project list so users can start new chats inside them.
-				if vName := strings.TrimSpace(prj.Name); vName != "" && vName != "/" && vName != "\\" && vName != "." {
-					virtualNamesByID[prj.ID] = vName
-					modTime := fi.ModTime()
-					seenIDs[prj.ID] = true
-					items = append(items, ProjectItem{
-						ID:          prj.ID,
-						Name:        vName,
-						URI:         "",
-						Path:        "",
-						IsWorkspace: false,
-						IsVirtual:   true,
-						Archived:    prj.Archived,
-						LastActive:  &modTime,
-					})
-				}
-				continue
-			}
-
-			norm := normalizeURI(uri)
-			if norm == "" {
-				continue
-			}
-
-			parsedPath := uriToPath(norm)
-			if parsedPath == "" || isDriveRoot(parsedPath) {
-				continue
-			}
-
-			if !isRemoteURI(norm) {
-				if fiPath, err := os.Stat(parsedPath); err != nil {
-					continue
-				} else if !prj.IsWorkspaceOnly && !fiPath.IsDir() {
-					continue
-				}
-			}
-
-			name := prj.Name
-			if name == "" {
-				name = filepath.Base(parsedPath)
-			}
-			if name == "" || name == "/" || name == "\\" || name == "." {
-				continue
-			}
-			if isRemoteURI(norm) && !strings.Contains(name, "(Remote)") {
-				name += " (Remote)"
-			}
-
-			modTime := fi.ModTime()
-			seenIDs[prj.ID] = true
-
-			items = append(items, ProjectItem{
-				ID:          prj.ID,
-				Name:        name,
-				URI:         norm,
-				Path:        parsedPath,
-				IsWorkspace: prj.IsWorkspaceOnly,
-				Archived:    prj.Archived,
-				LastActive:  &modTime,
-			})
+	// 3. Enrich sidecar shadow project metadata from projects/*.json.
+	for _, lf := range loadedFiles {
+		prj := lf.prj
+		existing, known := byID[prj.ID]
+		fileSID := ""
+		if prj.Sidecar != nil {
+			fileSID = strings.TrimSpace(prj.Sidecar.SidecarID)
+		}
+		if !known && fileSID == "" {
+			continue
+		}
+		sid := existing.SidecarID
+		if sid == "" {
+			sid = fileSID
+		}
+		cfgDir := configDirByPID[prj.ID]
+		if cfgDir == "" {
+			cfgDir = lf.meta.configDir
+		}
+		name := strings.TrimSpace(prj.Name)
+		if name == "" {
+			name = sid
+		}
+		isAuto, scStamp, scReadErr := inspectSidecarAutomationByID(cfgDir, sid)
+		if scReadErr {
+			hadReadErr = true
+		}
+		recordSidecarStamp(scStamp)
+		info := sidecarProjectInfo{
+			ProjectID:    prj.ID,
+			SidecarID:    sid,
+			Name:         name,
+			IsAutomation: isAuto,
+		}
+		byID[prj.ID] = info
+		if sid != "" {
+			bySID[sid] = info
 		}
 	}
 
-	geminiCfgCacheMu.Lock()
-	cachedGeminiCfgProjStamp = stamp
-	cachedGeminiCfgProjAt = now
-	cachedGeminiCfgProjects = cloneProjectItems(items)
-	cachedGeminiVirtualProjByID = virtualNamesByID
-	geminiCfgCacheMu.Unlock()
-
-	return items
-}
-
-// fetchGeminiConfigVirtualProjectNames returns projectId -> displayName for Antigravity 2.0
-// virtual projects whose config JSON has empty projectResources (no bound local directory).
-func fetchGeminiConfigVirtualProjectNames() map[string]string {
-	// Ensure cache is populated/fresh.
-	_ = fetchProjectsFromGeminiConfig()
-	geminiCfgCacheMu.RLock()
-	defer geminiCfgCacheMu.RUnlock()
-	if len(cachedGeminiVirtualProjByID) == 0 {
-		return nil
-	}
-	out := make(map[string]string, len(cachedGeminiVirtualProjByID))
-	for k, v := range cachedGeminiVirtualProjByID {
-		out[k] = v
-	}
-	return out
-}
-
-// fetchAutoWorkspaceRootsFromGeminiConfig collects every local folder path referenced by
-// non-sidecar Antigravity project config JSONs (including multi-folder projects).
-func fetchAutoWorkspaceRootsFromGeminiConfig() []string {
-	dirs := getGeminiConfigProjectsDirs()
-	sidecarIDs := fetchSidecarProjectIDs()
-
-	var stampBuf strings.Builder
-	for _, dir := range dirs {
-		cleanDir := filepath.Clean(dir)
-		stampBuf.WriteString(cleanDir)
-		if fi, err := os.Stat(cleanDir); err == nil {
-			fmt.Fprintf(&stampBuf, ":%d|", fi.ModTime().UnixNano())
-		} else {
-			stampBuf.WriteString(":missing|")
-		}
-	}
-	fmt.Fprintf(&stampBuf, "#sc=%d", len(sidecarIDs))
-	stamp := stampBuf.String()
-	now := time.Now()
-
-	geminiCfgCacheMu.RLock()
-	if cachedGeminiAutoRoots != nil && cachedGeminiAutoRootStamp == stamp && now.Sub(cachedGeminiAutoRootAt) < 2*time.Second {
-		cp := make([]string, len(cachedGeminiAutoRoots))
-		copy(cp, cachedGeminiAutoRoots)
-		geminiCfgCacheMu.RUnlock()
-		return cp
-	}
-	geminiCfgCacheMu.RUnlock()
-
-	roots := make([]string, 0, 8)
-	seen := make(map[string]bool)
-	addURI := func(rawURI string) {
+	// 4. Build non-sidecar project candidates, virtual project names, and auto workspace roots.
+	candidates := make([]geminiProjectCandidate, 0, len(loadedFiles))
+	virtualNamesByID := make(map[string]string)
+	seenNonVirtualByID := make(map[string]bool)
+	seenLocalByID := make(map[string]bool)
+	hasVirtualIDConflict := false
+	autoRoots := make([]string, 0, 8)
+	seenAutoRoots := make(map[string]bool)
+	addAutoURI := func(rawURI string) {
 		rawURI = strings.TrimSpace(rawURI)
 		if rawURI == "" || isRemoteURI(rawURI) {
 			return
@@ -562,6 +595,340 @@ func fetchAutoWorkspaceRootsFromGeminiConfig() []string {
 			return
 		}
 		p := uriToPath(norm)
+		if p == "" || seenAutoRoots[p] {
+			return
+		}
+		seenAutoRoots[p] = true
+		autoRoots = append(autoRoots, p)
+	}
+
+	for _, lf := range loadedFiles {
+		prj := lf.prj
+		if _, isSidecar := byID[prj.ID]; isSidecar {
+			continue
+		}
+
+		// Collect every local folder URI for auto-workspace roots (including multi-folder projects).
+		if prj.ProjectResources != nil {
+			for _, r := range prj.ProjectResources.Resources {
+				if r.FolderURI != "" {
+					addAutoURI(r.FolderURI)
+				}
+				if r.GitFolder != nil && r.GitFolder.FolderURI != "" {
+					addAutoURI(r.GitFolder.FolderURI)
+				}
+			}
+		}
+
+		// Primary URI for project picker.
+		uri := ""
+		if prj.ProjectResources != nil {
+			for _, r := range prj.ProjectResources.Resources {
+				if r.FolderURI != "" {
+					uri = r.FolderURI
+					break
+				}
+				if r.GitFolder != nil && r.GitFolder.FolderURI != "" {
+					uri = r.GitFolder.FolderURI
+					break
+				}
+			}
+		}
+
+		if uri == "" {
+			if vName := strings.TrimSpace(prj.Name); vName != "" && vName != "/" && vName != "\\" && vName != "." {
+				if seenLocalByID[prj.ID] {
+					// A preceding local candidate shares this ID; whether the virtual entry wins
+					// depends on whether that local path exists on disk.
+					hasVirtualIDConflict = true
+				} else if !seenNonVirtualByID[prj.ID] {
+					if _, exists := virtualNamesByID[prj.ID]; !exists {
+						virtualNamesByID[prj.ID] = vName
+					}
+				}
+				modTime := lf.meta.modTime
+				candidates = append(candidates, geminiProjectCandidate{
+					item: ProjectItem{
+						ID:          prj.ID,
+						Name:        vName,
+						URI:         "",
+						Path:        "",
+						IsWorkspace: false,
+						IsVirtual:   true,
+						Archived:    prj.Archived,
+						LastActive:  &modTime,
+					},
+					isLocal: false,
+				})
+			}
+			continue
+		}
+
+		norm := normalizeURI(uri)
+		if norm == "" {
+			continue
+		}
+		parsedPath := uriToPath(norm)
+		if parsedPath == "" || isDriveRoot(parsedPath) {
+			continue
+		}
+		name := prj.Name
+		if name == "" {
+			name = filepath.Base(parsedPath)
+		}
+		if name == "" || name == "/" || name == "\\" || name == "." {
+			continue
+		}
+		remote := isRemoteURI(norm)
+		if remote && !strings.Contains(name, "(Remote)") {
+			name += " (Remote)"
+		}
+		seenNonVirtualByID[prj.ID] = true
+		if !remote {
+			seenLocalByID[prj.ID] = true
+		}
+		modTime := lf.meta.modTime
+		candidates = append(candidates, geminiProjectCandidate{
+			item: ProjectItem{
+				ID:          prj.ID,
+				Name:        name,
+				URI:         norm,
+				Path:        parsedPath,
+				IsWorkspace: prj.IsWorkspaceOnly,
+				Archived:    prj.Archived,
+				LastActive:  &modTime,
+			},
+			isLocal:         !remote,
+			isWorkspaceOnly: prj.IsWorkspaceOnly,
+		})
+	}
+
+	sort.Strings(sidecarStampOrder)
+	sidecarFiles := make([]geminiFileStamp, 0, len(sidecarStampOrder))
+	for _, p := range sidecarStampOrder {
+		sidecarFiles = append(sidecarFiles, sidecarStampByPath[p])
+	}
+	var fullBuf strings.Builder
+	fullBuf.WriteString(baseFP)
+	fullBuf.WriteString("#sc:")
+	appendFileStampsToBuilder(&fullBuf, sidecarFiles)
+
+	snap := &geminiConfigSnapshot{
+		baseFingerprint:      baseFP,
+		fullFingerprint:      fullBuf.String(),
+		sidecarFiles:         sidecarFiles,
+		sidecarByID:          byID,
+		sidecarBySID:         bySID,
+		virtualNamesByID:     virtualNamesByID,
+		hasVirtualIDConflict: hasVirtualIDConflict,
+		projectCandidates:    candidates,
+		autoWorkspaceRoots:   autoRoots,
+		builtAt:              now,
+		writtenSeq:           buildSeq,
+	}
+
+	// Never publish an incomplete snapshot after a transient file read error.
+	// Guard both snapshot and parsed-file cache updates under one winning sequence check.
+	if !hadReadErr {
+		geminiCfgCacheMu.Lock()
+		if geminiCfgCacheGen == gen && (cachedGeminiCfgSnap == nil || buildSeq >= cachedGeminiCfgSnap.writtenSeq) {
+			cachedGeminiCfgSnap = snap
+			activePaths := make(map[string]struct{}, len(projFiles))
+			for _, pf := range projFiles {
+				activePaths[pf.filePath] = struct{}{}
+			}
+			for k := range cachedGeminiParsedProjFiles {
+				if _, ok := activePaths[k]; !ok {
+					delete(cachedGeminiParsedProjFiles, k)
+				}
+			}
+			for k, v := range newParsedEntries {
+				if _, exists := cachedGeminiParsedProjFiles[k]; exists {
+					cachedGeminiParsedProjFiles[k] = v
+				} else if len(cachedGeminiParsedProjFiles) < geminiCfgParsedFileCacheCap {
+					cachedGeminiParsedProjFiles[k] = v
+				}
+			}
+		}
+		geminiCfgCacheMu.Unlock()
+	}
+
+	return snap
+}
+
+// fetchSidecarProjectsInfo reads Antigravity 2.0 config.json and projects/*.json files to index
+// shadow projects created for sidecars (scheduled tasks / automations & UI plugins), returning
+// lookup maps keyed by projectId and sidecarId.
+func fetchSidecarProjectsInfo() (map[string]sidecarProjectInfo, map[string]sidecarProjectInfo) {
+	snap := loadGeminiConfigSnapshot()
+	cpByID := make(map[string]sidecarProjectInfo, len(snap.sidecarByID))
+	for k, v := range snap.sidecarByID {
+		cpByID[k] = v
+	}
+	cpBySID := make(map[string]sidecarProjectInfo, len(snap.sidecarBySID))
+	for k, v := range snap.sidecarBySID {
+		cpBySID[k] = v
+	}
+	return cpByID, cpBySID
+}
+
+// fetchSidecarProjectIDs returns shadow project IDs automatically created for scheduled tasks /
+// sidecars so they can be excluded from the New Conversation workspace picker.
+func fetchSidecarProjectIDs() map[string]bool {
+	snap := loadGeminiConfigSnapshot()
+	ids := make(map[string]bool, len(snap.sidecarByID))
+	for pid := range snap.sidecarByID {
+		ids[pid] = true
+	}
+	return ids
+}
+
+// fetchProjectsFromGeminiConfig reads Antigravity 2.0 project JSON configs from ~/.gemini/config/projects/.
+func fetchProjectsFromGeminiConfig() []ProjectItem {
+	snap := loadGeminiConfigSnapshot()
+	now := time.Now()
+
+	geminiCfgCacheMu.RLock()
+	gen := geminiCfgCacheGen
+	if cachedGeminiCfgProjects != nil &&
+		cachedGeminiCfgProjFP == snap.fullFingerprint &&
+		now.Sub(cachedGeminiCfgProjAt) < geminiCfgWorkspaceStatMaxAge {
+		cp := cloneProjectItems(cachedGeminiCfgProjects)
+		geminiCfgCacheMu.RUnlock()
+		return cp
+	}
+	geminiCfgCacheMu.RUnlock()
+
+	items := make([]ProjectItem, 0, len(snap.projectCandidates))
+	seenIDs := make(map[string]bool, len(snap.projectCandidates))
+	for _, cand := range snap.projectCandidates {
+		if seenIDs[cand.item.ID] {
+			continue
+		}
+		if cand.isLocal {
+			fiPath, err := os.Stat(cand.item.Path)
+			if err != nil {
+				continue
+			}
+			if !cand.isWorkspaceOnly && !fiPath.IsDir() {
+				continue
+			}
+		}
+		seenIDs[cand.item.ID] = true
+		items = append(items, cand.item)
+	}
+
+	geminiCfgCacheMu.Lock()
+	if geminiCfgCacheGen == gen && cachedGeminiCfgSnap == snap {
+		cachedGeminiCfgProjFP = snap.fullFingerprint
+		cachedGeminiCfgProjAt = now
+		cachedGeminiCfgProjects = cloneProjectItems(items)
+	}
+	geminiCfgCacheMu.Unlock()
+
+	return items
+}
+
+// fetchGeminiConfigVirtualProjectNames returns projectId -> displayName for Antigravity 2.0
+// virtual projects whose config JSON has empty projectResources (no bound local directory).
+func fetchGeminiConfigVirtualProjectNames() map[string]string {
+	snap := loadGeminiConfigSnapshot()
+	if snap.hasVirtualIDConflict {
+		items := fetchProjectsFromGeminiConfig()
+		var out map[string]string
+		for _, it := range items {
+			if !it.IsVirtual || it.ID == "" || it.Name == "" {
+				continue
+			}
+			if out == nil {
+				out = make(map[string]string)
+			}
+			out[it.ID] = it.Name
+		}
+		return out
+	}
+	if len(snap.virtualNamesByID) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(snap.virtualNamesByID))
+	for k, v := range snap.virtualNamesByID {
+		out[k] = v
+	}
+	return out
+}
+
+// fetchAutoWorkspaceRootsFromGeminiConfig collects every local folder path referenced by
+// non-sidecar Antigravity project config JSONs (including multi-folder projects).
+func fetchAutoWorkspaceRootsFromGeminiConfig() []string {
+	snap := loadGeminiConfigSnapshot()
+	cp := make([]string, len(snap.autoWorkspaceRoots))
+	copy(cp, snap.autoWorkspaceRoots)
+	return cp
+}
+
+// fetchAutoWorkspaceRootsFromWorkspaceStorage collects local folder paths from
+// User/workspaceStorage/*/workspace.json using file-level fingerprints so unchanged
+// workspace descriptors are not re-read on a fixed timer.
+func fetchAutoWorkspaceRootsFromWorkspaceStorage() []string {
+	buildSeq := wsStorageBuildSeq.Add(1)
+	now := time.Now()
+	geminiCfgCacheMu.RLock()
+	gen := geminiCfgCacheGen
+	geminiCfgCacheMu.RUnlock()
+
+	wsRoots := getAntigravityWorkspaceStoragePaths()
+
+	var stampBuf strings.Builder
+	seenDirs := make(map[string]bool, len(wsRoots))
+	wsJSONPaths := make([]string, 0, 16)
+	for _, wsRoot := range wsRoots {
+		cleanRoot := filepath.Clean(wsRoot)
+		if seenDirs[cleanRoot] {
+			continue
+		}
+		seenDirs[cleanRoot] = true
+		stampBuf.WriteString(cleanRoot)
+		entries, err := os.ReadDir(cleanRoot)
+		if err != nil {
+			stampBuf.WriteString(":missing|")
+			continue
+		}
+		stampBuf.WriteString(":ok[")
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			wsJSON := filepath.Join(cleanRoot, entry.Name(), "workspace.json")
+			st := statGeminiFileStamp(wsJSON)
+			if !st.exists {
+				continue
+			}
+			fmt.Fprintf(&stampBuf, "%s:%d:%d;", entry.Name(), st.modTimeNano, st.size)
+			wsJSONPaths = append(wsJSONPaths, wsJSON)
+		}
+		stampBuf.WriteString("]|")
+	}
+	baseFP := stampBuf.String()
+
+	geminiCfgCacheMu.RLock()
+	cached := cachedWSStorageSnap
+	geminiCfgCacheMu.RUnlock()
+
+	if cached != nil &&
+		now.Sub(cached.builtAt) < geminiCfgSnapshotMaxAge &&
+		cached.baseFingerprint == baseFP &&
+		codeWorkspaceStampsMatch(cached.codeWSFiles) {
+		cp := make([]string, len(cached.roots))
+		copy(cp, cached.roots)
+		return cp
+	}
+
+	hadReadErr := false
+	roots := make([]string, 0, 8)
+	seen := make(map[string]bool)
+	codeWSByPath := make(map[string]codeWorkspaceStamp)
+	codeWSOrder := make([]string, 0, 4)
+	addRoot := func(p string) {
 		if p == "" || seen[p] {
 			return
 		}
@@ -569,135 +936,83 @@ func fetchAutoWorkspaceRootsFromGeminiConfig() []string {
 		roots = append(roots, p)
 	}
 
-	for _, dir := range dirs {
-		cleanDir := filepath.Clean(dir)
-		entries, err := os.ReadDir(cleanDir)
+	for _, wsJSON := range wsJSONPaths {
+		data, err := readGeminiConfigFile(wsJSON)
 		if err != nil {
+			hadReadErr = true
 			continue
 		}
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".json") {
-				continue
-			}
-			if strings.EqualFold(entry.Name(), "outside-of-project.json") {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(cleanDir, entry.Name()))
-			if err != nil || len(data) == 0 {
-				continue
-			}
-			var prj geminiProjectConfigFile
-			if err := json.Unmarshal(data, &prj); err != nil || prj.ID == "" || prj.ID == "outside-of-project" || sidecarIDs[prj.ID] {
-				continue
-			}
-			if prj.ProjectResources == nil {
-				continue
-			}
-			for _, r := range prj.ProjectResources.Resources {
-				if r.FolderURI != "" {
-					addURI(r.FolderURI)
-				}
-				if r.GitFolder != nil && r.GitFolder.FolderURI != "" {
-					addURI(r.GitFolder.FolderURI)
-				}
-			}
-		}
-	}
-
-	geminiCfgCacheMu.Lock()
-	cachedGeminiAutoRootStamp = stamp
-	cachedGeminiAutoRootAt = now
-	cachedGeminiAutoRoots = make([]string, len(roots))
-	copy(cachedGeminiAutoRoots, roots)
-	geminiCfgCacheMu.Unlock()
-	return roots
-}
-
-// fetchAutoWorkspaceRootsFromWorkspaceStorage collects local folder paths from
-// User/workspaceStorage/*/workspace.json with a lightweight directory mtime cache.
-func fetchAutoWorkspaceRootsFromWorkspaceStorage() []string {
-	wsRoots := getAntigravityWorkspaceStoragePaths()
-
-	var stampBuf strings.Builder
-	seenDirs := make(map[string]bool, len(wsRoots))
-	cleanRoots := make([]string, 0, len(wsRoots))
-	for _, wsRoot := range wsRoots {
-		cleanRoot := filepath.Clean(wsRoot)
-		if seenDirs[cleanRoot] {
+		if len(data) == 0 {
 			continue
 		}
-		seenDirs[cleanRoot] = true
-		cleanRoots = append(cleanRoots, cleanRoot)
-		stampBuf.WriteString(cleanRoot)
-		if fi, err := os.Stat(cleanRoot); err == nil {
-			fmt.Fprintf(&stampBuf, ":%d|", fi.ModTime().UnixNano())
-		} else {
-			stampBuf.WriteString(":missing|")
+		var wsObj struct {
+			Folder    string `json:"folder"`
+			Workspace string `json:"workspace"`
 		}
-	}
-	stamp := stampBuf.String()
-	now := time.Now()
-
-	geminiCfgCacheMu.RLock()
-	if cachedWSStorageAutoRoots != nil && cachedWSStorageRootStamp == stamp && now.Sub(cachedWSStorageRootAt) < 5*time.Second {
-		cp := make([]string, len(cachedWSStorageAutoRoots))
-		copy(cp, cachedWSStorageAutoRoots)
-		geminiCfgCacheMu.RUnlock()
-		return cp
-	}
-	geminiCfgCacheMu.RUnlock()
-
-	roots := make([]string, 0, 8)
-	seen := make(map[string]bool)
-	for _, cleanRoot := range cleanRoots {
-		entries, err := os.ReadDir(cleanRoot)
-		if err != nil {
+		if err := json.Unmarshal(data, &wsObj); err != nil {
 			continue
 		}
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
+		if rawFolder := strings.TrimSpace(wsObj.Folder); rawFolder != "" && !isRemoteURI(rawFolder) {
+			if norm := normalizeURI(rawFolder); norm != "" && !isRemoteURI(norm) {
+				addRoot(uriToPath(norm))
 			}
-			data, err := os.ReadFile(filepath.Join(cleanRoot, entry.Name(), "workspace.json"))
-			if err != nil || len(data) == 0 {
-				continue
-			}
-			var wsObj struct {
-				Folder    string `json:"folder"`
-				Workspace string `json:"workspace"`
-			}
-			if err := json.Unmarshal(data, &wsObj); err != nil {
-				continue
-			}
-			addRoot := func(p string) {
-				if p == "" || seen[p] {
-					return
-				}
-				seen[p] = true
-				roots = append(roots, p)
-			}
-			if rawFolder := strings.TrimSpace(wsObj.Folder); rawFolder != "" && !isRemoteURI(rawFolder) {
-				if norm := normalizeURI(rawFolder); norm != "" && !isRemoteURI(norm) {
-					addRoot(uriToPath(norm))
-				}
-			}
-			if rawWS := strings.TrimSpace(wsObj.Workspace); rawWS != "" && !isRemoteURI(rawWS) {
-				if norm := normalizeURI(rawWS); norm != "" && !isRemoteURI(norm) {
-					wsPath := uriToPath(norm)
-					for _, folderPath := range extractCodeWorkspaceFolderPaths(wsPath) {
-						addRoot(folderPath)
+		}
+		if rawWS := strings.TrimSpace(wsObj.Workspace); rawWS != "" && !isRemoteURI(rawWS) {
+			if norm := normalizeURI(rawWS); norm != "" && !isRemoteURI(norm) {
+				wsPath := strings.TrimSpace(uriToPath(norm))
+				if wsPath != "" && !strings.ContainsRune(wsPath, 0) && filepath.IsAbs(wsPath) && strings.HasSuffix(strings.ToLower(wsPath), ".code-workspace") {
+					cleanWS := filepath.Clean(wsPath)
+					resolvedWS := evalSymlinksExistingPrefix(cleanWS)
+					allowed := isSafeCodeWorkspaceTargetPath(resolvedWS)
+					var target geminiFileStamp
+					if allowed {
+						target = statGeminiFileStamp(resolvedWS)
+					}
+					if _, tracked := codeWSByPath[cleanWS]; !tracked {
+						codeWSOrder = append(codeWSOrder, cleanWS)
+						codeWSByPath[cleanWS] = codeWorkspaceStamp{
+							requestedPath: cleanWS,
+							resolvedPath:  resolvedWS,
+							allowed:       allowed,
+							target:        target,
+						}
+					}
+					if allowed && target.exists && target.size <= maxCodeWorkspaceFileBytes {
+						folders, readErr := extractCodeWorkspaceFolderPathsResolved(cleanWS, resolvedWS)
+						if readErr {
+							hadReadErr = true
+						}
+						for _, folderPath := range folders {
+							addRoot(folderPath)
+						}
 					}
 				}
 			}
 		}
 	}
 
-	geminiCfgCacheMu.Lock()
-	cachedWSStorageRootStamp = stamp
-	cachedWSStorageRootAt = now
-	cachedWSStorageAutoRoots = make([]string, len(roots))
-	copy(cachedWSStorageAutoRoots, roots)
-	geminiCfgCacheMu.Unlock()
+	sort.Strings(codeWSOrder)
+	codeWSFiles := make([]codeWorkspaceStamp, 0, len(codeWSOrder))
+	for _, p := range codeWSOrder {
+		codeWSFiles = append(codeWSFiles, codeWSByPath[p])
+	}
+
+	if !hadReadErr {
+		snap := &wsStorageSnapshot{
+			baseFingerprint: baseFP,
+			codeWSFiles:     codeWSFiles,
+			roots:           make([]string, len(roots)),
+			builtAt:         now,
+			writtenSeq:      buildSeq,
+		}
+		copy(snap.roots, roots)
+
+		geminiCfgCacheMu.Lock()
+		if geminiCfgCacheGen == gen && (cachedWSStorageSnap == nil || buildSeq >= cachedWSStorageSnap.writtenSeq) {
+			cachedWSStorageSnap = snap
+		}
+		geminiCfgCacheMu.Unlock()
+	}
 	return roots
 }
 
@@ -788,7 +1103,11 @@ func extractCodeWorkspaceFolderPaths(wsFilePath string) []string {
 	if !isSafeCodeWorkspaceTargetPath(resolvedWS) {
 		return nil
 	}
+	folders, _ := extractCodeWorkspaceFolderPathsResolved(cleanWS, resolvedWS)
+	return folders
+}
 
+func extractCodeWorkspaceFolderPathsResolved(cleanWS, resolvedWS string) ([]string, bool) {
 	// Use readRegularFileLimitedNoFollowWithValidator with a target-path validator
 	// instead of readRegularFileLimitedNoFollow: on Windows, openRegularNoFollow defaults to
 	// IsSafeReadableFilePath -> AllowedReadableFileRoots -> allowedWorkspaceRootsWithSeq ->
@@ -796,9 +1115,12 @@ func extractCodeWorkspaceFolderPaths(wsFilePath string) []string {
 	// infinite recursion (and rejecting legitimate .code-workspace files outside HOME).
 	// Suffix is checked on the requested path above so symlinked .code-workspace aliases
 	// targeting a differently named file remain supported.
-	data, err := readRegularFileLimitedNoFollowWithValidator(resolvedWS, maxCodeWorkspaceFileBytes, isSafeCodeWorkspaceTargetPath)
-	if err != nil || len(data) == 0 {
-		return nil
+	data, err := readCodeWorkspaceFile(resolvedWS, maxCodeWorkspaceFileBytes, isSafeCodeWorkspaceTargetPath)
+	if err != nil {
+		return nil, true
+	}
+	if len(data) == 0 {
+		return nil, false
 	}
 	cleaned := stripJSONCCommentsAndTrailingCommas(data)
 	var ws struct {
@@ -808,7 +1130,7 @@ func extractCodeWorkspaceFolderPaths(wsFilePath string) []string {
 		} `json:"folders"`
 	}
 	if err := json.Unmarshal(cleaned, &ws); err != nil || len(ws.Folders) == 0 {
-		return nil
+		return nil, false
 	}
 
 	baseDir := filepath.Dir(cleanWS)
@@ -855,7 +1177,7 @@ func extractCodeWorkspaceFolderPaths(wsFilePath string) []string {
 		seen[candidate] = struct{}{}
 		out = append(out, candidate)
 	}
-	return out
+	return out, false
 }
 
 // stripJSONCCommentsAndTrailingCommas normalizes JSONC (// line comments, /* block comments */,
