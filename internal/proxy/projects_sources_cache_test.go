@@ -1014,7 +1014,8 @@ func TestGeminiConfigCacheParsedEntryExpiryRefreshesSameSizeSameMtimeEdit(t *tes
 	}
 
 	// Simulate 5-minute safety-net TTL expiration on BOTH snapshot and parsed-file entry
-	// WITHOUT calling invalidateGeminiConfigCaches().
+	// WITHOUT calling invalidateGeminiConfigCaches() and WITHOUT expiring cachedGeminiCfgProjAt.
+	// Pointer identity (cachedGeminiCfgProjSnap == snap) must refresh immediately without a 2s lag.
 	expired := time.Now().Add(-geminiCfgSnapshotMaxAge - time.Second)
 	geminiCfgCacheMu.Lock()
 	if cachedGeminiCfgSnap != nil {
@@ -1024,11 +1025,45 @@ func TestGeminiConfigCacheParsedEntryExpiryRefreshesSameSizeSameMtimeEdit(t *tes
 		entry.cachedAt = expired
 		cachedGeminiParsedProjFiles[projPath] = entry
 	}
-	cachedGeminiCfgProjAt = expired
 	geminiCfgCacheMu.Unlock()
 
 	if items := fetchProjectsFromGeminiConfig(); len(items) != 1 || items[0].Name != "NameBBBB" {
-		t.Fatalf("expected expired parsed-file cache to re-read same-size/same-mtime edit, got %+v", items)
+		t.Fatalf("expected expired parsed-file cache to re-read same-size/same-mtime edit immediately, got %+v", items)
+	}
+
+	// Editing a previously valid project JSON into invalid or empty content must evict
+	// its stale parsed-file cache entry so it no longer consumes the 256-entry budget.
+	if err := os.WriteFile(projPath, []byte("{corrupt-json"), 0o600); err != nil {
+		t.Fatalf("write corrupt json: %v", err)
+	}
+	if items := fetchProjectsFromGeminiConfig(); len(items) != 0 {
+		t.Fatalf("expected corrupt project json to be excluded, got %+v", items)
+	}
+	geminiCfgCacheMu.RLock()
+	_, stillCachedCorrupt := cachedGeminiParsedProjFiles[projPath]
+	geminiCfgCacheMu.RUnlock()
+	if stillCachedCorrupt {
+		t.Fatalf("expected corrupt project json to be evicted from cachedGeminiParsedProjFiles")
+	}
+
+	// Restore valid content, verify cached, then truncate to empty and verify evicted again.
+	if err := os.WriteFile(projPath, []byte(bodyV2), 0o600); err != nil {
+		t.Fatalf("restore valid json: %v", err)
+	}
+	if items := fetchProjectsFromGeminiConfig(); len(items) != 1 {
+		t.Fatalf("expected restored valid json to load, got %+v", items)
+	}
+	if err := os.WriteFile(projPath, nil, 0o600); err != nil {
+		t.Fatalf("truncate json: %v", err)
+	}
+	if items := fetchProjectsFromGeminiConfig(); len(items) != 0 {
+		t.Fatalf("expected empty project json to be excluded, got %+v", items)
+	}
+	geminiCfgCacheMu.RLock()
+	_, stillCachedEmpty := cachedGeminiParsedProjFiles[projPath]
+	geminiCfgCacheMu.RUnlock()
+	if stillCachedEmpty {
+		t.Fatalf("expected empty project json to be evicted from cachedGeminiParsedProjFiles")
 	}
 }
 
