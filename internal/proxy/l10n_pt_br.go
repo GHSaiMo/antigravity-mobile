@@ -1,9 +1,6 @@
 package proxy
 
-import (
-	"bytes"
-	"regexp"
-)
+import "regexp"
 
 // Brazilian Portuguese localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n_tr.go.
@@ -703,20 +700,4 @@ var l10nSafePtBR = map[string]string{
 var l10nHeaderPropPtBR = map[string]string{
 	"Conversations": "Conversas",
 	"Workspaces":    "Workspaces",
-}
-
-func applyL10nPatchesPtBR(data []byte) []byte {
-	for _, p := range l10nExactPatchesPtBR {
-		if bytes.Contains(data, p.old) {
-			data = bytes.ReplaceAll(data, p.old, p.new)
-		}
-	}
-	for _, p := range l10nPatchesPtBR {
-		data = p.apply(data)
-	}
-	return data
-}
-
-func translateStringLiteralsPtBR(data []byte) []byte {
-	return translateStringLiteralsWithMaps(data, l10nAnywherePtBR, l10nUIPropPtBR, l10nHeaderPropPtBR, l10nSafePtBR)
 }

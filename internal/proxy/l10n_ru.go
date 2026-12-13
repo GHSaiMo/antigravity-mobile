@@ -1,9 +1,6 @@
 package proxy
 
-import (
-	"bytes"
-	"regexp"
-)
+import "regexp"
 
 // Russian localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n_pt_br.go.
@@ -703,20 +700,4 @@ var l10nSafeRu = map[string]string{
 var l10nHeaderPropRu = map[string]string{
 	"Conversations": "Чаты",
 	"Workspaces":    "Рабочие области",
-}
-
-func applyL10nPatchesRu(data []byte) []byte {
-	for _, p := range l10nExactPatchesRu {
-		if bytes.Contains(data, p.old) {
-			data = bytes.ReplaceAll(data, p.old, p.new)
-		}
-	}
-	for _, p := range l10nPatchesRu {
-		data = p.apply(data)
-	}
-	return data
-}
-
-func translateStringLiteralsRu(data []byte) []byte {
-	return translateStringLiteralsWithMaps(data, l10nAnywhereRu, l10nUIPropRu, l10nHeaderPropRu, l10nSafeRu)
 }

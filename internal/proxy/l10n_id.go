@@ -1,9 +1,6 @@
 package proxy
 
-import (
-	"bytes"
-	"regexp"
-)
+import "regexp"
 
 // Indonesian localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n_de.go.
@@ -703,20 +700,4 @@ var l10nSafeId = map[string]string{
 var l10nHeaderPropId = map[string]string{
 	"Conversations": "Percakapan",
 	"Workspaces":    "Ruang kerja",
-}
-
-func applyL10nPatchesId(data []byte) []byte {
-	for _, p := range l10nExactPatchesId {
-		if bytes.Contains(data, p.old) {
-			data = bytes.ReplaceAll(data, p.old, p.new)
-		}
-	}
-	for _, p := range l10nPatchesId {
-		data = p.apply(data)
-	}
-	return data
-}
-
-func translateStringLiteralsId(data []byte) []byte {
-	return translateStringLiteralsWithMaps(data, l10nAnywhereId, l10nUIPropId, l10nHeaderPropId, l10nSafeId)
 }

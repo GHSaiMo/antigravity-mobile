@@ -1,9 +1,6 @@
 package proxy
 
-import (
-	"bytes"
-	"regexp"
-)
+import "regexp"
 
 // Ukrainian localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n_de.go.
@@ -703,20 +700,4 @@ var l10nSafeUk = map[string]string{
 var l10nHeaderPropUk = map[string]string{
 	"Conversations": "Розмови",
 	"Workspaces":    "Робочі простори",
-}
-
-func applyL10nPatchesUk(data []byte) []byte {
-	for _, p := range l10nExactPatchesUk {
-		if bytes.Contains(data, p.old) {
-			data = bytes.ReplaceAll(data, p.old, p.new)
-		}
-	}
-	for _, p := range l10nPatchesUk {
-		data = p.apply(data)
-	}
-	return data
-}
-
-func translateStringLiteralsUk(data []byte) []byte {
-	return translateStringLiteralsWithMaps(data, l10nAnywhereUk, l10nUIPropUk, l10nHeaderPropUk, l10nSafeUk)
 }

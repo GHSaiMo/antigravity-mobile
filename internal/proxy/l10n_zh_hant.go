@@ -1,9 +1,6 @@
 package proxy
 
-import (
-	"bytes"
-	"regexp"
-)
+import "regexp"
 
 // Traditional Chinese (zh-Hant, Taiwan/HK technical terminology) localization layer
 // for the Antigravity Desktop Workbench bundle (main.js).
@@ -711,100 +708,4 @@ var l10nSafeZhHant = map[string]string{
 var l10nHeaderPropZhHant = map[string]string{
 	"Conversations": "所有對話",
 	"Workspaces":    "工作區",
-}
-
-func applyL10nPatchesZhHant(data []byte) []byte {
-	for _, p := range l10nExactPatchesZhHant {
-		if bytes.Contains(data, p.old) {
-			data = bytes.ReplaceAll(data, p.old, p.new)
-		}
-	}
-	for _, p := range l10nPatchesZhHant {
-		data = p.apply(data)
-	}
-	return data
-}
-
-func translateLiteralZhHant(data []byte, start, end int) (string, bool) {
-	content := data[start+1 : end]
-	if len(content) < 2 {
-		return "", false
-	}
-	hantAny, inAny := l10nAnywhereZhHant[string(content)]
-	hantProp, inProp := l10nUIPropZhHant[string(content)]
-	hantHdr, inHdr := l10nHeaderPropZhHant[string(content)]
-	hantSafe, inSafe := l10nSafeZhHant[string(content)]
-	if !inAny && !inProp && !inHdr && !inSafe {
-		return "", false
-	}
-	ctx := literalContext(data, start, end)
-	if ctx.call {
-		return "", false
-	}
-	if inAny && !isObjectPropertyKey(data, start, end) {
-		return hantAny, true
-	}
-	if ctx.compare {
-		return "", false
-	}
-	uiKey := ctx.key != "" && isUIKey(ctx.key)
-	if inProp && (uiKey || ctx.child || ctx.tern) {
-		return hantProp, true
-	}
-	if inHdr && ctx.key == "header" {
-		return hantHdr, true
-	}
-	if inSafe && (ctx.key == "" || uiKey) && !isObjectPropertyKey(data, start, end) {
-		return hantSafe, true
-	}
-	return "", false
-}
-
-func translateStringLiteralsZhHant(data []byte) []byte {
-	var out []byte
-	last := 0
-	i := 0
-	for i < len(data) {
-		q := bytes.IndexByte(data[i:], '"')
-		if q < 0 {
-			break
-		}
-		start := i + q
-		end := -1
-		limit := start + l10nMaxLiteral
-		if limit > len(data) {
-			limit = len(data)
-		}
-		for j := start + 1; j < limit; j++ {
-			c := data[j]
-			if c == '\\' {
-				j++
-				continue
-			}
-			if c == '\n' {
-				break
-			}
-			if c == '"' {
-				end = j
-				break
-			}
-		}
-		if end > 0 {
-			if zhHant, ok := translateLiteralZhHant(data, start, end); ok {
-				if out == nil {
-					out = make([]byte, 0, len(data)+len(data)/32)
-				}
-				out = append(out, data[last:start+1]...)
-				out = append(out, zhHant...)
-				last = end
-				i = end + 1
-				continue
-			}
-		}
-		i = start + 1
-	}
-	if out == nil {
-		return data
-	}
-	return append(out, data[last:]...)
 }

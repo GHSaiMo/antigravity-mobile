@@ -256,6 +256,10 @@ func translateLiteral(data []byte, start, end int) (string, bool) {
 // Every `"` is tried as a literal opening so a stray quote inside a regex, template or
 // single-quoted string can never desynchronise the scan.
 func translateStringLiterals(data []byte) []byte {
+	return translateStringLiteralsInto(data, nil)
+}
+
+func translateStringLiteralsInto(data, dst []byte) []byte {
 	var out []byte
 	last := 0
 	i := 0
@@ -287,7 +291,7 @@ func translateStringLiterals(data []byte) []byte {
 		if end > 0 {
 			if zh, ok := translateLiteral(data, start, end); ok {
 				if out == nil {
-					out = make([]byte, 0, len(data)+len(data)/32)
+					out = ensureL10nScratch(dst, len(data))
 				}
 				out = append(out, data[last:start+1]...)
 				out = append(out, zh...)
@@ -304,123 +308,119 @@ func translateStringLiterals(data []byte) []byte {
 	return append(out, data[last:]...)
 }
 
+var (
+	anchorGoogleFontsImport  = []byte("fonts.googleapis.com/")
+	replGoogleFontsImport    = []byte("/* @import disabled */")
+	oldDisposeGCFast         = []byte("this._disposeEntry(a)},3E4)")
+	newDisposeGCFast         = []byte("this._disposeEntry(a)},0)")
+	anchorDisposeGC          = []byte("this._disposeEntry(")
+	anchorDisposeGCV2        = []byte(".gcTimer=setTimeout(")
+	replDisposeGC            = []byte("${1}0${2}")
+	anchorOnboardingNeed     = []byte(".includes(2)")
+	replOnboardingNeed       = []byte("${1}=!1")
+	anchorHasOnboarding      = []byte("hasOnboardingScreens:")
+	replHasOnboarding        = []byte("hasOnboardingScreens:!1")
+	anchorOnboardingFeature  = []byte("onboarding:{feature:{enabled:!0,screens:[")
+	replOnboardingFeature    = []byte("onboarding:{feature:{enabled:!1,screens:[]}")
+	anchorInitialStepsSlice  = []byte("minBatchSize:15,multiplier:.5,maxBatchSize:50")
+	replInitialStepsSlice    = []byte("${1}-250${2}minBatchSize:50,multiplier:1,maxBatchSize:250${3}")
+	anchorToolGroupKey       = []byte("toolGroupCollapsible")
+	replToolGroupKey         = []byte(`${1}=${2}(${3}[${3}.length-1]?.metadata);${4}.push({type:"toolGroupCollapsible",key:${8}?"tools-active":` + "`tools-end-$${${1}>=0?${1}:`pos$${${5}}`}`" + `,steps:${3},debugMode:${6},isActive:${7},isRunning:${8},focus:${9}})`)
+	anchorSubagentGroupKey   = []byte("subagentGroupCollapsible")
+	replSubagentGroupKey     = []byte(`${1}=${2}(${3}[${3}.length-1]?.metadata);${4}.push({type:"subagentGroupCollapsible",key:${1}>=0?` + "`subagent-group-$${${1}}`" + `:` + "`subagent-group-pos-$${${4}.length}`" + `,steps:${3}})`)
+	anchorJ4InitState        = []byte(".useRef)(")
+	replJ4InitState          = []byte(`var _j4i=${10}!==void 0?${10}:${4};var [${1},${2}]=(0,${3}.useState)(_j4i);${5}=typeof ${5}==="function"?${5}(${1}):${5};var ${6}=${7}??(typeof ${5}==="string"?${5}:void 0);${7}=(0,${3}.useRef)(_j4i);${1}&&(${7}.current=!0);var [${8},${9}]=(0,${3}.useState)(${10}??!1);${10}!==void 0&&${10}!==${8}&&(${9}(${10}),${2}(${10}));`)
+	anchorJ4OpacityInit      = []byte("?requestAnimationFrame((")
+	replJ4OpacityInit        = []byte(`var [${1},${2}]=(0,${3}.useState)(${5});(0,${3}.useEffect)(()=>{${5}?requestAnimationFrame(()=>${2}(!0)):${2}(!1)},[${5}]);`)
+)
+
+func patchMainJSInto(buf *l10nPingPong) {
+	// Strip blocking Google Fonts stylesheet imports to eliminate 15-30s browser render lock.
+	// Replace the entire @import statement with a self-contained closed CSS comment so it never
+	// leaves an unclosed `/*` that would swallow subsequent SVG <style> rules (e.g. Mermaid vars).
+	buf.replaceRegexp(reGoogleFontsImport, anchorGoogleFontsImport, replGoogleFontsImport)
+
+	// Immediately abort old conversation StreamAgentStateUpdates streams upon session switch.
+	// Replacing 3E4 with 0 ensures the previous conversation's stream AbortController aborts on the next event loop tick.
+	if !buf.replaceExact(oldDisposeGCFast, newDisposeGCFast) {
+		buf.replaceRegexp(reDisposeGC, anchorDisposeGC, replDisposeGC)
+	}
+	// Antigravity 2.38.0+: devirtualized TrajectoriesContextProvider _scheduleGc helper.
+	buf.replaceRegexp(reDisposeGCV2, anchorDisposeGCV2, replDisposeGC)
+
+	// Completely disable web onboarding / login redirect trap in main.js.
+	buf.replaceRegexp(reOnboardingNeedCheck, anchorOnboardingNeed, replOnboardingNeed)
+	buf.replaceRegexp(reHasOnboardingScreens, anchorHasOnboarding, replHasOnboarding)
+	buf.replaceRegexp(reOnboardingFeature, anchorOnboardingFeature, replOnboardingFeature)
+
+	// Eliminate multi-flash & mid-screen layout jump when switching to long/active conversations.
+	buf.replaceRegexp(reInitialStepsSlice, anchorInitialStepsSlice, replInitialStepsSlice)
+	buf.replaceRegexp(reToolGroupKey, anchorToolGroupKey, replToolGroupKey)
+	buf.replaceRegexp(reSubagentGroupKey, anchorSubagentGroupKey, replSubagentGroupKey)
+	buf.replaceRegexp(reJ4InitState, anchorJ4InitState, replJ4InitState)
+	buf.replaceRegexp(reJ4OpacityInit, anchorJ4OpacityInit, replJ4OpacityInit)
+}
+
 // PatchMainJS applies essential non-language runtime patches to upstream main.js
 // (stripping blocking Google Fonts imports, eliminating the 30s session-switch stream GC stall,
 // and neutralizing web onboarding redirect traps) while leaving UI copy in pristine native English.
 func PatchMainJS(data []byte) []byte {
-	// Strip blocking Google Fonts stylesheet imports to eliminate 15-30s browser render lock.
-	// Replace the entire @import statement with a self-contained closed CSS comment so it never
-	// leaves an unclosed `/*` that would swallow subsequent SVG <style> rules (e.g. Mermaid vars).
-	data = reGoogleFontsImport.ReplaceAll(data, []byte("/* @import disabled */"))
+	var buf l10nPingPong
+	buf.init(data)
+	patchMainJSInto(&buf)
+	return buf.cur
+}
 
-	// Immediately abort old conversation StreamAgentStateUpdates streams upon session switch.
-	// Upstream TrajectoriesContextProvider sets a 30-second delay (3E4 ms) in _scheduleGc
-	// before calling _disposeEntry(session) and aborting the stream's AbortController.
-	// In HTTP/1.1 (plain HTTP to localhost/LAN), Chrome caps concurrent connections at 6 per origin.
-	// When switching sessions, these lingering long-lived streams saturate Chrome's connection pool,
-	// causing subsequent requests (and new session streams) to stall in browser queue for exactly 30 seconds.
-	// Replacing 3E4 with 0 ensures the previous conversation's stream AbortController aborts on the next event loop tick.
-	if bytes.Contains(data, []byte("this._disposeEntry(a)},3E4)")) {
-		data = bytes.ReplaceAll(data, []byte("this._disposeEntry(a)},3E4)"), []byte("this._disposeEntry(a)},0)"))
-	} else if reDisposeGC.Match(data) {
-		data = reDisposeGC.ReplaceAll(data, []byte("${1}0${2}"))
-	}
-	// Antigravity 2.38.0+: devirtualized TrajectoriesContextProvider _scheduleGc helper
-	// (`c.gcTimer=setTimeout(()=>{a.JSC$...__states.get(b)===c&&c.holds<=0&&cub(a,b)},3E4)`).
-	if bytes.Contains(data, []byte(".gcTimer=setTimeout(")) && reDisposeGCV2.Match(data) {
-		data = reDisposeGCV2.ReplaceAll(data, []byte("${1}0${2}"))
-	}
+type l10nLangBundle struct {
+	exacts     []staticReplacement
+	patches    []l10nPatch
+	anywhere   map[string]string
+	uiProp     map[string]string
+	headerProp map[string]string
+	safe       map[string]string
+}
 
-	// Completely disable web onboarding / login redirect trap in main.js.
-	// When accessed via browser, upstream main.js enables onboarding screens [2, 7, 1, 8] or [7]
-	// and checks `q = !p?.length || p.includes(2)`. If transient auth validation latency occurs
-	// or before JetboxSubscribeToState sets agentOnboardingCompleted=2, TanStack router or the
-	// auth listener immediately redirects to `/onboarding?login=true` ("安全声明与数据使用"),
-	// where it gets trapped because `c.login` prevents automatic redirection back to `/`.
-	// Neutralizing `q = !1` / `p = !1`, `hasOnboardingScreens: !1`, and disabling onboarding
-	// feature flags prevents any web redirection to /onboarding across minified variable renames.
-	data = reOnboardingNeedCheck.ReplaceAll(data, []byte("${1}=!1"))
-	data = reHasOnboardingScreens.ReplaceAll(data, []byte("hasOnboardingScreens:!1"))
-	data = reOnboardingFeature.ReplaceAll(data, []byte("onboarding:{feature:{enabled:!1,screens:[]}"))
-
-	// Eliminate multi-flash & mid-screen layout jump when switching to long/active conversations.
-	data = reInitialStepsSlice.ReplaceAll(data, []byte("${1}-250${2}minBatchSize:50,multiplier:1,maxBatchSize:250${3}"))
-	data = reToolGroupKey.ReplaceAll(data, []byte(`${1}=${2}(${3}[${3}.length-1]?.metadata);${4}.push({type:"toolGroupCollapsible",key:${8}?"tools-active":`+"`tools-end-$${${1}>=0?${1}:`pos$${${5}}`}`"+`,steps:${3},debugMode:${6},isActive:${7},isRunning:${8},focus:${9}})`))
-	data = reSubagentGroupKey.ReplaceAll(data, []byte(`${1}=${2}(${3}[${3}.length-1]?.metadata);${4}.push({type:"subagentGroupCollapsible",key:${1}>=0?`+"`subagent-group-$${${1}}`"+`:`+"`subagent-group-pos-$${${4}.length}`"+`,steps:${3}})`))
-	data = reJ4InitState.ReplaceAll(data, []byte(`var _j4i=${10}!==void 0?${10}:${4};var [${1},${2}]=(0,${3}.useState)(_j4i);${5}=typeof ${5}==="function"?${5}(${1}):${5};var ${6}=${7}??(typeof ${5}==="string"?${5}:void 0);${7}=(0,${3}.useRef)(_j4i);${1}&&(${7}.current=!0);var [${8},${9}]=(0,${3}.useState)(${10}??!1);${10}!==void 0&&${10}!==${8}&&(${9}(${10}),${2}(${10}));`))
-	data = reJ4OpacityInit.ReplaceAll(data, []byte(`var [${1},${2}]=(0,${3}.useState)(${5});(0,${3}.useEffect)(()=>{${5}?requestAnimationFrame(()=>${2}(!0)):${2}(!1)},[${5}]);`))
-	return data
+var l10nLangBundles = map[string]l10nLangBundle{
+	i18n.LangZhHant: {l10nExactPatchesZhHant, l10nPatchesZhHant, l10nAnywhereZhHant, l10nUIPropZhHant, l10nHeaderPropZhHant, l10nSafeZhHant},
+	i18n.LangJa:     {l10nExactPatchesJa, l10nPatchesJa, l10nAnywhereJa, l10nUIPropJa, l10nHeaderPropJa, l10nSafeJa},
+	i18n.LangTr:     {l10nExactPatchesTr, l10nPatchesTr, l10nAnywhereTr, l10nUIPropTr, l10nHeaderPropTr, l10nSafeTr},
+	i18n.LangVi:     {l10nExactPatchesVi, l10nPatchesVi, l10nAnywhereVi, l10nUIPropVi, l10nHeaderPropVi, l10nSafeVi},
+	i18n.LangKo:     {l10nExactPatchesKo, l10nPatchesKo, l10nAnywhereKo, l10nUIPropKo, l10nHeaderPropKo, l10nSafeKo},
+	i18n.LangPtBR:   {l10nExactPatchesPtBR, l10nPatchesPtBR, l10nAnywherePtBR, l10nUIPropPtBR, l10nHeaderPropPtBR, l10nSafePtBR},
+	i18n.LangRu:     {l10nExactPatchesRu, l10nPatchesRu, l10nAnywhereRu, l10nUIPropRu, l10nHeaderPropRu, l10nSafeRu},
+	i18n.LangEs:     {l10nExactPatchesEs, l10nPatchesEs, l10nAnywhereEs, l10nUIPropEs, l10nHeaderPropEs, l10nSafeEs},
+	i18n.LangDe:     {l10nExactPatchesDe, l10nPatchesDe, l10nAnywhereDe, l10nUIPropDe, l10nHeaderPropDe, l10nSafeDe},
+	i18n.LangFr:     {l10nExactPatchesFr, l10nPatchesFr, l10nAnywhereFr, l10nUIPropFr, l10nHeaderPropFr, l10nSafeFr},
+	i18n.LangId:     {l10nExactPatchesId, l10nPatchesId, l10nAnywhereId, l10nUIPropId, l10nHeaderPropId, l10nSafeId},
+	i18n.LangTh:     {l10nExactPatchesTh, l10nPatchesTh, l10nAnywhereTh, l10nUIPropTh, l10nHeaderPropTh, l10nSafeTh},
+	i18n.LangIt:     {l10nExactPatchesIt, l10nPatchesIt, l10nAnywhereIt, l10nUIPropIt, l10nHeaderPropIt, l10nSafeIt},
+	i18n.LangPl:     {l10nExactPatchesPl, l10nPatchesPl, l10nAnywherePl, l10nUIPropPl, l10nHeaderPropPl, l10nSafePl},
+	i18n.LangAr:     {l10nExactPatchesAr, l10nPatchesAr, l10nAnywhereAr, l10nUIPropAr, l10nHeaderPropAr, l10nSafeAr},
+	i18n.LangUk:     {l10nExactPatchesUk, l10nPatchesUk, l10nAnywhereUk, l10nUIPropUk, l10nHeaderPropUk, l10nSafeUk},
+	i18n.LangHe:     {l10nExactPatchesHe, l10nPatchesHe, l10nAnywhereHe, l10nUIPropHe, l10nHeaderPropHe, l10nSafeHe},
+	i18n.LangMs:     {l10nExactPatchesMs, l10nPatchesMs, l10nAnywhereMs, l10nUIPropMs, l10nHeaderPropMs, l10nSafeMs},
 }
 
 // LocalizeMainJSForLang applies PatchMainJS and optional static UI localization for lang ("zh" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl" | "ar" | "uk" | "he" | "ms").
 // English ("en") returns patched native upstream English without text rewriting.
 func LocalizeMainJSForLang(data []byte, lang string) []byte {
-	data = PatchMainJS(data)
+	var buf l10nPingPong
+	buf.init(data)
+	patchMainJSInto(&buf)
 	if l10nDisabled("bundle") {
-		return data
+		return buf.cur
 	}
-	switch i18n.NormalizeLang(lang) {
-	case i18n.LangZh:
+	norm := i18n.NormalizeLang(lang)
+	if norm == i18n.LangZh {
 		// Patches match raw upstream text, so they run before the literal pass.
-		data = applyL10nPatches(data)
-		return translateStringLiterals(data)
-	case i18n.LangZhHant:
-		data = applyL10nPatchesZhHant(data)
-		return translateStringLiteralsZhHant(data)
-	case i18n.LangJa:
-		data = applyL10nPatchesJa(data)
-		return translateStringLiteralsJa(data)
-	case i18n.LangTr:
-		data = applyL10nPatchesTr(data)
-		return translateStringLiteralsTr(data)
-	case i18n.LangVi:
-		data = applyL10nPatchesVi(data)
-		return translateStringLiteralsVi(data)
-	case i18n.LangKo:
-		data = applyL10nPatchesKo(data)
-		return translateStringLiteralsKo(data)
-	case i18n.LangPtBR:
-		data = applyL10nPatchesPtBR(data)
-		return translateStringLiteralsPtBR(data)
-	case i18n.LangRu:
-		data = applyL10nPatchesRu(data)
-		return translateStringLiteralsRu(data)
-	case i18n.LangEs:
-		data = applyL10nPatchesEs(data)
-		return translateStringLiteralsEs(data)
-	case i18n.LangDe:
-		data = applyL10nPatchesDe(data)
-		return translateStringLiteralsDe(data)
-	case i18n.LangFr:
-		data = applyL10nPatchesFr(data)
-		return translateStringLiteralsFr(data)
-	case i18n.LangId:
-		data = applyL10nPatchesId(data)
-		return translateStringLiteralsId(data)
-	case i18n.LangTh:
-		data = applyL10nPatchesTh(data)
-		return translateStringLiteralsTh(data)
-	case i18n.LangIt:
-		data = applyL10nPatchesIt(data)
-		return translateStringLiteralsIt(data)
-	case i18n.LangPl:
-		data = applyL10nPatchesPl(data)
-		return translateStringLiteralsPl(data)
-	case i18n.LangAr:
-		data = applyL10nPatchesAr(data)
-		return translateStringLiteralsAr(data)
-	case i18n.LangUk:
-		data = applyL10nPatchesUk(data)
-		return translateStringLiteralsUk(data)
-	case i18n.LangHe:
-		data = applyL10nPatchesHe(data)
-		return translateStringLiteralsHe(data)
-	case i18n.LangMs:
-		data = applyL10nPatchesMs(data)
-		return translateStringLiteralsMs(data)
-	default:
-		return data
+		buf.applyPatchSet(l10nExactPatches, l10nPatches)
+		return translateStringLiteralsInto(buf.cur, buf.scratch)
 	}
+	if bundle, ok := l10nLangBundles[norm]; ok {
+		buf.applyPatchSet(bundle.exacts, bundle.patches)
+		return translateStringLiteralsWithMapsInto(buf.cur, buf.scratch, bundle.anywhere, bundle.uiProp, bundle.headerProp, bundle.safe)
+	}
+	return buf.cur
 }
 
 func translateLiteralWithMaps(data []byte, start, end int, anywhere, uiProp, headerProp, safe map[string]string) (string, bool) {
@@ -460,6 +460,10 @@ func translateLiteralWithMaps(data []byte, start, end int, anywhere, uiProp, hea
 }
 
 func translateStringLiteralsWithMaps(data []byte, anywhere, uiProp, headerProp, safe map[string]string) []byte {
+	return translateStringLiteralsWithMapsInto(data, nil, anywhere, uiProp, headerProp, safe)
+}
+
+func translateStringLiteralsWithMapsInto(data, dst []byte, anywhere, uiProp, headerProp, safe map[string]string) []byte {
 	var out []byte
 	last := 0
 	i := 0
@@ -491,7 +495,7 @@ func translateStringLiteralsWithMaps(data []byte, anywhere, uiProp, headerProp, 
 		if end > 0 {
 			if tr, ok := translateLiteralWithMaps(data, start, end, anywhere, uiProp, headerProp, safe); ok {
 				if out == nil {
-					out = make([]byte, 0, len(data)+len(data)/32)
+					out = ensureL10nScratch(dst, len(data))
 				}
 				out = append(out, data[last:start+1]...)
 				out = append(out, tr...)

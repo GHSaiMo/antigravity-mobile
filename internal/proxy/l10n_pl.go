@@ -1,9 +1,6 @@
 package proxy
 
-import (
-	"bytes"
-	"regexp"
-)
+import "regexp"
 
 // Polish localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n_de.go.
@@ -703,20 +700,4 @@ var l10nSafePl = map[string]string{
 var l10nHeaderPropPl = map[string]string{
 	"Conversations": "Rozmowy",
 	"Workspaces":    "Przestrzenie robocze",
-}
-
-func applyL10nPatchesPl(data []byte) []byte {
-	for _, p := range l10nExactPatchesPl {
-		if bytes.Contains(data, p.old) {
-			data = bytes.ReplaceAll(data, p.old, p.new)
-		}
-	}
-	for _, p := range l10nPatchesPl {
-		data = p.apply(data)
-	}
-	return data
-}
-
-func translateStringLiteralsPl(data []byte) []byte {
-	return translateStringLiteralsWithMaps(data, l10nAnywherePl, l10nUIPropPl, l10nHeaderPropPl, l10nSafePl)
 }

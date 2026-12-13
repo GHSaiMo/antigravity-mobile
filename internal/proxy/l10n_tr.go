@@ -1,9 +1,6 @@
 package proxy
 
-import (
-	"bytes"
-	"regexp"
-)
+import "regexp"
 
 // Turkish localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n.go, l10n_zh_hant.go, and l10n_ja.go so
@@ -710,100 +707,4 @@ var l10nSafeTr = map[string]string{
 var l10nHeaderPropTr = map[string]string{
 	"Conversations": "Sohbetler",
 	"Workspaces":    "Çalışma Alanları",
-}
-
-func applyL10nPatchesTr(data []byte) []byte {
-	for _, p := range l10nExactPatchesTr {
-		if bytes.Contains(data, p.old) {
-			data = bytes.ReplaceAll(data, p.old, p.new)
-		}
-	}
-	for _, p := range l10nPatchesTr {
-		data = p.apply(data)
-	}
-	return data
-}
-
-func translateLiteralTr(data []byte, start, end int) (string, bool) {
-	content := data[start+1 : end]
-	if len(content) < 2 {
-		return "", false
-	}
-	trAny, inAny := l10nAnywhereTr[string(content)]
-	trProp, inProp := l10nUIPropTr[string(content)]
-	trHdr, inHdr := l10nHeaderPropTr[string(content)]
-	trSafe, inSafe := l10nSafeTr[string(content)]
-	if !inAny && !inProp && !inHdr && !inSafe {
-		return "", false
-	}
-	ctx := literalContext(data, start, end)
-	if ctx.call {
-		return "", false
-	}
-	if inAny && !isObjectPropertyKey(data, start, end) {
-		return trAny, true
-	}
-	if ctx.compare {
-		return "", false
-	}
-	uiKey := ctx.key != "" && isUIKey(ctx.key)
-	if inProp && (uiKey || ctx.child || ctx.tern) {
-		return trProp, true
-	}
-	if inHdr && ctx.key == "header" {
-		return trHdr, true
-	}
-	if inSafe && (ctx.key == "" || uiKey) && !isObjectPropertyKey(data, start, end) {
-		return trSafe, true
-	}
-	return "", false
-}
-
-func translateStringLiteralsTr(data []byte) []byte {
-	var out []byte
-	last := 0
-	i := 0
-	for i < len(data) {
-		q := bytes.IndexByte(data[i:], '"')
-		if q < 0 {
-			break
-		}
-		start := i + q
-		end := -1
-		limit := start + l10nMaxLiteral
-		if limit > len(data) {
-			limit = len(data)
-		}
-		for j := start + 1; j < limit; j++ {
-			c := data[j]
-			if c == '\\' {
-				j++
-				continue
-			}
-			if c == '\n' {
-				break
-			}
-			if c == '"' {
-				end = j
-				break
-			}
-		}
-		if end > 0 {
-			if tr, ok := translateLiteralTr(data, start, end); ok {
-				if out == nil {
-					out = make([]byte, 0, len(data)+len(data)/32)
-				}
-				out = append(out, data[last:start+1]...)
-				out = append(out, tr...)
-				last = end
-				i = end + 1
-				continue
-			}
-		}
-		i = start + 1
-	}
-	if out == nil {
-		return data
-	}
-	return append(out, data[last:]...)
 }
