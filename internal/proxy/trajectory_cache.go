@@ -19,6 +19,8 @@ const (
 
 type trajectoryCacheEntry struct {
 	fetchedAt          time.Time
+	lastFullFetchedAt  time.Time
+	watcherSpeculative bool
 	lastAccessUnixNano atomic.Int64
 	port               int
 	data               *upstreamTrajectoryResp
