@@ -1124,3 +1124,164 @@ func TestWatcherSwarmUnkilledWorkersNotifyAfterQuiescenceGrace(t *testing.T) {
 		t.Fatalf("expected 1 push after Swarm quiescence grace elapsed, got %d", sender.count.Load())
 	}
 }
+
+func TestWatcherArchivedSessionFromSnapshotClearsKnownSession(t *testing.T) {
+	tmpHome := testutil.TempHome(t)
+	for _, k := range []string{
+		"ANTIGRAVITY_APP_DATA_DIR",
+		"MGY_ANTIGRAVITY_DATA_DIR",
+		"MULTIGRAVITY_ANTIGRAVITY_DATA_DIR",
+		"MGY_PREFER_TARGET",
+		"MULTIGRAVITY_PREFER_TARGET",
+		"MGY_STRICT_DATA_DIR",
+		"MULTIGRAVITY_STRICT_DATA_DIR",
+		"MGY_PROFILE",
+		"MULTIGRAVITY_PROFILE",
+	} {
+		t.Setenv(k, "")
+	}
+	desktopRoot := filepath.Join(tmpHome, ".gemini", "antigravity")
+	annDir := filepath.Join(desktopRoot, "annotations")
+	convDir := filepath.Join(desktopRoot, "conversations")
+	if err := os.MkdirAll(annDir, 0o700); err != nil {
+		t.Fatalf("mkdir annotations: %v", err)
+	}
+	if err := os.MkdirAll(convDir, 0o700); err != nil {
+		t.Fatalf("mkdir conversations: %v", err)
+	}
+
+	const cid = "55555555-5555-4555-8555-555555555555"
+	if err := os.WriteFile(filepath.Join(convDir, cid+".db"), []byte("db"), 0o600); err != nil {
+		t.Fatalf("write conv db: %v", err)
+	}
+
+	var mu sync.Mutex
+	archivedInSummary := false
+	statusVal := "CASCADE_RUN_STATUS_RUNNING"
+
+	mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		mu.Lock()
+		isArch := archivedInSummary
+		st := statusVal
+		mu.Unlock()
+		if strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories") {
+			annJSON := `{}`
+			if isArch {
+				annJSON = `{"archived": true}`
+			}
+			_, _ = w.Write([]byte(`{
+				"trajectorySummaries": {
+					"` + cid + `": {
+						"summary": "Session to archive",
+						"status": "` + st + `",
+						"stepCount": 5,
+						"annotations": ` + annJSON + `,
+						"lastModifiedTime": "2026-12-13T10:00:00Z"
+					}
+				}
+			}`))
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory") {
+			_, _ = w.Write([]byte(`{
+				"status": "` + st + `",
+				"trajectory": {
+					"trajectoryId": "` + cid + `",
+					"cascadeId": "` + cid + `",
+					"steps": [
+						{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE"}
+					]
+				}
+			}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mockUpstream.Close()
+
+	var laMu sync.Mutex
+	var laRequests []APNsLiveActivityRequest
+	apnsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req APNsLiveActivityRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		laMu.Lock()
+		laRequests = append(laRequests, req)
+		laMu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer apnsSrv.Close()
+
+	store, err := NewPushDeviceStore(filepath.Join(tmpHome, "push_devices.json"))
+	if err != nil {
+		t.Fatalf("NewPushDeviceStore: %v", err)
+	}
+	if err := store.UpsertLiveActivityToken("dev-arch-1", "ios", cid, strings.Repeat("aa", 32), "production"); err != nil {
+		t.Fatalf("UpsertLiveActivityToken: %v", err)
+	}
+
+	port := mockUpstream.Listener.Addr().(*net.TCPAddr).Port
+	sender := &mockSender{}
+	p := proxy.NewProxy(inspector.NewInspector(time.Hour))
+	defer p.Shutdown()
+	p.SetTestUpstream(port, "test-token")
+
+	notif := NewNotifierWithSender(config.NotificationConfig{
+		Enabled:                 true,
+		APNSEnabled:             true,
+		APNSRelayURL:            apnsSrv.URL,
+		LiveActivityPushEnabled: true,
+	}, sender)
+	notif.AttachPushStore(store)
+	notif.AttachAPNsClient(NewAPNsRelayClient(apnsSrv.URL, store), true)
+	watcher := NewWatcher(p, notif)
+
+	// Baseline sync tracks running session; seed a pending approval key to verify archive cleanup.
+	watcher.scanOnce()
+	watcher.mu.Lock()
+	stEntry, tracked := watcher.knownSessions[cid]
+	if tracked {
+		stEntry.pendingApprovalKey = "pi:5:run_command"
+	}
+	watcher.mu.Unlock()
+	if !tracked {
+		t.Fatalf("expected running session %s to be tracked in knownSessions", cid)
+	}
+	if !notif.LiveActivity().HasStateForCascade(cid) {
+		t.Fatalf("expected Live Activity state for %s before archiving", cid)
+	}
+
+	// Session is archived -> Watcher uses snap.ArchivedIDs to evict from knownSessions,
+	// dismiss the pending approval, and immediately end the Live Activity without a completion alert.
+	mu.Lock()
+	archivedInSummary = true
+	statusVal = "CASCADE_RUN_STATUS_IDLE"
+	mu.Unlock()
+
+	if running := watcher.scanOnce(); running != 0 {
+		t.Fatalf("expected 0 running tasks after session archived, got %d", running)
+	}
+	watcher.mu.RLock()
+	_, stillTracked := watcher.knownSessions[cid]
+	watcher.mu.RUnlock()
+	if stillTracked {
+		t.Fatalf("expected archived session %s to be removed from knownSessions", cid)
+	}
+
+	sender.mu.Lock()
+	payloads := append([]PushPayload(nil), sender.payloads...)
+	sender.mu.Unlock()
+	if len(payloads) != 1 || payloads[0].Action != "dismiss_approval" || payloads[0].CascadeID != cid {
+		t.Fatalf("expected exactly 1 dismiss_approval push for %s, got %+v", cid, payloads)
+	}
+
+	laMu.Lock()
+	laCopy := append([]APNsLiveActivityRequest(nil), laRequests...)
+	laMu.Unlock()
+	if len(laCopy) != 1 || laCopy[0].Event != "end" {
+		t.Fatalf("expected Live Activity end event on archive, got %+v", laCopy)
+	}
+	if notif.LiveActivity().HasStateForCascade(cid) {
+		t.Fatalf("expected Live Activity state for %s to be cleared after archiving", cid)
+	}
+}
