@@ -2,6 +2,7 @@ package com.antigravity.mobile.data.model
 
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -56,5 +57,15 @@ class DraftSyncModelsTest {
     fun textHashMatchesGoHashDraftText32HexPrefix() {
         // SHA-256("hello")[:16] = 2cf24dba5fb0a30e26e83b2ac5b9e29e
         assertEquals("2cf24dba5fb0a30e26e83b2ac5b9e29e", DraftSyncHelpers.textHash("hello"))
+    }
+
+    @Test
+    fun roamingDraftTextLimitMeasuresUtf8BytesAccurately() {
+        assertTrue(DraftSyncHelpers.isWithinRoamingDraftTextLimit("a".repeat(DraftSyncHelpers.MAX_ROAMING_DRAFT_TEXT_BYTES)))
+        assertFalse(DraftSyncHelpers.isWithinRoamingDraftTextLimit("a".repeat(DraftSyncHelpers.MAX_ROAMING_DRAFT_TEXT_BYTES + 1)))
+
+        // Each CJK character is 3 UTF-8 bytes: 174762 * 3 = 524286 <= 524288; 174763 * 3 = 524289 > 524288.
+        assertTrue(DraftSyncHelpers.isWithinRoamingDraftTextLimit("中".repeat(174_762)))
+        assertFalse(DraftSyncHelpers.isWithinRoamingDraftTextLimit("中".repeat(174_763)))
     }
 }

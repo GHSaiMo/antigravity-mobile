@@ -414,6 +414,7 @@ fun ChatScreen(
     }
     LaunchedEffect(workflowSlidePickerState.isPresented) {
         if (workflowSlidePickerState.isPresented) {
+            viewModel.ensureSlashCommands()
             if (modelSlidePickerState.isPresented) modelSlidePickerState.dismiss()
             if (permissionSlidePickerState.isPresented) permissionSlidePickerState.dismiss()
             if (commitSlidePickerState.isPresented) commitSlidePickerState.dismiss()
@@ -449,8 +450,10 @@ fun ChatScreen(
     val applyWorkflowTemplate: (String) -> Unit = { prompt ->
         val insertedStart = viewModel.appendWorkflowTemplate(prompt)
         composerState.pendingSlashCursor = null
-        composerState.pendingPlaceholderSearchStart = insertedStart
-        composerState.pendingSelectFirstPlaceholder = true
+        if (insertedStart != null) {
+            composerState.pendingPlaceholderSearchStart = insertedStart
+            composerState.pendingSelectFirstPlaceholder = true
+        }
     }
     var selectedWorkflowSubagent by remember { mutableStateOf<com.antigravity.mobile.data.model.SubagentItem?>(null) }
     var lockedTurnIndex by remember { mutableStateOf<Int?>(null) }
@@ -5113,9 +5116,9 @@ fun ChatScreen(
                                                         val trimmedSend = effectiveText.trim()
                                                         val slashCmds = uiState.selectedSlashCommands
                                                         val isSlashBtw = slashCmds.size == 1 && slashCmds[0].name.equals("btw", ignoreCase = true)
-                                                        val isTypedBtw = slashCmds.isEmpty() && (trimmedSend == "/btw" || trimmedSend.startsWith("/btw "))
-                                                        if (isSlashBtw || isTypedBtw) {
-                                                            val q = if (isSlashBtw) trimmedSend else trimmedSend.drop(4).trim()
+                                                        val parsedTypedBtw = if (slashCmds.isEmpty()) com.antigravity.mobile.data.model.SlashCommandFilter.parseTypedBtw(trimmedSend) else null
+                                                        if (isSlashBtw || parsedTypedBtw != null) {
+                                                            val q = if (isSlashBtw) trimmedSend else (parsedTypedBtw ?: "")
                                                             val hasExtras = uiState.selectedImages.isNotEmpty() || uiState.selectedFiles.isNotEmpty() || uiState.selectedContextItems.isNotEmpty()
                                                             val cid = uiState.cascadeId
                                                             val isDraftCid = cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")
@@ -5754,6 +5757,11 @@ fun ChatScreen(
     }
 
     // 动态多智能体工作流预设模板选择抽屉 (WorkflowTemplateSheet)
+    LaunchedEffect(showWorkflowTemplateSheet) {
+        if (showWorkflowTemplateSheet) {
+            viewModel.ensureSlashCommands()
+        }
+    }
     if (showWorkflowTemplateSheet) {
         WorkflowTemplateSheet(
             onDismissRequest = {
@@ -5766,6 +5774,7 @@ fun ChatScreen(
                 applyWorkflowTemplate(prompt)
             },
             initialEditing = workflowSheetStartEditing,
+            slashCommands = uiState.slashCommands,
             onTemplatesChanged = { workflowTemplates = it }
         )
     }
@@ -6502,9 +6511,9 @@ fun ChatScreen(
                                             val trimmedSend = inputText.trim()
                                             val slashCmds = uiState.selectedSlashCommands
                                             val isSlashBtw = slashCmds.size == 1 && slashCmds[0].name.equals("btw", ignoreCase = true)
-                                            val isTypedBtw = slashCmds.isEmpty() && (trimmedSend == "/btw" || trimmedSend.startsWith("/btw "))
-                                            if (isSlashBtw || isTypedBtw) {
-                                                val q = if (isSlashBtw) trimmedSend else trimmedSend.drop(4).trim()
+                                            val parsedTypedBtw = if (slashCmds.isEmpty()) com.antigravity.mobile.data.model.SlashCommandFilter.parseTypedBtw(trimmedSend) else null
+                                            if (isSlashBtw || parsedTypedBtw != null) {
+                                                val q = if (isSlashBtw) trimmedSend else (parsedTypedBtw ?: "")
                                                 val hasExtras = uiState.selectedImages.isNotEmpty() || uiState.selectedFiles.isNotEmpty() || uiState.selectedContextItems.isNotEmpty()
                                                 val cid = uiState.cascadeId
                                                 val isDraftCid = cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")

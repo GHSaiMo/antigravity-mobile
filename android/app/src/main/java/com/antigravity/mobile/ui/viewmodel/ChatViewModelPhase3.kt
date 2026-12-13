@@ -417,6 +417,14 @@ internal fun ChatViewModel.restoreDraftForBtw(snap: BtwDraftSnapshot) {
     )
 }
 
+/** 合并已有父会话草稿与旁路回复结论（保留完整内容，不做字数截断）。 */
+internal fun mergeConclusionIntoParentDraft(existing: String?, conclusion: String): String? {
+    val trimmed = conclusion.trim()
+    if (trimmed.isEmpty()) return null
+    val existingTrimmed = existing?.trim().orEmpty()
+    return if (existingTrimmed.isEmpty()) trimmed else "$existingTrimmed\n\n$trimmed"
+}
+
 /** 在旁路分支内一键将回复结论插入父会话草稿，并切回父会话。 */
 internal fun ChatViewModel.insertConclusionIntoParent(
     text: String,
@@ -425,12 +433,9 @@ internal fun ChatViewModel.insertConclusionIntoParent(
     val origin = _uiState.value.branchOrigin ?: return
     val parentId = origin.parentCascadeId.trim()
     if (parentId.isEmpty()) return
-    val trimmed = text.trim()
-    if (trimmed.isEmpty()) return
-    val snippet = trimmed.take(1600)
-    val existing = prefs?.getDraftText(parentId)?.trim().orEmpty()
-    val merged = if (existing.isEmpty()) snippet else "$existing\n\n$snippet"
+    val merged = mergeConclusionIntoParentDraft(prefs?.getDraftText(parentId), text) ?: return
     prefs?.setDraftText(parentId, merged)
+    draftSyncManager?.onLocalTextEdited(parentId)
     onOpenParent(parentId, origin.parentTitle.orEmpty())
 }
 

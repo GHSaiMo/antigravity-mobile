@@ -15,6 +15,7 @@
   const REMOTE_DEBOUNCE_MS = 800;
   const PULL_MIN_INTERVAL_MS = 1200;
   const MAX_KEEPALIVE_BYTES = 58 * 1024;
+  const MAX_ROAMING_DRAFT_TEXT_BYTES = 512 * 1024;
   const MAX_ATTACHMENTS = 24;
   const MAX_REMOVED_IDS = 64;
   const ATTACHMENT_ID_RE = /^[0-9a-f]{16}$/;
@@ -686,11 +687,21 @@
           legacyMirror[conversationIdFromScope(k)] = d.text;
         }
       }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      const primaryPayload = JSON.stringify({
         globalRev: store.globalRev || 0,
         drafts: cleanDrafts,
-      }));
-      localStorage.setItem(LEGACY_DRAFTS_KEY, JSON.stringify(legacyMirror));
+      });
+      try {
+        localStorage.setItem(STORAGE_KEY, primaryPayload);
+      } catch (_) {
+        try {
+          localStorage.removeItem(LEGACY_DRAFTS_KEY);
+          localStorage.setItem(STORAGE_KEY, primaryPayload);
+        } catch (__) {}
+      }
+      try {
+        localStorage.setItem(LEGACY_DRAFTS_KEY, JSON.stringify(legacyMirror));
+      } catch (_) {}
     } catch (_) {}
   }
 
@@ -1267,8 +1278,15 @@
       reason: reason || (isClear ? "cleared" : ""),
     };
 
+    if (!isClear && utf8Bytes(payload.text).length > MAX_ROAMING_DRAFT_TEXT_BYTES) {
+      // Gateway /gateway/drafts rejects draft text > 512 KB with HTTP 413.
+      // Keep the oversized draft preserved locally and dirty (protected from remote overwrite)
+      // without repeatedly uploading payloads guaranteed to fail.
+      return null;
+    }
+
     const bodyStr = JSON.stringify(payload);
-    const useKeepalive = Boolean(keepalive) && bodyStr.length < MAX_KEEPALIVE_BYTES;
+    const useKeepalive = Boolean(keepalive) && utf8Bytes(bodyStr).length < MAX_KEEPALIVE_BYTES;
 
     const reqEpoch = clearEpoch;
     if (!keepalive) {

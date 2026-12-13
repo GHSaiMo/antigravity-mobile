@@ -466,6 +466,46 @@ function clearSelectedSlash() {
   renderSlashChip();
 }
 
+function restoreSelectedSlashes(commands) {
+  const sessionKey = currentSlashSessionKey();
+  slashState.selected = Array.isArray(commands) ? commands.map((c) => ({ ...c })) : [];
+  slashState.cascadeId = sessionKey;
+  renderSlashPicker();
+  renderSlashChip();
+}
+
+function mountSlashCommandsFromWorkflow(commands) {
+  if (!Array.isArray(commands) || commands.length === 0) return;
+  const sessionKey = currentSlashSessionKey();
+  if (slashState.cascadeId !== sessionKey) {
+    slashState.selected = [];
+  }
+  for (const raw of commands) {
+    const cleanName = String(raw?.name || "").trim();
+    if (!cleanName) continue;
+    const lower = cleanName.toLowerCase();
+    const entry = {
+      name: cleanName,
+      title: raw?.title || cleanName,
+      kind: raw?.kind || "system",
+      icon: resolveSlashCommandIcon(cleanName, raw?.icon, raw?.kind || "system"),
+      definitionPath: raw?.definitionPath || "",
+    };
+    if (lower === "btw") {
+      slashState.selected = [entry];
+      break;
+    }
+    slashState.selected = slashState.selected.filter((c) => String(c.name || "").toLowerCase() !== "btw");
+    if (!slashState.selected.some((c) => String(c.name || "").toLowerCase() === lower)) {
+      slashState.selected.push(entry);
+      window.recordLocalSlashUsage?.(cleanName);
+    }
+  }
+  slashState.cascadeId = sessionKey;
+  renderSlashPicker();
+  renderSlashChip();
+}
+
 function currentSlashFetchScope() {
   if (typeof activeCascadeId !== "undefined" && activeCascadeId) {
     return {
@@ -687,6 +727,7 @@ function selectSlashCommand(name, fallbackCmd) {
   if (slashState.cascadeId !== sessionKey) {
     slashState.selected = [];
   }
+  slashState.selected = slashState.selected.filter((c) => String(c.name || "").toLowerCase() !== "btw");
   const existingIdx = slashState.selected.findIndex((c) => c.name === cmd.name);
   if (existingIdx >= 0) {
     slashState.selected.splice(existingIdx, 1);

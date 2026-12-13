@@ -45,11 +45,11 @@ extension ChatView {
         let slashes = viewModel.selectedSlashCommands
         let contextItems = viewModel.selectedContextItems
         let isSlashBtw = slashes.count == 1 && slashes[0].name.lowercased() == "btw"
-        let isTypedBtw = slashes.isEmpty && (text == "/btw" || text.hasPrefix("/btw "))
-        if isSlashBtw || isTypedBtw {
+        let parsedTypedBtw = slashes.isEmpty ? SlashCommandFilter.parseTypedBtw(text) : nil
+        if isSlashBtw || parsedTypedBtw != nil {
             // Wait until any attached files have finished uploading before starting /btw.
             guard files.allSatisfy({ $0.isUploaded }) else { return }
-            let question = isSlashBtw ? text : String(text.dropFirst(4)).trimmingCharacters(in: .whitespacesAndNewlines)
+            let question = isSlashBtw ? text : (parsedTypedBtw ?? "")
             let hasExtras = !images.isEmpty || !files.isEmpty || !contextItems.isEmpty
             isInputFocused = false
             if isInputExpanded {

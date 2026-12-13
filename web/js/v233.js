@@ -959,7 +959,7 @@
 
   function insertBranchConclusionToParent(parentId, rawText) {
     const pid = String(parentId || "").trim();
-    const snippet = String(rawText || "").trim().slice(0, 1600);
+    const snippet = String(rawText || "").trim();
     if (!pid || !snippet) return;
     if (typeof DraftManager !== "undefined") {
       const existing = String(DraftManager.get(pid) || "").trim();
@@ -973,6 +973,7 @@
           chatInput.focus();
           chatInput.style.height = "auto";
           chatInput.style.height = Math.min(chatInput.scrollHeight, 120) + "px";
+          window.Phase3?.syncExpandInputButton?.();
         }
       }, 120);
     }
@@ -1180,7 +1181,7 @@
           bar.querySelector("button")?.addEventListener("click", (e) => {
             e.stopPropagation();
             const body = row.querySelector(".agent-message-body") || row.querySelector(".bubble");
-            const txt = body ? body.innerText.trim() : "";
+            const txt = body ? String(body.innerText ?? body.textContent ?? "").trim() : "";
             insertBranchConclusionToParent(branchOrigin.parentCascadeId, txt);
           });
           row.appendChild(bar);
@@ -1914,6 +1915,7 @@
     openBtwModal,
     openBtwStatusDrawer,
     startBtwAndOpen,
+    insertBranchConclusionToParent,
     syncBranchState,
     applyBranchDecorations,
     syncPromoteButtonState,

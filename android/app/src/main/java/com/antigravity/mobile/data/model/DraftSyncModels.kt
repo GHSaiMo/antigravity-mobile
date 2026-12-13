@@ -194,6 +194,11 @@ data class DraftConflictState(
 object DraftSyncHelpers {
     const val HOME_DRAFT_LOCAL_ID = "local_draft_new_home"
     const val MAX_DRAFT_ATTACHMENTS = 24
+    /** Mirrors Go Gateway `maxDraftTextBytes` (`internal/proxy/drafts.go`: 512 KB UTF-8). */
+    const val MAX_ROAMING_DRAFT_TEXT_BYTES = 512 * 1024
+
+    fun isWithinRoamingDraftTextLimit(text: String): Boolean =
+        text.toByteArray(Charsets.UTF_8).size <= MAX_ROAMING_DRAFT_TEXT_BYTES
     private val SAFE_LOCAL_DRAFT_REGEX = Regex("^local_draft_[A-Za-z0-9_-]{1,120}$")
     private val SAFE_PROJECT_SUFFIX_REGEX = Regex("^[A-Za-z0-9_-]{1,100}$")
 

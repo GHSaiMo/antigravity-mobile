@@ -303,3 +303,202 @@ test("desktop_drafts_sync.js uses exact sentTextHash matching without 4-char pre
   assert.ok(!src.includes("sentTextPreview"), "must not use plaintext sentTextPreview");
   assert.ok(!src.includes("X-Mgy-Async-Media-Send"), "must not contain Block ③ async media header");
 });
+
+test("v233.js insertBranchConclusionToParent preserves full long text (>1600 chars) and syncs roaming draft", async () => {
+  const { api: draftsSync, fetchCalls, scheduled } = loadDraftsSyncSandbox({
+    fetchHandler: async (url, init) => {
+      if (init.method === "PUT") {
+        const body = JSON.parse(init.body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            status: "ok",
+            globalRev: 2,
+            draft: {
+              scopeKey: body.scopeKey,
+              rev: 1,
+              globalRev: 2,
+              text: body.text,
+              attachments: [],
+              removedAttachmentIds: [],
+              updatedAtMs: Date.now(),
+              updatedByDeviceId: body.deviceId,
+              deleted: false,
+            },
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ globalRev: 1, drafts: {} }) };
+    },
+  });
+
+  const v233Src = fs.readFileSync(path.join(__dirname, "js/v233.js"), "utf8");
+  const navigated = [];
+  const v233Timers = [];
+  let focusCount = 0;
+  let expandSyncCount = 0;
+  const fakeChatInput = {
+    value: "",
+    style: { height: "" },
+    scrollHeight: 240,
+    focus: () => { focusCount++; },
+  };
+  const DraftManager = {
+    get: (cid) => {
+      const d = draftsSync.getConversationDraft(cid);
+      return d && typeof d.text === "string" ? d.text : "";
+    },
+    set: (cid, text, options = {}) => {
+      draftsSync.updateText(draftsSync.scopeForConversation(cid), text, null, options);
+    },
+  };
+
+  const ctx = {
+    console,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    JSON,
+    URL,
+    URLSearchParams,
+    encodeURIComponent,
+    decodeURIComponent,
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    setTimeout: (fn, ms) => { v233Timers.push({ fn, ms }); return v233Timers.length; },
+    clearTimeout: () => {},
+    DraftManager,
+    navigateTo: (hash) => { navigated.push(hash); },
+    Phase3: { syncExpandInputButton: () => { expandSyncCount++; } },
+    document: {
+      readyState: "complete",
+      documentElement: { setAttribute: () => {}, removeAttribute: () => {} },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getElementById: (id) => (id === "chat-input" ? fakeChatInput : null),
+      addEventListener: () => {},
+    },
+    addEventListener: () => {},
+    window: null,
+  };
+  ctx.window = ctx;
+  ctx.MgyDraftsSync = draftsSync;
+  vm.runInNewContext(v233Src, ctx, { filename: "web/js/v233.js#insert-long" });
+
+  // 1. Long conclusion (> 1600 chars) into empty parent draft must NOT be truncated.
+  const longConclusion = "旁路详细结论：" + "甲乙丙丁戊己庚辛壬癸".repeat(420) + "【末尾校验标记-END】";
+  assert.ok(longConclusion.length > 4200, "test conclusion should exceed 1600 chars");
+  ctx.window.V233.insertBranchConclusionToParent("parent-long-1", `  ${longConclusion}  `);
+
+  assert.equal(DraftManager.get("parent-long-1"), longConclusion, "full conclusion beyond 1600 chars must be preserved");
+  assert.deepEqual(navigated, ["#c=parent-long-1"]);
+
+  // Fire focus/resize timer and verify composer height + expand button sync.
+  for (const t of v233Timers) t.fn();
+  assert.equal(focusCount, 1);
+  assert.equal(fakeChatInput.style.height, "120px");
+  assert.equal(expandSyncCount, 1);
+
+  // 2. Appending a second long conclusion preserves existing draft + "\n\n" + second conclusion in full.
+  const secondConclusion = "补充细节：" + "子丑寅卯辰巳午未申酉".repeat(250) + "【二段结尾】";
+  ctx.window.V233.insertBranchConclusionToParent("parent-long-1", secondConclusion);
+  const expectedMerged = `${longConclusion}\n\n${secondConclusion}`;
+  assert.equal(DraftManager.get("parent-long-1"), expectedMerged);
+  assert.ok(expectedMerged.length > 6700);
+
+  // 3. Flush debounced remote push and verify PUT /gateway/drafts carries the full untruncated text.
+  for (const item of [...scheduled]) {
+    if (!item.cleared && item.ms === 800) {
+      item.cleared = true;
+      await item.fn();
+    }
+  }
+  const putCalls = fetchCalls.filter((c) => c.init.method === "PUT");
+  assert.equal(putCalls.length, 1);
+  assert.equal(putCalls[0].body.scopeKey, "conv:parent-long-1");
+  assert.equal(putCalls[0].body.text, expectedMerged);
+});
+
+test("drafts_sync.js handles long UTF-8 keepalive byte threshold, quota fallback, and >512KB local preservation", async () => {
+  const src = fs.readFileSync(path.join(__dirname, "js/shared/drafts_sync.js"), "utf8");
+  const localMap = new Map();
+  let failPrimaryOnceWhenLegacyPresent = true;
+  const fetchCalls = [];
+  const storage = {
+    getItem: (k) => (localMap.has(k) ? localMap.get(k) : null),
+    setItem: (k, v) => {
+      if (k === "mgy_roaming_drafts_v1" && failPrimaryOnceWhenLegacyPresent && localMap.has("agy_session_drafts")) {
+        failPrimaryOnceWhenLegacyPresent = false;
+        const err = new Error("QuotaExceededError");
+        err.name = "QuotaExceededError";
+        throw err;
+      }
+      localMap.set(k, String(v));
+    },
+    removeItem: (k) => localMap.delete(k),
+  };
+  localMap.set("agy_session_drafts", JSON.stringify({ old: "x".repeat(1000) }));
+
+  const ctx = {
+    console, Date, Math, Number, String, Boolean, Array, Object, Set, Map, JSON,
+    Uint8Array, Uint32Array, DataView, TextEncoder, URLSearchParams, encodeURIComponent,
+    localStorage: storage,
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    document: { readyState: "complete", visibilityState: "visible", addEventListener: () => {} },
+    addEventListener: () => {},
+    window: null,
+  };
+  ctx.window = ctx;
+  ctx.crypto = crypto.webcrypto;
+  ctx.fetch = async (url, init = {}) => {
+    fetchCalls.push({ url, init, body: init.body ? JSON.parse(init.body) : null });
+    return { ok: true, status: 200, json: async () => ({ status: "ok", globalRev: 1, draft: { scopeKey: "conv:cjk-long", rev: 1, globalRev: 1, text: JSON.parse(init.body).text, deleted: false } }) };
+  };
+  vm.runInNewContext(src, ctx, { filename: "drafts_sync.js#long-drafts" });
+  const api = ctx.window.MgyDraftsSync;
+
+  // 1. 24,000 CJK chars = 24,000 UTF-16 code units (< 58KB) BUT 72,000 UTF-8 bytes (> 58KB keepalive cap).
+  const cjkLong = "中".repeat(24000);
+  api.updateText("conv:cjk-long", cjkLong, null, { immediate: true, keepalive: true });
+  await Promise.resolve();
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0].init.keepalive, false, "keepalive must be disabled when UTF-8 bytes exceed 58KB");
+  assert.equal(fetchCalls[0].body.text, cjkLong);
+  // Quota fallback should have cleared legacy mirror and persisted canonical store cleanly.
+  const persisted = JSON.parse(localMap.get("mgy_roaming_drafts_v1") || "{}");
+  assert.equal(persisted.drafts?.["conv:cjk-long"]?.text, cjkLong);
+
+  // 2. Oversized (> 512KB UTF-8) draft stays preserved locally & dirty without sending guaranteed-413 PUTs.
+  const oversized = "汉".repeat(180000); // 540,000 UTF-8 bytes > 512 KB
+  api.updateText("conv:oversized", oversized, null, { immediate: true });
+  await Promise.resolve();
+  assert.equal(fetchCalls.length, 1, "oversized >512KB draft must not trigger futile PUT /gateway/drafts");
+  assert.equal(api.getDraft("conv:oversized")?.text, oversized);
+  assert.equal(api.getDraft("conv:oversized")?.dirty, true);
+});
+
+test("iOS, Android, and Web side-branch insert paths remove 1600-char cap and sync roaming drafts safely", () => {
+  const iosPhase3 = fs.readFileSync(path.join(repoRoot, "ios/Multigravity/ViewModels/ChatViewModel+Phase3.swift"), "utf8");
+  const iosSync = fs.readFileSync(path.join(repoRoot, "ios/Multigravity/Services/RoamingDraftSyncManager.swift"), "utf8");
+  const androidPhase3 = fs.readFileSync(path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/ui/viewmodel/ChatViewModelPhase3.kt"), "utf8");
+  const androidSync = fs.readFileSync(path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/data/service/DraftSyncManager.kt"), "utf8");
+  const webV233 = fs.readFileSync(path.join(repoRoot, "web/js/v233.js"), "utf8");
+
+  assert.ok(!iosPhase3.includes("prefix(1600)"), "iOS insertConclusionIntoParent must not truncate at 1600");
+  assert.ok(iosPhase3.includes("RoamingDraftSyncManager.shared.noteLocalTextChanged(localKey: parentId, text: merged)"), "iOS insertConclusionIntoParent must notify RoamingDraftSyncManager");
+  assert.ok(iosSync.includes("maxRoamingDraftTextBytes"), "iOS RoamingDraftSyncManager must guard >512KB UTF-8 puts");
+
+  assert.ok(!androidPhase3.includes("take(1600)"), "Android insertConclusionIntoParent must not truncate at 1600");
+  assert.ok(androidPhase3.includes("draftSyncManager?.onLocalTextEdited(parentId)"), "Android insertConclusionIntoParent must notify DraftSyncManager");
+  assert.ok(androidSync.includes("isWithinRoamingDraftTextLimit"), "Android DraftSyncManager must guard >512KB UTF-8 puts");
+
+  assert.ok(!webV233.includes("slice(0, 1600)"), "Web insertBranchConclusionToParent must not truncate at 1600");
+});
