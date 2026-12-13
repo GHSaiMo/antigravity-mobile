@@ -892,7 +892,7 @@ public struct SettingsSheet: View {
                     async let gwUpd = try? APIClient.shared.fetchGatewaySelfUpdateStatus(
                         baseURL: gwUrl,
                         refresh: false,
-                        channel: versionGuard.preferredGatewayChannel
+                        channel: versionGuard.effectivePreferredGatewayChannel()
                     )
                     async let fileLimits = try? APIClient.shared.fetchFileTransferLimits(baseURL: gwUrl)
                     async let queueModeState = try? APIClient.shared.fetchQueueModeState(baseURL: gwUrl)
@@ -900,8 +900,11 @@ public struct SettingsSheet: View {
                     if let upd = await desktopUpd, desktopUpdateStatus != upd {
                         desktopUpdateStatus = upd
                     }
-                    if let gUpd = await gwUpd, gatewayUpdateStatus != gUpd {
-                        gatewayUpdateStatus = gUpd
+                    if let gUpd = await gwUpd {
+                        if gatewayUpdateStatus != gUpd {
+                            gatewayUpdateStatus = gUpd
+                        }
+                        versionGuard.observeSelfUpdateStatus(gUpd)
                     }
                     if let lim = await fileLimits {
                         maxPreviewMB = lim.maxPreviewMB

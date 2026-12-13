@@ -37,6 +37,11 @@ public final class GatewayVersionGuard {
     private var lastFetchDateByGateway: [String: Date] = [:]
     private var checkTask: Task<Void, Never>? = nil
     private var pendingAlertTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var prereleaseVerifyCache: [String: (checkedAt: Date, suppressed: Bool)] = [:]
+    @ObservationIgnored private var prereleaseVerifyTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var prereleaseVerifyKey: String? = nil
+    @ObservationIgnored private var prereleaseVerifyAllowAlert: Bool = false
+    @ObservationIgnored private var prereleaseVerifyGeneration: UInt64 = 0
 
     private static let checkThrottleSeconds: TimeInterval = 15 * 60
     private static let snoozeIntervalSeconds: TimeInterval = 24 * 60 * 60
@@ -70,6 +75,30 @@ public final class GatewayVersionGuard {
 
     public var preferredGatewayChannel: String {
         isClientBeta ? "beta" : "stable"
+    }
+
+    public func effectivePreferredGatewayChannel(
+        initialChannel: String? = nil,
+        gatewayVersion: String? = nil,
+        clientIsBeta: Bool? = nil
+    ) -> String {
+        if let ch = initialChannel?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           ch == "beta" || ch == "stable" {
+            return ch
+        }
+        if clientIsBeta ?? isClientBeta {
+            return "beta"
+        }
+        let rawGw: String?
+        if let explicitGw = gatewayVersion, !Self.normalizeVersion(explicitGw).isEmpty {
+            rawGw = explicitGw
+        } else {
+            rawGw = lastKnownGatewayVersion
+        }
+        if let gw = rawGw, Self.normalizeVersion(gw).contains("-") {
+            return "beta"
+        }
+        return "stable"
     }
 
     public var clientVersionDisplay: String {
@@ -153,6 +182,71 @@ public final class GatewayVersionGuard {
         return compareVersions(gw, cli) < 0
     }
 
+    public nonisolated static func isSameCorePrereleaseBehind(
+        gatewayVersion: String,
+        clientVersion: String
+    ) -> Bool {
+        guard isGatewayBehindClient(gatewayVersion: gatewayVersion, clientVersion: clientVersion) else {
+            return false
+        }
+        let gw = normalizeVersion(gatewayVersion)
+        let cli = normalizeVersion(clientVersion)
+        let (coreGw, preGw) = splitCoreAndPre(gw)
+        let (coreCli, preCli) = splitCoreAndPre(cli)
+        guard !preGw.isEmpty, preCli.isEmpty else {
+            return false
+        }
+        let partsGw = coreGw.split(separator: ".").map { Int($0) ?? 0 }
+        let partsCli = coreCli.split(separator: ".").map { Int($0) ?? 0 }
+        let count = max(partsGw.count, partsCli.count)
+        for i in 0..<count {
+            let vg = i < partsGw.count ? partsGw[i] : 0
+            let vc = i < partsCli.count ? partsCli[i] : 0
+            if vg != vc { return false }
+        }
+        return true
+    }
+
+    public nonisolated static func isSameCorePrereleaseSatisfied(
+        gatewayStatus: GatewaySelfUpdateStatus?,
+        gatewayVersion: String,
+        clientVersion: String,
+        knownPrereleaseBehind: Bool = false
+    ) -> Bool {
+        guard isSameCorePrereleaseBehind(gatewayVersion: gatewayVersion, clientVersion: clientVersion),
+              let st = gatewayStatus,
+              st.ok == true else {
+            return false
+        }
+        // Read stored `let` properties directly so this `nonisolated` function stays valid
+        // under SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor (matching GatewaySelfUpdateStatus.hasUpdate / isInProgress).
+        let hasUpdate = st.updateAvailable ?? false
+        let isInProgress: Bool
+        switch st.state {
+        case "checking", "downloading", "verifying", "replacing", "restarting":
+            isInProgress = true
+        default:
+            isInProgress = false
+        }
+        guard !hasUpdate,
+              (st.checkError ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !isInProgress else {
+            return false
+        }
+        if st.channel == "beta" {
+            return true
+        }
+        if st.channel == "stable",
+           !knownPrereleaseBehind,
+           let latest = st.latestVersion,
+           !Self.normalizeVersion(latest).isEmpty,
+           Self.isSemVerLike(latest),
+           Self.compareVersions(latest, clientVersion) < 0 {
+            return true
+        }
+        return false
+    }
+
     // MARK: - Snooze & Mute Persistence
 
     private func snoozeMap() -> [String: TimeInterval] {
@@ -214,6 +308,8 @@ public final class GatewayVersionGuard {
         checkTask = nil
         pendingAlertTask?.cancel()
         pendingAlertTask = nil
+        cancelPrereleaseVerify()
+        prereleaseVerifyCache.removeAll()
         if shouldPresentAlert { shouldPresentAlert = false }
         if activeMismatch != nil { activeMismatch = nil }
         if lastKnownGatewayVersion != nil { lastKnownGatewayVersion = nil }
@@ -255,10 +351,58 @@ public final class GatewayVersionGuard {
         }
     }
 
+    private func prereleaseCacheKeys(
+        gatewayId: String,
+        clientVersion: String,
+        gatewayVersion: String
+    ) -> [String] {
+        var keys = ["\(gatewayId)|\(clientVersion)|\(gatewayVersion)"]
+        let identityId = currentGatewayIdentity().id
+        if !identityId.isEmpty {
+            let identityKey = "\(identityId)|\(clientVersion)|\(gatewayVersion)"
+            if !keys.contains(identityKey) {
+                keys.append(identityKey)
+            }
+        }
+        if let profileGwId = GatewayProfileStore.shared.activeProfile?.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !profileGwId.isEmpty {
+            let profileKey = "\(profileGwId)|\(clientVersion)|\(gatewayVersion)"
+            if !keys.contains(profileKey) {
+                keys.append(profileKey)
+            }
+        }
+        return keys
+    }
+
     public func observeSelfUpdateStatus(_ status: GatewaySelfUpdateStatus) {
         guard AppSettings.shared.isPaired, !AppSettings.shared.isDemoMode else { return }
         guard let ver = status.currentVersion, !Self.normalizeVersion(ver).isEmpty else { return }
         let identity = currentGatewayIdentity()
+        let normGw = Self.normalizeVersion(ver)
+        let clientVer = clientReleaseVersion
+        if status.ok == true,
+           Self.isSameCorePrereleaseBehind(gatewayVersion: normGw, clientVersion: clientVer),
+           (status.checkError ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !status.isInProgress {
+            let keys = prereleaseCacheKeys(gatewayId: identity.id, clientVersion: clientVer, gatewayVersion: normGw)
+            if status.channel == "beta" && !status.hasUpdate {
+                let entry = (checkedAt: Date(), suppressed: true)
+                for key in keys {
+                    prereleaseVerifyCache[key] = entry
+                }
+                if let activeKey = prereleaseVerifyKey, keys.contains(activeKey) {
+                    cancelPrereleaseVerify()
+                }
+            } else if status.hasUpdate {
+                let entry = (checkedAt: Date(), suppressed: false)
+                for key in keys {
+                    prereleaseVerifyCache[key] = entry
+                }
+                if let activeKey = prereleaseVerifyKey, keys.contains(activeKey) {
+                    cancelPrereleaseVerify()
+                }
+            }
+        }
         lastFetchDateByGateway[identity.id] = Date()
         evaluate(
             gatewayId: identity.id,
@@ -305,6 +449,30 @@ public final class GatewayVersionGuard {
         }
     }
 
+    private func clearActiveMismatchAndAlert() {
+        if activeMismatch != nil { activeMismatch = nil }
+        if shouldPresentAlert { shouldPresentAlert = false }
+        pendingAlertTask?.cancel()
+        pendingAlertTask = nil
+    }
+
+    private func cancelPrereleaseVerify() {
+        prereleaseVerifyGeneration &+= 1
+        prereleaseVerifyTask?.cancel()
+        prereleaseVerifyTask = nil
+        prereleaseVerifyKey = nil
+        prereleaseVerifyAllowAlert = false
+    }
+
+    private func applyMismatch(_ mismatch: GatewayVersionMismatch, allowAlert: Bool) {
+        if activeMismatch != mismatch {
+            activeMismatch = mismatch
+        }
+        if allowAlert {
+            scheduleAlertIfEligible(mismatch)
+        }
+    }
+
     private func evaluate(
         gatewayId: String,
         gatewayName: String,
@@ -326,11 +494,94 @@ public final class GatewayVersionGuard {
 
         let clientVer = clientReleaseVersion
         guard Self.isGatewayBehindClient(gatewayVersion: normGw, clientVersion: clientVer) else {
-            if activeMismatch != nil { activeMismatch = nil }
-            if shouldPresentAlert { shouldPresentAlert = false }
-            pendingAlertTask?.cancel()
-            pendingAlertTask = nil
+            cancelPrereleaseVerify()
+            clearActiveMismatchAndAlert()
             return
+        }
+
+        let resolvedOS = gatewayOS ?? lastKnownGatewayOS
+        let resolvedArch = gatewayArch ?? lastKnownGatewayArch
+
+        if Self.isSameCorePrereleaseBehind(gatewayVersion: normGw, clientVersion: clientVer) {
+            let pairKey = "\(gatewayId)|\(clientVer)|\(normGw)"
+            let cacheKeys = prereleaseCacheKeys(gatewayId: gatewayId, clientVersion: clientVer, gatewayVersion: normGw)
+            let now = Date()
+            if let cached = cacheKeys.compactMap({ prereleaseVerifyCache[$0] }).first(where: {
+                now.timeIntervalSince($0.checkedAt) < Self.checkThrottleSeconds
+            }) {
+                cancelPrereleaseVerify()
+                if cached.suppressed {
+                    clearActiveMismatchAndAlert()
+                    return
+                }
+            } else if let gwURL = AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL {
+                if let curMismatch = activeMismatch, !cacheKeys.contains(curMismatch.pairKey) {
+                    clearActiveMismatchAndAlert()
+                }
+                if let activeKey = prereleaseVerifyKey, cacheKeys.contains(activeKey), prereleaseVerifyTask != nil {
+                    prereleaseVerifyAllowAlert = prereleaseVerifyAllowAlert || allowAlert
+                    return
+                }
+                cancelPrereleaseVerify()
+                let verifyGen = prereleaseVerifyGeneration
+                prereleaseVerifyKey = pairKey
+                prereleaseVerifyAllowAlert = allowAlert
+                let expectedEpoch = GatewayRuntimeState.shared.epoch
+                prereleaseVerifyTask = Task { [weak self] in
+                    guard let self else { return }
+                    let fetchedStatus: GatewaySelfUpdateStatus?
+                    do {
+                        fetchedStatus = try await APIClient.shared.fetchGatewaySelfUpdateStatus(
+                            baseURL: gwURL,
+                            refresh: false,
+                            channel: "beta"
+                        )
+                    } catch {
+                        fetchedStatus = nil
+                    }
+                    guard self.prereleaseVerifyGeneration == verifyGen else { return }
+                    let shouldAllowAlert = self.prereleaseVerifyAllowAlert
+                    self.prereleaseVerifyTask = nil
+                    self.prereleaseVerifyKey = nil
+                    self.prereleaseVerifyAllowAlert = false
+
+                    guard !Task.isCancelled,
+                          GatewayRuntimeState.shared.epoch == expectedEpoch,
+                          self.lastKnownGatewayVersion == normGw else {
+                        return
+                    }
+                    if let st = fetchedStatus {
+                        let checkErrEmpty = (st.checkError ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        if st.ok == true && st.channel == "beta" && checkErrEmpty && !st.hasUpdate && !st.isInProgress {
+                            let entry = (checkedAt: Date(), suppressed: true)
+                            for key in cacheKeys {
+                                self.prereleaseVerifyCache[key] = entry
+                            }
+                            self.clearActiveMismatchAndAlert()
+                            return
+                        }
+                        if st.hasUpdate || (st.ok == true && st.channel != "beta" && checkErrEmpty) {
+                            let entry = (checkedAt: Date(), suppressed: false)
+                            for key in cacheKeys {
+                                self.prereleaseVerifyCache[key] = entry
+                            }
+                        }
+                    }
+                    let mismatch = GatewayVersionMismatch(
+                        gatewayId: gatewayId,
+                        gatewayName: gatewayName,
+                        gatewayVersion: normGw,
+                        clientVersion: clientVer,
+                        isClientBeta: self.isClientBeta,
+                        gatewayOS: resolvedOS ?? self.lastKnownGatewayOS,
+                        gatewayArch: resolvedArch ?? self.lastKnownGatewayArch
+                    )
+                    self.applyMismatch(mismatch, allowAlert: shouldAllowAlert)
+                }
+                return
+            }
+        } else {
+            cancelPrereleaseVerify()
         }
 
         let mismatch = GatewayVersionMismatch(
@@ -339,15 +590,10 @@ public final class GatewayVersionGuard {
             gatewayVersion: normGw,
             clientVersion: clientVer,
             isClientBeta: isClientBeta,
-            gatewayOS: gatewayOS ?? lastKnownGatewayOS,
-            gatewayArch: gatewayArch ?? lastKnownGatewayArch
+            gatewayOS: resolvedOS,
+            gatewayArch: resolvedArch
         )
-        if activeMismatch != mismatch {
-            activeMismatch = mismatch
-        }
-        if allowAlert {
-            scheduleAlertIfEligible(mismatch)
-        }
+        applyMismatch(mismatch, allowAlert: allowAlert)
     }
 
     private func scheduleAlertIfEligible(_ mismatch: GatewayVersionMismatch) {
@@ -405,7 +651,9 @@ public final class GatewayVersionGuard {
         let curGwNorm = Self.normalizeVersion(curGwRaw)
         let curGwDisp = curGwNorm.isEmpty ? String(localized: "未知") : "v\(curGwNorm)"
         let targetChannel = isBeta ? String(localized: "测试版 (Beta)") : String(localized: "正式版")
-        let latestRaw = Self.normalizeVersion(gatewayStatus?.latestVersion ?? "")
+        let respChannel = (gatewayStatus?.channel ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let channelMatches = isBeta ? (respChannel == "beta") : (respChannel.isEmpty || respChannel == "stable")
+        let latestRaw = channelMatches ? Self.normalizeVersion(gatewayStatus?.latestVersion ?? "") : ""
         let targetLine = latestRaw.isEmpty ? targetChannel : "\(targetChannel) (v\(latestRaw))"
         let osStr = gatewayStatus?.os ?? lastKnownGatewayOS ?? AppSettings.shared.gatewayPlatform ?? ""
         let archStr = gatewayStatus?.arch ?? lastKnownGatewayArch ?? ""
@@ -417,7 +665,7 @@ public final class GatewayVersionGuard {
             detailRaw = String(localized: "当前网关版本较旧，不支持远程自更新接口 (HTTP 404)")
         } else if let e = errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines), !e.isEmpty {
             detailRaw = String(e.prefix(300))
-        } else if let ce = gatewayStatus?.checkError?.trimmingCharacters(in: .whitespacesAndNewlines), !ce.isEmpty {
+        } else if channelMatches, let ce = gatewayStatus?.checkError?.trimmingCharacters(in: .whitespacesAndNewlines), !ce.isEmpty {
             detailRaw = String(ce.prefix(300))
         } else if let r = gatewayStatus?.cannotUpdateReason?.trimmingCharacters(in: .whitespacesAndNewlines), !r.isEmpty {
             detailRaw = String(r.prefix(300))

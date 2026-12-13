@@ -845,6 +845,7 @@ public struct DesktopUpdateSheet: View {
 
     @State private var gatewayStatus: GatewaySelfUpdateStatus?
     @State private var selectedGatewayChannel: String
+    @State private var loadedGatewayChannel: String?
     @State private var isApplyingGateway: Bool = false
     @State private var isWaitingGatewayReconnect: Bool = false
     @State private var showConfirmGatewayApply: Bool = false
@@ -855,6 +856,7 @@ public struct DesktopUpdateSheet: View {
     @State private var loadTask: Task<Void, Never>? = nil
     @State private var loadGeneration: UInt64 = 0
     @State private var isForcedLoadInFlight: Bool = false
+    @State private var inFlightGatewayChannel: String? = nil
     @State private var gatewayPollTask: Task<Void, Never>? = nil
     @State private var versionGuard = GatewayVersionGuard.shared
 
@@ -868,9 +870,12 @@ public struct DesktopUpdateSheet: View {
         self.onStatusUpdated = onStatusUpdated
         _status = State(initialValue: initialStatus)
         _gatewayStatus = State(initialValue: initialGatewayStatus)
-        let defaultCh = initialGatewayStatus?.channel
-            ?? (GatewayVersionGuard.shared.isClientBeta ? "beta" : "stable")
-        _selectedGatewayChannel = State(initialValue: defaultCh == "beta" ? "beta" : "stable")
+        let defaultCh = GatewayVersionGuard.shared.effectivePreferredGatewayChannel(
+            initialChannel: initialGatewayStatus?.channel,
+            gatewayVersion: initialGatewayStatus?.currentVersion
+        )
+        _selectedGatewayChannel = State(initialValue: defaultCh)
+        _loadedGatewayChannel = State(initialValue: initialGatewayStatus?.channel)
     }
 
     private var gatewayURL: URL? { AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL }
@@ -897,33 +902,75 @@ public struct DesktopUpdateSheet: View {
         return String(localized: "未知")
     }
 
+    private var gatewayStatusMatchesSelectedChannel: Bool {
+        gatewayStatus != nil && loadedGatewayChannel == selectedGatewayChannel
+    }
+
+    private var matchedGatewayStatus: GatewaySelfUpdateStatus? {
+        gatewayStatusMatchesSelectedChannel ? gatewayStatus : nil
+    }
+
+    private var gatewayHasMatchedUpdate: Bool {
+        matchedGatewayStatus?.hasUpdate == true
+    }
+
     private var gatewayLatestVersionDisplay: String? {
-        guard let latest = gatewayStatus?.latestVersion, !latest.isEmpty else { return nil }
+        guard let latest = matchedGatewayStatus?.latestVersion,
+              !latest.isEmpty else {
+            return nil
+        }
         return "v\(latest)"
     }
 
     private var isGatewayBehindClient: Bool {
         let gwVer = gatewayStatus?.currentVersion ?? versionGuard.lastKnownGatewayVersion ?? ""
-        return GatewayVersionGuard.isGatewayBehindClient(
+        let clientVer = versionGuard.clientReleaseVersion
+        let rawBehind = GatewayVersionGuard.isGatewayBehindClient(
             gatewayVersion: gwVer,
-            clientVersion: versionGuard.clientReleaseVersion
+            clientVersion: clientVer
         )
+        guard rawBehind else { return false }
+        guard GatewayVersionGuard.isSameCorePrereleaseBehind(
+            gatewayVersion: gwVer,
+            clientVersion: clientVer
+        ) else {
+            return true
+        }
+        let knownBehind: Bool = {
+            guard let m = versionGuard.activeMismatch else { return false }
+            return GatewayVersionGuard.normalizeVersion(m.gatewayVersion) == GatewayVersionGuard.normalizeVersion(gwVer)
+                && GatewayVersionGuard.normalizeVersion(m.clientVersion) == GatewayVersionGuard.normalizeVersion(clientVer)
+        }()
+        if let matched = matchedGatewayStatus {
+            return !GatewayVersionGuard.isSameCorePrereleaseSatisfied(
+                gatewayStatus: matched,
+                gatewayVersion: gwVer,
+                clientVersion: clientVer,
+                knownPrereleaseBehind: knownBehind
+            )
+        }
+        if isLoading {
+            return knownBehind
+        }
+        return true
     }
 
     private var isLegacyBetaChannelUnsupported: Bool {
-        selectedGatewayChannel == "beta"
+        !isLoading
+            && selectedGatewayChannel == "beta"
+            && loadedGatewayChannel == "beta"
             && isGatewayBehindClient
-            && gatewayStatus != nil
-            && gatewayStatus?.channel != "beta"
-            && gatewayStatus?.hasUpdate != true
+            && matchedGatewayStatus != nil
+            && matchedGatewayStatus?.channel != "beta"
+            && !gatewayHasMatchedUpdate
     }
 
     private var shouldShowAgentFallback: Bool {
         guard !isGatewayBusy else { return false }
         if gatewayUnsupported { return true }
         if let err = gatewayErrorText, !err.isEmpty { return true }
-        if let checkErr = gatewayStatus?.checkError, !checkErr.isEmpty { return true }
-        if gatewayStatus?.hasUpdate == true && gatewayStatus?.canSelfUpdate != true { return true }
+        if let checkErr = matchedGatewayStatus?.checkError, !checkErr.isEmpty { return true }
+        if gatewayHasMatchedUpdate && matchedGatewayStatus?.canSelfUpdate != true { return true }
         if isLegacyBetaChannelUnsupported { return true }
         return false
     }
@@ -933,7 +980,7 @@ public struct DesktopUpdateSheet: View {
     }
 
     private var anyHasUpdate: Bool {
-        (status?.hasUpdate == true) || (gatewayStatus?.hasUpdate == true) || isGatewayBehindClient
+        (status?.hasUpdate == true) || gatewayHasMatchedUpdate || isGatewayBehindClient
     }
 
     private var hasAnyLoadedData: Bool {
@@ -947,7 +994,7 @@ public struct DesktopUpdateSheet: View {
     private var heroAccentColor: Color {
         if isLoading && !hasAnyLoadedData { return .secondary }
         if bothFailed { return .orange }
-        if isGatewayBehindClient && gatewayStatus?.hasUpdate != true && !isGatewayBusy { return .orange }
+        if isGatewayBehindClient && !gatewayHasMatchedUpdate && !isGatewayBusy { return .orange }
         if anyHasUpdate || isGatewayBusy { return .indigo }
         return .green
     }
@@ -955,7 +1002,7 @@ public struct DesktopUpdateSheet: View {
     private var heroBadgeSymbol: String? {
         if isLoading && !hasAnyLoadedData { return nil }
         if bothFailed { return "exclamationmark.circle.fill" }
-        if isGatewayBehindClient && gatewayStatus?.hasUpdate != true && !isGatewayBusy { return "exclamationmark.triangle.fill" }
+        if isGatewayBehindClient && !gatewayHasMatchedUpdate && !isGatewayBusy { return "exclamationmark.triangle.fill" }
         if anyHasUpdate || isGatewayBusy { return "arrow.down.circle.fill" }
         if hasAnyLoadedData { return "checkmark.circle.fill" }
         return nil
@@ -971,7 +1018,7 @@ public struct DesktopUpdateSheet: View {
         if isWaitingGatewayReconnect {
             return String(localized: "正在重启网关...")
         }
-        if isGatewayBehindClient && gatewayStatus?.hasUpdate != true {
+        if isGatewayBehindClient && !gatewayHasMatchedUpdate {
             return String(localized: "网关版本落后于手机端")
         }
         if anyHasUpdate {
@@ -986,11 +1033,11 @@ public struct DesktopUpdateSheet: View {
         if isWaitingGatewayReconnect {
             return String(localized: "mgy 网关正在重启并恢复连接，请稍候")
         }
-        if isGatewayBehindClient && gatewayStatus?.hasUpdate != true {
+        if isGatewayBehindClient && !gatewayHasMatchedUpdate {
             return String(localized: "手机端 \(versionGuard.clientVersionDisplay) 高于当前网关 \(gatewayCurrentVersionDisplay)，版本不匹配可能导致部分新功能缺失或异常")
         }
         let dUp = status?.hasUpdate == true
-        let gUp = gatewayStatus?.hasUpdate == true
+        let gUp = gatewayHasMatchedUpdate
         if dUp && gUp {
             return String(localized: "Antigravity 桌面端与 mgy 网关均有新版本")
         }
@@ -1122,13 +1169,19 @@ public struct DesktopUpdateSheet: View {
         }
         .task {
             if status == nil, let initialStatus { status = initialStatus }
-            if gatewayStatus == nil, let initialGatewayStatus { gatewayStatus = initialGatewayStatus }
+            if gatewayStatus == nil, let initialGatewayStatus {
+                gatewayStatus = initialGatewayStatus
+                if loadedGatewayChannel == nil {
+                    loadedGatewayChannel = initialGatewayStatus.channel
+                }
+            }
             await runLoadAllUpdates(forceGatewayRefresh: false)
         }
         .onDisappear {
             loadTask?.cancel()
             loadTask = nil
             isForcedLoadInFlight = false
+            inFlightGatewayChannel = nil
             gatewayPollTask?.cancel()
             gatewayPollTask = nil
         }
@@ -1268,7 +1321,7 @@ public struct DesktopUpdateSheet: View {
                 title: String(localized: "mgy 网关"),
                 badgeText: isGatewayBehindClient
                     ? String(localized: "版本落后")
-                    : (gatewayStatus?.hasUpdate == true ? String(localized: "有新版") : nil)
+                    : (gatewayHasMatchedUpdate ? String(localized: "有新版") : nil)
             )
 
             if gatewayUnsupported {
@@ -1352,9 +1405,11 @@ public struct DesktopUpdateSheet: View {
                     .disabled(isLoading || isGatewayBusy)
                     .onChange(of: selectedGatewayChannel) { _, _ in
                         guard !isGatewayBusy else { return }
+                        isLoading = true
+                        loadedGatewayChannel = nil
                         gatewayMessageText = nil
                         gatewayErrorText = nil
-                        Task { await runLoadAllUpdates(forceGatewayRefresh: true) }
+                        Task { await runLoadAllUpdates(forceGatewayRefresh: true, forceRestart: true) }
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 11)
@@ -1364,10 +1419,10 @@ public struct DesktopUpdateSheet: View {
                         versionRow(
                             title: String(localized: "最新可用版本"),
                             value: latest,
-                            valueColor: gatewayStatus?.hasUpdate == true ? .indigo : .secondary,
-                            valueWeight: gatewayStatus?.hasUpdate == true ? .bold : .medium
+                            valueColor: gatewayHasMatchedUpdate ? .indigo : .secondary,
+                            valueWeight: gatewayHasMatchedUpdate ? .bold : .medium
                         )
-                    } else if let checkErr = gatewayStatus?.checkError, !checkErr.isEmpty {
+                    } else if let checkErr = matchedGatewayStatus?.checkError, !checkErr.isEmpty {
                         Divider()
                             .padding(.leading, 18)
                         versionRow(
@@ -1413,7 +1468,7 @@ public struct DesktopUpdateSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
 
-                if let running = gatewayStatus?.runningCount, running > 0, gatewayStatus?.hasUpdate == true, !isGatewayBusy {
+                if let running = matchedGatewayStatus?.runningCount, running > 0, gatewayHasMatchedUpdate, !isGatewayBusy {
                     noticeBanner(
                         icon: "exclamationmark.triangle.fill",
                         color: .orange,
@@ -1430,8 +1485,8 @@ public struct DesktopUpdateSheet: View {
                     noticeBanner(icon: "exclamationmark.circle.fill", color: .red, text: err, textColor: .red)
                 }
 
-                if gatewayStatus?.hasUpdate == true && !isGatewayBusy {
-                    if gatewayStatus?.canSelfUpdate == true {
+                if gatewayHasMatchedUpdate && !isLoading && !isGatewayBusy {
+                    if matchedGatewayStatus?.canSelfUpdate == true {
                         Button {
                             showConfirmGatewayApply = true
                         } label: {
@@ -1449,7 +1504,7 @@ public struct DesktopUpdateSheet: View {
                         .tint(.indigo)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     } else {
-                        let reason = gatewayStatus?.cannotUpdateReason?.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let reason = matchedGatewayStatus?.cannotUpdateReason?.trimmingCharacters(in: .whitespacesAndNewlines)
                         noticeBanner(
                             icon: "terminal.fill",
                             color: .orange,
@@ -1584,37 +1639,46 @@ public struct DesktopUpdateSheet: View {
     }
 
     @MainActor
-    private func runLoadAllUpdates(forceGatewayRefresh: Bool) async {
+    private func runLoadAllUpdates(forceGatewayRefresh: Bool, forceRestart: Bool = false) async {
+        let targetChannel = selectedGatewayChannel
         if let existing = loadTask {
-            if !forceGatewayRefresh || isForcedLoadInFlight {
+            let channelChanged = (inFlightGatewayChannel != targetChannel)
+            if !forceRestart && !channelChanged && (!forceGatewayRefresh || isForcedLoadInFlight) {
                 await existing.value
                 return
             }
             existing.cancel()
             loadTask = nil
             isForcedLoadInFlight = false
+            inFlightGatewayChannel = nil
         }
 
         let generation = loadGeneration &+ 1
         loadGeneration = generation
         isForcedLoadInFlight = forceGatewayRefresh
+        inFlightGatewayChannel = targetChannel
 
         // Run inside an independent Task so SwiftUI cancelling `.refreshable` or transient
         // sheet/navigation gestures cannot abort in-flight host-update requests.
         let task = Task { @MainActor in
-            await performLoadAllUpdates(forceGatewayRefresh: forceGatewayRefresh, generation: generation)
+            await performLoadAllUpdates(
+                forceGatewayRefresh: forceGatewayRefresh,
+                gatewayChannel: targetChannel,
+                generation: generation
+            )
         }
         loadTask = task
         await task.value
     }
 
     @MainActor
-    private func performLoadAllUpdates(forceGatewayRefresh: Bool, generation: UInt64) async {
+    private func performLoadAllUpdates(forceGatewayRefresh: Bool, gatewayChannel: String, generation: UInt64) async {
         defer {
             if loadGeneration == generation {
                 isLoading = false
                 loadTask = nil
                 isForcedLoadInFlight = false
+                inFlightGatewayChannel = nil
             }
         }
         guard let gw = gatewayURL else {
@@ -1625,7 +1689,7 @@ public struct DesktopUpdateSheet: View {
         gatewayErrorText = nil
 
         async let desktopTask: Void = loadDesktopUpdate(gw: gw, generation: generation)
-        async let gatewayTask: Void = loadGatewayUpdate(gw: gw, refresh: forceGatewayRefresh, generation: generation)
+        async let gatewayTask: Void = loadGatewayUpdate(gw: gw, refresh: forceGatewayRefresh, channel: gatewayChannel, generation: generation)
         _ = await (desktopTask, gatewayTask)
 
         guard loadGeneration == generation, !Task.isCancelled else { return }
@@ -1653,13 +1717,13 @@ public struct DesktopUpdateSheet: View {
     }
 
     @MainActor
-    private func loadGatewayUpdate(gw: URL, refresh: Bool, generation: UInt64) async {
-        let reqChannel = selectedGatewayChannel
+    private func loadGatewayUpdate(gw: URL, refresh: Bool, channel reqChannel: String, generation: UInt64) async {
         do {
             let gSt = try await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: gw, refresh: refresh, channel: reqChannel)
             guard loadGeneration == generation, !Task.isCancelled else { return }
             gatewayUnsupported = false
             gatewayStatus = gSt
+            loadedGatewayChannel = reqChannel
             gatewayErrorText = nil
             versionGuard.observeSelfUpdateStatus(gSt)
             if gSt.state == "failed", let err = gSt.error, !err.isEmpty {
@@ -1677,6 +1741,7 @@ public struct DesktopUpdateSheet: View {
             if Task.isCancelled || loadGeneration != generation { return }
             if case .serverError(let code, _) = apiErr, code == 404 {
                 gatewayUnsupported = true
+                loadedGatewayChannel = nil
                 versionGuard.checkIfNeeded(force: false, allowAlert: false)
             } else {
                 gatewayErrorText = apiErr.localizedDescription
@@ -1709,7 +1774,7 @@ public struct DesktopUpdateSheet: View {
         gatewayErrorText = nil
         gatewayMessageText = nil
         let prevVer = gatewayStatus?.currentVersion ?? ""
-        let expectedVer = gatewayStatus?.latestVersion
+        let expectedVer = matchedGatewayStatus?.latestVersion
         let reqChannel = selectedGatewayChannel
         do {
             let resp = try await APIClient.shared.applyGatewaySelfUpdate(baseURL: gw, channel: reqChannel)
@@ -1762,6 +1827,7 @@ public struct DesktopUpdateSheet: View {
                     consecutiveErrors = 0
                     errorStartedAt = nil
                     gatewayStatus = st
+                    loadedGatewayChannel = pollChannel
 
                     let curStageMsg = st.stageMessage ?? ""
                     let curState = st.state ?? ""
@@ -1810,6 +1876,7 @@ public struct DesktopUpdateSheet: View {
                         let refreshBaseURL = gatewayURL ?? pollBaseURL
                         if let refreshed = try? await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: refreshBaseURL, refresh: true, channel: pollChannel) {
                             gatewayStatus = refreshed
+                            loadedGatewayChannel = pollChannel
                             versionGuard.observeSelfUpdateStatus(refreshed)
                             onStatusUpdated?(status, refreshed)
                         } else {
@@ -1831,6 +1898,7 @@ public struct DesktopUpdateSheet: View {
                             let refreshBaseURL = gatewayURL ?? pollBaseURL
                             let finalStatus = (try? await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: refreshBaseURL, refresh: true, channel: pollChannel)) ?? st
                             gatewayStatus = finalStatus
+                            loadedGatewayChannel = pollChannel
                             versionGuard.observeSelfUpdateStatus(finalStatus)
                             onStatusUpdated?(status, finalStatus)
                             let finalCur = finalStatus.currentVersion ?? ""
