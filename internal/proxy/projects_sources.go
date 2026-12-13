@@ -1549,7 +1549,10 @@ func fetchProjectsFromStateDB() []ProjectItem {
 }
 
 type upstreamTrajectorySummaryItem struct {
-	LastModifiedTime   string `json:"lastModifiedTime"`
+	LastModifiedTime string `json:"lastModifiedTime"`
+	Annotations      *struct {
+		ProjectID string `json:"projectId,omitempty"`
+	} `json:"annotations"`
 	TrajectoryMetadata *struct {
 		ProjectID            string                 `json:"projectId,omitempty"`
 		WorkspaceUris        []string               `json:"workspaceUris"`
@@ -1563,6 +1566,26 @@ type upstreamTrajectorySummaryItem struct {
 	Workspaces []struct {
 		WorkspaceFolderAbsoluteUri string `json:"workspaceFolderAbsoluteUri"`
 	} `json:"workspaces"`
+}
+
+// effectiveSummaryProjectID resolves the authoritative projectId for a trajectory summary,
+// honoring Antigravity 2.40+ annotations.projectId (including explicit moves to "outside-of-project")
+// before falling back to trajectoryMetadata.projectId.
+func effectiveSummaryProjectID(sum upstreamTrajectorySummaryItem) (pid string, explicitOutside bool) {
+	if sum.Annotations != nil {
+		if annPID := strings.TrimSpace(sum.Annotations.ProjectID); annPID != "" {
+			if annPID == "outside-of-project" {
+				return "", true
+			}
+			return annPID, false
+		}
+	}
+	if sum.TrajectoryMetadata != nil {
+		if metaPID := strings.TrimSpace(sum.TrajectoryMetadata.ProjectID); metaPID != "" && metaPID != "outside-of-project" {
+			return metaPID, false
+		}
+	}
+	return "", false
 }
 
 type upstreamTrajectoriesResp struct {

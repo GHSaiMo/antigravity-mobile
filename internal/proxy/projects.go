@@ -168,20 +168,23 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 					}
 				}
 
-				pid := ""
-				if sum.TrajectoryMetadata != nil {
-					if rawPID := strings.TrimSpace(sum.TrajectoryMetadata.ProjectID); rawPID != "" && rawPID != "outside-of-project" {
-						if sidecarIDs[rawPID] {
-							continue
-						}
-						pid = rawPID
-						pstat := projectIDStats[pid]
-						pstat.count++
-						if activeTime.After(pstat.lastActive) {
-							pstat.lastActive = activeTime
-						}
-						projectIDStats[pid] = pstat
+				pid, movedOutside := effectiveSummaryProjectID(sum)
+				if movedOutside {
+					continue
+				}
+				if pid != "" {
+					if sidecarIDs[pid] {
+						continue
 					}
+					pstat := projectIDStats[pid]
+					pstat.count++
+					if activeTime.After(pstat.lastActive) {
+						pstat.lastActive = activeTime
+					}
+					projectIDStats[pid] = pstat
+				}
+				if sum.Annotations != nil && strings.TrimSpace(sum.Annotations.ProjectID) != "" {
+					continue
 				}
 
 				seenNormURIs := make(map[string]bool, len(uris))
@@ -250,17 +253,39 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 				if prj.IsWorkspace {
 					existing.IsWorkspace = true
 				}
+				if prj.IsCloud {
+					existing.IsCloud = true
+					existing.IsVirtual = false
+				}
+				if prj.Backend != "" {
+					existing.Backend = prj.Backend
+				}
 				if authoritativeArchive {
 					existing.Archived = prj.Archived
 				} else if prj.Archived {
 					existing.Archived = true
 				}
-				if norm != "" && existing.URI == "" {
+				if norm != "" && (existing.URI == "" || (prj.IsCloud && isCloudSandboxHomeURI(existing.URI))) {
+					if existing.URI != "" && existing.URI != norm {
+						if list := uriItems[existing.URI]; len(list) > 0 {
+							filtered := list[:0]
+							for _, item := range list {
+								if item != existing {
+									filtered = append(filtered, item)
+								}
+							}
+							if len(filtered) == 0 {
+								delete(uriItems, existing.URI)
+							} else {
+								uriItems[existing.URI] = filtered
+							}
+						}
+					}
 					existing.URI = norm
 					existing.IsVirtual = false
 					uriItems[norm] = append(uriItems[norm], existing)
 				}
-				if prj.Path != "" && (existing.Path == "" || !filepath.IsAbs(existing.Path)) {
+				if prj.Path != "" && (existing.Path == "" || !filepath.IsAbs(existing.Path) || (prj.IsCloud && isCloudSandboxHomeURI(existing.Path))) {
 					existing.Path = prj.Path
 				}
 				if prj.LastActive != nil && (existing.LastActive == nil || prj.LastActive.After(*existing.LastActive)) {
@@ -281,7 +306,19 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 					if prj.IsWorkspace {
 						existing.IsWorkspace = true
 					}
-					if prj.Path != "" && (existing.Path == "" || !filepath.IsAbs(existing.Path)) {
+					if prj.IsCloud {
+						existing.IsCloud = true
+						existing.IsVirtual = false
+					}
+					if prj.Backend != "" {
+						existing.Backend = prj.Backend
+					}
+					if authoritativeArchive {
+						existing.Archived = prj.Archived
+					} else if prj.Archived {
+						existing.Archived = true
+					}
+					if prj.Path != "" && (existing.Path == "" || !filepath.IsAbs(existing.Path) || (prj.IsCloud && isCloudSandboxHomeURI(existing.Path))) {
 						existing.Path = prj.Path
 					}
 					if prj.LastActive != nil && (existing.LastActive == nil || prj.LastActive.After(*existing.LastActive)) {

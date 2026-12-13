@@ -379,15 +379,15 @@ func extractRealSessionActivity(cid string, sum upstreamTrajectorySummaryItem, s
 		if _, _, isSidecar := extractSidecarSourceInfo(meta.SourceMetadata); isSidecar {
 			return "", nil, time.Time{}, false
 		}
-		pid := strings.TrimSpace(meta.ProjectID)
-		if pid == "outside-of-project" {
-			pid = ""
-		}
-		if pid != "" && sidecarIDs[pid] {
-			return "", nil, time.Time{}, false
-		}
-		projectID = pid
 	}
+	pid, movedOutside := effectiveSummaryProjectID(sum)
+	if movedOutside {
+		return "", nil, time.Time{}, false
+	}
+	if pid != "" && sidecarIDs[pid] {
+		return "", nil, time.Time{}, false
+	}
+	projectID = pid
 
 	if sum.LastModifiedTime == "" {
 		return "", nil, time.Time{}, false
