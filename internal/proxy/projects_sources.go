@@ -137,7 +137,6 @@ type parsedGeminiProjCacheEntry struct {
 	size        int64
 	modTimeNano int64
 	cachedAt    time.Time
-	writtenSeq  uint64
 	prj         geminiProjectConfigFile
 }
 
@@ -153,7 +152,6 @@ type geminiProjectCandidate struct {
 // long safety-net TTL so steady state incurs zero file reads or JSON unmarshaling.
 type geminiConfigSnapshot struct {
 	baseFingerprint      string
-	fullFingerprint      string
 	sidecarFiles         []geminiFileStamp
 	sidecarByID          map[string]sidecarProjectInfo
 	sidecarBySID         map[string]sidecarProjectInfo
@@ -183,7 +181,7 @@ var (
 	geminiCfgCacheMu            sync.RWMutex
 	geminiCfgCacheGen           uint64
 	cachedGeminiCfgSnap         *geminiConfigSnapshot
-	cachedGeminiCfgProjFP       string
+	cachedGeminiCfgProjSnap     *geminiConfigSnapshot
 	cachedGeminiCfgProjAt       time.Time
 	cachedGeminiCfgProjects     []ProjectItem
 	cachedGeminiParsedProjFiles = make(map[string]parsedGeminiProjCacheEntry)
@@ -215,7 +213,7 @@ func invalidateGeminiConfigCaches() {
 	geminiCfgCacheMu.Lock()
 	geminiCfgCacheGen++
 	cachedGeminiCfgSnap = nil
-	cachedGeminiCfgProjFP = ""
+	cachedGeminiCfgProjSnap = nil
 	cachedGeminiCfgProjAt = time.Time{}
 	cachedGeminiCfgProjects = nil
 	clear(cachedGeminiParsedProjFiles)
@@ -225,7 +223,7 @@ func invalidateGeminiConfigCaches() {
 
 func statGeminiFileStamp(filePath string) geminiFileStamp {
 	fi, err := os.Stat(filePath)
-	if err != nil || fi.IsDir() {
+	if err != nil || !fi.Mode().IsRegular() {
 		return geminiFileStamp{path: filePath, exists: false}
 	}
 	return geminiFileStamp{
@@ -267,17 +265,6 @@ func codeWorkspaceStampsMatch(stamps []codeWorkspaceStamp) bool {
 		}
 	}
 	return true
-}
-
-func appendFileStampsToBuilder(buf *strings.Builder, stamps []geminiFileStamp) {
-	for _, st := range stamps {
-		buf.WriteString(st.path)
-		if st.exists {
-			fmt.Fprintf(buf, ":%d:%d|", st.modTimeNano, st.size)
-		} else {
-			buf.WriteString(":missing|")
-		}
-	}
 }
 
 // isSidecarAutomationByID determines whether a sidecar is a scheduled task / automation
@@ -377,7 +364,7 @@ func scanGeminiConfigInventory() ([]geminiCfgRoot, []geminiProjFileEntry, string
 			} else {
 				fi, infoErr = entry.Info()
 			}
-			if infoErr != nil || fi.IsDir() {
+			if infoErr != nil || !fi.Mode().IsRegular() {
 				continue
 			}
 			modTime := fi.ModTime()
@@ -491,6 +478,7 @@ func loadGeminiConfigSnapshot() *geminiConfigSnapshot {
 	}
 	loadedFiles := make([]loadedProjFile, 0, len(projFiles))
 	newParsedEntries := make(map[string]parsedGeminiProjCacheEntry)
+	var invalidParsedPaths []string
 
 	geminiCfgCacheMu.RLock()
 	canReuseParsed := geminiCfgCacheGen == gen
@@ -518,10 +506,12 @@ func loadGeminiConfigSnapshot() *geminiConfigSnapshot {
 				continue
 			}
 			if len(data) == 0 {
+				invalidParsedPaths = append(invalidParsedPaths, item.meta.filePath)
 				continue
 			}
 			var prj geminiProjectConfigFile
 			if err := json.Unmarshal(data, &prj); err != nil || prj.ID == "" || prj.ID == "outside-of-project" {
+				invalidParsedPaths = append(invalidParsedPaths, item.meta.filePath)
 				continue
 			}
 			item.prj = prj
@@ -529,7 +519,6 @@ func loadGeminiConfigSnapshot() *geminiConfigSnapshot {
 				size:        item.meta.size,
 				modTimeNano: item.meta.modTimeNano,
 				cachedAt:    now,
-				writtenSeq:  buildSeq,
 				prj:         prj,
 			}
 		}
@@ -708,14 +697,9 @@ func loadGeminiConfigSnapshot() *geminiConfigSnapshot {
 	for _, p := range sidecarStampOrder {
 		sidecarFiles = append(sidecarFiles, sidecarStampByPath[p])
 	}
-	var fullBuf strings.Builder
-	fullBuf.WriteString(baseFP)
-	fullBuf.WriteString("#sc:")
-	appendFileStampsToBuilder(&fullBuf, sidecarFiles)
 
 	snap := &geminiConfigSnapshot{
 		baseFingerprint:      baseFP,
-		fullFingerprint:      fullBuf.String(),
 		sidecarFiles:         sidecarFiles,
 		sidecarByID:          byID,
 		sidecarBySID:         bySID,
@@ -741,6 +725,9 @@ func loadGeminiConfigSnapshot() *geminiConfigSnapshot {
 				if _, ok := activePaths[k]; !ok {
 					delete(cachedGeminiParsedProjFiles, k)
 				}
+			}
+			for _, badPath := range invalidParsedPaths {
+				delete(cachedGeminiParsedProjFiles, badPath)
 			}
 			for k, v := range newParsedEntries {
 				if _, exists := cachedGeminiParsedProjFiles[k]; exists {
@@ -791,7 +778,7 @@ func fetchProjectsFromGeminiConfig() []ProjectItem {
 	geminiCfgCacheMu.RLock()
 	gen := geminiCfgCacheGen
 	if cachedGeminiCfgProjects != nil &&
-		cachedGeminiCfgProjFP == snap.fullFingerprint &&
+		cachedGeminiCfgProjSnap == snap &&
 		now.Sub(cachedGeminiCfgProjAt) < geminiCfgWorkspaceStatMaxAge {
 		cp := cloneProjectItems(cachedGeminiCfgProjects)
 		geminiCfgCacheMu.RUnlock()
@@ -820,7 +807,7 @@ func fetchProjectsFromGeminiConfig() []ProjectItem {
 
 	geminiCfgCacheMu.Lock()
 	if geminiCfgCacheGen == gen && cachedGeminiCfgSnap == snap {
-		cachedGeminiCfgProjFP = snap.fullFingerprint
+		cachedGeminiCfgProjSnap = snap
 		cachedGeminiCfgProjAt = now
 		cachedGeminiCfgProjects = cloneProjectItems(items)
 	}
