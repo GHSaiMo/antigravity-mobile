@@ -180,18 +180,25 @@ func clearAntigravityPathEnv(t *testing.T) {
 
 func hookAntigravityPathStat(t *testing.T, fn func(name string, orig func(string) (os.FileInfo, error)) (os.FileInfo, error)) {
 	t.Helper()
-	orig := antigravityPathStat
-	antigravityPathStat = func(name string) (os.FileInfo, error) {
+	prev := antigravityPathStat.Load()
+	orig := os.Stat
+	if prev != nil && *prev != nil {
+		orig = *prev
+	}
+	wrapped := func(name string) (os.FileInfo, error) {
 		return fn(name, orig)
 	}
-	t.Cleanup(func() { antigravityPathStat = orig })
+	antigravityPathStat.Store(&wrapped)
+	t.Cleanup(func() { antigravityPathStat.Store(prev) })
 }
 
-func countAntigravityPathStats(t *testing.T) *atomic.Int64 {
+func countAntigravityPathStats(t *testing.T, home string) *atomic.Int64 {
 	t.Helper()
 	var statCalls atomic.Int64
 	hookAntigravityPathStat(t, func(name string, orig func(string) (os.FileInfo, error)) (os.FileInfo, error) {
-		statCalls.Add(1)
+		if home == "" || isPathWithinHome(home, name) {
+			statCalls.Add(1)
+		}
 		return orig(name)
 	})
 	return &statCalls
@@ -213,7 +220,7 @@ func TestAntigravityPathCacheZeroStatOnHitWithActiveDir(t *testing.T) {
 	}
 	setActiveAntigravityDataDir(desktopRoot)
 
-	statCalls := countAntigravityPathStats(t)
+	statCalls := countAntigravityPathStats(t, tmpHome)
 
 	// Cold call populates cache and validates activeDir on miss.
 	cands := antigravityHomeCandidates()
@@ -327,6 +334,17 @@ func TestAntigravityPathCacheZeroStatOnHitWithActiveDir(t *testing.T) {
 	if fresh := p.antigravityHomeCandidatesFresh(); len(fresh) < 2 || fresh[0] != overrideRoot || fresh[1] != missingDir {
 		t.Fatalf("antigravityHomeCandidatesFresh with override + restored activeDir = %v, want [%q %q ...]", fresh, overrideRoot, missingDir)
 	}
+
+	// Single-lookup revalidation check: falling back to primaryDir for a non-existent subpath
+	// must revalidate activeDir only once (not twice across candidates + primaryDir).
+	statCalls.Store(0)
+	wantMissingSub := filepath.Join(overrideRoot, "does-not-exist")
+	if got := p.resolveAntigravitySubPath("does-not-exist"); got != wantMissingSub {
+		t.Fatalf("p.resolveAntigravitySubPath(nonexistent) = %q, want %q", got, wantMissingSub)
+	}
+	if got := statCalls.Load(); got != 1 {
+		t.Fatalf("expected 1 activeDir revalidation stat for missing subpath fallback, got %d", got)
+	}
 }
 
 func TestAntigravityPathCacheZeroStatOnHitPureCLIFallback(t *testing.T) {
@@ -341,7 +359,7 @@ func TestAntigravityPathCacheZeroStatOnHitPureCLIFallback(t *testing.T) {
 		t.Fatalf("mkdir cli: %v", err)
 	}
 
-	statCalls := countAntigravityPathStats(t)
+	statCalls := countAntigravityPathStats(t, tmpHome)
 
 	// Pure CLI setup: primaryDir falls back past candidates[0] (desktopRoot) to cliRoot.
 	if got := resolveAntigravityHomeDir(); got != cliRoot {
@@ -532,6 +550,10 @@ func TestFetchWatcherCascadeSnapshotPopulatesArchivedIDsAndSharesCandidates(t *t
 	}))
 	defer mockUpstream.Close()
 
+	// Disable SetTestUpstream's async SyncHistoricalTrajectories warmup so its
+	// resolveAntigravitySubPath("conversations") call cannot race with the warm zero-stat assertion.
+	t.Setenv("MGY_MAX_HISTORICAL_SYNC", "0")
+
 	port := mockUpstream.Listener.Addr().(*net.TCPAddr).Port
 	p := NewProxy(inspector.NewInspector(time.Hour))
 	defer p.Shutdown()
@@ -541,7 +563,7 @@ func TestFetchWatcherCascadeSnapshotPopulatesArchivedIDsAndSharesCandidates(t *t
 	p.mu.Unlock()
 	setActiveAntigravityDataDir(desktopRoot)
 
-	statCalls := countAntigravityPathStats(t)
+	statCalls := countAntigravityPathStats(t, tmpHome)
 
 	// Warm path cache once before snapshot pass.
 	_ = p.antigravityHomeCandidates()
@@ -726,6 +748,10 @@ func TestDualScopeProxySnapshotAndGatewaySummaryIsolation(t *testing.T) {
 	defer mockUpstream.Close()
 	port := mockUpstream.Listener.Addr().(*net.TCPAddr).Port
 
+	// Disable SetTestUpstream's async SyncHistoricalTrajectories warmup so background
+	// resolveAntigravitySubPath("conversations") calls cannot race with the warm zero-stat assertion.
+	t.Setenv("MGY_MAX_HISTORICAL_SYNC", "0")
+
 	desktopProxy := NewProxy(inspector.NewScopedInspector(time.Hour, inspector.ScopeDesktopOnly))
 	defer desktopProxy.Shutdown()
 	desktopProxy.SetTestUpstream(port, "desk-tok")
@@ -740,7 +766,7 @@ func TestDualScopeProxySnapshotAndGatewaySummaryIsolation(t *testing.T) {
 	cliProxy.activeDataDir = cliRoot
 	cliProxy.mu.Unlock()
 
-	statCalls := countAntigravityPathStats(t)
+	statCalls := countAntigravityPathStats(t, tmpHome)
 	_ = desktopProxy.antigravityHomeCandidates()
 	_ = cliProxy.antigravityHomeCandidates()
 	statCalls.Store(0)

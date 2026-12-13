@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"antigravity-mobile/internal/config"
@@ -17,10 +18,18 @@ var (
 	activeAntigravityDataDirMu sync.RWMutex
 	activeAntigravityDataDir   string
 
-	// antigravityPathStat is used for directory existence checks in path resolution
-	// and can be wrapped in tests to assert zero-stat cache hits.
-	antigravityPathStat = os.Stat
+	// antigravityPathStat overrides os.Stat for directory existence checks in path
+	// resolution during tests; stored atomically so concurrent background goroutines
+	// in full-package -race runs never race with test hook setup/teardown.
+	antigravityPathStat atomic.Pointer[func(string) (os.FileInfo, error)]
 )
+
+func statAntigravityPath(name string) (os.FileInfo, error) {
+	if fn := antigravityPathStat.Load(); fn != nil && *fn != nil {
+		return (*fn)(name)
+	}
+	return os.Stat(name)
+}
 
 // setActiveAntigravityDataDir records the app data directory (e.g. ~/.gemini/antigravity or
 // ~/.gemini/antigravity-cli) associated with the currently connected upstream instance.
@@ -196,14 +205,14 @@ func getOrBuildAntigravityPathEntryFor(home string, scope inspector.TargetScope,
 		// takes effect immediately. Read-only candidate-list callers stay zero-stat on hit.
 		if revalidate {
 			if key.activeDir != "" {
-				fi, err := antigravityPathStat(key.activeDir)
+				fi, err := statAntigravityPath(key.activeDir)
 				existsNow := err == nil && fi.IsDir()
 				if existsNow != entry.activeDirExisted {
 					goto rebuild
 				}
 			}
 			if key.explicitEnv == "" && key.scopedEnv == "" && len(entry.candidates) > 0 && entry.primaryDir != entry.candidates[0] {
-				if fi, err := antigravityPathStat(entry.candidates[0]); err == nil && fi.IsDir() {
+				if fi, err := statAntigravityPath(entry.candidates[0]); err == nil && fi.IsDir() {
 					goto rebuild
 				}
 			}
@@ -230,7 +239,7 @@ rebuild:
 			raw = append(raw, key.scopedEnv)
 		}
 		if key.activeDir != "" {
-			if fi, err := antigravityPathStat(key.activeDir); err == nil && fi.IsDir() {
+			if fi, err := statAntigravityPath(key.activeDir); err == nil && fi.IsDir() {
 				raw = append(raw, key.activeDir)
 				activeDirVerified = true
 			}
@@ -281,7 +290,7 @@ rebuild:
 		primary = out[0]
 	} else {
 		for _, dir := range out {
-			if fi, err := antigravityPathStat(dir); err == nil && fi.IsDir() {
+			if fi, err := statAntigravityPath(dir); err == nil && fi.IsDir() {
 				primary = dir
 				break
 			}
@@ -487,10 +496,13 @@ func findExistingAntigravitySubPathInDirs(candidates []string, elems ...string) 
 }
 
 func (p *Proxy) resolveAntigravitySubPath(elems ...string) string {
-	if fp := findExistingAntigravitySubPathInDirs(p.antigravityHomeCandidatesFresh(), elems...); fp != "" {
+	home, _ := os.UserHomeDir()
+	scope, activeDir := p.antigravityDataDirSnapshot()
+	entry := getOrBuildAntigravityPathEntryFor(home, scope, activeDir, true)
+	if fp := findExistingAntigravitySubPathInDirs(entry.candidates, elems...); fp != "" {
 		return fp
 	}
-	base := p.resolveAntigravityHomeDir()
+	base := entry.primaryDir
 	if base == "" {
 		return ""
 	}
