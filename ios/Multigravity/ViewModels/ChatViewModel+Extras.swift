@@ -444,9 +444,30 @@ extension ChatViewModel {
         inputSelectionUTF16 = NSRange(location: stripped.newCursorUTF16Offset, length: 0)
     }
 
-    /// 追加 Workflow 模板到当前输入文本（已有正文时自动先加入换行符再追加），并仅在本次追加的模板范围内高亮首个 `[占位符]`；
-    /// 若追加的模板不含 `[占位符]`，光标自动落在文本末尾。
+    /// 应用 Workflow 模板：
+    /// - 若模板以已注册斜杠命令（含 `/btw`、系统命令或技能）开头，自动将其挂载为结构化斜杠胶囊（完整保留输入框已有正文）；
+    /// - 剩余提示词正文再按原逻辑追加并高亮首个 `[占位符]`；
+    /// - 纯提示词模板或内置 `/workflow` 文本模板沿用原追加逻辑。
     public func applyWorkflowTemplate(_ templatePrompt: String) {
+        if let extracted = WorkflowTemplateDefaults.extractLeadingSlashCommands(
+            from: templatePrompt,
+            availableCommands: slashCommands
+        ) {
+            mountSlashCommandsFromWorkflow(extracted.commands)
+            let rest = extracted.remainingPrompt
+            if !rest.isEmpty {
+                let merged = WorkflowTemplateDefaults.appendToInput(existing: inputText, templatePrompt: rest)
+                inputText = merged.text
+                let endUTF16 = (merged.text as NSString).length
+                pendingCursorUTF16Offset = endUTF16
+                inputSelectionUTF16 = NSRange(location: endUTF16, length: 0)
+                pendingPlaceholderSearchStartUTF16 = merged.insertedUTF16Offset
+                pendingSelectFirstPlaceholder = true
+            } else {
+                focusInputTrigger += 1
+            }
+            return
+        }
         let merged = WorkflowTemplateDefaults.appendToInput(existing: inputText, templatePrompt: templatePrompt)
         inputText = merged.text
         let endUTF16 = (merged.text as NSString).length
@@ -454,6 +475,31 @@ extension ChatViewModel {
         inputSelectionUTF16 = NSRange(location: endUTF16, length: 0)
         pendingPlaceholderSearchStartUTF16 = merged.insertedUTF16Offset
         pendingSelectFirstPlaceholder = true
+    }
+
+    /// 幂等挂载来自 Workflow 快捷模板的斜杠命令胶囊（不反选取消，保持 `/btw` 与主会话命令互斥，并完整保留已有输入正文）。
+    private func mountSlashCommandsFromWorkflow(_ commands: [SlashCommandOption]) {
+        guard !commands.isEmpty else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        markDraftMutated()
+        for command in commands {
+            let isBtw = command.name.lowercased() == "btw"
+            if isBtw {
+                selectedSlashCommands = [command]
+                break
+            } else {
+                selectedSlashCommands.removeAll { $0.name.lowercased() == "btw" }
+                if !selectedSlashCommands.contains(where: { $0.name.lowercased() == command.name.lowercased() }) {
+                    selectedSlashCommands.append(command)
+                    SlashUsageLocalStore.record(command.name)
+                }
+            }
+        }
+        saveCurrentDraft(includeImages: false)
+        let key = draftKey
+        if !key.isEmpty && !selectedSlashCommands.isEmpty {
+            RoamingDraftSyncManager.shared.noteLocalComposerTokensChanged(localKey: key)
+        }
     }
 
     /// 选中/反选命令：精准剥离光标处触发菜单的 "/xx"，保留前后已输入的正文；支持叠加多个有序命令。

@@ -329,6 +329,7 @@ extension ChatView {
                             showWorkflowTemplateSheet = true
                         },
                         onWillOpen: {
+                            viewModel.ensureSlashCommands()
                             if modelPickerState.isPresented {
                                 modelPickerState.dismiss()
                             }
@@ -811,6 +812,7 @@ extension ChatView {
                                     showWorkflowTemplateSheet = true
                                 },
                                 onWillOpen: {
+                                    viewModel.ensureSlashCommands()
                                     if modelPickerState.isPresented {
                                         modelPickerState.dismiss()
                                     }

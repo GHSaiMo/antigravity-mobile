@@ -176,9 +176,15 @@ extension ChatView {
         .sheet(isPresented: $showWorkflowTemplateSheet, onDismiss: {
             workflowSheetStartInEditMode = false
         }) {
-            WorkflowTemplateSheet(initialEditing: workflowSheetStartInEditMode) { templatePrompt in
+            WorkflowTemplateSheet(
+                initialEditing: workflowSheetStartInEditMode,
+                slashCommands: viewModel.slashCommands
+            ) { templatePrompt in
                 viewModel.applyWorkflowTemplate(templatePrompt)
                 isInputFocused = true
+            }
+            .onAppear {
+                viewModel.ensureSlashCommands()
             }
         }
         .sheet(isPresented: $showDraftWorkspaceSwitcher) {

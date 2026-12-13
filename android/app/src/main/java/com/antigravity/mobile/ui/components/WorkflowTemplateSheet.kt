@@ -12,7 +12,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -63,6 +67,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.antigravity.mobile.data.model.SlashCommandFilter
+import com.antigravity.mobile.data.model.SlashCommandOption
 import com.antigravity.mobile.data.model.WorkflowTemplateDefaults
 import com.antigravity.mobile.data.model.WorkflowTemplateRecord
 import com.antigravity.mobile.data.service.ApiClient
@@ -296,6 +302,7 @@ fun WorkflowTemplateSheet(
     onDismissRequest: () -> Unit,
     onSelectTemplate: (String) -> Unit,
     initialEditing: Boolean = false,
+    slashCommands: List<SlashCommandOption> = emptyList(),
     onTemplatesChanged: (List<WorkflowTemplateRecord>) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -318,6 +325,8 @@ fun WorkflowTemplateSheet(
     var showResetDialog by remember { mutableStateOf(false) }
     var swipedId by remember { mutableStateOf<String?>(null) }
     var guideDismissed by remember { mutableStateOf(WorkflowTemplateLocalCache.cachedGuideDismissedOrFalse()) }
+    var availableSlashCommands by remember(slashCommands) { mutableStateOf(slashCommands) }
+    var isLoadingSlashCommands by remember { mutableStateOf(false) }
 
     // Cross-section drag-and-drop state
     val density = LocalDensity.current
@@ -472,6 +481,14 @@ fun WorkflowTemplateSheet(
                 }
                 syncError = null
             }
+        if (availableSlashCommands.isEmpty()) {
+            isLoadingSlashCommands = true
+            apiClient.getSlashCommands()
+                .onSuccess { fetched ->
+                    if (fetched.isNotEmpty()) availableSlashCommands = fetched
+                }
+            isLoadingSlashCommands = false
+        }
     }
 
     val quickEntries = remember(templates) {
@@ -615,6 +632,8 @@ fun WorkflowTemplateSheet(
                 if (currentDraft != null) {
                     WorkflowTemplateEditorContent(
                         draft = currentDraft,
+                        slashCommands = availableSlashCommands,
+                        isLoadingSlashCommands = isLoadingSlashCommands,
                         colors = colors,
                         onBack = { editorDraft = null },
                         onSave = { saved ->
@@ -1383,21 +1402,60 @@ private fun WorkflowSwipeableCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WorkflowTemplateEditorContent(
     draft: WorkflowEditorDraft,
+    slashCommands: List<SlashCommandOption>,
+    isLoadingSlashCommands: Boolean,
     colors: AntigravityColors,
     onBack: () -> Unit,
     onSave: (WorkflowTemplateRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val haptic = rememberHaptic()
     var title by remember(draft) { mutableStateOf(draft.record.title) }
     var subtitle by remember(draft) { mutableStateOf(draft.record.subtitle) }
     var icon by remember(draft) { mutableStateOf(WorkflowStyleCatalog.normalizeIconKey(draft.record.icon)) }
     var colorKey by remember(draft) { mutableStateOf(draft.record.color.ifBlank { "indigo" }) }
     var promptValue by remember(draft) { mutableStateOf(TextFieldValue(draft.record.templatePrompt)) }
     var inQuickMenu by remember(draft) { mutableStateOf(draft.record.inQuickMenu) }
+    var showAllSlashPicker by remember { mutableStateOf(false) }
     val promptFocusRequester = remember { FocusRequester() }
+
+    val localUsageCounts = remember(context) { SlashUsageLocalStore.counts(context) }
+    val quickSlashItems = remember(slashCommands, localUsageCounts) {
+        WorkflowTemplateDefaults.quickSlashCandidates(
+            commands = slashCommands,
+            localUsageCounts = localUsageCounts,
+            limit = 6
+        )
+    }
+
+    fun applyQuickSlash(cmd: SlashCommandOption) {
+        haptic.light()
+        val updated = WorkflowTemplateDefaults.applyQuickSlashToDraft(
+            command = cmd,
+            isNew = draft.isNew,
+            id = draft.record.id,
+            title = title,
+            subtitle = subtitle,
+            icon = icon,
+            color = colorKey,
+            templatePrompt = promptValue.text,
+            inQuickMenu = inQuickMenu
+        )
+        title = updated.title
+        subtitle = updated.subtitle
+        icon = WorkflowStyleCatalog.normalizeIconKey(updated.icon)
+        colorKey = updated.color
+        promptValue = TextFieldValue(
+            text = updated.templatePrompt,
+            selection = TextRange(updated.templatePrompt.length)
+        )
+        inQuickMenu = updated.inQuickMenu
+    }
 
     val canSave = title.trim().isNotEmpty() && promptValue.text.trim().isNotEmpty()
     val selectedColor = WorkflowStyleCatalog.resolveColor(colorKey, colors)
@@ -1598,6 +1656,70 @@ private fun WorkflowTemplateEditorContent(
                 }
             }
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                quickSlashItems.forEach { cmd ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(colors.accentIndigo.copy(alpha = 0.11f))
+                            .border(0.6.dp, colors.accentIndigo.copy(alpha = 0.24f), RoundedCornerShape(999.dp))
+                            .clickable { applyQuickSlash(cmd) }
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        SlashCommandIcon(
+                            name = cmd.name,
+                            icon = cmd.icon,
+                            kind = cmd.kind,
+                            tint = colors.accentIndigo,
+                            size = 12.dp
+                        )
+                        Text(
+                            text = "/${cmd.name}",
+                            color = colors.accentIndigo,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(colors.surfaceVariant)
+                        .clickable {
+                            haptic.light()
+                            showAllSlashPicker = true
+                        }
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "全部".loc,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
             OutlinedTextField(
                 value = promptValue,
                 onValueChange = { promptValue = it },
@@ -1657,6 +1779,261 @@ private fun WorkflowTemplateEditorContent(
                         color = colors.accentIndigo
                     )
                 }
+            }
+        }
+    }
+
+    if (showAllSlashPicker) {
+        WorkflowAllSlashPickerSheet(
+            commands = slashCommands,
+            localUsageCounts = localUsageCounts,
+            isLoading = isLoadingSlashCommands,
+            colors = colors,
+            onDismiss = { showAllSlashPicker = false },
+            onPick = { picked ->
+                applyQuickSlash(picked)
+                showAllSlashPicker = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WorkflowAllSlashPickerSheet(
+    commands: List<SlashCommandOption>,
+    localUsageCounts: Map<String, Int>,
+    isLoading: Boolean,
+    colors: AntigravityColors,
+    onDismiss: () -> Unit,
+    onPick: (SlashCommandOption) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var query by remember { mutableStateOf("") }
+    val baseCommands = remember(commands, localUsageCounts) {
+        WorkflowTemplateDefaults.allSlashPickerCommands(commands, localUsageCounts)
+    }
+    val filtered = remember(baseCommands, query) {
+        SlashCommandFilter.filter(baseCommands, query)
+    }
+    val systemItems = remember(filtered) { filtered.filter { !it.kind.equals("skill", ignoreCase = true) } }
+    val skillItems = remember(filtered) { filtered.filter { it.kind.equals("skill", ignoreCase = true) } }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        dragHandle = null
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.78f)
+                .navigationBarsPadding()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, bottom = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(colors.textMuted.copy(alpha = 0.35f))
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "斜杠命令与技能".loc,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "关闭".loc,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("搜索".loc, fontSize = 14.sp) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { query = "" }, modifier = Modifier.size(28.dp)) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (isLoading && commands.isEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 20.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = colors.accentIndigo
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "正在读取命令与技能...".loc,
+                                fontSize = 13.5.sp,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+                } else if (filtered.isEmpty()) {
+                    item {
+                        Text(
+                            text = "没有匹配的命令或技能".loc,
+                            fontSize = 13.5.sp,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 28.dp)
+                        )
+                    }
+                } else {
+                    if (systemItems.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "系统".loc,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                            )
+                        }
+                        items(systemItems, key = { "sys:${it.name}" }) { cmd ->
+                            WorkflowSlashPickerRow(cmd = cmd, colors = colors, onClick = { onPick(cmd) })
+                        }
+                    }
+                    if (skillItems.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "技能".loc,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                            )
+                        }
+                        items(skillItems, key = { "skill:${it.name}" }) { cmd ->
+                            WorkflowSlashPickerRow(cmd = cmd, colors = colors, onClick = { onPick(cmd) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkflowSlashPickerRow(
+    cmd: SlashCommandOption,
+    colors: AntigravityColors,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceVariant.copy(alpha = 0.55f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(colors.accentIndigo.copy(alpha = 0.11f)),
+            contentAlignment = Alignment.Center
+        ) {
+            SlashCommandIcon(
+                name = cmd.name,
+                icon = cmd.icon,
+                kind = cmd.kind,
+                tint = colors.accentIndigo,
+                size = 16.dp
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "/${cmd.name}",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (cmd.title.isNotBlank() && !cmd.title.equals(cmd.name, ignoreCase = true)) {
+                    Text(
+                        text = cmd.title,
+                        fontSize = 12.sp,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (cmd.description.isNotBlank()) {
+                Text(
+                    text = cmd.description,
+                    fontSize = 12.sp,
+                    color = colors.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

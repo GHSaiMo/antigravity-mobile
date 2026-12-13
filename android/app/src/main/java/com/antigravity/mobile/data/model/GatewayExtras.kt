@@ -1225,6 +1225,19 @@ object SlashCommandFilter {
         return if (bodyText.isEmpty()) prefix else "$prefix $bodyText"
     }
 
+    /**
+     * 解析手动键入的 `/btw` 指令（不区分大小写，支持 `/btw` 单独成句或后接空格/换行/制表符）；
+     * 不匹配时返回 null，匹配时返回去除首尾空白后的旁路问题正文（纯 `/btw` 返回 `""`）。
+     */
+    fun parseTypedBtw(text: String): String? {
+        val trimmed = text.trim()
+        if (trimmed.length < 4) return null
+        if (!trimmed.substring(0, 4).equals("/btw", ignoreCase = true)) return null
+        if (trimmed.length == 4) return ""
+        if (!trimmed[4].isWhitespace()) return null
+        return trimmed.substring(4).trim()
+    }
+
     /** 名称前缀命中优先，其次名称/标题/描述包含；保持原有顺序。 */
     fun filter(all: List<SlashCommandOption>, query: String): List<SlashCommandOption> {
         val q = query.trim().lowercase()
@@ -1851,6 +1864,212 @@ object WorkflowTemplateDefaults {
         val trimmedRight = existing.trimEnd(' ', '\t')
         val prefix = if (trimmedRight.endsWith('\n')) trimmedRight else "$trimmedRight\n"
         return (prefix + templatePrompt) to prefix.length
+    }
+
+    /** 内置 `/btw` 兜底命令定义（冷启动尚未拉回 `/gateway/slash-commands` 时仍可稳定识别并挂载）。 */
+    val fallbackBtwCommand: SlashCommandOption
+        get() = SlashCommandOption(
+            name = "btw",
+            title = "旁路提问".loc,
+            description = "不打断主线任务地独立旁问".loc,
+            icon = "chat_add_on",
+            kind = "system"
+        )
+
+    private val quickSlashSystemPriority: List<String> = listOf(
+        "btw", "plan", "goal", "compact", "grill-me", "boost", "swarm", "schedule", "browser", "learn", "teamwork"
+    )
+
+    /** 判断命令是否为纯本地弹窗占位用的 `/workflow`（不带 `definitionPath`）。 */
+    fun isSyntheticWorkflowCommand(cmd: SlashCommandOption): Boolean =
+        cmd.name.equals("workflow", ignoreCase = true) && cmd.definitionPath.isNullOrBlank()
+
+    /**
+     * 供 Workflow 模板执行时解析前导斜杠命令：
+     * - 命中已知系统命令或技能（跳过无 `definitionPath` 的内置 `/workflow`），返回待挂载命令列表及剩余正文；
+     * - `/btw` 独占且即使命令列表尚未加载也通过兜底定义识别；
+     * - 未命中时返回 null（沿用纯文本追加逻辑）。
+     */
+    fun extractLeadingSlashCommands(
+        templatePrompt: String,
+        availableCommands: List<SlashCommandOption>
+    ): Pair<List<SlashCommandOption>, String>? {
+        var remaining = templatePrompt.trimStart()
+        if (!remaining.startsWith("/")) return null
+
+        val byLower = LinkedHashMap<String, SlashCommandOption>()
+        for (cmd in availableCommands) {
+            val key = cmd.name.trim().lowercase()
+            if (key.isNotEmpty() && !byLower.containsKey(key)) {
+                byLower[key] = cmd
+            }
+        }
+        if (!byLower.containsKey("btw")) {
+            byLower["btw"] = fallbackBtwCommand
+        }
+
+        val matched = mutableListOf<SlashCommandOption>()
+        val seen = HashSet<String>()
+        while (remaining.startsWith("/")) {
+            val afterSlash = remaining.substring(1)
+            val token = afterSlash.takeWhile { !it.isWhitespace() }
+            val lower = token.lowercase()
+            if (lower.isEmpty() || lower.contains("/")) break
+            val cmd = byLower[lower] ?: break
+            if (isSyntheticWorkflowCommand(cmd)) break
+            if (lower == "btw") {
+                if (matched.isNotEmpty()) break
+                matched.add(cmd)
+                remaining = afterSlash.substring(token.length).trimStart()
+                break
+            }
+            if (seen.add(lower)) {
+                matched.add(cmd)
+            }
+            remaining = afterSlash.substring(token.length).trimStart()
+        }
+        if (matched.isEmpty()) return null
+        return matched to remaining
+    }
+
+    /** 归一化编辑页可用的全量斜杠命令清单（确保 `/btw` 始终在列并按去重稳定排序）。 */
+    fun allSlashPickerCommands(
+        commands: List<SlashCommandOption>,
+        localUsageCounts: Map<String, Int> = emptyMap()
+    ): List<SlashCommandOption> {
+        val dedup = mutableListOf<SlashCommandOption>()
+        val seen = HashSet<String>()
+        for (cmd in commands) {
+            val key = cmd.name.trim().lowercase()
+            if (key.isNotEmpty() && seen.add(key)) {
+                dedup.add(cmd)
+            }
+        }
+        if (seen.add("btw")) {
+            dedup.add(0, fallbackBtwCommand)
+        }
+        return dedup.sortedWith(Comparator { a, b ->
+            val ka = a.name.lowercase()
+            val kb = b.name.lowercase()
+            if ((ka == "btw") != (kb == "btw")) return@Comparator if (ka == "btw") -1 else 1
+            val aIsSys = !a.kind.equals("skill", ignoreCase = true)
+            val bIsSys = !b.kind.equals("skill", ignoreCase = true)
+            if (aIsSys != bIsSys) return@Comparator if (aIsSys) -1 else 1
+            val sa = a.usageCount + (localUsageCounts[ka] ?: 0) * 3
+            val sb = b.usageCount + (localUsageCounts[kb] ?: 0) * 3
+            if (sa != sb) return@Comparator sb.compareTo(sa)
+            val pa = quickSlashSystemPriority.indexOf(ka).let { if (it < 0) Int.MAX_VALUE else it }
+            val pb = quickSlashSystemPriority.indexOf(kb).let { if (it < 0) Int.MAX_VALUE else it }
+            if (pa != pb) return@Comparator pa.compareTo(pb)
+            ka.compareTo(kb)
+        })
+    }
+
+    /** 编辑页正文框上方展示的「常用斜杠」Top N 胶囊候选（`/btw` 固定首位，其余按使用频次与核心系统命令排序）。 */
+    fun quickSlashCandidates(
+        commands: List<SlashCommandOption>,
+        localUsageCounts: Map<String, Int> = emptyMap(),
+        limit: Int = 6
+    ): List<SlashCommandOption> {
+        if (limit <= 0) return emptyList()
+        return allSlashPickerCommands(commands, localUsageCounts)
+            .filterNot { isSyntheticWorkflowCommand(it) }
+            .sortedWith(Comparator { a, b ->
+                val ka = a.name.lowercase()
+                val kb = b.name.lowercase()
+                if ((ka == "btw") != (kb == "btw")) return@Comparator if (ka == "btw") -1 else 1
+                val sa = a.usageCount + (localUsageCounts[ka] ?: 0) * 3
+                val sb = b.usageCount + (localUsageCounts[kb] ?: 0) * 3
+                if (sa != sb) return@Comparator sb.compareTo(sa)
+                val pa = quickSlashSystemPriority.indexOf(ka).let { if (it < 0) Int.MAX_VALUE else it }
+                val pb = quickSlashSystemPriority.indexOf(kb).let { if (it < 0) Int.MAX_VALUE else it }
+                if (pa != pb) return@Comparator pa.compareTo(pb)
+                val aIsSys = !a.kind.equals("skill", ignoreCase = true)
+                val bIsSys = !b.kind.equals("skill", ignoreCase = true)
+                if (aIsSys != bIsSys) return@Comparator if (aIsSys) -1 else 1
+                ka.compareTo(kb)
+            })
+            .take(limit)
+    }
+
+    /** 为斜杠命令匹配安全的默认图标与非洋红主题色（遵守禁用洋红色系规范）。 */
+    fun recommendedStyle(command: SlashCommandOption): Pair<String, String> {
+        return when (command.name.trim().lowercase()) {
+            "btw" -> "sparkles" to "indigo"
+            "plan", "grill-me" -> "checklist" to "blue"
+            "goal", "boost" -> "bolt" to "orange"
+            "compact" -> "pipeline" to "teal"
+            "schedule", "automation" -> "pipeline" to "teal"
+            "browser" -> "search" to "blue"
+            "learn" -> "doc" to "green"
+            "swarm", "teamwork", "workflow" -> "workflow" to "indigo"
+            else -> if (command.kind.equals("skill", ignoreCase = true)) "code" to "teal" else "bolt" to "indigo"
+        }
+    }
+
+    /**
+     * 编辑页点击常用斜杠胶囊或「全部斜杠」条目后更新表单状态：
+     * - 新增且标题/正文均为空时：自动填标题、简介、正文 `/<name>`、推荐图标/主题色并开启「加入长按快捷菜单」；
+     * - 已有标题/正文或编辑已有模板时：保留元信息，仅在正文前置插入 `/<name>`（若已在开头则去重不重复插）。
+     */
+    fun applyQuickSlashToDraft(
+        command: SlashCommandOption,
+        isNew: Boolean,
+        id: String,
+        title: String,
+        subtitle: String,
+        icon: String,
+        color: String,
+        templatePrompt: String,
+        inQuickMenu: Boolean
+    ): WorkflowTemplateRecord {
+        val cleanName = command.name.trim().trimStart('/')
+        if (cleanName.isEmpty()) {
+            return WorkflowTemplateRecord(
+                id = id, title = title, subtitle = subtitle, icon = icon, color = color, templatePrompt = templatePrompt, inQuickMenu = inQuickMenu
+            )
+        }
+        val slashToken = "/$cleanName"
+        val trimmedTitle = title.trim()
+        val trimmedPrompt = templatePrompt.trim()
+        val isPristineNew = isNew && trimmedTitle.isEmpty() && (trimmedPrompt.isEmpty() || trimmedPrompt == "/workflow 请使用 run_workflow")
+
+        if (isPristineNew) {
+            val autoTitle = when {
+                cleanName.equals("btw", ignoreCase = true) -> "旁路提问".loc
+                command.title.trim().isNotEmpty() -> command.title.trim()
+                else -> slashToken
+            }
+            val autoSubtitle = command.description.trim().ifEmpty { slashToken }
+            val (recIcon, recColor) = recommendedStyle(command)
+            return WorkflowTemplateRecord(
+                id = id,
+                title = autoTitle,
+                subtitle = autoSubtitle,
+                icon = recIcon,
+                color = recColor,
+                templatePrompt = slashToken,
+                inQuickMenu = true
+            )
+        }
+
+        val nextPrompt = when {
+            trimmedPrompt.isEmpty() -> slashToken
+            trimmedPrompt.equals(slashToken, ignoreCase = true) -> templatePrompt
+            trimmedPrompt.length > slashToken.length &&
+                trimmedPrompt.startsWith(slashToken, ignoreCase = true) &&
+                trimmedPrompt[slashToken.length].isWhitespace() -> templatePrompt
+            else -> "$slashToken $trimmedPrompt"
+        }
+        return WorkflowTemplateRecord(
+            id = id,
+            title = title,
+            subtitle = subtitle,
+            icon = icon,
+            color = color,
+            templatePrompt = nextPrompt,
+            inQuickMenu = inQuickMenu
+        )
     }
     val all: List<WorkflowTemplateRecord> = listOf(
         WorkflowTemplateRecord(

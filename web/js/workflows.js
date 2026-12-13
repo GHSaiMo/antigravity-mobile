@@ -324,14 +324,204 @@ function openWorkflowSheet(initialEditing = false) {
   renderWorkflowSheet();
   triggerHaptic("light");
   fetchWorkflowTemplatesFromGateway();
+  if (typeof ensureSlashCommands === "function") ensureSlashCommands();
 }
 
 function closeWorkflowSheet() {
   const sheet = document.getElementById("sheet-workflows");
   if (sheet) sheet.classList.add("hidden");
+  closeWorkflowAllSlashPicker();
   workflowState.editing = false;
   workflowState.formMode = null;
   workflowState.confirmReset = false;
+}
+
+const WORKFLOW_QUICK_SLASH_PRIORITY = [
+  "btw", "plan", "goal", "compact", "grill-me", "boost", "swarm", "schedule", "browser", "learn", "teamwork"
+];
+
+function getWorkflowFallbackBtwCommand() {
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  return {
+    name: "btw",
+    title: tr("旁路提问"),
+    description: tr("不打断主线任务地独立旁问"),
+    icon: "chat_add_on",
+    kind: "system",
+    usageCount: 0,
+  };
+}
+
+function isSyntheticWorkflowSlashCommand(cmd) {
+  return (
+    String(cmd?.name || "").trim().toLowerCase() === "workflow" &&
+    !String(cmd?.definitionPath || "").trim()
+  );
+}
+
+function extractLeadingSlashCommandsFromWorkflow(promptText, availableCommands) {
+  let remaining = String(promptText || "").replace(/^\s+/, "");
+  if (!remaining.startsWith("/")) return null;
+
+  const byLower = new Map();
+  if (Array.isArray(availableCommands)) {
+    for (const cmd of availableCommands) {
+      const key = String(cmd?.name || "").trim().toLowerCase();
+      if (key && !byLower.has(key)) byLower.set(key, cmd);
+    }
+  }
+  if (!byLower.has("btw")) {
+    byLower.set("btw", getWorkflowFallbackBtwCommand());
+  }
+
+  const matched = [];
+  const seen = new Set();
+  while (remaining.startsWith("/")) {
+    const afterSlash = remaining.slice(1);
+    const wsIdx = afterSlash.search(/\s/);
+    const token = wsIdx >= 0 ? afterSlash.slice(0, wsIdx) : afterSlash;
+    const lower = token.toLowerCase();
+    if (!lower || lower.includes("/")) break;
+    const cmd = byLower.get(lower);
+    if (!cmd || isSyntheticWorkflowSlashCommand(cmd)) break;
+    if (lower === "btw") {
+      if (matched.length > 0) break;
+      matched.push(cmd);
+      remaining = afterSlash.slice(token.length).replace(/^\s+/, "");
+      break;
+    }
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      matched.push(cmd);
+    }
+    remaining = afterSlash.slice(token.length).replace(/^\s+/, "");
+  }
+
+  if (!matched.length) return null;
+  return { commands: matched, remainingPrompt: remaining };
+}
+
+function getWorkflowAllSlashCommands(commands, localUsageCounts = {}) {
+  const counts = localUsageCounts && typeof localUsageCounts === "object" ? localUsageCounts : {};
+  const dedup = [];
+  const seen = new Set();
+  if (Array.isArray(commands)) {
+    for (const cmd of commands) {
+      const key = String(cmd?.name || "").trim().toLowerCase();
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        dedup.push(cmd);
+      }
+    }
+  }
+  if (!seen.has("btw")) {
+    seen.add("btw");
+    dedup.unshift(getWorkflowFallbackBtwCommand());
+  }
+  return dedup.sort((a, b) => {
+    const ka = String(a?.name || "").toLowerCase();
+    const kb = String(b?.name || "").toLowerCase();
+    if ((ka === "btw") !== (kb === "btw")) return ka === "btw" ? -1 : 1;
+    const aIsSys = String(a?.kind || "system").toLowerCase() !== "skill";
+    const bIsSys = String(b?.kind || "system").toLowerCase() !== "skill";
+    if (aIsSys !== bIsSys) return aIsSys ? -1 : 1;
+    const sa = Number(a?.usageCount || 0) + Number(counts[ka] || 0) * 3;
+    const sb = Number(b?.usageCount || 0) + Number(counts[kb] || 0) * 3;
+    if (sa !== sb) return sb - sa;
+    const pa = WORKFLOW_QUICK_SLASH_PRIORITY.indexOf(ka);
+    const pb = WORKFLOW_QUICK_SLASH_PRIORITY.indexOf(kb);
+    const ra = pa < 0 ? Number.MAX_SAFE_INTEGER : pa;
+    const rb = pb < 0 ? Number.MAX_SAFE_INTEGER : pb;
+    if (ra !== rb) return ra - rb;
+    return ka.localeCompare(kb);
+  });
+}
+
+function getWorkflowQuickSlashCandidates(commands, localUsageCounts = {}, limit = 6) {
+  if (limit <= 0) return [];
+  const counts = localUsageCounts && typeof localUsageCounts === "object" ? localUsageCounts : {};
+  return getWorkflowAllSlashCommands(commands, counts)
+    .filter((c) => !isSyntheticWorkflowSlashCommand(c))
+    .sort((a, b) => {
+      const ka = String(a?.name || "").toLowerCase();
+      const kb = String(b?.name || "").toLowerCase();
+      if ((ka === "btw") !== (kb === "btw")) return ka === "btw" ? -1 : 1;
+      const sa = Number(a?.usageCount || 0) + Number(counts[ka] || 0) * 3;
+      const sb = Number(b?.usageCount || 0) + Number(counts[kb] || 0) * 3;
+      if (sa !== sb) return sb - sa;
+      const pa = WORKFLOW_QUICK_SLASH_PRIORITY.indexOf(ka);
+      const pb = WORKFLOW_QUICK_SLASH_PRIORITY.indexOf(kb);
+      const ra = pa < 0 ? Number.MAX_SAFE_INTEGER : pa;
+      const rb = pb < 0 ? Number.MAX_SAFE_INTEGER : pb;
+      if (ra !== rb) return ra - rb;
+      const aIsSys = String(a?.kind || "system").toLowerCase() !== "skill";
+      const bIsSys = String(b?.kind || "system").toLowerCase() !== "skill";
+      if (aIsSys !== bIsSys) return aIsSys ? -1 : 1;
+      return ka.localeCompare(kb);
+    })
+    .slice(0, limit);
+}
+
+function recommendedWorkflowStyleForSlash(cmd) {
+  const lower = String(cmd?.name || "").trim().toLowerCase();
+  if (lower === "btw") return { icon: "sparkles", color: "indigo" };
+  if (lower === "plan" || lower === "grill-me") return { icon: "checklist", color: "blue" };
+  if (lower === "goal" || lower === "boost") return { icon: "bolt", color: "orange" };
+  if (lower === "compact") return { icon: "pipeline", color: "teal" };
+  if (lower === "schedule" || lower === "automation") return { icon: "pipeline", color: "teal" };
+  if (lower === "browser") return { icon: "search", color: "blue" };
+  if (lower === "learn") return { icon: "doc", color: "green" };
+  if (lower === "swarm" || lower === "teamwork" || lower === "workflow") return { icon: "workflow", color: "indigo" };
+  return String(cmd?.kind || "").toLowerCase() === "skill"
+    ? { icon: "code", color: "teal" }
+    : { icon: "bolt", color: "indigo" };
+}
+
+function applyQuickSlashToWorkflowDraft(cmd, draft, isNew) {
+  const cleanName = String(cmd?.name || "").trim().replace(/^\/+/, "");
+  if (!cleanName || !draft) return draft;
+  const slashToken = "/" + cleanName;
+  const trimmedTitle = String(draft.title || "").trim();
+  const trimmedPrompt = String(draft.templatePrompt || "").trim();
+  const isPristineNew =
+    Boolean(isNew) &&
+    !trimmedTitle &&
+    (!trimmedPrompt || trimmedPrompt === "/workflow 请使用 run_workflow");
+
+  if (isPristineNew) {
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
+    const autoTitle =
+      cleanName.toLowerCase() === "btw"
+        ? tr("旁路提问")
+        : String(cmd?.title || "").trim() || slashToken;
+    const autoSubtitle = String(cmd?.description || "").trim() || slashToken;
+    const style = recommendedWorkflowStyleForSlash(cmd);
+    return {
+      ...draft,
+      title: autoTitle,
+      subtitle: autoSubtitle,
+      icon: style.icon,
+      color: style.color,
+      templatePrompt: slashToken,
+      inQuickMenu: true,
+    };
+  }
+
+  let nextPrompt;
+  if (!trimmedPrompt) {
+    nextPrompt = slashToken;
+  } else {
+    const lowerPrompt = trimmedPrompt.toLowerCase();
+    const lowerToken = slashToken.toLowerCase();
+    const alreadyLeading =
+      lowerPrompt === lowerToken ||
+      (lowerPrompt.startsWith(lowerToken) && /\s/.test(trimmedPrompt.charAt(slashToken.length)));
+    nextPrompt = alreadyLeading ? draft.templatePrompt : `${slashToken} ${trimmedPrompt}`;
+  }
+  return {
+    ...draft,
+    templatePrompt: nextPrompt,
+  };
 }
 
 function appendWorkflowTemplateText(existingText, promptText) {
@@ -357,6 +547,20 @@ function applyWorkflowTemplate(promptText) {
     window.Phase3?.isComposerExpanded
       ? document.getElementById("composer-expand-textarea") || mainInput
       : mainInput;
+  const availableSlashes = typeof slashState !== "undefined" && Array.isArray(slashState?.commands)
+    ? slashState.commands
+    : [];
+  const extracted = extractLeadingSlashCommandsFromWorkflow(promptText, availableSlashes);
+  if (extracted && typeof mountSlashCommandsFromWorkflow === "function") {
+    mountSlashCommandsFromWorkflow(extracted.commands);
+    const rest = extracted.remainingPrompt;
+    if (!rest) {
+      if (activeInput) activeInput.focus();
+      triggerHaptic("light");
+      return;
+    }
+    promptText = rest;
+  }
   if (activeInput) {
     const template = String(promptText || "");
     const merged = appendWorkflowTemplateText(activeInput.value, template);
@@ -396,11 +600,16 @@ function openWorkflowForm(mode, item) {
           icon: "workflow",
           color: "indigo",
           inQuickMenu: false,
-          templatePrompt: "/workflow 请使用 run_workflow "
+          templatePrompt: ""
         }
   };
   workflowState.error = "";
   renderWorkflowSheet();
+  if (typeof ensureSlashCommands === "function" && (typeof slashState === "undefined" || !slashState.loaded)) {
+    Promise.resolve(ensureSlashCommands()).then(() => {
+      if (workflowState.formMode) renderWorkflowSheet();
+    }).catch(() => {});
+  }
 }
 
 function deleteWorkflowTemplate(id) {
@@ -457,6 +666,28 @@ function renderWorkflowForm(body) {
     ? `<div class="wf-error-banner">${escapeHtml(workflowState.error)}</div>`
     : "";
 
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  const availableSlashes = typeof slashState !== "undefined" && Array.isArray(slashState?.commands)
+    ? slashState.commands
+    : [];
+  const localSlashCounts = typeof _loadLocalSlashUsage === "function" ? _loadLocalSlashUsage() : {};
+  const quickSlashes = getWorkflowQuickSlashCandidates(availableSlashes, localSlashCounts, 6);
+  const slashIcon = (c, size = 12) =>
+    typeof renderSlashCommandIconSvg === "function"
+      ? renderSlashCommandIconSvg(c.name, c.icon, c.kind, size, "wf-quick-slash-icon")
+      : "";
+  const searchSvg = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>`;
+  const quickSlashBarHtml = `
+    <div class="wf-quick-slash-bar" role="toolbar" aria-label="${escapeHtml(tr("斜杠命令与技能"))}">
+      ${quickSlashes
+        .map(
+          (c) => `<button type="button" class="wf-quick-slash-chip" data-wf-quick-slash="${escapeHtml(c.name)}">${slashIcon(c, 12)}<span>/${escapeHtml(c.name)}</span></button>`
+        )
+        .join("")}
+      <button type="button" id="btn-wf-all-slashes" class="wf-quick-slash-all-btn">${searchSvg}<span>${escapeHtml(tr("全部"))}</span></button>
+    </div>
+  `;
+
   body.innerHTML = `
     <div class="wf-form">
       ${errHtml}
@@ -488,10 +719,23 @@ function renderWorkflowForm(body) {
       </div>
       <div class="wf-field">
         <label>模板内容（点选后直接填充到输入框）</label>
+        ${quickSlashBarHtml}
         <textarea id="wf-input-prompt" class="wf-form-textarea" rows="5" placeholder="支持任意提示词或 /workflow、/plan 等斜杠命令，可用 [占位符] 提示自己补充参数">${escapeHtml(draft.templatePrompt)}</textarea>
       </div>
     </div>
   `;
+
+  const applySlashToCurrentForm = (cmd) => {
+    if (!workflowState.formMode || !cmd) return;
+    triggerHaptic("light");
+    workflowState.formMode.item = applyQuickSlashToWorkflowDraft(
+      cmd,
+      workflowState.formMode.item,
+      workflowState.formMode.mode === "add"
+    );
+    workflowState.error = "";
+    renderWorkflowSheet();
+  };
 
   body.querySelector("#wf-input-title")?.addEventListener("input", (e) => {
     workflowState.formMode.item.title = e.target.value;
@@ -505,6 +749,17 @@ function renderWorkflowForm(body) {
   body.querySelector("#wf-input-prompt")?.addEventListener("input", (e) => {
     workflowState.formMode.item.templatePrompt = e.target.value;
   });
+  body.querySelectorAll(".wf-quick-slash-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetName = String(btn.dataset.wfQuickSlash || "").toLowerCase();
+      const picked = quickSlashes.find((c) => String(c.name || "").toLowerCase() === targetName);
+      if (picked) applySlashToCurrentForm(picked);
+    });
+  });
+  body.querySelector("#btn-wf-all-slashes")?.addEventListener("click", () => {
+    triggerHaptic("light");
+    openWorkflowAllSlashPicker(applySlashToCurrentForm);
+  });
   body.querySelectorAll(".wf-icon-opt").forEach((btn) => {
     btn.addEventListener("click", () => {
       workflowState.formMode.item.icon = btn.dataset.wfIcon;
@@ -517,6 +772,129 @@ function renderWorkflowForm(body) {
       renderWorkflowSheet();
     });
   });
+}
+
+function closeWorkflowAllSlashPicker() {
+  const overlay = document.getElementById("wf-all-slash-overlay");
+  if (overlay) {
+    overlay.classList.add("hidden");
+  }
+}
+
+function openWorkflowAllSlashPicker(onPick) {
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  let overlay = document.getElementById("wf-all-slash-overlay");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "wf-all-slash-overlay";
+    overlay.className = "ios-sheet-overlay hidden";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.innerHTML = `
+      <div class="ios-sheet-card wf-slash-picker-card">
+        <div class="sheet-grabber"></div>
+        <div class="sheet-header">
+          <h3 class="sheet-title" id="wf-slash-picker-title"></h3>
+          <button type="button" class="sheet-header-btn" id="btn-wf-slash-picker-close" aria-label="${escapeHtml(tr("关闭"))}">✕</button>
+        </div>
+        <div class="wf-slash-picker-search-wrap">
+          <input type="search" id="wf-slash-picker-search" class="wf-form-input wf-slash-picker-search" autocomplete="off" />
+        </div>
+        <div id="wf-slash-picker-list" class="wf-slash-picker-list"></div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) closeWorkflowAllSlashPicker();
+    });
+    overlay.querySelector("#btn-wf-slash-picker-close")?.addEventListener("click", closeWorkflowAllSlashPicker);
+  }
+
+  const titleEl = overlay.querySelector("#wf-slash-picker-title");
+  if (titleEl) titleEl.textContent = tr("斜杠命令与技能");
+  const searchEl = overlay.querySelector("#wf-slash-picker-search");
+  const listEl = overlay.querySelector("#wf-slash-picker-list");
+  if (searchEl) {
+    searchEl.placeholder = tr("搜索");
+    searchEl.value = "";
+  }
+
+  const renderList = () => {
+    if (!listEl) return;
+    const availableSlashes = typeof slashState !== "undefined" && Array.isArray(slashState?.commands)
+      ? slashState.commands
+      : [];
+    const localSlashCounts = typeof _loadLocalSlashUsage === "function" ? _loadLocalSlashUsage() : {};
+    const all = getWorkflowAllSlashCommands(availableSlashes, localSlashCounts);
+    const q = String(searchEl?.value || "").trim().toLowerCase();
+    const filtered = !q
+      ? all
+      : all.filter((c) => {
+          const n = String(c.name || "").toLowerCase();
+          const ti = String(c.title || "").toLowerCase();
+          const d = String(c.description || "").toLowerCase();
+          return n.includes(q) || ti.includes(q) || d.includes(q);
+        });
+    const isLoading = typeof slashState !== "undefined" && Boolean(slashState?.loading) && availableSlashes.length === 0;
+    if (isLoading) {
+      listEl.innerHTML = `<div class="wf-slash-picker-empty"><div class="ios-spinner"></div><span>${escapeHtml(tr("正在读取命令与技能..."))}</span></div>`;
+      return;
+    }
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="wf-slash-picker-empty">${escapeHtml(tr("没有匹配的命令或技能"))}</div>`;
+      return;
+    }
+    const sysItems = filtered.filter((c) => String(c.kind || "system").toLowerCase() !== "skill");
+    const skillItems = filtered.filter((c) => String(c.kind || "system").toLowerCase() === "skill");
+    const renderRow = (c) => {
+      const iconHtml =
+        typeof renderSlashCommandIconSvg === "function"
+          ? renderSlashCommandIconSvg(c.name, c.icon, c.kind, 15, "wf-slash-picker-icon")
+          : "";
+      const titleBadge =
+        c.title && String(c.title).toLowerCase() !== String(c.name || "").toLowerCase()
+          ? `<span class="wf-slash-picker-sub-title">${escapeHtml(c.title)}</span>`
+          : "";
+      const desc = c.description ? `<div class="wf-slash-picker-desc">${escapeHtml(c.description)}</div>` : "";
+      return `
+        <button type="button" class="wf-slash-picker-row" data-wf-pick-slash="${escapeHtml(c.name)}">
+          <span class="wf-slash-picker-icon-box">${iconHtml}</span>
+          <span class="wf-slash-picker-copy">
+            <span class="wf-slash-picker-head"><span class="wf-slash-picker-name">/${escapeHtml(c.name)}</span>${titleBadge}</span>
+            ${desc}
+          </span>
+        </button>
+      `;
+    };
+    let html = "";
+    if (sysItems.length) {
+      html += `<div class="wf-slash-picker-group">${escapeHtml(tr("系统"))}</div>` + sysItems.map(renderRow).join("");
+    }
+    if (skillItems.length) {
+      html += `<div class="wf-slash-picker-group">${escapeHtml(tr("技能"))}</div>` + skillItems.map(renderRow).join("");
+    }
+    listEl.innerHTML = html;
+    listEl.querySelectorAll(".wf-slash-picker-row").forEach((rowBtn) => {
+      rowBtn.addEventListener("click", () => {
+        const target = String(rowBtn.dataset.wfPickSlash || "").toLowerCase();
+        const picked = all.find((c) => String(c.name || "").toLowerCase() === target);
+        closeWorkflowAllSlashPicker();
+        if (picked && typeof onPick === "function") onPick(picked);
+      });
+    });
+  };
+
+  if (searchEl) {
+    searchEl.oninput = renderList;
+  }
+  overlay.classList.remove("hidden");
+  renderList();
+  if (typeof ensureSlashCommands === "function" && (typeof slashState === "undefined" || !slashState.loaded)) {
+    Promise.resolve(ensureSlashCommands()).then(() => {
+      if (!overlay.classList.contains("hidden")) renderList();
+    }).catch(() => {});
+  }
+  setTimeout(() => searchEl?.focus(), 60);
 }
 
 function submitWorkflowForm() {
@@ -1031,6 +1409,7 @@ function openWebWorkflowPicker(anchorEl, options = {}) {
 
   renderWebWorkflowPicker();
   overlay.classList.remove("hidden");
+  if (typeof ensureSlashCommands === "function") ensureSlashCommands();
   fetchWorkflowTemplatesFromGateway().then(() => {
     if (!webWorkflowPickerState) return;
     const latestQuick = partitionWorkflowTemplates(workflowState.templates).filter((t) => t.inQuickMenu);

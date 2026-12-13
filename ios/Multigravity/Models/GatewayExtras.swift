@@ -732,6 +732,20 @@ public enum SlashCommandFilter {
         return (matched, matched.isEmpty ? text : String(remaining))
     }
 
+    /// 解析手动键入的 `/btw` 指令（不区分大小写，支持 `/btw` 单独成句或后接空格/换行/制表符）；
+    /// 不匹配时返回 nil，匹配时返回去除首尾空白后的旁路问题正文（纯 `/btw` 返回 `""`）。
+    public static func parseTypedBtw(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 4 else { return nil }
+        let idx4 = trimmed.index(trimmed.startIndex, offsetBy: 4)
+        guard trimmed[..<idx4].lowercased() == "/btw" else { return nil }
+        if idx4 == trimmed.endIndex {
+            return ""
+        }
+        guard trimmed[idx4].isWhitespace else { return nil }
+        return trimmed[idx4...].trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// 拼装本地乐观气泡与排队条目的展示文案（与 language_server 生成的 "/cmd1 /cmd2 正文" 对齐）。
     public static func displayText(commands: [String], bodyText: String) -> String {
         let prefix = commands
@@ -1285,6 +1299,229 @@ public enum WorkflowTemplateDefaults {
         let trimmed = String(trimmedScalars)
         let prefix = trimmed.unicodeScalars.last == "\n" ? trimmed : trimmed + "\n"
         return (prefix + templatePrompt, (prefix as NSString).length)
+    }
+
+    /// 内置 `/btw` 兜底命令定义（冷启动尚未拉回 `/gateway/slash-commands` 时仍可稳定识别并挂载）。
+    public static var fallbackBtwCommand: SlashCommandOption {
+        SlashCommandOption(
+            name: "btw",
+            title: String(localized: "旁路提问"),
+            description: String(localized: "不打断主线任务地独立旁问"),
+            icon: "chat_add_on",
+            kind: "system"
+        )
+    }
+
+    private static let quickSlashSystemPriority: [String] = [
+        "btw", "plan", "goal", "compact", "grill-me", "boost", "swarm", "schedule", "browser", "learn", "teamwork"
+    ]
+
+    /// 判断命令是否为纯本地弹窗占位用的 `/workflow`（不带 `definitionPath`）。
+    public static func isSyntheticWorkflowCommand(_ cmd: SlashCommandOption) -> Bool {
+        cmd.name.lowercased() == "workflow" && (cmd.definitionPath?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
+    /// 供 Workflow 模板执行时解析前导斜杠命令：
+    /// - 命中已知系统命令或技能（跳过无 `definitionPath` 的内置 `/workflow`），返回待挂载命令列表及剩余正文；
+    /// - `/btw` 独占且即使命令列表尚未加载也通过兜底定义识别；
+    /// - 未命中时返回 nil（沿用纯文本追加逻辑）。
+    public static func extractLeadingSlashCommands(
+        from templatePrompt: String,
+        availableCommands: [SlashCommandOption]
+    ) -> (commands: [SlashCommandOption], remainingPrompt: String)? {
+        let trimmedStart = templatePrompt.drop(while: { $0.isWhitespace })
+        guard trimmedStart.hasPrefix("/") else { return nil }
+
+        var byLower: [String: SlashCommandOption] = [:]
+        for cmd in availableCommands {
+            let key = cmd.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !key.isEmpty, byLower[key] == nil else { continue }
+            byLower[key] = cmd
+        }
+        if byLower["btw"] == nil {
+            byLower["btw"] = fallbackBtwCommand
+        }
+
+        var remaining = trimmedStart
+        var matched: [SlashCommandOption] = []
+        var seen = Set<String>()
+
+        while remaining.hasPrefix("/") {
+            let afterSlash = remaining.dropFirst()
+            let token = String(afterSlash.prefix(while: { !$0.isWhitespace }))
+            let lower = token.lowercased()
+            guard !lower.isEmpty, !lower.contains("/"), let cmd = byLower[lower] else {
+                break
+            }
+            if isSyntheticWorkflowCommand(cmd) {
+                break
+            }
+            if lower == "btw" {
+                if !matched.isEmpty { break }
+                matched.append(cmd)
+                remaining = afterSlash.dropFirst(token.count).drop(while: { $0.isWhitespace })
+                break
+            }
+            if seen.insert(lower).inserted {
+                matched.append(cmd)
+            }
+            remaining = afterSlash.dropFirst(token.count).drop(while: { $0.isWhitespace })
+        }
+
+        guard !matched.isEmpty else { return nil }
+        return (matched, String(remaining))
+    }
+
+    /// 归一化编辑页可用的全量斜杠命令清单（确保 `/btw` 始终在列并按去重稳定排序）。
+    public static func allSlashPickerCommands(
+        from commands: [SlashCommandOption],
+        localUsageCounts: [String: Int] = [:]
+    ) -> [SlashCommandOption] {
+        var dedup: [SlashCommandOption] = []
+        var seen = Set<String>()
+        for cmd in commands {
+            let key = cmd.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !key.isEmpty, seen.insert(key).inserted else { continue }
+            dedup.append(cmd)
+        }
+        if seen.insert("btw").inserted {
+            dedup.insert(fallbackBtwCommand, at: 0)
+        }
+        return dedup.sorted { a, b in
+            let ka = a.name.lowercased()
+            let kb = b.name.lowercased()
+            if (ka == "btw") != (kb == "btw") { return ka == "btw" }
+            let aIsSys = a.kind.lowercased() != "skill"
+            let bIsSys = b.kind.lowercased() != "skill"
+            if aIsSys != bIsSys { return aIsSys }
+            let sa = a.usageCount + (localUsageCounts[ka] ?? 0) * 3
+            let sb = b.usageCount + (localUsageCounts[kb] ?? 0) * 3
+            if sa != sb { return sa > sb }
+            let pa = quickSlashSystemPriority.firstIndex(of: ka) ?? Int.max
+            let pb = quickSlashSystemPriority.firstIndex(of: kb) ?? Int.max
+            if pa != pb { return pa < pb }
+            return ka < kb
+        }
+    }
+
+    /// 编辑页正文框上方展示的「常用斜杠」Top N 胶囊候选（`/btw` 固定首位，其余按使用频次与核心系统命令排序）。
+    public static func quickSlashCandidates(
+        from commands: [SlashCommandOption],
+        localUsageCounts: [String: Int] = [:],
+        limit: Int = 6
+    ) -> [SlashCommandOption] {
+        guard limit > 0 else { return [] }
+        let all = allSlashPickerCommands(from: commands, localUsageCounts: localUsageCounts)
+            .filter { !isSyntheticWorkflowCommand($0) }
+        let sorted = all.sorted { a, b in
+            let ka = a.name.lowercased()
+            let kb = b.name.lowercased()
+            if (ka == "btw") != (kb == "btw") { return ka == "btw" }
+            let sa = a.usageCount + (localUsageCounts[ka] ?? 0) * 3
+            let sb = b.usageCount + (localUsageCounts[kb] ?? 0) * 3
+            if sa != sb { return sa > sb }
+            let pa = quickSlashSystemPriority.firstIndex(of: ka) ?? Int.max
+            let pb = quickSlashSystemPriority.firstIndex(of: kb) ?? Int.max
+            if pa != pb { return pa < pb }
+            let aIsSys = a.kind.lowercased() != "skill"
+            let bIsSys = b.kind.lowercased() != "skill"
+            if aIsSys != bIsSys { return aIsSys }
+            return ka < kb
+        }
+        return Array(sorted.prefix(limit))
+    }
+
+    /// 为斜杠命令匹配安全的默认图标与非洋红主题色（遵守禁用洋红色系规范）。
+    public static func recommendedStyle(for command: SlashCommandOption) -> (icon: String, color: String) {
+        let lower = command.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch lower {
+        case "btw": return ("sparkles", "indigo")
+        case "plan", "grill-me": return ("checklist", "blue")
+        case "goal", "boost": return ("bolt", "orange")
+        case "compact": return ("pipeline", "teal")
+        case "schedule", "automation": return ("pipeline", "teal")
+        case "browser": return ("search", "blue")
+        case "learn": return ("doc", "green")
+        case "swarm", "teamwork", "workflow": return ("workflow", "indigo")
+        default:
+            return command.kind.lowercased() == "skill" ? ("code", "teal") : ("bolt", "indigo")
+        }
+    }
+
+    /// 编辑页点击常用斜杠胶囊或「全部斜杠」条目后更新表单状态：
+    /// - 新增且标题/正文均为空时：自动填标题、简介、正文 `/<name>`、推荐图标/主题色并开启「加入长按快捷菜单」；
+    /// - 已有标题/正文或编辑已有模板时：保留元信息，仅在正文前置插入 `/<name>`（若已在开头则去重不重复插）。
+    public static func applyQuickSlashToDraft(
+        command: SlashCommandOption,
+        isNew: Bool,
+        id: String,
+        title: String,
+        subtitle: String,
+        icon: String,
+        color: String,
+        templatePrompt: String,
+        inQuickMenu: Bool
+    ) -> WorkflowTemplateRecord {
+        let cleanName = command.name.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !cleanName.isEmpty else {
+            return WorkflowTemplateRecord(
+                id: id, title: title, subtitle: subtitle, icon: icon, color: color, templatePrompt: templatePrompt, inQuickMenu: inQuickMenu
+            )
+        }
+        let slashToken = "/\(cleanName)"
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedPrompt = templatePrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isPristineNew = isNew && trimmedTitle.isEmpty && (trimmedPrompt.isEmpty || trimmedPrompt == "/workflow 请使用 run_workflow")
+
+        if isPristineNew {
+            let autoTitle: String = {
+                if cleanName.lowercased() == "btw" { return String(localized: "旁路提问") }
+                let ct = command.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                return ct.isEmpty ? slashToken : ct
+            }()
+            let autoSubtitle: String = {
+                let d = command.description.trimmingCharacters(in: .whitespacesAndNewlines)
+                return d.isEmpty ? slashToken : d
+            }()
+            let style = recommendedStyle(for: command)
+            return WorkflowTemplateRecord(
+                id: id,
+                title: autoTitle,
+                subtitle: autoSubtitle,
+                icon: style.icon,
+                color: style.color,
+                templatePrompt: slashToken,
+                inQuickMenu: true
+            )
+        }
+
+        let nextPrompt: String = {
+            if trimmedPrompt.isEmpty {
+                return slashToken
+            }
+            let lowerPrompt = trimmedPrompt.lowercased()
+            let lowerToken = slashToken.lowercased()
+            if lowerPrompt == lowerToken {
+                return templatePrompt
+            }
+            if lowerPrompt.hasPrefix(lowerToken) {
+                let afterIdx = trimmedPrompt.index(trimmedPrompt.startIndex, offsetBy: slashToken.count)
+                if afterIdx < trimmedPrompt.endIndex && trimmedPrompt[afterIdx].isWhitespace {
+                    return templatePrompt
+                }
+            }
+            return "\(slashToken) \(trimmedPrompt)"
+        }()
+
+        return WorkflowTemplateRecord(
+            id: id,
+            title: title,
+            subtitle: subtitle,
+            icon: icon,
+            color: color,
+            templatePrompt: nextPrompt,
+            inQuickMenu: inQuickMenu
+        )
     }
 }
 

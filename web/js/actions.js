@@ -257,8 +257,17 @@ async function sendMessage(options = null) {
   }
 
   // Antigravity 2.33.0: /btw side-question slash command in main composer (forwards images, attachments & @contextItems)
-  if (!preserveDraft && activeCascadeId && (text === "/btw" || /^\/btw\s+/i.test(text))) {
-    const q = text.replace(/^\/btw\s*/i, "").trim();
+  const selectedSlashesForBtw = !preserveDraft && typeof getSelectedSlashCommands === "function" ? [...getSelectedSlashCommands()] : [];
+  const isSlashBtw = selectedSlashesForBtw.length === 1 && String(selectedSlashesForBtw[0]?.name || "").toLowerCase() === "btw";
+  const isTypedBtw = selectedSlashesForBtw.length === 0 && /^\/btw(?:\s+|$)/i.test(text);
+  if (!preserveDraft && (isSlashBtw || isTypedBtw)) {
+    if (!activeCascadeId) {
+      if (typeof showToast === "function") {
+        showToast(typeof t === "function" ? t("请先进入一个会话后再使用 /btw") : "请先进入一个会话后再使用 /btw");
+      }
+      return;
+    }
+    const q = isSlashBtw ? text : text.replace(/^\/btw\s*/i, "").trim();
     const imagesToSend = [...pendingImages];
     const attachmentsToSend = typeof pendingAttachments !== "undefined" ? [...pendingAttachments] : [];
     const ctxItems = window.Phase3?.consumeContextItems?.() || [];
@@ -269,6 +278,7 @@ async function sendMessage(options = null) {
       inputEl.style.height = "auto";
       clearTimeout(draftDebounceTimer);
       DraftManager.clear(activeCascadeId);
+      if (typeof clearSelectedSlash === "function") clearSelectedSlash();
       updateChatControls(isCascadeRunning(activeCascadeId), null, false);
       window.V233?.openBtwModal?.({ parentCascadeId: activeCascadeId });
       return;
@@ -287,6 +297,7 @@ async function sendMessage(options = null) {
     inputEl.style.height = "auto";
     clearTimeout(draftDebounceTimer);
     DraftManager.clear(activeCascadeId);
+    if (typeof clearSelectedSlash === "function") clearSelectedSlash();
     updateChatControls(isCascadeRunning(activeCascadeId), null, false);
     const ok = await window.V233?.startBtwAndOpen?.({
       parentCascadeId: activeCascadeId,
@@ -302,6 +313,9 @@ async function sendMessage(options = null) {
       pendingImages = imagesToSend;
       if (typeof pendingAttachments !== "undefined") pendingAttachments = attachmentsToSend;
       renderImagePreviews();
+      if (selectedSlashesForBtw.length > 0 && typeof restoreSelectedSlashes === "function") {
+        restoreSelectedSlashes(selectedSlashesForBtw);
+      }
       if (ctxItems.length > 0 && window.Phase3?.restoreContextItems) {
         window.Phase3.restoreContextItems(ctxItems);
       }
