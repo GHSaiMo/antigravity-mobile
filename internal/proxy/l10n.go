@@ -341,14 +341,27 @@ func patchMainJSInto(buf *l10nPingPong) {
 	buf.replaceRegexp(reGoogleFontsImport, anchorGoogleFontsImport, replGoogleFontsImport)
 
 	// Immediately abort old conversation StreamAgentStateUpdates streams upon session switch.
+	// Upstream TrajectoriesContextProvider sets a 30-second delay (3E4 ms) in _scheduleGc
+	// before calling _disposeEntry(session) and aborting the stream's AbortController.
+	// In HTTP/1.1 (plain HTTP to localhost/LAN), Chrome caps concurrent connections at 6 per origin.
+	// When switching sessions, these lingering long-lived streams saturate Chrome's connection pool,
+	// causing subsequent requests (and new session streams) to stall in browser queue for exactly 30 seconds.
 	// Replacing 3E4 with 0 ensures the previous conversation's stream AbortController aborts on the next event loop tick.
 	if !buf.replaceExact(oldDisposeGCFast, newDisposeGCFast) {
 		buf.replaceRegexp(reDisposeGC, anchorDisposeGC, replDisposeGC)
 	}
-	// Antigravity 2.38.0+: devirtualized TrajectoriesContextProvider _scheduleGc helper.
+	// Antigravity 2.38.0+: devirtualized TrajectoriesContextProvider _scheduleGc helper
+	// (`c.gcTimer=setTimeout(()=>{a.JSC$...__states.get(b)===c&&c.holds<=0&&cub(a,b)},3E4)`).
 	buf.replaceRegexp(reDisposeGCV2, anchorDisposeGCV2, replDisposeGC)
 
 	// Completely disable web onboarding / login redirect trap in main.js.
+	// When accessed via browser, upstream main.js enables onboarding screens [2, 7, 1, 8] or [7]
+	// and checks `q = !p?.length || p.includes(2)`. If transient auth validation latency occurs
+	// or before JetboxSubscribeToState sets agentOnboardingCompleted=2, TanStack router or the
+	// auth listener immediately redirects to `/onboarding?login=true` ("安全声明与数据使用"),
+	// where it gets trapped because `c.login` prevents automatic redirection back to `/`.
+	// Neutralizing `q = !1` / `p = !1`, `hasOnboardingScreens: !1`, and disabling onboarding
+	// feature flags prevents any web redirection to /onboarding across minified variable renames.
 	buf.replaceRegexp(reOnboardingNeedCheck, anchorOnboardingNeed, replOnboardingNeed)
 	buf.replaceRegexp(reHasOnboardingScreens, anchorHasOnboarding, replHasOnboarding)
 	buf.replaceRegexp(reOnboardingFeature, anchorOnboardingFeature, replOnboardingFeature)

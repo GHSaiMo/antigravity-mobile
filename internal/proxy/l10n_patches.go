@@ -256,7 +256,7 @@ func (p *l10nPatch) applyInto(src, dst []byte) ([]byte, bool) {
 		repl = []byte(p.repl)
 	}
 
-	if p.window == 0 {
+	if p.window == 0 || len(anchor) == 0 {
 		return replaceRegexpFullInto(src, dst, p.re, anchor, repl)
 	}
 
