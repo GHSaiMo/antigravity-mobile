@@ -197,6 +197,53 @@ func stripFenceContainer(raw string, quoteDepth int) (string, bool) {
 	return strings.Trim(rest, " \t\r\n"), true
 }
 
+func shouldProtectMachineToken(tok string) bool {
+	if tok == "" {
+		return false
+	}
+	switch tok[0] {
+	case '`', '[', '{', '/', '~':
+		return true
+	}
+	lower := strings.ToLower(tok)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") ||
+		strings.HasPrefix(lower, "ftp://") || strings.HasPrefix(lower, "www.") {
+		return true
+	}
+	if (len(tok) >= 3 && tok[1] == ':' && (tok[2] == '\\' || tok[2] == '/')) ||
+		strings.HasPrefix(tok, `\\`) ||
+		strings.HasPrefix(tok, ".") {
+		return true
+	}
+	// Relative POSIX paths: require >=2 slashes (a/b/c), underscore identifier (step_detail/foo),
+	// or a file extension in the final segment (docs/guide.md) so ordinary English slash pairs
+	// such as "read/write", "and/or", "client/server", "true/false" remain translatable.
+	trimmed := strings.TrimRight(tok, ".,;:!?")
+	if strings.Count(trimmed, "/") >= 2 || strings.Contains(trimmed, "_") {
+		return true
+	}
+	if slash := strings.LastIndexByte(trimmed, '/'); slash >= 0 && slash+1 < len(trimmed) {
+		lastSeg := trimmed[slash+1:]
+		if dot := strings.LastIndexByte(lastSeg, '.'); dot > 0 && dot+1 < len(lastSeg) {
+			ext := lastSeg[dot+1:]
+			if len(ext) <= 10 && ((ext[0] >= 'a' && ext[0] <= 'z') || (ext[0] >= 'A' && ext[0] <= 'Z')) {
+				allAlnum := true
+				for i := 1; i < len(ext); i++ {
+					c := ext[i]
+					if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+						allAlnum = false
+						break
+					}
+				}
+				if allAlnum {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func protectMachineText(text string, asXML bool) []machineLine {
 	var lines []machineLine
 	fence := ""
@@ -239,6 +286,10 @@ func protectMachineText(text string, asXML bool) []machineLine {
 				}
 			}
 			for _, span := range machineInline.FindAllStringIndex(redactedBody, -1) {
+				tok := redactedBody[span[0]:span[1]]
+				if !shouldProtectMachineToken(tok) {
+					continue
+				}
 				writeProse(redactedBody[pos:span[0]])
 				id := strconv.Itoa(len(part.values))
 				if asXML {
@@ -246,7 +297,7 @@ func protectMachineText(text string, asXML bool) []machineLine {
 				} else {
 					protected.WriteString("{" + id + "}")
 				}
-				part.values = append(part.values, redactedBody[span[0]:span[1]])
+				part.values = append(part.values, tok)
 				pos = span[1]
 			}
 			writeProse(redactedBody[pos:])

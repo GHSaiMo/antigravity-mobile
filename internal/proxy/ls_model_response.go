@@ -1032,11 +1032,19 @@ func (p *Proxy) TestTranslationConnectionForLang(ctx context.Context, reqHost st
 		if err := p.validateAIAssistBaseURL(base, reqHost, lang); err != nil {
 			return "", info, err
 		}
-		target, _, ok := resolveLiveTranslateTargetLang(AIAssistPrefs{TitleTranslateLang: snap.lang}, "zh-Hans")
-		if !ok {
-			target = "zh-Hans"
+		fallbackTarget := "zh-Hans"
+		if trimmedLang := strings.TrimSpace(lang); trimmedLang != "" && !isEnglishLangTag(trimmedLang) {
+			if normLang, _ := normalizeTitleTargetLang(trimmedLang, ""); normLang != "" && !isEnglishLangTag(normLang) {
+				if _, mErr := machineLanguage(snap.mode, normLang); mErr == nil {
+					fallbackTarget = normLang
+				}
+			}
 		}
-		results, err := p.translateMachine(ctx, snap, target, []string{"Hello world"})
+		target, _, ok := resolveLiveTranslateTargetLang(AIAssistPrefs{TitleTranslateLang: snap.lang}, fallbackTarget)
+		if !ok {
+			target = fallbackTarget
+		}
+		results, err := p.translateMachine(withAIAssistBypassRateLimit(ctx), snap, target, []string{"Hello world"})
 		if err == nil && results[0] == "" {
 			err = fmt.Errorf("No translation returned")
 		}

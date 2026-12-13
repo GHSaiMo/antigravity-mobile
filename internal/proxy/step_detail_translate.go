@@ -754,6 +754,41 @@ func isStepDetailTranslationAcceptable(orig, translated, targetLang string) bool
 	return isTranslationAcceptable(orig, tr, targetLang)
 }
 
+// finalizeStepDetailMachineOutput cleans control characters, caps runaway expansions, and validates
+// machine-translated step detail text while allowing preserved leading fenced code blocks.
+func finalizeStepDetailMachineOutput(orig, raw, targetLang string) (string, bool) {
+	tr := strings.TrimSpace(reControlChars.ReplaceAllString(raw, " "))
+	if tr == "" {
+		return "", false
+	}
+	origRunes := utf8.RuneCountInString(orig)
+	trRunes := utf8.RuneCountInString(tr)
+	maxAllowed := origRunes*3 + 240
+	if maxAllowed < 400 {
+		maxAllowed = 400
+	}
+	if trRunes > maxAllowed {
+		return "", false
+	}
+	origPH := reNonProsePlaceholder.FindAllString(orig, -1)
+	if len(origPH) > 0 {
+		trPH := reNonProsePlaceholder.FindAllString(tr, -1)
+		if len(origPH) != len(trPH) {
+			return "", false
+		}
+		origNoPH := strings.TrimSpace(reNonProsePlaceholder.ReplaceAllString(orig, " "))
+		trNoPH := strings.TrimSpace(reNonProsePlaceholder.ReplaceAllString(tr, " "))
+		if !isTranslationAcceptable(origNoPH, trNoPH, targetLang) {
+			return "", false
+		}
+		return tr, true
+	}
+	if !isTranslationAcceptable(orig, tr, targetLang) {
+		return "", false
+	}
+	return tr, true
+}
+
 // evaluateStepDetailTranslateGate enforces strict per-toggle authorization for
 // POST /gateway/ai-assist/translate so each feature stays within its promised scope:
 //   - Agent final reply bubbles (`*.agent_reply` / bare `prose`) are NEVER auto-translated;
@@ -1217,9 +1252,13 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 
 		// Pack up to 12 items (<= 4500 runes) per LLM call instead of 4 items, slashing prompt-header overhead 3x.
 		for start := 0; start < len(texts); {
+			if !snap.current(p) {
+				return
+			}
 			if start > 0 && reqCtx.Err() != nil {
-				// Client already disconnected before subsequent chunks: stop launching extra LLM calls.
+				// Client already disconnected before subsequent chunks: stop launching extra calls.
 				canceledNoBackoff = true
+				lastErr = context.Canceled
 				break
 			}
 			end := start
@@ -1240,12 +1279,20 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 				machineCtx, cancel := context.WithTimeout(reqCtx, stepDetailTranslateTimeout)
 				rows, err := p.translateMachine(machineCtx, snap, targetLang, chunkTexts)
 				cancel()
-				if reqCtx.Err() != nil {
+				if !snap.current(p) {
 					return
 				}
+				if reqCtx.Err() != nil {
+					if len(accepted) == 0 {
+						return
+					}
+					canceledNoBackoff = true
+					lastErr = context.Canceled
+					break
+				}
 				for idx, row := range rows {
-					if isTranslationAcceptable(chunkTexts[idx], row, targetLang) {
-						accepted[start+idx] = row
+					if cleaned, ok := finalizeStepDetailMachineOutput(chunkTexts[idx], row, targetLang); ok {
+						accepted[start+idx] = cleaned
 					}
 				}
 				if err != nil {
@@ -1284,6 +1331,9 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 				if len(parsedMap) == 0 && len(chunkTexts) > 1 {
 					recovered := 0
 					for relIdx, singleText := range chunkTexts {
+						if !snap.current(p) {
+							return
+						}
 						if recovered >= maxSingleRecoveryItems {
 							break
 						}

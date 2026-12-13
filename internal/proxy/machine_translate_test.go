@@ -1212,3 +1212,261 @@ func TestMachineLegacy409GuardIsAtomicUnderLock(t *testing.T) {
 		t.Fatalf("concurrent legacy write corrupted DeepL key: %q", got)
 	}
 }
+
+func TestMachineRetryDelayZeroAndWhitespace(t *testing.T) {
+	now := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+	for value, want := range map[string]time.Duration{
+		"0":     time.Minute,
+		"  0  ": time.Minute,
+		" 120 ": 2 * time.Minute,
+		"  ":    time.Minute,
+	} {
+		if got := machineRetryDelay(value, now); got != want {
+			t.Errorf("machineRetryDelay(%q) = %v, want %v", value, got, want)
+		}
+	}
+}
+
+func TestMachineCooldownResetOnKeyUpdateAndTestConnection(t *testing.T) {
+	var allowKey atomic.Bool
+	p := machineProxy(t, func(req *http.Request) (int, string) {
+		if req.URL.Path != "/v2/translate" {
+			t.Errorf("unexpected path %s", req.URL.Path)
+			return 404, ""
+		}
+		if req.Header.Get("Authorization") == "DeepL-Auth-Key exhausted:fx" && !allowKey.Load() {
+			return 456, ""
+		}
+		return 200, `{"translations":[{"text":"你好世界"}]}`
+	})
+
+	machinePrefs(t, p, "POST", `{"translateEngineMode":"deepl","translateCustomBaseUrl":"","translateCustomApiKey":"exhausted:fx","titleTranslateLang":"zh-Hans"}`, true, 200)
+	// First call triggers 456 -> origin enters cooldown.
+	if _, err := p.translateMachine(t.Context(), p.translationSnapshot(), "zh-Hans", []string{"Hello world"}); err != machineStatus(456) {
+		t.Fatalf("expected HTTP 456, got %v", err)
+	}
+	if _, err := p.translateMachine(t.Context(), p.translationSnapshot(), "zh-Hans", []string{"Hello world"}); err == nil || !strings.Contains(err.Error(), "cooling down") {
+		t.Fatalf("expected cooldown error on second call, got %v", err)
+	}
+
+	// 1. Replacing the API key + TestConnection must clear stale cooldown immediately and succeed.
+	status := machinePrefs(t, p, "PATCH", `{"translateCustomApiKey":"fresh-key:fx","testConnection":true,"testTarget":"translate"}`, true, 200)
+	if status.TestOK == nil || !*status.TestOK {
+		t.Fatalf("expected new DeepL key testConnection to pass despite prior 456 cooldown, got ok=%v msg=%q", status.TestOK, status.TestMessage)
+	}
+	if got, err := p.translateMachine(t.Context(), p.translationSnapshot(), "zh-Hans", []string{"Hello world"}); err != nil || got[0] != "你好世界" {
+		t.Fatalf("expected background translation to resume after key update, got=%v err=%v", got, err)
+	}
+
+	// 2. Same key recovers externally: explicit TestConnection bypasses cooldown and clears it on 200.
+	machinePrefs(t, p, "PATCH", `{"translateCustomApiKey":"exhausted:fx"}`, true, 200)
+	if _, err := p.translateMachine(t.Context(), p.translationSnapshot(), "zh-Hans", []string{"Hello world"}); err != machineStatus(456) {
+		t.Fatalf("expected HTTP 456 again, got %v", err)
+	}
+	allowKey.Store(true)
+	if reply, _, err := p.TestTranslationConnectionForLang(t.Context(), "", "en"); err != nil || reply != "你好世界" {
+		t.Fatalf("expected explicit TestTranslationConnectionForLang to bypass cooldown on recovery, reply=%q err=%v", reply, err)
+	}
+	if got, err := p.translateMachine(t.Context(), p.translationSnapshot(), "zh-Hans", []string{"Hello world"}); err != nil || got[0] != "你好世界" {
+		t.Fatalf("expected cooldown cleared after successful test connection, got=%v err=%v", got, err)
+	}
+}
+
+func TestMachineLibreTestConnectionUsesCallerLangAndRefreshesLanguages(t *testing.T) {
+	var supportsJa atomic.Bool
+	var langProbes atomic.Int32
+	p := machineProxy(t, func(req *http.Request) (int, string) {
+		switch req.URL.Path {
+		case "/languages":
+			langProbes.Add(1)
+			if supportsJa.Load() {
+				return 200, `[{"code":"en","targets":["ja"]}]`
+			}
+			return 200, `[{"code":"en","targets":["fr"]}]`
+		case "/translate":
+			var input struct{ Target string }
+			if err := json.NewDecoder(req.Body).Decode(&input); err != nil || input.Target != "ja" {
+				t.Errorf("expected target ja, got %+v err=%v", input, err)
+				return 400, ""
+			}
+			return 200, `{"translatedText":["こんにちは世界"]}`
+		default:
+			return 404, ""
+		}
+	})
+
+	machinePrefs(t, p, "POST", `{"translateEngineMode":"libretranslate","translateCustomBaseUrl":"https://libre.invalid","titleTranslateLang":""}`, true, 200)
+	// First background call caches ["/languages"] -> ["fr"] for 15m and fails for "ja".
+	if _, err := p.translateMachine(t.Context(), p.translationSnapshot(), "ja", []string{"Hello world"}); err == nil {
+		t.Fatal("expected unsupported ja before model install")
+	}
+	if langProbes.Load() != 1 {
+		t.Fatalf("expected 1 language probe, got %d", langProbes.Load())
+	}
+
+	// Self-hosted server installs Japanese model; explicit TestTranslationConnectionForLang with uiLang="ja"
+	// must use "ja" instead of hardcoded "zh-Hans" and refresh /languages immediately.
+	supportsJa.Store(true)
+	reply, _, err := p.TestTranslationConnectionForLang(t.Context(), "", "ja")
+	if err != nil || reply != "こんにちは世界" {
+		t.Fatalf("expected refreshed LibreTranslate ja test to succeed, reply=%q err=%v", reply, err)
+	}
+	if langProbes.Load() != 2 {
+		t.Fatalf("expected /languages refresh during test connection, probes=%d", langProbes.Load())
+	}
+}
+
+func TestMachineStepDetailHardeningAndPartialChunkCancel(t *testing.T) {
+	t.Run("sanitizesControlCharsRejectsRunawayAllowsCodeFence", func(t *testing.T) {
+		p := machineProxy(t, func(req *http.Request) (int, string) {
+			var input struct{ Text []string }
+			if err := json.NewDecoder(req.Body).Decode(&input); err != nil {
+				t.Error(err)
+				return 500, ""
+			}
+			out := make([]string, len(input.Text))
+			for i, seg := range input.Text {
+				switch {
+				case strings.Contains(seg, "Clean"):
+					out[i] = "清理\x07控制字符"
+				case strings.Contains(seg, "Runaway"):
+					out[i] = strings.Repeat("膨胀", 500)
+				case strings.Contains(seg, "Explain"):
+					out[i] = "说明上方代码块"
+				default:
+					out[i] = "译文"
+				}
+			}
+			raw, _ := json.Marshal(map[string]any{"data": out})
+			return 200, string(raw)
+		})
+		configureMachine(t, p)
+
+		fenced := "```go\nfmt.Println(\"hi\")\n```\nExplain the code block above"
+		payloadBytes, _ := json.Marshal(map[string]any{
+			"targetLang":   "zh-Hans",
+			"client":       "desktop",
+			"sourceModule": "desktop.step_detail",
+			"items": []map[string]string{
+				{"id": "ctrl", "kind": "step_detail", "text": "Clean control characters"},
+				{"id": "runaway", "kind": "step_detail", "text": "Runaway output check"},
+				{"id": "fence", "kind": "step_detail", "text": fenced},
+			},
+		})
+		rec := httptest.NewRecorder()
+		p.HandleAIAssistTranslate(rec, httptest.NewRequest("POST", "/", strings.NewReader(string(payloadBytes))))
+		var resp AIAssistTranslateResponse
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &resp) != nil {
+			t.Fatalf("unexpected response: %d %s", rec.Code, rec.Body.String())
+		}
+		if got := resp.Translations["ctrl"]; got != "清理 控制字符" {
+			t.Fatalf("control char not sanitized: %q", got)
+		}
+		if got, ok := resp.Translations["runaway"]; ok {
+			t.Fatalf("runaway machine output was accepted: len=%d", len(got))
+		}
+		wantFence := "```go\nfmt.Println(\"hi\")\n```\n说明上方代码块"
+		if got := resp.Translations["fence"]; got != wantFence {
+			t.Fatalf("leading fenced code block translation mismatch: got=%q want=%q", got, wantFence)
+		}
+	})
+
+	t.Run("chunk2CancelPreservesChunk1CacheWithoutBackoff", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var chunkCalls atomic.Int32
+		p := machineProxy(t, func(req *http.Request) (int, string) {
+			n := chunkCalls.Add(1)
+			var input struct{ Text []string }
+			_ = json.NewDecoder(req.Body).Decode(&input)
+			if n == 2 {
+				cancel()
+				return 500, ""
+			}
+			out := make([]string, len(input.Text))
+			for i := range input.Text {
+				out[i] = fmt.Sprintf("译文第%d条", i+1)
+			}
+			raw, _ := json.Marshal(map[string]any{"data": out})
+			return 200, string(raw)
+		})
+		configureMachine(t, p)
+
+		// 13 distinct items -> chunk 1 (12 items) + chunk 2 (1 item)
+		items := make([]map[string]string, 13)
+		for i := range items {
+			items[i] = map[string]string{
+				"id":   fmt.Sprintf("item-%d", i),
+				"kind": "step_detail",
+				"text": fmt.Sprintf("Translate step detail entry number %d carefully", i+1),
+			}
+		}
+		payloadBytes, _ := json.Marshal(map[string]any{
+			"targetLang":   "zh-Hans",
+			"client":       "desktop",
+			"sourceModule": "desktop.step_detail",
+			"items":        items,
+		})
+		req := httptest.NewRequest("POST", "/", strings.NewReader(string(payloadBytes))).WithContext(ctx)
+		rec := httptest.NewRecorder()
+		p.HandleAIAssistTranslate(rec, req)
+
+		// Wait briefly for detached stepDetail goroutine to persist chunk 1 and release inFlight.
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			p.stepDetailTranslator.mu.Lock()
+			inFlightLen := len(p.stepDetailTranslator.inFlight)
+			cacheLen := len(p.stepDetailTranslator.cache)
+			backoffLen := len(p.stepDetailTranslator.failBackoff)
+			p.stepDetailTranslator.mu.Unlock()
+			if inFlightLen == 0 {
+				if cacheLen != 12 || backoffLen != 0 {
+					t.Fatalf("expected 12 cached chunk-1 items and 0 failBackoff on chunk-2 cancel, got cache=%d backoff=%d", cacheLen, backoffLen)
+				}
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("timed out waiting for stepDetail goroutine to finish")
+	})
+}
+
+func TestMachineProtectSlashProseVsPaths(t *testing.T) {
+	prose := "Verify read/write and/or client/server before/after true/false iOS/Android v1.3/v1.4 behavior"
+	proseLines := protectMachineText(prose, false)
+	if len(proseLines) != 1 || proseLines[0].body != prose || len(proseLines[0].values) != 0 {
+		t.Fatalf("ordinary English slash pairs were over-protected: body=%q values=%v", proseLines[0].body, proseLines[0].values)
+	}
+
+	paths := "Inspect /tmp/file ~/config ./run.sh ../app/main .github/workflows docs/guide.md internal/proxy/machine_translate.go step_detail/handler `read/write` C:\\dir\\file \\\\srv\\share"
+	pathLines := protectMachineText(paths, false)
+	if len(pathLines) != 1 {
+		t.Fatalf("expected 1 line, got %d", len(pathLines))
+	}
+	for _, mustProtect := range []string{"/tmp/file", "~/config", "./run.sh", "../app/main", ".github/workflows", "docs/guide.md", "internal/proxy/machine_translate.go", "step_detail/handler", "`read/write`", `C:\dir\file`, `\\srv\share`} {
+		if strings.Contains(pathLines[0].body, mustProtect) {
+			t.Fatalf("real path/code token leaked into outbound body: %q in %q", mustProtect, pathLines[0].body)
+		}
+	}
+	got, ok := pathLines[0].restore(strings.Replace(pathLines[0].body, "Inspect", "检查", 1), false)
+	if !ok || got != strings.Replace(paths, "Inspect", "检查", 1) {
+		t.Fatalf("path restore mismatch: ok=%v got=%q", ok, got)
+	}
+}
+
+func TestAIAssistV1MigrationRejectsMachineNextPromptMode(t *testing.T) {
+	testutil.TempHome(t)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	t.Setenv("MGY_AI_ASSIST_PREFS_PATH", "")
+	t.Setenv("MGY_AI_ASSIST_API_KEY", "")
+
+	v1Disk := `{"engineSchemaVersion":1,"engineMode":"openai","nextPromptEngineMode":"deepl"}`
+	if err := os.WriteFile(aiAssistPrefsFilePath(), []byte(v1Disk), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var store aiAssistPrefsStore
+	prefs := store.Get()
+	if isMachineMode(prefs.EngineMode) {
+		t.Fatalf("v1 migration promoted machine mode into primary EngineMode: %+v", prefs)
+	}
+}

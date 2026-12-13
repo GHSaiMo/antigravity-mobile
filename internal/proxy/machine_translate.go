@@ -36,17 +36,18 @@ type machineRequest struct {
 
 func (req machineRequest) wait(ctx context.Context) error {
 	state := req.origin
+	bypass := isAIAssistBypassRateLimit(ctx)
 	for {
 		if ctx.Err() != nil || !req.current(req.proxy) {
 			return context.Canceled
 		}
 		state.mu.Lock()
 		now := time.Now()
-		if now.Before(state.cooldown) {
+		if !bypass && now.Before(state.cooldown) {
 			state.mu.Unlock()
 			return errors.New("translation provider cooling down")
 		}
-		if !isFreeMachine(req.mode) {
+		if bypass || !isFreeMachine(req.mode) {
 			state.mu.Unlock()
 			return nil
 		}
@@ -81,9 +82,49 @@ func (state *machineOrigin) coolDown(until time.Time) {
 	}
 }
 
+func (state *machineOrigin) clearCooldown() {
+	state.mu.Lock()
+	state.cooldown = time.Time{}
+	state.mu.Unlock()
+}
+
+func (state *machineOrigin) reset() {
+	state.clearCooldown()
+	state.singleUntil.Store(0)
+	state.languagesMu.Lock()
+	state.languages = nil
+	state.expires = time.Time{}
+	state.languagesMu.Unlock()
+}
+
+func (p *Proxy) resetMachineOrigin(mode, baseURL, key string) {
+	if p == nil {
+		return
+	}
+	trMode := normalizeTranslateEngineMode(mode)
+	if !isMachineMode(trMode) || isFreeMachine(trMode) {
+		return
+	}
+	resolved := machineBaseURL(trMode, baseURL, key)
+	if resolved == "" {
+		return
+	}
+	originKey := normalizeAIAssistOriginKey(trMode, resolved)
+	if originKey == "" {
+		return
+	}
+	if raw, ok := p.machineOrigins.Load(originKey); ok {
+		raw.(*machineOrigin).reset()
+	}
+}
+
 func machineRetryDelay(value string, now time.Time) time.Duration {
 	const limit = time.Hour
+	value = strings.TrimSpace(value)
 	if seconds, err := strconv.ParseUint(value, 10, 64); err == nil {
+		if seconds == 0 {
+			return time.Minute
+		}
 		return time.Duration(min(seconds, uint64(limit/time.Second))) * time.Second
 	}
 	if date, err := http.ParseTime(value); err == nil && date.After(now) {
@@ -152,6 +193,9 @@ func (req machineRequest) send(ctx context.Context, endpoint string, payload any
 	if err != nil || json.Unmarshal(raw, result) != nil {
 		return errors.New("invalid translation response")
 	}
+	if isAIAssistBypassRateLimit(ctx) {
+		state.clearCooldown()
+	}
 	return nil
 }
 
@@ -159,7 +203,7 @@ func (req machineRequest) checkLibre(ctx context.Context) error {
 	state := req.origin
 	state.languagesMu.Lock()
 	defer state.languagesMu.Unlock()
-	if time.Now().After(state.expires) {
+	if isAIAssistBypassRateLimit(ctx) || time.Now().After(state.expires) {
 		var languages []struct {
 			Code    string
 			Targets []string

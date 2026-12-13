@@ -675,6 +675,9 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 		legacyNPMode := ""
 		if disk.NextPromptEngineMode != nil {
 			legacyNPMode = normalizeNextPromptEngineMode(*disk.NextPromptEngineMode)
+			if isMachineMode(legacyNPMode) {
+				legacyNPMode = ""
+			}
 		}
 		legacyNPURL := ""
 		if disk.NextPromptCustomBaseURL != nil {
@@ -1482,6 +1485,13 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			prev.TranslateCustomBaseURL != updated.TranslateCustomBaseURL ||
 			prev.TranslateCustomModel != updated.TranslateCustomModel ||
 			patch.TranslateCustomAPIKey != nil
+
+		if translateEngineChanged {
+			if trMode := normalizeTranslateEngineMode(updated.TranslateEngineMode); isMachineMode(trMode) && !isFreeMachine(trMode) {
+				_, trSecret, trBase, _, _, _ := p.activeCustomTranslationConfig()
+				p.resetMachineOrigin(trMode, trBase, trSecret)
+			}
+		}
 
 		// Next-Prompt directly consumes the primary AI Assist engine; clear cached predictions on disable or primary engine change.
 		if (prev.NextPromptEnabled && !updated.NextPromptEnabled) || engineChanged {
