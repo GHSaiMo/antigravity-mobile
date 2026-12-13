@@ -188,10 +188,15 @@ fun QuickActionChips(
             showLongPressTip = false
             return@LaunchedEffect
         }
-        val hasSeen = com.antigravity.mobile.data.service.DiscoveryTooltipManager.hasSeenModelLongPressTip(context)
+        val hasSeen = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.antigravity.mobile.data.service.DiscoveryTooltipManager.hasSeenModelLongPressTip(context)
+        }
         if (!hasSeen) {
             kotlinx.coroutines.delay(600)
-            if (!com.antigravity.mobile.data.service.DiscoveryTooltipManager.hasSeenModelLongPressTip(context) &&
+            val stillUnseen = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                !com.antigravity.mobile.data.service.DiscoveryTooltipManager.hasSeenModelLongPressTip(context)
+            }
+            if (stillUnseen &&
                 modelSlidePickerState?.isPresented != true
             ) {
                 com.antigravity.mobile.data.service.DiscoveryTooltipManager.markModelLongPressTipSeen(context)
@@ -221,25 +226,31 @@ fun QuickActionChips(
             return@LaunchedEffect
         }
         val hasLiveCatalog = modelCatalog?.live == true
-        if (!com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowFavoriteModelsTip(
+        val canShowInitially = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowFavoriteModelsTip(
                 context = context,
                 hasLiveCatalog = hasLiveCatalog,
                 isCustomized = false,
                 shownModelTipThisVisit = shownModelTipThisVisit
             )
-        ) {
+        }
+        if (!canShowInitially) {
             return@LaunchedEffect
         }
         kotlinx.coroutines.delay(750)
+        val liveNow = modelCatalog?.live == true
+        val customizedNow = modelCatalog?.modelPreferences?.customized == true
         if (!showLongPressTip &&
             modelSlidePickerState?.isPresented != true &&
             chipBoundsInRoot.width > 0f &&
-            com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowFavoriteModelsTip(
-                context = context,
-                hasLiveCatalog = modelCatalog?.live == true,
-                isCustomized = modelCatalog?.modelPreferences?.customized == true,
-                shownModelTipThisVisit = shownModelTipThisVisit
-            )
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowFavoriteModelsTip(
+                    context = context,
+                    hasLiveCatalog = liveNow,
+                    isCustomized = customizedNow,
+                    shownModelTipThisVisit = shownModelTipThisVisit
+                )
+            }
         ) {
             com.antigravity.mobile.data.service.DiscoveryTooltipManager.markFavoriteModelsTipSeen(
                 context = context,

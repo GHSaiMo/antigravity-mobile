@@ -3,11 +3,13 @@ package com.antigravity.mobile.data.service
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class DiscoveryTooltipManagerTest {
 
@@ -154,11 +156,72 @@ class DiscoveryTooltipManagerTest {
         )
     }
 
-    private class FakeTipsContext : ContextWrapper(null) {
+    @Test
+    fun `mark tip seen never touches SharedPreferences on calling thread and survives hydration and restart`() {
+        val callerThread = Thread.currentThread()
+        val ctx = FakeTipsContext(forbiddenCallerThread = callerThread)
+
+        // Calling mark* before initial hydration must NOT touch SharedPreferences on caller thread
+        DiscoveryTooltipManager.markModelLongPressTipSeen(ctx)
+        DiscoveryTooltipManager.markFavoriteModelsTipSeen(ctx, markSessionShown = false)
+        assertEquals(0, ctx.callerThreadPrefsOpens.get())
+
+        // Flush background persistence and simulate hydration on a worker thread (e.g. Dispatchers.IO)
+        DiscoveryTooltipManager.flushPendingIoForTest()
+        assertTrue(ctx.backgroundThreadPrefsOpens.get() >= 2)
+
+        // Hydrate on a background thread; in-memory state stays true and caches disk snapshot
+        var seenModel = false
+        var seenFav = false
+        val worker = Thread {
+            seenModel = DiscoveryTooltipManager.hasSeenModelLongPressTip(ctx)
+            seenFav = DiscoveryTooltipManager.hasSeenFavoriteModelsTip(ctx)
+        }
+        worker.start()
+        worker.join()
+        assertTrue(seenModel)
+        assertTrue(seenFav)
+
+        // Once hydrated, subsequent reads hit memory cache with zero SharedPreferences opens
+        val opensBeforeCachedReads = ctx.totalPrefsOpens.get()
+        assertTrue(DiscoveryTooltipManager.hasSeenModelLongPressTip(ctx))
+        assertTrue(DiscoveryTooltipManager.hasSeenFavoriteModelsTip(ctx))
+        assertFalse(DiscoveryTooltipManager.hasSeenWorkspaceFilterTip(ctx))
+        assertEquals(opensBeforeCachedReads, ctx.totalPrefsOpens.get())
+        assertEquals(0, ctx.callerThreadPrefsOpens.get())
+
+        // Simulated process restart reloads persisted flags from SharedPreferences
+        DiscoveryTooltipManager.resetSessionStateForTest()
+        val reloadWorker = Thread {
+            seenModel = DiscoveryTooltipManager.hasSeenModelLongPressTip(ctx)
+            seenFav = DiscoveryTooltipManager.hasSeenFavoriteModelsTip(ctx)
+        }
+        reloadWorker.start()
+        reloadWorker.join()
+        assertTrue(seenModel)
+        assertTrue(seenFav)
+    }
+
+    private class FakeTipsContext(
+        private val forbiddenCallerThread: Thread? = null
+    ) : ContextWrapper(null) {
         private val stores = ConcurrentHashMap<String, InMemorySharedPreferences>()
+        val totalPrefsOpens = AtomicInteger(0)
+        val callerThreadPrefsOpens = AtomicInteger(0)
+        val backgroundThreadPrefsOpens = AtomicInteger(0)
+
         override fun getApplicationContext(): Context = this
-        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences =
-            stores.computeIfAbsent(name ?: "default") { InMemorySharedPreferences() }
+        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences {
+            totalPrefsOpens.incrementAndGet()
+            if (forbiddenCallerThread != null) {
+                if (Thread.currentThread() === forbiddenCallerThread) {
+                    callerThreadPrefsOpens.incrementAndGet()
+                } else {
+                    backgroundThreadPrefsOpens.incrementAndGet()
+                }
+            }
+            return stores.computeIfAbsent(name ?: "default") { InMemorySharedPreferences() }
+        }
     }
 
     private class InMemorySharedPreferences : SharedPreferences {

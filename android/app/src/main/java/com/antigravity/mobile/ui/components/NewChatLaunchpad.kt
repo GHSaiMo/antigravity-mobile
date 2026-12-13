@@ -52,29 +52,135 @@ import com.antigravity.mobile.data.model.WorkflowTemplateRecord
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.rememberHaptic
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import kotlin.random.Random
 
 /** 本地轻量斜杠调用频次记录（作为网关全端历史统计的即时叠加与离线兜底）。 */
 object SlashUsageLocalStore {
     private const val PREF_NAME = "mgy_local_slash_usage_v1"
 
-    fun counts(context: Context): Map<String, Int> {
-        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        val out = HashMap<String, Int>()
-        for ((k, v) in prefs.all) {
-            if (v is Int && v > 0) out[k] = v
+    private val lock = Any()
+    private val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "mgy-slash-usage-io").apply { isDaemon = true }
+    }
+    private val diskCounts = HashMap<String, Int>()
+    private val pendingDeltas = HashMap<String, Int>()
+
+    @Volatile
+    private var loadedFromDisk: Boolean = false
+
+    @Volatile
+    private var snapshot: Map<String, Int> = emptyMap()
+
+    private fun resolveAppContext(context: Context): Context =
+        context.applicationContext ?: context
+
+    private fun rebuildSnapshotLocked(): Map<String, Int> {
+        val merged = HashMap<String, Int>(diskCounts.size + pendingDeltas.size)
+        merged.putAll(diskCounts)
+        for ((k, delta) in pendingDeltas) {
+            if (delta > 0) merged[k] = (merged[k] ?: 0) + delta
         }
-        return out
+        snapshot = merged
+        return merged
     }
 
+    private fun ensureLoadedOnIo(appCtx: Context): Map<String, Int> {
+        if (loadedFromDisk) return snapshot
+        val prefs = appCtx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val fromDisk = HashMap<String, Int>()
+        for ((k, v) in prefs.all) {
+            if (v is Int && v > 0) fromDisk[k] = v
+        }
+        return synchronized(lock) {
+            if (!loadedFromDisk) {
+                diskCounts.clear()
+                diskCounts.putAll(fromDisk)
+                loadedFromDisk = true
+            }
+            rebuildSnapshotLocked()
+        }
+    }
+
+    /** 零磁盘 I/O：返回当前内存快照，可安全用于 Compose 首帧组合。 */
+    fun peekCounts(): Map<String, Int> = snapshot
+
+    /** 在后台单线程 IO 队列水合本地频次并返回最新不可变快照；已水合时零 I/O 直返。 */
+    suspend fun loadCounts(context: Context): Map<String, Int> {
+        if (loadedFromDisk) return snapshot
+        val appCtx = resolveAppContext(context)
+        val deferred = CompletableDeferred<Map<String, Int>>()
+        ioExecutor.execute {
+            try {
+                deferred.complete(ensureLoadedOnIo(appCtx))
+            } catch (t: Throwable) {
+                deferred.completeExceptionally(t)
+            }
+        }
+        return deferred.await()
+    }
+
+    /** 兼容同步调用方（后台线程或单测）；UI 组合阶段请改用 peekCounts() + loadCounts()。 */
+    fun counts(context: Context): Map<String, Int> {
+        if (loadedFromDisk) return snapshot
+        val appCtx = resolveAppContext(context)
+        return ioExecutor.submit<Map<String, Int>> { ensureLoadedOnIo(appCtx) }.get()
+    }
+
+    /** 立即更新内存计数并将持久化投递至后台单线程 IO 队列，避免主线程磁盘读/写触发 StrictMode。 */
     fun record(context: Context, name: String) {
         val clean = name.trim().trimStart('/').lowercase()
         if (clean.isEmpty()) return
-        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        val next = prefs.getInt(clean, 0) + 1
-        prefs.edit().putInt(clean, next).apply()
+        val appCtx = resolveAppContext(context)
+        synchronized(lock) {
+            pendingDeltas[clean] = (pendingDeltas[clean] ?: 0) + 1
+            rebuildSnapshotLocked()
+        }
+        ioExecutor.execute {
+            ensureLoadedOnIo(appCtx)
+            val toPersist: Map<String, Int> = synchronized(lock) {
+                if (pendingDeltas.isEmpty()) {
+                    emptyMap()
+                } else {
+                    val changed = HashMap<String, Int>(pendingDeltas.size)
+                    for ((k, delta) in pendingDeltas) {
+                        if (delta > 0) {
+                            val next = (diskCounts[k] ?: 0) + delta
+                            diskCounts[k] = next
+                            changed[k] = next
+                        }
+                    }
+                    pendingDeltas.clear()
+                    rebuildSnapshotLocked()
+                    changed
+                }
+            }
+            if (toPersist.isNotEmpty()) {
+                val prefs = appCtx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                val editor = prefs.edit()
+                for ((k, value) in toPersist) {
+                    editor.putInt(k, value)
+                }
+                editor.apply()
+            }
+        }
+    }
+
+    internal fun flushPendingIoForTest() {
+        ioExecutor.submit {}.get()
+    }
+
+    internal fun resetForTest() {
+        flushPendingIoForTest()
+        synchronized(lock) {
+            diskCounts.clear()
+            pendingDeltas.clear()
+            loadedFromDisk = false
+            snapshot = emptyMap()
+        }
     }
 }
 

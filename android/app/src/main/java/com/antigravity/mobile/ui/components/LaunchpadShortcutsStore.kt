@@ -404,11 +404,16 @@ fun LaunchpadShortcutConfiguratorSheet(
         }
     }
 
-    val localCounts = remember(context) { SlashUsageLocalStore.counts(context) }
+    val localCounts by produceState(
+        initialValue = SlashUsageLocalStore.peekCounts(),
+        key1 = context
+    ) {
+        value = SlashUsageLocalStore.loadCounts(context)
+    }
     val gatewayByName = remember(slashCommands) { slashCommands.associateBy { it.name.lowercase() } }
     val q = searchQuery.trim().lowercase()
 
-    val candidates = remember(activeTab, q, workflowTemplates, slashCommands, currentLang) {
+    val candidates = remember(activeTab, q, workflowTemplates, slashCommands, currentLang, localCounts) {
         when (activeTab) {
             ConfigPickerTab.WORKFLOW -> workflowTemplates
                 .filter { q.isEmpty() || it.title.lowercase().contains(q) || it.subtitle.lowercase().contains(q) }

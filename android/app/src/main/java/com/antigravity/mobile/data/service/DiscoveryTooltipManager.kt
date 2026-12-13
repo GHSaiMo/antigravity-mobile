@@ -2,6 +2,8 @@ package com.antigravity.mobile.data.service
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.util.WeakHashMap
+import java.util.concurrent.Executors
 
 /**
  * 全生命周期一次性功能发现气泡的状态协调器（跨重连 / 解除配对持久保留，存于独立 SharedPreferences）。
@@ -22,26 +24,116 @@ object DiscoveryTooltipManager {
 
     internal const val MATURITY_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
+    private data class CachedTipState(
+        var loadedFromDisk: Boolean = false,
+        var firstLaunchAtMs: Long = 0L,
+        var modelLongPressTipSeen: Boolean = false,
+        var favoriteModelsTipSeen: Boolean = false,
+        var workspaceFilterTipSeen: Boolean = false,
+        var chatToolsPermissionTipSeen: Boolean = false
+    )
+
+    private val cacheLock = Any()
+    private val stateByContext = WeakHashMap<Context, CachedTipState>()
+    private val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "mgy-discovery-tips-io").apply { isDaemon = true }
+    }
+
     @Volatile
     private var hasShownHomeTipThisSession: Boolean = false
 
     @Volatile
     private var hasShownChatDiscoveryTipThisSession: Boolean = false
 
+    private fun resolveAppContext(context: Context): Context =
+        context.applicationContext ?: context
+
     private fun prefs(context: Context): SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        resolveAppContext(context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun stateForLocked(appCtx: Context): CachedTipState =
+        stateByContext.getOrPut(appCtx) { CachedTipState() }
+
+    /**
+     * 水合并返回状态快照；首次读取由调用方在 Dispatchers.IO 触发，水合后全会话命中内存快照、零磁盘 I/O。
+     */
+    private fun snapshotFor(context: Context): CachedTipState {
+        val appCtx = resolveAppContext(context)
+        synchronized(cacheLock) {
+            val existing = stateByContext[appCtx]
+            if (existing != null && existing.loadedFromDisk) {
+                return existing.copy()
+            }
+        }
+        val sp = prefs(appCtx)
+        val diskFirstLaunch = sp.getLong(KEY_APP_FIRST_LAUNCH_AT_MS, 0L)
+        val diskModelLongPress = sp.getBoolean(KEY_MODEL_LONG_PRESS_TIP, false)
+        val diskFavoriteModels = sp.getBoolean(KEY_FAVORITE_MODELS_TIP, false)
+        val diskWorkspaceFilter = sp.getBoolean(KEY_WORKSPACE_FILTER_TIP, false)
+        val diskChatToolsPerm = sp.getBoolean(KEY_CHAT_TOOLS_PERMISSION_TIP, false)
+        return synchronized(cacheLock) {
+            val state = stateForLocked(appCtx)
+            if (!state.loadedFromDisk) {
+                if (diskFirstLaunch > 0L && (state.firstLaunchAtMs <= 0L || diskFirstLaunch < state.firstLaunchAtMs)) {
+                    state.firstLaunchAtMs = diskFirstLaunch
+                }
+                state.modelLongPressTipSeen = state.modelLongPressTipSeen || diskModelLongPress
+                state.favoriteModelsTipSeen = state.favoriteModelsTipSeen || diskFavoriteModels
+                state.workspaceFilterTipSeen = state.workspaceFilterTipSeen || diskWorkspaceFilter
+                state.chatToolsPermissionTipSeen = state.chatToolsPermissionTipSeen || diskChatToolsPerm
+                state.loadedFromDisk = true
+            }
+            state.copy()
+        }
+    }
+
+    private fun persistBooleanAsync(appCtx: Context, key: String, value: Boolean) {
+        ioExecutor.execute {
+            prefs(appCtx).edit().putBoolean(key, value).apply()
+        }
+    }
+
+    private fun persistFirstLaunchAsync(appCtx: Context, nowMs: Long) {
+        ioExecutor.execute {
+            val sp = prefs(appCtx)
+            if (sp.getLong(KEY_APP_FIRST_LAUNCH_AT_MS, 0L) <= 0L) {
+                sp.edit().putLong(KEY_APP_FIRST_LAUNCH_AT_MS, nowMs).apply()
+            }
+        }
+    }
+
+    internal fun flushPendingIoForTest() {
+        ioExecutor.submit {}.get()
+    }
 
     internal fun resetSessionStateForTest() {
+        flushPendingIoForTest()
+        synchronized(cacheLock) {
+            stateByContext.clear()
+        }
         hasShownHomeTipThisSession = false
         hasShownChatDiscoveryTipThisSession = false
     }
 
     fun ensureFirstLaunchRecorded(context: Context, nowMs: Long = System.currentTimeMillis()): Long {
-        val sp = prefs(context)
-        val existing = sp.getLong(KEY_APP_FIRST_LAUNCH_AT_MS, 0L)
-        if (existing > 0L) return existing
-        sp.edit().putLong(KEY_APP_FIRST_LAUNCH_AT_MS, nowMs).apply()
-        return nowMs
+        val appCtx = resolveAppContext(context)
+        val snap = snapshotFor(appCtx)
+        if (snap.firstLaunchAtMs > 0L) return snap.firstLaunchAtMs
+        var shouldPersist = false
+        val resolved = synchronized(cacheLock) {
+            val state = stateForLocked(appCtx)
+            if (state.firstLaunchAtMs > 0L) {
+                state.firstLaunchAtMs
+            } else {
+                state.firstLaunchAtMs = nowMs
+                shouldPersist = true
+                nowMs
+            }
+        }
+        if (shouldPersist) {
+            persistFirstLaunchAsync(appCtx, resolved)
+        }
+        return resolved
     }
 
     fun isMatureForDiscovery(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
@@ -50,16 +142,16 @@ object DiscoveryTooltipManager {
     }
 
     fun hasSeenModelLongPressTip(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_MODEL_LONG_PRESS_TIP, false)
+        snapshotFor(context).modelLongPressTipSeen
 
     fun hasSeenFavoriteModelsTip(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_FAVORITE_MODELS_TIP, false)
+        snapshotFor(context).favoriteModelsTipSeen
 
     fun hasSeenWorkspaceFilterTip(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_WORKSPACE_FILTER_TIP, false)
+        snapshotFor(context).workspaceFilterTipSeen
 
     fun hasSeenChatToolsPermissionTip(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_CHAT_TOOLS_PERMISSION_TIP, false)
+        snapshotFor(context).chatToolsPermissionTipSeen
 
     /** 首页本次启动若播放了首卡滑动提示动画，占用本次首页教学名额，避免与发现气泡重叠。 */
     fun noteHomeSwipeHintPlayedThisSession() {
@@ -100,27 +192,43 @@ object DiscoveryTooltipManager {
     }
 
     fun markWorkspaceFilterTipSeen(context: Context, markSessionShown: Boolean = false) {
-        prefs(context).edit().putBoolean(KEY_WORKSPACE_FILTER_TIP, true).apply()
+        val appCtx = resolveAppContext(context)
+        synchronized(cacheLock) {
+            stateForLocked(appCtx).workspaceFilterTipSeen = true
+        }
+        persistBooleanAsync(appCtx, KEY_WORKSPACE_FILTER_TIP, true)
         if (markSessionShown) {
             hasShownHomeTipThisSession = true
         }
     }
 
     fun markFavoriteModelsTipSeen(context: Context, markSessionShown: Boolean = false) {
-        prefs(context).edit().putBoolean(KEY_FAVORITE_MODELS_TIP, true).apply()
+        val appCtx = resolveAppContext(context)
+        synchronized(cacheLock) {
+            stateForLocked(appCtx).favoriteModelsTipSeen = true
+        }
+        persistBooleanAsync(appCtx, KEY_FAVORITE_MODELS_TIP, true)
         if (markSessionShown) {
             hasShownChatDiscoveryTipThisSession = true
         }
     }
 
     fun markChatToolsPermissionTipSeen(context: Context, markSessionShown: Boolean = false) {
-        prefs(context).edit().putBoolean(KEY_CHAT_TOOLS_PERMISSION_TIP, true).apply()
+        val appCtx = resolveAppContext(context)
+        synchronized(cacheLock) {
+            stateForLocked(appCtx).chatToolsPermissionTipSeen = true
+        }
+        persistBooleanAsync(appCtx, KEY_CHAT_TOOLS_PERMISSION_TIP, true)
         if (markSessionShown) {
             hasShownChatDiscoveryTipThisSession = true
         }
     }
 
     fun markModelLongPressTipSeen(context: Context) {
-        prefs(context).edit().putBoolean(KEY_MODEL_LONG_PRESS_TIP, true).apply()
+        val appCtx = resolveAppContext(context)
+        synchronized(cacheLock) {
+            stateForLocked(appCtx).modelLongPressTipSeen = true
+        }
+        persistBooleanAsync(appCtx, KEY_MODEL_LONG_PRESS_TIP, true)
     }
 }

@@ -1424,7 +1424,12 @@ private fun WorkflowTemplateEditorContent(
     var showAllSlashPicker by remember { mutableStateOf(false) }
     val promptFocusRequester = remember { FocusRequester() }
 
-    val localUsageCounts = remember(context) { SlashUsageLocalStore.counts(context) }
+    val localUsageCounts by produceState(
+        initialValue = SlashUsageLocalStore.peekCounts(),
+        key1 = context
+    ) {
+        value = SlashUsageLocalStore.loadCounts(context)
+    }
     val quickSlashItems = remember(slashCommands, localUsageCounts) {
         WorkflowTemplateDefaults.quickSlashCandidates(
             commands = slashCommands,
