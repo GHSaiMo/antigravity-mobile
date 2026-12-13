@@ -126,6 +126,8 @@ public final class AppSettings {
     private let activeServerURLKey = "antigravity.active_server_url"
     private let enableLiveActivityKey = "antigravity.enable_live_activity"
     private let liveActivitySummaryVisibilityKey = QuotaWidgetConstants.liveActivitySummaryVisibilityKey
+    private let liveActivityShowStopButtonKey = QuotaWidgetConstants.liveActivityShowStopButtonKey
+    private let liveActivityShowApprovalButtonsKey = QuotaWidgetConstants.liveActivityShowApprovalButtonsKey
     private let enablePushNotificationsKey = "antigravity.enable_push_notifications"
     private let notificationCompleteSoundKey = "antigravity.notification_complete_sound"
     private let notificationActionSoundKey = "antigravity.notification_action_sound"
@@ -594,6 +596,22 @@ public final class AppSettings {
         didSet {
             UserDefaults.standard.set(liveActivitySummaryVisibility.rawValue, forKey: liveActivitySummaryVisibilityKey)
             QuotaWidgetStore.shared.saveLiveActivitySummaryVisibility(liveActivitySummaryVisibility)
+        }
+    }
+
+    /// 灵动岛与锁屏实时活动是否显示停止按钮（默认开启），仅本机生效并双写至 App Group。
+    public var liveActivityShowStopButton: Bool {
+        didSet {
+            UserDefaults.standard.set(liveActivityShowStopButton, forKey: liveActivityShowStopButtonKey)
+            QuotaWidgetStore.shared.saveLiveActivityShowStopButton(liveActivityShowStopButton)
+        }
+    }
+
+    /// 灵动岛与锁屏实时活动是否显示审批按钮（默认开启），仅本机生效并双写至 App Group。
+    public var liveActivityShowApprovalButtons: Bool {
+        didSet {
+            UserDefaults.standard.set(liveActivityShowApprovalButtons, forKey: liveActivityShowApprovalButtonsKey)
+            QuotaWidgetStore.shared.saveLiveActivityShowApprovalButtons(liveActivityShowApprovalButtons)
         }
     }
 
@@ -1953,6 +1971,16 @@ public final class AppSettings {
         self.liveActivitySummaryVisibility = savedSummaryVisibility
         UserDefaults.standard.set(savedSummaryVisibility.rawValue, forKey: QuotaWidgetConstants.liveActivitySummaryVisibilityKey)
         QuotaWidgetStore.shared.saveLiveActivitySummaryVisibility(savedSummaryVisibility)
+        let savedShowStopButton = (UserDefaults.standard.object(forKey: QuotaWidgetConstants.liveActivityShowStopButtonKey) as? Bool)
+            ?? QuotaWidgetStore.shared.loadLiveActivityShowStopButton()
+        self.liveActivityShowStopButton = savedShowStopButton
+        UserDefaults.standard.set(savedShowStopButton, forKey: QuotaWidgetConstants.liveActivityShowStopButtonKey)
+        QuotaWidgetStore.shared.saveLiveActivityShowStopButton(savedShowStopButton)
+        let savedShowApprovalButtons = (UserDefaults.standard.object(forKey: QuotaWidgetConstants.liveActivityShowApprovalButtonsKey) as? Bool)
+            ?? QuotaWidgetStore.shared.loadLiveActivityShowApprovalButtons()
+        self.liveActivityShowApprovalButtons = savedShowApprovalButtons
+        UserDefaults.standard.set(savedShowApprovalButtons, forKey: QuotaWidgetConstants.liveActivityShowApprovalButtonsKey)
+        QuotaWidgetStore.shared.saveLiveActivityShowApprovalButtons(savedShowApprovalButtons)
         let savedPush = UserDefaults.standard.object(forKey: enablePushNotificationsKey) as? Bool ?? true
         self.enablePushNotifications = savedPush
         let savedCompleteSound = UserDefaults.standard.string(forKey: notificationCompleteSoundKey).flatMap { $0.isEmpty ? nil : $0 } ?? "glass"

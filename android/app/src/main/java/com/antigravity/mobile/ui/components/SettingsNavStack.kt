@@ -12,6 +12,7 @@ internal enum class SettingsSubpage {
     INPUT_INTERACTION,
     FILES_AND_STORAGE,
     AGENT_PERMISSIONS,
+    LIVE_ACTIVITIES,
     NOTIFICATION_ALERTS,
     DESKTOP_APPROVAL_STRATEGY,
     EXTERNAL_PUSH_CHANNELS,
@@ -35,6 +36,7 @@ internal enum class SettingsSubpage {
             INPUT_INTERACTION -> "输入与交互".loc
             FILES_AND_STORAGE -> "文件与存储".loc
             AGENT_PERMISSIONS -> "Agent 权限模式".loc
+            LIVE_ACTIVITIES -> "实时活动".loc
             NOTIFICATION_ALERTS -> "提醒内容".loc
             DESKTOP_APPROVAL_STRATEGY -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Approvals While Active"

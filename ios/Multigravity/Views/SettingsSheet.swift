@@ -423,18 +423,21 @@ public struct SettingsSheet: View {
                             }
                     }
 
-                    Toggle(isOn: $settings.enableLiveActivities) {
-                        Text("灵动岛与实时活动")
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.84)
-                    }
-                        .onChange(of: settings.enableLiveActivities) { _, enabled in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            if !enabled {
-                                ActivityManager.shared.endAllActivities(finalStatus: "CANCELLED", dismissalPolicy: .immediate)
-                            }
-                            pushManager.syncPreferencesWithGateway()
+                    NavigationLink {
+                        LiveActivitySettingsView()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("灵动岛与实时活动")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.84)
+                                .layoutPriority(1)
+                            Spacer(minLength: 6)
+                            Text(settings.enableLiveActivities ? String(localized: "已启用") : String(localized: "已关闭"))
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
                         }
+                    }
 
                     NavigationLink {
                         NotificationAlertsSettingsView()
@@ -2068,40 +2071,6 @@ private struct NotificationAlertsSettingsView: View {
             }
 
             Section(
-                header: Text("实时活动与灵动岛"),
-                footer: Text(settings.liveActivitySummaryVisibility.footerDescription)
-            ) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 6) {
-                        Text("标题与摘要显示")
-                        Spacer()
-                        if settings.liveActivitySummaryVisibility == .always {
-                            Text("默认")
-                                .font(.caption2.weight(.medium))
-                                .foregroundColor(.indigo)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.indigo.opacity(0.12))
-                                .clipShape(Capsule())
-                        }
-                    }
-
-                    Picker("标题与摘要显示", selection: $settings.liveActivitySummaryVisibility) {
-                        ForEach(LiveActivitySummaryVisibility.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .onChange(of: settings.liveActivitySummaryVisibility) { _, _ in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-
-            Section(
                 header: Text("外部推送"),
                 footer: Text("配置保存在本机网关，支持与 APNs / FCM 并行送达；未配置时完全不影响既有推送。")
             ) {
@@ -2344,6 +2313,103 @@ private extension LiveActivitySummaryVisibility {
         case .never:
             return String(localized: "锁屏实时活动与灵动岛均仅展示通用状态与步数，隐藏会话标题、命令与摘要，待审批操作需进入 App 确认。仅在本机生效。")
         }
+    }
+}
+
+// MARK: - 灵动岛与实时活动二级页
+
+private struct LiveActivitySettingsView: View {
+    @State private var settings = AppSettings.shared
+    @State private var pushManager = PushNotificationManager.shared
+
+    var body: some View {
+        Form {
+            Section(
+                footer: Text("在灵动岛和锁屏上显示任务进展及后台命令。")
+            ) {
+                Toggle(isOn: $settings.enableLiveActivities) {
+                    Text("灵动岛与实时活动")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.84)
+                }
+                .onChange(of: settings.enableLiveActivities) { _, enabled in
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    if !enabled {
+                        ActivityManager.shared.endAllActivities(finalStatus: "CANCELLED", dismissalPolicy: .immediate)
+                    }
+                    pushManager.syncPreferencesWithGateway()
+                }
+            }
+
+            if settings.enableLiveActivities {
+                Section(
+                    footer: Text(settings.liveActivitySummaryVisibility.footerDescription)
+                ) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Text("标题与摘要显示")
+                            Spacer()
+                            if settings.liveActivitySummaryVisibility == .always {
+                                Text("默认")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundColor(.indigo)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.indigo.opacity(0.12))
+                                    .clipShape(Capsule())
+                            }
+                        }
+
+                        Picker("标题与摘要显示", selection: $settings.liveActivitySummaryVisibility) {
+                            ForEach(LiveActivitySummaryVisibility.allCases) { mode in
+                                Text(mode.displayName).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .onChange(of: settings.liveActivitySummaryVisibility) { _, _ in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+
+                Section(
+                    header: Text("快捷操作按钮"),
+                    footer: Text("关闭后，锁屏实时活动与灵动岛将不显示对应按钮也无法快捷操作，轻点卡片直接进入会话。")
+                ) {
+                    Toggle(isOn: $settings.liveActivityShowStopButton) {
+                        Text("显示停止按钮")
+                    }
+                    .onChange(of: settings.liveActivityShowStopButton) { _, _ in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
+                    }
+
+                    Toggle(isOn: $settings.liveActivityShowApprovalButtons) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("显示审批按钮")
+                            if settings.liveActivitySummaryVisibility == .never {
+                                Text("当前已隐藏全部摘要，待审批将统一进入 App 确认。")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            } else if settings.liveActivitySummaryVisibility == .lockScreenHidden {
+                                Text("当前已隐藏锁屏摘要，审批按钮仅在灵动岛展开态显示。")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                    .onChange(of: settings.liveActivityShowApprovalButtons) { _, _ in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
+                    }
+                }
+            }
+        }
+        .navigationTitle(String(localized: "灵动岛与实时活动"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -3961,9 +4027,10 @@ extension SettingsSheet {
                 ("perm", String(localized: "Agent 权限模式"), "permission preset request review auto turbo sandbox 权限 审批 沙箱 全自动"),
                 ("mcp", String(localized: "MCP 工具与技能看板"), "mcp skills plugins automations 技能 插件 定时任务"),
                 ("ai", String(localized: "AI 辅助与生命周期 Hooks"), "ai assist hooks prompt rehydrate engine api key 钩子 回灌 提示词 智能辅助 推理引擎"),
+                ("liveActivity", String(localized: "灵动岛与实时活动"), "live activity dynamic island lock screen stop approve button summary 灵动岛 实时活动 锁屏 停止 审批 按钮 标题 摘要"),
                 ("alerts", String(localized: "提醒内容"), ExternalPushChannelType.isSimplifiedChineseLocale
-                    ? "notification alert push live activity bark feishu dingtalk webhook 通知 提醒 推送 灵动岛 外部推送 飞书 钉钉"
-                    : "notification alert push live activity telegram discord slack webhook 通知 提醒 推送 外部推送"),
+                    ? "notification alert push bark feishu dingtalk webhook 通知 提醒 推送 外部推送 飞书 钉钉"
+                    : "notification alert push telegram discord slack webhook 通知 提醒 推送 外部推送"),
                 ("sounds", String(localized: "通知提示音"), "sound ringtone audio 提示音 声音 铃声"),
                 ("network", String(localized: "网络连接与诊断"), "network lan custom url probe diagnostics 网络 诊断 局域网 测速"),
                 ("files", String(localized: "文件与存储"), "files storage cache preview download 文件 存储 缓存 预览 下载"),
@@ -4009,6 +4076,10 @@ extension SettingsSheet {
                     case "mcp":
                         Button(item.title) { showMcpSkillsSheet = true }
                             .foregroundColor(.primary)
+                    case "liveActivity":
+                        NavigationLink(item.title) {
+                            LiveActivitySettingsView()
+                        }
                     case "alerts":
                         NavigationLink(item.title) {
                             NotificationAlertsSettingsView()

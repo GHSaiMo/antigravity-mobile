@@ -65,6 +65,10 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
         guard !cascadeId.isEmpty else {
             return .result()
         }
+        guard QuotaWidgetStore.shared.loadLiveActivityShowApprovalButtons() else {
+            ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
+            return .result()
+        }
         async let activityHydration: Void = ActivityManager.shared.ensureHydrated()
         let targetCtx = resolveIntentGatewayContext(gatewayId: gatewayId, cascadeId: cascadeId)
         let snap: FetchMessagesResult?
@@ -314,6 +318,10 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
         guard !cascadeId.isEmpty else {
             return .result()
         }
+        guard QuotaWidgetStore.shared.loadLiveActivityShowApprovalButtons() else {
+            ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
+            return .result()
+        }
         async let activityHydration: Void = ActivityManager.shared.ensureHydrated()
         let targetCtx = resolveIntentGatewayContext(gatewayId: gatewayId, cascadeId: cascadeId)
         let snap: FetchMessagesResult?
@@ -508,6 +516,10 @@ nonisolated public struct StopAgentRunIntent: LiveActivityIntent {
     public func perform() async throws -> some IntentResult {
         #if !ACTIVITY_EXTENSION
         guard !cascadeId.isEmpty else {
+            return .result()
+        }
+        guard QuotaWidgetStore.shared.loadLiveActivityShowStopButton() else {
+            ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
             return .result()
         }
         async let activityHydration: Void = ActivityManager.shared.ensureHydrated()

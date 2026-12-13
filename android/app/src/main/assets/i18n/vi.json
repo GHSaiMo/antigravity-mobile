@@ -3244,5 +3244,9 @@
   "选择包含配对二维码的截图或图片": "Chọn ảnh chụp màn hình hoặc hình ảnh chứa mã QR ghép nối",
   "实时活动权限": "Quyền Cập nhật trực tiếp",
   "系统「实时活动」未开启，点击前往系统设置开启": "Cập nhật trực tiếp đang tắt trong cài đặt hệ thống. Chạm để bật.",
-  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Nhận cảnh báo phê duyệt, tác vụ và hạn mức trên màn hình khóa, khay thông báo và Cập nhật trực tiếp, với danh mục và âm báo tùy chỉnh."
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Nhận cảnh báo phê duyệt, tác vụ và hạn mức trên màn hình khóa, khay thông báo và Cập nhật trực tiếp, với danh mục và âm báo tùy chỉnh.",
+  "快捷操作按钮": "Nút thao tác nhanh",
+  "显示停止按钮": "Hiển thị nút Dừng",
+  "显示审批按钮": "Hiển thị nút Phê duyệt",
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Khi tắt, các nút tương ứng sẽ bị ẩn và vô hiệu hóa trên thông báo và thẻ trạng thái Hoạt động trực tiếp; chạm vào thông báo để vào thẳng hội thoại."
 }

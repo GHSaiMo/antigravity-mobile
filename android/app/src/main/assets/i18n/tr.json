@@ -3244,5 +3244,9 @@
   "选择包含配对二维码的截图或图片": "Eşleştirme QR kodunu içeren bir ekran görüntüsü veya görsel seçin",
   "实时活动权限": "Canlı Güncelleme İzni",
   "系统「实时活动」未开启，点击前往系统设置开启": "Sistem ayarlarında Canlı Güncellemeler kapalı. Açmak için dokunun.",
-  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Kilit ekranında, bildirim panelinde ve Canlı Güncellemeler'de onay, görev ve kota uyarıları alın; uyarı türlerini ve sesleri özelleştirin."
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Kilit ekranında, bildirim panelinde ve Canlı Güncellemeler'de onay, görev ve kota uyarıları alın; uyarı türlerini ve sesleri özelleştirin.",
+  "快捷操作按钮": "Hızlı İşlem Düğmeleri",
+  "显示停止按钮": "Durdur Düğmesini Göster",
+  "显示审批按钮": "Onay Düğmelerini Göster",
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Kapatıldığında ilgili düğmeler Canlı Güncelleme bildirimlerinde ve durum çubuğunda gizlenir ve devre dışı kalır; bildirime dokunarak doğrudan sohbete girebilirsiniz."
 }

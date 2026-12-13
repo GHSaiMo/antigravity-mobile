@@ -3244,5 +3244,9 @@
   "选择包含配对二维码的截图或图片": "Selecciona una captura o imagen con el código QR de vinculación",
   "实时活动权限": "Permiso de actualizaciones en vivo",
   "系统「实时活动」未开启，点击前往系统设置开启": "Las actualizaciones en vivo están desactivadas en el sistema. Toca para activarlas.",
-  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Recibe alertas de aprobación, tareas y cuota en la pantalla de bloqueo, el panel de notificaciones y las actualizaciones en vivo, con categorías y sonidos propios."
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Recibe alertas de aprobación, tareas y cuota en la pantalla de bloqueo, el panel de notificaciones y las actualizaciones en vivo, con categorías y sonidos propios.",
+  "快捷操作按钮": "Botones de acción rápida",
+  "显示停止按钮": "Mostrar botón Detener",
+  "显示审批按钮": "Mostrar botones de aprobación",
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Al desactivarlo, los botones correspondientes se ocultan y deshabilitan en las notificaciones y chips en vivo; toca la notificación para abrir directamente la conversación."
 }

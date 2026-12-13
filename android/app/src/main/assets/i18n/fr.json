@@ -3244,5 +3244,9 @@
   "选择包含配对二维码的截图或图片": "Sélectionnez une capture ou image contenant le code QR d'appairage",
   "实时活动权限": "Autorisation des mises à jour en direct",
   "系统「实时活动」未开启，点击前往系统设置开启": "Les mises à jour en direct sont désactivées dans le système. Appuyez pour les activer.",
-  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Recevez les alertes d'approbation, de tâches et de quota sur l'écran verrouillé, dans les notifications et via les mises à jour en direct, avec catégories et sons personnalisés."
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Recevez les alertes d'approbation, de tâches et de quota sur l'écran verrouillé, dans les notifications et via les mises à jour en direct, avec catégories et sons personnalisés.",
+  "快捷操作按钮": "Boutons d’action rapide",
+  "显示停止按钮": "Afficher le bouton Arrêter",
+  "显示审批按钮": "Afficher les boutons d’approbation",
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Une fois désactivé, les boutons correspondants sont masqués et inactifs dans les notifications et badges en direct ; touchez la notification pour ouvrir directement la conversation."
 }

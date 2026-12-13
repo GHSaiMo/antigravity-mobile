@@ -212,4 +212,19 @@ class SettingsNavStackTest {
         assertTrue(toggled.muteAppPushWhenExternalActive)
         assertEquals(supportedOff.enabledCount, toggled.enabledCount)
     }
+
+    @Test
+    fun liveActivitiesSubpagePushesFromMainAndPopsBackToMain() {
+        val stack = SettingsNavStack().push(SettingsSubpage.LIVE_ACTIVITIES)
+        assertEquals(listOf(SettingsSubpage.MAIN, SettingsSubpage.LIVE_ACTIVITIES), stack.entries)
+        assertEquals(SettingsSubpage.LIVE_ACTIVITIES, stack.current)
+        assertEquals(SettingsSubpage.MAIN, stack.parent)
+        assertEquals(SettingsSubpage.MAIN.title, stack.backLabelFor(1))
+        assertEquals(stack, stack.push(SettingsSubpage.LIVE_ACTIVITIES))
+
+        val popBack = stack.pop()
+        assertFalse(popBack.shouldDismissSheet)
+        assertEquals(SettingsSubpage.LIVE_ACTIVITIES, popBack.poppedPage)
+        assertEquals(SettingsSubpage.MAIN, popBack.nextStack.current)
+    }
 }

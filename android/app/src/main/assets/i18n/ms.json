@@ -3244,5 +3244,9 @@
   "选择包含配对二维码的截图或图片": "Pilih tangkapan skrin atau imej yang mengandungi kod QR gandingan",
   "实时活动权限": "Kebenaran Kemas Kini Langsung",
   "系统「实时活动」未开启，点击前往系统设置开启": "Kemas Kini Langsung dimatikan dalam tetapan sistem. Ketik untuk mengaktifkan.",
-  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Terima amaran kelulusan, tugas dan kuota pada skrin kunci, ruang pemberitahuan dan Kemas Kini Langsung dengan kategori serta bunyi tersuai."
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Terima amaran kelulusan, tugas dan kuota pada skrin kunci, ruang pemberitahuan dan Kemas Kini Langsung dengan kategori serta bunyi tersuai.",
+  "快捷操作按钮": "Butang Tindakan Pantas",
+  "显示停止按钮": "Papar Butang Hentikan",
+  "显示审批按钮": "Papar Butang Kelulusan",
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Apabila dimatikan, butang berkenaan disembunyikan dan dinyahdayakan pada pemberitahuan dan cip Kemas Kini Langsung. Ketik pemberitahuan untuk terus membuka perbualan."
 }

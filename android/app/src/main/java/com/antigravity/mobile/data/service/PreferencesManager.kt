@@ -1442,6 +1442,28 @@ class PreferencesManager internal constructor(
             _liveActivitySummaryVisibilityFlow.value = normalized
         }
 
+    /** 实时活动通知与胶囊是否显示停止按钮（默认开启；关闭后不显示也无法快捷操作） */
+    var liveActivityShowStopButton: Boolean
+        get() = prefs.getBoolean(KEY_LIVE_ACTIVITY_SHOW_STOP_BUTTON, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_LIVE_ACTIVITY_SHOW_STOP_BUTTON, value).apply()
+            _liveActivityShowStopButtonFlow.value = value
+        }
+
+    private val _liveActivityShowStopButtonFlow = MutableStateFlow(liveActivityShowStopButton)
+    val liveActivityShowStopButtonFlow: StateFlow<Boolean> = _liveActivityShowStopButtonFlow.asStateFlow()
+
+    /** 实时活动通知与胶囊是否显示审批按钮（默认开启；关闭后不显示也无法快捷操作） */
+    var liveActivityShowApprovalButtons: Boolean
+        get() = prefs.getBoolean(KEY_LIVE_ACTIVITY_SHOW_APPROVAL_BUTTONS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_LIVE_ACTIVITY_SHOW_APPROVAL_BUTTONS, value).apply()
+            _liveActivityShowApprovalButtonsFlow.value = value
+        }
+
+    private val _liveActivityShowApprovalButtonsFlow = MutableStateFlow(liveActivityShowApprovalButtons)
+    val liveActivityShowApprovalButtonsFlow: StateFlow<Boolean> = _liveActivityShowApprovalButtonsFlow.asStateFlow()
+
     var enableVoiceMode: Boolean
         get() = prefs.getBoolean(KEY_ENABLE_VOICE_MODE, false)
         set(value) {
@@ -2599,6 +2621,8 @@ class PreferencesManager internal constructor(
         _notificationActionSoundFlow.value = DEFAULT_ACTION_SOUND
         _notificationErrorSoundFlow.value = DEFAULT_ERROR_SOUND
         _liveActivitySummaryVisibilityFlow.value = SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN
+        _liveActivityShowStopButtonFlow.value = true
+        _liveActivityShowApprovalButtonsFlow.value = true
         _conversationSortOrderFlow.value = SORT_ORDER_RECENT
         _gatewayPlatformFlow.value = null
         _gatewayBaseUrlFlow.value = null
@@ -2789,6 +2813,8 @@ class PreferencesManager internal constructor(
         const val DEFAULT_ACTION_SOUND = "alarm"
         const val DEFAULT_ERROR_SOUND = "suspense"
         private const val KEY_LIVE_ACTIVITY_SUMMARY_VISIBILITY = "live_activity_summary_visibility"
+        const val KEY_LIVE_ACTIVITY_SHOW_STOP_BUTTON = "live_activity_show_stop_button"
+        const val KEY_LIVE_ACTIVITY_SHOW_APPROVAL_BUTTONS = "live_activity_show_approval_buttons"
         const val SUMMARY_VISIBILITY_ALWAYS = "always"
         const val SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN = "lockScreenHidden"
         const val SUMMARY_VISIBILITY_NEVER = "never"

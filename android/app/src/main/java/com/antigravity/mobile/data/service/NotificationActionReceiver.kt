@@ -56,6 +56,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
                     when (action) {
                         ACTION_APPROVE -> {
+                            if (alertNotifId == 0 && !prefs.liveActivityShowApprovalButtons) {
+                                liveMgr.refreshActiveActivitiesForDisplayPreference()
+                                return@withTimeout
+                            }
                             val snap = (if (targetCtx != null) {
                                 apiClient.fetchMessages(cascadeId, limit = 5, context = targetCtx)
                             } else {
@@ -225,6 +229,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     }
 
                     ACTION_REJECT -> {
+                        if (alertNotifId == 0 && !prefs.liveActivityShowApprovalButtons) {
+                            liveMgr.refreshActiveActivitiesForDisplayPreference()
+                            return@withTimeout
+                        }
                         val snap = (if (targetCtx != null) {
                             apiClient.fetchMessages(cascadeId, limit = 5, context = targetCtx)
                         } else {
@@ -328,6 +336,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     }
 
                         ACTION_STOP -> {
+                            if (alertNotifId == 0 && !prefs.liveActivityShowStopButton) {
+                                liveMgr.refreshActiveActivitiesForDisplayPreference()
+                                return@withTimeout
+                            }
                             if (targetCtx != null) {
                                 apiClient.cancelInvocation(cascadeId, killBackgroundTasks = true, context = targetCtx)
                             } else {

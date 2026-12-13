@@ -85,6 +85,39 @@ class NotificationPreferencesSeparationTest {
     }
 
     @Test
+    fun liveActivityActionButtonToggles_defaultOnPersistIndependentlyAndResetOnClear() {
+        val ctx = FakeAppContext(tempFolder.newFolder("live-action-buttons"))
+        val prefs = PreferencesManager(ctx)
+
+        assertTrue(prefs.liveActivityShowStopButton)
+        assertTrue(prefs.liveActivityShowStopButtonFlow.value)
+        assertTrue(prefs.liveActivityShowApprovalButtons)
+        assertTrue(prefs.liveActivityShowApprovalButtonsFlow.value)
+
+        prefs.liveActivityShowStopButton = false
+        assertFalse(prefs.liveActivityShowStopButton)
+        assertFalse(prefs.liveActivityShowStopButtonFlow.value)
+        assertTrue(prefs.liveActivityShowApprovalButtons)
+        assertTrue(prefs.liveActivityShowApprovalButtonsFlow.value)
+
+        prefs.liveActivityShowApprovalButtons = false
+        assertFalse(prefs.liveActivityShowApprovalButtons)
+        assertFalse(prefs.liveActivityShowApprovalButtonsFlow.value)
+
+        // Persists across restart
+        val reloaded = PreferencesManager(ctx)
+        assertFalse(reloaded.liveActivityShowStopButton)
+        assertFalse(reloaded.liveActivityShowApprovalButtons)
+
+        // clear() restores both switches to default-on
+        reloaded.clear()
+        assertTrue(reloaded.liveActivityShowStopButton)
+        assertTrue(reloaded.liveActivityShowStopButtonFlow.value)
+        assertTrue(reloaded.liveActivityShowApprovalButtons)
+        assertTrue(reloaded.liveActivityShowApprovalButtonsFlow.value)
+    }
+
+    @Test
     fun unifiedLiveUpdatesTerminology_isConsistentAcrossLocales() {
         L10n.setLanguagePreference("zh")
         assertEquals("通知与实时活动", "通知与实时活动".loc)

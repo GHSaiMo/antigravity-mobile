@@ -86,7 +86,10 @@ class LiveActivityNotificationManager(
         val hasPendingAction: Boolean,
         val isHighRiskAction: Boolean,
         val pendingStepIndex: Int?,
-        val isPromoted: Boolean = false
+        val isPromoted: Boolean = false,
+        val privacyMode: String = PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN,
+        val showStopButton: Boolean = true,
+        val showApprovalButtons: Boolean = true
     )
 
     @Volatile private var activeCascadeId: String? = null
@@ -228,6 +231,10 @@ class LiveActivityNotificationManager(
             requestPromoted = effectivePromoted
         )
         lastBuiltNotifications[cascadeId] = notification
+        val currentPrivacyMode = prefs?.liveActivitySummaryVisibility
+            ?: PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN
+        val currentShowStop = prefs?.liveActivityShowStopButton ?: true
+        val currentShowApproval = prefs?.liveActivityShowApprovalButtons ?: true
         lastPublishedSignatures[cascadeId] = ActivityNotificationSignature(
             title = state.title,
             status = state.status,
@@ -237,7 +244,10 @@ class LiveActivityNotificationManager(
             hasPendingAction = state.hasPendingAction,
             isHighRiskAction = state.isHighRiskAction,
             pendingStepIndex = state.pendingStepIndex,
-            isPromoted = effectivePromoted
+            isPromoted = effectivePromoted,
+            privacyMode = currentPrivacyMode,
+            showStopButton = currentShowStop,
+            showApprovalButtons = currentShowApproval
         )
         lastPublishedAtMs[cascadeId] = System.currentTimeMillis()
         try {
@@ -248,6 +258,25 @@ class LiveActivityNotificationManager(
                 promotionCheckRunnables.remove(notifId)?.let { handler.removeCallbacks(it) }
             }
         } catch (_: SecurityException) {}
+    }
+
+    /**
+     * Immediately republishes all active Live Activity notifications after local display
+     * preferences (summary visibility or quick-action button toggles) change.
+     */
+    fun refreshActiveActivitiesForDisplayPreference() {
+        val snapshot: List<Triple<String, ActivityRenderState, Boolean>>
+        synchronized(activeStateLock) {
+            if (activeCascadeIds.isEmpty()) return
+            val promoted = promotedCascadeId
+            snapshot = activeCascadeIds.mapNotNull { cid ->
+                val state = latestRenderStates[cid] ?: return@mapNotNull null
+                Triple(cid, state, promoted == cid)
+            }
+        }
+        for ((cid, state, requestPromoted) in snapshot) {
+            republishCachedActivity(cid, state, requestPromoted = requestPromoted)
+        }
     }
 
     private fun schedulePromotionInspection(notifId: Int) {
@@ -525,6 +554,9 @@ class LiveActivityNotificationManager(
             redactedActionText
         }
 
+        val showStopButton = prefs?.liveActivityShowStopButton ?: true
+        val showApprovalButtons = prefs?.liveActivityShowApprovalButtons ?: true
+
         if (requestPromoted && Build.VERSION.SDK_INT >= LiveUpdateSupport.MIN_LIVE_UPDATE_SDK) {
             return LiveUpdateSupport.buildPromotedOngoingNotification(
                 context = context,
@@ -542,7 +574,9 @@ class LiveActivityNotificationManager(
                 hasPendingAction = hasPendingAction,
                 isHighRiskAction = isHighRiskAction,
                 cascadeId = cascadeId,
-                pendingStepIndex = pendingStepIndex
+                pendingStepIndex = pendingStepIndex,
+                showStopButton = showStopButton,
+                showApprovalButtons = showApprovalButtons
             )
         }
 
@@ -566,43 +600,47 @@ class LiveActivityNotificationManager(
             .setPriority(NotificationCompat.PRIORITY_LOW)
 
         if (hasPendingAction) {
-            if (isHighRiskAction) {
-                builder.addAction(0, "打开核验".loc, pendingIntent)
-            } else {
+            if (showApprovalButtons) {
+                if (isHighRiskAction) {
+                    builder.addAction(0, "打开核验".loc, pendingIntent)
+                } else {
+                    builder.addAction(
+                        NotificationActionReceiver.buildAuthenticatedAction(
+                            title = "允许".loc,
+                            pendingIntent = NotificationActionReceiver.buildPendingIntent(
+                                context,
+                                NotificationActionReceiver.ACTION_APPROVE,
+                                cascadeId,
+                                expectedStepIndex = pendingStepIndex
+                            )
+                        )
+                    )
+                }
                 builder.addAction(
                     NotificationActionReceiver.buildAuthenticatedAction(
-                        title = "允许".loc,
+                        title = "拒绝".loc,
                         pendingIntent = NotificationActionReceiver.buildPendingIntent(
                             context,
-                            NotificationActionReceiver.ACTION_APPROVE,
+                            NotificationActionReceiver.ACTION_REJECT,
                             cascadeId,
                             expectedStepIndex = pendingStepIndex
                         )
                     )
                 )
             }
-            builder.addAction(
-                NotificationActionReceiver.buildAuthenticatedAction(
-                    title = "拒绝".loc,
-                    pendingIntent = NotificationActionReceiver.buildPendingIntent(
-                        context,
-                        NotificationActionReceiver.ACTION_REJECT,
-                        cascadeId,
-                        expectedStepIndex = pendingStepIndex
-                    )
-                )
-            )
         } else if (LiveActivityStatusHelper.isStatusRunning(status)) {
-            builder.addAction(
-                NotificationActionReceiver.buildAuthenticatedAction(
-                    title = "停止".loc,
-                    pendingIntent = NotificationActionReceiver.buildPendingIntent(
-                        context,
-                        NotificationActionReceiver.ACTION_STOP,
-                        cascadeId
+            if (showStopButton) {
+                builder.addAction(
+                    NotificationActionReceiver.buildAuthenticatedAction(
+                        title = "停止".loc,
+                        pendingIntent = NotificationActionReceiver.buildPendingIntent(
+                            context,
+                            NotificationActionReceiver.ACTION_STOP,
+                            cascadeId
+                        )
                     )
                 )
-            )
+            }
         }
 
         return builder.build()
@@ -732,6 +770,10 @@ class LiveActivityNotificationManager(
             republishCachedActivity(oldCid, oldState, requestPromoted = false)
         }
 
+        val currentPrivacyMode = prefs?.liveActivitySummaryVisibility
+            ?: PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN
+        val currentShowStop = prefs?.liveActivityShowStopButton ?: true
+        val currentShowApproval = prefs?.liveActivityShowApprovalButtons ?: true
         val signature = ActivityNotificationSignature(
             title = resolvedNotifTitle,
             status = status,
@@ -741,7 +783,10 @@ class LiveActivityNotificationManager(
             hasPendingAction = hasPendingAction,
             isHighRiskAction = isHighRiskAction,
             pendingStepIndex = effectivePendingStepIndex,
-            isPromoted = isPromoted
+            isPromoted = isPromoted,
+            privacyMode = currentPrivacyMode,
+            showStopButton = currentShowStop,
+            showApprovalButtons = currentShowApproval
         )
         val prevSignature = lastPublishedSignatures[cascadeId]
         val prevPublishedAt = lastPublishedAtMs[cascadeId] ?: 0L
@@ -753,11 +798,17 @@ class LiveActivityNotificationManager(
             )
         val isStatusTransition = prevSignature != null && prevSignature.status != status
         val isPromotionTransition = prevSignature != null && prevSignature.isPromoted != isPromoted
+        val isPreferenceTransition = prevSignature != null && (
+            prevSignature.privacyMode != currentPrivacyMode ||
+                prevSignature.showStopButton != currentShowStop ||
+                prevSignature.showApprovalButtons != currentShowApproval
+            )
         val isDuplicate = !isFirstStart && prevSignature == signature
         val isThrottled = !isFirstStart &&
             !isApprovalTransition &&
             !isStatusTransition &&
             !isPromotionTransition &&
+            !isPreferenceTransition &&
             (nowMs - prevPublishedAt) < NOTIFICATION_UPDATE_MIN_INTERVAL_MS
 
         if (isDuplicate || isThrottled) {

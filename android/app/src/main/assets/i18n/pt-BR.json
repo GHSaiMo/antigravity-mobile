@@ -3244,5 +3244,9 @@
   "选择包含配对二维码的截图或图片": "Selecione uma captura de tela ou imagem com o QR Code de pareamento",
   "实时活动权限": "Permissão de Atualizações ao Vivo",
   "系统「实时活动」未开启，点击前往系统设置开启": "As Atualizações ao Vivo estão desativadas nas configurações do sistema. Toque para ativar.",
-  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Receba alertas de aprovação, tarefas e cota na tela de bloqueio, na barra de notificações e nas Atualizações ao Vivo, com categorias e sons personalizados."
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Receba alertas de aprovação, tarefas e cota na tela de bloqueio, na barra de notificações e nas Atualizações ao Vivo, com categorias e sons personalizados.",
+  "快捷操作按钮": "Botões de Ação Rápida",
+  "显示停止按钮": "Mostrar Botão Parar",
+  "显示审批按钮": "Mostrar Botões de Aprovação",
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Quando desativado, os botões correspondentes ficam ocultos e inativos nas notificações e chips de Atividades ao Vivo. Toque na notificação para abrir a conversa diretamente."
 }

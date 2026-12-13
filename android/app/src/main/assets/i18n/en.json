@@ -3244,5 +3244,9 @@
   "选择包含配对二维码的截图或图片": "Pick a screenshot or image containing the pairing QR code",
   "实时活动权限": "Live Updates Permission",
   "系统「实时活动」未开启，点击前往系统设置开启": "Live Updates are off in system settings. Tap to enable.",
-  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Receive approval, task, and quota alerts on the Lock Screen, notification shade, and Live Updates, with custom alert types and sounds."
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Receive approval, task, and quota alerts on the Lock Screen, notification shade, and Live Updates, with custom alert types and sounds.",
+  "快捷操作按钮": "Quick Action Buttons",
+  "显示停止按钮": "Show Stop Button",
+  "显示审批按钮": "Show Approval Buttons",
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "When turned off, the corresponding buttons are hidden and disabled on Live Update notifications and status chips. Tap the notification to open the conversation directly."
 }

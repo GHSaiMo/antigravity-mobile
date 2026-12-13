@@ -237,7 +237,9 @@ object LiveUpdateSupport {
         hasPendingAction: Boolean,
         isHighRiskAction: Boolean,
         cascadeId: String,
-        pendingStepIndex: Int?
+        pendingStepIndex: Int?,
+        showStopButton: Boolean = true,
+        showApprovalButtons: Boolean = true
     ): Notification {
         val shortChipText = formatShortCriticalText(
             hasPendingAction = hasPendingAction,
@@ -288,21 +290,35 @@ object LiveUpdateSupport {
         }
 
         if (hasPendingAction) {
-            if (isHighRiskAction) {
-                builder.addAction(
-                    NotificationActionReceiver.buildPlatformAuthenticatedAction(
-                        title = "打开核验".loc,
-                        pendingIntent = contentIntent,
-                        requireAuthentication = false
+            if (showApprovalButtons) {
+                if (isHighRiskAction) {
+                    builder.addAction(
+                        NotificationActionReceiver.buildPlatformAuthenticatedAction(
+                            title = "打开核验".loc,
+                            pendingIntent = contentIntent,
+                            requireAuthentication = false
+                        )
                     )
-                )
-            } else {
+                } else {
+                    builder.addAction(
+                        NotificationActionReceiver.buildPlatformAuthenticatedAction(
+                            title = "允许".loc,
+                            pendingIntent = NotificationActionReceiver.buildPendingIntent(
+                                context,
+                                NotificationActionReceiver.ACTION_APPROVE,
+                                cascadeId,
+                                expectedStepIndex = pendingStepIndex
+                            ),
+                            requireAuthentication = true
+                        )
+                    )
+                }
                 builder.addAction(
                     NotificationActionReceiver.buildPlatformAuthenticatedAction(
-                        title = "允许".loc,
+                        title = "拒绝".loc,
                         pendingIntent = NotificationActionReceiver.buildPendingIntent(
                             context,
-                            NotificationActionReceiver.ACTION_APPROVE,
+                            NotificationActionReceiver.ACTION_REJECT,
                             cascadeId,
                             expectedStepIndex = pendingStepIndex
                         ),
@@ -310,30 +326,20 @@ object LiveUpdateSupport {
                     )
                 )
             }
-            builder.addAction(
-                NotificationActionReceiver.buildPlatformAuthenticatedAction(
-                    title = "拒绝".loc,
-                    pendingIntent = NotificationActionReceiver.buildPendingIntent(
-                        context,
-                        NotificationActionReceiver.ACTION_REJECT,
-                        cascadeId,
-                        expectedStepIndex = pendingStepIndex
-                    ),
-                    requireAuthentication = true
-                )
-            )
         } else if (LiveActivityStatusHelper.isStatusRunning(status)) {
-            builder.addAction(
-                NotificationActionReceiver.buildPlatformAuthenticatedAction(
-                    title = "停止".loc,
-                    pendingIntent = NotificationActionReceiver.buildPendingIntent(
-                        context,
-                        NotificationActionReceiver.ACTION_STOP,
-                        cascadeId
-                    ),
-                    requireAuthentication = true
+            if (showStopButton) {
+                builder.addAction(
+                    NotificationActionReceiver.buildPlatformAuthenticatedAction(
+                        title = "停止".loc,
+                        pendingIntent = NotificationActionReceiver.buildPendingIntent(
+                            context,
+                            NotificationActionReceiver.ACTION_STOP,
+                            cascadeId
+                        ),
+                        requireAuthentication = true
+                    )
                 )
-            )
+            }
         }
 
         val notification = builder.build()

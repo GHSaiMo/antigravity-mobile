@@ -26,6 +26,10 @@ nonisolated public enum QuotaWidgetConstants {
     public static let configFileName = "quota_widget_config.json"
     public static let liveActivitySummaryVisibilityKey = "antigravity.live_activity_summary_visibility"
     public static let liveActivitySummaryVisibilityFileName = "live_activity_summary_visibility.txt"
+    public static let liveActivityShowStopButtonKey = "antigravity.live_activity_show_stop_button"
+    public static let liveActivityShowStopButtonFileName = "live_activity_show_stop_button.txt"
+    public static let liveActivityShowApprovalButtonsKey = "antigravity.live_activity_show_approval_buttons"
+    public static let liveActivityShowApprovalButtonsFileName = "live_activity_show_approval_buttons.txt"
     public static let appThemeModeKey = "antigravity.app_theme_mode"
     public static let appThemeModeFileName = "app_theme_mode.txt"
 
@@ -943,6 +947,14 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         containerURL?.appendingPathComponent(QuotaWidgetConstants.liveActivitySummaryVisibilityFileName)
     }
 
+    private var liveActivityShowStopButtonURL: URL? {
+        containerURL?.appendingPathComponent(QuotaWidgetConstants.liveActivityShowStopButtonFileName)
+    }
+
+    private var liveActivityShowApprovalButtonsURL: URL? {
+        containerURL?.appendingPathComponent(QuotaWidgetConstants.liveActivityShowApprovalButtonsFileName)
+    }
+
     private var appThemeModeURL: URL? {
         containerURL?.appendingPathComponent(QuotaWidgetConstants.appThemeModeFileName)
     }
@@ -1057,6 +1069,67 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         }
         if let url = liveActivitySummaryVisibilityURL,
            let data = visibility.rawValue.data(using: .utf8) {
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            Self.markExcludedFromBackup(url)
+        }
+    }
+
+    // MARK: Live Activity Interactive Action Button Preferences (Device-local, survives unpair)
+
+    private static func parseStoredBool(_ raw: String?) -> Bool? {
+        switch raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "1", "true", "yes":
+            return true
+        case "0", "false", "no":
+            return false
+        default:
+            return nil
+        }
+    }
+
+    public func loadLiveActivityShowStopButton() -> Bool {
+        if let url = liveActivityShowStopButtonURL,
+           let raw = try? String(contentsOf: url, encoding: .utf8),
+           let parsed = Self.parseStoredBool(raw) {
+            return parsed
+        }
+        if let sharedDefaults = UserDefaults(suiteName: QuotaWidgetConstants.appGroupID),
+           let saved = sharedDefaults.object(forKey: QuotaWidgetConstants.liveActivityShowStopButtonKey) as? Bool {
+            return saved
+        }
+        return true
+    }
+
+    public func saveLiveActivityShowStopButton(_ enabled: Bool) {
+        if let sharedDefaults = UserDefaults(suiteName: QuotaWidgetConstants.appGroupID) {
+            sharedDefaults.set(enabled, forKey: QuotaWidgetConstants.liveActivityShowStopButtonKey)
+        }
+        if let url = liveActivityShowStopButtonURL,
+           let data = (enabled ? "1" : "0").data(using: .utf8) {
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            Self.markExcludedFromBackup(url)
+        }
+    }
+
+    public func loadLiveActivityShowApprovalButtons() -> Bool {
+        if let url = liveActivityShowApprovalButtonsURL,
+           let raw = try? String(contentsOf: url, encoding: .utf8),
+           let parsed = Self.parseStoredBool(raw) {
+            return parsed
+        }
+        if let sharedDefaults = UserDefaults(suiteName: QuotaWidgetConstants.appGroupID),
+           let saved = sharedDefaults.object(forKey: QuotaWidgetConstants.liveActivityShowApprovalButtonsKey) as? Bool {
+            return saved
+        }
+        return true
+    }
+
+    public func saveLiveActivityShowApprovalButtons(_ enabled: Bool) {
+        if let sharedDefaults = UserDefaults(suiteName: QuotaWidgetConstants.appGroupID) {
+            sharedDefaults.set(enabled, forKey: QuotaWidgetConstants.liveActivityShowApprovalButtonsKey)
+        }
+        if let url = liveActivityShowApprovalButtonsURL,
+           let data = (enabled ? "1" : "0").data(using: .utf8) {
             try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             Self.markExcludedFromBackup(url)
         }

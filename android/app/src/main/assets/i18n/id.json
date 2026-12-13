@@ -3244,5 +3244,9 @@
   "选择包含配对二维码的截图或图片": "Pilih tangkapan layar atau gambar yang berisi kode QR pemasangan",
   "实时活动权限": "Izin Live Updates",
   "系统「实时活动」未开启，点击前往系统设置开启": "Live Updates nonaktif di pengaturan sistem. Ketuk untuk mengaktifkan.",
-  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Terima peringatan persetujuan, tugas, dan kuota di layar kunci, panel notifikasi, dan Live Updates, dengan kategori serta nada khusus."
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Terima peringatan persetujuan, tugas, dan kuota di layar kunci, panel notifikasi, dan Live Updates, dengan kategori serta nada khusus.",
+  "快捷操作按钮": "Tombol Aksi Cepat",
+  "显示停止按钮": "Tampilkan Tombol Hentikan",
+  "显示审批按钮": "Tampilkan Tombol Persetujuan",
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Saat dimatikan, tombol terkait disembunyikan dan dinonaktifkan pada notifikasi dan chip Pembaruan Langsung. Ketuk notifikasi untuk langsung membuka percakapan."
 }

@@ -3244,5 +3244,9 @@
   "选择包含配对二维码的截图或图片": "Seleziona uno screenshot o un'immagine con il codice QR di abbinamento",
   "实时活动权限": "Autorizzazione aggiornamenti in tempo reale",
   "系统「实时活动」未开启，点击前往系统设置开启": "Gli aggiornamenti in tempo reale sono disattivati nelle impostazioni di sistema. Tocca per attivarli.",
-  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Ricevi avvisi di approvazione, attività e quota nella schermata di blocco, nell'area notifiche e negli aggiornamenti in tempo reale, con categorie e suoni personalizzati."
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Ricevi avvisi di approvazione, attività e quota nella schermata di blocco, nell'area notifiche e negli aggiornamenti in tempo reale, con categorie e suoni personalizzati.",
+  "快捷操作按钮": "Pulsanti azione rapida",
+  "显示停止按钮": "Mostra pulsante Interrompi",
+  "显示审批按钮": "Mostra pulsanti di approvazione",
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Quando disattivato, i pulsanti corrispondenti vengono nascosti e disabilitati nelle notifiche e nei badge in tempo reale; tocca la notifica per aprire direttamente la conversazione."
 }

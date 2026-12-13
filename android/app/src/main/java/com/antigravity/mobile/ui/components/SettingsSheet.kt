@@ -805,6 +805,7 @@ fun SettingsSheet(
                                                     }
                                                 }
                                             },
+                                            onOpenLiveActivities = { openSubpage(SettingsSubpage.LIVE_ACTIVITIES) },
                                             onOpenNotificationAlerts = {
                                                 openSubpage(SettingsSubpage.NOTIFICATION_ALERTS)
                                                 if (prefs.isPaired()) {
@@ -871,6 +872,9 @@ fun SettingsSheet(
                                             prefs = prefs
                                         )
                                         SettingsSubpage.FILES_AND_STORAGE -> FilesAndStorageSubpageContent(
+                                            prefs = prefs
+                                        )
+                                        SettingsSubpage.LIVE_ACTIVITIES -> LiveActivitiesSubpageContent(
                                             prefs = prefs
                                         )
                                         SettingsSubpage.NOTIFICATION_ALERTS -> NotificationAlertsSubpageContent(
@@ -1388,6 +1392,7 @@ private fun MainSettingsContent(
     onOpenAgentPermissions: () -> Unit,
     onOpenAIAssist: () -> Unit,
     onOpenSmartTranslation: () -> Unit,
+    onOpenLiveActivities: () -> Unit,
     onOpenNotificationAlerts: () -> Unit,
     onOpenExternalPushChannels: () -> Unit,
     onOpenNotificationSounds: () -> Unit,
@@ -1616,7 +1621,8 @@ private fun MainSettingsContent(
                     }
                     add(SearchTarget("网络诊断".loc, "network lan custom url probe diagnostics 网络 诊断 地址 局域网") { onOpenNetworkDiagnostics() })
                     add(SearchTarget("文件与存储".loc, "files storage upload transfer cache 文件 存储 缓存 预览 下载") { onOpenFilesAndStorage() })
-                    add(SearchTarget("提醒内容".loc, "notification alert push live updates live activities sound 通知 提醒 推送 实时活动 声音") { onOpenNotificationAlerts() })
+                    add(SearchTarget("实时活动".loc, "live updates live activities dynamic island lock screen stop approve button summary privacy 实时活动 灵动岛 锁屏 停止 审批 按钮 标题 摘要 隐私") { onOpenLiveActivities() })
+                    add(SearchTarget("提醒内容".loc, "notification alert push sound 通知 提醒 推送 声音") { onOpenNotificationAlerts() })
                     add(SearchTarget("通知提示音".loc, "sound ringtone audio 提示音 声音 铃声") { onOpenNotificationSounds() })
                     val externalPushKeywords = if (L10n.currentLang == L10n.AppLang.ZH) {
                         "bark feishu dingtalk webhook external push 外部推送 飞书 钉钉 推送渠道"
@@ -2651,12 +2657,13 @@ private fun MainSettingsContent(
                     }
                 }
 
-                // 2. 实时活动（独立开关：锁屏/通知栏任务实时进展 + Android 16 实时更新胶囊）
+                // 2. 实时活动（二级菜单：总开关 + 标题与摘要隐私 + 快捷操作按钮）
                 HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .clickable { onOpenLiveActivities() }
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -2666,24 +2673,26 @@ private fun MainSettingsContent(
                         fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                     )
-                    Switch(
-                        checked = enableLiveActivities,
-                        onCheckedChange = { enabled ->
-                            haptic.light()
-                            prefs.enableLiveActivities = enabled
-                            if (!enabled) {
-                                com.antigravity.mobile.data.service.LiveActivityNotificationManager
-                                    .sharedInstanceOrNull()
-                                    ?.cancelActivity()
-                            }
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = colors.accentIndigo
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (enableLiveActivities) "已开启".loc else "已关闭".loc,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            softWrap = false
                         )
-                    )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
 
                 HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
@@ -4798,6 +4807,399 @@ private fun desktopApprovalDelaySummary20(seconds: Int): String {
 }
 
 @Composable
+private fun LiveActivitiesSubpageContent(
+    prefs: PreferencesManager
+) {
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    val localContext = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isDemoMode = DemoGateway.isEnabled
+    fun checkSystemNotificationGranted(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(localContext, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else {
+            NotificationManagerCompat.from(localContext).areNotificationsEnabled()
+        }
+    }
+    var isNotificationPermissionGranted by remember { mutableStateOf(checkSystemNotificationGranted()) }
+    var canPostPromotedNotifications by remember {
+        mutableStateOf(LiveUpdateSupport.canPostPromotedNotifications(localContext))
+    }
+    DisposableEffect(lifecycleOwner, localContext) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isNotificationPermissionGranted = checkSystemNotificationGranted()
+                canPostPromotedNotifications = LiveUpdateSupport.canPostPromotedNotifications(localContext)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val enableLiveActivities by prefs.enableLiveActivitiesFlow.collectAsState()
+    val summaryVisibility by prefs.liveActivitySummaryVisibilityFlow.collectAsState()
+    val showStopButton by prefs.liveActivityShowStopButtonFlow.collectAsState()
+    val showApprovalButtons by prefs.liveActivityShowApprovalButtonsFlow.collectAsState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        SettingsSection(
+            title = "实时活动".loc,
+            footer = "在灵动岛和锁屏上显示任务进展及后台命令。".loc
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "实时活动".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                    )
+                    Switch(
+                        checked = enableLiveActivities,
+                        onCheckedChange = { enabled ->
+                            haptic.light()
+                            prefs.enableLiveActivities = enabled
+                            if (!enabled) {
+                                com.antigravity.mobile.data.service.LiveActivityNotificationManager
+                                    .sharedInstanceOrNull()
+                                    ?.cancelActivity()
+                            }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = colors.accentIndigo
+                        )
+                    )
+                }
+
+                if (!isDemoMode && LiveUpdateSupport.shouldShowPromotionPermissionBanner(
+                        sdkInt = Build.VERSION.SDK_INT,
+                        notificationsGranted = isNotificationPermissionGranted,
+                        liveActivitiesEnabled = enableLiveActivities,
+                        canPostPromoted = canPostPromotedNotifications
+                    )
+                ) {
+                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { LiveUpdateSupport.openPromotionSettings(localContext) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsActive,
+                            contentDescription = "实时活动权限".loc,
+                            tint = colors.accentIndigo,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "系统「实时活动」未开启，点击前往系统设置开启".loc,
+                            color = colors.accentIndigo,
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (enableLiveActivities) {
+            SettingsSection(
+                title = t20Alerts(
+                    "锁屏与通知摘要隐私",
+                    "鎖定畫面與通知摘要隱私",
+                    "Lock-Screen & Notification Privacy",
+                    "ロック画面と通知のプライバシー",
+                    "Kilit Ekranı ve Bildirim Gizliliği",
+                    "Quyền riêng tư màn hình khóa & thông báo",
+                    "잠금 화면 및 알림 개인정보 보호",
+                    "Privacidade na Tela de Bloqueio e Notificações",
+                    "Конфиденциальность уведомлений",
+                    "Privacidad en pantalla de bloqueo",
+                    "Sperrbildschirm- & Hinweis-Privatsphäre",
+                    "Confidentialité des notifications",
+                    "Privasi Layar Kunci & Notifikasi",
+                    "ความเป็นส่วนตัวหน้าจอล็อกและการแจ้งเตือน",
+                    "Privacy blocco schermo e notifiche",
+                    "Prywatność ekranu blokady i powiadomień",
+                    "خصوصية شاشة القفل والإشعارات",
+                    "Приватність екрана блокування та сповіщень",
+                    "פרטיות מסך הנעילה והתראות",
+                    "Privasi Skrin Kunci & Pemberitahuan"
+                ),
+                footer = t20Alerts(
+                    "控制实时活动与提醒横幅在锁屏及通知栏中是否隐藏会话标题与命令摘要。",
+                    "控制即時動態與提醒橫幅在鎖定畫面及通知列中是否隱藏對話標題與命令摘要。",
+                    "Control whether session titles and command snippets are redacted on the lock screen or in all notifications.",
+                    "ロック画面や通知でセッション名・コマンド概要を隠すかどうかを設定します。",
+                    "Oturum başlıklarının ve komut özetlerinin kilit ekranında veya tüm bildirimlerde gizlenip gizlenmeyeceğini kontrol edin.",
+                    "Kiểm soát việc ẩn tiêu đề phiên và đoạn lệnh trên màn hình khóa hoặc toàn bộ thông báo.",
+                    "잠금 화면이나 알림에서 세션 제목과 명령 요약을 숨길지 설정해요.",
+                    "Controle se títulos de sessão e trechos de comando são ocultados na tela de bloqueio ou nas notificações.",
+                    "Управляйте скрытием заголовков чатов и фрагментов команд на экране блокировки или во всех уведомлениях.",
+                    "Controla si los títulos de sesión y fragmentos de comandos se ocultan en la pantalla de bloqueo o en todas las notificaciones.",
+                    "Steuere, ob Sitzungstitel und Befehlsauszüge auf dem Sperrbildschirm oder in allen Hinweisen ausgeblendet werden.",
+                    "Choisissez si les titres de session et extraits de commande sont masqués sur l'écran verrouillé ou dans toutes les notifications.",
+                    "Atur apakah judul sesi dan cuplikan perintah disembunyikan di layar kunci atau di semua notifikasi.",
+                    "กำหนดว่าจะซ่อนชื่อเซสชันและตัวอย่างคำสั่งบนหน้าจอล็อกหรือในการแจ้งเตือนทั้งหมดหรือไม่",
+                    "Scegli se oscurare i titoli delle sessioni e gli estratti di comandi nella schermata di blocco o in tutte le notifiche.",
+                    "Wybierz, czy tytuły sesji i fragmenty poleceń mają być ukrywane na ekranie blokady lub we wszystkich powiadomieniach.",
+                    "تحكّم في إخفاء عناوين الجلسات ومقتطفات الأوامر على شاشة القفل أو في جميع الإشعارات.",
+                    "Налаштуйте приховування назв сесій і фрагментів команд на екрані блокування або в усіх сповіщеннях.",
+                    "שלוט אם כותרות הפעלות וקטעי פקודות יוסתרו במסך הנעילה או בכל ההתראות.",
+                    "Kawal sama ada tajuk sesi dan coretan perintah disembunyikan pada skrin kunci atau dalam semua pemberitahuan."
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                ) {
+                    val privacyOptions = listOf(
+                        Triple(
+                            PreferencesManager.SUMMARY_VISIBILITY_ALWAYS,
+                            t20Alerts("始终显示摘要", "始終顯示摘要", "Always Show Summary", "常に概要を表示", "Özeti Her Zaman Göster", "Luôn hiện tóm tắt", "항상 요약 표시", "Sempre Mostrar Resumo", "Всегда показывать сводку", "Mostrar resumen siempre", "Zusammenfassung immer zeigen", "Toujours afficher le résumé", "Selalu Tampilkan Ringkasan", "แสดงสรุปเสมอ", "Mostra sempre il riepilogo", "Zawsze pokazuj podsumowanie", "إظهار الملخّص دائماً", "Завжди показувати зведення", "הצג סיכום תמיד", "Sentiasa Papar Ringkasan"),
+                            t20Alerts(
+                                "锁屏与解锁状态均展示会话标题与步骤摘要",
+                                "鎖定與解鎖皆顯示對話標題與步驟摘要",
+                                "Show session title and step summary on lock screen",
+                                "ロック画面でもタイトルと進捗を表示",
+                                "Kilit ekranında oturum başlığını ve adım özetini göster",
+                                "Hiển thị tiêu đề phiên và tóm tắt bước trên màn hình khóa",
+                                "잠금 화면에서도 세션 제목과 단계 요약을 표시",
+                                "Mostrar título da sessão e resumo da etapa na tela de bloqueio",
+                                "Показывать название чата и сводку шага на экране блокировки",
+                                "Mostrar título de sesión y resumen de paso en pantalla de bloqueo",
+                                "Sitzungstitel und Schritt-Zusammenfassung auf Sperrbildschirm zeigen",
+                                "Afficher le titre et le résumé sur l'écran verrouillé",
+                                "Tampilkan judul sesi dan ringkasan langkah di layar kunci",
+                                "แสดงชื่อเซสชันและสรุปขั้นตอนบนหน้าจอล็อก",
+                                "Mostra titolo della sessione e riepilogo nella schermata di blocco",
+                                "Pokazuj tytuł sesji i podsumowanie kroku na ekranie blokady",
+                                "عرض عنوان الجلسة وملخّص الخطوة على شاشة القفل",
+                                "Показувати назву сесії та зведення кроку на екрані блокування",
+                                "הצגת כותרת הפעלה וסיכום שלב במסך הנעילה",
+                                "Papar tajuk sesi dan ringkasan langkah pada skrin kunci"
+                            )
+                        ),
+                        Triple(
+                            PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN,
+                            t20Alerts("仅锁屏隐藏（推荐）", "僅鎖定畫面隱藏（推薦）", "Hide on Lock Screen (Recommended)", "ロック画面のみ非表示（推奨）", "Kilit Ekranında Gizle (Önerilen)", "Ẩn trên màn hình khóa (Khuyên dùng)", "잠금 화면에서만 숨기기 (권장)", "Ocultar na Tela de Bloqueio (Recomendado)", "Скрывать на экране блокировки (рек.)", "Ocultar en pantalla de bloqueo (rec.)", "Auf Sperrbildschirm ausblenden (empf.)", "Masquer sur écran verrouillé (rec.)", "Sembunyikan di Layar Kunci (Disarankan)", "ซ่อนเฉพาะหน้าจอล็อก (แนะนำ)", "Nascondi su blocco schermo (cons.)", "Ukryj na ekranie blokady (zalec.)", "إخفاء على شاشة القفل (موصى به)", "Приховувати на екрані блокування (рек.)", "הסתר במסך הנעילה (מומלץ)", "Sembunyi pada Skrin Kunci (Disyorkan)"),
+                            t20Alerts(
+                                "锁屏仅显示通用进度，解锁后展示完整详情",
+                                "鎖定畫面僅顯示通用進度，解鎖後顯示完整詳情",
+                                "Redact details while locked; reveal after unlocking",
+                                "ロック時は汎用表示、解除後に詳細を表示",
+                                "Kilitliyken ayrıntıları gizle; kilit açılınca tam içeriği göster",
+                                "Ẩn chi tiết khi khóa máy; hiển thị đầy đủ sau khi mở khóa",
+                                "잠금 시 일반 진행만 표시하고 잠금 해제 후 상세 표시",
+                                "Ocultar detalhes enquanto bloqueado; exibir ao desbloquear",
+                                "Скрывать детали при блокировке; показывать после разблокировки",
+                                "Ocultar detalles con pantalla bloqueada; mostrar al desbloquear",
+                                "Details im gesperrten Zustand verbergen; nach Entsperren anzeigen",
+                                "Masquer les détails quand verrouillé ; afficher après déverrouillage",
+                                "Sembunyikan detail saat terkunci; tampilkan setelah dibuka",
+                                "ซ่อนรายละเอียดขณะล็อกหน้าจอ และแสดงเต็มหลังปลดล็อก",
+                                "Oscura i dettagli a schermo bloccato; mostra dopo lo sblocco",
+                                "Ukryj szczegóły przy blokadzie; pokaż po odblokowaniu",
+                                "إخفاء التفاصيل أثناء القفل وإظهارها بعد فتح القفل",
+                                "Приховувати деталі під час блокування та показувати після розблокування",
+                                "הסתרת פרטים במצב נעול; חשיפה לאחר ביטול נעילה",
+                                "Sembunyi butiran semasa dikunci; dedahkan selepas dibuka kunci"
+                            )
+                        ),
+                        Triple(
+                            PreferencesManager.SUMMARY_VISIBILITY_NEVER,
+                            t20Alerts("始终隐藏摘要", "始終隱藏摘要", "Always Hide Summary", "常に概要を非表示", "Özeti Her Zaman Gizle", "Luôn ẩn tóm tắt", "항상 요약 숨기기", "Sempre Ocultar Resumo", "Всегда скрывать сводку", "Ocultar resumen siempre", "Zusammenfassung immer ausblenden", "Toujours masquer le résumé", "Selalu Sembunyikan Ringkasan", "ซ่อนสรุปเสมอ", "Nascondi sempre il riepilogo", "Zawsze ukrywaj podsumowanie", "إخفاء الملخّص دائماً", "Завжди приховувати зведення", "הסתר סיכום תמיד", "Sentiasa Sembunyi Ringkasan"),
+                            t20Alerts(
+                                "通知栏始终仅显示「Multigravity」与通用状态",
+                                "通知列始終僅顯示「Multigravity」與通用狀態",
+                                "Always mask title and snippet in notifications",
+                                "通知欄でも常に汎用ステータスのみ表示",
+                                "Bildirimlerde başlık ve özetleri her zaman gizle",
+                                "Luôn ẩn tiêu đề và tóm tắt trong thông báo",
+                                "알림에 항상 제목과 요약을 숨기고 일반 상태만 표시",
+                                "Sempre ocultar títulos e trechos nas notificações",
+                                "Всегда скрывать заголовки и фрагменты в уведомлениях",
+                                "Ocultar siempre títulos y fragmentos en las notificaciones",
+                                "Titel und Auszüge in Benachrichtigungen immer verbergen",
+                                "Toujours masquer le titre et les extraits dans les notifications",
+                                "Selalu sembunyikan judul dan cuplikan di notifikasi",
+                                "ซ่อนชื่อและข้อความย่อในการแจ้งเตือนเสมอ",
+                                "Oscura sempre titoli ed estratti nelle notifiche",
+                                "Zawsze ukrywaj tytuły i fragmenty w powiadomieniach",
+                                "إخفاء العنوان والمقتطف دائماً في الإشعارات",
+                                "Завжди приховувати назви й фрагменти у сповіщеннях",
+                                "הסתרה תמידית של כותרות וקטעים בהתראות",
+                                "Sentiasa lindungi tajuk dan coretan dalam pemberitahuan"
+                            )
+                        )
+                    )
+                    privacyOptions.forEachIndexed { idx, (value, titleText, descText) ->
+                        val selected = summaryVisibility == value
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    haptic.light()
+                                    prefs.liveActivitySummaryVisibility = value
+                                    com.antigravity.mobile.data.service.LiveActivityNotificationManager
+                                        .sharedInstanceOrNull()
+                                        ?.refreshActiveActivitiesForDisplayPreference()
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = titleText,
+                                    color = colors.textPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = descText,
+                                    color = colors.textSecondary,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = colors.accentBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (idx < privacyOptions.lastIndex) {
+                            HorizontalDivider(
+                                color = colors.separator.copy(alpha = 0.35f),
+                                thickness = 0.5.dp,
+                                modifier = Modifier.padding(start = 16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            SettingsSection(
+                title = "快捷操作按钮".loc,
+                footer = "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。".loc
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "显示停止按钮".loc,
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp)
+                        )
+                        Switch(
+                            checked = showStopButton,
+                            onCheckedChange = { enabled ->
+                                haptic.light()
+                                prefs.liveActivityShowStopButton = enabled
+                                com.antigravity.mobile.data.service.LiveActivityNotificationManager
+                                    .sharedInstanceOrNull()
+                                    ?.refreshActiveActivitiesForDisplayPreference()
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = colors.accentIndigo
+                            )
+                        )
+                    }
+                    HorizontalDivider(
+                        color = colors.separator.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "显示审批按钮".loc,
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp)
+                        )
+                        Switch(
+                            checked = showApprovalButtons,
+                            onCheckedChange = { enabled ->
+                                haptic.light()
+                                prefs.liveActivityShowApprovalButtons = enabled
+                                com.antigravity.mobile.data.service.LiveActivityNotificationManager
+                                    .sharedInstanceOrNull()
+                                    ?.refreshActiveActivitiesForDisplayPreference()
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = colors.accentIndigo
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun NotificationAlertsSubpageContent(
     prefs: PreferencesManager,
     alertPrefs: ApiClient.AlertPreferencesPayload,
@@ -4814,7 +5216,6 @@ private fun NotificationAlertsSubpageContent(
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     val stallMins = if (alertPrefs.stallMinutes > 0) alertPrefs.stallMinutes else 8
-    val summaryVisibility by prefs.liveActivitySummaryVisibilityFlow.collectAsState()
     val isDemo = DemoGateway.isEnabled
     val showDesktopMuteSection = isDemo || alertPrefs.supportsDesktopActiveMute
     val supportsDelayPicker = isDemo || alertPrefs.supportsDesktopApprovalDelay
@@ -5536,185 +5937,6 @@ private fun NotificationAlertsSubpageContent(
             }
         }
 
-        SettingsSection(
-            title = t20(
-                "锁屏与通知摘要隐私",
-                "鎖定畫面與通知摘要隱私",
-                "Lock-Screen & Notification Privacy",
-                "ロック画面と通知のプライバシー",
-                "Kilit Ekranı ve Bildirim Gizliliği",
-                "Quyền riêng tư màn hình khóa & thông báo",
-                "잠금 화면 및 알림 개인정보 보호",
-                "Privacidade na Tela de Bloqueio e Notificações",
-                "Конфиденциальность уведомлений",
-                "Privacidad en pantalla de bloqueo",
-                "Sperrbildschirm- & Hinweis-Privatsphäre",
-                "Confidentialité des notifications",
-                "Privasi Layar Kunci & Notifikasi",
-                "ความเป็นส่วนตัวหน้าจอล็อกและการแจ้งเตือน",
-                "Privacy blocco schermo e notifiche",
-                "Prywatność ekranu blokady i powiadomień",
-                "خصوصية شاشة القفل والإشعارات",
-                "Приватність екрана блокування та сповіщень",
-                "פרטיות מסך הנעילה והתראות",
-                "Privasi Skrin Kunci & Pemberitahuan"
-            ),
-            footer = t20(
-                "控制实时活动与提醒横幅在锁屏及通知栏中是否隐藏会话标题与命令摘要。",
-                "控制即時動態與提醒橫幅在鎖定畫面及通知列中是否隱藏對話標題與命令摘要。",
-                "Control whether session titles and command snippets are redacted on the lock screen or in all notifications.",
-                "ロック画面や通知でセッション名・コマンド概要を隠すかどうかを設定します。",
-                "Oturum başlıklarının ve komut özetlerinin kilit ekranında veya tüm bildirimlerde gizlenip gizlenmeyeceğini kontrol edin.",
-                "Kiểm soát việc ẩn tiêu đề phiên và đoạn lệnh trên màn hình khóa hoặc toàn bộ thông báo.",
-                "잠금 화면이나 알림에서 세션 제목과 명령 요약을 숨길지 설정해요.",
-                "Controle se títulos de sessão e trechos de comando são ocultados na tela de bloqueio ou nas notificações.",
-                "Управляйте скрытием заголовков чатов и фрагментов команд на экране блокировки или во всех уведомлениях.",
-                "Controla si los títulos de sesión y fragmentos de comandos se ocultan en la pantalla de bloqueo o en todas las notificaciones.",
-                "Steuere, ob Sitzungstitel und Befehlsauszüge auf dem Sperrbildschirm oder in allen Hinweisen ausgeblendet werden.",
-                "Choisissez si les titres de session et extraits de commande sont masqués sur l'écran verrouillé ou dans toutes les notifications.",
-                "Atur apakah judul sesi dan cuplikan perintah disembunyikan di layar kunci atau di semua notifikasi.",
-                "กำหนดว่าจะซ่อนชื่อเซสชันและตัวอย่างคำสั่งบนหน้าจอล็อกหรือในการแจ้งเตือนทั้งหมดหรือไม่",
-                "Scegli se oscurare i titoli delle sessioni e gli estratti di comandi nella schermata di blocco o in tutte le notifiche.",
-                "Wybierz, czy tytuły sesji i fragmenty poleceń mają być ukrywane na ekranie blokady lub we wszystkich powiadomieniach.",
-                "تحكّم في إخفاء عناوين الجلسات ومقتطفات الأوامر على شاشة القفل أو في جميع الإشعارات.",
-                "Налаштуйте приховування назв сесій і фрагментів команд на екрані блокування або в усіх сповіщеннях.",
-                "שלוט אם כותרות הפעלות וקטעי פקודות יוסתרו במסך הנעילה או בכל ההתראות.",
-                "Kawal sama ada tajuk sesi dan coretan perintah disembunyikan pada skrin kunci atau dalam semua pemberitahuan."
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-            ) {
-                val privacyOptions = listOf(
-                    Triple(
-                        PreferencesManager.SUMMARY_VISIBILITY_ALWAYS,
-                        t20("始终显示摘要", "始終顯示摘要", "Always Show Summary", "常に概要を表示", "Özeti Her Zaman Göster", "Luôn hiện tóm tắt", "항상 요약 표시", "Sempre Mostrar Resumo", "Всегда показывать сводку", "Mostrar resumen siempre", "Zusammenfassung immer zeigen", "Toujours afficher le résumé", "Selalu Tampilkan Ringkasan", "แสดงสรุปเสมอ", "Mostra sempre il riepilogo", "Zawsze pokazuj podsumowanie", "إظهار الملخّص دائماً", "Завжди показувати зведення", "הצג סיכום תמיד", "Sentiasa Papar Ringkasan"),
-                        t20(
-                            "锁屏与解锁状态均展示会话标题与步骤摘要",
-                            "鎖定與解鎖皆顯示對話標題與步驟摘要",
-                            "Show session title and step summary on lock screen",
-                            "ロック画面でもタイトルと進捗を表示",
-                            "Kilit ekranında oturum başlığını ve adım özetini göster",
-                            "Hiển thị tiêu đề phiên và tóm tắt bước trên màn hình khóa",
-                            "잠금 화면에서도 세션 제목과 단계 요약을 표시",
-                            "Mostrar título da sessão e resumo da etapa na tela de bloqueio",
-                            "Показывать название чата и сводку шага на экране блокировки",
-                            "Mostrar título de sesión y resumen de paso en pantalla de bloqueo",
-                            "Sitzungstitel und Schritt-Zusammenfassung auf Sperrbildschirm zeigen",
-                            "Afficher le titre et le résumé sur l'écran verrouillé",
-                            "Tampilkan judul sesi dan ringkasan langkah di layar kunci",
-                            "แสดงชื่อเซสชันและสรุปขั้นตอนบนหน้าจอล็อก",
-                            "Mostra titolo della sessione e riepilogo nella schermata di blocco",
-                            "Pokazuj tytuł sesji i podsumowanie kroku na ekranie blokady",
-                            "عرض عنوان الجلسة وملخّص الخطوة على شاشة القفل",
-                            "Показувати назву сесії та зведення кроку на екрані блокування",
-                            "הצגת כותרת הפעלה וסיכום שלב במסך הנעילה",
-                            "Papar tajuk sesi dan ringkasan langkah pada skrin kunci"
-                        )
-                    ),
-                    Triple(
-                        PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN,
-                        t20("仅锁屏隐藏（推荐）", "僅鎖定畫面隱藏（推薦）", "Hide on Lock Screen (Recommended)", "ロック画面のみ非表示（推奨）", "Kilit Ekranında Gizle (Önerilen)", "Ẩn trên màn hình khóa (Khuyên dùng)", "잠금 화면에서만 숨기기 (권장)", "Ocultar na Tela de Bloqueio (Recomendado)", "Скрывать на экране блокировки (рек.)", "Ocultar en pantalla de bloqueo (rec.)", "Auf Sperrbildschirm ausblenden (empf.)", "Masquer sur écran verrouillé (rec.)", "Sembunyikan di Layar Kunci (Disarankan)", "ซ่อนเฉพาะหน้าจอล็อก (แนะนำ)", "Nascondi su blocco schermo (cons.)", "Ukryj na ekranie blokady (zalec.)", "إخفاء على شاشة القفل (موصى به)", "Приховувати на екрані блокування (рек.)", "הסתר במסך הנעילה (מומלץ)", "Sembunyi pada Skrin Kunci (Disyorkan)"),
-                        t20(
-                            "锁屏仅显示通用进度，解锁后展示完整详情",
-                            "鎖定畫面僅顯示通用進度，解鎖後顯示完整詳情",
-                            "Redact details while locked; reveal after unlocking",
-                            "ロック時は汎用表示、解除後に詳細を表示",
-                            "Kilitliyken ayrıntıları gizle; kilit açılınca tam içeriği göster",
-                            "Ẩn chi tiết khi khóa máy; hiển thị đầy đủ sau khi mở khóa",
-                            "잠금 시 일반 진행만 표시하고 잠금 해제 후 상세 표시",
-                            "Ocultar detalhes enquanto bloqueado; exibir ao desbloquear",
-                            "Скрывать детали при блокировке; показывать после разблокировки",
-                            "Ocultar detalles con pantalla bloqueada; mostrar al desbloquear",
-                            "Details im gesperrten Zustand verbergen; nach Entsperren anzeigen",
-                            "Masquer les détails quand verrouillé ; afficher après déverrouillage",
-                            "Sembunyikan detail saat terkunci; tampilkan setelah dibuka",
-                            "ซ่อนรายละเอียดขณะล็อกหน้าจอ และแสดงเต็มหลังปลดล็อก",
-                            "Oscura i dettagli a schermo bloccato; mostra dopo lo sblocco",
-                            "Ukryj szczegóły przy blokadzie; pokaż po odblokowaniu",
-                            "إخفاء التفاصيل أثناء القفل وإظهارها بعد فتح القفل",
-                            "Приховувати деталі під час блокування та показувати після розблокування",
-                            "הסתרת פרטים במצב נעול; חשיפה לאחר ביטול נעילה",
-                            "Sembunyi butiran semasa dikunci; dedahkan selepas dibuka kunci"
-                        )
-                    ),
-                    Triple(
-                        PreferencesManager.SUMMARY_VISIBILITY_NEVER,
-                        t20("始终隐藏摘要", "始終隱藏摘要", "Always Hide Summary", "常に概要を非表示", "Özeti Her Zaman Gizle", "Luôn ẩn tóm tắt", "항상 요약 숨기기", "Sempre Ocultar Resumo", "Всегда скрывать сводку", "Ocultar resumen siempre", "Zusammenfassung immer ausblenden", "Toujours masquer le résumé", "Selalu Sembunyikan Ringkasan", "ซ่อนสรุปเสมอ", "Nascondi sempre il riepilogo", "Zawsze ukrywaj podsumowanie", "إخفاء الملخّص دائماً", "Завжди приховувати зведення", "הסתר סיכום תמיד", "Sentiasa Sembunyi Ringkasan"),
-                        t20(
-                            "通知栏始终仅显示「Multigravity」与通用状态",
-                            "通知列始終僅顯示「Multigravity」與通用狀態",
-                            "Always mask title and snippet in notifications",
-                            "通知欄でも常に汎用ステータスのみ表示",
-                            "Bildirimlerde başlık ve özetleri her zaman gizle",
-                            "Luôn ẩn tiêu đề và tóm tắt trong thông báo",
-                            "알림에 항상 제목과 요약을 숨기고 일반 상태만 표시",
-                            "Sempre ocultar títulos e trechos nas notificações",
-                            "Всегда скрывать заголовки и фрагменты в уведомлениях",
-                            "Ocultar siempre títulos y fragmentos en las notificaciones",
-                            "Titel und Auszüge in Benachrichtigungen immer verbergen",
-                            "Toujours masquer le titre et les extraits dans les notifications",
-                            "Selalu sembunyikan judul dan cuplikan di notifikasi",
-                            "ซ่อนชื่อและข้อความย่อในการแจ้งเตือนเสมอ",
-                            "Oscura sempre titoli ed estratti nelle notifiche",
-                            "Zawsze ukrywaj tytuły i fragmenty w powiadomieniach",
-                            "إخفاء العنوان والمقتطف دائماً في الإشعارات",
-                            "Завжди приховувати назви й фрагменти у сповіщеннях",
-                            "הסתרה תמידית של כותרות וקטעים בהתראות",
-                            "Sentiasa lindungi tajuk dan coretan dalam pemberitahuan"
-                        )
-                    )
-                )
-                privacyOptions.forEachIndexed { idx, (value, titleText, descText) ->
-                    val selected = summaryVisibility == value
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                haptic.light()
-                                prefs.liveActivitySummaryVisibility = value
-                            }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = titleText,
-                                color = colors.textPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = descText,
-                                color = colors.textSecondary,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp
-                            )
-                        }
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                tint = colors.accentBlue,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    if (idx < privacyOptions.lastIndex) {
-                        HorizontalDivider(
-                            color = colors.separator.copy(alpha = 0.35f),
-                            thickness = 0.5.dp,
-                            modifier = Modifier.padding(start = 16.dp)
-                        )
-                    }
-                }
-            }
-        }
         ExternalPushChannelsEntrySection(
             channels = pushChannels,
             isSupported = pushChannelsSupported,

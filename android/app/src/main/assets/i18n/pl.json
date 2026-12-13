@@ -3244,5 +3244,9 @@
   "选择包含配对二维码的截图或图片": "Wybierz zrzut ekranu lub obraz z kodem QR parowania",
   "实时活动权限": "Uprawnienie Live Updates",
   "系统「实时活动」未开启，点击前往系统设置开启": "Live Updates są wyłączone w ustawieniach systemu. Dotknij, aby włączyć.",
-  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Otrzymuj powiadomienia o zatwierdzeniach, zadaniach i limitach na ekranie blokady, w panelu powiadomień i w Live Updates z własnymi kategoriami i dźwiękami."
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Otrzymuj powiadomienia o zatwierdzeniach, zadaniach i limitach na ekranie blokady, w panelu powiadomień i w Live Updates z własnymi kategoriami i dźwiękami.",
+  "快捷操作按钮": "Przyciski szybkich akcji",
+  "显示停止按钮": "Pokaż przycisk Zatrzymaj",
+  "显示审批按钮": "Pokaż przyciski zatwierdzania",
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Po wyłączeniu odpowiednie przyciski są ukryte i nieaktywne w powiadomieniach i paskach statusu na żywo; dotknięcie powiadomienia otwiera bezpośrednio rozmowę."
 }

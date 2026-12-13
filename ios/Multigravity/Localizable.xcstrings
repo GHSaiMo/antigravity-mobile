@@ -420447,6 +420447,750 @@
           }
         }
       }
+    },
+    "快捷操作按钮": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷操作按钮"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷操作按鈕"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Action Buttons"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クイック操作ボタン"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hızlı İşlem Düğmeleri"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nút thao tác nhanh"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빠른 작업 버튼"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Botões de Ação Rápida"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Кнопки быстрых действий"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Botones de acción rápida"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnellaktions-Tasten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boutons d’action rapide"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tombol Aksi Cepat"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปุ่มคำสั่งด่วน"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsanti azione rapida"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przyciski szybkich akcji"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أزرار الإجراءات السريعة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Кнопки швидких дій"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כפתורי פעולה מהירה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Butang Tindakan Pantas"
+          }
+        }
+      }
+    },
+    "显示停止按钮": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示停止按钮"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示停止按鈕"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Stop Button"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止ボタンを表示"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durdur Düğmesini Göster"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiển thị nút Dừng"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중지 버튼 표시"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar Botão Parar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывать кнопку «Стоп»"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar botón Detener"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopp-Taste anzeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher le bouton Arrêter"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan Tombol Hentikan"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แสดงปุ่มหยุด"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra pulsante Interrompi"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokaż przycisk Zatrzymaj"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إظهار زر الإيقاف"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показувати кнопку «Зупинити»"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הצג כפתור עצירה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papar Butang Hentikan"
+          }
+        }
+      }
+    },
+    "显示审批按钮": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示审批按钮"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示審核按鈕"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Approval Buttons"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "承認ボタンを表示"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onay Düğmelerini Göster"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiển thị nút Phê duyệt"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "승인 버튼 표시"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar Botões de Aprovação"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывать кнопки одобрения"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar botones de aprobación"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freigabe-Tasten anzeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher les boutons d’approbation"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan Tombol Persetujuan"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แสดงปุ่มอนุมัติ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra pulsanti di approvazione"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokaż przyciski zatwierdzania"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إظهار أزرار الموافقة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показувати кнопки підтвердження"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הצג כפתורי אישור"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papar Butang Kelulusan"
+          }
+        }
+      }
+    },
+    "关闭后，锁屏实时活动与灵动岛将不显示对应按钮也无法快捷操作，轻点卡片直接进入会话。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭后，锁屏实时活动与灵动岛将不显示对应按钮也无法快捷操作，轻点卡片直接进入会话。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉後，鎖定畫面即時動態與動態島將不顯示對應按鈕也無法快捷操作，輕點卡片直接進入對話。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When turned off, the corresponding buttons are hidden and disabled on the Lock Screen and Dynamic Island. Tap the card to open the conversation directly."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフにすると、ロック画面のライブアクティビティと Dynamic Island で対象ボタンが非表示・無効になり、カードをタップするとそのまま会話を開きます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapatıldığında ilgili düğmeler Kilit Ekranı ve Dynamic Island’da gizlenir ve devre dışı kalır; kartına dokunarak doğrudan sohbete girebilirsiniz."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi tắt, các nút tương ứng sẽ bị ẩn và vô hiệu hóa trên Màn hình khóa và Dynamic Island; chạm vào thẻ để vào thẳng hội thoại."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "끄면 잠금 화면 실시간 현황과 Dynamic Island에서 해당 버튼이 숨겨지고 동작하지 않으며, 카드를 탭하면 바로 대화로 이동합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando desativado, os botões correspondentes ficam ocultos e inativos na Tela de Bloqueio e na Dynamic Island. Toque no cartão para abrir a conversa diretamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При отключении соответствующие кнопки скрываются и не работают на экране блокировки и в Dynamic Island; нажатие на карточку сразу открывает чат."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al desactivarlo, los botones correspondientes se ocultan y deshabilitan en la pantalla de bloqueo y Dynamic Island; toca la tarjeta para ir directo a la conversación."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei Deaktivierung werden die jeweiligen Tasten auf Sperrbildschirm und Dynamic Island ausgeblendet und deaktiviert; ein Tippen auf die Karte öffnet direkt den Chat."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une fois désactivé, les boutons correspondants sont masqués et inactifs sur l’écran verrouillé et la Dynamic Island ; touchez la carte pour ouvrir directement la conversation."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat dimatikan, tombol terkait disembunyikan dan dinonaktifkan di Layar Kunci dan Dynamic Island. Ketuk kartu untuk langsung membuka percakapan."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อปิด ปุ่มที่เกี่ยวข้องจะถูกซ่อนและไม่สามารถกดได้บนหน้าจอล็อกและ Dynamic Island แตะที่การ์ดเพื่อเข้าสู่บทสนทนาได้โดยตรง"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando disattivato, i pulsanti corrispondenti vengono nascosti e disabilitati su blocco schermo e Dynamic Island; tocca la scheda per aprire direttamente la conversazione."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Po wyłączeniu odpowiednie przyciski są ukryte i nieaktywne na ekranie blokady oraz Dynamic Island; dotknięcie karty otwiera bezpośrednio rozmowę."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عند الإيقاف، تُخفى الأزرار المقابلة وتُعطَّل على شاشة القفل وDynamic Island؛ انقر على البطاقة للدخول مباشرة إلى المحادثة."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Після вимкнення відповідні кнопки приховуються й не працюють на екрані блокування та в Dynamic Island; натискання на картку одразу відкриває чат."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כשהאפשרות כבויה, הכפתורים המתאימים מוסתרים ומושבתים במסך הנעילה וב-Dynamic Island; הקשה על הכרטיס פותחת ישירות את השיחה."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apabila dimatikan, butang berkenaan disembunyikan dan dinyahdayakan pada Skrin Kunci dan Dynamic Island. Ketik kad untuk terus membuka perbualan."
+          }
+        }
+      }
+    },
+    "当前已隐藏全部摘要，待审批将统一进入 App 确认。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前已隐藏全部摘要，待审批将统一进入 App 确认。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前已隱藏全部摘要，待審核將統一進入 App 確認。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All summaries are currently hidden; approvals will open in the app for confirmation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在すべての概要が非表示のため、承認操作はアプリ内で確認します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm özetler gizli olduğundan onay işlemleri uygulamada doğrulama gerektirir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiện đang ẩn toàn bộ tóm tắt; các phê duyệt sẽ mở trong ứng dụng để xác nhận."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 모든 요약이 숨겨져 있어 승인 요청은 앱에서 확인하게 됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos os resumos estão ocultos; as aprovações serão confirmadas no app."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все сводки скрыты — подтверждение запросов выполняется в приложении."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos los resúmenes están ocultos; las aprobaciones se confirmarán en la app."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Zusammenfassungen sind ausgeblendet; Freigaben erfolgen in der App."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tous les résumés sont masqués ; les approbations s’effectuent dans l’app."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua ringkasan sedang disembunyikan; persetujuan akan dikonfirmasi di aplikasi."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ขณะนี้ซ่อนสรุปทั้งหมดไว้ การอนุมัติจะเข้าไปยืนยันในแอปแทน"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutti i riepiloghi sono nascosti; le approvazioni verranno confermate nell’app."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wszystkie podsumowania są ukryte; zatwierdzenia będą potwierdzane w aplikacji."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جميع الملخّصات مخفية حالياً؛ سيتم تأكيد الموافقات داخل التطبيق."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Усі зведення приховано; підтвердження запитів виконується в застосунку."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כל הסיכומים מוסתרים כעת; אישורים יבוצעו מתוך האפליקציה."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua ringkasan disembunyikan buat masa ini; kelulusan akan disahkan dalam aplikasi."
+          }
+        }
+      }
+    },
+    "当前已隐藏锁屏摘要，审批按钮仅在灵动岛展开态显示。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前已隐藏锁屏摘要，审批按钮仅在灵动岛展开态显示。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前已隱藏鎖定畫面摘要，審核按鈕僅於動態島展開態顯示。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock Screen summaries are hidden; approval buttons appear only in the expanded Dynamic Island."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ロック画面の概要が非表示のため、承認ボタンは展開した Dynamic Island にのみ表示されます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kilit Ekranı özeti gizli olduğundan onay düğmeleri yalnızca genişletilmiş Dynamic Island’da görünür."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tóm tắt Màn hình khóa đang ẩn; nút phê duyệt chỉ hiển thị khi mở rộng Dynamic Island."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "잠금 화면 요약이 숨겨져 있어 승인 버튼은 확장된 Dynamic Island에만 표시됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os resumos da Tela de Bloqueio estão ocultos; os botões de aprovação aparecem apenas na Dynamic Island expandida."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сводка на экране блокировки скрыта — кнопки одобрения отображаются только в развёрнутом Dynamic Island."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El resumen en pantalla de bloqueo está oculto; los botones de aprobación solo aparecen en la Dynamic Island expandida."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sperrbildschirm-Zusammenfassungen sind ausgeblendet; Freigabe-Tasten erscheinen nur in der erweiterten Dynamic Island."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le résumé sur écran verrouillé est masqué ; les boutons d’approbation n’apparaissent que dans la Dynamic Island étendue."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ringkasan Layar Kunci disembunyikan; tombol persetujuan hanya tampil di Dynamic Island yang diperluas."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ซ่อนสรุปบนหน้าจอล็อกอยู่ ปุ่มอนุมัติจะแสดงเฉพาะเมื่อขยาย Dynamic Island"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I riepiloghi su blocco schermo sono nascosti; i pulsanti di approvazione appaiono solo nella Dynamic Island espansa."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podsumowanie na ekranie blokady jest ukryte; przyciski zatwierdzania widać tylko w rozwiniętej Dynamic Island."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ملخّص شاشة القفل مخفي حالياً؛ تظهر أزرار الموافقة فقط عند توسيع Dynamic Island."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зведення на екрані блокування приховано; кнопки підтвердження показуються лише в розгорнутому Dynamic Island."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סיכום מסך הנעילה מוסתר; כפתורי האישור מוצגים רק ב-Dynamic Island המורחב."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ringkasan Skrin Kunci disembunyikan; butang kelulusan hanya dipaparkan dalam Dynamic Island yang dikembangkan."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
