@@ -767,7 +767,7 @@ func buildRedactedLatestActionForLang(details *proxy.TrajectoryDetails, blocking
 func buildLatestActionSummaryForLang(details *proxy.TrajectoryDetails, activeTaskTitle, lang string) string {
 	resolvedLang := i18n.ResolveLang(lang)
 	if hasActiveInteraction(details) {
-		pi := details.PendingInteraction
+		pi := proxy.LocalizePendingInteractionForLang(details.PendingInteraction, resolvedLang)
 		target := strings.TrimSpace(SanitizePushText(pi.Target))
 		summary := target
 		if summary == "" {

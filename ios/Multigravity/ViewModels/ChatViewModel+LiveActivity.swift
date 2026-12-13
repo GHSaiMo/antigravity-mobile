@@ -52,9 +52,10 @@ extension ChatViewModel {
                 actionText = title
             } else if let planOrFocus = liveActivityPlanOrFocusSummary(), !planOrFocus.isEmpty {
                 actionText = planOrFocus
-            } else if let lastMsg = self.messages.last, !lastMsg.content.isEmpty {
-                let trimmed = lastMsg.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                actionText = trimmed.count > 500 ? String(trimmed.prefix(500)) : trimmed
+            } else if let lastMsg = self.messages.last,
+                      let resolvedAction = liveActivityMessageActionSummary(for: lastMsg, isAgentBusy: isAgentBusy),
+                      !resolvedAction.isEmpty {
+                actionText = resolvedAction
             } else if isAgentBusy {
                 actionText = String(localized: "Agent 正在执行...")
             } else {
@@ -111,6 +112,60 @@ extension ChatViewModel {
         }
     }
     
+    @MainActor
+    private func liveActivityMessageActionSummary(for message: ChatMessage, isAgentBusy: Bool) -> String? {
+        switch message.sender {
+        case .toolBatch(let count, let tools):
+            if let focus = message.focusText?.trimmingCharacters(in: .whitespacesAndNewlines), !focus.isEmpty {
+                return focus.count > 500 ? String(focus.prefix(500)) : focus
+            }
+            let effectiveCount = max(message.toolDetails?.count ?? 0, max(count, tools.count))
+            if effectiveCount > 0 {
+                return String(localized: "已思考并执行 \(effectiveCount) 项操作", locale: AppUILanguage.westernDigitLocale)
+            }
+            let bestDuration = message.thinkingBlocks?.last(where: { !($0.duration ?? "").isEmpty })?.duration ?? message.thinkingDuration
+            if isAgentBusy && message.thinkingBlocks?.last?.status == "running" {
+                return DesktopToolSummaryFormatter.thinkingTitle(duration: nil, isRunning: true)
+            }
+            if let shortDur = DesktopToolSummaryFormatter.shortThinkingDuration(bestDuration) {
+                return String(localized: "已深度思考 · \(shortDur)")
+            }
+            let hasThinking = !(message.thinking?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+                || !(message.thinkingBlocks?.isEmpty ?? true)
+            if hasThinking {
+                return String(localized: "已深度思考")
+            }
+            return nil
+        case .workflow:
+            if let desc = message.workflow?.description?.trimmingCharacters(in: .whitespacesAndNewlines), !desc.isEmpty {
+                return desc.count > 500 ? String(desc.prefix(500)) : desc
+            }
+            return nil
+        case .stepPlan:
+            if let plan = message.stepPlan, !plan.items.isEmpty {
+                let prefix = plan.totalCount > 0 ? "\(plan.doneCount)/\(plan.totalCount)" : ""
+                if let current = plan.items.first(where: { $0.status == "in_progress" })?.title.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !current.isEmpty {
+                    return prefix.isEmpty ? current : "\(prefix) · \(current)"
+                }
+                return prefix.isEmpty ? nil : prefix
+            }
+            return nil
+        case .subagent:
+            let role = message.subagent?.role?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let typeName = message.subagent?.typeName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let label = !role.isEmpty ? role : typeName
+            guard !label.isEmpty else { return nil }
+            return label.count > 500 ? String(label.prefix(500)) : label
+        case .answeredQuestion:
+            return nil
+        case .user, .agent, .error:
+            let trimmed = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            return trimmed.count > 500 ? String(trimmed.prefix(500)) : trimmed
+        }
+    }
+
     @MainActor
     private func liveActivityPlanOrFocusSummary() -> String? {
         let focus = activeFocus?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

@@ -657,4 +657,15 @@ func TestRuEsDeNotificationsAndLiveActivity(t *testing.T) {
 	if got := msgBodyCacheMissAlertFor("ms-MY", 3, "12K"); !strings.Contains(got, "3 kegagalan cache berturut-turut") {
 		t.Errorf("ms msgBodyCacheMissAlertFor(3) = %q", got)
 	}
+
+	// Verify BuildContentStateForLang localizes synthetic Chinese PendingInteraction titles when Target is empty.
+	approvalDetails := &proxy.TrajectoryDetails{
+		CascadeID:          "c-approval-title",
+		Title:              "Session",
+		Status:             "CASCADE_RUN_STATUS_RUNNING",
+		PendingInteraction: &proxy.PendingInteraction{Type: "mcp", Title: "MCP 工具调用确认：github/create_issue", StepIndex: 3},
+	}
+	if stEn := BuildContentStateForLang(approvalDetails, now, i18n.LangEn); hasHanRune(stEn.LatestAction) || !strings.Contains(stEn.LatestAction, "MCP tool call approval: github/create_issue") {
+		t.Errorf("en LiveActivity MCP approval LatestAction = %q", stEn.LatestAction)
+	}
 }

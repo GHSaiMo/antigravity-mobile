@@ -247,6 +247,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		details.Status = "CASCADE_RUN_STATUS_RUNNING"
 		details.HasRunningSubagents = true
 	}
+	uiLang := resolveRequestUILang(r)
 	if !isMetaOnly {
 		details.AllMessages = p.enrichSubagentMessagesWithView(details.AllMessages, subFrame)
 		registerTrajectorySubagentLinks(cascadeID, details.ParentConversation, details.Subagents, details.AllMessages)
@@ -263,7 +264,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 			details.BranchOrigin = &originCopy
 		}
 		if details.BranchOrigin == nil || !details.BranchOrigin.IsSideQuestion {
-			details.SideQuestions = p.buildSideQuestionCardsForLang(r.Context(), cascadeID, details.AllMessages, port, token, resolveRequestUILang(r))
+			details.SideQuestions = p.buildSideQuestionCardsForLang(r.Context(), cascadeID, details.AllMessages, port, token, uiLang)
 		}
 	}
 	if details.Title == "" || details.Title == "未命名会话" {
@@ -290,7 +291,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		),
 		rawResp.Trajectory.Steps,
 		details.AllMessages,
-		resolveRequestUILang(r),
+		uiLang,
 	)
 
 	if isMetaOnly {
@@ -439,6 +440,8 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 	if sliced == nil {
 		sliced = []CascadeMessageItem{}
 	}
+	sliced = localizeTrajectoryMessagesForLang(sliced, uiLang)
+	pendingInteraction := LocalizePendingInteractionForLang(details.PendingInteraction, uiLang)
 
 	sugResponses, sugSource := p.ResolveOrScheduleNextPrompt(cascadeID, &details, rawResp, false)
 	desktopModel, desktopModelName := readDesktopSelectedModelCachedForPath(p.resolveAntigravitySubPath("antigravity_state.pbtxt"), time.Second)
@@ -485,7 +488,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		InteractionDismissed:    details.InteractionDismissed,
 		AttentionDismissed:      details.AttentionDismissed,
 		ProceedArtifactURI:      details.ProceedArtifactURI,
-		PendingInteraction:      details.PendingInteraction,
+		PendingInteraction:      pendingInteraction,
 		Swarm:                   p.ApplySwarmBriefTranslation(cascadeID, GetSwarmBrief(cascadeID), extractRequestLangHint(r), true),
 		ContextMeter:            sanitizeContextMeterForClient(details.ContextMeter),
 		SuggestedResponses:      sugResponses,
