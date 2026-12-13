@@ -1936,6 +1936,21 @@ func (p *Proxy) getFileContentForRequest(ctx context.Context, rawURI, cascadeID 
 		rawURI = "implementation_plan.md"
 	}
 
+	if p != nil && p.isCloudCascadeForFileRequest(ctx, cascadeID) && !isLocalInboxAttachmentURI(rawURI) {
+		res, err := p.getCloudFileContent(ctx, rawURI, cascadeID)
+		if err == nil {
+			return res, nil
+		}
+		if !errors.Is(err, errCloudUpstreamOffline) {
+			return nil, err
+		}
+		// Only fall back to an existing safe local file when upstream is offline.
+		if localPath, localErr := p.resolveFilePathForRequest(ctx, rawURI, cascadeID); localErr == nil && isExistingReadableFile(localPath) {
+			return readFileContentFromResolvedPath(localPath)
+		}
+		return nil, err
+	}
+
 	filePath, err := p.resolveFilePathForRequest(ctx, rawURI, cascadeID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve file path: %w", err)
@@ -2165,6 +2180,15 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 
 	if uri == "" && cascadeID == "" {
 		http.Error(w, "uri or cascade_id is required", http.StatusBadRequest)
+		return
+	}
+
+	if p != nil && p.isCloudCascadeForFileRequest(r.Context(), cascadeID) && !isLocalInboxAttachmentURI(uri) {
+		rawTarget := uri
+		if rawTarget == "" {
+			rawTarget = "implementation_plan.md"
+		}
+		p.serveCloudFileRaw(w, r, rawTarget, cascadeID, fileLabel, relay, startedAt)
 		return
 	}
 

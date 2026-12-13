@@ -2122,7 +2122,7 @@ public struct WorkspaceSearchTabView: View {
         previewData = payload
         Task { @MainActor in
             do {
-                let resp = try await APIClient.shared.fetchFileContent(uri: uri, baseURL: gw)
+                let resp = try await APIClient.shared.fetchFileContent(uri: uri, cascadeId: cascadeId, baseURL: gw)
                 if previewData?.id == payloadId {
                     previewData = PreviewFilePayload(id: payloadId, title: title, uri: uri, highlightLine: line, content: resp.content, isLoading: false, error: nil)
                 }

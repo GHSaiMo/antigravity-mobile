@@ -98,6 +98,7 @@ var Features = []Feature{
 	{ID: "artifact_snapshots", RPCs: []string{"GetArtifactSnapshots"}},
 	{ID: "environments", RPCs: []string{"ListEnvironments"}},
 	{ID: "cloud_conversations", RPCs: []string{"GetConversationMetadata", "ListProjects"}},
+	{ID: "cloud_files", RPCs: []string{"ReadFile"}}, // 云端会话远端文件读取（缺失时自动回退 StatUri / GetArtifactSnapshots）
 	{ID: "ai_assist", RPCs: []string{"GetModelResponse"}},
 	{ID: "ai_assist_stream", RPCs: []string{"StreamModelResponse"}},
 	{ID: "gemini_api_key", RPCs: []string{"GetGeminiApiKeyStatus", "SetGeminiApiKey"}},
