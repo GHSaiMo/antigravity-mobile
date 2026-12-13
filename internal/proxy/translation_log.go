@@ -35,18 +35,18 @@ type TranslationLogSample struct {
 // TranslationLogEntry captures one translation invocation or cache-hit event,
 // explicitly recording which client and UI/gateway module triggered it.
 type TranslationLogEntry struct {
-	ID         string                 `json:"id"`
-	Timestamp  string                 `json:"timestamp"`
-	Client     string                 `json:"client"`             // "web" | "ios" | "gateway"
-	Module     string                 `json:"module"`             // exact trigger site e.g. "ios.thought_expand", "web.tool_title_expand", "gateway.title_auto"
-	Category   string                 `json:"category"`           // "title" | "step_plan" | "focus" | "step_detail"
-	Kind       string                 `json:"kind,omitempty"`     // item kind(s) e.g. "thought", "tool_title", "tool_body"
-	CascadeID  string                 `json:"cascadeId,omitempty"`
-	TargetLang string                 `json:"targetLang,omitempty"`
-	EngineMode string                 `json:"engineMode,omitempty"`
-	Provider   string                 `json:"provider,omitempty"`
-	Model      string                 `json:"model,omitempty"`
-	Status     string                 `json:"status"` // "ok" | "fallback_ok" | "cache_hit" | "skipped" | "error"
+	ID               string                 `json:"id"`
+	Timestamp        string                 `json:"timestamp"`
+	Client           string                 `json:"client"`         // "web" | "ios" | "gateway"
+	Module           string                 `json:"module"`         // exact trigger site e.g. "ios.thought_expand", "web.tool_title_expand", "gateway.title_auto"
+	Category         string                 `json:"category"`       // "title" | "step_plan" | "focus" | "step_detail"
+	Kind             string                 `json:"kind,omitempty"` // item kind(s) e.g. "thought", "tool_title", "tool_body"
+	CascadeID        string                 `json:"cascadeId,omitempty"`
+	TargetLang       string                 `json:"targetLang,omitempty"`
+	EngineMode       string                 `json:"engineMode,omitempty"`
+	Provider         string                 `json:"provider,omitempty"`
+	Model            string                 `json:"model,omitempty"`
+	Status           string                 `json:"status"` // "ok" | "fallback_ok" | "cache_hit" | "skipped" | "error"
 	Requested        int                    `json:"requested"`
 	CacheHits        int                    `json:"cacheHits"`
 	Translated       int                    `json:"translated"`
@@ -62,13 +62,13 @@ type TranslationLogEntry struct {
 }
 
 type TranslationLogsResponse struct {
-	OK          bool                  `json:"ok"`
-	Count       int                   `json:"count"`
-	Total       int                   `json:"total"`
-	LogPath     string                `json:"logPath,omitempty"`
-	ByModule    map[string]int        `json:"byModule,omitempty"`
-	ByStatus    map[string]int        `json:"byStatus,omitempty"`
-	Entries     []TranslationLogEntry `json:"entries"`
+	OK       bool                  `json:"ok"`
+	Count    int                   `json:"count"`
+	Total    int                   `json:"total"`
+	LogPath  string                `json:"logPath,omitempty"`
+	ByModule map[string]int        `json:"byModule,omitempty"`
+	ByStatus map[string]int        `json:"byStatus,omitempty"`
+	Entries  []TranslationLogEntry `json:"entries"`
 }
 
 type translationLogStore struct {
@@ -84,7 +84,7 @@ func translationLogsFilePath() string {
 }
 
 func cleanTranslationLogSnippet(raw string, maxRunes int) string {
-	trimmed := strings.TrimSpace(raw)
+	trimmed := redactSensitiveForAI(raw)
 	if trimmed == "" {
 		return ""
 	}
@@ -251,6 +251,9 @@ func (s *translationLogStore) clear() error {
 }
 
 func inferProviderLabel(mode, baseURL string) string {
+	if name := machineNames[mode]; name != "" {
+		return name
+	}
 	switch normalizeAIAssistEngineMode(mode) {
 	case AIAssistEngineGemini:
 		return "Gemini API"
@@ -268,25 +271,18 @@ func inferProviderLabel(mode, baseURL string) string {
 }
 
 func (p *Proxy) activeTranslationEngineLogMeta(usedModel AIAssistModelInfo) (engineMode, provider, model string) {
-	prefs := p.AIAssistPrefs()
-	trMode := normalizeTranslateEngineMode(prefs.TranslateEngineMode)
-	var baseURL, customModel string
-	if trMode == "" {
-		engineMode = normalizeAIAssistEngineMode(prefs.EngineMode)
-		baseURL = prefs.CustomBaseURL
-		customModel = prefs.CustomModel
-	} else {
-		engineMode = trMode
-		baseURL = prefs.TranslateCustomBaseURL
-		customModel = prefs.TranslateCustomModel
-	}
-	provider = inferProviderLabel(engineMode, baseURL)
+	return p.translationSnapshot().logMeta(usedModel)
+}
+
+func (snap translationSnapshot) logMeta(usedModel AIAssistModelInfo) (engineMode, provider, model string) {
+	engineMode = snap.mode
+	provider = inferProviderLabel(engineMode, snap.base)
 	if strings.TrimSpace(usedModel.Name) != "" {
 		model = strings.TrimSpace(usedModel.Name)
 	} else if strings.TrimSpace(usedModel.ID) != "" {
 		model = strings.TrimSpace(usedModel.ID)
-	} else if engineMode != AIAssistEngineBuiltin {
-		model = strings.TrimSpace(customModel)
+	} else if engineMode != AIAssistEngineBuiltin && !isMachineMode(engineMode) {
+		model = strings.TrimSpace(snap.model)
 	}
 	return engineMode, provider, model
 }

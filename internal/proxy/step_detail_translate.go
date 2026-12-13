@@ -1181,6 +1181,7 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 	doneCh := make(chan batchOutcome, 1)
 
 	reqCtx := r.Context()
+	snap := p.translationSnapshot()
 
 	safeGo("stepDetail.translateBatch", func() {
 		sentOutcome := false
@@ -1235,6 +1236,25 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 				attemptedIdx[idx] = true
 			}
 			chunkTexts := texts[start:end]
+			if snap.IsMachine() {
+				machineCtx, cancel := context.WithTimeout(reqCtx, stepDetailTranslateTimeout)
+				rows, err := p.translateMachine(machineCtx, snap, targetLang, chunkTexts)
+				cancel()
+				if reqCtx.Err() != nil {
+					return
+				}
+				for idx, row := range rows {
+					if isTranslationAcceptable(chunkTexts[idx], row, targetLang) {
+						accepted[start+idx] = row
+					}
+				}
+				if err != nil {
+					lastErr = err
+					break
+				}
+				start = end
+				continue
+			}
 			chunkPrompt := buildStepDetailBatchPrompt(chunkTexts, targetLang, targetLangName)
 
 			primaryCtx, primaryCancel := context.WithTimeout(context.Background(), stepDetailTranslateTimeout)
@@ -1321,7 +1341,7 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 		}
 
 		// Partial or full fallback retry ONLY for genuine missing/rejected non-proper-noun items.
-		if !rateLimited && !canceledNoBackoff && len(accepted) < len(pending) {
+		if !snap.IsMachine() && snap.current(p) && !rateLimited && !canceledNoBackoff && len(accepted) < len(pending) {
 			missingIdx := make([]int, 0, len(pending)-len(accepted))
 			missingTexts := make([]string, 0, len(pending)-len(accepted))
 			for i, slot := range pending {
@@ -1368,6 +1388,11 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 		var samples []TranslationLogSample
 		sd.mu.Lock()
 		lt.mu.Lock()
+		if !snap.current(p) {
+			lt.mu.Unlock()
+			sd.mu.Unlock()
+			return
+		}
 		failDur := stepDetailFailBackoffTTL
 		if rateLimited {
 			failDur = time.Minute
@@ -1401,7 +1426,7 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 		lt.mu.Unlock()
 		sd.mu.Unlock()
 
-		engMode, prov, mdl := p.activeTranslationEngineLogMeta(usedModel)
+		engMode, prov, mdl := snap.logMeta(usedModel)
 		status := "ok"
 		errStr := ""
 		if translatedNow == 0 {

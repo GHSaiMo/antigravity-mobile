@@ -173,7 +173,9 @@ var (
 	customAIAssistSem    = make(chan struct{}, 4)
 	customAIAssistClient = newGuardedAIAssistClient(nil)
 
-	reBearerSecret = regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9._~+/=-]{12,}`)
+	rePrivateKey   = regexp.MustCompile(`(?s)-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\z)`)
+	reCloudSecret  = regexp.MustCompile(`\b(?:A(?:KIA|SIA)[A-Z0-9]{16}\b|eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|(?i:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}:fx)\b)`)
+	reBearerSecret = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{12,}`)
 	reTokenSecret  = regexp.MustCompile(`\b(?:ya29\.[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{12,}|1//[A-Za-z0-9_-]{16,})\b`)
 	reEmailSecret  = regexp.MustCompile(`\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b`)
 	reControlChars = regexp.MustCompile(`[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]`)
@@ -186,12 +188,17 @@ func redactSensitiveForAI(raw string) string {
 	if raw == "" {
 		return ""
 	}
-	s := strings.ReplaceAll(raw, "\r\n", "\n")
+	return strings.TrimSpace(redactAIText(strings.ReplaceAll(raw, "\r\n", "\n")))
+}
+
+func redactAIText(s string) string {
 	s = reControlChars.ReplaceAllString(s, " ")
+	s = rePrivateKey.ReplaceAllString(s, "[REDACTED_PRIVATE_KEY]")
 	s = reBearerSecret.ReplaceAllString(s, "Bearer [REDACTED]")
+	s = reCloudSecret.ReplaceAllString(s, "[REDACTED_SECRET]")
 	s = reTokenSecret.ReplaceAllString(s, "[REDACTED_SECRET]")
 	s = reEmailSecret.ReplaceAllString(s, "[REDACTED_EMAIL]")
-	return strings.TrimSpace(s)
+	return s
 }
 
 func isLocalhostEndpointURL(rawURL string) bool {
@@ -711,6 +718,11 @@ func (p *Proxy) activeCustomTranslationConfig() (mode, apiKey, baseURL, modelID,
 		return AIAssistEngineBuiltin, "", "", "", "", false
 	}
 	secret := p.aiAssistPrefs.GetKeyForSlot(trMode, prefs.TranslateCustomBaseURL)
+	if isMachineMode(trMode) {
+		baseURL := machineBaseURL(trMode, prefs.TranslateCustomBaseURL, secret)
+		active := (trMode != engineDeepL || secret != "") && (trMode != engineDeepLX || baseURL != "")
+		return trMode, secret, baseURL, "", machineNames[trMode], active
+	}
 	return resolveCustomProviderConfig(trMode, secret, prefs.TranslateCustomBaseURL, prefs.TranslateCustomModel)
 }
 
@@ -841,6 +853,9 @@ func (p *Proxy) ResolveTranslationModel(ctx context.Context) AIAssistModelInfo {
 	}
 	if trMode == AIAssistEngineBuiltin {
 		return p.resolveBuiltinAIAssistModel(ctx)
+	}
+	if isMachineMode(trMode) {
+		return AIAssistModelInfo{Name: machineNames[trMode]}
 	}
 	if mode, _, _, modelID, displayName, active := p.activeCustomTranslationConfig(); active {
 		return AIAssistModelInfo{
@@ -1004,6 +1019,28 @@ func (p *Proxy) TestTranslationConnectionForLang(ctx context.Context, reqHost st
 	}
 	if trMode == AIAssistEngineBuiltin {
 		return p.callBuiltinLSModelResponse(withAIAssistBypassRateLimit(ctx), "Reply with the single word OK.", nil)
+	}
+	if snap := p.translationSnapshot(); snap.IsMachine() {
+		info := AIAssistModelInfo{Name: machineNames[snap.mode]}
+		base := machineBaseURL(snap.mode, snap.base, snap.key)
+		if snap.mode == engineDeepLX && base == "" {
+			return "", info, fmt.Errorf("DeepLX requires a Base URL")
+		}
+		if snap.mode == engineDeepL && snap.key == "" {
+			return "", info, fmt.Errorf("DeepL requires an API key")
+		}
+		if err := p.validateAIAssistBaseURL(base, reqHost, lang); err != nil {
+			return "", info, err
+		}
+		target, _, ok := resolveLiveTranslateTargetLang(AIAssistPrefs{TitleTranslateLang: snap.lang}, "zh-Hans")
+		if !ok {
+			target = "zh-Hans"
+		}
+		results, err := p.translateMachine(ctx, snap, target, []string{"Hello world"})
+		if err == nil && results[0] == "" {
+			err = fmt.Errorf("No translation returned")
+		}
+		return results[0], info, err
 	}
 	if mode, _, baseURL, _, displayName, active := p.activeCustomTranslationConfig(); mode != "" && mode != AIAssistEngineBuiltin {
 		if err := p.validateAIAssistBaseURL(baseURL, reqHost, lang); err != nil {
@@ -1175,8 +1212,8 @@ func (p *Proxy) CallLSModelResponseStream(
 	}
 
 	var (
-		fullText            strings.Builder
-		fallbackToUnary     bool
+		fullText             strings.Builder
+		fallbackToUnary      bool
 		fallbackModelRetried *AIAssistModelInfo
 	)
 	streamErr := func() error {
@@ -1365,6 +1402,9 @@ func (p *Proxy) CallTranslationModelResponse(ctx context.Context, prompt string,
 	}
 	if trMode == AIAssistEngineBuiltin {
 		return p.callBuiltinLSModelResponse(ctx, prompt, modelOverride)
+	}
+	if isMachineMode(trMode) {
+		return "", AIAssistModelInfo{Name: machineNames[trMode]}, errMachineLLM
 	}
 	mode, apiKey, baseURL, modelID, displayName, active := p.activeCustomTranslationConfig()
 	customInfo := AIAssistModelInfo{

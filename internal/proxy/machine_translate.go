@@ -1,0 +1,494 @@
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type machineOrigin struct {
+	mu               sync.Mutex
+	cooldown, refill time.Time
+	tokens           float64
+	sem              chan struct{}
+	singleUntil      atomic.Int64
+	languagesMu      sync.Mutex
+	languages        map[string]bool
+	expires          time.Time
+}
+
+type machineRequest struct {
+	translationSnapshot
+	proxy  *Proxy
+	origin *machineOrigin
+	target string
+}
+
+func (req machineRequest) wait(ctx context.Context) error {
+	state := req.origin
+	for {
+		if ctx.Err() != nil || !req.current(req.proxy) {
+			return context.Canceled
+		}
+		state.mu.Lock()
+		now := time.Now()
+		if now.Before(state.cooldown) {
+			state.mu.Unlock()
+			return errors.New("translation provider cooling down")
+		}
+		if !isFreeMachine(req.mode) {
+			state.mu.Unlock()
+			return nil
+		}
+		state.tokens = min(3, state.tokens+now.Sub(state.refill).Seconds()*2)
+		state.refill = now
+		if state.tokens >= 1 {
+			state.tokens--
+			state.mu.Unlock()
+			return nil
+		}
+		delay := time.Duration((1 - state.tokens) * float64(time.Second) / 2)
+		state.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+}
+
+type machineStatus int
+
+func (status machineStatus) Error() string {
+	return fmt.Sprintf("translation provider HTTP %d", status)
+}
+
+func (state *machineOrigin) coolDown(until time.Time) {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if until.After(state.cooldown) {
+		state.cooldown = until
+	}
+}
+
+func machineRetryDelay(value string, now time.Time) time.Duration {
+	const limit = time.Hour
+	if seconds, err := strconv.ParseUint(value, 10, 64); err == nil {
+		return time.Duration(min(seconds, uint64(limit/time.Second))) * time.Second
+	}
+	if date, err := http.ParseTime(value); err == nil && date.After(now) {
+		return min(date.Sub(now), limit)
+	}
+	return time.Minute
+}
+
+func (req machineRequest) send(ctx context.Context, endpoint string, payload any, result any) error {
+	method, contentType := http.MethodPost, "application/json"
+	var body []byte
+	switch data := payload.(type) {
+	case nil:
+		method = http.MethodGet
+	case url.Values:
+		body = []byte(data.Encode())
+		contentType = "application/x-www-form-urlencoded"
+	default:
+		var err error
+		body, err = json.Marshal(data)
+		if err != nil {
+			return err
+		}
+	}
+	request, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return errors.New("invalid translation endpoint")
+	}
+	if method != http.MethodGet {
+		request.Header.Set("Content-Type", contentType)
+	}
+	switch req.mode {
+	case engineDeepL:
+		request.Header.Set("Authorization", "DeepL-Auth-Key "+req.key)
+	case engineDeepLX:
+		if req.key != "" {
+			request.Header.Set("Authorization", "Bearer "+req.key)
+		}
+	}
+	state := req.origin
+	select {
+	case state.sem <- struct{}{}:
+		defer func() { <-state.sem }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := req.wait(ctx); err != nil {
+		return err
+	}
+	resp, err := req.proxy.aiAssistHTTPClient().Do(request)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.New("translation request failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 429 || (resp.StatusCode == 403 && isFreeMachine(req.mode)) || (resp.StatusCode == 456 && req.mode == engineDeepL) {
+		now := time.Now()
+		state.coolDown(now.Add(machineRetryDelay(resp.Header.Get("Retry-After"), now)))
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return machineStatus(resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil || json.Unmarshal(raw, result) != nil {
+		return errors.New("invalid translation response")
+	}
+	return nil
+}
+
+func (req machineRequest) checkLibre(ctx context.Context) error {
+	state := req.origin
+	state.languagesMu.Lock()
+	defer state.languagesMu.Unlock()
+	if time.Now().After(state.expires) {
+		var languages []struct {
+			Code    string
+			Targets []string
+		}
+		if err := req.send(ctx, req.base+"/languages", nil, &languages); err != nil {
+			return err
+		}
+		state.languages = make(map[string]bool)
+		for _, language := range languages {
+			if language.Targets == nil {
+				state.languages[language.Code] = true
+			}
+			for _, target := range language.Targets {
+				state.languages[target] = true
+			}
+		}
+		state.expires = time.Now().Add(15 * time.Minute)
+	}
+	if !state.languages[req.target] {
+		return fmt.Errorf("LibreTranslate instance does not support %s", req.target)
+	}
+	return nil
+}
+
+type translatedText struct{ Text string }
+
+func (req machineRequest) batch(ctx context.Context, texts []string) ([]string, error) {
+	out := make([]string, len(texts))
+	switch req.mode {
+	case engineBing:
+		var rows []struct{ Translations []translatedText }
+		err := req.send(ctx, "https://edge.microsoft.com/translate/translatetext?to="+req.target+"&isEnterpriseClient=false", texts, &rows)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) != len(texts) {
+			return nil, errMachineCount
+		}
+		for idx, row := range rows {
+			if len(row.Translations) > 0 {
+				out[idx] = row.Translations[0].Text
+			}
+		}
+	case engineGoogle:
+		var rows []json.RawMessage
+		err := req.send(ctx, "https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl="+req.target, url.Values{"q": texts}, &rows)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) != len(texts) {
+			return nil, errMachineCount
+		}
+		for idx, row := range rows {
+			row = bytes.TrimSpace(row)
+			if len(row) == 0 {
+				return nil, errors.New("invalid translation response")
+			}
+			if row[0] == '[' {
+				var pair []json.RawMessage
+				if json.Unmarshal(row, &pair) != nil || len(pair) == 0 {
+					return nil, errors.New("invalid translation response")
+				}
+				row = bytes.TrimSpace(pair[0])
+			}
+			if len(row) == 0 || row[0] != '"' || json.Unmarshal(row, &out[idx]) != nil {
+				return nil, errors.New("invalid translation response")
+			}
+		}
+	case engineDeepL:
+		var response struct{ Translations []translatedText }
+		payload := map[string]any{"text": texts, "target_lang": req.target, "tag_handling": "xml", "tag_handling_version": "v2", "ignore_tags": []string{"mgy"}}
+		if err := req.send(ctx, req.base+"/v2/translate", payload, &response); err != nil {
+			return nil, err
+		}
+		if len(response.Translations) != len(texts) {
+			return nil, errMachineCount
+		}
+		for idx, row := range response.Translations {
+			out[idx] = row.Text
+		}
+	case engineLibre:
+		if err := req.checkLibre(ctx); err != nil {
+			return nil, err
+		}
+		payload := map[string]any{"q": texts, "source": "auto", "target": req.target, "format": "text"}
+		if req.key != "" {
+			payload["api_key"] = req.key
+		}
+		var response struct{ TranslatedText []string }
+		if err := req.send(ctx, req.base+"/translate", payload, &response); err != nil {
+			return nil, err
+		}
+		if len(response.TranslatedText) != len(texts) {
+			return nil, errMachineCount
+		}
+		return response.TranslatedText, nil
+	case engineDeepLX:
+		return req.deepLX(ctx, texts)
+	}
+	return out, nil
+}
+
+var errMachineCount = errors.New("translation response count mismatch")
+
+func (req machineRequest) deepLX(ctx context.Context, texts []string) ([]string, error) {
+	rows, err := req.deepLXBatch(ctx, texts)
+	if err == machineStatus(503) && rows == nil && len(texts) > 1 {
+		rows, err = req.splitDeepLX(ctx, texts)
+	}
+	if err == machineStatus(503) {
+		req.origin.coolDown(time.Now().Add(30 * time.Second))
+	}
+	return rows, err
+}
+
+// 先探测两半，只有一半成功时才继续拆另一半，避免服务整体故障时逐条重试。
+func (req machineRequest) splitDeepLX(ctx context.Context, texts []string) ([]string, error) {
+	mid := len(texts) / 2
+	left, leftErr := req.deepLXBatch(ctx, texts[:mid])
+	if leftErr != nil && leftErr != machineStatus(503) {
+		return nil, leftErr
+	}
+	right, rightErr := req.deepLXBatch(ctx, texts[mid:])
+	if leftErr == machineStatus(503) && left == nil && rightErr == nil && mid > 1 {
+		left, leftErr = req.splitDeepLX(ctx, texts[:mid])
+	} else if rightErr == machineStatus(503) && right == nil && leftErr == nil && len(texts)-mid > 1 {
+		right, rightErr = req.splitDeepLX(ctx, texts[mid:])
+	}
+	out := make([]string, len(texts))
+	copy(out, left)
+	copy(out[mid:], right)
+	if rightErr != nil {
+		return out, rightErr
+	}
+	return out, leftErr
+}
+
+func (req machineRequest) deepLXBatch(ctx context.Context, texts []string) ([]string, error) {
+	endpoint := strings.TrimSuffix(req.base, "/translate") + "/translate"
+	payload := func(text any) map[string]any {
+		return map[string]any{"text": text, "source_lang": "auto", "target_lang": req.target}
+	}
+	if time.Now().UnixNano() >= req.origin.singleUntil.Load() {
+		var response struct{ Data json.RawMessage }
+		err := req.send(ctx, endpoint, payload(texts), &response)
+		data := bytes.TrimSpace(response.Data)
+		switch {
+		case err != nil && err != machineStatus(400):
+			return nil, err
+		case len(data) > 0 && data[0] == '[':
+			var rows []string
+			if json.Unmarshal(data, &rows) != nil || len(rows) != len(texts) {
+				return nil, errMachineCount
+			}
+			return rows, nil
+		}
+		req.origin.singleUntil.Store(time.Now().Add(30 * time.Minute).UnixNano())
+	}
+	out := make([]string, len(texts))
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var group sync.WaitGroup
+	var next atomic.Int32
+	var firstErr error
+	var once sync.Once
+	for range min(3, len(texts)) {
+		group.Go(func() {
+			for ctx.Err() == nil {
+				idx := int(next.Add(1)) - 1
+				if idx >= len(texts) {
+					return
+				}
+				var response struct{ Data string }
+				err := req.send(ctx, endpoint, payload(texts[idx]), &response)
+				if err != nil {
+					once.Do(func() { firstErr = err; cancel() })
+					return
+				}
+				out[idx] = response.Data
+			}
+		})
+	}
+	group.Wait()
+	return out, firstErr
+}
+
+func (p *Proxy) translateMachine(ctx context.Context, snap translationSnapshot, lang string, texts []string) ([]string, error) {
+	out := make([]string, len(texts))
+	target, err := machineLanguage(snap.mode, lang)
+	if err != nil {
+		return out, err
+	}
+	snap.base = machineBaseURL(snap.mode, snap.base, snap.key)
+	if snap.mode == engineDeepLX && snap.base == "" {
+		return out, errors.New("DeepLX requires a Base URL")
+	}
+	if snap.mode == engineDeepL && snap.key == "" {
+		return out, errors.New("DeepL requires an API key")
+	}
+	if err := p.validateAIAssistBaseURL(snap.base, "", "en"); err != nil {
+		return out, err
+	}
+	key := normalizeAIAssistOriginKey(snap.mode, snap.base)
+	limit := 3
+	if isFreeMachine(snap.mode) {
+		key = snap.mode
+		limit = 2
+	}
+	state, _ := p.machineOrigins.LoadOrStore(key, &machineOrigin{sem: make(chan struct{}, limit)})
+	req := machineRequest{snap, p, state.(*machineOrigin), target}
+	asXML := snap.mode == engineDeepL
+	maxUnits := 10000
+	if snap.mode == engineDeepLX {
+		maxUnits = 1500
+	}
+	type machineLinePlan struct {
+		line   machineLine
+		chunks []machineBodyChunk
+		failed bool
+	}
+	parts := make([][]machineLinePlan, len(texts))
+	var bodies []string
+	var offsets []int
+	var splitErr error
+	for idx, text := range texts {
+		rawLines := protectMachineText(text, asXML)
+		plans := make([]machineLinePlan, len(rawLines))
+		for lineIdx, line := range rawLines {
+			plan := machineLinePlan{line: line}
+			if line.body != "" {
+				chunks, ok := splitMachineBody(line.body, maxUnits, asXML)
+				if !ok {
+					plan.failed = true
+					if splitErr == nil {
+						splitErr = fmt.Errorf("%s input line exceeds %d-unit limit", snap.mode, maxUnits)
+					}
+				} else {
+					plan.chunks = chunks
+					for _, chunk := range chunks {
+						if chunk.translate {
+							bodies = append(bodies, chunk.text)
+						}
+					}
+				}
+			}
+			plans[lineIdx] = plan
+		}
+		parts[idx] = plans
+		offsets = append(offsets, len(bodies))
+	}
+	replies := make([]string, len(bodies))
+	for start := 0; start < len(bodies); {
+		end, units := start, 0
+		for end < len(bodies) && end-start < 12 {
+			units += utf16Units(bodies[end])
+			if units > maxUnits {
+				break
+			}
+			end++
+		}
+		if end == start {
+			if err == nil {
+				err = fmt.Errorf("%s input chunk exceeds %d-unit limit", snap.mode, maxUnits)
+			}
+			break
+		}
+		var rows []string
+		rows, err = req.batch(ctx, bodies[start:end])
+		copy(replies[start:end], rows)
+		if err != nil {
+			break
+		}
+		start = end
+	}
+	if !snap.current(p) || ctx.Err() != nil {
+		return out, context.Canceled
+	}
+	pos := 0
+	for idx, plans := range parts {
+		var restored strings.Builder
+		valid, changed := true, false
+		for _, plan := range plans {
+			if plan.failed {
+				valid = false
+				break
+			}
+			reply := ""
+			if plan.line.body != "" {
+				var joined strings.Builder
+				missing := false
+				for ci, chunk := range plan.chunks {
+					if chunk.translate {
+						seg := replies[pos]
+						pos++
+						trimmed := strings.TrimSpace(seg)
+						if trimmed == "" {
+							missing = true
+						}
+						joined.WriteString(trimmed)
+					} else {
+						joined.WriteString(chunk.text)
+					}
+					if ci+1 < len(plan.chunks) {
+						joined.WriteString(chunk.joiner)
+					}
+				}
+				if missing {
+					valid = false
+					break
+				}
+				reply = joined.String()
+			}
+			value, ok := plan.line.restore(reply, asXML)
+			if !ok {
+				valid = false
+				break
+			}
+			if !strings.EqualFold(strings.TrimSpace(value), strings.TrimSpace(plan.line.original)) {
+				changed = true
+			}
+			restored.WriteString(value)
+		}
+		pos = offsets[idx]
+		if valid && changed {
+			out[idx] = restored.String()
+		}
+	}
+	if err == nil && splitErr != nil {
+		err = splitErr
+	}
+	return out, err
+}
