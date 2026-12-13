@@ -3248,5 +3248,9 @@
   "快捷操作按钮": "Boutons d’action rapide",
   "显示停止按钮": "Afficher le bouton Arrêter",
   "显示审批按钮": "Afficher les boutons d’approbation",
-  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Une fois désactivé, les boutons correspondants sont masqués et inactifs dans les notifications et badges en direct ; touchez la notification pour ouvrir directement la conversation."
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Une fois désactivé, les boutons correspondants sont masqués et inactifs dans les notifications et badges en direct ; touchez la notification pour ouvrir directement la conversation.",
+  "顶栏徽标": "Badge haut",
+  "悬浮胶囊": "Puce flottante",
+  "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Regroupe tâches et sous-agents actifs dans un badge compact en haut à droite sans masquer le chat ; appuyez pour ouvrir l’aperçu.",
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Affiche une puce d’état flottante en haut à droite du chat ; appuyez pour déployer l’aperçu et libérer l’espace en bas."
 }

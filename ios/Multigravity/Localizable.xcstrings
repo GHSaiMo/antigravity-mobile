@@ -421191,6 +421191,874 @@
           }
         }
       }
+    },
+    "顶栏徽标": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شارة علوية"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top-Badge"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top Badge"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insignia superior"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Badge haut"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תג עליון"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lencana Atas"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Badge in alto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上部バッジ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "상단 배지"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lencana Atas"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Górna plakietka"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selo no topo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Значок сверху"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ป้ายด้านบน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Üst Rozet"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Значок зверху"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Huy hiệu trên"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顶栏徽标"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "頂欄徽標"
+          }
+        }
+      }
+    },
+    "悬浮胶囊": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شريحة عائمة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schwebe-Chip"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Floating Pill"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chip flotante"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puce flottante"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תג צף"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chip Melayang"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chip fluttuante"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浮遊チップ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "플로팅 칩"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cip Terapung"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pływający chip"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chip flutuante"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Плавающий чип"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ชิปลอย"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yüzen Çip"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Плаваючий чіп"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thẻ nổi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "悬浮胶囊"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "懸浮膠囊"
+          }
+        }
+      }
+    },
+    "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يدمج حالة المهام والوكلاء النشطين في شارة مدمجة أعلى اليمين دون حجب المحادثة؛ انقر لفتح لوحة النظرة العامة."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bündelt laufende Tasks und Subagenten als kompaktes Badge oben rechts ohne den Chat zu verdecken; tippen öffnet die Übersicht."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fold running task and subagent status into a compact live badge in the top-right bar with zero chat overlap; tap to open the Overview popover."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integra tareas y subagentes activos en una insignia compacta en la barra superior sin cubrir el chat; toca para abrir el panel de Resumen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regroupe tâches et sous-agents actifs dans un badge compact en haut à droite sans masquer le chat ; appuyez pour ouvrir l’aperçu."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משלב משימות וסוכני משנה פעילים בתג קומפקטי בפינה העליונה בלי להסתיר את הצ’אט; הקש לפתיחת לוח הסקירה."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gabungkan status tugas dan subagent yang berjalan ke lencana ringkas di kanan atas tanpa menutupi obrolan; ketuk untuk membuka Ringkasan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integra attività e subagent attivi in un badge compatto in alto a destra senza coprire la chat; tocca per aprire la Panoramica."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行中のタスクとサブエージェントを上部右側の概要バッジに統合し、本文を隠さずタップで概要パネルを展開します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행 중인 작업과 서브에이전트 상태를 상단 우측 개요 배지에 통합해 본문 가림 없이 탭하여 개요 팝오버를 엽니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gabungkan status tugas dan sub-ejen aktif ke dalam lencana padat di kanan atas tanpa menghalang sembang; ketik untuk membuka Gambaran Keseluruhan."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Łączy aktywne zadania i subagentów w kompaktową plakietkę w prawym górnym rogu bez zasłaniania czatu; stuknij, aby otworzyć Przegląd."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integra tarefas e subagentes ativos em um selo compacto no canto superior direito sem cobrir o chat; toque para abrir o painel de Visão geral."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Объединяет активные задачи и субагентов в компактный значок в правом верхнем углу без перекрытия чата; нажмите для открытия обзора."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รวมสถานะงานและซับเอเจนต์ที่กำลังทำงานไว้ในป้ายกระชับมุมขวาบน ไม่บังเนื้อหาแชท แตะเพื่อเปิดหน้าต่างภาพรวม"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışan görev ve alt ajan durumunu üst sağdaki kompakt rozette birleştirir, sohbeti kapatmaz; Genel Bakış paneli için dokunun."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Об’єднує активні завдання та субагентів у компактний значок у правому верхньому куті без перекриття чату; натисніть для відкриття огляду."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gộp trạng thái tác vụ và subagent đang chạy vào huy hiệu gọn ở góc trên phải, không che nội dung; chạm để mở bảng Tổng quan."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將執行中任務與子代理狀態融入頂欄右上角概覽徽標，內文零遮擋，點擊展開概覽浮層。"
+          }
+        }
+      }
+    },
+    "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعرض شريحة حالة عائمة في الزاوية العلوية اليمنى من المحادثة؛ انقر لتوسيع لوحة النظرة العامة وتوفير مساحة بالأسفل."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt einen schwebenden Status-Chip oben rechts im Chatbereich; tippen öffnet die Übersicht und hält den unteren Bereich frei."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show a floating live status pill in the top-right corner of the chat area; tap to expand the Overview popover and keep the bottom clear."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muestra un chip flotante de estado en la esquina superior derecha del chat; toca para abrir el Resumen y liberar espacio inferior."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affiche une puce d’état flottante en haut à droite du chat ; appuyez pour déployer l’aperçu et libérer l’espace en bas."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מציג תג סטטוס צף בפינה העליונה של הצ’אט; הקש לפתיחת לוח הסקירה ופינוי מקום בתחתית."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan chip status melayang di kanan atas area obrolan; ketuk untuk membuka Ringkasan dan melegakan ruang bawah."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra un chip di stato fluttuante in alto a destra nella chat; tocca per espandere la Panoramica e liberare spazio in basso."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "チャット領域の右上に実行ステータス用チップを浮遊表示し、タップで概要パネルを展開して下部の閲覧領域を広く保ちます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "채팅 영역 오른쪽 상단에 실행 상태 플로팅 칩을 표시하며, 탭하여 개요 팝오버를 열고 하단 공간을 확보합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paparkan cip status terapung di penjuru kanan atas kawasan sembang; ketik untuk membuka Gambaran Keseluruhan dan melegakan ruang bawah."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wyświetla pływający chip statusu w prawym górnym rogu czatu; stuknij, aby rozwinąć Przegląd i zwolnić miejsce na dole."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exibe um chip flutuante de status no canto superior direito do chat; toque para abrir a Visão geral e liberar espaço inferior."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывает плавающий чип статуса в правом верхнем углу чата; нажмите, чтобы раскрыть обзор и освободить место снизу."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แสดงชิปสถานะลอยที่มุมขวาบนของหน้าแชท แตะเพื่อเปิดหน้าต่างภาพรวมและเพิ่มพื้นที่อ่านด้านล่าง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet alanının sağ üst köşesinde yüzen durum çipi gösterir; Genel Bakış panelini açmak ve alt alanı boş tutmak için dokunun."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показує плаваючий чіп статусу у правому верхньому куті чату; натисніть, щоб розгорнути огляд і звільнити простір знизу."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiển thị thẻ trạng thái nổi ở góc trên phải vùng trò chuyện; chạm để mở bảng Tổng quan và giải phóng không gian phía dưới."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在聊天內文右上角懸浮顯示執行狀態膠囊，點擊展開概覽浮層，釋放底部閱讀空間。"
+          }
+        }
+      }
+    },
+    "终端 %lld · 子智能体 %lld，打开会话概览": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المهام %lld · الوكلاء %lld، فتح نظرة عامة على الجلسة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks %lld · Agenten %lld, Sitzungsübersicht öffnen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks %lld · Agents %lld, open session overview"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tareas %lld · Agentes %lld, abrir resumen de sesión"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tâches %lld · Agents %lld, ouvrir l’aperçu de session"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משימות %lld · סוכנים %lld, פתח סקירת הפעלה"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tugas %lld · Agen %lld, buka ringkasan sesi"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attività %lld · Agenti %lld, apri panoramica sessione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナル %lld · サブAgent %lld、セッション概要を開く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 %lld · 에이전트 %lld, 세션 개요 열기"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tugas %lld · Ejen %lld, buka gambaran keseluruhan sesi"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zadania %lld · Agenci %lld, otwórz przegląd sesji"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarefas %lld · Agentes %lld, abrir visão geral da sessão"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Задачи %lld · Агенты %lld, открыть обзор сессии"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "งาน %lld · เอเจนต์ %lld เปิดภาพรวมเซสชัน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev %lld · Ajan %lld, oturum genel bakışını aç"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завдання %lld · Агенти %lld, відкрити огляд сесії"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tác vụ %lld · Agent %lld, mở tổng quan phiên"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "终端 %lld · 子智能体 %lld，打开会话概览"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終端 %lld · 子智慧體 %lld，開啟工作階段概覽"
+          }
+        }
+      }
+    },
+    "终端运行 %lld，打开会话概览": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المهام %lld، فتح نظرة عامة على الجلسة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks %lld, Sitzungsübersicht öffnen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks %lld, open session overview"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tareas %lld, abrir resumen de sesión"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tâches %lld, ouvrir l’aperçu de session"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משימות %lld, פתח סקירת הפעלה"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tugas %lld, buka ringkasan sesi"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attività %lld, apri panoramica sessione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナル %lld、セッション概要を開く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 %lld, 세션 개요 열기"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tugas %lld, buka gambaran keseluruhan sesi"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zadania %lld, otwórz przegląd sesji"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarefas %lld, abrir visão geral da sessão"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Задачи %lld, открыть обзор сессии"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "งาน %lld เปิดภาพรวมเซสชัน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev %lld, oturum genel bakışını aç"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завдання %lld, відкрити огляд сесії"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tác vụ %lld, mở tổng quan phiên"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "终端运行 %lld，打开会话概览"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終端執行 %lld，開啟工作階段概覽"
+          }
+        }
+      }
+    },
+    "子智能体 %lld，打开会话概览": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الوكلاء %lld، فتح نظرة عامة على الجلسة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subagenten %lld, Sitzungsübersicht öffnen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subagents %lld, open session overview"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subagentes %lld, abrir resumen de sesión"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sous-agents %lld, ouvrir l’aperçu de session"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סוכנים %lld, פתח סקירת הפעלה"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subagent %lld, buka ringkasan sesi"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subagent %lld, apri panoramica sessione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サブAgent %lld、セッション概要を開く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "서브에이전트 %lld, 세션 개요 열기"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ejen %lld, buka gambaran keseluruhan sesi"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subagenci %lld, otwórz przegląd sesji"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subagentes %lld, abrir visão geral da sessão"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Субагенты %lld, открыть обзор сессии"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subagent %lld เปิดภาพรวมเซสชัน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alt Ajan %lld, oturum genel bakışını aç"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Агенти %lld, відкрити огляд сесії"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subagent %lld, mở tổng quan phiên"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "子智能体 %lld，打开会话概览"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "子智慧體 %lld，開啟工作階段概覽"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -13,6 +13,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -55,11 +56,13 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.LinearScale
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.filled.Warning
 import com.antigravity.mobile.data.model.ConversationTurnBuilder
@@ -1194,7 +1197,10 @@ fun ChatScreen(
     val newChatLaunchpadEnabled by voicePrefs.newChatLaunchpadEnabledFlow.collectAsState()
     val showInputBarPermissionChip by voicePrefs.showInputBarPermissionChipFlow.collectAsState()
     val confirmBeforeStop by voicePrefs.confirmBeforeStopFlow.collectAsState()
-    val useFloatingOverviewHub by voicePrefs.useFloatingOverviewHubFlow.collectAsState()
+    val taskAssistMode by voicePrefs.taskAssistModeFlow.collectAsState()
+    val useFloatingOverviewHub = taskAssistMode.usesOverviewHub
+    val showFloatingActivityPill = taskAssistMode == com.antigravity.mobile.data.service.TaskAssistMode.FLOATING_PILL
+    val useTopBarTaskBadge = taskAssistMode == com.antigravity.mobile.data.service.TaskAssistMode.TOP_BAR
     val useGlassAttachmentPopover by voicePrefs.useGlassAttachmentPopoverFlow.collectAsState()
     val useFloatingComposer by voicePrefs.useFloatingComposerFlow.collectAsState()
     val managedQueueMergeEnabled by voicePrefs.managedQueueMergeEnabledFlow.collectAsState()
@@ -2738,10 +2744,26 @@ fun ChatScreen(
                             showToolsPermissionTip = false
                         }
                     }
+                    val activeTasksCount = uiState.runningTasks.size
+                    val activeSubagentsCount = uiState.subagents.count { it.isRunning }
+                    val totalActiveTasksAndSubs = activeTasksCount + activeSubagentsCount
+                    val showCompactTopBarBadge = useTopBarTaskBadge && !isOverviewHubExpanded && totalActiveTasksAndSubs > 0
+                    val topBarBadgeDescription = when {
+                        activeTasksCount > 0 && activeSubagentsCount > 0 ->
+                            "终端 %1\$d · 子智能体 %2\$d".loc(activeTasksCount, activeSubagentsCount)
+                        activeTasksCount > 0 ->
+                            "终端运行 %d".loc(activeTasksCount)
+                        activeSubagentsCount > 0 ->
+                            "子智能体 %d".loc(activeSubagentsCount)
+                        else -> "打开会话概览".loc
+                    }
                     Box {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .heightIn(min = 40.dp)
+                                .widthIn(min = 40.dp)
+                                .padding(end = if (showCompactTopBarBadge) 4.dp else 0.dp)
+                                .animateContentSize()
                                 .onGloballyPositioned { coords ->
                                     val rect = coords.boundsInRoot()
                                     if (rect.width > 0f && (kotlin.math.abs(toolsButtonBoundsInRoot.left - rect.left) > 1f || kotlin.math.abs(toolsButtonBoundsInRoot.top - rect.top) > 1f)) {
@@ -2771,33 +2793,86 @@ fun ChatScreen(
                         ) {
                             if (useFloatingOverviewHub) {
                                 val isSessionTurbo = uiState.effectiveConversationPermissionMode == "turbo"
-                                val hasLiveHubActivity = uiState.runningTasks.isNotEmpty() ||
-                                    uiState.subagents.any { it.isRunning } ||
+                                val hasLiveHubActivity = totalActiveTasksAndSubs > 0 ||
                                     uiState.swarmBrief?.active == true
-                                Box(
-                                    modifier = Modifier.size(28.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (isSessionTurbo && !isOverviewHubExpanded) Icons.Default.Bolt else Icons.AutoMirrored.Filled.ViewSidebar,
-                                        contentDescription = "打开会话概览".loc,
-                                        tint = when {
-                                            isOverviewHubExpanded -> colors.accentIndigo
-                                            isSessionTurbo -> colors.accentOrange
-                                            else -> colors.textPrimary
-                                        },
-                                        modifier = Modifier.size(20.dp)
+                                if (showCompactTopBarBadge) {
+                                    val pulseTransition = rememberInfiniteTransition(label = "topBarTaskBadgeDot")
+                                    val dotAlpha by pulseTransition.animateFloat(
+                                        initialValue = 0.42f,
+                                        targetValue = 1.0f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(900, easing = FastOutSlowInEasing),
+                                            repeatMode = RepeatMode.Reverse
+                                        ),
+                                        label = "topBarTaskBadgeDotAlpha"
                                     )
-                                    if (hasLiveHubActivity && !isOverviewHubExpanded) {
-                                        Box(
+                                    val badgeTint = if (isSessionTurbo) colors.accentOrange else colors.accentGreen
+                                    val badgeContentColor = if (isSessionTurbo) colors.accentOrange else colors.textPrimary
+                                    com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.15f) {
+                                        Row(
                                             modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .offset(x = 1.dp, y = 1.dp)
-                                                .size(8.dp)
+                                                .height(28.dp)
                                                 .clip(CircleShape)
-                                                .background(colors.accentGreen)
-                                                .border(1.4.dp, colors.background, CircleShape)
+                                                .background(badgeTint.copy(alpha = if (isSessionTurbo) 0.14f else 0.13f))
+                                                .border(
+                                                    width = 0.8.dp,
+                                                    color = badgeTint.copy(alpha = if (isSessionTurbo) 0.44f else 0.36f),
+                                                    shape = CircleShape
+                                                )
+                                                .padding(horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.5.dp)
+                                                    .alpha(dotAlpha)
+                                                    .clip(CircleShape)
+                                                    .background(colors.accentGreen)
+                                            )
+                                            Icon(
+                                                imageVector = if (activeTasksCount > 0) Icons.Default.Terminal else Icons.Default.Hub,
+                                                contentDescription = topBarBadgeDescription,
+                                                tint = badgeContentColor,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                text = totalActiveTasksAndSubs.toString(),
+                                                color = badgeContentColor,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = TextStyle(fontFeatureSettings = "tnum")
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier.size(28.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSessionTurbo && !isOverviewHubExpanded) Icons.Default.Bolt else Icons.AutoMirrored.Filled.ViewSidebar,
+                                            contentDescription = "打开会话概览".loc,
+                                            tint = when {
+                                                isOverviewHubExpanded -> colors.accentIndigo
+                                                isSessionTurbo -> colors.accentOrange
+                                                else -> colors.textPrimary
+                                            },
+                                            modifier = Modifier.size(20.dp)
                                         )
+                                        if (hasLiveHubActivity && !isOverviewHubExpanded) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .offset(x = 1.dp, y = 1.dp)
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.accentGreen)
+                                                    .border(1.4.dp, colors.background, CircleShape)
+                                            )
+                                        }
                                     }
                                 }
                             } else if (hasAnyBgTasks) {
@@ -3427,7 +3502,7 @@ fun ChatScreen(
                                 }
                             }
 
-                            val showsCollapsedFloatingActivityPill = useFloatingOverviewHub &&
+                            val showsCollapsedFloatingActivityPill = showFloatingActivityPill &&
                                 !isInputExpanded &&
                                 !(showVoiceTroubleshootBubble && !isInVoiceCall) &&
                                 (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning })
@@ -3863,7 +3938,7 @@ fun ChatScreen(
                 }
 
                 // Floating sticky top collapse pill when scrolled down inside an expanded tool batch / step plan
-                val hasTopFloatingChip = useFloatingOverviewHub &&
+                val hasTopFloatingChip = showFloatingActivityPill &&
                     !isInputExpanded &&
                     !(showVoiceTroubleshootBubble && !isInVoiceCall) &&
                     (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning })
@@ -4171,6 +4246,7 @@ fun ChatScreen(
                             if (expanded) dismissKeyboard()
                             isOverviewHubExpanded = expanded
                         },
+                        showCollapsedPill = showFloatingActivityPill,
                         cascadeId = effectiveCid,
                         isDraftConversation = isDraftHub,
                         runningTasks = uiState.runningTasks,

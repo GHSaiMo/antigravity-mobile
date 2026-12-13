@@ -646,6 +646,7 @@ struct InteractiveTerminalPanelView: View {
 
 public struct ChatActivityFloatingHubView: View {
     @Binding public var isExpanded: Bool
+    public let showCollapsedPill: Bool
     public let cascadeId: String
     public let isDraftConversation: Bool
     public let runningTasks: [RunningTaskItem]
@@ -696,6 +697,7 @@ public struct ChatActivityFloatingHubView: View {
 
     public init(
         isExpanded: Binding<Bool>,
+        showCollapsedPill: Bool = true,
         cascadeId: String,
         isDraftConversation: Bool = false,
         runningTasks: [RunningTaskItem],
@@ -729,6 +731,7 @@ public struct ChatActivityFloatingHubView: View {
         onStopSubagent: @escaping @MainActor @Sendable (SubagentItem) -> Void
     ) {
         self._isExpanded = isExpanded
+        self.showCollapsedPill = showCollapsedPill
         self.cascadeId = cascadeId
         self.isDraftConversation = isDraftConversation
         self.runningTasks = runningTasks
@@ -774,7 +777,7 @@ public struct ChatActivityFloatingHubView: View {
     }
 
     private var hasLiveCollapsedIndicator: Bool {
-        !runningTasks.isEmpty || !runningSubagents.isEmpty
+        showCollapsedPill && (!runningTasks.isEmpty || !runningSubagents.isEmpty)
     }
 
     private var shouldRenderContainer: Bool {

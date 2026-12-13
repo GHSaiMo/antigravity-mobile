@@ -1608,7 +1608,7 @@ private fun MainSettingsContent(
                 data class SearchTarget(val label: String, val keywords: String, val action: () -> Unit)
                 val allTargets = buildList {
                     add(SearchTarget("首页界面".loc, "home interface home list title quota group workspace folder status filter git branch pace cursor host 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名") { onOpenHomeList() })
-                    add(SearchTarget("对话界面".loc, "chat interface task assist overview hub bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口") { onOpenChatInterface() })
+                    add(SearchTarget("对话界面".loc, "chat interface task assist overview hub top bar badge floating pill bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 顶栏徽标 悬浮胶囊 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口") { onOpenChatInterface() })
                     add(SearchTarget("输入与交互".loc, "input interaction floating composer glass attachment popover permission chip voice call dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 权限胶囊 语音 通话 听写 队列 合并 停止 二次确认") { onOpenInputInteraction() })
                     add(SearchTarget("Agent 权限模式".loc, "permission sandbox turbo auto strict review 权限 沙箱 审批 全自动") { onOpenAgentPermissions() })
                     add(SearchTarget("MCP 工具与技能看板".loc, "mcp skills plugins automations 技能 插件 定时任务") { onOpenMcpSkills() })
@@ -2902,7 +2902,7 @@ private fun MainSettingsContent(
         val showHomeStatusFilterBar by prefs.showHomeStatusFilterBarFlow.collectAsState()
         val showConversationBranchBadge by prefs.showConversationBranchBadgeFlow.collectAsState()
         val showActiveHostAsHomeTitle by prefs.showActiveHostAsHomeTitleFlow.collectAsState()
-        val useFloatingOverviewHub by prefs.useFloatingOverviewHubFlow.collectAsState()
+        val taskAssistMode by prefs.taskAssistModeFlow.collectAsState()
         val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
         val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
         val showInputBarPermissionChip by prefs.showInputBarPermissionChipFlow.collectAsState()
@@ -2930,7 +2930,7 @@ private fun MainSettingsContent(
         }
 
         val chatInterfaceSummary = remember(
-            useFloatingOverviewHub,
+            taskAssistMode,
             showToolDetails,
             showAlwaysContextMeter,
             newChatLaunchpadEnabled,
@@ -2945,10 +2945,12 @@ private fun MainSettingsContent(
                 pickerQuotaWeekly
             if (otherCustomized) {
                 "自定义".loc
-            } else if (useFloatingOverviewHub) {
-                "概览浮层".loc
             } else {
-                "底部任务栏".loc
+                when (taskAssistMode) {
+                    com.antigravity.mobile.data.service.TaskAssistMode.TOP_BAR -> "顶栏徽标".loc
+                    com.antigravity.mobile.data.service.TaskAssistMode.FLOATING_PILL -> "悬浮胶囊".loc
+                    com.antigravity.mobile.data.service.TaskAssistMode.BOTTOM_BAR -> "底部任务栏".loc
+                }
             }
         }
 
@@ -6467,7 +6469,7 @@ private fun HomeListSubpageContent(prefs: PreferencesManager) {
 private fun ChatInterfaceSubpageContent(prefs: PreferencesManager) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
-    val useFloatingOverviewHub by prefs.useFloatingOverviewHubFlow.collectAsState()
+    val taskAssistMode by prefs.taskAssistModeFlow.collectAsState()
     val showToolDetails by prefs.showToolDetailsFlow.collectAsState()
     val showAlwaysContextMeter by prefs.showAlwaysContextMeterFlow.collectAsState()
     val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
@@ -6484,50 +6486,59 @@ private fun ChatInterfaceSubpageContent(prefs: PreferencesManager) {
     ) {
         SettingsSection(
             title = "任务辅助".loc,
-            footer = if (useFloatingOverviewHub) {
-                "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间。".loc
-            } else {
-                "在输入框上方完整展示运行中的任务与子代理卡片，方便随时查看与终止。".loc
+            footer = when (taskAssistMode) {
+                com.antigravity.mobile.data.service.TaskAssistMode.TOP_BAR ->
+                    "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。".loc
+                com.antigravity.mobile.data.service.TaskAssistMode.FLOATING_PILL ->
+                    "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。".loc
+                com.antigravity.mobile.data.service.TaskAssistMode.BOTTOM_BAR ->
+                    "在输入框上方完整展示运行中的任务与子代理卡片，方便随时查看与终止。".loc
             }
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                    .padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(true to "概览浮层".loc, false to "底部任务栏".loc).forEach { (isFloating, label) ->
-                    val selected = useFloatingOverviewHub == isFloating
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (selected) colors.accentIndigo.copy(alpha = 0.16f) else Color.Transparent)
-                            .border(
-                                width = if (selected) 1.dp else 0.dp,
-                                color = if (selected) colors.accentIndigo.copy(alpha = 0.55f) else Color.Transparent,
-                                shape = RoundedCornerShape(9.dp)
-                            )
-                            .clickable {
-                                if (!selected) {
-                                    haptic.light()
-                                    prefs.useFloatingOverviewHub = isFloating
+            com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.2f) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                        .padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    listOf(
+                        com.antigravity.mobile.data.service.TaskAssistMode.TOP_BAR to "顶栏徽标".loc,
+                        com.antigravity.mobile.data.service.TaskAssistMode.FLOATING_PILL to "悬浮胶囊".loc,
+                        com.antigravity.mobile.data.service.TaskAssistMode.BOTTOM_BAR to "底部任务栏".loc
+                    ).forEach { (mode, label) ->
+                        val selected = taskAssistMode == mode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (selected) colors.accentIndigo.copy(alpha = 0.16f) else Color.Transparent)
+                                .border(
+                                    width = if (selected) 1.dp else 0.dp,
+                                    color = if (selected) colors.accentIndigo.copy(alpha = 0.55f) else Color.Transparent,
+                                    shape = RoundedCornerShape(9.dp)
+                                )
+                                .clickable {
+                                    if (!selected) {
+                                        haptic.light()
+                                        prefs.taskAssistMode = mode
+                                    }
                                 }
-                            }
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (selected) colors.accentIndigo else colors.textSecondary,
-                            fontSize = 13.5.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                                .padding(horizontal = 6.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) colors.accentIndigo else colors.textSecondary,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

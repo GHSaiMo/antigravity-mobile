@@ -3248,5 +3248,9 @@
   "快捷操作按钮": "Pulsanti azione rapida",
   "显示停止按钮": "Mostra pulsante Interrompi",
   "显示审批按钮": "Mostra pulsanti di approvazione",
-  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Quando disattivato, i pulsanti corrispondenti vengono nascosti e disabilitati nelle notifiche e nei badge in tempo reale; tocca la notifica per aprire direttamente la conversazione."
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Quando disattivato, i pulsanti corrispondenti vengono nascosti e disabilitati nelle notifiche e nei badge in tempo reale; tocca la notifica per aprire direttamente la conversazione.",
+  "顶栏徽标": "Badge in alto",
+  "悬浮胶囊": "Chip fluttuante",
+  "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Integra attività e subagent attivi in un badge compatto in alto a destra senza coprire la chat; tocca per aprire la Panoramica.",
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Mostra un chip di stato fluttuante in alto a destra nella chat; tocca per espandere la Panoramica e liberare spazio in basso."
 }

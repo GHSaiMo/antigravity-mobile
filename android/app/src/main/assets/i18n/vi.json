@@ -3248,5 +3248,9 @@
   "快捷操作按钮": "Nút thao tác nhanh",
   "显示停止按钮": "Hiển thị nút Dừng",
   "显示审批按钮": "Hiển thị nút Phê duyệt",
-  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Khi tắt, các nút tương ứng sẽ bị ẩn và vô hiệu hóa trên thông báo và thẻ trạng thái Hoạt động trực tiếp; chạm vào thông báo để vào thẳng hội thoại."
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Khi tắt, các nút tương ứng sẽ bị ẩn và vô hiệu hóa trên thông báo và thẻ trạng thái Hoạt động trực tiếp; chạm vào thông báo để vào thẳng hội thoại.",
+  "顶栏徽标": "Huy hiệu trên",
+  "悬浮胶囊": "Thẻ nổi",
+  "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Gộp trạng thái tác vụ và subagent đang chạy vào huy hiệu gọn ở góc trên phải, không che nội dung; chạm để mở bảng Tổng quan.",
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Hiển thị thẻ trạng thái nổi ở góc trên phải vùng trò chuyện; chạm để mở bảng Tổng quan và giải phóng không gian phía dưới."
 }

@@ -3248,5 +3248,9 @@
   "快捷操作按钮": "Quick Action Buttons",
   "显示停止按钮": "Show Stop Button",
   "显示审批按钮": "Show Approval Buttons",
-  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "When turned off, the corresponding buttons are hidden and disabled on Live Update notifications and status chips. Tap the notification to open the conversation directly."
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "When turned off, the corresponding buttons are hidden and disabled on Live Update notifications and status chips. Tap the notification to open the conversation directly.",
+  "顶栏徽标": "Top Badge",
+  "悬浮胶囊": "Floating Pill",
+  "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Fold running task and subagent status into a compact live badge in the top-right bar with zero chat overlap; tap to open the Overview popover.",
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Show a floating live status pill in the top-right corner of the chat area; tap to expand the Overview popover and keep the bottom clear."
 }

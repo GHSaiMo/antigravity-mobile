@@ -3248,5 +3248,9 @@
   "快捷操作按钮": "Tombol Aksi Cepat",
   "显示停止按钮": "Tampilkan Tombol Hentikan",
   "显示审批按钮": "Tampilkan Tombol Persetujuan",
-  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Saat dimatikan, tombol terkait disembunyikan dan dinonaktifkan pada notifikasi dan chip Pembaruan Langsung. Ketuk notifikasi untuk langsung membuka percakapan."
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Saat dimatikan, tombol terkait disembunyikan dan dinonaktifkan pada notifikasi dan chip Pembaruan Langsung. Ketuk notifikasi untuk langsung membuka percakapan.",
+  "顶栏徽标": "Lencana Atas",
+  "悬浮胶囊": "Chip Melayang",
+  "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Gabungkan status tugas dan subagent yang berjalan ke lencana ringkas di kanan atas tanpa menutupi obrolan; ketuk untuk membuka Ringkasan.",
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Tampilkan chip status melayang di kanan atas area obrolan; ketuk untuk membuka Ringkasan dan melegakan ruang bawah."
 }

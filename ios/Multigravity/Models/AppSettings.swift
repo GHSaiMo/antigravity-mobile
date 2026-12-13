@@ -3,6 +3,21 @@ import Observation
 import SwiftUI
 import UIKit
 
+public enum TaskAssistMode: String, CaseIterable, Identifiable, Equatable, Sendable {
+    /// 方案 A：运行态收纳至顶栏右侧「概览」动态紧凑徽标，正文零遮挡，点击展开概览浮层
+    case topBar = "top_bar"
+    /// 经典概览浮层：正文右上角悬浮运行状态胶囊，点击展开概览浮层
+    case floatingPill = "floating_pill"
+    /// 经典底部任务栏：输入框上方完整展示运行中任务与子代理卡片
+    case bottomBar = "bottom_bar"
+
+    public var id: String { rawValue }
+
+    public var usesOverviewHub: Bool {
+        self != .bottomBar
+    }
+}
+
 public enum GatewayRouteKind: Equatable, Sendable {
     case lan
     case tailscale
@@ -288,6 +303,7 @@ public final class AppSettings {
     private let showHomeStatusFilterBarKey = "antigravity.show_home_status_filter_bar"
     private let showConversationBranchBadgeKey = "antigravity.show_conversation_branch_badge"
     private let showActiveHostAsHomeTitleKey = "antigravity.show_active_host_as_home_title"
+    private let taskAssistModeKey = "antigravity.task_assist_mode"
     private let useFloatingOverviewHubKey = "antigravity.use_floating_overview_hub"
     private let useGlassAttachmentPopoverKey = "antigravity.use_glass_attachment_popover"
     private let useFloatingComposerKey = "antigravity.use_floating_composer"
@@ -371,10 +387,26 @@ public final class AppSettings {
         }
     }
 
-    /// 对话页任务与工具面板形态：true = 右上角「概览」浮层 Hub（新装默认），false = 经典底部任务辅助栏（升级老用户保持原习惯）
+    /// 对话页任务辅助形态：顶栏徽标 / 悬浮胶囊 / 底部任务栏（新装与原概览浮层用户默认升级为顶栏徽标）
+    public var taskAssistMode: TaskAssistMode {
+        didSet {
+            UserDefaults.standard.set(taskAssistMode.rawValue, forKey: taskAssistModeKey)
+            let expectedHub = taskAssistMode.usesOverviewHub
+            if useFloatingOverviewHub != expectedHub {
+                useFloatingOverviewHub = expectedHub
+            }
+        }
+    }
+
+    /// 对话页是否启用右上角「概览」浮层体系（兼容派生属性，与 taskAssistMode 双向同步）
     public var useFloatingOverviewHub: Bool {
         didSet {
             UserDefaults.standard.set(useFloatingOverviewHub, forKey: useFloatingOverviewHubKey)
+            if useFloatingOverviewHub && taskAssistMode == .bottomBar {
+                taskAssistMode = .topBar
+            } else if !useFloatingOverviewHub && taskAssistMode != .bottomBar {
+                taskAssistMode = .bottomBar
+            }
         }
     }
 
@@ -2123,7 +2155,17 @@ public final class AppSettings {
             defaults.set(true, forKey: taskAssistCollapseMigratedKey)
         }
         defaults.set(resolvedOverviewHub, forKey: useFloatingOverviewHubKey)
-        self.useFloatingOverviewHub = resolvedOverviewHub
+        let resolvedTaskAssistMode: TaskAssistMode
+        if let rawMode = defaults.string(forKey: taskAssistModeKey),
+           let parsedMode = TaskAssistMode(rawValue: rawMode) {
+            resolvedTaskAssistMode = parsedMode
+        } else {
+            resolvedTaskAssistMode = resolvedOverviewHub ? .topBar : .bottomBar
+            defaults.set(resolvedTaskAssistMode.rawValue, forKey: taskAssistModeKey)
+        }
+        self.taskAssistMode = resolvedTaskAssistMode
+        self.useFloatingOverviewHub = resolvedTaskAssistMode.usesOverviewHub
+        defaults.set(resolvedTaskAssistMode.usesOverviewHub, forKey: useFloatingOverviewHubKey)
         self.showRunningTasksExpanded = true
         self.useGlassAttachmentPopover = defaults.bool(forKey: useGlassAttachmentPopoverKey)
         self.useFloatingComposer = defaults.bool(forKey: useFloatingComposerKey)

@@ -366,7 +366,7 @@ public struct ChatView: View {
     }
 
     var showsCollapsedFloatingActivityPill: Bool {
-        AppSettings.shared.useFloatingOverviewHub
+        AppSettings.shared.taskAssistMode == .floatingPill
             && !isInputExpanded
             && !(showVoiceTroubleshootBubble && !voiceCall.isInCall)
             && (!viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning))
@@ -804,22 +804,21 @@ public struct ChatView: View {
                 }
             } label: {
                 if AppSettings.shared.useFloatingOverviewHub {
-                    let hasLiveHubActivity = !viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning) || viewModel.isSwarmActive
-                    ZStack(alignment: .topTrailing) {
-                        Image(systemName: isOverviewHubExpanded ? "sidebar.trailing" : (isTurboPermission ? "bolt.shield.fill" : "sidebar.trailing"))
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(isOverviewHubExpanded ? .accentColor : (isTurboPermission ? .orange : .primary))
-                            .frame(width: 28, height: 28)
-                        if hasLiveHubActivity && !isOverviewHubExpanded {
-                            Circle()
-                                .fill(Color.green)
-                                .frame(width: 7, height: 7)
-                                .overlay(
-                                    Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.4)
-                                )
-                                .offset(x: 1, y: 2)
-                        }
-                    }
+                    let activeTasksCount = viewModel.runningTasks.count
+                    let activeSubagentsCount = viewModel.subagents.filter(\.isRunning).count
+                    let totalActiveCount = activeTasksCount + activeSubagentsCount
+                    let hasLiveHubActivity = totalActiveCount > 0 || viewModel.isSwarmActive
+                    let showCompactTopBarBadge = AppSettings.shared.taskAssistMode == .topBar
+                        && !isOverviewHubExpanded
+                        && totalActiveCount > 0
+                    ChatTopBarOverviewLabelView(
+                        isExpanded: isOverviewHubExpanded,
+                        isTurboPermission: isTurboPermission,
+                        hasLiveHubActivity: hasLiveHubActivity,
+                        showCompactLiveBadge: showCompactTopBarBadge,
+                        activeTasksCount: activeTasksCount,
+                        totalActiveCount: totalActiveCount
+                    )
                 } else {
                     let iconName: String = {
                         if viewModel.hasAnyBackgroundTasks { return "terminal" }
@@ -844,9 +843,25 @@ public struct ChatView: View {
                     showMcpSkillsSheet = true
                 }
             }
-            .accessibilityLabel(AppSettings.shared.useFloatingOverviewHub
-                                ? String(localized: "打开会话概览")
-                                : (viewModel.hasAnyBackgroundTasks ? String(localized: "打开后台任务与工具看板") : String(localized: "打开已连接工具与技能看板")))
+            .accessibilityLabel({
+                if AppSettings.shared.useFloatingOverviewHub {
+                    let taskCount = viewModel.runningTasks.count
+                    let subCount = viewModel.subagents.filter(\.isRunning).count
+                    if AppSettings.shared.taskAssistMode == .topBar && !isOverviewHubExpanded && (taskCount > 0 || subCount > 0) {
+                        if taskCount > 0 && subCount > 0 {
+                            return String(localized: "终端 \(taskCount) · 子智能体 \(subCount)，打开会话概览")
+                        } else if taskCount > 0 {
+                            return String(localized: "终端运行 \(taskCount)，打开会话概览")
+                        } else {
+                            return String(localized: "子智能体 \(subCount)，打开会话概览")
+                        }
+                    }
+                    return String(localized: "打开会话概览")
+                }
+                return viewModel.hasAnyBackgroundTasks
+                    ? String(localized: "打开后台任务与工具看板")
+                    : String(localized: "打开已连接工具与技能看板")
+            }())
             .accessibilityValue(viewModel.conversationPermissionLabel)
             .accessibilityHint(AppSettings.shared.useFloatingOverviewHub
                                ? String(localized: "轻点展开或收起会话概览浮窗，长按快捷切换审核模式")
@@ -3006,6 +3021,69 @@ struct ContextAuditSheetView: View {
                 .foregroundColor(valueColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
+        }
+    }
+}
+
+/// 顶栏右侧「概览」按钮视图：
+/// 在 `TaskAssistMode.topBar` 下存在活跃终端/子智能体且未展开面板时，原地平滑切换为紧凑实心感计数徽标；
+/// 空闲、已展开或 `floatingPill` 模式下维持原图标（+ 绿点）形态。
+private struct ChatTopBarOverviewLabelView: View {
+    let isExpanded: Bool
+    let isTurboPermission: Bool
+    let hasLiveHubActivity: Bool
+    let showCompactLiveBadge: Bool
+    let activeTasksCount: Int
+    let totalActiveCount: Int
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if showCompactLiveBadge {
+            let tint: Color = isTurboPermission ? .orange : .green
+            let contentColor: Color = isTurboPermission ? .orange : .primary
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 6.5, height: 6.5)
+                    .pulsingOpacity(isActive: !reduceMotion, minOpacity: 0.42, period: 1.8)
+                Image(systemName: activeTasksCount > 0 ? "terminal" : "point.3.connected.trianglepath.dotted")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(contentColor)
+                Text("\(totalActiveCount)")
+                    .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                    .foregroundColor(contentColor)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(
+                Capsule().fill(tint.opacity(colorScheme == .light ? 0.14 : 0.16))
+            )
+            .overlay(
+                Capsule().strokeBorder(
+                    tint.opacity(colorScheme == .light ? (isTurboPermission ? 0.46 : 0.40) : (isTurboPermission ? 0.42 : 0.36)),
+                    lineWidth: 0.8
+                )
+            )
+            .fixedSize()
+        } else {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: isExpanded ? "sidebar.trailing" : (isTurboPermission ? "bolt.shield.fill" : "sidebar.trailing"))
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(isExpanded ? .accentColor : (isTurboPermission ? .orange : .primary))
+                    .frame(width: 28, height: 28)
+                if hasLiveHubActivity && !isExpanded {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 7, height: 7)
+                        .overlay(
+                            Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.4)
+                        )
+                        .offset(x: 1, y: 2)
+                }
+            }
         }
     }
 }

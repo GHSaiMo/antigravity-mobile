@@ -21,6 +21,27 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
+enum class TaskAssistMode(val key: String) {
+    /** 方案 A：运行态收纳至顶栏右侧「概览」动态紧凑徽标，正文零遮挡，点击展开概览浮层 */
+    TOP_BAR("top_bar"),
+    /** 经典概览浮层：正文右上角悬浮运行状态胶囊，点击展开概览浮层 */
+    FLOATING_PILL("floating_pill"),
+    /** 经典底部任务栏：输入框上方完整展示运行中任务与子代理卡片 */
+    BOTTOM_BAR("bottom_bar");
+
+    val usesOverviewHub: Boolean
+        get() = this != BOTTOM_BAR
+
+    companion object {
+        fun fromKey(raw: String?): TaskAssistMode = when (raw) {
+            TOP_BAR.key -> TOP_BAR
+            FLOATING_PILL.key -> FLOATING_PILL
+            BOTTOM_BAR.key -> BOTTOM_BAR
+            else -> TOP_BAR
+        }
+    }
+}
+
 class PreferencesManager internal constructor(
     context: Context,
     private val securePrefs: SharedPreferences?
@@ -136,6 +157,16 @@ class PreferencesManager internal constructor(
                 editor.putBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, true)
             }
             editor.apply()
+        }
+        if (!prefs.contains(KEY_TASK_ASSIST_MODE)) {
+            val migratedMode = if (prefs.getBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, true)) {
+                TaskAssistMode.TOP_BAR
+            } else {
+                TaskAssistMode.BOTTOM_BAR
+            }
+            prefs.edit()
+                .putString(KEY_TASK_ASSIST_MODE, migratedMode.key)
+                .apply()
         }
         scheduleDraftImageIndexWarmup(currentNamespace())
         scheduleDraftFileIndexWarmup(currentNamespace())
@@ -702,12 +733,39 @@ class PreferencesManager internal constructor(
     private val _showActiveHostAsHomeTitleFlow = MutableStateFlow(showActiveHostAsHomeTitle)
     val showActiveHostAsHomeTitleFlow: StateFlow<Boolean> = _showActiveHostAsHomeTitleFlow.asStateFlow()
 
-    /** 对话界面：右上角「概览」浮层（设备本地；新装默认开启，存量老用户升级自动保留原关闭习惯） */
-    var useFloatingOverviewHub: Boolean
-        get() = prefs.getBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, true)
+    /** 对话界面：任务辅助形态（顶栏徽标 / 悬浮胶囊 / 底部任务栏；设备本地，新装与原概览浮层默认升级为顶栏徽标） */
+    var taskAssistMode: TaskAssistMode
+        get() {
+            val stored = prefs.getString(KEY_TASK_ASSIST_MODE, null)
+            if (stored != null) return TaskAssistMode.fromKey(stored)
+            return if (prefs.getBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, true)) {
+                TaskAssistMode.TOP_BAR
+            } else {
+                TaskAssistMode.BOTTOM_BAR
+            }
+        }
         set(value) {
-            prefs.edit().putBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, value).apply()
-            _useFloatingOverviewHubFlow.value = value
+            prefs.edit()
+                .putString(KEY_TASK_ASSIST_MODE, value.key)
+                .putBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, value.usesOverviewHub)
+                .apply()
+            _taskAssistModeFlow.value = value
+            _useFloatingOverviewHubFlow.value = value.usesOverviewHub
+        }
+
+    private val _taskAssistModeFlow = MutableStateFlow(taskAssistMode)
+    val taskAssistModeFlow: StateFlow<TaskAssistMode> = _taskAssistModeFlow.asStateFlow()
+
+    /** 对话界面：是否启用右上角「概览」浮层体系（兼容派生属性，与 taskAssistMode 双向同步） */
+    var useFloatingOverviewHub: Boolean
+        get() = taskAssistMode.usesOverviewHub
+        set(value) {
+            val nextMode = when {
+                !value -> TaskAssistMode.BOTTOM_BAR
+                taskAssistMode == TaskAssistMode.BOTTOM_BAR -> TaskAssistMode.TOP_BAR
+                else -> taskAssistMode
+            }
+            taskAssistMode = nextMode
         }
 
     private val _useFloatingOverviewHubFlow = MutableStateFlow(useFloatingOverviewHub)
@@ -2610,6 +2668,7 @@ class PreferencesManager internal constructor(
         _showHomeStatusFilterBarFlow.value = false
         _showConversationBranchBadgeFlow.value = false
         _showActiveHostAsHomeTitleFlow.value = false
+        _taskAssistModeFlow.value = TaskAssistMode.TOP_BAR
         _useFloatingOverviewHubFlow.value = true
         _useGlassAttachmentPopoverFlow.value = false
         _useFloatingComposerFlow.value = false
@@ -2792,6 +2851,7 @@ class PreferencesManager internal constructor(
         const val KEY_SHOW_HOME_STATUS_FILTER_BAR = "show_home_status_filter_bar"
         const val KEY_SHOW_CONVERSATION_BRANCH_BADGE = "show_conversation_branch_badge"
         const val KEY_SHOW_ACTIVE_HOST_AS_HOME_TITLE = "show_active_host_as_home_title"
+        const val KEY_TASK_ASSIST_MODE = "task_assist_mode"
         const val KEY_USE_FLOATING_OVERVIEW_HUB = "use_floating_overview_hub"
         const val KEY_USE_GLASS_ATTACHMENT_POPOVER = "use_glass_attachment_popover"
         const val KEY_USE_FLOATING_COMPOSER = "use_floating_composer"

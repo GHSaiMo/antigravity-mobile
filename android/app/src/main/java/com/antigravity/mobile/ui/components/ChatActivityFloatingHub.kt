@@ -159,6 +159,7 @@ private data class HubDiffStats(
 fun ChatActivityFloatingHub(
     isExpanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
+    showCollapsedPill: Boolean = true,
     cascadeId: String,
     isDraftConversation: Boolean,
     runningTasks: List<RunningTaskItem>,
@@ -206,7 +207,7 @@ fun ChatActivityFloatingHub(
     val orderedSubagents = remember(subagents) {
         subagents.filter { it.isRunning } + subagents.filter { !it.isRunning }
     }
-    val hasLiveCollapsedIndicator = runningTasks.isNotEmpty() || runningSubagents.isNotEmpty()
+    val hasLiveCollapsedIndicator = showCollapsedPill && (runningTasks.isNotEmpty() || runningSubagents.isNotEmpty())
     val shouldRenderContainer = isExpanded || hasLiveCollapsedIndicator
 
     var isTasksCollapsed by remember(cascadeId) { mutableStateOf(false) }

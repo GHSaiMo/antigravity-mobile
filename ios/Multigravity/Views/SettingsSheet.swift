@@ -1084,9 +1084,14 @@ public struct SettingsSheet: View {
         if otherCustomized {
             return String(localized: "自定义")
         }
-        return settings.useFloatingOverviewHub
-            ? String(localized: "概览浮层")
-            : String(localized: "底部任务栏")
+        switch settings.taskAssistMode {
+        case .topBar:
+            return String(localized: "顶栏徽标")
+        case .floatingPill:
+            return String(localized: "悬浮胶囊")
+        case .bottomBar:
+            return String(localized: "底部任务栏")
+        }
     }
 
     private var inputInteractionSummary: String {
@@ -2730,22 +2735,30 @@ private struct HomeListSettingsView: View {
 private struct ChatInterfaceSettingsView: View {
     @State private var settings = AppSettings.shared
 
+    private var taskAssistFooter: String {
+        switch settings.taskAssistMode {
+        case .topBar:
+            return String(localized: "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。")
+        case .floatingPill:
+            return String(localized: "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。")
+        case .bottomBar:
+            return String(localized: "在输入框上方完整展示运行中的任务与子代理卡片，方便随时查看与终止。")
+        }
+    }
+
     var body: some View {
         Form {
             Section(
                 header: Text("任务辅助"),
-                footer: Text(
-                    settings.useFloatingOverviewHub
-                        ? String(localized: "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间。")
-                        : String(localized: "在输入框上方完整展示运行中的任务与子代理卡片，方便随时查看与终止。")
-                )
+                footer: Text(taskAssistFooter)
             ) {
-                Picker("任务辅助", selection: $settings.useFloatingOverviewHub) {
-                    Text("概览浮层").tag(true)
-                    Text("底部任务栏").tag(false)
+                Picker("任务辅助", selection: $settings.taskAssistMode) {
+                    Text("顶栏徽标").tag(TaskAssistMode.topBar)
+                    Text("悬浮胶囊").tag(TaskAssistMode.floatingPill)
+                    Text("底部任务栏").tag(TaskAssistMode.bottomBar)
                 }
                 .pickerStyle(.segmented)
-                .onChange(of: settings.useFloatingOverviewHub) { _, _ in
+                .onChange(of: settings.taskAssistMode) { _, _ in
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 }
             }
@@ -4022,7 +4035,7 @@ extension SettingsSheet {
         let entries: [(id: String, title: String, keywords: String)] = {
             var list: [(id: String, title: String, keywords: String)] = [
                 ("homeList", String(localized: "首页界面"), "home interface home list title quota group workspace folder status filter git branch pace cursor host 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名"),
-                ("chatInterface", String(localized: "对话界面"), "chat interface task assist overview hub bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口"),
+                ("chatInterface", String(localized: "对话界面"), "chat interface task assist overview hub top bar badge floating pill bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 顶栏徽标 悬浮胶囊 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口"),
                 ("inputInteraction", String(localized: "输入与交互"), "input interaction floating composer glass attachment popover permission chip voice call dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 权限胶囊 语音 通话 听写 队列 合并 停止 二次确认"),
                 ("perm", String(localized: "Agent 权限模式"), "permission preset request review auto turbo sandbox 权限 审批 沙箱 全自动"),
                 ("mcp", String(localized: "MCP 工具与技能看板"), "mcp skills plugins automations 技能 插件 定时任务"),

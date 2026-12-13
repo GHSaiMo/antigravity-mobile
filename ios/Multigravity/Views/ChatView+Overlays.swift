@@ -12,6 +12,7 @@ extension ChatView {
             let deliverables = isOverviewHubExpanded ? Self.extractOverviewDeliverables(from: viewModel.messages) : []
             ChatActivityFloatingHubView(
                 isExpanded: $isOverviewHubExpanded,
+                showCollapsedPill: AppSettings.shared.taskAssistMode == .floatingPill,
                 cascadeId: viewModel.cascadeId,
                 isDraftConversation: viewModel.isDraftConversation,
                 runningTasks: viewModel.runningTasks,

@@ -3248,5 +3248,9 @@
   "快捷操作按钮": "Schnellaktions-Tasten",
   "显示停止按钮": "Stopp-Taste anzeigen",
   "显示审批按钮": "Freigabe-Tasten anzeigen",
-  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Bei Deaktivierung werden die jeweiligen Tasten in Live-Benachrichtigungen und Status-Chips ausgeblendet und deaktiviert; ein Tippen öffnet direkt den Chat."
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Bei Deaktivierung werden die jeweiligen Tasten in Live-Benachrichtigungen und Status-Chips ausgeblendet und deaktiviert; ein Tippen öffnet direkt den Chat.",
+  "顶栏徽标": "Top-Badge",
+  "悬浮胶囊": "Schwebe-Chip",
+  "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Bündelt laufende Tasks und Subagenten als kompaktes Badge oben rechts ohne den Chat zu verdecken; tippen öffnet die Übersicht.",
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Zeigt einen schwebenden Status-Chip oben rechts im Chatbereich; tippen öffnet die Übersicht und hält den unteren Bereich frei."
 }

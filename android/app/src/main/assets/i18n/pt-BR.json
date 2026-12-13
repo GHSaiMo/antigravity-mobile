@@ -3248,5 +3248,9 @@
   "快捷操作按钮": "Botões de Ação Rápida",
   "显示停止按钮": "Mostrar Botão Parar",
   "显示审批按钮": "Mostrar Botões de Aprovação",
-  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Quando desativado, os botões correspondentes ficam ocultos e inativos nas notificações e chips de Atividades ao Vivo. Toque na notificação para abrir a conversa diretamente."
+  "关闭后，实时活动通知与胶囊将不显示对应按钮也无法快捷操作，点击通知直接进入会话。": "Quando desativado, os botões correspondentes ficam ocultos e inativos nas notificações e chips de Atividades ao Vivo. Toque na notificação para abrir a conversa diretamente.",
+  "顶栏徽标": "Selo no topo",
+  "悬浮胶囊": "Chip flutuante",
+  "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Integra tarefas e subagentes ativos em um selo compacto no canto superior direito sem cobrir o chat; toque para abrir o painel de Visão geral.",
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Exibe um chip flutuante de status no canto superior direito do chat; toque para abrir a Visão geral e liberar espaço inferior."
 }
