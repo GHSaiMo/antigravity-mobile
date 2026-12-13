@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.contentOrNull
@@ -54,6 +55,8 @@ object GatewayVersionGuard {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val lastFetchMsByGateway = ConcurrentHashMap<String, Long>()
+    private val prereleaseVerifyCache = ConcurrentHashMap<String, Pair<Long, Boolean>>()
+    private val prereleaseVerifyLock = Any()
 
     // Single-threaded daemon executor keeps all SharedPreferences opens, reads, and writes off
     // the UI thread in strict FIFO order (preventing StrictMode DiskRead/DiskWrite violations
@@ -96,6 +99,10 @@ object GatewayVersionGuard {
 
     private var checkJob: Job? = null
     private var pendingAlertJob: Job? = null
+    private var prereleaseVerifyJob: Job? = null
+    private var prereleaseVerifyKey: String? = null
+    private var prereleaseVerifyAllowAlert: Boolean = false
+    private var prereleaseVerifyGeneration: Long = 0L
 
     /**
      * Captures the ApplicationContext and kicks off a non-blocking background preload of
@@ -184,6 +191,19 @@ object GatewayVersionGuard {
     val preferredGatewayChannel: String
         get() = if (isClientBeta) "beta" else "stable"
 
+    fun effectivePreferredGatewayChannel(
+        initialChannel: String? = null,
+        gatewayVersion: String? = null
+    ): String {
+        val normInitial = initialChannel?.trim()?.lowercase()
+        if (normInitial == "beta" || normInitial == "stable") return normInitial
+        if (isClientBeta) return "beta"
+        val gw = gatewayVersion?.takeIf { normalizeVersion(it).isNotEmpty() }
+            ?: _lastKnownGatewayVersion.value.orEmpty()
+        if (normalizeVersion(gw).contains("-")) return "beta"
+        return "stable"
+    }
+
     val clientVersionDisplay: String
         get() = "v$clientReleaseVersion"
 
@@ -257,6 +277,46 @@ object GatewayVersionGuard {
         if (lower == "dev" || lower == "unknown" || lower == "nightly") return false
         if (!isSemVerLike(gw) || !isSemVerLike(cli)) return false
         return compareVersions(gw, cli) < 0
+    }
+
+    fun isSameCorePrereleaseBehind(gatewayVersion: String, clientVersion: String): Boolean {
+        if (!isGatewayBehindClient(gatewayVersion, clientVersion)) return false
+        val normGw = normalizeVersion(gatewayVersion)
+        val normCli = normalizeVersion(clientVersion)
+        val coreGw = normGw.substringBefore('-')
+        val preGw = normGw.substringAfter('-', "")
+        val coreCli = normCli.substringBefore('-')
+        val preCli = normCli.substringAfter('-', "")
+        if (preGw.isEmpty() || preCli.isNotEmpty()) return false
+        val partsGw = coreGw.split('.').map { it.toIntOrNull() ?: 0 }
+        val partsCli = coreCli.split('.').map { it.toIntOrNull() ?: 0 }
+        val count = maxOf(partsGw.size, partsCli.size)
+        for (i in 0 until count) {
+            val va = if (i < partsGw.size) partsGw[i] else 0
+            val vb = if (i < partsCli.size) partsCli[i] else 0
+            if (va != vb) return false
+        }
+        return true
+    }
+
+    fun isSameCorePrereleaseSatisfied(
+        gatewayStatus: GatewaySelfUpdateStatus?,
+        gatewayVersion: String,
+        clientVersion: String
+    ): Boolean {
+        if (!isSameCorePrereleaseBehind(gatewayVersion, clientVersion)) return false
+        val st = gatewayStatus ?: return false
+        if (!st.ok || st.updateAvailable || !st.checkError.isNullOrBlank() || st.isInProgress) return false
+        return when (st.channel) {
+            "beta" -> true
+            "stable" -> {
+                val latest = st.latestVersion?.takeIf { it.isNotBlank() } ?: return false
+                normalizeVersion(latest).isNotEmpty() &&
+                    isSemVerLike(latest) &&
+                    compareVersions(latest, clientVersion) < 0
+            }
+            else -> false
+        }
     }
 
     // MARK: - Snooze & Mute Persistence
@@ -373,11 +433,29 @@ object GatewayVersionGuard {
         _activeMismatch.value = mismatch
     }
 
+    private fun cancelPrereleaseVerify(onlyKey: String? = null) {
+        val jobToCancel: Job? = synchronized(prereleaseVerifyLock) {
+            if (onlyKey != null && prereleaseVerifyKey != onlyKey) {
+                null
+            } else {
+                prereleaseVerifyGeneration += 1L
+                val job = prereleaseVerifyJob
+                prereleaseVerifyJob = null
+                prereleaseVerifyKey = null
+                prereleaseVerifyAllowAlert = false
+                job
+            }
+        }
+        jobToCancel?.cancel()
+    }
+
     internal fun resetForTest() {
         checkJob?.cancel()
         checkJob = null
         pendingAlertJob?.cancel()
         pendingAlertJob = null
+        cancelPrereleaseVerify()
+        prereleaseVerifyCache.clear()
         _shouldPresentAlert.value = false
         _activeMismatch.value = null
         _lastKnownGatewayVersion.value = null
@@ -407,6 +485,8 @@ object GatewayVersionGuard {
         checkJob = null
         pendingAlertJob?.cancel()
         pendingAlertJob = null
+        cancelPrereleaseVerify()
+        prereleaseVerifyCache.clear()
         _shouldPresentAlert.value = false
         _activeMismatch.value = null
         _lastKnownGatewayVersion.value = null
@@ -432,7 +512,23 @@ object GatewayVersionGuard {
         if (ver.isEmpty()) return
         ensurePreloadStarted(context)
         val (gwId, gwName) = currentGatewayIdentity(prefs)
-        lastFetchMsByGateway[gwId] = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        lastFetchMsByGateway[gwId] = now
+        val clientVer = clientReleaseVersion
+        if (status.ok &&
+            isSameCorePrereleaseBehind(ver, clientVer) &&
+            status.checkError.isNullOrBlank() &&
+            !status.isInProgress
+        ) {
+            val pairKey = "$gwId|$clientVer|$ver"
+            if (status.channel == "beta" && !status.updateAvailable) {
+                prereleaseVerifyCache[pairKey] = now to true
+                cancelPrereleaseVerify(onlyKey = pairKey)
+            } else if (status.updateAvailable) {
+                prereleaseVerifyCache[pairKey] = now to false
+                cancelPrereleaseVerify(onlyKey = pairKey)
+            }
+        }
         evaluate(
             gatewayId = gwId,
             gatewayName = gwName,
@@ -500,6 +596,7 @@ object GatewayVersionGuard {
 
         val clientVer = clientReleaseVersion
         if (!isGatewayBehindClient(normGw, clientVer)) {
+            cancelPrereleaseVerify()
             _activeMismatch.value = null
             _shouldPresentAlert.value = false
             pendingAlertJob?.cancel()
@@ -515,6 +612,101 @@ object GatewayVersionGuard {
             gatewayOS = gatewayOS ?: lastKnownGatewayOS,
             gatewayArch = gatewayArch ?: lastKnownGatewayArch
         )
+
+        if (isSameCorePrereleaseBehind(normGw, clientVer)) {
+            val pairKey = mismatch.pairKey
+            val now = System.currentTimeMillis()
+            val cached = prereleaseVerifyCache[pairKey]
+            if (cached != null && now - cached.first < CHECK_THROTTLE_MS) {
+                cancelPrereleaseVerify()
+                if (cached.second) {
+                    _activeMismatch.value = null
+                    _shouldPresentAlert.value = false
+                    pendingAlertJob?.cancel()
+                    return
+                }
+            } else {
+                val api = ApiClient.defaultInstance
+                if (api != null) {
+                    var oldJobToCancel: Job? = null
+                    var verifyGen = 0L
+                    val alreadyInFlight = synchronized(prereleaseVerifyLock) {
+                        if (prereleaseVerifyKey == pairKey && prereleaseVerifyJob?.isActive == true) {
+                            prereleaseVerifyAllowAlert = prereleaseVerifyAllowAlert || allowAlert
+                            true
+                        } else {
+                            oldJobToCancel = prereleaseVerifyJob
+                            prereleaseVerifyGeneration += 1L
+                            verifyGen = prereleaseVerifyGeneration
+                            prereleaseVerifyJob = null
+                            prereleaseVerifyKey = pairKey
+                            prereleaseVerifyAllowAlert = allowAlert
+                            false
+                        }
+                    }
+                    if (alreadyInFlight) return
+                    oldJobToCancel?.cancel()
+                    val expectedEpoch = GatewayRuntimeState.epoch
+                    val job = scope.launch {
+                        val res = api.fetchGatewaySelfUpdateStatus(refresh = false, channel = "beta")
+                        if (!isActive) return@launch
+                        val shouldAlert: Boolean? = synchronized(prereleaseVerifyLock) {
+                            if (prereleaseVerifyGeneration != verifyGen || prereleaseVerifyKey != pairKey) {
+                                null
+                            } else {
+                                val currentAlert = prereleaseVerifyAllowAlert
+                                prereleaseVerifyJob = null
+                                prereleaseVerifyKey = null
+                                prereleaseVerifyAllowAlert = false
+                                currentAlert
+                            }
+                        }
+                        if (shouldAlert == null) return@launch
+                        if (GatewayRuntimeState.epoch != expectedEpoch || _lastKnownGatewayVersion.value != normGw) {
+                            return@launch
+                        }
+                        val st = res.getOrNull()
+                        val verifiedAt = System.currentTimeMillis()
+                        if (res.isSuccess && st != null && st.ok &&
+                            st.channel == "beta" &&
+                            st.checkError.isNullOrBlank() &&
+                            !st.updateAvailable &&
+                            !st.isInProgress
+                        ) {
+                            prereleaseVerifyCache[pairKey] = verifiedAt to true
+                            _activeMismatch.value = null
+                            _shouldPresentAlert.value = false
+                            pendingAlertJob?.cancel()
+                            return@launch
+                        }
+                        if (res.isSuccess && st != null &&
+                            (st.updateAvailable || (st.ok && st.channel != "beta" && st.checkError.isNullOrBlank()))
+                        ) {
+                            prereleaseVerifyCache[pairKey] = verifiedAt to false
+                        }
+                        _activeMismatch.value = mismatch
+                        if (shouldAlert) {
+                            scheduleAlertIfEligible(mismatch, context)
+                        }
+                    }
+                    var cancelNewJob = false
+                    synchronized(prereleaseVerifyLock) {
+                        if (prereleaseVerifyGeneration == verifyGen && prereleaseVerifyKey == pairKey && job.isActive) {
+                            prereleaseVerifyJob = job
+                        } else if (job.isActive) {
+                            cancelNewJob = true
+                        }
+                    }
+                    if (cancelNewJob) job.cancel()
+                    return
+                } else {
+                    cancelPrereleaseVerify()
+                }
+            }
+        } else {
+            cancelPrereleaseVerify()
+        }
+
         _activeMismatch.value = mismatch
         if (allowAlert) {
             scheduleAlertIfEligible(mismatch, context)
@@ -576,7 +768,9 @@ object GatewayVersionGuard {
         val curGwNorm = normalizeVersion(gatewayStatus?.currentVersion ?: _lastKnownGatewayVersion.value.orEmpty())
         val curGwDisp = if (curGwNorm.isEmpty()) "未知".loc else "v$curGwNorm"
         val targetChannel = if (isBeta) "测试版 (Beta)".loc else "正式版".loc
-        val latestNorm = normalizeVersion(gatewayStatus?.latestVersion.orEmpty())
+        val respChannel = gatewayStatus?.channel.orEmpty().trim().lowercase()
+        val channelMatches = if (isBeta) respChannel == "beta" else (respChannel.isEmpty() || respChannel == "stable")
+        val latestNorm = if (channelMatches) normalizeVersion(gatewayStatus?.latestVersion.orEmpty()) else ""
         val targetLine = if (latestNorm.isEmpty()) targetChannel else "$targetChannel (v$latestNorm)"
         val osStr = gatewayStatus?.os ?: lastKnownGatewayOS ?: prefs?.gatewayPlatform.orEmpty()
         val archStr = gatewayStatus?.arch ?: lastKnownGatewayArch.orEmpty()

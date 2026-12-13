@@ -240,6 +240,7 @@ jobs:
       - name: Package & Verify Unsigned IPA
         env:
           VERSION_TAG: ${{ needs.resolve-meta.outputs.version_tag }}
+          VERSION_NUM: ${{ needs.resolve-meta.outputs.version_num }}
         run: |
           set -euo pipefail
           APP_SRC="$RUNNER_TEMP/Multigravity.xcarchive/Products/Applications/Multigravity.app"
@@ -258,6 +259,16 @@ jobs:
             \( -name "_CodeSignature" -o -name "embedded.mobileprovision" -o -name "*.mobileprovision" \) \
             -exec rm -rf {} +
 
+          # 注入完整发布版本号（含预发布后缀如 1.3.4-beta.4），供未签名 IPA 在运行时准确识别客户端版本
+          # （仅修改打包临时目录副本，不改动源码树 ios/Info.plist，不影响 App Store 构建）
+          APP_PLIST="$STAGE_DIR/Payload/Multigravity.app/Info.plist"
+          VERSION_NUM="${VERSION_NUM:-${VERSION_TAG#v}}"
+          if /usr/libexec/PlistBuddy -c "Print :MGYReleaseVersion" "$APP_PLIST" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c "Set :MGYReleaseVersion ${VERSION_NUM}" "$APP_PLIST"
+          else
+            /usr/libexec/PlistBuddy -c "Add :MGYReleaseVersion string ${VERSION_NUM}" "$APP_PLIST"
+          fi
+
           OUT_IPA="$GITHUB_WORKSPACE/dist/Multigravity-${VERSION_TAG}-unsigned.ipa"
           rm -f "$OUT_IPA"
           (cd "$STAGE_DIR" && zip -qr -y -9 "$OUT_IPA" Payload)
@@ -270,8 +281,9 @@ jobs:
             -c "Print :CFBundleIdentifier" \
             -c "Print :CFBundleShortVersionString" \
             -c "Print :CFBundleVersion" \
+            -c "Print :MGYReleaseVersion" \
             -c "Print :MinimumOSVersion" \
-            "$STAGE_DIR/Payload/Multigravity.app/Info.plist"
+            "$APP_PLIST"
           file "$STAGE_DIR/Payload/Multigravity.app/Multigravity"
           if [ -d "$STAGE_DIR/Payload/Multigravity.app/PlugIns/ActivityExtension.appex" ]; then
             file "$STAGE_DIR/Payload/Multigravity.app/PlugIns/ActivityExtension.appex/ActivityExtension"

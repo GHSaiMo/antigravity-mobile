@@ -352,7 +352,7 @@ fun SettingsSheet(
             launch {
                 ApiClient.defaultInstance?.fetchGatewaySelfUpdateStatus(
                     refresh = false,
-                    channel = com.antigravity.mobile.data.service.GatewayVersionGuard.preferredGatewayChannel
+                    channel = com.antigravity.mobile.data.service.GatewayVersionGuard.effectivePreferredGatewayChannel()
                 )?.onSuccess {
                     gatewayUpdateStatus = it
                     com.antigravity.mobile.data.service.GatewayVersionGuard.observeSelfUpdateStatus(it, context, prefs)

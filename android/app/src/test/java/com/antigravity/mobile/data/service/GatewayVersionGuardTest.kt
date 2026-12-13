@@ -54,6 +54,150 @@ class GatewayVersionGuardTest {
     }
 
     @Test
+    fun `isSameCorePrereleaseBehind detects same-core prereleases only`() {
+        assertTrue(GatewayVersionGuard.isSameCorePrereleaseBehind("1.3.5-beta.4", "1.3.5"))
+        assertTrue(GatewayVersionGuard.isSameCorePrereleaseBehind("v1.3.5-rc.1+build7", "v1.3.5"))
+        assertTrue(GatewayVersionGuard.isSameCorePrereleaseBehind("1.3-beta.1", "1.3.0"))
+
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseBehind("1.3.4-beta.3", "1.3.5"))
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseBehind("1.3.5-beta.3", "1.3.5-beta.4"))
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseBehind("1.3.4", "1.3.5"))
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseBehind("1.3.5", "1.3.5"))
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseBehind("1.3.5", "1.3.5-beta.4"))
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseBehind("dev", "1.3.5"))
+    }
+
+    @Test
+    fun `isSameCorePrereleaseSatisfied handles beta, stable, in-progress, and checkError`() {
+        val betaUpToDate = GatewaySelfUpdateStatus(
+            ok = true,
+            currentVersion = "1.3.5-beta.4",
+            latestVersion = "1.3.5-beta.4",
+            channel = "beta",
+            updateAvailable = false
+        )
+        assertTrue(GatewayVersionGuard.isSameCorePrereleaseSatisfied(betaUpToDate, "1.3.5-beta.4", "1.3.5"))
+
+        val betaHasNewer = betaUpToDate.copy(
+            latestVersion = "1.3.5-beta.5",
+            updateAvailable = true
+        )
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseSatisfied(betaHasNewer, "1.3.5-beta.4", "1.3.5"))
+
+        val stableNotYetReleased = GatewaySelfUpdateStatus(
+            ok = true,
+            currentVersion = "1.3.5-beta.4",
+            latestVersion = "1.3.4",
+            channel = "stable",
+            updateAvailable = false
+        )
+        assertTrue(GatewayVersionGuard.isSameCorePrereleaseSatisfied(stableNotYetReleased, "1.3.5-beta.4", "1.3.5"))
+
+        val stableAlreadyReleased = stableNotYetReleased.copy(latestVersion = "1.3.5")
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseSatisfied(stableAlreadyReleased, "1.3.5-beta.4", "1.3.5"))
+
+        val notOk = betaUpToDate.copy(ok = false)
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseSatisfied(notOk, "1.3.5-beta.4", "1.3.5"))
+
+        val withCheckError = betaUpToDate.copy(checkError = "rate limit exceeded")
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseSatisfied(withCheckError, "1.3.5-beta.4", "1.3.5"))
+
+        val inProgress = betaUpToDate.copy(state = "downloading")
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseSatisfied(inProgress, "1.3.5-beta.4", "1.3.5"))
+
+        val legacyNoChannel = betaUpToDate.copy(channel = null)
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseSatisfied(legacyNoChannel, "1.3.5-beta.4", "1.3.5"))
+
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseSatisfied(null, "1.3.5-beta.4", "1.3.5"))
+        assertFalse(GatewayVersionGuard.isSameCorePrereleaseSatisfied(betaUpToDate, "1.3.4-beta.3", "1.3.5"))
+    }
+
+    @Test
+    fun `effectivePreferredGatewayChannel respects explicit channel and prerelease gateway version`() {
+        assertEquals(
+            "stable",
+            GatewayVersionGuard.effectivePreferredGatewayChannel(initialChannel = "stable", gatewayVersion = "1.3.5-beta.4")
+        )
+        assertEquals(
+            "beta",
+            GatewayVersionGuard.effectivePreferredGatewayChannel(initialChannel = "beta", gatewayVersion = "1.3.4")
+        )
+        assertEquals(
+            "beta",
+            GatewayVersionGuard.effectivePreferredGatewayChannel(initialChannel = " BETA ", gatewayVersion = "1.3.4")
+        )
+        assertEquals(
+            "beta",
+            GatewayVersionGuard.effectivePreferredGatewayChannel(initialChannel = null, gatewayVersion = "1.3.5-beta.4")
+        )
+        assertEquals(
+            "beta",
+            GatewayVersionGuard.effectivePreferredGatewayChannel(initialChannel = "", gatewayVersion = "v1.3.5-rc.1")
+        )
+        assertEquals(
+            GatewayVersionGuard.preferredGatewayChannel,
+            GatewayVersionGuard.effectivePreferredGatewayChannel(initialChannel = null, gatewayVersion = "1.3.4")
+        )
+
+        GatewayVersionGuard.observeSelfUpdateStatus(
+            GatewaySelfUpdateStatus(currentVersion = "1.3.5-beta.4", os = "darwin", arch = "arm64")
+        )
+        assertEquals("beta", GatewayVersionGuard.effectivePreferredGatewayChannel())
+    }
+
+    @Test
+    fun `buildAgentUpgradePrompt omits mismatched channel latestVersion`() {
+        val stableResponse = GatewaySelfUpdateStatus(
+            ok = true,
+            currentVersion = "1.3.5-beta.4",
+            latestVersion = "1.3.4",
+            channel = "stable",
+            os = "darwin",
+            arch = "arm64"
+        )
+        val betaPromptWithStableResp = GatewayVersionGuard.buildAgentUpgradePrompt(
+            gatewayStatus = stableResponse,
+            errorMessage = null,
+            unsupported = false,
+            isBeta = true
+        )
+        assertFalse(
+            "Beta target channel must not include stale stable version v1.3.4: $betaPromptWithStableResp",
+            betaPromptWithStableResp.contains("(v1.3.4)")
+        )
+        assertTrue(betaPromptWithStableResp.contains("v1.3.5-beta.4"))
+        assertTrue(betaPromptWithStableResp.contains("mgy update --beta"))
+
+        val betaResponse = stableResponse.copy(
+            latestVersion = "1.3.5-beta.5",
+            channel = "beta"
+        )
+        val betaPromptWithBetaResp = GatewayVersionGuard.buildAgentUpgradePrompt(
+            gatewayStatus = betaResponse,
+            errorMessage = null,
+            unsupported = false,
+            isBeta = true
+        )
+        assertTrue(betaPromptWithBetaResp.contains("(v1.3.5-beta.5)"))
+
+        val stablePromptWithBetaResp = GatewayVersionGuard.buildAgentUpgradePrompt(
+            gatewayStatus = betaResponse,
+            errorMessage = null,
+            unsupported = false,
+            isBeta = false
+        )
+        assertFalse(stablePromptWithBetaResp.contains("(v1.3.5-beta.5)"))
+
+        val legacyStablePrompt = GatewayVersionGuard.buildAgentUpgradePrompt(
+            gatewayStatus = stableResponse.copy(currentVersion = "1.3.3", channel = null),
+            errorMessage = null,
+            unsupported = false,
+            isBeta = false
+        )
+        assertTrue(legacyStablePrompt.contains("(v1.3.4)"))
+    }
+
+    @Test
     fun `recommendedUpgradeCommand respects channel, install method, and OS`() {
         val brewStatus = GatewaySelfUpdateStatus(installMethod = "homebrew", os = "darwin")
         assertEquals("brew upgrade mgy", GatewayVersionGuard.recommendedUpgradeCommand(brewStatus, isBeta = false))

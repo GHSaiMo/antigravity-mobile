@@ -783,10 +783,16 @@ fun HostUpdatesSubpageContent(
 
     var gatewayStatus by remember { mutableStateOf(initialGatewayStatus) }
     var selectedGatewayChannel by remember {
-        val initCh = initialGatewayStatus?.channel
-            ?: com.antigravity.mobile.data.service.GatewayVersionGuard.preferredGatewayChannel
-        mutableStateOf(if (initCh == "beta") "beta" else "stable")
+        mutableStateOf(
+            com.antigravity.mobile.data.service.GatewayVersionGuard.effectivePreferredGatewayChannel(
+                initialChannel = initialGatewayStatus?.channel,
+                gatewayVersion = initialGatewayStatus?.currentVersion
+            )
+        )
     }
+    var loadedGatewayChannel by remember { mutableStateOf(initialGatewayStatus?.channel) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
+    var loadGeneration by remember { mutableIntStateOf(0) }
     var isApplyingGateway by remember { mutableStateOf(false) }
     var isWaitingGatewayReconnect by remember { mutableStateOf(false) }
     var showConfirmGatewayApply by remember { mutableStateOf(false) }
@@ -798,11 +804,27 @@ fun HostUpdatesSubpageContent(
     val lastKnownGwVer by com.antigravity.mobile.data.service.GatewayVersionGuard.lastKnownGatewayVersion.collectAsState()
 
     val effectiveGwVer = gatewayStatus?.currentVersion?.takeIf { it.isNotBlank() } ?: lastKnownGwVer.orEmpty()
-    val isGatewayBehindClient = com.antigravity.mobile.data.service.GatewayVersionGuard.isGatewayBehindClient(
+    val gatewayStatusMatchesSelectedChannel = gatewayStatus != null && loadedGatewayChannel == selectedGatewayChannel
+    val rawGatewayBehindClient = com.antigravity.mobile.data.service.GatewayVersionGuard.isGatewayBehindClient(
         effectiveGwVer,
         com.antigravity.mobile.data.service.GatewayVersionGuard.clientReleaseVersion
     )
-    val isLegacyBetaUnsupported = selectedGatewayChannel == "beta" &&
+    val isGatewayBehindClient = if (
+        rawGatewayBehindClient &&
+        gatewayStatusMatchesSelectedChannel &&
+        com.antigravity.mobile.data.service.GatewayVersionGuard.isSameCorePrereleaseSatisfied(
+            gatewayStatus = gatewayStatus,
+            gatewayVersion = effectiveGwVer,
+            clientVersion = com.antigravity.mobile.data.service.GatewayVersionGuard.clientReleaseVersion
+        )
+    ) {
+        false
+    } else {
+        rawGatewayBehindClient
+    }
+    val isLegacyBetaUnsupported = !isLoading &&
+        selectedGatewayChannel == "beta" &&
+        loadedGatewayChannel == "beta" &&
         isGatewayBehindClient &&
         gatewayStatus != null &&
         gatewayStatus?.channel != "beta" &&
@@ -847,12 +869,14 @@ fun HostUpdatesSubpageContent(
                 if (!isActive) return@launch
 
                 val liveApi = ApiClient.defaultInstance
-                val res = liveApi?.fetchGatewaySelfUpdateStatus(refresh = false, channel = selectedGatewayChannel)
+                val pollChannel = selectedGatewayChannel
+                val res = liveApi?.fetchGatewaySelfUpdateStatus(refresh = false, channel = pollChannel)
                 if (res != null && res.isSuccess) {
                     val st = res.getOrNull() ?: continue
                     consecutiveErrors = 0
                     errorStartedAtMs = 0L
                     gatewayStatus = st
+                    loadedGatewayChannel = pollChannel
 
                     val curStageMsg = st.stageMessage.orEmpty()
                     val curState = st.state.orEmpty()
@@ -894,9 +918,10 @@ fun HostUpdatesSubpageContent(
                         } else {
                             st.stageMessage?.takeIf { it.isNotBlank() } ?: "mgy 网关更新完成".loc
                         }
-                        val refreshed = liveApi.fetchGatewaySelfUpdateStatus(refresh = true, channel = selectedGatewayChannel).getOrNull()
+                        val refreshed = liveApi.fetchGatewaySelfUpdateStatus(refresh = true, channel = pollChannel).getOrNull()
                         if (refreshed != null) {
                             gatewayStatus = refreshed
+                            loadedGatewayChannel = pollChannel
                             com.antigravity.mobile.data.service.GatewayVersionGuard.observeSelfUpdateStatus(refreshed, context, prefs)
                             onStatusUpdated?.invoke(desktopStatus, refreshed)
                         } else {
@@ -935,22 +960,33 @@ fun HostUpdatesSubpageContent(
     }
 
     fun loadAll(forceGatewayRefresh: Boolean) {
-        scope.launch {
+        loadJob?.cancel()
+        loadGeneration += 1
+        val gen = loadGeneration
+        val reqChannel = selectedGatewayChannel
+        loadJob = scope.launch {
             isLoading = true
             desktopErrorMsg = null
             gatewayErrorMsg = null
 
             val desktopJob = launch {
-                api?.fetchDesktopUpdateStatus()
+                val desktopRes = api?.fetchDesktopUpdateStatus()
+                if (gen != loadGeneration) return@launch
+                desktopRes
                     ?.onSuccess { desktopStatus = it }
                     ?.onFailure { desktopErrorMsg = it.message }
-                api?.fetchDesktopChangelog()?.onSuccess { changelog = it.markdown }
+                val changelogRes = api?.fetchDesktopChangelog()
+                if (gen != loadGeneration) return@launch
+                changelogRes?.onSuccess { changelog = it.markdown }
             }
             val gatewayJob = launch {
-                api?.fetchGatewaySelfUpdateStatus(refresh = forceGatewayRefresh, channel = selectedGatewayChannel)
+                val gwRes = api?.fetchGatewaySelfUpdateStatus(refresh = forceGatewayRefresh, channel = reqChannel)
+                if (gen != loadGeneration) return@launch
+                gwRes
                     ?.onSuccess { st ->
                         gatewayUnsupported = false
                         gatewayStatus = st
+                        loadedGatewayChannel = reqChannel
                         com.antigravity.mobile.data.service.GatewayVersionGuard.observeSelfUpdateStatus(st, context, prefs)
                         if (st.state == "failed" && !st.error.isNullOrBlank()) {
                             gatewayErrorMsg = st.error
@@ -967,6 +1003,7 @@ fun HostUpdatesSubpageContent(
                         val msg = err.message.orEmpty()
                         if (msg.contains("HTTP 404")) {
                             gatewayUnsupported = true
+                            loadedGatewayChannel = null
                             if (prefs != null) {
                                 com.antigravity.mobile.data.service.GatewayVersionGuard.checkIfNeeded(context, prefs, force = false, allowAlert = false)
                             }
@@ -977,6 +1014,7 @@ fun HostUpdatesSubpageContent(
             }
             desktopJob.join()
             gatewayJob.join()
+            if (gen != loadGeneration) return@launch
             onStatusUpdated?.invoke(desktopStatus, gatewayStatus)
             isLoading = false
         }
@@ -984,7 +1022,10 @@ fun HostUpdatesSubpageContent(
 
     LaunchedEffect(Unit) {
         if (desktopStatus == null && initialDesktopStatus != null) desktopStatus = initialDesktopStatus
-        if (gatewayStatus == null && initialGatewayStatus != null) gatewayStatus = initialGatewayStatus
+        if (gatewayStatus == null && initialGatewayStatus != null) {
+            gatewayStatus = initialGatewayStatus
+            loadedGatewayChannel = initialGatewayStatus.channel
+        }
         loadAll(forceGatewayRefresh = false)
     }
 
@@ -996,6 +1037,8 @@ fun HostUpdatesSubpageContent(
 
     DisposableEffect(Unit) {
         onDispose {
+            loadJob?.cancel()
+            loadJob = null
             pollJob?.cancel()
             pollJob = null
         }
@@ -1005,7 +1048,11 @@ fun HostUpdatesSubpageContent(
         ?: if (desktopErrorMsg != null) "未连接".loc else "-"
     val dLatest = desktopStatus?.latestVersion?.takeIf { it.isNotBlank() }?.let { "v$it" }
     val gCur = effectiveGwVer.takeIf { it.isNotBlank() }?.let { "v$it" } ?: "-"
-    val gLatest = gatewayStatus?.latestVersion?.takeIf { it.isNotBlank() }?.let { "v$it" }
+    val gLatest = if (loadedGatewayChannel == selectedGatewayChannel) {
+        gatewayStatus?.latestVersion?.takeIf { it.isNotBlank() }?.let { "v$it" }
+    } else {
+        null
+    }
     val clientVerDisplay = com.antigravity.mobile.data.service.GatewayVersionGuard.clientVersionDisplay
 
     val heroAccentColor = when {
@@ -1395,6 +1442,7 @@ fun HostUpdatesSubpageContent(
                                             .background(if (selected) colors.accentIndigo else Color.Transparent)
                                             .clickable(enabled = !isLoading && !isGatewayBusy && !selected) {
                                                 selectedGatewayChannel = chKey
+                                                loadedGatewayChannel = null
                                                 gatewayResultNotice = null
                                                 gatewayErrorMsg = null
                                                 loadAll(forceGatewayRefresh = true)
@@ -1425,7 +1473,7 @@ fun HostUpdatesSubpageContent(
                                 valueColor = if (gatewayStatus?.updateAvailable == true) colors.accentIndigo else colors.textSecondary,
                                 bold = gatewayStatus?.updateAvailable == true
                             )
-                        } else if (!gatewayStatus?.checkError.isNullOrBlank()) {
+                        } else if (gatewayStatusMatchesSelectedChannel && !gatewayStatus?.checkError.isNullOrBlank()) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(start = 16.dp),
                                 color = colors.separator.copy(alpha = 0.45f),
