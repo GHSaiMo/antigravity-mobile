@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"antigravity-mobile/internal/config"
@@ -477,14 +478,15 @@ func (i *Inspector) ForceScan() *InstanceInfo {
 	return i.scan(true)
 }
 
-// ResetBackoff clears the exponential failed-scan backoff and ForceScan cooldown so the next
-// Scan() or ForceScan() immediately probes for a newly restarted Antigravity instance.
+// ResetBackoff clears the exponential failed-scan backoff, ForceScan cooldown, and cached daemon
+// discovery metadata so the next Scan() or ForceScan() immediately probes fresh state.
 func (i *Inspector) ResetBackoff() {
 	i.failedScanMu.Lock()
 	i.failedBackoff = 0
 	i.failedScanAt = time.Time{}
 	i.lastForceScanAt = time.Time{}
 	i.failedScanMu.Unlock()
+	clearDaemonDiscoveryFileCache()
 }
 
 // SetManagedCandidateProvider registers an optional provider for a gateway-managed local
@@ -729,7 +731,9 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 	}
 
 	// 1. Collect daemon discovery candidates ({hub,ls}_*.json) once for this scan pass.
-	daemonCands := discoverDaemonCandidatesForScope(scope, i.lookupCmdlines, i.daemonPIDAliveFunc())
+	// ForceScan bypasses the parsed-file cache so in-place overwrites with identical size/mtime
+	// are always observed immediately.
+	daemonCands := discoverDaemonCandidatesWithOptions(scope, i.lookupCmdlines, i.daemonPIDAliveFunc(), force)
 
 	// 1a. If a gateway-managed CLI candidate (e.g. `agy --csrf_token=<uuid> remote-control serve`)
 	// strictly outranks both any daemon candidate and the current instance (for example under
@@ -1163,6 +1167,10 @@ func DaemonDiscoveryDirsForScope(scope TargetScope) []string {
 		}
 	}
 
+	if len(candidates) <= 1 {
+		return candidates
+	}
+
 	seen := make(map[string]struct{}, len(candidates))
 	dirs := make([]string, 0, len(candidates))
 	for _, dir := range candidates {
@@ -1210,10 +1218,125 @@ func discoverDaemonCandidates(lookupCmdlines func([]int) map[int]string) []Daemo
 	return discoverDaemonCandidatesForScope(ScopeAny, lookupCmdlines, nil)
 }
 
+const (
+	maxDaemonDiscoveryFileBytes = 64 * 1024
+	maxDaemonFileCacheEntries   = 512
+	daemonFileCacheMaxAge       = 5 * time.Minute
+)
+
+type daemonFileFingerprint struct {
+	size        int64
+	modTimeNano int64
+}
+
+type daemonFileCacheEntry struct {
+	fp         daemonFileFingerprint
+	info       daemonDiscoveryInfo
+	cachedAt   time.Time
+	writtenSeq uint64
+}
+
+var (
+	daemonFileCacheMu       sync.RWMutex
+	daemonFileCache         = make(map[string]daemonFileCacheEntry)
+	daemonFileCacheSeq      atomic.Uint64
+	daemonFileCacheClearSeq uint64
+
+	// Test seams for deterministic TTL and disk-read verification.
+	daemonFileCacheNow = time.Now
+	daemonFileReadHook func(path string)
+)
+
+func clearDaemonDiscoveryFileCache() {
+	seq := daemonFileCacheSeq.Add(1)
+	daemonFileCacheMu.Lock()
+	if seq > daemonFileCacheClearSeq {
+		daemonFileCacheClearSeq = seq
+	}
+	clear(daemonFileCache)
+	daemonFileCacheMu.Unlock()
+}
+
+func isDaemonDiscoveryFilename(name string) bool {
+	if !strings.HasSuffix(name, ".json") {
+		return false
+	}
+	return (strings.HasPrefix(name, "hub_") && len(name) >= len("hub_.json")) ||
+		(strings.HasPrefix(name, "ls_") && len(name) >= len("ls_.json"))
+}
+
+func readDaemonDiscoveryFile(path string, hook func(string)) (daemonDiscoveryInfo, daemonFileFingerprint, bool) {
+	if hook != nil {
+		hook(path)
+	}
+	fh, err := os.Open(path)
+	if err != nil {
+		return daemonDiscoveryInfo{}, daemonFileFingerprint{}, false
+	}
+	defer fh.Close()
+	st, statErr := fh.Stat()
+	if statErr != nil || !st.Mode().IsRegular() || st.Size() > maxDaemonDiscoveryFileBytes {
+		return daemonDiscoveryInfo{}, daemonFileFingerprint{}, false
+	}
+	data, readErr := io.ReadAll(io.LimitReader(fh, maxDaemonDiscoveryFileBytes+1))
+	if readErr != nil || len(data) > maxDaemonDiscoveryFileBytes {
+		return daemonDiscoveryInfo{}, daemonFileFingerprint{}, false
+	}
+	var d daemonDiscoveryInfo
+	if err := json.Unmarshal(data, &d); err != nil || d.HTTPSPort <= 0 || d.HTTPSPort > 65535 {
+		return daemonDiscoveryInfo{}, daemonFileFingerprint{}, false
+	}
+	return d, daemonFileFingerprint{
+		size:        st.Size(),
+		modTimeNano: st.ModTime().UnixNano(),
+	}, true
+}
+
+func pruneDaemonFileCacheLocked(now time.Time) {
+	if len(daemonFileCache) <= maxDaemonFileCacheEntries {
+		return
+	}
+	for k, v := range daemonFileCache {
+		if now.Sub(v.cachedAt) >= daemonFileCacheMaxAge {
+			delete(daemonFileCache, k)
+		}
+	}
+	if len(daemonFileCache) <= maxDaemonFileCacheEntries {
+		return
+	}
+	type agedKey struct {
+		key string
+		at  time.Time
+	}
+	items := make([]agedKey, 0, len(daemonFileCache))
+	for k, v := range daemonFileCache {
+		items = append(items, agedKey{key: k, at: v.cachedAt})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].at.Before(items[j].at)
+	})
+	drop := len(daemonFileCache) - maxDaemonFileCacheEntries/2
+	for i := 0; i < drop && i < len(items); i++ {
+		delete(daemonFileCache, items[i].key)
+	}
+}
+
 func discoverDaemonCandidatesForScope(scope TargetScope, lookupCmdlines func([]int) map[int]string, isPIDAlive func(int) bool) []DaemonCandidate {
+	return discoverDaemonCandidatesWithOptions(scope, lookupCmdlines, isPIDAlive, false)
+}
+
+func discoverDaemonCandidatesWithOptions(scope TargetScope, lookupCmdlines func([]int) map[int]string, isPIDAlive func(int) bool, bypassCache bool) []DaemonCandidate {
 	daemonDirs := DaemonDiscoveryDirsForScope(scope)
 	if len(daemonDirs) == 0 {
 		return nil
+	}
+
+	// Bypass the shared file cache when daemonDirOverride is active (test isolation) so rapid
+	// same-path/same-mtime overwrites in tests never observe stale cached metadata.
+	useCache := daemonDirOverride == ""
+	var scanSeq uint64
+	if useCache {
+		scanSeq = daemonFileCacheSeq.Add(1)
 	}
 
 	type rawEntry struct {
@@ -1225,69 +1348,187 @@ func discoverDaemonCandidatesForScope(scope TargetScope, lookupCmdlines func([]i
 		info       daemonDiscoveryInfo
 	}
 
+	type fileCandidateMeta struct {
+		path       string
+		cacheKey   string
+		dir        string
+		sourceRank int
+		isHub      bool
+		modTime    time.Time
+		fp         daemonFileFingerprint
+	}
+
 	seenFiles := make(map[string]struct{})
-	var rawEntries []rawEntry
-	var pids []int
-	seenPIDs := make(map[int]struct{})
+	scannedDirs := make(map[string]map[string]struct{}, len(daemonDirs))
+	var metas []fileCandidateMeta
 
 	for rank, daemonDir := range daemonDirs {
-		for _, pattern := range []string{"hub_*.json", "ls_*.json"} {
-			matches, err := filepath.Glob(filepath.Join(daemonDir, pattern))
-			if err != nil {
+		cleanDir := filepath.Clean(daemonDir)
+		entries, err := os.ReadDir(daemonDir)
+		if err != nil {
+			if os.IsNotExist(err) {
+				scannedDirs[cleanDir] = nil
+			}
+			continue
+		}
+		present := make(map[string]struct{}, len(entries))
+		scannedDirs[cleanDir] = present
+
+		for _, e := range entries {
+			name := e.Name()
+			if !isDaemonDiscoveryFilename(name) {
 				continue
 			}
-			for _, f := range matches {
-				key := filepath.Clean(f)
-				if resolved, err := filepath.EvalSymlinks(f); err == nil && resolved != "" {
-					key = filepath.Clean(resolved)
-				}
-				if _, dup := seenFiles[key]; dup {
-					continue
-				}
-				seenFiles[key] = struct{}{}
+			// Fast-path rejection for directories, symlinks, and special files before e.Info().
+			if typ := e.Type(); typ != 0 && !typ.IsRegular() {
+				continue
+			}
+			st, err := e.Info()
+			if err != nil || !st.Mode().IsRegular() || st.Size() > maxDaemonDiscoveryFileBytes {
+				continue
+			}
 
-				st, err := os.Lstat(f)
-				if err != nil || !st.Mode().IsRegular() || st.Size() > 64*1024 {
-					continue
-				}
-				fh, err := os.Open(f)
-				if err != nil {
-					continue
-				}
-				data, readErr := io.ReadAll(io.LimitReader(fh, 64*1024+1))
-				_ = fh.Close()
-				if readErr != nil || len(data) > 64*1024 {
-					continue
-				}
-				var d daemonDiscoveryInfo
-				if err := json.Unmarshal(data, &d); err != nil || d.HTTPSPort <= 0 || d.HTTPSPort > 65535 {
-					continue
-				}
-				// Skip stale daemon discovery files whose recorded PID has already exited.
-				// Antigravity leaves old hub_*.json files behind on kill/account-switch restarts;
-				// probing dozens of dead loopback ports sequentially blocks reconnect for 30-60s
-				// (especially on Windows where Winsock TCP SYN retries stall each closed port).
-				// Legacy discovery files without a PID (d.PID == 0) are still allowed.
-				if d.PID > 0 && isPIDAlive != nil && !isPIDAlive(d.PID) {
-					continue
-				}
-				rawEntries = append(rawEntries, rawEntry{
-					path:       f,
-					dir:        daemonDir,
-					sourceRank: rank,
-					isHub:      strings.HasPrefix(filepath.Base(f), "hub_"),
-					modTime:    st.ModTime(),
-					info:       d,
-				})
-				if d.PID > 0 {
-					if _, seen := seenPIDs[d.PID]; !seen {
-						seenPIDs[d.PID] = struct{}{}
-						pids = append(pids, d.PID)
-					}
+			fullPath := filepath.Join(daemonDir, name)
+			cacheKey := filepath.Clean(fullPath)
+			if _, dup := seenFiles[cacheKey]; dup {
+				continue
+			}
+			seenFiles[cacheKey] = struct{}{}
+			present[cacheKey] = struct{}{}
+
+			metas = append(metas, fileCandidateMeta{
+				path:       fullPath,
+				cacheKey:   cacheKey,
+				dir:        daemonDir,
+				sourceRank: rank,
+				isHub:      strings.HasPrefix(name, "hub_"),
+				modTime:    st.ModTime(),
+				fp: daemonFileFingerprint{
+					size:        st.Size(),
+					modTimeNano: st.ModTime().UnixNano(),
+				},
+			})
+		}
+	}
+
+	type cacheUpdate struct {
+		key   string
+		entry daemonFileCacheEntry
+	}
+
+	daemonFileCacheMu.RLock()
+	nowFn := daemonFileCacheNow
+	readHook := daemonFileReadHook
+	now := nowFn()
+	var cachedByKey map[string]daemonDiscoveryInfo
+	if useCache && !bypassCache && len(metas) > 0 {
+		cachedByKey = make(map[string]daemonDiscoveryInfo, len(metas))
+		for _, m := range metas {
+			if ent, ok := daemonFileCache[m.cacheKey]; ok && ent.fp == m.fp && now.Sub(ent.cachedAt) < daemonFileCacheMaxAge {
+				cachedByKey[m.cacheKey] = ent.info
+			}
+		}
+	}
+	needsPrune := false
+	if useCache && len(scannedDirs) > 0 && len(daemonFileCache) > 0 {
+		for k, ent := range daemonFileCache {
+			if ent.writtenSeq >= scanSeq {
+				continue
+			}
+			if present, scanned := scannedDirs[filepath.Dir(k)]; scanned {
+				if _, exists := present[k]; !exists {
+					needsPrune = true
+					break
 				}
 			}
 		}
 	}
+	daemonFileCacheMu.RUnlock()
+
+	var (
+		rawEntries []rawEntry
+		pids       []int
+		seenPIDs   = make(map[int]struct{})
+		toStore    []cacheUpdate
+		toDelete   []string
+	)
+
+	for _, m := range metas {
+		d, hit := cachedByKey[m.cacheKey]
+		if !hit {
+			parsed, parsedFP, ok := readDaemonDiscoveryFile(m.path, readHook)
+			if !ok {
+				if useCache {
+					toDelete = append(toDelete, m.cacheKey)
+				}
+				continue
+			}
+			d = parsed
+			if useCache {
+				toStore = append(toStore, cacheUpdate{
+					key: m.cacheKey,
+					entry: daemonFileCacheEntry{
+						fp:         parsedFP,
+						info:       d,
+						cachedAt:   now,
+						writtenSeq: scanSeq,
+					},
+				})
+			}
+		}
+
+		// Always check live PID liveness (cheap OpenProcess / kill(0) without disk I/O) so exited
+		// daemons drop immediately and recycled PIDs still go through cmdline verification below.
+		// Legacy discovery files without a PID (d.PID == 0) are still allowed.
+		if d.PID > 0 && isPIDAlive != nil && !isPIDAlive(d.PID) {
+			continue
+		}
+		rawEntries = append(rawEntries, rawEntry{
+			path:       m.path,
+			dir:        m.dir,
+			sourceRank: m.sourceRank,
+			isHub:      m.isHub,
+			modTime:    m.modTime,
+			info:       d,
+		})
+		if d.PID > 0 {
+			if _, seen := seenPIDs[d.PID]; !seen {
+				seenPIDs[d.PID] = struct{}{}
+				pids = append(pids, d.PID)
+			}
+		}
+	}
+
+	if useCache && (len(toStore) > 0 || len(toDelete) > 0 || needsPrune) {
+		daemonFileCacheMu.Lock()
+		if scanSeq > daemonFileCacheClearSeq {
+			for _, delKey := range toDelete {
+				if cur, ok := daemonFileCache[delKey]; ok && cur.writtenSeq < scanSeq {
+					delete(daemonFileCache, delKey)
+				}
+			}
+			for _, upd := range toStore {
+				if cur, ok := daemonFileCache[upd.key]; !ok || cur.writtenSeq < scanSeq {
+					daemonFileCache[upd.key] = upd.entry
+				}
+			}
+			if needsPrune {
+				for k, cur := range daemonFileCache {
+					if cur.writtenSeq >= scanSeq {
+						continue
+					}
+					if present, scanned := scannedDirs[filepath.Dir(k)]; scanned {
+						if _, exists := present[k]; !exists {
+							delete(daemonFileCache, k)
+						}
+					}
+				}
+			}
+			pruneDaemonFileCacheLocked(now)
+		}
+		daemonFileCacheMu.Unlock()
+	}
+
 	if len(rawEntries) == 0 {
 		return nil
 	}
