@@ -451,11 +451,15 @@ func isSummaryArchived(s map[string]interface{}) bool {
 // IsCascadeArchived reports whether cascadeID is marked archived in summary annotations
 // or in the local annotation .pbtxt file on disk.
 func IsCascadeArchived(cascadeID string, summary map[string]interface{}) bool {
+	return isCascadeArchivedInDirs(nil, cascadeID, summary)
+}
+
+func isCascadeArchivedInDirs(candidates []string, cascadeID string, summary map[string]interface{}) bool {
 	if isSummaryArchived(summary) {
 		return true
 	}
 	if cascadeID != "" {
-		if diskArchived, found := readAnnotationArchived(cascadeID); found && diskArchived {
+		if diskArchived, found := readAnnotationArchivedInDirs(candidates, cascadeID); found && diskArchived {
 			return true
 		}
 	}

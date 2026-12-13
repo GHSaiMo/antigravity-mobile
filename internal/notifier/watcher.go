@@ -436,6 +436,13 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 	summaries := snap.Summaries
 	runningSubagents := snap.RunningSubagents
 	swarmStates := snap.SwarmStates
+	archivedIDs := snap.ArchivedIDs
+	isArchivedSession := func(id string, s map[string]interface{}) bool {
+		if archivedIDs != nil {
+			return archivedIDs[id]
+		}
+		return proxy.IsCascadeArchived(id, s)
+	}
 	if len(summaries) == 0 {
 		hasOrphanPending := false
 		w.mu.RLock()
@@ -467,7 +474,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			summaryNotFullyIdle := extractSummaryBool(s, "notFullyIdle")
 			summaryBgTaskCount := extractStepCount(s["backgroundTaskCount"])
 			hasActiveChild := runningSubagents[id] || extractSummaryBool(s, "hasRunningSubagents") || (sw != nil && sw.IsActivelyWorking())
-			isArchived := proxy.IsCascadeArchived(id, s)
+			isArchived := isArchivedSession(id, s)
 
 			if !isArchived && (status == "CASCADE_RUN_STATUS_RUNNING" || hasActiveChild || len(w.knownSessions) < 300) {
 				stEntry := &sessionTrackingState{
@@ -573,7 +580,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		summaryBgTaskCount := extractStepCount(s["backgroundTaskCount"])
 		hasSubagent := runningSubagents[id] || extractSummaryBool(s, "hasRunningSubagents") || (sw != nil && sw.IsActivelyWorking())
 
-		if proxy.IsCascadeArchived(id, s) {
+		if isArchivedSession(id, s) {
 			var prevPendingKey string
 			w.mu.Lock()
 			if prev, exists := w.knownSessions[id]; exists {

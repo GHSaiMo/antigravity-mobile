@@ -1063,14 +1063,10 @@ func readAnnotationFieldsInDirs(candidates []string, cascadeID string) annotatio
 	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
 		return annotationFieldsCacheEntry{}
 	}
-	if len(candidates) == 0 {
+	if candidates == nil {
 		candidates = antigravityHomeCandidates()
 	}
-	primaryRoot := ""
-	if len(candidates) > 0 {
-		primaryRoot = candidates[0]
-	}
-	cacheKey := primaryRoot + "\x00" + cascadeID
+	cacheKey := candidatesCachePrefix(candidates) + "\x00" + cascadeID
 
 	defaultTrajCache.annotationFieldsCacheMu.RLock()
 	if entry, ok := defaultTrajCache.annotationFieldsCache[cacheKey]; ok {
@@ -1432,7 +1428,11 @@ func writeAnnotationArchivedInDir(baseDir, cascadeID string, archived bool) {
 }
 
 func readAnnotationArchived(cascadeID string) (bool, bool) {
-	f := readAnnotationFields(cascadeID)
+	return readAnnotationArchivedInDirs(nil, cascadeID)
+}
+
+func readAnnotationArchivedInDirs(candidates []string, cascadeID string) (bool, bool) {
+	f := readAnnotationFieldsInDirs(candidates, cascadeID)
 	return f.archived, f.hasArchived
 }
 

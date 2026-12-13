@@ -1050,9 +1050,10 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 			needHierarchyCopy[id] = shallowCopySummaryMap(cs.data)
 		}
 	}
+	candidates := p.antigravityHomeCandidates()
 	var hierarchyOverridden map[string]bool
 	if len(needHierarchyCopy) > 0 {
-		EnrichSummariesHierarchyForDB(hCtx, p.getAntigravityDBPath(), needHierarchyCopy)
+		EnrichSummariesHierarchyForDB(hCtx, p.getAntigravityDBPathInDirs(candidates), needHierarchyCopy)
 		for id, enriched := range needHierarchyCopy {
 			if extractSummaryParentID(enriched) != "" {
 				if hierarchyOverridden == nil {
@@ -1063,7 +1064,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 			}
 		}
 	}
-	if zombies := filterDeletedZombieSummariesForDir(summariesView, p.resolveAntigravitySubPath("conversations")); len(zombies) > 0 {
+	if zombies := filterDeletedZombieSummariesForDir(summariesView, findExistingAntigravitySubPathInDirs(candidates, "conversations")); len(zombies) > 0 {
 		p.evictExternallyDeletedCascades(zombies, true)
 	}
 
@@ -1212,7 +1213,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 			archived = isSummaryArchived(rawS)
 		}
 		if !archived {
-			if diskArchived, found := readAnnotationArchived(id); found && diskArchived {
+			if diskArchived, found := readAnnotationArchivedInDirs(candidates, id); found && diskArchived {
 				archived = true
 			}
 		}
@@ -1274,7 +1275,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 				needsInput = true
 			}
 		}
-		if sw := InspectSwarmActivityForWatcher(id, rawStatuses, rawBusy, rawModTimes, now); sw != nil && sw.HasSwarm && sw.IsActivelyWorking() {
+		if sw := inspectSwarmActivityForWatcherInDirs(candidates, id, rawStatuses, rawBusy, rawModTimes, now); sw != nil && sw.HasSwarm && sw.IsActivelyWorking() {
 			isRunning = true
 			working := sw.WorkingWorkerCount + sw.BusyWorkerCount
 			if working <= 0 {

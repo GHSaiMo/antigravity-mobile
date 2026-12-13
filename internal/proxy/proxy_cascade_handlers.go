@@ -1325,7 +1325,7 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 			p.MarkDraftDeletedForCascade(reqData.CascadeID)
 			// Clean up local files only after upstream confirms deletion.
 			cockpit.ArchiveConversationTokens(reqData.CascadeID)
-			for _, agDir := range p.antigravityHomeCandidates() {
+			for _, agDir := range p.antigravityHomeCandidatesFresh() {
 				annPath := filepath.Join(agDir, "annotations", reqData.CascadeID+".pbtxt")
 				_ = os.Remove(annPath)
 
