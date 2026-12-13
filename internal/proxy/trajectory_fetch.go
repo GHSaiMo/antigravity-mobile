@@ -2058,6 +2058,7 @@ type WatcherCascadeSnapshot struct {
 	Summaries        map[string]map[string]interface{}
 	RunningSubagents map[string]bool
 	SwarmStates      map[string]*SwarmActivityState
+	ArchivedIDs      map[string]bool
 }
 
 func summaryFieldBool(s map[string]interface{}, key string) bool {
@@ -2165,10 +2166,12 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		}
 	}
 
+	candidates := p.antigravityHomeCandidates()
+
 	var hierarchyOverridden map[string]bool
 	if len(needHierarchy) > 0 {
 		hCtx, hCancel := context.WithTimeout(context.Background(), 2*time.Second)
-		EnrichSummariesHierarchyForDB(hCtx, p.getAntigravityDBPath(), needHierarchy)
+		EnrichSummariesHierarchyForDB(hCtx, p.getAntigravityDBPathInDirs(candidates), needHierarchy)
 		hCancel()
 		for id, enriched := range needHierarchy {
 			if extractSummaryParentID(enriched) != "" {
@@ -2181,7 +2184,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		}
 	}
 
-	if zombies := filterDeletedZombieSummariesForDir(summaries, p.resolveAntigravitySubPath("conversations")); len(zombies) > 0 {
+	if zombies := filterDeletedZombieSummariesForDir(summaries, findExistingAntigravitySubPathInDirs(candidates, "conversations")); len(zombies) > 0 {
 		p.evictExternallyDeletedCascades(zombies, true)
 	}
 
@@ -2306,13 +2309,18 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		}
 	}
 
+	archivedIDs := make(map[string]bool)
 	swarmStates := make(map[string]*SwarmActivityState)
 	hasIdleLiveSwarm := false
 	for id, s := range summaries {
-		if s == nil || IsCascadeArchived(id, s) {
+		if isCascadeArchivedInDirs(candidates, id, s) {
+			archivedIDs[id] = true
 			continue
 		}
-		if sw := InspectSwarmActivityForWatcher(id, rawStatuses, rawBusy, rawModTimes, now); sw != nil && sw.HasSwarm {
+		if s == nil {
+			continue
+		}
+		if sw := inspectSwarmActivityForWatcherInDirs(candidates, id, rawStatuses, rawBusy, rawModTimes, now); sw != nil && sw.HasSwarm {
 			swarmStates[id] = sw
 			if sw.IsActivelyWorking() {
 				runningSubagents[id] = true
@@ -2395,6 +2403,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		Summaries:        summaries,
 		RunningSubagents: runningSubagents,
 		SwarmStates:      swarmStates,
+		ArchivedIDs:      archivedIDs,
 	}, nil
 }
 
