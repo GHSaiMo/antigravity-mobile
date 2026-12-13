@@ -802,42 +802,51 @@ fun HostUpdatesSubpageContent(
     var copiedUpgradeCmd by remember { mutableStateOf(false) }
     var pollJob by remember { mutableStateOf<Job?>(null) }
     val lastKnownGwVer by com.antigravity.mobile.data.service.GatewayVersionGuard.lastKnownGatewayVersion.collectAsState()
+    val activeGwMismatch by com.antigravity.mobile.data.service.GatewayVersionGuard.activeMismatch.collectAsState()
 
     val effectiveGwVer = gatewayStatus?.currentVersion?.takeIf { it.isNotBlank() } ?: lastKnownGwVer.orEmpty()
+    val clientVer = com.antigravity.mobile.data.service.GatewayVersionGuard.clientReleaseVersion
     val gatewayStatusMatchesSelectedChannel = gatewayStatus != null && loadedGatewayChannel == selectedGatewayChannel
+    val matchedGatewayStatus = if (gatewayStatusMatchesSelectedChannel) gatewayStatus else null
+    val gatewayHasMatchedUpdate = matchedGatewayStatus?.updateAvailable == true
     val rawGatewayBehindClient = com.antigravity.mobile.data.service.GatewayVersionGuard.isGatewayBehindClient(
         effectiveGwVer,
-        com.antigravity.mobile.data.service.GatewayVersionGuard.clientReleaseVersion
+        clientVer
     )
-    val isGatewayBehindClient = if (
-        rawGatewayBehindClient &&
-        gatewayStatusMatchesSelectedChannel &&
-        com.antigravity.mobile.data.service.GatewayVersionGuard.isSameCorePrereleaseSatisfied(
-            gatewayStatus = gatewayStatus,
+    val knownSameCorePrereleaseBehind = activeGwMismatch?.let { m ->
+        com.antigravity.mobile.data.service.GatewayVersionGuard.normalizeVersion(m.gatewayVersion) ==
+            com.antigravity.mobile.data.service.GatewayVersionGuard.normalizeVersion(effectiveGwVer) &&
+            com.antigravity.mobile.data.service.GatewayVersionGuard.normalizeVersion(m.clientVersion) ==
+            com.antigravity.mobile.data.service.GatewayVersionGuard.normalizeVersion(clientVer)
+    } == true
+    val isGatewayBehindClient = when {
+        !rawGatewayBehindClient -> false
+        !com.antigravity.mobile.data.service.GatewayVersionGuard.isSameCorePrereleaseBehind(effectiveGwVer, clientVer) -> true
+        matchedGatewayStatus != null -> !com.antigravity.mobile.data.service.GatewayVersionGuard.isSameCorePrereleaseSatisfied(
+            gatewayStatus = matchedGatewayStatus,
             gatewayVersion = effectiveGwVer,
-            clientVersion = com.antigravity.mobile.data.service.GatewayVersionGuard.clientReleaseVersion
+            clientVersion = clientVer,
+            knownPrereleaseBehind = knownSameCorePrereleaseBehind
         )
-    ) {
-        false
-    } else {
-        rawGatewayBehindClient
+        isLoading -> knownSameCorePrereleaseBehind
+        else -> true
     }
     val isLegacyBetaUnsupported = !isLoading &&
         selectedGatewayChannel == "beta" &&
         loadedGatewayChannel == "beta" &&
         isGatewayBehindClient &&
-        gatewayStatus != null &&
-        gatewayStatus?.channel != "beta" &&
-        gatewayStatus?.updateAvailable != true
+        matchedGatewayStatus != null &&
+        matchedGatewayStatus.channel != "beta" &&
+        !gatewayHasMatchedUpdate
     val isGatewayBusy = isApplyingGateway || isWaitingGatewayReconnect || (gatewayStatus?.isInProgress == true)
     val shouldShowAgentFallback = !isGatewayBusy && (
         gatewayUnsupported ||
             !gatewayErrorMsg.isNullOrBlank() ||
-            !gatewayStatus?.checkError.isNullOrBlank() ||
-            (gatewayStatus?.updateAvailable == true && gatewayStatus?.canSelfUpdate != true) ||
+            !matchedGatewayStatus?.checkError.isNullOrBlank() ||
+            (gatewayHasMatchedUpdate && matchedGatewayStatus?.canSelfUpdate != true) ||
             isLegacyBetaUnsupported
         )
-    val anyHasUpdate = (desktopStatus?.updateAvailable == true) || (gatewayStatus?.updateAvailable == true) || isGatewayBehindClient
+    val anyHasUpdate = (desktopStatus?.updateAvailable == true) || gatewayHasMatchedUpdate || isGatewayBehindClient
     val hasAnyLoadedData = desktopStatus != null || gatewayStatus != null
     val bothFailed = !isLoading && !hasAnyLoadedData && (desktopErrorMsg != null || gatewayErrorMsg != null)
 
@@ -964,8 +973,8 @@ fun HostUpdatesSubpageContent(
         loadGeneration += 1
         val gen = loadGeneration
         val reqChannel = selectedGatewayChannel
+        isLoading = true
         loadJob = scope.launch {
-            isLoading = true
             desktopErrorMsg = null
             gatewayErrorMsg = null
 
@@ -1048,17 +1057,13 @@ fun HostUpdatesSubpageContent(
         ?: if (desktopErrorMsg != null) "未连接".loc else "-"
     val dLatest = desktopStatus?.latestVersion?.takeIf { it.isNotBlank() }?.let { "v$it" }
     val gCur = effectiveGwVer.takeIf { it.isNotBlank() }?.let { "v$it" } ?: "-"
-    val gLatest = if (loadedGatewayChannel == selectedGatewayChannel) {
-        gatewayStatus?.latestVersion?.takeIf { it.isNotBlank() }?.let { "v$it" }
-    } else {
-        null
-    }
+    val gLatest = matchedGatewayStatus?.latestVersion?.takeIf { it.isNotBlank() }?.let { "v$it" }
     val clientVerDisplay = com.antigravity.mobile.data.service.GatewayVersionGuard.clientVersionDisplay
 
     val heroAccentColor = when {
         isLoading && !hasAnyLoadedData -> colors.textSecondary
         bothFailed -> colors.accentOrange
-        isGatewayBehindClient && gatewayStatus?.updateAvailable != true && !isGatewayBusy -> colors.accentOrange
+        isGatewayBehindClient && !gatewayHasMatchedUpdate && !isGatewayBusy -> colors.accentOrange
         anyHasUpdate || isGatewayBusy -> colors.accentIndigo
         else -> colors.accentGreen
     }
@@ -1066,7 +1071,7 @@ fun HostUpdatesSubpageContent(
         isLoading && !hasAnyLoadedData -> "正在检查更新...".loc
         bothFailed -> "检查更新失败".loc
         isWaitingGatewayReconnect -> "正在重启网关...".loc
-        isGatewayBehindClient && gatewayStatus?.updateAvailable != true -> "网关版本落后于手机端".loc
+        isGatewayBehindClient && !gatewayHasMatchedUpdate -> "网关版本落后于手机端".loc
         anyHasUpdate -> "发现新版本".loc
         else -> "已是最新版本".loc
     }
@@ -1074,13 +1079,13 @@ fun HostUpdatesSubpageContent(
         isLoading && !hasAnyLoadedData -> null
         bothFailed -> null
         isWaitingGatewayReconnect -> "mgy 网关正在重启并恢复连接，请稍候".loc
-        isGatewayBehindClient && gatewayStatus?.updateAvailable != true ->
+        isGatewayBehindClient && !gatewayHasMatchedUpdate ->
             "手机端 %s 高于当前网关 %s，版本不匹配可能导致部分新功能缺失或异常".loc(clientVerDisplay, gCur)
-        desktopStatus?.updateAvailable == true && gatewayStatus?.updateAvailable == true ->
+        desktopStatus?.updateAvailable == true && gatewayHasMatchedUpdate ->
             "Antigravity 桌面端与 mgy 网关均有新版本".loc
         desktopStatus?.updateAvailable == true ->
             if (dLatest != null) "桌面端可升级至 %s".loc(dLatest) else "检测到可用的桌面端新版本".loc
-        gatewayStatus?.updateAvailable == true ->
+        gatewayHasMatchedUpdate ->
             if (gLatest != null) "mgy 网关可升级至 %s".loc(gLatest) else "检测到可用的 mgy 网关新版本".loc
         desktopStatus != null && gatewayStatus != null ->
             "宿主机 Antigravity 与 mgy 网关均已是最新版本".loc
@@ -1328,7 +1333,7 @@ fun HostUpdatesSubpageContent(
                                 .background(colors.accentOrange)
                                 .padding(horizontal = 7.dp, vertical = 2.dp)
                         )
-                    } else if (gatewayStatus?.updateAvailable == true && !isGatewayBusy) {
+                    } else if (gatewayHasMatchedUpdate && !isGatewayBusy) {
                         Text(
                             text = "有更新".loc,
                             color = Color.White,
@@ -1470,10 +1475,10 @@ fun HostUpdatesSubpageContent(
                             HostUpdateVersionRow(
                                 label = "最新可用版本".loc,
                                 value = gLatest,
-                                valueColor = if (gatewayStatus?.updateAvailable == true) colors.accentIndigo else colors.textSecondary,
-                                bold = gatewayStatus?.updateAvailable == true
+                                valueColor = if (gatewayHasMatchedUpdate) colors.accentIndigo else colors.textSecondary,
+                                bold = gatewayHasMatchedUpdate
                             )
-                        } else if (gatewayStatusMatchesSelectedChannel && !gatewayStatus?.checkError.isNullOrBlank()) {
+                        } else if (!matchedGatewayStatus?.checkError.isNullOrBlank()) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(start = 16.dp),
                                 color = colors.separator.copy(alpha = 0.45f),
@@ -1529,9 +1534,9 @@ fun HostUpdatesSubpageContent(
                         }
                     }
 
-                    if ((gatewayStatus?.runningCount ?: 0) > 0 && gatewayStatus?.updateAvailable == true && !isGatewayBusy) {
+                    if ((matchedGatewayStatus?.runningCount ?: 0) > 0 && gatewayHasMatchedUpdate && !isGatewayBusy) {
                         Text(
-                            text = "当前有 %d 个活跃会话运行中，重启网关会短暂断开重连，不会中断电脑端任务。".loc(gatewayStatus?.runningCount ?: 0),
+                            text = "当前有 %d 个活跃会话运行中，重启网关会短暂断开重连，不会中断电脑端任务。".loc(matchedGatewayStatus?.runningCount ?: 0),
                             fontSize = 12.5.sp,
                             color = colors.accentOrange,
                             modifier = Modifier
@@ -1567,8 +1572,8 @@ fun HostUpdatesSubpageContent(
                         )
                     }
 
-                    if (gatewayStatus?.updateAvailable == true && !isGatewayBusy) {
-                        if (gatewayStatus?.canSelfUpdate == true) {
+                    if (gatewayHasMatchedUpdate && !isLoading && !isGatewayBusy) {
+                        if (matchedGatewayStatus?.canSelfUpdate == true) {
                             Button(
                                 onClick = { showConfirmGatewayApply = true },
                                 modifier = Modifier.fillMaxWidth().height(46.dp),
@@ -1587,7 +1592,7 @@ fun HostUpdatesSubpageContent(
                             }
                         } else {
                             Text(
-                                text = gatewayStatus?.cannotUpdateReason?.takeIf { it.isNotBlank() }
+                                text = matchedGatewayStatus?.cannotUpdateReason?.takeIf { it.isNotBlank() }
                                     ?: "当前安装环境不支持一键覆盖，请在电脑端执行 mgy update 升级。".loc,
                                 fontSize = 12.5.sp,
                                 color = colors.accentOrange,
@@ -1755,7 +1760,7 @@ fun HostUpdatesSubpageContent(
                         gatewayErrorMsg = null
                         gatewayResultNotice = null
                         val prevVer = gatewayStatus?.currentVersion.orEmpty()
-                        val expectedVer = gatewayStatus?.latestVersion
+                        val expectedVer = matchedGatewayStatus?.latestVersion
                         scope.launch {
                             api?.applyGatewaySelfUpdate(channel = selectedGatewayChannel)
                                 ?.onSuccess { resp ->

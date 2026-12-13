@@ -92,6 +92,22 @@ class GatewayVersionGuardTest {
             updateAvailable = false
         )
         assertTrue(GatewayVersionGuard.isSameCorePrereleaseSatisfied(stableNotYetReleased, "1.3.5-beta.4", "1.3.5"))
+        assertFalse(
+            GatewayVersionGuard.isSameCorePrereleaseSatisfied(
+                stableNotYetReleased,
+                "1.3.5-beta.1",
+                "1.3.5",
+                knownPrereleaseBehind = true
+            )
+        )
+        assertTrue(
+            GatewayVersionGuard.isSameCorePrereleaseSatisfied(
+                betaUpToDate,
+                "1.3.5-beta.4",
+                "1.3.5",
+                knownPrereleaseBehind = true
+            )
+        )
 
         val stableAlreadyReleased = stableNotYetReleased.copy(latestVersion = "1.3.5")
         assertFalse(GatewayVersionGuard.isSameCorePrereleaseSatisfied(stableAlreadyReleased, "1.3.5-beta.4", "1.3.5"))
@@ -128,11 +144,27 @@ class GatewayVersionGuardTest {
         )
         assertEquals(
             "beta",
-            GatewayVersionGuard.effectivePreferredGatewayChannel(initialChannel = null, gatewayVersion = "1.3.5-beta.4")
+            GatewayVersionGuard.effectivePreferredGatewayChannel(
+                initialChannel = null,
+                gatewayVersion = "1.3.5-beta.4",
+                clientIsBeta = false
+            )
         )
         assertEquals(
             "beta",
-            GatewayVersionGuard.effectivePreferredGatewayChannel(initialChannel = "", gatewayVersion = "v1.3.5-rc.1")
+            GatewayVersionGuard.effectivePreferredGatewayChannel(
+                initialChannel = "",
+                gatewayVersion = "v1.3.5-rc.1",
+                clientIsBeta = false
+            )
+        )
+        assertEquals(
+            "stable",
+            GatewayVersionGuard.effectivePreferredGatewayChannel(
+                initialChannel = null,
+                gatewayVersion = "1.3.4",
+                clientIsBeta = false
+            )
         )
         assertEquals(
             GatewayVersionGuard.preferredGatewayChannel,
@@ -142,7 +174,7 @@ class GatewayVersionGuardTest {
         GatewayVersionGuard.observeSelfUpdateStatus(
             GatewaySelfUpdateStatus(currentVersion = "1.3.5-beta.4", os = "darwin", arch = "arm64")
         )
-        assertEquals("beta", GatewayVersionGuard.effectivePreferredGatewayChannel())
+        assertEquals("beta", GatewayVersionGuard.effectivePreferredGatewayChannel(clientIsBeta = false))
     }
 
     @Test
@@ -195,6 +227,27 @@ class GatewayVersionGuardTest {
             isBeta = false
         )
         assertTrue(legacyStablePrompt.contains("(v1.3.4)"))
+
+        val stableWithCheckError = stableResponse.copy(
+            checkError = "stable rate limit exceeded",
+            cannotUpdateReason = "installed via Homebrew"
+        )
+        val betaPromptSkipsStableCheckError = GatewayVersionGuard.buildAgentUpgradePrompt(
+            gatewayStatus = stableWithCheckError,
+            errorMessage = null,
+            unsupported = false,
+            isBeta = true
+        )
+        assertFalse(betaPromptSkipsStableCheckError.contains("stable rate limit exceeded"))
+        assertTrue(betaPromptSkipsStableCheckError.contains("installed via Homebrew"))
+
+        val stablePromptKeepsStableCheckError = GatewayVersionGuard.buildAgentUpgradePrompt(
+            gatewayStatus = stableWithCheckError,
+            errorMessage = null,
+            unsupported = false,
+            isBeta = false
+        )
+        assertTrue(stablePromptKeepsStableCheckError.contains("stable rate limit exceeded"))
     }
 
     @Test

@@ -193,11 +193,12 @@ object GatewayVersionGuard {
 
     fun effectivePreferredGatewayChannel(
         initialChannel: String? = null,
-        gatewayVersion: String? = null
+        gatewayVersion: String? = null,
+        clientIsBeta: Boolean = isClientBeta
     ): String {
         val normInitial = initialChannel?.trim()?.lowercase()
         if (normInitial == "beta" || normInitial == "stable") return normInitial
-        if (isClientBeta) return "beta"
+        if (clientIsBeta) return "beta"
         val gw = gatewayVersion?.takeIf { normalizeVersion(it).isNotEmpty() }
             ?: _lastKnownGatewayVersion.value.orEmpty()
         if (normalizeVersion(gw).contains("-")) return "beta"
@@ -302,7 +303,8 @@ object GatewayVersionGuard {
     fun isSameCorePrereleaseSatisfied(
         gatewayStatus: GatewaySelfUpdateStatus?,
         gatewayVersion: String,
-        clientVersion: String
+        clientVersion: String,
+        knownPrereleaseBehind: Boolean = false
     ): Boolean {
         if (!isSameCorePrereleaseBehind(gatewayVersion, clientVersion)) return false
         val st = gatewayStatus ?: return false
@@ -310,6 +312,7 @@ object GatewayVersionGuard {
         return when (st.channel) {
             "beta" -> true
             "stable" -> {
+                if (knownPrereleaseBehind) return false
                 val latest = st.latestVersion?.takeIf { it.isNotBlank() } ?: return false
                 normalizeVersion(latest).isNotEmpty() &&
                     isSemVerLike(latest) &&
@@ -431,6 +434,12 @@ object GatewayVersionGuard {
 
     internal fun setActiveMismatchForTest(mismatch: GatewayVersionMismatch?) {
         _activeMismatch.value = mismatch
+    }
+
+    private fun clearActiveMismatchAndAlert() {
+        _activeMismatch.value = null
+        _shouldPresentAlert.value = false
+        pendingAlertJob?.cancel()
     }
 
     private fun cancelPrereleaseVerify(onlyKey: String? = null) {
@@ -597,9 +606,7 @@ object GatewayVersionGuard {
         val clientVer = clientReleaseVersion
         if (!isGatewayBehindClient(normGw, clientVer)) {
             cancelPrereleaseVerify()
-            _activeMismatch.value = null
-            _shouldPresentAlert.value = false
-            pendingAlertJob?.cancel()
+            clearActiveMismatchAndAlert()
             return
         }
 
@@ -620,14 +627,16 @@ object GatewayVersionGuard {
             if (cached != null && now - cached.first < CHECK_THROTTLE_MS) {
                 cancelPrereleaseVerify()
                 if (cached.second) {
-                    _activeMismatch.value = null
-                    _shouldPresentAlert.value = false
-                    pendingAlertJob?.cancel()
+                    clearActiveMismatchAndAlert()
                     return
                 }
             } else {
                 val api = ApiClient.defaultInstance
                 if (api != null) {
+                    val curMismatch = _activeMismatch.value
+                    if (curMismatch != null && curMismatch.pairKey != pairKey) {
+                        clearActiveMismatchAndAlert()
+                    }
                     var oldJobToCancel: Job? = null
                     var verifyGen = 0L
                     val alreadyInFlight = synchronized(prereleaseVerifyLock) {
@@ -674,9 +683,7 @@ object GatewayVersionGuard {
                             !st.isInProgress
                         ) {
                             prereleaseVerifyCache[pairKey] = verifiedAt to true
-                            _activeMismatch.value = null
-                            _shouldPresentAlert.value = false
-                            pendingAlertJob?.cancel()
+                            clearActiveMismatchAndAlert()
                             return@launch
                         }
                         if (res.isSuccess && st != null &&
@@ -779,7 +786,7 @@ object GatewayVersionGuard {
         val detailRaw = when {
             unsupported -> "当前网关版本较旧，不支持远程自更新接口 (HTTP 404)".loc
             !errorMessage.isNullOrBlank() -> errorMessage.trim().take(300)
-            !gatewayStatus?.checkError.isNullOrBlank() -> gatewayStatus?.checkError.orEmpty().trim().take(300)
+            channelMatches && !gatewayStatus?.checkError.isNullOrBlank() -> gatewayStatus?.checkError.orEmpty().trim().take(300)
             !gatewayStatus?.cannotUpdateReason.isNullOrBlank() -> gatewayStatus?.cannotUpdateReason.orEmpty().trim().take(300)
             isBeta && gatewayStatus?.channel != "beta" && curGwNorm.isNotEmpty() && isGatewayBehindClient(curGwNorm, clientReleaseVersion) ->
                 "当前网关暂不支持远程直切 Beta 通道，需通过终端命令升级至匹配版本".loc
