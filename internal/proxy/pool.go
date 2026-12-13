@@ -96,6 +96,8 @@ var copyScratchPool = sync.Pool{
 	},
 }
 
+const maxConsecutiveEmptyReads = 100
+
 // readUpToLimit 从 r 最多读取 limit 字节并写入 buf。
 // 相比 buf.ReadFrom(io.LimitReader(r, limit+1))，本函数不会在刚好读满 limit 字节时为探测多出的 1 字节
 // 触发 bytes.Buffer 翻倍扩容（避免 2 MiB 缓冲扩至 4 MiB+512 B 后被 hugeBufferPool 丢弃）。
@@ -108,6 +110,7 @@ func readUpToLimit(buf *bytes.Buffer, r io.Reader, limit int64) (int64, error) {
 	defer copyScratchPool.Put(sp)
 
 	var total int64
+	emptyReads := 0
 	for total < limit {
 		want := len(scratch)
 		if rem := limit - total; rem < int64(want) {
@@ -117,12 +120,19 @@ func readUpToLimit(buf *bytes.Buffer, r io.Reader, limit int64) (int64, error) {
 		if n > 0 {
 			_, _ = buf.Write(scratch[:n])
 			total += int64(n)
+			emptyReads = 0
 		}
 		if err != nil {
 			if err == io.EOF {
 				return total, nil
 			}
 			return total, err
+		}
+		if n == 0 {
+			emptyReads++
+			if emptyReads >= maxConsecutiveEmptyReads {
+				return total, io.ErrNoProgress
+			}
 		}
 	}
 	return total, nil
@@ -133,7 +143,7 @@ func readUpToLimit(buf *bytes.Buffer, r io.Reader, limit int64) (int64, error) {
 // 避免在临界字节处静默吞掉网络或解压校验失败。
 func readOneByte(r io.Reader) (byte, bool, error) {
 	var buf [1]byte
-	for {
+	for emptyReads := 0; emptyReads < maxConsecutiveEmptyReads; emptyReads++ {
 		n, err := r.Read(buf[:])
 		if n > 0 {
 			if err != nil && err != io.EOF {
@@ -148,6 +158,7 @@ func readOneByte(r io.Reader) (byte, bool, error) {
 			return 0, false, err
 		}
 	}
+	return 0, false, io.ErrNoProgress
 }
 
 // gzipReaderPool pools gzip.Reader instances to eliminate repeated ~32KB decompression buffer allocations.

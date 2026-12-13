@@ -816,6 +816,11 @@ func (p *Proxy) fetchUpstreamTrajectoryWithMaxAgeHintContext(
 	if IsDeletedCascade(cascadeID) {
 		return nil, fmt.Errorf("cascade trajectory %s has been deleted", cascadeID)
 	}
+	// 当已有活跃前端订阅 StreamAgentStateUpdates 时，直接走权威单飞与 Phase 2 增量通道，
+	// 避免 Watcher 写回 watcherSpeculative=true 污染缓存并迫使实时流退回全量拉取。
+	if hint.enabled && p != nil && p.agentStateHub.IsLive(cascadeID) {
+		hint.enabled = false
+	}
 
 	defaultTrajCache.trajCacheMu.RLock()
 	if cached, ok := defaultTrajCache.trajCache[cascadeID]; ok && cached.port == port {
@@ -1647,11 +1652,19 @@ func stepsShareImmutableIdentity(prev, cur TrajectoryStep) bool {
 	if prev.Type != cur.Type {
 		return false
 	}
+	if !isTerminalStepStatus(cur.Status) || prev.Status != cur.Status {
+		return false
+	}
 	if prev.Metadata.CreatedAt != "" && cur.Metadata.CreatedAt != "" && prev.Metadata.CreatedAt != cur.Metadata.CreatedAt {
 		return false
 	}
 	if prev.Metadata.ToolCall != nil && cur.Metadata.ToolCall != nil {
 		if prev.Metadata.ToolCall.ID != "" && cur.Metadata.ToolCall.ID != "" && prev.Metadata.ToolCall.ID != cur.Metadata.ToolCall.ID {
+			return false
+		}
+	}
+	if prev.ToolCall != nil && cur.ToolCall != nil {
+		if prev.ToolCall.ID != "" && cur.ToolCall.ID != "" && prev.ToolCall.ID != cur.ToolCall.ID {
 			return false
 		}
 	}

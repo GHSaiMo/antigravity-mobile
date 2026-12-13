@@ -185,6 +185,22 @@ func (r *oneByteErrReader) Read(p []byte) (int, error) {
 	return 1, r.err
 }
 
+type emptyProgressReader struct{}
+
+func (emptyProgressReader) Read(p []byte) (int, error) {
+	return 0, nil
+}
+
+func TestReadHelpers_ErrNoProgress(t *testing.T) {
+	buf := bytes.NewBuffer(make([]byte, 0, 64))
+	if _, err := readUpToLimit(buf, emptyProgressReader{}, 16); !errors.Is(err, io.ErrNoProgress) {
+		t.Fatalf("expected readUpToLimit to return io.ErrNoProgress, got: %v", err)
+	}
+	if _, _, err := readOneByte(emptyProgressReader{}); !errors.Is(err, io.ErrNoProgress) {
+		t.Fatalf("expected readOneByte to return io.ErrNoProgress, got: %v", err)
+	}
+}
+
 func TestReadUpToLimit_NeverOvershootsHugeBufferPoolCap(t *testing.T) {
 	// 模拟 2 MiB + 100 KiB 响应，确保 readUpToLimit(buf, r, 2MiB) 不会让 buf.Cap() 超过 PutHugeBuffer 的 4 MiB 上限
 	limit := int64(2 * 1024 * 1024)
@@ -346,6 +362,12 @@ func TestFetchTrajectoryDetailsForRunningWatcher_TailPatchSafetyAndIsolation(t *
 	var blockSteps atomic.Bool
 	stepEntered := make(chan struct{}, 4)
 	releaseSteps := make(chan struct{})
+	var releaseOnce sync.Once
+	unlockSteps := func() {
+		blockSteps.Store(false)
+		releaseOnce.Do(func() { close(releaseSteps) })
+	}
+	t.Cleanup(unlockSteps)
 
 	makeSteps := func(count int, reply, createdEpoch string) []TrajectoryStep {
 		steps := make([]TrajectoryStep, count)
@@ -511,8 +533,7 @@ func TestFetchTrajectoryDetailsForRunningWatcher_TailPatchSafetyAndIsolation(t *
 		t.Fatalf("expected concurrent authoritative fetch not to join watcher flight, full=%d status=%q", fullCalls.Load(), authDetails.Status)
 	}
 
-	blockSteps.Store(false)
-	close(releaseSteps)
+	unlockSteps()
 	if wErr := <-watcherDone; wErr != nil {
 		t.Fatalf("blocked watcher fetch failed: %v", wErr)
 	}
@@ -596,6 +617,194 @@ func TestFetchTrajectoryDetailsForRunningWatcher_TailPatchSafetyAndIsolation(t *
 	}
 	if fullCalls.Load() != fullBeforeAge+1 {
 		t.Fatalf("expected full fetch after 30s even with dirtyFromIdx>0, got fullCalls=%d want=%d", fullCalls.Load(), fullBeforeAge+1)
+	}
+}
+
+func TestStepsShareImmutableIdentity_TerminalStatusAndTopLevelToolCall(t *testing.T) {
+	prev := TrajectoryStep{
+		Type:   "CORTEX_STEP_TYPE_RUN_COMMAND",
+		Status: "CORTEX_STEP_STATUS_DONE",
+		ToolCall: &struct {
+			ID            string `json:"id"`
+			Name          string `json:"name"`
+			ToolSummary   string `json:"toolSummary,omitempty"`
+			ToolAction    string `json:"toolAction,omitempty"`
+			ArgumentsJson string `json:"argumentsJson,omitempty"`
+		}{ID: "call-old"},
+	}
+
+	// 同终态且顶层 ToolCall.ID 一致 -> 视为相同步骤
+	same := prev
+	if !stepsShareImmutableIdentity(prev, same) {
+		t.Fatal("expected identical terminal steps to share identity")
+	}
+
+	// 终态回退为非终态（如外部回滚后重新生成同类型步骤且 CreatedAt 尚未填充）-> 拒绝拼接
+	regressed := prev
+	regressed.Status = "CORTEX_STEP_STATUS_RUNNING"
+	if stepsShareImmutableIdentity(prev, regressed) {
+		t.Fatal("expected terminal->non-terminal status change to fail identity check")
+	}
+
+	// 终态发生变化（如 DONE -> ERROR）-> 拒绝拼接
+	diffTerm := prev
+	diffTerm.Status = "CORTEX_STEP_STATUS_ERROR"
+	if stepsShareImmutableIdentity(prev, diffTerm) {
+		t.Fatal("expected terminal status mismatch to fail identity check")
+	}
+
+	// 顶层 ToolCall.ID 变化 -> 拒绝拼接
+	diffCall := prev
+	diffCall.ToolCall = &struct {
+		ID            string `json:"id"`
+		Name          string `json:"name"`
+		ToolSummary   string `json:"toolSummary,omitempty"`
+		ToolAction    string `json:"toolAction,omitempty"`
+		ArgumentsJson string `json:"argumentsJson,omitempty"`
+	}{ID: "call-new"}
+	if stepsShareImmutableIdentity(prev, diffCall) {
+		t.Fatal("expected top-level ToolCall.ID mismatch to fail identity check")
+	}
+}
+
+func TestFetchTrajectoryDetailsForRunningWatcher_LiveStreamPreservesAuthoritativeCache(t *testing.T) {
+	testutil.TempHome(t)
+	const cid = "cid-watcher-live-stream-no-taint"
+	ClearTrajectoryCache(cid)
+	t.Cleanup(func() { ClearTrajectoryCache(cid) })
+
+	var mu sync.Mutex
+	curSteps := 20
+	curReply := "stream-1"
+	var fullCalls atomic.Int32
+	var stepCalls atomic.Int32
+
+	makeSteps := func(count int, reply string) []TrajectoryStep {
+		steps := make([]TrajectoryStep, count)
+		for i := 0; i < count; i++ {
+			steps[i] = TrajectoryStep{
+				Type:   "CORTEX_STEP_TYPE_VIEW_FILE",
+				Status: "CORTEX_STEP_STATUS_DONE",
+			}
+			steps[i].Metadata.CreatedAt = fmt.Sprintf("2026-12-14T02:00:%02dZ", i%60)
+		}
+		steps[0] = TrajectoryStep{
+			Type:      "CORTEX_STEP_TYPE_USER_INPUT",
+			Status:    "CORTEX_STEP_STATUS_DONE",
+			UserInput: &TrajectoryUserInput{UserResponse: "Stream test"},
+		}
+		steps[count-1] = TrajectoryStep{
+			Type:            "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+			Status:          "CORTEX_STEP_STATUS_GENERATING",
+			PlannerResponse: &TrajectoryPlannerResponse{Response: reply},
+		}
+		return steps
+	}
+
+	p, _ := newMockTLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		mu.Lock()
+		cnt, rep := curSteps, curReply
+		mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			fullCalls.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":        "CASCADE_RUN_STATUS_RUNNING",
+				"numTotalSteps": cnt,
+				"trajectory": map[string]any{
+					"cascadeId": cid,
+					"steps":     makeSteps(cnt, rep),
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectorySteps"):
+			stepCalls.Add(1)
+			var req struct {
+				StepOffset int `json:"stepOffset"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			all := makeSteps(cnt, rep)
+			if req.StepOffset < 0 || req.StepOffset > len(all) {
+				_, _ = w.Write([]byte(`{"steps":[]}`))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"steps": all[req.StepOffset:]})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	// 建立基线缓存
+	if _, err := p.FetchTrajectoryDetails(cid, 0); err != nil {
+		t.Fatalf("baseline fetch failed: %v", err)
+	}
+	if fullCalls.Load() != 1 {
+		t.Fatalf("expected 1 baseline full call, got %d", fullCalls.Load())
+	}
+
+	// 模拟活跃前端已建立 StreamAgentStateUpdates 实时流订阅（IsLive == true）
+	p.agentStateHub.mu.Lock()
+	if p.agentStateHub.slots == nil {
+		p.agentStateHub.slots = make(map[string]*agentStateStreamSlot)
+	}
+	p.agentStateHub.slots[cid] = &agentStateStreamSlot{
+		cascadeID: cid,
+		live:      true,
+		status:    "CASCADE_RUN_STATUS_RUNNING",
+		statusAt:  time.Now(),
+	}
+	p.agentStateHub.mu.Unlock()
+	t.Cleanup(func() {
+		p.agentStateHub.mu.Lock()
+		delete(p.agentStateHub.slots, cid)
+		p.agentStateHub.mu.Unlock()
+	})
+
+	// 模拟实时流推送 stepsUpdate（例如处于 65ms 合并窗口内），此时 Watcher 恰好触发轮询
+	mu.Lock()
+	curSteps = 21
+	curReply = "stream-2"
+	mu.Unlock()
+	noteTrajectoryStepsDirty(cid, true, 19, 21, "CASCADE_RUN_STATUS_RUNNING")
+
+	dWatcher, err := p.FetchTrajectoryDetailsForRunningWatcher(cid, 250*time.Millisecond, "CASCADE_RUN_STATUS_RUNNING", 21)
+	if err != nil {
+		t.Fatalf("watcher fetch with live stream failed: %v", err)
+	}
+	if dWatcher.TotalSteps != 21 || fullCalls.Load() != 1 || stepCalls.Load() != 1 {
+		t.Fatalf("expected authoritative Phase-2 incremental patch (full=1, steps=1, total=21), got full=%d steps=%d total=%d",
+			fullCalls.Load(), stepCalls.Load(), dWatcher.TotalSteps)
+	}
+
+	// 验证 trajCache 未被标记为 watcherSpeculative=true
+	defaultTrajCache.trajCacheMu.RLock()
+	cached := defaultTrajCache.trajCache[cid]
+	defaultTrajCache.trajCacheMu.RUnlock()
+	if cached == nil || cached.watcherSpeculative {
+		t.Fatalf("expected live-stream watcher fetch not to taint trajCache with watcherSpeculative=true, got %+v", cached)
+	}
+
+	// 前端实时流紧接着在 250ms 内唤醒时应直接 0-RPC 命中缓存，不回退全量拉取
+	if _, err := p.FetchTrajectoryDetails(cid, 250*time.Millisecond); err != nil {
+		t.Fatalf("immediate authoritative cache hit failed: %v", err)
+	}
+	if fullCalls.Load() != 1 || stepCalls.Load() != 1 {
+		t.Fatalf("expected 0-RPC cache hit for active stream after watcher poll, got full=%d steps=%d", fullCalls.Load(), stepCalls.Load())
+	}
+
+	// 下一帧 stepsUpdate 仍应保持 Phase-2 增量更新而非被迫退回全量
+	mu.Lock()
+	curSteps = 22
+	curReply = "stream-3"
+	mu.Unlock()
+	noteTrajectoryStepsDirty(cid, true, 20, 22, "CASCADE_RUN_STATUS_RUNNING")
+	dStream, err := p.FetchTrajectoryDetails(cid, 250*time.Millisecond)
+	if err != nil {
+		t.Fatalf("subsequent stream incremental fetch failed: %v", err)
+	}
+	if dStream.TotalSteps != 22 || fullCalls.Load() != 1 || stepCalls.Load() != 2 {
+		t.Fatalf("expected subsequent stream update to stay incremental (full=1, steps=2, total=22), got full=%d steps=%d total=%d",
+			fullCalls.Load(), stepCalls.Load(), dStream.TotalSteps)
 	}
 }
 
