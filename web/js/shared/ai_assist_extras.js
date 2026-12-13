@@ -21,11 +21,15 @@
         return window.__MGY_AI_PREFS_PROMISE__;
       }
     }
-    const p = fetch("/gateway/ai-assist/prefs", { credentials: "same-origin" })
+    const gen = window.__MGY_AI_PREFS_GEN__ || 0;
+    const p = fetch("/gateway/ai-assist/prefs", {
+      credentials: "same-origin",
+      headers: { "X-MGY-AI-Assist-Capabilities": "translation-providers-v1" },
+    })
       .then(async (res) => {
         if (!res || !res.ok) return null;
         const data = await res.json().catch(() => null);
-        if (data) {
+        if (data && gen === (window.__MGY_AI_PREFS_GEN__ || 0)) {
           window.__MGY_AI_PREFS_CACHE__ = { data, at: Date.now() };
         }
         return data;
@@ -101,6 +105,9 @@
             ${entries.length ? entries.map((e) => {
               const col = e.status === "error" ? "var(--ios-red,#ff453a)" : (e.status === "cache_hit" ? "var(--ios-blue,#0a84ff)" : "var(--ios-green,#30d158)");
               const samples = Array.isArray(e.samples) ? e.samples.slice(0, 2) : [];
+              const provider = String(e.provider || e.engineMode || "").trim();
+              const model = String(e.model || "").trim();
+              const engine = provider.toLowerCase() === model.toLowerCase() ? provider : [provider, model].filter(Boolean).join(" / ");
               return `
                 <div style="padding:10px 12px;border-radius:12px;background:var(--ios-secondary-bg,#1c1c1e);border:0.5px solid var(--ios-separator-subtle,rgba(128,128,128,0.24));display:flex;flex-direction:column;gap:4px;">
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;">
@@ -108,7 +115,7 @@
                     <span class="monospaced" style="font-size:11px;color:${col};flex-shrink:0;">${_esc(e.status)} · ${Number(e.durationMs || 0)}ms</span>
                   </div>
                   <div class="monospaced" style="font-size:11px;color:var(--ios-secondary-label,#8e8e93);">
-                    ${_esc(e.provider || e.engineMode || "")} / ${_esc(e.model || "")} · ${Number(e.translated || 0)}/${Number(e.requested || 0)} (cache ${Number(e.cacheHits || 0)})
+                    ${engine ? _esc(engine) + " · " : ""}${Number(e.translated || 0)}/${Number(e.requested || 0)} (cache ${Number(e.cacheHits || 0)})
                   </div>
                   ${e.error ? `<div style="font-size:11.5px;color:var(--ios-red,#ff453a);">${_esc(e.error)}</div>` : ""}
                   ${samples.map((s) => `<div style="font-size:11.5px;color:var(--ios-tertiary-label,#8e8e93);word-break:break-word;">${_esc(s.source)} → ${_esc(s.translated || "")}</div>`).join("")}

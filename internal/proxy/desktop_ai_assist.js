@@ -1436,8 +1436,7 @@
     activeTab: "settings",
     logModuleFilter: "",
     logStatusFilter: "",
-    remoteModels: [],
-    pendingClearKey: false
+    remoteModels: []
   };
 
   function getActiveCascadeId() {
@@ -1820,7 +1819,7 @@
   async function loadPrefs() {
     try {
       const t0 = Date.now();
-      const res = await fetch("/gateway/ai-assist/prefs", { credentials: "same-origin" });
+      const res = await fetch("/gateway/ai-assist/prefs", { credentials: "same-origin", headers: aiAssistHeaders });
       if (!res.ok) return;
       const dateHdr = res.headers.get("Date");
       if (dateHdr) {
@@ -1846,12 +1845,16 @@
     } catch (_) {}
   }
 
+  const aiAssistHeaders = { "X-MGY-AI-Assist-Capabilities": "translation-providers-v1" };
+
   function applyStatusPayload(data) {
     if (!data || typeof data !== "object") return;
     state.status = data;
     state.engineSchemaVersion = Number(data.engineSchemaVersion || 1);
     if (data.prefs && typeof data.prefs === "object") {
-      state.prefs = Object.assign({}, state.prefs, data.prefs);
+      state.prefs = Object.assign({}, state.prefs, {
+        translateEngineMode: "", translateCustomBaseUrl: "", translateCustomModel: ""
+      }, data.prefs);
     }
     state.resolvedLang = data.resolvedLang || state.resolvedLang;
     state.providers = Array.isArray(data.providers) ? data.providers : state.providers;
@@ -3392,11 +3395,22 @@
     engineBuiltin: "内置"
   };
 
-  function shortEngineTag() {
-    const transOn = !IS_EN && !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.swarmTranslateEnabled || state.prefs.voiceSummaryTranslateEnabled);
-    const assistOn = !!(state.prefs.nextPromptEnabled || state.prefs.postCompactRehydrateEnabled);
-    if (!transOn && !assistOn) return QL.engineOff;
-    const useTr = transOn && !state.prefs.nextPromptEnabled && String(state.prefs.translateEngineMode || "").trim() !== "";
+  function activeMachineName() {
+    if (!state.translateAvailable) return "";
+    const spec = state.providers.find((provider) => provider.id === state.prefs.translateEngineMode);
+    return spec?.translationOnly ? spec.name || state.translateModelName || spec.id : "";
+  }
+
+  function footerEngines() {
+    const translate = !IS_EN && !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.swarmTranslateEnabled || state.prefs.voiceSummaryTranslateEnabled);
+    const primary = !!state.prefs.nextPromptEnabled || (translate && !state.prefs.translateEngineMode);
+    return { primary, translate };
+  }
+
+  function shortEngineTag({ primary, translate } = footerEngines()) {
+    if (!translate && !primary) return QL.engineOff;
+    const useTr = translate && !primary;
+    if (useTr && activeMachineName()) return activeMachineName();
     const isCustom = useTr ? state.translateUsingCustomEngine : state.usingCustomEngine;
     const modeStr = String(useTr ? (state.prefs.translateEngineMode || "") : (state.prefs.engineMode || "")).toLowerCase();
     if (!isCustom) {
@@ -3426,16 +3440,19 @@
       if (tag) tag.textContent = "";
       return;
     }
-    const transOn = !IS_EN && !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.swarmTranslateEnabled || state.prefs.voiceSummaryTranslateEnabled);
-    const anyOn = transOn || !!state.prefs.nextPromptEnabled;
-    const isBuiltin = String(state.prefs.engineMode || "").toLowerCase() === "builtin" || (transOn && String(state.prefs.translateEngineMode || "").toLowerCase() === "builtin");
-    const anyCustom = state.usingCustomEngine || (transOn && state.translateUsingCustomEngine);
+    const engines = footerEngines();
+    const anyOn = engines.translate || engines.primary;
+    const isBuiltin = (engines.primary ? state.prefs.engineMode : state.prefs.translateEngineMode) === "builtin";
+    const anyCustom = engines.primary ? state.usingCustomEngine : engines.translate && (state.translateUsingCustomEngine || activeMachineName());
     if (rightWrap) {
       rightWrap.style.display = anyOn ? "inline-flex" : "none";
     }
     dot.style.background = !anyOn ? "#64748b" : (anyCustom ? "#22c55e" : (isBuiltin ? "#38bdf8" : "#f59e0b"));
-    if (tag) tag.textContent = anyOn ? ("AI · " + shortEngineTag()) : "";
-    btn.title = L.modalTitle + (state.modelName ? (" (" + state.modelName + ")") : "");
+    if (tag) tag.textContent = anyOn ? ("AI · " + shortEngineTag(engines)) : "";
+    const labels = [L.modalTitle];
+    if (engines.primary) labels.push(`${L2.secAssistEngine}: ${effectiveEngineDisplayLabel(false)}`);
+    if (engines.translate) labels.push(`${L2.secTranslateEngine}: ${effectiveEngineDisplayLabel(true)}`);
+    btn.title = labels.join("\n");
   }
 
   function shortGroupName(rawName) {
@@ -4145,6 +4162,13 @@
   }
 
   const L2 = {
+    noProvider: pick20D("没有可用的主引擎服务商", "沒有可用的主引擎服務商", "No primary engine provider available", "利用可能なメインエンジンのプロバイダーがありません", "Kullanılabilir ana motor sağlayıcısı yok", "Không có nhà cung cấp động cơ chính", "사용 가능한 기본 엔진 제공자가 없습니다", "Nenhum provedor de mecanismo principal disponível", "Нет доступных провайдеров основного движка", "No hay proveedores del motor principal disponibles", "Kein Anbieter für die Haupt-Engine verfügbar", "Aucun fournisseur disponible pour le moteur principal", "Tidak ada penyedia mesin utama yang tersedia", "ไม่มีผู้ให้บริการเอนจินหลักที่ใช้ได้", "Nessun fornitore disponibile per il motore principale", "Brak dostępnych dostawców głównego silnika", "لا يتوفر مزوّد للمحرك الرئيسي", "Немає доступних постачальників основного рушія", "אין ספק זמין למנוע הראשי", "Tiada pembekal enjin utama tersedia"),
+    mtLabel: pick20D("机器翻译", "機器翻譯", "Machine translation", "機械翻訳", "Makine çevirisi", "Dịch máy", "기계 번역", "Tradução automática", "Машинный перевод", "Traducción automática", "Maschinelle Übersetzung", "Traduction automatique", "Terjemahan mesin", "การแปลด้วยเครื่อง", "Traduzione automatica", "Tłumaczenie maszynowe", "ترجمة آلية", "Машинний переклад", "תרגום מכונה", "Terjemahan mesin"),
+    mtFree: pick20D("免费免密钥", "免費免金鑰", "Free, no key", "無料・キー不要", "Ücretsiz, anahtarsız", "Miễn phí, không cần khóa", "무료, 키 불필요", "Grátis, sem chave", "Бесплатно, без ключа", "Gratis, sin clave", "Kostenlos, ohne Schlüssel", "Gratuit, sans clé", "Gratis, tanpa kunci", "ฟรี ไม่ต้องใช้คีย์", "Gratis, senza chiave", "Bezpłatnie, bez klucza", "مجاني بلا مفتاح", "Безкоштовно, без ключа", "חינם, ללא מפתח", "Percuma, tanpa kunci"),
+    mtOptional: pick20D("选填", "選填", "Optional", "任意", "İsteğe bağlı", "Tùy chọn", "선택 사항", "Opcional", "Необязательно", "Opcional", "Optional", "Facultatif", "Opsional", "ไม่บังคับ", "Facoltativo", "Opcjonalne", "اختياري", "Необов’язково", "אופציונלי", "Pilihan"),
+    required: pick20D("必填", "必填", "Required", "必須", "Zorunlu", "Bắt buộc", "필수", "Obrigatório", "Обязательно", "Obligatorio", "Erforderlich", "Obligatoire", "Wajib", "จำเป็น", "Obbligatorio", "Wymagane", "مطلوب", "Обов’язково", "חובה", "Wajib"),
+    saveTest: pick20D("保存并测试", "儲存並測試", "Save & Test", "保存してテスト", "Kaydet ve test et", "Lưu và kiểm tra", "저장 및 테스트", "Salvar e testar", "Сохранить и проверить", "Guardar y probar", "Speichern und testen", "Enregistrer et tester", "Simpan dan uji", "บันทึกและทดสอบ", "Salva e prova", "Zapisz i przetestuj", "حفظ واختبار", "Зберегти й перевірити", "שמירה ובדיקה", "Simpan dan uji"),
+    mtDeepL: pick20D("Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。", "Base URL 留空時，金鑰以 :fx 結尾使用 Free，否則使用 Pro。", "Leave Base URL blank to use Free for keys ending in :fx and Pro otherwise.", "Base URL が空の場合、キーの末尾が :fx なら Free、それ以外は Pro を使用します。", "Base URL boşsa :fx ile biten anahtarlar için Free, diğerleri için Pro kullanılır.", "Nếu để trống Base URL, khóa kết thúc bằng :fx dùng Free, các khóa khác dùng Pro.", "Base URL을 비워 두면 :fx로 끝나는 키는 Free, 나머지는 Pro를 사용합니다.", "Com Base URL em branco, chaves terminadas em :fx usam Free e as demais usam Pro.", "Если Base URL пуст, для ключей с окончанием :fx используется Free, для остальных — Pro.", "Si Base URL está vacía, las claves que terminan en :fx usan Free y las demás, Pro.", "Bei leerer Base URL gilt Free für Schlüssel mit der Endung :fx, sonst Pro.", "Si Base URL est vide, les clés finissant par :fx utilisent Free, les autres Pro.", "Jika Base URL kosong, kunci berakhiran :fx memakai Free, lainnya Pro.", "หากเว้น Base URL ว่างไว้ คีย์ที่ลงท้ายด้วย :fx จะใช้ Free ส่วนคีย์อื่นจะใช้ Pro", "Se Base URL è vuoto, le chiavi che terminano in :fx usano Free, le altre Pro.", "Gdy pole Base URL jest puste, klucze z końcówką :fx używają Free, pozostałe Pro.", "عند ترك Base URL فارغًا، تُستخدم Free للمفاتيح المنتهية بـ ‎:fx وPro لغيرها.", "Якщо Base URL порожня, для ключів із закінченням :fx використовується Free, для решти — Pro.", "כששדה Base URL ריק, מפתחות שמסתיימים ב־‎:fx משתמשים ב־Free והשאר ב־Pro.", "Jika Base URL kosong, kunci berakhir dengan :fx menggunakan Free, yang lain menggunakan Pro."),
     secAssist: pick20D("智能辅助功能", "智慧輔助功能", "AI Assist Capabilities", "AI アシスト機能", "AI Yardım Özellikleri", "Tính năng Trợ lý AI", "AI 어시스트 기능", "Recursos do Assistente de IA", "Функции ИИ-ассистента", "Funciones del asistente IA", "KI-Assistent-Funktionen", "Fonctions de l'assistant IA", "Fitur Asisten AI", "ความสามารถผู้ช่วย AI", "Funzioni Assistente AI", "Funkcje Asystenta AI", "قدرات مساعد AI", "Функції ШІ-помічника", "יכולות עוזר AI", "Keupayaan Pembantu AI"),
     secTranslate: pick20D("智能翻译开关", "智慧翻譯開關", "Smart Translation Toggles", "スマート翻訳スイッチ", "Akıllı Çeviri Anahtarları", "Công tắc Dịch thông minh", "스마트 번역 스위치", "Opções de Tradução Inteligente", "Переключатели умного перевода", "Opciones de traducción inteligente", "Schalter für intelligente Übersetzung", "Options de traduction intelligente", "Sakelar Terjemahan Cerdas", "สวิตช์แปลภาษาอัจฉริยะ", "Interruttori traduzione intelligente", "Przełączniki inteligentnego tłumaczenia", "مفاتيح الترجمة الذكية", "Перемикачі розумного перекладу", "מתגי תרגום חכם", "Togol Terjemahan Pintar"),
     secAssistEngine: pick20D("智能辅助主引擎（用于预测提示词，翻译默认跟随）", "智慧輔助主引擎（用於預測提示詞，翻譯預設跟隨）", "Primary AI Assist Engine (Next-Prompt; Translation follows by default)", "メイン AI アシストエンジン（プロンプト提案用・翻訳も既定で追従）", "Ana AI Yardım Motoru (İstem önerisi; çeviri varsayılan olarak izler)", "Động cơ chính Trợ lý AI (gợi ý lệnh; dịch mặc định theo)", "기본 AI 어시스트 엔진 (프롬프트 제안용 · 번역 기본 따름)", "Motor Principal de IA (Próximo Prompt; tradução segue por padrão)", "Основной движок ИИ-ассистента (подсказки; перевод по умолчанию следует за ним)", "Motor principal de IA (sugerencias; la traducción lo sigue por defecto)", "Haupt-KI-Engine (Folge-Prompts; Übersetzung folgt standardmäßig)", "Moteur principal d'IA (suggestions ; la traduction le suit par défaut)", "Mesin Utama Asisten AI (saran prompt; terjemahan mengikuti secara default)", "เอนจินหลักผู้ช่วย AI (แนะนำพรอมต์ และการแปลจะใช้ตามค่าเริ่มต้น)", "Motore principale AI (suggerimenti; la traduzione lo segue di default)", "Główny silnik Asystenta AI (podpowiedzi; tłumaczenie domyślnie podąża)", "المحرك الرئيسي لمساعد AI (لاقتراح الأوامر؛ تتبعه الترجمة افتراضياً)", "Основний рушій ШІ-помічника (підказки; переклад слідує типово)", "מנוע עוזר AI ראשי (הצעות פרומפט; תרגום עוקב כברירת מחדל)", "Enjin Utama Pembantu AI (cadangan prom; terjemahan ikut secara lalai)"),
@@ -4171,7 +4195,6 @@
     } else {
       state.activeTab = "assist";
     }
-    state.pendingClearKey = false;
     renderModalBody(containerEl);
     loadPrefs().then(() => {
       if (!containerEl.isConnected) return;
@@ -4190,7 +4213,6 @@
     ensureModalStyles();
     closeModal();
     state.modalOpen = true;
-    state.pendingClearKey = false;
 
     const backdrop = document.createElement("div");
     backdrop.id = "mgy-ai-backdrop";
@@ -4295,6 +4317,7 @@
         const base = effectiveEngineDisplayLabel(false);
         return L2.followPrefix + " · " + base;
       }
+      if (activeMachineName()) return activeMachineName();
       if (state.translateUsingCustomEngine) return state.translateModelName || QL.engineUnset;
       if (trMode === "builtin") return state.translateModelName || QL.engineBuiltin;
       return QL.engineUnset;
@@ -4500,6 +4523,8 @@
 
   function renderEngineCardInto(card2, target, rootBody) {
     const isTr = target === "translate";
+    let pendingClearKey = null;
+    let draftVersion = 0;
     card2.textContent = "";
     const card2Header = document.createElement("div");
     card2Header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;";
@@ -4512,9 +4537,17 @@
       ] },
       { id: "builtin", name: IS_EN ? "Antigravity Built-in" : (IS_TR ? "Antigravity Dahili" : (IS_VI ? "Antigravity tích hợp" : (IS_KO ? "Antigravity 기본 내장" : (IS_PT_BR ? "Antigravity Integrado" : (IS_RU ? "Встроенный Antigravity" : (IS_ES ? "Antigravity integrado" : (IS_DE ? "Antigravity Integriert" : (IS_FR ? "Antigravity intégré" : (IS_ID ? "Antigravity Bawaan" : (IS_TH ? "Antigravity ในตัว" : (IS_IT ? "Antigravity integrato" : (IS_PL ? "Wbudowany Antigravity" : (IS_AR ? "Antigravity المدمج" : (IS_UK ? "Вбудований Antigravity" : (IS_HE ? "Antigravity מובנה" : (IS_MS ? "Antigravity Terbina Dalam" : (IS_JA ? "Antigravity 内蔵" : (IS_ZH_HANT ? "Antigravity 內建" : "Antigravity 内置")))))))))))))))))), defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false, notice: L.builtinNotice }
     ];
-    const providers = isTr
-      ? [{ id: "inherit", name: L2.optFollowAssist, requiresApiKey: false }].concat(baseProviders)
-      : baseProviders;
+    const providers = baseProviders.filter((spec) => isTr || spec.translationOnly !== true).map((spec) => {
+      const custom = spec.id !== "builtin";
+      return {
+        ...spec,
+        translationOnly: spec.translationOnly === true,
+        usesModel: spec.usesModel ?? custom,
+        usesBaseUrl: spec.usesBaseUrl ?? custom,
+        acceptsApiKey: spec.acceptsApiKey ?? custom
+      };
+    });
+    if (isTr) providers.unshift({ id: "inherit", name: L2.optFollowAssist });
 
     let curMode = isTr
       ? (state.prefs.translateEngineMode || "inherit").toLowerCase()
@@ -4524,14 +4557,17 @@
     providers.forEach((p) => {
       const o = document.createElement("option");
       o.value = p.id;
-      o.textContent = p.name || p.id;
+      const tag = p.translationOnly ? (p.acceptsApiKey ? L2.mtLabel : L2.mtFree) : "";
+      o.textContent = (p.name || p.id) + (tag ? " · " + tag : "");
       provSel.appendChild(o);
     });
-    provSel.value = providers.some((p) => p.id === curMode) ? curMode : (isTr ? "inherit" : "openai");
+    provSel.value = providers.some((p) => p.id === curMode) ? curMode : providers[0]?.id || "";
+    provSel.disabled = !providers.length;
 
-    const activeEffectiveLabel = effectiveEngineDisplayLabel(isTr);
     const provRow = document.createElement("div");
-    provRow.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;display:flex;justify-content:space-between;gap:8px;"><span>${escHtml(L.provider)}</span><span style="opacity:0.85;">${escHtml(activeEffectiveLabel)}</span></div>`;
+    provRow.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;display:flex;justify-content:space-between;gap:8px;"><span>${escHtml(L.provider)}</span><span style="opacity:0.85;"></span></div>`;
+    const activeLabel = provRow.firstElementChild.lastElementChild;
+    activeLabel.textContent = effectiveEngineDisplayLabel(isTr);
     provRow.appendChild(provSel);
     card2.appendChild(provRow);
 
@@ -4577,17 +4613,27 @@
     }
 
     function currentSpec() {
-      return providers.find((p) => p.id === provSel.value) || providers[0];
+      return providers.find((p) => p.id === provSel.value);
     }
 
-    function originSlotKeyFor(modeId, rawUrl) {
+    function originSlotKeyFor(modeId, rawUrl, useActiveFallback = true) {
       const m = String(modeId || "").trim().toLowerCase();
       if (!m || m === "builtin" || m === "inherit") return "";
       const sp = providers.find((p) => p.id === m);
+      if (!sp?.acceptsApiKey) return "";
+      if (m === "deepl" && !String(rawUrl || "").trim()) {
+        if (useActiveFallback && isTr && state.prefs.translateEngineMode === m) {
+          return originSlotKeyFor(m, String(state.prefs.translateCustomBaseUrl || "").trim() || "https://api.deepl.com");
+        }
+        const free = "deepl|https://api-free.deepl.com";
+        const pro = "deepl|https://api.deepl.com";
+        return state.savedKeySlots[free] && !state.savedKeySlots[pro] ? free : pro;
+      }
       const eff = String(rawUrl || "").trim() || (sp && sp.defaultBaseUrl) || "";
       if (!eff) return "";
       try {
         const u = new URL(eff);
+        if (u.protocol !== "https:" && u.protocol !== "http:") return "";
         let port = u.port;
         if ((u.protocol === "https:" && port === "443") || (u.protocol === "http:" && port === "80")) port = "";
         const rawHost = u.hostname.toLowerCase();
@@ -4645,9 +4691,9 @@
       return null;
     }
 
-    function currentSavedMaskedKey(spec) {
+    function currentSavedMaskedKey(spec, useActiveFallback = true) {
       if (!spec || spec.id === "builtin" || spec.id === "inherit") return "";
-      const slot = originSlotKeyFor(spec.id, baseInput.value);
+      const slot = originSlotKeyFor(spec.id, baseInput.value, useActiveFallback);
       const slots = state.savedKeySlots || {};
       if (slot && slots[slot]) return slots[slot];
       if (Object.keys(slots).length === 0) {
@@ -4666,8 +4712,29 @@
       return "";
     }
 
+    function editDraft() {
+      draftVersion++;
+      feedback.textContent = "";
+    }
+
+    function editBaseUrl() {
+      editDraft();
+      const base = baseInput.value.trim();
+      const slot = base && originSlotKeyFor(provSel.value, base);
+      if (pendingClearKey && slot && slot !== pendingClearKey.origin) pendingClearKey = null;
+      remoteModelsWrap.textContent = "";
+      remoteModelsWrap.style.display = "none";
+      syncCustomFields(false);
+    }
+
     function syncCustomFields(fromProviderChange) {
       const spec = currentSpec();
+      if (!spec) {
+        builtinNoticeBox.textContent = L2.noProvider;
+        builtinNoticeBox.style.display = "block";
+        customWrap.style.display = "none";
+        return;
+      }
       const isInherit = !!(isTr && spec && spec.id === "inherit");
       const isBuiltin = !!(spec && spec.id === "builtin");
 
@@ -4702,31 +4769,34 @@
         followNoticeBox.style.display = "none";
       }
 
-      if (isBuiltin) {
-        builtinNoticeBox.textContent = (spec && spec.notice) || L.builtinNotice;
-        builtinNoticeBox.style.display = "block";
-      } else {
-        builtinNoticeBox.style.display = "none";
-      }
+      const notice = spec.notice || (isBuiltin ? L.builtinNotice : "");
+      builtinNoticeBox.textContent = [notice, spec.id === "deepl" ? L2.mtDeepL : ""].filter(Boolean).join(" ");
+      builtinNoticeBox.style.display = builtinNoticeBox.textContent ? "block" : "none";
       const isNonCustom = !spec || spec.id === "builtin" || spec.id === "inherit";
-      customWrap.style.display = isNonCustom ? "none" : "flex";
-      if (isNonCustom) return;
+      customWrap.style.display = spec.usesModel || spec.usesBaseUrl || spec.acceptsApiKey ? "flex" : "none";
+      baseGroup.style.display = spec.usesBaseUrl ? "block" : "none";
+      keyGroup.style.display = spec.acceptsApiKey ? "block" : "none";
+      modelGroup.style.display = spec.usesModel ? "block" : "none";
+      fetchBtn.style.display = spec.usesModel && spec.supportsModelFetch !== false ? "" : "none";
+      baseGroup.firstElementChild.textContent = L.baseUrl + (spec.id === "deeplx" ? " · " + L2.required : "");
+      keyGroup.firstElementChild.textContent = L.apiKey + (spec.translationOnly ? " · " + (spec.requiresApiKey ? L2.required : L2.mtOptional) : "");
       if (fromProviderChange) {
         const saved = savedProfileFor(spec.id);
-        baseInput.value = (saved && saved.baseUrl) ? saved.baseUrl : (spec.defaultBaseUrl || "");
-        modelInput.value = (saved && saved.model) ? saved.model : (spec.defaultModel || "");
+        baseInput.value = spec.usesBaseUrl ? saved?.baseUrl || (spec.id === "deepl" ? "" : spec.defaultBaseUrl || "") : "";
+        modelInput.value = spec.usesModel ? saved?.model || spec.defaultModel || "" : "";
         keyInput.value = "";
-        state.pendingClearKey = false;
+        pendingClearKey = null;
         remoteModelsWrap.textContent = "";
         remoteModelsWrap.style.display = "none";
       }
-      baseInput.placeholder = spec.defaultBaseUrl || "";
-      const savedMasked = !state.pendingClearKey ? currentSavedMaskedKey(spec) : "";
+      if (isNonCustom) return;
+      baseInput.placeholder = spec.id === "deepl" ? "Free / Pro" : spec.defaultBaseUrl || "";
+      const savedMasked = spec.acceptsApiKey && !pendingClearKey ? currentSavedMaskedKey(spec) : "";
       keyInput.placeholder = savedMasked ? (L.apiKeySaved + savedMasked) : (spec.keyPlaceholder || "API Key");
       modelInput.placeholder = spec.defaultModel || "";
 
       presetsWrap.textContent = "";
-      if (Array.isArray(spec.endpointPresets) && spec.endpointPresets.length) {
+      if (spec.usesBaseUrl && Array.isArray(spec.endpointPresets) && spec.endpointPresets.length) {
         presetsWrap.style.display = "block";
         const lbl = document.createElement("div");
         lbl.className = "mgy-ai-sub";
@@ -4748,10 +4818,7 @@
               modelInput.value = restoredModel;
             }
             keyInput.value = "";
-            state.pendingClearKey = false;
-            remoteModelsWrap.textContent = "";
-            remoteModelsWrap.style.display = "none";
-            syncCustomFields(false);
+            editBaseUrl();
           });
           chips.appendChild(c);
         });
@@ -4770,7 +4837,8 @@
         clr.className = "mgy-ai-chip";
         clr.textContent = L.apiKeyClear;
         clr.addEventListener("click", () => {
-          state.pendingClearKey = true;
+          editDraft();
+          pendingClearKey = { target, provider: spec.id, origin: originSlotKeyFor(spec.id, baseInput.value) };
           keyInput.value = "";
           syncCustomFields(false);
         });
@@ -4781,7 +4849,7 @@
       }
 
       recChipsWrap.textContent = "";
-      if (Array.isArray(spec.recommendedModels) && spec.recommendedModels.length) {
+      if (spec.usesModel && Array.isArray(spec.recommendedModels) && spec.recommendedModels.length) {
         recChipsWrap.style.display = "flex";
         spec.recommendedModels.forEach((mId) => {
           const c = document.createElement("button");
@@ -4790,6 +4858,7 @@
           c.className = "mgy-ai-chip" + (modelInput.value.trim() === mId ? " active" : "");
           c.textContent = mId;
           c.addEventListener("click", () => {
+            editDraft();
             modelInput.value = mId;
             syncModelChipActiveStates();
           });
@@ -4810,17 +4879,16 @@
     keyGroup.appendChild(keyInput);
     keyGroup.appendChild(keyInfoRow);
 
-    let baseInputTimer = null;
-    baseInput.addEventListener("input", () => {
-      remoteModelsWrap.textContent = "";
-      remoteModelsWrap.style.display = "none";
-      if (baseInputTimer) clearTimeout(baseInputTimer);
-      baseInputTimer = setTimeout(() => {
-        baseInputTimer = null;
+    keyInput.addEventListener("input", () => {
+      editDraft();
+      if (pendingClearKey) {
+        pendingClearKey = null;
         syncCustomFields(false);
-      }, 180);
+      }
     });
+    baseInput.addEventListener("input", editBaseUrl);
     modelInput.addEventListener("input", () => {
+      editDraft();
       syncModelChipActiveStates();
     });
 
@@ -4832,7 +4900,11 @@
     fetchBtn.type = "button";
     fetchBtn.className = "mgy-ai-chip";
     fetchBtn.textContent = L.fetchModels;
+    fetchBtn.disabled = !providers.length;
     fetchBtn.addEventListener("click", async () => {
+      const spec = currentSpec();
+      if (!spec?.usesModel || spec.supportsModelFetch === false) return;
+      const base = baseInput.value;
       fetchBtn.disabled = true;
       fetchBtn.textContent = L.fetching;
       remoteModelsWrap.textContent = "";
@@ -4841,7 +4913,7 @@
         const res = await fetch("/gateway/ai-assist/models", {
           method: "POST",
           credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
+          headers: { ...aiAssistHeaders, "Content-Type": "application/json" },
           body: JSON.stringify({
             engineMode: provSel.value,
             customBaseUrl: baseInput.value.trim(),
@@ -4849,6 +4921,7 @@
           })
         });
         const data = await res.json();
+        if (currentSpec() !== spec || baseInput.value !== base) return;
         const models = Array.isArray(data.models) ? data.models : [];
         remoteModelsWrap.style.display = "flex";
         if (data.error) {
@@ -4873,6 +4946,7 @@
             c.className = "mgy-ai-chip" + (modelInput.value.trim() === m.id ? " active" : "");
             c.textContent = m.id;
             c.addEventListener("click", () => {
+              editDraft();
               modelInput.value = m.id;
               syncModelChipActiveStates();
             });
@@ -4882,6 +4956,7 @@
           remoteModelsWrap.appendChild(listBox);
         }
       } catch (err) {
+        if (currentSpec() !== spec || baseInput.value !== base) return;
         remoteModelsWrap.style.display = "flex";
         remoteModelsWrap.innerHTML = `<span style="color:var(--mgy-red,#f87171);font-size:11.5px;">${escHtml(err.message)}</span>`;
       } finally {
@@ -4901,11 +4976,15 @@
     customWrap.appendChild(modelGroup);
     card2.appendChild(customWrap);
 
-    provSel.addEventListener("change", () => syncCustomFields(true));
+    provSel.addEventListener("change", () => {
+      editDraft();
+      syncCustomFields(true);
+    });
     syncCustomFields(false);
 
     // Actions row + result feedback
     const feedback = document.createElement("div");
+    feedback.setAttribute("role", "status");
     feedback.style.cssText = "font-size:12px;line-height:1.45;min-height:18px;";
 
     const actRow = document.createElement("div");
@@ -4915,46 +4994,80 @@
     saveBtn.type = "button";
     saveBtn.className = "mgy-ai-btn primary";
     saveBtn.textContent = L.saveBtn;
-    saveBtn.addEventListener("click", async () => {
-      saveBtn.disabled = true;
-      feedback.textContent = "";
-      try {
-        const mode = provSel.value;
-        let patch;
-        if (isTr) {
-          const isNonCustom = mode === "inherit" || mode === "builtin";
-          patch = {
-            translateEngineMode: mode === "inherit" ? "" : mode
-          };
-          if (!isNonCustom) {
-            patch.translateCustomBaseUrl = baseInput.value.trim();
-            patch.translateCustomModel = modelInput.value.trim();
-            if (state.pendingClearKey) {
-              patch.translateCustomApiKey = "";
-            } else if (keyInput.value.trim()) {
-              patch.translateCustomApiKey = keyInput.value.trim();
-            }
-          }
-        } else {
-          patch = {
-            engineMode: mode
-          };
-          if (mode !== "builtin") {
-            patch.customBaseUrl = baseInput.value.trim();
-            patch.customModel = modelInput.value.trim();
-            if (state.pendingClearKey) {
-              patch.customApiKey = "";
-            } else if (keyInput.value.trim()) {
-              patch.customApiKey = keyInput.value.trim();
-            }
+    const testBtn = document.createElement("button");
+    testBtn.type = "button";
+    testBtn.className = "mgy-ai-btn";
+    testBtn.textContent = isTr ? L2.saveTest : L2.testAssistBtn;
+    saveBtn.disabled = testBtn.disabled = !providers.length;
+
+    function buildPatch(test) {
+      if (!isTr && test) return { testConnection: true, testTarget: "assist" };
+      const spec = currentSpec();
+      const mode = spec.id;
+      const base = baseInput.value.trim();
+      const key = keyInput.value.trim();
+      // 空地址不表示换槽。提交时按网关即将使用的槽位再核对一次。
+      const clear = !key && pendingClearKey && pendingClearKey.target === target &&
+        pendingClearKey.provider === mode && pendingClearKey.origin &&
+        pendingClearKey.origin === originSlotKeyFor(mode, base);
+      if (isTr) {
+        if (spec.translationOnly && spec.usesBaseUrl && !spec.defaultBaseUrl && !base) {
+          throw new Error(`${spec.name} · Base URL · ${L2.required}`);
+        }
+        if (spec.translationOnly && spec.requiresApiKey && !key && (clear ? test : !currentSavedMaskedKey(spec, false))) {
+          throw new Error(`${spec.name} · API Key · ${L2.required}`);
+        }
+        const patch = { translateEngineMode: mode === "inherit" ? "" : mode };
+        if (spec.usesBaseUrl) patch.translateCustomBaseUrl = base;
+        if (spec.usesModel) patch.translateCustomModel = modelInput.value.trim();
+        if (spec.acceptsApiKey && (key || clear)) {
+          patch.translateCustomApiKey = key;
+          if (mode === "deepl" && !base && clear) {
+            const activeUrl = state.prefs.translateEngineMode === "deepl"
+              ? String(state.prefs.translateCustomBaseUrl || "").trim()
+              : "";
+            patch.translateCustomBaseUrl = activeUrl || pendingClearKey.origin.split("|")[1];
           }
         }
-        await savePrefsPatch(patch);
-        state.pendingClearKey = false;
-        keyInput.value = "";
-        if (isTr || !String(state.prefs.translateEngineMode || "").trim()) state.cache.clear();
-        syncCustomFields(false);
-        const effName = isTr ? state.translateModelName : state.modelName;
+        if (test) Object.assign(patch, { testConnection: true, testTarget: "translate" });
+        return patch;
+      }
+      const patch = { engineMode: mode };
+      if (spec.usesBaseUrl) patch.customBaseUrl = base;
+      if (spec.usesModel) patch.customModel = modelInput.value.trim();
+      if (spec.acceptsApiKey && (key || clear)) patch.customApiKey = key;
+      return patch;
+    }
+
+    async function submitEngine(test) {
+      if (!currentSpec() || saveBtn.disabled) return;
+      const submittedVersion = draftVersion;
+      saveBtn.disabled = true;
+      testBtn.disabled = true;
+      provSel.disabled = true;
+      if (test) testBtn.textContent = L.testing;
+      feedback.textContent = "";
+      const started = performance.now();
+      try {
+        const data = await savePrefsPatch(buildPatch(test));
+        if (!test || isTr) {
+          if (isTr || !String(state.prefs.translateEngineMode || "").trim()) state.cache.clear();
+          activeLabel.textContent = effectiveEngineDisplayLabel(isTr);
+          if (draftVersion === submittedVersion) {
+            pendingClearKey = null;
+            keyInput.value = "";
+            if (isTr) baseInput.value = state.prefs.translateCustomBaseUrl || "";
+          }
+          syncCustomFields(false);
+        }
+        if (draftVersion !== submittedVersion) return;
+        if (test) {
+          const ms = data.testLatencyMs ?? Math.round(performance.now() - started);
+          feedback.style.color = data.testOk ? "var(--mgy-green,#22c55e)" : "var(--mgy-red,#f87171)";
+          feedback.textContent = `${data.testOk ? "✓" : "✗"} (${ms} ms) ${data.testMessage || data.error || L.noTranslationReturned}`;
+          return;
+        }
+        const effName = isTr ? effectiveEngineDisplayLabel(true) : state.modelName;
         feedback.style.color = "var(--mgy-green,#22c55e)";
         feedback.textContent = "✓ " + L.savedOk + (effName ? (" (" + effName + ")") : "");
         if (typeof window.__mgyFlashCenterSyncPill === "function") {
@@ -4962,62 +5075,18 @@
         }
         if (isTr) scheduleDomScan();
       } catch (err) {
+        if (draftVersion !== submittedVersion) return;
         feedback.style.color = "var(--mgy-red,#f87171)";
         feedback.textContent = "✗ " + err.message;
       } finally {
         saveBtn.disabled = false;
-      }
-    });
-
-    const testBtn = document.createElement("button");
-    testBtn.type = "button";
-    testBtn.className = "mgy-ai-btn";
-    testBtn.textContent = isTr ? L.testBtn : L2.testAssistBtn;
-    testBtn.addEventListener("click", async () => {
-      testBtn.disabled = true;
-      testBtn.textContent = L.testing;
-      feedback.style.color = "inherit";
-      feedback.textContent = "";
-      const t0 = performance.now();
-      try {
-        if (!isTr) {
-          const res = await fetch("/gateway/ai-assist/prefs", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ testConnection: true, testTarget: "assist" })
-          });
-          const data = await res.json();
-          applyStatusPayload(data);
-          const ms = data.testLatencyMs || Math.round(performance.now() - t0);
-          if (data.testOk) {
-            feedback.style.color = "var(--mgy-green,#22c55e)";
-            feedback.textContent = `✓ (${ms}ms) ${data.testMessage || state.modelName || "OK"}`;
-          } else {
-            feedback.style.color = "var(--mgy-red,#f87171)";
-            feedback.textContent = `✗ (${ms}ms) ${data.testMessage || "Test failed"}`;
-          }
-        } else {
-          const sample = "Reading configuration files and verifying step translation.";
-          const out = await callTranslateAPI("desktop.settings_test", "thought", [{ id: "t1", text: sample }], true);
-          const ms = Math.round(performance.now() - t0);
-          const tr = out && out.t1;
-          if (tr) {
-            feedback.style.color = "var(--mgy-green,#22c55e)";
-            feedback.textContent = `✓ (${ms}ms · ${state.translateModelName || state.modelName || "engine"}) ${tr}`;
-          } else {
-            feedback.style.color = "var(--mgy-orange,#f59e0b)";
-            feedback.textContent = `(${ms}ms) ${L.noTranslationReturned}`;
-          }
-        }
-      } catch (err) {
-        feedback.style.color = "var(--mgy-red,#f87171)";
-        feedback.textContent = "✗ " + err.message;
-      } finally {
+        provSel.disabled = false;
         testBtn.disabled = false;
-        testBtn.textContent = isTr ? L.testBtn : L2.testAssistBtn;
+        testBtn.textContent = isTr ? L2.saveTest : L2.testAssistBtn;
       }
-    });
+    }
+    saveBtn.addEventListener("click", () => submitEngine(false));
+    testBtn.addEventListener("click", () => submitEngine(true));
 
     actRow.appendChild(saveBtn);
     actRow.appendChild(testBtn);
@@ -5030,12 +5099,12 @@
     const res = await fetch("/gateway/ai-assist/prefs", {
       method: "POST",
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...aiAssistHeaders, "Content-Type": "application/json" },
       body: JSON.stringify(patch)
     });
     if (!res.ok) {
-      const txt = await res.text().catch(() => "");
-      throw new Error(txt || ("HTTP " + res.status));
+      const error = await res.json().catch(() => null);
+      throw new Error(`HTTP ${res.status}${error?.error ? " · " + error.error : ""}`);
     }
     const data = await res.json();
     applyStatusPayload(data);
@@ -5052,6 +5121,7 @@
     const sub = document.getElementById("mgy-ai-active-engine-sub");
     if (sub) sub.textContent = effectiveEngineDisplayLabel(state.activeTab === "translate") + (!IS_EN && state.activeTab === "translate" ? (" · " + effectiveTargetLang()) : "");
     try { window.dispatchEvent(new CustomEvent("mgy-ai-prefs-updated", { detail: state.prefs })); } catch (_) {}
+    return data;
   }
 
   function renderLogsTab(body) {

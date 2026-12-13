@@ -167,6 +167,9 @@ jobs:
       - name: Test web markdown renderer
         run: node --test web/media_render_test.mjs
 
+      - name: Test AI Assist translation settings
+        run: node --test web/ai_assist_mt_test.mjs
+
   android:
     needs: [changes]
     runs-on: ubuntu-latest

@@ -1,5 +1,9 @@
 {
   "dict": {
+    "机器翻译": "Dịch máy",
+    "免费免密钥": "Miễn phí, không cần khóa",
+    "选填": "Tùy chọn",
+    "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Nếu để trống Base URL, khóa kết thúc bằng :fx dùng Free, các khóa khác dùng Pro.",
     "1": "1",
     "2": "2",
     "桌面端: --": "Desktop: --",

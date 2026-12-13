@@ -1,5 +1,9 @@
 {
   "dict": {
+    "机器翻译": "Makine çevirisi",
+    "免费免密钥": "Ücretsiz, anahtarsız",
+    "选填": "İsteğe bağlı",
+    "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Base URL boşsa :fx ile biten anahtarlar için Free, diğerleri için Pro kullanılır.",
     "1": "1",
     "2": "2",
     "桌面端: --": "Masaüstü: --",

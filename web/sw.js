@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v194";
+const CACHE_NAME = "antigravity-mobile-v195";
 const ASSETS = [
   "/index.html",
   "/style.css?v=121",
@@ -13,16 +13,16 @@ const ASSETS = [
   "/js/vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
-  "/js/boot.js?v=18",
+  "/js/boot.js?v=19",
   "/js/embed_sandbox.html?v=3",
-  "/js/i18n.js?v=59",
+  "/js/i18n.js?v=60",
   "/js/shared/mgy_dialog.js?v=5",
   "/js/shared/text_interactions.js?v=3",
   "/js/shared/browser_alerts.js?v=5",
   "/js/shared/events_bus.js?v=1",
   "/js/shared/turn_outline.js?v=6",
   "/js/shared/revert_sheet.js?v=5",
-  "/js/shared/ai_assist_extras.js?v=5",
+  "/js/shared/ai_assist_extras.js?v=7",
   "/js/shared/share_card.js?v=5",
   "/js/shared/composer_extras.js?v=2",
   "/js/shared/power_ux.js?v=4",
@@ -52,7 +52,7 @@ const ASSETS = [
   "/js/v233.js?v=29",
   "/js/phase4.js?v=12",
   "/js/push_channels.js?v=8",
-  "/js/init.js?v=94",
+  "/js/init.js?v=96",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",

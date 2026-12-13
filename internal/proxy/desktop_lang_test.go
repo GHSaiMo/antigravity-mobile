@@ -649,6 +649,12 @@ func TestDesktopAIAssistScriptContracts(t *testing.T) {
 		`["he", "עברית (he)"]`,
 		`["ms", "Bahasa Melayu (ms)"]`,
 		"mgy-ai-builtin-notice",
+		`"X-MGY-AI-Assist-Capabilities": "translation-providers-v1"`,
+		`testTarget: "translate"`,
+		`spec.translationOnly !== true`,
+		`spec.usesBaseUrl`,
+		`spec.acceptsApiKey`,
+		`spec.usesModel`,
 		"GetModelResponse",
 		// Cost & storm-prevention contracts (local zero-token templates, 10m backoff, true tail debounce)
 		"RE_LOCAL_DURATION_LABEL",
