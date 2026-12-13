@@ -1268,6 +1268,12 @@ class DraftSyncManager(
             clearLocalDirtyTracking(scopeKey)
             return
         }
+        if (!isEmpty && !DraftSyncHelpers.isWithinRoamingDraftTextLimit(text)) {
+            // Gateway /gateway/drafts rejects draft text > 512 KB with HTTP 413.
+            // Keep oversized drafts preserved locally (and dirty so remote pulls never overwrite them)
+            // without repeatedly uploading payloads guaranteed to fail.
+            return
+        }
 
         val draftSession = if (localId.startsWith("local_draft_")) prefs.getLocalDraftSession(localId) else null
         val wsUri = draftSession?.project?.takeIf { !it.isPureChat }?.uri.orEmpty()

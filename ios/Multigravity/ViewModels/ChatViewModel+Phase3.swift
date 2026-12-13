@@ -425,18 +425,24 @@ extension ChatViewModel {
         }
     }
 
+    /// 合并已有父会话草稿与旁路回复结论（保留完整内容，不做字数截断）。
+    public nonisolated static func mergeConclusionIntoParentDraft(existing: String, conclusion: String) -> String? {
+        let trimmed = conclusion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let existingTrimmed = existing.trimmingCharacters(in: .whitespacesAndNewlines)
+        return existingTrimmed.isEmpty ? trimmed : (existingTrimmed + "\n\n" + trimmed)
+    }
+
     /// 在旁路分支内一键将回复结论插入父会话草稿，并切回父会话聚焦输入栏。
     @MainActor
     public func insertConclusionIntoParent(text: String) {
         guard let parentId = branchOrigin?.parentCascadeId.trimmingCharacters(in: .whitespacesAndNewlines),
               !parentId.isEmpty else { return }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let snippet = String(trimmed.prefix(1600))
-        let existing = cacheManager.getDraft(for: parentId).trimmingCharacters(in: .whitespacesAndNewlines)
-        let merged = existing.isEmpty ? snippet : (existing + "\n\n" + snippet)
+        let existing = cacheManager.getDraft(for: parentId)
+        guard let merged = Self.mergeConclusionIntoParentDraft(existing: existing, conclusion: text) else { return }
         cacheManager.saveDraft(key: parentId, text: merged)
         cacheManager.recordDraftDate(key: parentId)
+        RoamingDraftSyncManager.shared.noteLocalTextChanged(localKey: parentId, text: merged)
         NotificationCenter.default.post(name: .conversationDraftChanged, object: nil)
         NotificationCenter.default.post(
             name: .btwInsertedIntoParentDraft,

@@ -158,6 +158,8 @@ public final class RoamingDraftSyncManager: ObservableObject {
     private var isEndpointUnsupportedForCurrentGateway: Bool = false
 
     private static let debounceNanoseconds: UInt64 = 800_000_000 // 800 ms
+    /// Matches Go Gateway `maxDraftTextBytes` (`internal/proxy/drafts.go`: 512 KB UTF-8).
+    public static let maxRoamingDraftTextBytes: Int = 512 * 1024
     private static let maxGatewayAttachmentsPerMessage = 24
     private static let maxCachedUploadedImages = 200
 
@@ -1522,6 +1524,11 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 dirtyScopes.remove(scopeKey)
                 return
             }
+        } else if textToSend.utf8.count > Self.maxRoamingDraftTextBytes {
+            // Gateway /gateway/drafts rejects draft text > 512 KB with HTTP 413.
+            // Keep oversized drafts preserved locally (and dirty so remote pulls never overwrite them)
+            // without repeatedly uploading payloads guaranteed to fail.
+            return
         }
 
         let baseRev = overrideBaseRev ?? revByScope[scopeKey] ?? 0

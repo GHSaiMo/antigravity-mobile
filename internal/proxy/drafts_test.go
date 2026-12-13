@@ -1035,3 +1035,62 @@ func TestDeleteCascadeTrajectory_TombstonesActiveRoamingDraft(t *testing.T) {
 		t.Fatalf("deleting conversation without draft must not create tombstone or bump globalRev: phantom=%+v rev=%d->%d", phantom, revAfterDel, revAfterNoDraft)
 	}
 }
+
+func TestRoamingDrafts_LongInsertedConclusionRoundTripAnd512KBLimit(t *testing.T) {
+	p, _ := setupIsolatedDraftEnv(t)
+	const scope = "conv:parent-long-conclusion"
+
+	// 1. Multi-KB (> 1600 chars, ~60 KB UTF-8) inserted conclusion must round-trip intact via PUT + GET.
+	longText := "旁路深度结论：\n" + strings.Repeat("甲乙丙丁戊己庚辛壬癸", 2000) + "\n【END-MARKER】"
+	if len([]rune(longText)) < 20000 {
+		t.Fatalf("expected >20000 runes, got %d", len([]rune(longText)))
+	}
+	putRec := doDraftPut(t, p, map[string]any{
+		"scopeKey":    scope,
+		"baseRev":     0,
+		"deviceId":    "ios-long-1",
+		"deviceLabel": "iPhone",
+		"text":        longText,
+	})
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("long draft PUT failed: %d %s", putRec.Code, putRec.Body.String())
+	}
+
+	getRec := httptest.NewRecorder()
+	p.HandleDrafts(getRec, httptest.NewRequest(http.MethodGet, "/gateway/drafts?scopeKey="+scope, nil))
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("long draft GET failed: %d %s", getRec.Code, getRec.Body.String())
+	}
+	var got struct {
+		Draft *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode GET draft failed: %v", err)
+	}
+	if got.Draft == nil || got.Draft.Text != longText {
+		gotLen := 0
+		if got.Draft != nil {
+			gotLen = len(got.Draft.Text)
+		}
+		t.Fatalf("long draft text mismatch: got len=%d, want len=%d", gotLen, len(longText))
+	}
+
+	// 2. Oversized (> 512 KB UTF-8) draft must return HTTP 413 cleanly without corrupting existing draft.
+	oversizedText := strings.Repeat("A", maxDraftTextBytes+1)
+	overRec := doDraftPut(t, p, map[string]any{
+		"scopeKey":    scope,
+		"baseRev":     1,
+		"deviceId":    "ios-long-1",
+		"deviceLabel": "iPhone",
+		"text":        oversizedText,
+	})
+	if overRec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized draft PUT = %d, want 413", overRec.Code)
+	}
+	draftsMu.Lock()
+	preserved := cloneDraft(draftsStore[scope])
+	draftsMu.Unlock()
+	if preserved == nil || preserved.Text != longText {
+		t.Fatalf("rejected 413 PUT must preserve previously saved draft intact")
+	}
+}
