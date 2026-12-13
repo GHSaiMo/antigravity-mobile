@@ -27,7 +27,7 @@
   - 桌面图标长按新增 **Home Screen Quick Actions** 动态快捷入口；
   - Android 16 实况胶囊统一为单会话独占「上岛」（支持审批抢占与先降级再升级，防多岛重叠）、换装单色双峰 M 品牌状态栏图标与完整 DayNight 深浅色主题，并完成推送与实况活动偏好解耦；
   - 修复会话列表偶发泄露原始 `IDLE` 标签与中性徽章对比度偏暗问题；对齐 iOS 移除设置内独立语言菜单，全自动严格跟随系统语言（20 语精准匹配，其余回落英文）；
-- **🛰️ 网关模型不可用优雅降级 & 云端会话韧性**：发送消息、新建会话、`/btw` 与队列调度前自动校验目标模型在当前桌面端与账号的可用性，缺失时按「同家族 → 同供应商 → 默认模型」优雅降级；断线重连、Hub 聚合与弹窗刷新时保持云端会话可用态稳定。
+- **🛰️ 网关模型不可用优雅降级、云端会话韧性与并发竞态修复**：发送消息、新建会话、`/btw` 与队列调度前自动校验目标模型在当前桌面端与账号的可用性，缺失时按「同家族 → 同供应商 → 默认模型」优雅降级；断线重连、Hub 聚合与弹窗刷新时保持云端会话可用态稳定；修复 burst 提交后解锁并发遍历 `staging` map 的竞态崩溃（#154）。
 
 ### 🛰️ Antigravity 2.40.0 全端适配 & 3D 囤积额度金库（`v1.3.5` 核心）
 
@@ -62,7 +62,7 @@
   - Added **Home Screen Quick Actions** with dynamic shortcuts.
   - Enforced a single active Android 16 promoted Live Updates island (with approval preemption & demote-before-promote), monochrome dual-peak M status icon, DayNight theme split, and decoupled push vs Live Activity preferences.
   - Fixed raw `IDLE` status badge leakage, improved neutral/queue badge contrast, and aligned Android with iOS by following the device system locale across all 20 languages.
-- **🛰️ Unavailable Model Graceful Downgrade & Cloud Conversation Resilience**: Validates requested models against live `GetAvailableModels` before sending/queuing and degrades gracefully (same family → same provider → default) when unavailable on older servers/accounts; keeps cloud conversation availability resilient across disconnects and Hub aggregation.
+- **🛰️ Unavailable Model Graceful Downgrade, Cloud Conversation Resilience & Stream Race Fix**: Validates requested models against live `GetAvailableModels` before sending/queuing and degrades gracefully (same family → same provider → default) when unavailable on older servers/accounts; keeps cloud conversation availability resilient across disconnects and Hub aggregation; fixes concurrent map iteration on `staging` after burst commit (#154).
 
 ### 🛰️ Antigravity 2.40.0 Parity, 20 Languages & Full-Stack Hardening (Cumulative Since `v1.3.4`)
 
