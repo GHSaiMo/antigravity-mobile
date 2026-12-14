@@ -66,7 +66,7 @@ type winPIDCmdCacheEntry struct {
 }
 
 func (e winPIDCmdCacheEntry) matchesProbe(p winPIDProbe) bool {
-	if e.accessDenied != p.accessDenied || e.hasCreateTime != p.hasCreateTime {
+	if !p.alive || e.accessDenied != p.accessDenied || e.hasCreateTime != p.hasCreateTime {
 		return false
 	}
 	if e.hasCreateTime {
@@ -279,7 +279,7 @@ func lookupProcessDetails(pid int) ProcessDetails {
 	afterProbe := probeWindowsPID(pid)
 	if !afterProbe.alive || !afterProbe.sameIdentity(beforeProbe) {
 		evictWindowsPIDCacheIfMatching(pid, func(prev winPIDCmdCacheEntry, exists bool) bool {
-			return exists && prev.writtenSeq <= querySeq
+			return exists && prev.writtenSeq <= querySeq && (!afterProbe.alive || !prev.matchesProbe(afterProbe))
 		})
 		return ProcessDetails{}
 	}
@@ -300,8 +300,16 @@ func lookupProcessDetails(pid int) ProcessDetails {
 			writtenSeq:    querySeq,
 			expiresAt:     now.Add(ttl),
 		})
-		winPIDCmdCacheMu.Unlock()
+		sameIdentity := won
 		if !won {
+			// A newer concurrent lookup for the same live process committed first; keep its
+			// cache entry, but still return the valid details we resolved for this process.
+			if prev, exists := winPIDCmdCache[pid]; exists && prev.matchesProbe(afterProbe) {
+				sameIdentity = true
+			}
+		}
+		winPIDCmdCacheMu.Unlock()
+		if !sameIdentity {
 			return ProcessDetails{}
 		}
 	}
@@ -413,7 +421,7 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 			afterProbe := probeWindowsPID(pid)
 			if !afterProbe.alive || !afterProbe.sameIdentity(beforeProbe) {
 				evictWindowsPIDCacheIfMatching(pid, func(prev winPIDCmdCacheEntry, exists bool) bool {
-					return exists && prev.writtenSeq <= querySeq
+					return exists && prev.writtenSeq <= querySeq && (!afterProbe.alive || !prev.matchesProbe(afterProbe))
 				})
 				continue
 			}

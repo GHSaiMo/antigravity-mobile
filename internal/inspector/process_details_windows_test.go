@@ -439,3 +439,154 @@ func TestWindowsCmdlineBatchExpiredFirstEvictionAndCap(t *testing.T) {
 		t.Fatalf("expected winPIDCmdCache len=%d after overflow insert, got %d", winPIDCmdCacheCap, n2)
 	}
 }
+
+func TestWindowsPIDCacheEntryMatchesProbeRequiresAlive(t *testing.T) {
+	entry := winPIDCmdCacheEntry{
+		kind:          winPIDCmdResolved,
+		cmdline:       "language_server.exe",
+		accessDenied:  false,
+		hasCreateTime: true,
+		createTime:    12345,
+	}
+	if entry.matchesProbe(winPIDProbe{alive: false, hasCreateTime: true, createTime: 12345}) {
+		t.Fatalf("matchesProbe must return false when probe is not alive")
+	}
+	if !entry.matchesProbe(winPIDProbe{alive: true, hasCreateTime: true, createTime: 12345}) {
+		t.Fatalf("matchesProbe should return true for matching live probe")
+	}
+}
+
+func TestWindowsLookupProcessDetailsSamePIDConcurrentOutOfOrderReturnsDetails(t *testing.T) {
+	resetWinPIDCmdCachesForTest(t)
+
+	pidTarget := syntheticTestPIDs(950000, 1)[0]
+	liveProbe := winPIDProbe{alive: true, hasCreateTime: true, createTime: 8888}
+	liveRow := winProcDetail{
+		ProcessID:      pidTarget,
+		ExecutablePath: `C:\Antigravity\language_server.exe`,
+		CommandLine:    `language_server.exe --override_ide_version 2.42.0`,
+	}
+
+	enteredA := make(chan struct{})
+	releaseA := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseA) }) }
+	t.Cleanup(release)
+
+	var calls atomic.Int64
+	hookWinPIDProbesForTest(t,
+		func(pid int) winPIDProbe {
+			if pid == pidTarget {
+				return liveProbe
+			}
+			return winPIDProbe{}
+		},
+		func(chunk []int) ([]winProcDetail, bool) {
+			if calls.Add(1) == 1 {
+				close(enteredA)
+				<-releaseA
+			}
+			return []winProcDetail{liveRow}, true
+		},
+	)
+
+	// Start LookupProcessDetails (Query A, lower querySeq) and pause mid-query.
+	doneA := make(chan ProcessDetails, 1)
+	go func() {
+		doneA <- LookupProcessDetails(pidTarget)
+	}()
+	<-enteredA
+
+	// Concurrent batch lookup (Query B, higher querySeq) for the SAME live process finishes first.
+	gotB := lookupProcessCmdlinesBatch([]int{pidTarget})
+	if gotB[pidTarget] != liveRow.CommandLine {
+		t.Fatalf("Query B got %+v, want %q", gotB, liveRow.CommandLine)
+	}
+	winPIDCmdCacheMu.RLock()
+	seqB := winPIDCmdCache[pidTarget].writtenSeq
+	winPIDCmdCacheMu.RUnlock()
+
+	// Release Query A: must NOT overwrite Query B's newer writtenSeq, AND must still return valid details.
+	release()
+	gotA := <-doneA
+	if gotA.ExecutablePath != liveRow.ExecutablePath || gotA.Version != "2.42.0" || gotA.CommandLine != liveRow.CommandLine {
+		t.Fatalf("same-PID out-of-order LookupProcessDetails returned %+v, want valid details %+v", gotA, liveRow)
+	}
+
+	winPIDCmdCacheMu.RLock()
+	entryAfter := winPIDCmdCache[pidTarget]
+	winPIDCmdCacheMu.RUnlock()
+	if entryAfter.writtenSeq != seqB || entryAfter.cmdline != liveRow.CommandLine {
+		t.Fatalf("winPIDCmdCache overwritten by older seq: got %+v (want writtenSeq=%d)", entryAfter, seqB)
+	}
+}
+
+func TestWindowsLookupProcessDetailsRecycledPIDBeforeCacheStoreDropsStaleDetails(t *testing.T) {
+	resetWinPIDCmdCachesForTest(t)
+
+	pidRecycle := syntheticTestPIDs(960000, 1)[0]
+	var mu sync.Mutex
+	curProbe := winPIDProbe{alive: true, hasCreateTime: true, createTime: 100}
+	curRow := winProcDetail{
+		ProcessID:      pidRecycle,
+		ExecutablePath: `C:\old.exe`,
+		CommandLine:    `old.exe --override_ide_version 1.0.0`,
+	}
+	var probeCalls atomic.Int64
+
+	hookWinPIDProbesForTest(t,
+		func(pid int) winPIDProbe {
+			if pid != pidRecycle {
+				return winPIDProbe{}
+			}
+			// Simulate the narrow race where Query A's afterProbe reads the old process
+			// identity (createTime=100), and before Query A acquires winPIDCmdCacheMu,
+			// the PID recycles (createTime=200) and Query B commits the new process.
+			if probeCalls.Add(1) == 2 {
+				mu.Lock()
+				snapshot := curProbe
+				curProbe = winPIDProbe{alive: true, hasCreateTime: true, createTime: 200}
+				curRow = winProcDetail{
+					ProcessID:      pidRecycle,
+					ExecutablePath: `C:\new.exe`,
+					CommandLine:    `new.exe --override_ide_version 2.0.0`,
+				}
+				mu.Unlock()
+
+				gotB := lookupProcessCmdlinesBatch([]int{pidRecycle})
+				if gotB[pidRecycle] != `new.exe --override_ide_version 2.0.0` {
+					t.Errorf("Query B got %+v", gotB)
+				}
+				return snapshot
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			return curProbe
+		},
+		func(chunk []int) ([]winProcDetail, bool) {
+			mu.Lock()
+			row := curRow
+			mu.Unlock()
+			return []winProcDetail{row}, true
+		},
+	)
+
+	gotA := LookupProcessDetails(pidRecycle)
+	if gotA != (ProcessDetails{}) {
+		t.Fatalf("stale recycled-PID LookupProcessDetails returned %+v, want empty ProcessDetails", gotA)
+	}
+
+	winPIDCmdCacheMu.RLock()
+	cachedCmd := winPIDCmdCache[pidRecycle]
+	winPIDCmdCacheMu.RUnlock()
+	if cachedCmd.kind != winPIDCmdResolved || cachedCmd.createTime != 200 || cachedCmd.cmdline != `new.exe --override_ide_version 2.0.0` {
+		t.Fatalf("stale LookupProcessDetails corrupted winPIDCmdCache: %+v", cachedCmd)
+	}
+
+	procDetailsCacheMu.RLock()
+	cachedDet, hasDet := procDetailsCache[pidRecycle]
+	procDetailsCacheMu.RUnlock()
+	if !hasDet || cachedDet.details.ExecutablePath != `C:\new.exe` || cachedDet.details.Version != "2.0.0" {
+		t.Fatalf("stale LookupProcessDetails corrupted procDetailsCache: has=%v entry=%+v", hasDet, cachedDet)
+	}
+}
