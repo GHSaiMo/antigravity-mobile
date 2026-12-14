@@ -589,9 +589,18 @@ var (
 		backendTypeRemoteEnterprise,
 		backendTypeRemoteControl,
 	}
-	remoteCloudAvailableIdleDelay     = 250 * time.Millisecond
-	remoteProbePreconditionMaxRetries = 2
-	remoteStreamHealthyMinDuration    = 15 * time.Second
+	remoteCloudAvailableIdleDelay   = 250 * time.Millisecond
+	remoteProbePreconditionMaxDelay = 60 * time.Second
+	remoteProbeWakeMinInterval      = 3 * time.Second
+	remoteStreamHealthyMinDuration  = 15 * time.Second
+)
+
+type remoteStreamOutcome int
+
+const (
+	remoteStreamRetry remoteStreamOutcome = iota
+	remoteStreamPrecondition
+	remoteStreamPermanentError
 )
 
 func isCloudBackendType(backend string) bool {
@@ -618,8 +627,10 @@ type reactiveSummariesHub struct {
 	entriesByBackend map[string]map[string]json.RawMessage
 	gatOnlyIDs        map[string]struct{}
 	cloudIDs          map[string]string
-	remoteAvailable   map[string]bool
-	remoteUnsupported map[string]bool
+	remoteAvailable     map[string]bool
+	remoteUnsupported   map[string]bool
+	remoteProbeWakeCh   map[string]chan struct{}
+	remoteProbeLastWake time.Time
 }
 
 // SubscribeSummaryUpdates registers a listener for real-time summary updates via JetboxSubscribeToSummaries.
@@ -650,6 +661,16 @@ func (p *Proxy) IsCloudCascade(cascadeID string) bool {
 // (preferring BACKEND_TYPE_REMOTE_AICODE, falling back to BACKEND_TYPE_REMOTE_ENTERPRISE), or "".
 func (p *Proxy) CloudBackend() string {
 	return p.summariesHub.CloudBackend()
+}
+
+// NudgeRemoteProbe wakes any remote backend probe currently sleeping on a failed_precondition
+// backoff (e.g. cold-start cloud warmup) so a user pull-to-refresh discovers newly ready cloud
+// projects/conversations immediately without waiting for the slow backoff timer.
+func (p *Proxy) NudgeRemoteProbe() {
+	if p == nil {
+		return
+	}
+	p.summariesHub.NudgeRemoteProbe()
 }
 
 // NoteCloudCascade records that cascadeID belongs to a cloud backend so immediate follow-up
@@ -764,6 +785,8 @@ func (h *reactiveSummariesHub) resetStateLocked() {
 	h.cloudIDs = nil
 	h.remoteAvailable = nil
 	h.remoteUnsupported = nil
+	h.remoteProbeWakeCh = nil
+	h.remoteProbeLastWake = time.Time{}
 	if h.readyCh != nil {
 		select {
 		case <-h.readyCh:
@@ -1502,11 +1525,76 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 	}
 }
 
+func (h *reactiveSummariesHub) registerRemoteProbeWake(port int, gen uint64, backend string) chan struct{} {
+	ch := make(chan struct{}, 1)
+	h.mu.Lock()
+	if h.port == port && h.runGen == gen {
+		if h.remoteProbeWakeCh == nil {
+			h.remoteProbeWakeCh = make(map[string]chan struct{})
+		}
+		h.remoteProbeWakeCh[backend] = ch
+	}
+	h.mu.Unlock()
+	return ch
+}
+
+func (h *reactiveSummariesHub) unregisterRemoteProbeWake(port int, gen uint64, backend string, ch chan struct{}) {
+	h.mu.Lock()
+	if h.port == port && h.runGen == gen && h.remoteProbeWakeCh != nil && h.remoteProbeWakeCh[backend] == ch {
+		delete(h.remoteProbeWakeCh, backend)
+	}
+	h.mu.Unlock()
+}
+
+func (h *reactiveSummariesHub) NudgeRemoteProbe() {
+	h.mu.Lock()
+	if len(h.remoteProbeWakeCh) == 0 {
+		h.mu.Unlock()
+		return
+	}
+	if remoteProbeWakeMinInterval > 0 && !h.remoteProbeLastWake.IsZero() && time.Since(h.remoteProbeLastWake) < remoteProbeWakeMinInterval {
+		h.mu.Unlock()
+		return
+	}
+	h.remoteProbeLastWake = time.Now()
+	chs := make([]chan struct{}, 0, len(h.remoteProbeWakeCh))
+	for _, ch := range h.remoteProbeWakeCh {
+		if ch != nil {
+			chs = append(chs, ch)
+		}
+	}
+	h.mu.Unlock()
+	for _, ch := range chs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func sleepContextOrWake(ctx context.Context, d time.Duration, wake <-chan struct{}) (woken bool, ok bool) {
+	if d <= 0 {
+		return false, ctx.Err() == nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false, false
+	case <-wake:
+		return true, true
+	case <-timer.C:
+		return false, true
+	}
+}
+
 // runRemoteCoordinator probes which remote backends (cloud AICode, Enterprise cloud, Remote Control)
 // are supported by this upstream language_server via ListProjects(backend) and launches a dedicated
 // JetboxSubscribeToSummaries stream for each available remote backend.
-// Transient probe errors (startup/account-switch auth warmup, timeouts, 5xx) retry with backoff;
-// explicit permanent rejections (404/501/unimplemented/permission_denied/deprecated) exit cleanly.
+// Transient probe errors and failed_precondition warmup errors (e.g. cold boot where mgy starts
+// before Antigravity finishes signing in / warming up cloud proxy) back off to a low-frequency poll
+// and can be woken immediately via NudgeRemoteProbe; explicit permanent rejections
+// (404/501/unimplemented/permission_denied/deprecated) exit cleanly in one attempt.
 func (h *reactiveSummariesHub) runRemoteCoordinator(ctx context.Context, p *Proxy, expectedPort int, gen uint64) {
 	if expectedPort <= 0 || p == nil {
 		return
@@ -1521,44 +1609,69 @@ func (h *reactiveSummariesHub) runRemoteCoordinator(ctx context.Context, p *Prox
 		wg.Add(1)
 		safeGo("reactiveSummaries.remoteBackend:"+b, func() {
 			defer wg.Done()
-			backoff := reactiveRetryBaseDelay
-			preconditionFailures := 0
-			for {
-				if ctx.Err() != nil {
-					return
-				}
-				curPort, curToken := p.ActiveUpstream()
-				if curPort <= 0 || curPort != port {
-					return
-				}
-				supported, permanent, isPrecondition := p.probeRemoteBackend(ctx, curPort, curToken, b)
-				if ctx.Err() != nil {
-					return
-				}
-				if supported {
-					break
-				}
-				if permanent {
-					if !isPrecondition || preconditionFailures >= remoteProbePreconditionMaxRetries {
-						return
-					}
-					preconditionFailures++
-				}
-				if !sleepContext(ctx, backoff) {
-					return
-				}
-				backoff *= 2
-				if backoff > reactiveRetryMaxDelay {
-					backoff = reactiveRetryMaxDelay
-				}
-			}
-			if ctx.Err() != nil {
-				return
-			}
-			h.runRemoteBackend(ctx, p, port, gen, b)
+			h.runRemoteBackendLifecycle(ctx, p, port, gen, b)
 		})
 	}
 	wg.Wait()
+}
+
+func (h *reactiveSummariesHub) runRemoteBackendLifecycle(ctx context.Context, p *Proxy, port int, gen uint64, backend string) {
+	wakeCh := h.registerRemoteProbeWake(port, gen, backend)
+	defer h.unregisterRemoteProbeWake(port, gen, backend, wakeCh)
+
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		// Phase 1: Probe until backend is ready, permanently rejected, or context cancelled.
+		probeBackoff := reactiveRetryBaseDelay
+		for {
+			if ctx.Err() != nil {
+				return
+			}
+			curPort, curToken := p.ActiveUpstream()
+			if curPort <= 0 || curPort != port {
+				return
+			}
+			supported, permanent, isPrecondition := p.probeRemoteBackend(ctx, curPort, curToken, backend)
+			if ctx.Err() != nil {
+				return
+			}
+			if supported {
+				break
+			}
+			if permanent && !isPrecondition {
+				h.setRemoteBackendAvailable(p, port, gen, backend, false)
+				return
+			}
+			maxDelay := reactiveRetryMaxDelay
+			if isPrecondition {
+				h.clearRemoteBackendAvailableTemp(p, port, gen, backend)
+				maxDelay = remoteProbePreconditionMaxDelay
+			}
+			if probeBackoff > maxDelay {
+				probeBackoff = maxDelay
+			}
+			woken, ok := sleepContextOrWake(ctx, probeBackoff, wakeCh)
+			if !ok {
+				return
+			}
+			if woken {
+				probeBackoff = reactiveRetryBaseDelay
+			} else {
+				probeBackoff *= 2
+				if probeBackoff > maxDelay {
+					probeBackoff = maxDelay
+				}
+			}
+		}
+
+		// Phase 2: Stream remote summaries; drop back to Phase 1 on failed_precondition
+		// without permanently locking out the backend.
+		if outcome := h.runRemoteBackend(ctx, p, port, gen, backend, wakeCh); outcome != remoteStreamPrecondition {
+			return
+		}
+	}
 }
 
 func (p *Proxy) probeRemoteBackendSupported(ctx context.Context, port int, token, backend string) bool {
@@ -1650,35 +1763,63 @@ func (h *reactiveSummariesHub) setRemoteBackendAvailable(p *Proxy, port int, gen
 	h.mu.Unlock()
 	if changed && p != nil && isCloudBackendType(backend) {
 		p.invalidateProjectsCache()
+		if avail {
+			p.events.requestCheck()
+		}
+	}
+}
+
+// clearRemoteBackendAvailableTemp marks a remote backend temporarily unavailable (e.g. during
+// failed_precondition warmup) WITHOUT setting remoteUnsupported, so later probes can recover it.
+func (h *reactiveSummariesHub) clearRemoteBackendAvailableTemp(p *Proxy, port int, gen uint64, backend string) {
+	changed := false
+	h.mu.Lock()
+	if h.port == port && h.runGen == gen && h.remoteAvailable != nil && h.remoteAvailable[backend] {
+		h.remoteAvailable[backend] = false
+		changed = true
+	}
+	h.mu.Unlock()
+	if changed && p != nil && isCloudBackendType(backend) {
+		p.invalidateProjectsCache()
 	}
 }
 
 func isPermanentRemoteBackendError(body []byte) bool {
 	return bytes.Contains(body, []byte(`"unimplemented"`)) ||
-		bytes.Contains(body, []byte(`"failed_precondition"`)) ||
 		bytes.Contains(body, []byte(`"permission_denied"`)) ||
 		bytes.Contains(body, []byte(`"deprecated"`))
 }
 
-func (h *reactiveSummariesHub) runRemoteBackend(ctx context.Context, p *Proxy, expectedPort int, gen uint64, backend string) {
+func isPreconditionRemoteBackendError(body []byte) bool {
+	return bytes.Contains(body, []byte(`"failed_precondition"`))
+}
+
+func (h *reactiveSummariesHub) runRemoteBackend(ctx context.Context, p *Proxy, expectedPort int, gen uint64, backend string, wakeCh <-chan struct{}) remoteStreamOutcome {
 	backoff := reactiveRetryBaseDelay
 	for {
 		if ctx.Err() != nil {
-			return
+			return remoteStreamPermanentError
 		}
 		port, token := p.ActiveUpstream()
 		if port <= 0 || (expectedPort > 0 && port != expectedPort) {
-			return
+			return remoteStreamPermanentError
 		}
 
 		attemptStart := time.Now()
-		framesRead, supported := h.streamRemoteSummariesOnce(ctx, p, port, token, gen, backend)
+		framesRead, outcome := h.streamRemoteSummariesOnce(ctx, p, port, token, gen, backend)
 		if ctx.Err() != nil {
-			return
+			return remoteStreamPermanentError
 		}
-		if !supported {
+		switch outcome {
+		case remoteStreamPermanentError:
 			h.setRemoteBackendAvailable(p, port, gen, backend, false)
-			return
+			return remoteStreamPermanentError
+		case remoteStreamPrecondition:
+			h.clearRemoteBackendAvailableTemp(p, port, gen, backend)
+			if _, ok := sleepContextOrWake(ctx, reactiveRetryBaseDelay, wakeCh); !ok {
+				return remoteStreamPermanentError
+			}
+			return remoteStreamPrecondition
 		}
 		if framesRead > 0 || time.Since(attemptStart) >= remoteStreamHealthyMinDuration {
 			backoff = reactiveRetryBaseDelay
@@ -1688,19 +1829,19 @@ func (h *reactiveSummariesHub) runRemoteBackend(ctx context.Context, p *Proxy, e
 				backoff = reactiveRetryMaxDelay
 			}
 		}
-		if !sleepContext(ctx, backoff) {
-			return
+		if _, ok := sleepContextOrWake(ctx, backoff, wakeCh); !ok {
+			return remoteStreamPermanentError
 		}
 	}
 }
 
-func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p *Proxy, port int, token string, gen uint64, backend string) (frames int, supported bool) {
+func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p *Proxy, port int, token string, gen uint64, backend string) (frames int, outcome remoteStreamOutcome) {
 	reqPayload, _ := json.Marshal(map[string]string{"backend": backend})
 	reqBytes := encodeConnectEnvelope(reqPayload)
 	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/JetboxSubscribeToSummaries", port)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reqBytes))
 	if err != nil {
-		return 0, true
+		return 0, remoteStreamRetry
 	}
 	req.Header.Set("Content-Type", "application/connect+json")
 	req.Header.Set("Connect-Protocol-Version", "1")
@@ -1710,11 +1851,11 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 
 	client := p.streamingHTTPClient()
 	if client == nil {
-		return 0, false
+		return 0, remoteStreamPermanentError
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, true
+		return 0, remoteStreamRetry
 	}
 	defer resp.Body.Close()
 
@@ -1722,12 +1863,18 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
 		drainResponseBody(resp.Body)
-		perm, _ := classifyRemoteBackendHTTPError(resp.StatusCode, body)
-		return 0, !perm
+		perm, precond := classifyRemoteBackendHTTPError(resp.StatusCode, body)
+		if precond {
+			return 0, remoteStreamPrecondition
+		}
+		if perm {
+			return 0, remoteStreamPermanentError
+		}
+		return 0, remoteStreamRetry
 	}
 	if !strings.Contains(ct, "application/connect") {
 		drainResponseBody(resp.Body)
-		return 0, false
+		return 0, remoteStreamPermanentError
 	}
 
 	// Mark remote backend available once the stream stays open without an immediate error frame
@@ -1830,15 +1977,19 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 			// Transient EOF / idle HTTP/2 reset / network blip must NOT permanently disable
 			// cloud support (even when 0 frames were received, e.g. user has 0 cloud conversations
 			// or stream dropped before first frame on reconnect).
-			return frames, true
+			return frames, remoteStreamRetry
 		}
 		if flag != 0 {
 			if isPermanentRemoteBackendError(body) {
 				availTimer.Stop()
-				return frames, false
+				return frames, remoteStreamPermanentError
+			}
+			if isPreconditionRemoteBackendError(body) {
+				availTimer.Stop()
+				return frames, remoteStreamPrecondition
 			}
 			// Normal Connect end-of-stream or transient error: keep backend supported and reconnect.
-			return frames, true
+			return frames, remoteStreamRetry
 		}
 
 		var env struct {
@@ -1886,7 +2037,7 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 			h.mu.Unlock()
 			if !hasCloudEntry && overlapsLocal {
 				availTimer.Stop()
-				return 0, false
+				return 0, remoteStreamPermanentError
 			}
 		}
 
@@ -1935,7 +2086,7 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 			continue
 		}
 		if ctx.Err() != nil {
-			return frames, true
+			return frames, remoteStreamRetry
 		}
 		if p.applyReactiveSummaryUpdatesForBackendGen(port, token, backend, env.Updates, false, gen, true) {
 			h.broadcast()

@@ -976,6 +976,9 @@ func (p *Proxy) HandleProjects(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if p.CloudBackend() == "" {
+		p.NudgeRemoteProbe()
+	}
 
 	q := r.URL.Query()
 	includeArchived := q.Get("include_archived") == "1" || strings.EqualFold(q.Get("include_archived"), "true")

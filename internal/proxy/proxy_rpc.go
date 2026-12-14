@@ -865,6 +865,9 @@ func writeJSONError(w http.ResponseWriter, msg string, status int) {
 }
 
 func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.Request, port int, token string) {
+	if p.CloudBackend() == "" {
+		p.NudgeRemoteProbe()
+	}
 	// 1. Ensure historical trajectories on disk are loaded into upstream memory asynchronously
 	if port > 0 && !HasSyncedHistoricalTrajectories(port) {
 		prt, tok := port, token
