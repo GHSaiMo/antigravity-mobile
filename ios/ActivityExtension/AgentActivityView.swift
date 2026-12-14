@@ -32,23 +32,43 @@ private func redactLiveActivityCommand(_ raw: String) -> String {
     return out
 }
 
+private func agentActivityDeepLinkURL(for attributes: AgentActivityAttributes) -> URL? {
+    if let gw = attributes.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines), !gw.isEmpty {
+        return URL(string: "antigravity://cascade/\(attributes.cascadeId)?gw=\(gw)")
+    }
+    return URL(string: "antigravity://cascade/\(attributes.cascadeId)")
+}
+
+@available(iOS 18.0, *)
 public struct AgentActivityWidget: Widget {
     public init() {}
-    
-    private func activityDeepLinkURL(for attributes: AgentActivityAttributes) -> URL? {
-        if let gw = attributes.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines), !gw.isEmpty {
-            return URL(string: "antigravity://cascade/\(attributes.cascadeId)?gw=\(gw)")
-        }
-        return URL(string: "antigravity://cascade/\(attributes.cascadeId)")
-    }
 
     public var body: some WidgetConfiguration {
+        AgentActivityWidgetLegacy.makeConfiguration()
+            .supplementalActivityFamilies([.small])
+    }
+}
+
+public struct AgentActivityWidgetLegacy: Widget {
+    public init() {}
+
+    public var body: some WidgetConfiguration {
+        Self.makeConfiguration()
+    }
+
+    static func makeConfiguration() -> some WidgetConfiguration {
         ActivityConfiguration(for: AgentActivityAttributes.self) { context in
-            // Routes .small (CarPlay Dashboard / Apple Watch Smart Stack) vs .medium (iPhone Lock Screen)
-            AgentActivityPresentationView(context: context)
-                .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
-                .applyWidgetWesternDigits()
-                .widgetURL(activityDeepLinkURL(for: context.attributes))
+            // Routes .small (CarPlay Dashboard / Apple Watch Smart Stack) on iOS 18+ vs iPhone Lock Screen
+            Group {
+                if #available(iOS 18.0, *) {
+                    AgentActivityPresentationView(context: context)
+                } else {
+                    AgentLockScreenView(context: context)
+                }
+            }
+            .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
+            .applyWidgetWesternDigits()
+            .widgetURL(agentActivityDeepLinkURL(for: context.attributes))
         } dynamicIsland: { context in
             let widgetDirection: LayoutDirection = isWidgetRTLLocale() ? .rightToLeft : .leftToRight
             return DynamicIsland {
@@ -79,15 +99,14 @@ public struct AgentActivityWidget: Widget {
             } minimal: {
                 minimalView(context: context)
             }
-            .widgetURL(activityDeepLinkURL(for: context.attributes))
+            .widgetURL(agentActivityDeepLinkURL(for: context.attributes))
         }
-        .supplementalActivityFamilies([.small])
     }
     
     // MARK: - Dynamic Island Subviews
     
     @ViewBuilder
-    private func compactLeadingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
+    private static func compactLeadingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
         if context.state.hasPendingAction {
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 18))
@@ -110,7 +129,7 @@ public struct AgentActivityWidget: Widget {
     }
     
     @ViewBuilder
-    private func compactTrailingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
+    private static func compactTrailingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
         if context.state.hasPendingAction {
             Text("待确认")
                 .font(.system(size: 13, weight: .bold))
@@ -135,12 +154,12 @@ public struct AgentActivityWidget: Widget {
     }
     
     @ViewBuilder
-    private func minimalView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
+    private static func minimalView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
         compactLeadingView(context: context)
     }
     
     @ViewBuilder
-    private func expandedTrailingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
+    private static func expandedTrailingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
         if context.state.hasPendingAction {
             Text("待审批")
                 .font(.system(size: 11.5, weight: .bold))
@@ -447,6 +466,7 @@ private struct AgentExpandedBottomView: View {
 
 // MARK: - Activity Family Router (iPhone Lock Screen vs CarPlay / Apple Watch .small)
 
+@available(iOS 18.0, *)
 private struct AgentActivityPresentationView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
     @Environment(\.activityFamily) private var activityFamily

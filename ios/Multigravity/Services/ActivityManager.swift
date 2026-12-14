@@ -535,13 +535,15 @@ private actor ActivityKitBridge {
         guard !remoteObserversStarted else { return }
         remoteObserversStarted = true
 
-        // 1. Push-to-Start token stream strictly off @MainActor.
-        pushToStartTask = Task.detached(priority: .utility) {
-            for await tokenData in Activity<AgentActivityAttributes>.pushToStartTokenUpdates {
-                if Task.isCancelled { break }
-                guard let hex = encodePushTokenHex(tokenData) else { continue }
-                await MainActor.run {
-                    PushNotificationManager.shared.updateLiveActivityStartToken(hex)
+        // 1. Push-to-Start token stream strictly off @MainActor (iOS 17.2+).
+        if #available(iOS 17.2, *) {
+            pushToStartTask = Task.detached(priority: .utility) {
+                for await tokenData in Activity<AgentActivityAttributes>.pushToStartTokenUpdates {
+                    if Task.isCancelled { break }
+                    guard let hex = encodePushTokenHex(tokenData) else { continue }
+                    await MainActor.run {
+                        PushNotificationManager.shared.updateLiveActivityStartToken(hex)
+                    }
                 }
             }
         }

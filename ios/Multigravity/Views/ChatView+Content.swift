@@ -386,6 +386,9 @@ extension ChatView {
                         },
                         onScrollMetricsChange: { metrics in
                             handleScrollMetricsChange(metrics, proxy: proxy)
+                        },
+                        onLegacyScrollIdle: {
+                            handleScrollIdleSettled(proxy: proxy)
                         }
                     )
                 )
@@ -394,8 +397,8 @@ extension ChatView {
         .environment(\.chatStickyCollapseTracker, stickyCollapseTracker)
         // 仅当进场目标为「最底边」时首帧使用 .bottom 初始锚点；
         // 存在历史书签或需直达新未读 Agent 回复开头时，取消底部初始锚点，避免 SwiftUI 贴底与单一控制器锚点对齐互相拉扯。
-        .defaultScrollAnchor((entryBookmark == nil && !entryIsUnread) ? .bottom : nil, for: .initialOffset)
-        .defaultScrollAnchor(.top, for: .alignment)
+        .mgyDefaultScrollAnchor((entryBookmark == nil && !entryIsUnread) ? .bottom : nil, for: .initialOffset)
+        .mgyDefaultScrollAnchor(.top, for: .alignment)
         .overlay(alignment: .top) {
             ChatStickyCollapseBarView(
                 tracker: stickyCollapseTracker,
@@ -451,72 +454,44 @@ extension ChatView {
                     }
                 }
             )
-            .onScrollPhaseChange { _, newPhase in
-                switch newPhase {
-                case .interacting:
-                    scrollHUD.bottomPinner?.stopAllAnimations()
-                    scrollHUD.markUserManualControl()
-                    scrollHUD.isUserDragging = true
-                    scrollHUD.isScrollMoving = true
-                    if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
-                        activeTurnJumpTask?.cancel()
-                        activeTurnJumpTask = nil
-                        jumpTransitionDimmed = false
-                        jumpingToTurnIndex = nil
-                    }
-                    if !hasInitiallyAligned && !viewModel.messages.isEmpty {
-                        hasInitiallyAligned = true
-                    }
-                    if scrollHUD.lockedTurnIndex != nil {
-                        scrollHUD.lockedTurnIndex = nil
-                    }
-                case .tracking:
-                    scrollHUD.bottomPinner?.stopAllAnimations()
-                    scrollHUD.isUserDragging = true
-                    scrollHUD.cancelScrollHealAndJumpTasks()
-                case .decelerating, .animating:
-                    scrollHUD.isUserDragging = false
-                    scrollHUD.isScrollMoving = true
-                case .idle:
-                    scrollHUD.isUserDragging = false
-                    scrollHUD.isScrollMoving = false
-                    let settledDist = liveDistanceFromBottom()
-                    let isContentFittingIdle = isScrollContentFitting()
-                    let isLastRowReadyIdle = scrollHUD.isBottomAnchorMaterialized
-                        || scrollHUD.isLastRowMaterialized(
-                            lastMessageId: viewModel.messages.last?.id,
-                            useLazyStack: useLazyMessagesStack
-                        )
-                    // 严禁在此处仅因 settledDist > 48 就伪造“用户手动打断”：
-                    // 若仍处于自动跟底态且未被用户触屏，任何偏离都只能是异步排版/LazyVStack/网络刷新导致，绝不应写成幽灵书签。
-                    if settledDist <= 64 && (isContentFittingIdle || isLastRowReadyIdle) {
-                        if scrollHUD.entryPhase != .anchoringTarget
-                            && (isContentFittingIdle
-                                || (scrollHUD.hasUserManuallyScrolledThisVisit
-                                    && scrollHUD.wasScrollingDownward
-                                    && settledDist <= 24)) {
-                            scrollHUD.enterFollowingBottom()
-                            ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
+            .modifier(
+                ChatScrollPhaseCompatModifier(
+                    onInteracting: {
+                        scrollHUD.bottomPinner?.stopAllAnimations()
+                        scrollHUD.markUserManualControl()
+                        scrollHUD.isUserDragging = true
+                        scrollHUD.isScrollMoving = true
+                        if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
+                            activeTurnJumpTask?.cancel()
+                            activeTurnJumpTask = nil
+                            jumpTransitionDimmed = false
+                            jumpingToTurnIndex = nil
                         }
-                        if !scrollHUD.isNearBottom {
-                            scrollHUD.isNearBottom = true
+                        if !hasInitiallyAligned && !viewModel.messages.isEmpty {
+                            hasInitiallyAligned = true
                         }
-                        hideStepperImmediately()
+                        if scrollHUD.lockedTurnIndex != nil {
+                            scrollHUD.lockedTurnIndex = nil
+                        }
+                    },
+                    onTracking: {
+                        scrollHUD.bottomPinner?.stopAllAnimations()
+                        scrollHUD.isUserDragging = true
+                        scrollHUD.cancelScrollHealAndJumpTasks()
+                    },
+                    onDeceleratingOrAnimating: {
+                        scrollHUD.isUserDragging = false
+                        scrollHUD.isScrollMoving = true
+                    },
+                    onIdle: {
+                        handleScrollIdleSettled(proxy: proxy)
+                    },
+                    onUnknown: { isScrolling in
+                        scrollHUD.isUserDragging = false
+                        scrollHUD.isScrollMoving = isScrolling
                     }
-                    updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
-                    // 滚动停稳时实时同步阅读位置书签（仅在真实用户手动打断态下生效）
-                    if hasInitiallyAligned && !preserveScrollOnReturn && scrollHUD.entryPhase == .settled {
-                        captureLiveBookmarkIfNeeded()
-                    }
-                    scheduleMidScrollBlankHealIfNeeded(proxy: proxy, viewportHeight: currentViewportHeight)
-                    if scrollHUD.isAutoFollowing, scrollHUD.lastQuantizedDistanceFromBottom < -64 {
-                        scheduleOvershootHeal(overshoot: -scrollHUD.lastQuantizedDistanceFromBottom, proxy: proxy)
-                    }
-                @unknown default:
-                    scrollHUD.isUserDragging = false
-                    scrollHUD.isScrollMoving = newPhase.isScrolling
-                }
-            }
+                )
+            )
             .scrollDismissesKeyboard(.interactively)
             .refreshable {
                 await viewModel.loadMessages()
@@ -529,6 +504,43 @@ extension ChatView {
                     }
                 }
             }
+    }
+
+    private func handleScrollIdleSettled(proxy: ScrollViewProxy) {
+        scrollHUD.isUserDragging = false
+        scrollHUD.isScrollMoving = false
+        let settledDist = liveDistanceFromBottom()
+        let isContentFittingIdle = isScrollContentFitting()
+        let isLastRowReadyIdle = scrollHUD.isBottomAnchorMaterialized
+            || scrollHUD.isLastRowMaterialized(
+                lastMessageId: viewModel.messages.last?.id,
+                useLazyStack: useLazyMessagesStack
+            )
+        // 严禁在此处仅因 settledDist > 48 就伪造“用户手动打断”：
+        // 若仍处于自动跟底态且未被用户触屏，任何偏离都只能是异步排版/LazyVStack/网络刷新导致，绝不应写成幽灵书签。
+        if settledDist <= 64 && (isContentFittingIdle || isLastRowReadyIdle) {
+            if scrollHUD.entryPhase != .anchoringTarget
+                && (isContentFittingIdle
+                    || (scrollHUD.hasUserManuallyScrolledThisVisit
+                        && scrollHUD.wasScrollingDownward
+                        && settledDist <= 24)) {
+                scrollHUD.enterFollowingBottom()
+                ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
+            }
+            if !scrollHUD.isNearBottom {
+                scrollHUD.isNearBottom = true
+            }
+            hideStepperImmediately()
+        }
+        updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
+        // 滚动停稳时实时同步阅读位置书签（仅在真实用户手动打断态下生效）
+        if hasInitiallyAligned && !preserveScrollOnReturn && scrollHUD.entryPhase == .settled {
+            captureLiveBookmarkIfNeeded()
+        }
+        scheduleMidScrollBlankHealIfNeeded(proxy: proxy, viewportHeight: currentViewportHeight)
+        if scrollHUD.isAutoFollowing, scrollHUD.lastQuantizedDistanceFromBottom < -64 {
+            scheduleOvershootHeal(overshoot: -scrollHUD.lastQuantizedDistanceFromBottom, proxy: proxy)
+        }
     }
 
     /// Driven directly from `ChatScrollBottomPinner`'s UIKit `UIScrollView` KVO (instead of SwiftUI's
@@ -2232,5 +2244,34 @@ private struct MessageTimestampSwipeRailOverlay: View {
         .offset(x: CGFloat(1.0 - progress) * 14.0)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+private struct ChatScrollPhaseCompatModifier: ViewModifier {
+    let onInteracting: () -> Void
+    let onTracking: () -> Void
+    let onDeceleratingOrAnimating: () -> Void
+    let onIdle: () -> Void
+    let onUnknown: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, newPhase in
+                switch newPhase {
+                case .interacting:
+                    onInteracting()
+                case .tracking:
+                    onTracking()
+                case .decelerating, .animating:
+                    onDeceleratingOrAnimating()
+                case .idle:
+                    onIdle()
+                @unknown default:
+                    onUnknown(newPhase.isScrolling)
+                }
+            }
+        } else {
+            content
+        }
     }
 }

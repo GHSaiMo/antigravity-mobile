@@ -522,6 +522,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
     let onUserInterruptFollow: () -> Void
     let onNeedLazyBottomSync: () -> Void
     let onScrollMetricsChange: (ChatScrollMetrics) -> Void
+    var onLegacyScrollIdle: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -536,7 +537,8 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             onUserTouchScrollBegan: onUserTouchScrollBegan,
             onUserInterruptFollow: onUserInterruptFollow,
             onNeedLazyBottomSync: onNeedLazyBottomSync,
-            onScrollMetricsChange: onScrollMetricsChange
+            onScrollMetricsChange: onScrollMetricsChange,
+            onLegacyScrollIdle: onLegacyScrollIdle
         )
     }
 
@@ -562,6 +564,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         coord.onUserInterruptFollow = onUserInterruptFollow
         coord.onNeedLazyBottomSync = onNeedLazyBottomSync
         coord.onScrollMetricsChange = onScrollMetricsChange
+        coord.onLegacyScrollIdle = onLegacyScrollIdle
         if coord.scrollView == nil {
             uiView.attachIfNeeded()
         }
@@ -621,6 +624,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         var onUserInterruptFollow: () -> Void
         var onNeedLazyBottomSync: () -> Void
         var onScrollMetricsChange: (ChatScrollMetrics) -> Void
+        var onLegacyScrollIdle: (() -> Void)?
         weak var scrollView: UIScrollView?
         weak var anchorView: UIView?
         private var timestampRevealPan: UIPanGestureRecognizer?
@@ -629,6 +633,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         private var boundsObservation: NSKeyValueObservation?
         private var lastEmittedScrollMetrics: ChatScrollMetrics? = nil
         private var pendingBoundsPinWorkItem: DispatchWorkItem?
+        private var legacyScrollIdleWorkItem: DispatchWorkItem?
         private var pendingBoundsPinAllowsDecrease: Bool = false
         private var pendingBoundsPinInheritedDuration: Double = 0
         private var displayLink: CADisplayLink?
@@ -660,7 +665,8 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             onUserTouchScrollBegan: @escaping () -> Void,
             onUserInterruptFollow: @escaping () -> Void,
             onNeedLazyBottomSync: @escaping () -> Void,
-            onScrollMetricsChange: @escaping (ChatScrollMetrics) -> Void
+            onScrollMetricsChange: @escaping (ChatScrollMetrics) -> Void,
+            onLegacyScrollIdle: (() -> Void)? = nil
         ) {
             self.scrollHUD = scrollHUD
             self.canPin = canPin
@@ -674,6 +680,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             self.onUserInterruptFollow = onUserInterruptFollow
             self.onNeedLazyBottomSync = onNeedLazyBottomSync
             self.onScrollMetricsChange = onScrollMetricsChange
+            self.onLegacyScrollIdle = onLegacyScrollIdle
         }
 
         func attach(to sv: UIScrollView, anchorView: UIView) {
@@ -697,7 +704,9 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             contentOffsetObservation = sv.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
                 guard Thread.isMainThread else { return }
                 MainActor.assumeIsolated {
-                    self?.emitScrollMetricsIfChanged(for: scrollView)
+                    guard let self else { return }
+                    self.emitScrollMetricsIfChanged(for: scrollView)
+                    self.handleLegacyScrollOffsetChanged(for: scrollView)
                 }
             }
             contentSizeObservation = sv.observe(\.contentSize, options: [.old, .new]) { [weak self] scrollView, change in
@@ -911,6 +920,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
 
         func detach() {
             stopAllAnimations()
+            cancelLegacyScrollIdleCheck()
             isEntryPinScheduled = false
             isAnchorApplyScheduled = false
             isLazyPrependReconcileScheduled = false
@@ -1205,6 +1215,43 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             DispatchQueue.main.async(execute: work)
         }
 
+        func cancelLegacyScrollIdleCheck() {
+            legacyScrollIdleWorkItem?.cancel()
+            legacyScrollIdleWorkItem = nil
+        }
+
+        private func handleLegacyScrollOffsetChanged(for sv: UIScrollView) {
+            if #available(iOS 18.0, *) { return }
+            guard !isApplyingOffset else { return }
+            if sv.isDecelerating {
+                scrollHUD.isScrollMoving = true
+            }
+            if !isAnimatingFollow {
+                scheduleLegacyScrollIdleCheck()
+            }
+        }
+
+        private func scheduleLegacyScrollIdleCheck() {
+            if #available(iOS 18.0, *) { return }
+            legacyScrollIdleWorkItem?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.legacyScrollIdleWorkItem = nil
+                guard let sv = self.scrollView, sv.window != nil else { return }
+                if sv.isDragging || sv.isTracking || sv.isDecelerating || self.isAnimatingFollow {
+                    if sv.isDecelerating {
+                        self.scheduleLegacyScrollIdleCheck()
+                    }
+                    return
+                }
+                self.scrollHUD.isUserDragging = false
+                self.scrollHUD.isScrollMoving = false
+                self.onLegacyScrollIdle?()
+            }
+            legacyScrollIdleWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+        }
+
         @objc private func handlePanGesture(_ gesture: UIPanGestureRecognizer) {
             guard let sv = scrollView else { return }
             let minY = -sv.adjustedContentInset.top
@@ -1214,13 +1261,21 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             case .began:
                 // 手指刚触屏拖动：立即中止一切程序化追底与进场定位，绝对不和手指抢方向盘
                 stopAllAnimations()
+                cancelLegacyScrollIdleCheck()
                 scrollHUD.markUserManualControl()
                 scrollHUD.isUserDragging = true
+                if #available(iOS 18.0, *) {} else {
+                    scrollHUD.isScrollMoving = true
+                }
                 if scrollHUD.lockedTurnIndex != nil {
                     scrollHUD.lockedTurnIndex = nil
                 }
                 onUserTouchScrollBegan()
             case .changed:
+                if #available(iOS 18.0, *) {} else {
+                    cancelLegacyScrollIdleCheck()
+                    scrollHUD.isScrollMoving = true
+                }
                 let translationY = gesture.translation(in: sv).y
                 if translationY > 6 {
                     // 手指向下拖动内容 = 向上翻阅历史：仅在存在可滚动溢出内容时中断自动跟底
@@ -1244,6 +1299,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                     scrollHUD.wasScrollingDownward = true
                 }
                 scrollHUD.isUserDragging = false
+                scheduleLegacyScrollIdleCheck()
             default:
                 break
             }
@@ -1468,6 +1524,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
 
         deinit {
             displayLink?.invalidate()
+            legacyScrollIdleWorkItem?.cancel()
         }
 
         private func startFollowAnimationIfNeeded() {

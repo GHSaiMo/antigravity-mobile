@@ -392,7 +392,7 @@ public struct MarkdownViewerSheet: View {
                 ArtifactSnapshotsSheet(snapshots: artifactSnapshots) { snap in
                     selectedSnapshot = snap
                 }
-                .presentationSizing(.page)
+                .mgyPresentationSizingPage()
             }
             .sheet(isPresented: $isShowingDocumentPicker) {
                 if let url = effectiveShareURL {
@@ -407,7 +407,7 @@ public struct MarkdownViewerSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
-        .presentationSizing(.page)
+        .mgyPresentationSizingPage()
         .overlay(alignment: .center) {
             if let msg = toastSuccessMessage {
                 VStack(spacing: 12) {

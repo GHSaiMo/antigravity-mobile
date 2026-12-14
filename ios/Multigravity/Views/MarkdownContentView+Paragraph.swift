@@ -30,7 +30,11 @@ struct MathAwareInlineTextView: View {
     @ViewBuilder
     private func renderStyledText(_ richText: Text) -> some View {
         if mayContainInlineCode {
-            richText.textRenderer(InlineCodePillTextRenderer(isDark: colorScheme == .dark))
+            if #available(iOS 18.0, *) {
+                richText.textRenderer(InlineCodePillTextRenderer(isDark: colorScheme == .dark))
+            } else {
+                richText
+            }
         } else {
             richText
         }

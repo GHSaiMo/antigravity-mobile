@@ -3832,7 +3832,7 @@ public struct ConversationListView: View {
                     }
                 } label: {
                     HStack(spacing: 3.5) {
-                        Image(systemName: allCollapsed ? "chevron.down.2" : "chevron.up.2")
+                        Image(systemName: allCollapsed ? MgySymbol.expandAll : MgySymbol.collapseAll)
                             .font(.system(size: 9.5, weight: .bold))
                         if !iconOnly {
                             Text(allCollapsed ? String(localized: "展开") : String(localized: "收起"))
@@ -6816,6 +6816,7 @@ private struct BranchInternalTreeConnector: Shape {
 }
 
 /// Direction-gated UIKit pan recognizer for embedded swipe cards inside SwiftUI List so vertical scrolling stays 100% native.
+@available(iOS 18.0, *)
 private struct HorizontalSwipePanGesture: UIGestureRecognizerRepresentable {
     var canSwipeRight: () -> Bool = { true }
     var onBegan: () -> Void
@@ -6882,6 +6883,56 @@ private struct HorizontalSwipePanGesture: UIGestureRecognizerRepresentable {
                 return false
             }
             return true
+        }
+    }
+}
+
+private struct BranchChildHorizontalSwipeModifier: ViewModifier {
+    var canSwipeRight: () -> Bool
+    var onBegan: () -> Void
+    var onChanged: (CGFloat) -> Void
+    var onEnded: (CGFloat, CGFloat) -> Void
+
+    @State private var isHorizontalDrag: Bool? = nil
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.gesture(
+                HorizontalSwipePanGesture(
+                    canSwipeRight: canSwipeRight,
+                    onBegan: onBegan,
+                    onChanged: onChanged,
+                    onEnded: onEnded
+                )
+            )
+        } else {
+            content.simultaneousGesture(
+                DragGesture(minimumDistance: 14, coordinateSpace: .local)
+                    .onChanged { value in
+                        let dx = value.translation.width
+                        let dy = value.translation.height
+                        if isHorizontalDrag == nil {
+                            let isHoriz = abs(dx) > abs(dy) * 1.4 && abs(dx) > 4
+                            if isHoriz && (dx < 0 || canSwipeRight()) {
+                                isHorizontalDrag = true
+                                onBegan()
+                            } else if abs(dy) > 8 || abs(dx) > 12 {
+                                isHorizontalDrag = false
+                            }
+                        }
+                        if isHorizontalDrag == true {
+                            onChanged(dx)
+                        }
+                    }
+                    .onEnded { value in
+                        let wasHorizontal = isHorizontalDrag == true
+                        isHorizontalDrag = nil
+                        guard wasHorizontal else { return }
+                        let tx = value.translation.width
+                        let estimatedVelocity = (value.predictedEndTranslation.width - tx) * 4.0
+                        onEnded(tx, estimatedVelocity)
+                    }
+            )
         }
     }
 }
@@ -6998,8 +7049,8 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
                     onTap()
                 }
             }
-            .gesture(
-                HorizontalSwipePanGesture(
+            .modifier(
+                BranchChildHorizontalSwipeModifier(
                     canSwipeRight: { offsetX < -0.5 },
                     onBegan: {
                         onWillBeginSwipe()
@@ -8553,7 +8604,7 @@ private struct ListEdgeJumpFloatingButtonView: View {
                     onJumpToBottom()
                 }
             } label: {
-                Image(systemName: showingTop ? "chevron.up.2" : "chevron.down.2")
+                Image(systemName: showingTop ? MgySymbol.jumpToTop : MgySymbol.jumpToBottom)
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(Color.accentColor)
                     .frame(width: 40, height: 40)
@@ -8828,7 +8879,7 @@ private struct WorkspaceDrawerPanelContent: View {
                 if sections.count > 1 && isGroupedByWorkspace {
                     Button(action: onToggleAllCollapse) {
                         HStack(spacing: 4) {
-                            Image(systemName: allCollapsed ? "chevron.down.2" : "chevron.up.2")
+                            Image(systemName: allCollapsed ? MgySymbol.expandAll : MgySymbol.collapseAll)
                                 .font(.system(size: 9.5, weight: .bold))
                             Text(allCollapsed ? String(localized: "展开") : String(localized: "收起"))
                                 .font(.system(size: 11.5, weight: .medium))

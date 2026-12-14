@@ -46,7 +46,7 @@ public struct PromptJumpStepperView: View {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     onForceJumpTop()
                 }) {
-                    Image(systemName: "chevron.up.2")
+                    Image(systemName: MgySymbol.jumpToTop)
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(Color.accentColor)
                         .frame(width: buttonSize, height: buttonSize)
@@ -116,7 +116,7 @@ public struct PromptJumpStepperView: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 onForceJumpBottom()
             }) {
-                Image(systemName: "chevron.down.2")
+                Image(systemName: MgySymbol.jumpToBottom)
                     .font(.system(size: compactBottomOnly ? 13.5 : 14, weight: .bold))
                     .foregroundColor(Color.accentColor)
                     .frame(width: buttonSize, height: buttonSize)
