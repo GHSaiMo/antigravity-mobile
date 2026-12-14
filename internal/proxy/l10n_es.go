@@ -1,9 +1,6 @@
 package proxy
 
-import (
-	"bytes"
-	"regexp"
-)
+import "regexp"
 
 // Neutral international Spanish localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n_pt_br.go.
@@ -703,20 +700,4 @@ var l10nSafeEs = map[string]string{
 var l10nHeaderPropEs = map[string]string{
 	"Conversations": "Chats",
 	"Workspaces":    "Espacios de trabajo",
-}
-
-func applyL10nPatchesEs(data []byte) []byte {
-	for _, p := range l10nExactPatchesEs {
-		if bytes.Contains(data, p.old) {
-			data = bytes.ReplaceAll(data, p.old, p.new)
-		}
-	}
-	for _, p := range l10nPatchesEs {
-		data = p.apply(data)
-	}
-	return data
-}
-
-func translateStringLiteralsEs(data []byte) []byte {
-	return translateStringLiteralsWithMaps(data, l10nAnywhereEs, l10nUIPropEs, l10nHeaderPropEs, l10nSafeEs)
 }

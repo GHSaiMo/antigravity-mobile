@@ -1,9 +1,6 @@
 package proxy
 
-import (
-	"bytes"
-	"regexp"
-)
+import "regexp"
 
 // Vietnamese localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n_tr.go.
@@ -703,20 +700,4 @@ var l10nSafeVi = map[string]string{
 var l10nHeaderPropVi = map[string]string{
 	"Conversations": "Cuộc trò chuyện",
 	"Workspaces":    "Workspace",
-}
-
-func applyL10nPatchesVi(data []byte) []byte {
-	for _, p := range l10nExactPatchesVi {
-		if bytes.Contains(data, p.old) {
-			data = bytes.ReplaceAll(data, p.old, p.new)
-		}
-	}
-	for _, p := range l10nPatchesVi {
-		data = p.apply(data)
-	}
-	return data
-}
-
-func translateStringLiteralsVi(data []byte) []byte {
-	return translateStringLiteralsWithMaps(data, l10nAnywhereVi, l10nUIPropVi, l10nHeaderPropVi, l10nSafeVi)
 }

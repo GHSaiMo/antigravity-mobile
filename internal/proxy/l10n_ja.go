@@ -1,9 +1,6 @@
 package proxy
 
-import (
-	"bytes"
-	"regexp"
-)
+import "regexp"
 
 // Japanese localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n.go so Japanese browser users
@@ -710,100 +707,4 @@ var l10nSafeJa = map[string]string{
 var l10nHeaderPropJa = map[string]string{
 	"Conversations": "会話一覧",
 	"Workspaces":    "ワークスペース",
-}
-
-func applyL10nPatchesJa(data []byte) []byte {
-	for _, p := range l10nExactPatchesJa {
-		if bytes.Contains(data, p.old) {
-			data = bytes.ReplaceAll(data, p.old, p.new)
-		}
-	}
-	for _, p := range l10nPatchesJa {
-		data = p.apply(data)
-	}
-	return data
-}
-
-func translateLiteralJa(data []byte, start, end int) (string, bool) {
-	content := data[start+1 : end]
-	if len(content) < 2 {
-		return "", false
-	}
-	jaAny, inAny := l10nAnywhereJa[string(content)]
-	jaProp, inProp := l10nUIPropJa[string(content)]
-	jaHdr, inHdr := l10nHeaderPropJa[string(content)]
-	jaSafe, inSafe := l10nSafeJa[string(content)]
-	if !inAny && !inProp && !inHdr && !inSafe {
-		return "", false
-	}
-	ctx := literalContext(data, start, end)
-	if ctx.call {
-		return "", false
-	}
-	if inAny && !isObjectPropertyKey(data, start, end) {
-		return jaAny, true
-	}
-	if ctx.compare {
-		return "", false
-	}
-	uiKey := ctx.key != "" && isUIKey(ctx.key)
-	if inProp && (uiKey || ctx.child || ctx.tern) {
-		return jaProp, true
-	}
-	if inHdr && ctx.key == "header" {
-		return jaHdr, true
-	}
-	if inSafe && (ctx.key == "" || uiKey) && !isObjectPropertyKey(data, start, end) {
-		return jaSafe, true
-	}
-	return "", false
-}
-
-func translateStringLiteralsJa(data []byte) []byte {
-	var out []byte
-	last := 0
-	i := 0
-	for i < len(data) {
-		q := bytes.IndexByte(data[i:], '"')
-		if q < 0 {
-			break
-		}
-		start := i + q
-		end := -1
-		limit := start + l10nMaxLiteral
-		if limit > len(data) {
-			limit = len(data)
-		}
-		for j := start + 1; j < limit; j++ {
-			c := data[j]
-			if c == '\\' {
-				j++
-				continue
-			}
-			if c == '\n' {
-				break
-			}
-			if c == '"' {
-				end = j
-				break
-			}
-		}
-		if end > 0 {
-			if ja, ok := translateLiteralJa(data, start, end); ok {
-				if out == nil {
-					out = make([]byte, 0, len(data)+len(data)/32)
-				}
-				out = append(out, data[last:start+1]...)
-				out = append(out, ja...)
-				last = end
-				i = end + 1
-				continue
-			}
-		}
-		i = start + 1
-	}
-	if out == nil {
-		return data
-	}
-	return append(out, data[last:]...)
 }

@@ -1,9 +1,6 @@
 package proxy
 
-import (
-	"bytes"
-	"regexp"
-)
+import "regexp"
 
 // Thai localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n_de.go.
@@ -703,20 +700,4 @@ var l10nSafeTh = map[string]string{
 var l10nHeaderPropTh = map[string]string{
 	"Conversations": "การสนทนา",
 	"Workspaces":    "พื้นที่ทำงาน",
-}
-
-func applyL10nPatchesTh(data []byte) []byte {
-	for _, p := range l10nExactPatchesTh {
-		if bytes.Contains(data, p.old) {
-			data = bytes.ReplaceAll(data, p.old, p.new)
-		}
-	}
-	for _, p := range l10nPatchesTh {
-		data = p.apply(data)
-	}
-	return data
-}
-
-func translateStringLiteralsTh(data []byte) []byte {
-	return translateStringLiteralsWithMaps(data, l10nAnywhereTh, l10nUIPropTh, l10nHeaderPropTh, l10nSafeTh)
 }

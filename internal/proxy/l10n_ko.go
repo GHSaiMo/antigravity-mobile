@@ -1,9 +1,6 @@
 package proxy
 
-import (
-	"bytes"
-	"regexp"
-)
+import "regexp"
 
 // Korean localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n_tr.go.
@@ -703,20 +700,4 @@ var l10nSafeKo = map[string]string{
 var l10nHeaderPropKo = map[string]string{
 	"Conversations": "대화",
 	"Workspaces":    "워크스페이스",
-}
-
-func applyL10nPatchesKo(data []byte) []byte {
-	for _, p := range l10nExactPatchesKo {
-		if bytes.Contains(data, p.old) {
-			data = bytes.ReplaceAll(data, p.old, p.new)
-		}
-	}
-	for _, p := range l10nPatchesKo {
-		data = p.apply(data)
-	}
-	return data
-}
-
-func translateStringLiteralsKo(data []byte) []byte {
-	return translateStringLiteralsWithMaps(data, l10nAnywhereKo, l10nUIPropKo, l10nHeaderPropKo, l10nSafeKo)
 }

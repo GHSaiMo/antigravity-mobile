@@ -1,9 +1,6 @@
 package proxy
 
-import (
-	"bytes"
-	"regexp"
-)
+import "regexp"
 
 // Arabic localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n_de.go.
@@ -703,20 +700,4 @@ var l10nSafeAr = map[string]string{
 var l10nHeaderPropAr = map[string]string{
 	"Conversations": "المحادثات",
 	"Workspaces":    "مساحات العمل",
-}
-
-func applyL10nPatchesAr(data []byte) []byte {
-	for _, p := range l10nExactPatchesAr {
-		if bytes.Contains(data, p.old) {
-			data = bytes.ReplaceAll(data, p.old, p.new)
-		}
-	}
-	for _, p := range l10nPatchesAr {
-		data = p.apply(data)
-	}
-	return data
-}
-
-func translateStringLiteralsAr(data []byte) []byte {
-	return translateStringLiteralsWithMaps(data, l10nAnywhereAr, l10nUIPropAr, l10nHeaderPropAr, l10nSafeAr)
 }
