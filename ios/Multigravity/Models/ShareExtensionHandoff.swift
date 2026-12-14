@@ -35,13 +35,81 @@ nonisolated public enum ShareExtensionHandoff {
         return container.appendingPathComponent(inboxDirectoryName, isDirectory: true)
     }
 
-    /// Location for the latest redacted ShareExtension failure diagnostic summary (outside `ShareExtensionInbox`
-    /// so batch enumeration and orphan pruning never treat it as a pending share batch).
+    /// Location for the latest redacted ShareExtension failure diagnostic summary
+    /// (inside `Library/Caches` of the App Group container so `devicectl` can pull it
+    /// and `ShareExtensionInbox` batch scanning/pruning never touches it).
     public static func diagnosticFileURL(fileManager: FileManager = .default) -> URL? {
         guard let container = fileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else {
             return nil
         }
-        return container.appendingPathComponent(diagnosticFileName, isDirectory: false)
+        return container
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Caches", isDirectory: true)
+            .appendingPathComponent(diagnosticFileName, isDirectory: false)
+    }
+
+    /// Normalizes Darwin `/private/{var,tmp,etc}` prefixes so existing and not-yet-created paths
+    /// compare consistently. (`URL.standardizedFileURL` strips `/private` for existing directories
+    /// like App Group containers under `/private/var/mobile/...` while keeping `/private` on
+    /// non-existent child file URLs, causing naive `hasPrefix` containment checks to fail.)
+    public static func normalizeDarwinPrivatePrefix(_ path: String) -> String {
+        for prefix in ["/private/var", "/private/tmp", "/private/etc"] {
+            if path == prefix || path.hasPrefix(prefix + "/") {
+                return String(path.dropFirst("/private".count))
+            }
+        }
+        return path
+    }
+
+    /// Returns a canonical path suitable for prefix/containment comparison across both existing
+    /// entries (including dangling symlinks) and not-yet-created child files.
+    public static func canonicalPath(_ url: URL, resolveSymlinks: Bool, fileManager: FileManager = .default) -> String {
+        let std = url.standardized
+        guard resolveSymlinks else {
+            return normalizeDarwinPrivatePrefix(std.path)
+        }
+        var current = std
+        for _ in 0..<16 {
+            if let attrs = try? fileManager.attributesOfItem(atPath: current.path),
+               (attrs[.type] as? FileAttributeType) == .typeSymbolicLink,
+               let dest = try? fileManager.destinationOfSymbolicLink(atPath: current.path) {
+                if dest.hasPrefix("/") {
+                    current = URL(fileURLWithPath: dest).standardized
+                } else {
+                    current = current.deletingLastPathComponent().appendingPathComponent(dest).standardized
+                }
+                continue
+            }
+            break
+        }
+        if fileManager.fileExists(atPath: current.path) {
+            return normalizeDarwinPrivatePrefix(current.resolvingSymlinksInPath().standardized.path)
+        }
+        var tail: [String] = []
+        var cursor = current
+        while cursor.path != "/" && !cursor.path.isEmpty && !fileManager.fileExists(atPath: cursor.path) {
+            tail.append(cursor.lastPathComponent)
+            let parent = cursor.deletingLastPathComponent()
+            if parent.path == cursor.path { break }
+            cursor = parent
+        }
+        var resolved = cursor.resolvingSymlinksInPath()
+        for component in tail.reversed() {
+            resolved.appendPathComponent(component)
+        }
+        return normalizeDarwinPrivatePrefix(resolved.standardized.path)
+    }
+
+    public static func isPathContained(
+        _ candidate: URL,
+        inside directory: URL,
+        resolveSymlinks: Bool,
+        fileManager: FileManager = .default
+    ) -> Bool {
+        let basePath = canonicalPath(directory, resolveSymlinks: resolveSymlinks, fileManager: fileManager)
+        let targetPath = canonicalPath(candidate, resolveSymlinks: resolveSymlinks, fileManager: fileManager)
+        let prefix = basePath.hasSuffix("/") ? basePath : basePath + "/"
+        return targetPath.hasPrefix(prefix)
     }
 
     public static func deepLinkURL(batchId: String) -> URL? {

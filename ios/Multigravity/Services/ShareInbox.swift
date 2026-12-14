@@ -328,10 +328,7 @@ public final class ShareInbox {
     }
 
     private static func isPathContained(_ candidate: URL, inside directory: URL, resolveSymlinks: Bool) -> Bool {
-        let baseURL = resolveSymlinks ? directory.resolvingSymlinksInPath().standardizedFileURL : directory.standardizedFileURL
-        let targetURL = resolveSymlinks ? candidate.resolvingSymlinksInPath().standardizedFileURL : candidate.standardizedFileURL
-        let basePath = baseURL.path.hasSuffix("/") ? baseURL.path : baseURL.path + "/"
-        return targetURL.path.hasPrefix(basePath)
+        ShareExtensionHandoff.isPathContained(candidate, inside: directory, resolveSymlinks: resolveSymlinks)
     }
 
     private struct IncomingFileDescriptor {

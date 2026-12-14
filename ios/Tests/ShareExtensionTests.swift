@@ -671,6 +671,98 @@ struct ShareExtensionTestRunner {
             expect(!FileManager.default.fileExists(atPath: diagURL.path), "clear removes diagnostic file")
         }
 
+        // 21. REGRESSION: Darwin /private prefix (mirrors real iOS App Group /private/var/mobile/...)
+        // `URL.standardizedFileURL` strips `/private` on existing directories while keeping `/private`
+        // on not-yet-created child files, which previously caused every ShareExtension & ShareInbox
+        // file copy on real iOS devices to fail containment checks!
+        await runTest("21. Darwin /private prefix destDir (real iOS App Group path) extracts zip cleanly & blocks escapes") {
+            let fm = FileManager.default
+            let privateRoot = URL(fileURLWithPath: "/private/tmp/mgy-private-test-\(UUID().uuidString)", isDirectory: true)
+            let privateFilesDir = privateRoot.appendingPathComponent("ShareExtensionInbox/batch/files", isDirectory: true)
+            let privateStagingDir = privateRoot.appendingPathComponent("wechat", isDirectory: true)
+            try fm.createDirectory(at: privateFilesDir, withIntermediateDirectories: true)
+            try fm.createDirectory(at: privateStagingDir, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: privateRoot) }
+
+            // Verify precondition: Foundation's raw standardizedFileURL exhibits the Darwin /private mismatch here.
+            let uncreatedTarget = privateFilesDir.appendingPathComponent("0-wechat.zip")
+            expect(
+                privateFilesDir.standardizedFileURL.path != uncreatedTarget.deletingLastPathComponent().standardizedFileURL.path
+                    || privateFilesDir.path.hasPrefix("/private/tmp/"),
+                "test root lives under /private/tmp"
+            )
+            expect(ShareExtensionHandoff.isPathContained(uncreatedTarget, inside: privateFilesDir, resolveSymlinks: false), "uncreated file under /private/tmp is contained (lexical)")
+            expect(ShareExtensionHandoff.isPathContained(uncreatedTarget, inside: privateFilesDir, resolveSymlinks: true), "uncreated file under /private/tmp is contained (resolved)")
+
+            // Traversal, sibling prefix, and dangling symlink escapes must all be rejected.
+            let traversalURL = privateFilesDir.appendingPathComponent("../escape.zip")
+            let siblingDir = privateRoot.appendingPathComponent("ShareExtensionInbox/batch/files2", isDirectory: true)
+            let siblingURL = siblingDir.appendingPathComponent("escape.zip")
+            let danglingLink = privateFilesDir.appendingPathComponent("dangling.zip")
+            try fm.createSymbolicLink(at: danglingLink, withDestinationURL: URL(fileURLWithPath: "/private/etc/nonexistent_secret"))
+            expect(!ShareExtensionHandoff.isPathContained(traversalURL, inside: privateFilesDir, resolveSymlinks: false), "traversal blocked")
+            expect(!ShareExtensionHandoff.isPathContained(siblingURL, inside: privateFilesDir, resolveSymlinks: false), "sibling prefix blocked")
+            expect(!ShareExtensionHandoff.isPathContained(danglingLink, inside: privateFilesDir, resolveSymlinks: true), "dangling symlink escape blocked")
+            try? fm.removeItem(at: danglingLink)
+
+            // End-to-end stream copy AND data-representation copy into /private/tmp destDir
+            let zipBytes = makeSampleZipData(tag: "ios-private-var")
+            let srcZip = privateStagingDir.appendingPathComponent("微信转发压缩包.zip")
+            try zipBytes.write(to: srcZip)
+
+            let provider1 = NSItemProvider(contentsOf: srcZip)!
+            var idx = 0
+            let res1 = await SharePayloadExtractor.extractProvider(
+                provider1,
+                filesDir: privateFilesDir,
+                fileIndex: &idx,
+                canAddFile: true
+            )
+            guard case .file(let entry1) = res1 else {
+                expect(false, "expected .file via streamCopy under /private/tmp, got \(res1)")
+                return
+            }
+            expect(entry1.originalName == "微信转发压缩包.zip", "filename preserved: \(entry1.originalName)")
+            expect(try readStoredBytes(entry1, in: privateFilesDir) == zipBytes, "streamCopy bytes match under /private/tmp")
+
+            let provider2 = NSItemProvider()
+            provider2.suggestedName = "data_only.zip"
+            provider2.registerDataRepresentation(forTypeIdentifier: "public.zip-archive", visibility: .all) { completion in
+                completion(zipBytes, nil)
+                return nil
+            }
+            let res2 = await SharePayloadExtractor.extractProvider(
+                provider2,
+                filesDir: privateFilesDir,
+                fileIndex: &idx,
+                canAddFile: true
+            )
+            guard case .file(let entry2) = res2 else {
+                expect(false, "expected .file via writeData under /private/tmp, got \(res2)")
+                return
+            }
+            expect(try readStoredBytes(entry2, in: privateFilesDir) == zipBytes, "writeData bytes match under /private/tmp")
+        }
+
+        // 22. Security: isSafeSymlinkTarget blocks /private/var <-> /var consistently
+        await runTest("22. isSafeSymlinkTarget normalizes /private/var and /var consistently") {
+            let forbidden = ["/private/var/mobile/Containers/Shared/AppGroup/TEST-GROUP"]
+            expect(
+                !SharePayloadExtractor.isSafeSymlinkTarget(
+                    URL(fileURLWithPath: "/var/mobile/Containers/Shared/AppGroup/TEST-GROUP/secret.json"),
+                    forbiddenPrefixes: forbidden
+                ),
+                "/var target matches /private/var forbidden prefix"
+            )
+            expect(
+                !SharePayloadExtractor.isSafeSymlinkTarget(
+                    URL(fileURLWithPath: "/private/var/mobile/Containers/Shared/AppGroup/TEST-GROUP/secret.json"),
+                    forbiddenPrefixes: ["/var/mobile/Containers/Shared/AppGroup/TEST-GROUP"]
+                ),
+                "/private/var target matches /var forbidden prefix"
+            )
+        }
+
         print("\nSummary: \(passedTests) passed, \(failedTests) failed")
         if failedTests > 0 {
             exit(1)

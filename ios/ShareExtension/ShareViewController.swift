@@ -189,7 +189,7 @@ final class ShareViewController: UIViewController {
         var fileIndex = 0
         var totalAttachments = 0
 
-        for item in items {
+        for (itemIdx, item) in items.enumerated() {
             let itemTitle = item.attributedTitle?.string.trimmingCharacters(in: .whitespacesAndNewlines)
             let itemBody = item.attributedContentText?.string.trimmingCharacters(in: .whitespacesAndNewlines)
             var itemTexts: [String] = []
@@ -197,6 +197,7 @@ final class ShareViewController: UIViewController {
 
             let attachments = item.attachments ?? []
             totalAttachments += attachments.count
+            diagnostics.record("item[\(itemIdx)] attachments=\(attachments.count) hasTitle=\(!(itemTitle?.isEmpty ?? true)) hasBody=\(!(itemBody?.isEmpty ?? true))")
             for provider in attachments {
                 let result = await SharePayloadExtractor.extractProvider(
                     provider,

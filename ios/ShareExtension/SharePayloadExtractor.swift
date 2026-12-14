@@ -36,7 +36,7 @@ nonisolated enum SharePayloadExtractor {
     /// Thread-safe redacted diagnostic recorder (never stores filenames, full paths, URLs, or content).
     final class DiagnosticRecorder: Sendable {
         private let state = OSAllocatedUnfairLock(initialState: [String]())
-        private let maxEvents = 64
+        private let maxEvents = 128
 
         init() {}
 
@@ -90,6 +90,7 @@ nonisolated enum SharePayloadExtractor {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(report) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         _ = writeAtomicProtected(data, to: url)
     }
 
@@ -111,7 +112,13 @@ nonisolated enum SharePayloadExtractor {
     ) async -> ProviderResult {
         let registeredTypes = provider.registeredTypeIdentifiers
         let suggestedExt = (provider.suggestedName as NSString?)?.pathExtension.lowercased() ?? ""
-        diagnostics?.record("provider types=[\(registeredTypes.joined(separator: ","))] suggestedExt=\(suggestedExt)")
+        let canLoadObjURL = provider.canLoadObject(ofClass: URL.self)
+        let hasFileURL = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        let hasURL = provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+        let hasData = provider.hasItemConformingToTypeIdentifier(UTType.data.identifier)
+        let hasItem = provider.hasItemConformingToTypeIdentifier(UTType.item.identifier)
+        let hasArchive = hasArchiveType(in: provider)
+        diagnostics?.record("provider types=[\(registeredTypes.joined(separator: ","))] ext=\(suggestedExt) flags=objU:\(canLoadObjURL ? 1 : 0),fU:\(hasFileURL ? 1 : 0),u:\(hasURL ? 1 : 0),d:\(hasData ? 1 : 0),i:\(hasItem ? 1 : 0),a:\(hasArchive ? 1 : 0)")
 
         var triedBinaryTypes = Set<String>()
 
@@ -193,6 +200,7 @@ nonisolated enum SharePayloadExtractor {
                 expectsFileURL: true,
                 diagnostics: diagnostics
             ) {
+                diagnostics?.record("step4.objURL isFile=\(objURL.isFileURL) ext=\(objURL.pathExtension.lowercased())")
                 bestLocalURL = objURL
                 if let entry = copyLocalFileURL(
                     objURL,
@@ -206,12 +214,15 @@ nonisolated enum SharePayloadExtractor {
                     return .file(entry)
                 }
                 failedLocalFileURL = objURL
+            } else {
+                diagnostics?.record("step4.objURL=nil")
             }
             if let (itemURL, wasDirectURLObject) = await loadURLViaLoadItem(
                 provider: provider,
                 typeIdentifier: UTType.fileURL.identifier,
                 diagnostics: diagnostics
             ), itemURL.isFileURL {
+                diagnostics?.record("step4.itemURL direct=\(wasDirectURLObject) ext=\(itemURL.pathExtension.lowercased())")
                 if bestLocalURL == nil { bestLocalURL = itemURL }
                 // Retry copyLocalFileURL if loadItem yielded a distinct URL or a direct NSURL
                 // (which may carry a security-scoped sandbox extension that loadObject lacked).
@@ -247,6 +258,7 @@ nonisolated enum SharePayloadExtractor {
                 conformsToData: provider.hasItemConformingToTypeIdentifier(UTType.data.identifier),
                 conformsToItem: provider.hasItemConformingToTypeIdentifier(UTType.item.identifier)
             )
+            diagnostics?.record("step4.candidates=[\(candidates.joined(separator: ","))]")
             if let entry = await extractFromCandidateTypes(
                 candidates,
                 provider: provider,
@@ -822,11 +834,11 @@ nonisolated enum SharePayloadExtractor {
             "/private/var/db",
         ]
         if let appGroupURL = fm.containerURL(forSecurityApplicationGroupIdentifier: ShareExtensionHandoff.appGroupID) {
-            forbiddenPrefixes.append(appGroupURL.resolvingSymlinksInPath().standardizedFileURL.path)
+            forbiddenPrefixes.append(ShareExtensionHandoff.canonicalPath(appGroupURL, resolveSymlinks: true))
         }
-        let extHome = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
-        forbiddenPrefixes.append(extHome.appendingPathComponent("Library", isDirectory: true).path)
-        forbiddenPrefixes.append(extHome.appendingPathComponent("Documents", isDirectory: true).path)
+        let extHome = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        forbiddenPrefixes.append(ShareExtensionHandoff.canonicalPath(extHome.appendingPathComponent("Library", isDirectory: true), resolveSymlinks: true))
+        forbiddenPrefixes.append(ShareExtensionHandoff.canonicalPath(extHome.appendingPathComponent("Documents", isDirectory: true), resolveSymlinks: true))
         return forbiddenPrefixes
     }
 
@@ -838,9 +850,10 @@ nonisolated enum SharePayloadExtractor {
         _ resolvedURL: URL,
         forbiddenPrefixes: [String] = defaultForbiddenSymlinkPrefixes()
     ) -> Bool {
-        let resolvedPath = resolvedURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let resolvedPath = ShareExtensionHandoff.canonicalPath(resolvedURL, resolveSymlinks: true)
         for rawPrefix in forbiddenPrefixes {
-            let prefix = rawPrefix.hasSuffix("/") ? String(rawPrefix.dropLast()) : rawPrefix
+            let normalized = ShareExtensionHandoff.normalizeDarwinPrivatePrefix(rawPrefix)
+            let prefix = normalized.hasSuffix("/") ? String(normalized.dropLast()) : normalized
             if resolvedPath == prefix || resolvedPath.hasPrefix(prefix + "/") {
                 return false
             }
@@ -913,9 +926,8 @@ nonisolated enum SharePayloadExtractor {
         }
         let storedName = "\(index)-\(displayName)"
         let targetURL = destDir.appendingPathComponent(storedName)
-        let stdDest = destDir.standardizedFileURL.path
-        let stdTarget = targetURL.standardizedFileURL.path
-        guard stdTarget.hasPrefix(stdDest.hasSuffix("/") ? stdDest : stdDest + "/") else {
+        guard ShareExtensionHandoff.isPathContained(targetURL, inside: destDir, resolveSymlinks: false) else {
+            diagnostics?.record("write_data_containment_failed")
             return nil
         }
         guard writeAtomicProtected(data, to: targetURL) else {
@@ -950,9 +962,8 @@ nonisolated enum SharePayloadExtractor {
         let fm = FileManager.default
         let storedName = "\(index)-\(displayName)"
         let targetURL = destDir.appendingPathComponent(storedName)
-        let stdDest = destDir.standardizedFileURL.path
-        let stdTarget = targetURL.standardizedFileURL.path
-        guard stdTarget.hasPrefix(stdDest.hasSuffix("/") ? stdDest : stdDest + "/") else {
+        guard ShareExtensionHandoff.isPathContained(targetURL, inside: destDir, resolveSymlinks: false) else {
+            diagnostics?.record("stream.containment_failed")
             return nil
         }
 
@@ -1185,10 +1196,13 @@ nonisolated enum SharePayloadExtractor {
                     if let error = error as NSError? {
                         logger.warning("loadFileRepresentation failed type=\(typeIdentifier, privacy: .public) domain=\(error.domain, privacy: .public) code=\(error.code, privacy: .public)")
                         diagnostics?.record("fileRep(\(typeIdentifier))_err=\(error.domain):\(error.code)")
+                    } else {
+                        diagnostics?.record("fileRep(\(typeIdentifier))=nil")
                     }
                     continuation.resume(returning: nil)
                     return
                 }
+                diagnostics?.record("fileRep(\(typeIdentifier))=url(ext=\(tempURL.pathExtension.lowercased()))")
                 let scoped = tempURL.startAccessingSecurityScopedResource()
                 defer { if scoped { tempURL.stopAccessingSecurityScopedResource() } }
 
@@ -1243,10 +1257,13 @@ nonisolated enum SharePayloadExtractor {
                 guard let url, url.isFileURL else {
                     if let error = error as NSError? {
                         diagnostics?.record("inPlace(\(typeIdentifier))_err=\(error.domain):\(error.code)")
+                    } else {
+                        diagnostics?.record("inPlace(\(typeIdentifier))=nil")
                     }
                     continuation.resume(returning: nil)
                     return
                 }
+                diagnostics?.record("inPlace(\(typeIdentifier))=url(inPlace=\(isInPlace),ext=\(url.pathExtension.lowercased()))")
                 if isInPlace {
                     let entry = copyLocalFileURL(
                         url,
@@ -1289,10 +1306,13 @@ nonisolated enum SharePayloadExtractor {
                 guard let data, !data.isEmpty else {
                     if let error = error as NSError? {
                         diagnostics?.record("dataRep(\(typeIdentifier))_err=\(error.domain):\(error.code)")
+                    } else {
+                        diagnostics?.record("dataRep(\(typeIdentifier))=empty")
                     }
                     continuation.resume(returning: nil)
                     return
                 }
+                diagnostics?.record("dataRep(\(typeIdentifier))=bytes(\(data.count))")
                 let displayName = sanitizeFileName(preferredSuggested, defaultStem: defaultStem, fallbackExtension: inferredExt)
                 let resolvedIsImage = isImageFileName(displayName, forced: isImage)
                 let entry = writeDataAsFileEntry(
@@ -1371,6 +1391,9 @@ nonisolated enum SharePayloadExtractor {
                 }
                 if let error = error as NSError? {
                     diagnostics?.record("loadItem(\(typeIdentifier))_err=\(error.domain):\(error.code)")
+                } else {
+                    let kind = item.map { String(describing: type(of: $0)) } ?? "nil"
+                    diagnostics?.record("loadItem(\(typeIdentifier))=other(\(kind))")
                 }
                 continuation.resume(returning: nil)
             }
