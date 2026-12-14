@@ -61,9 +61,6 @@ public struct MessageBubbleView: View {
     let onPresentTextSelection: ((BubbleTextSelectionPresentation) -> Void)?
     @State var isThinkingExpanded: Bool = false
     @State var isScheduledPromptExpanded: Bool = false
-    @State var translatedAgentContent: String? = nil
-    @State var showOriginalAgentContent: Bool = false
-    @State var isTranslatingAgentContent: Bool = false
     @State var translatedInlineThinking: String? = nil
     @State var showOriginalInlineThinking: Bool = false
     

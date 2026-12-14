@@ -1291,6 +1291,7 @@ extension ChatView {
                 bubbleShareCardPresentation = presentation
             },
             onPresentTextSelection: { presentation in
+                preserveScrollOnReturn = true
                 bubbleTextSelectionPresentation = presentation
             }
         )

@@ -3280,5 +3280,6 @@
   "引用局部片段提问": "Ask about quoted snippet",
   "轻点首尾词块或按住滑动选区": "Tap start & end words, or press and drag to select",
   "已选 %d 字": "%d selected",
-  "对选中内容补充问题（可选）...": "Add a question about this quote (optional)..."
+  "对选中内容补充问题（可选）...": "Add a question about this quote (optional)...",
+  "取消选择": "Deselect"
 }

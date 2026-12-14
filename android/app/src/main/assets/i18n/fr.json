@@ -3280,5 +3280,6 @@
   "引用局部片段提问": "Question sur l'extrait cité",
   "轻点首尾词块或按住滑动选区": "Touchez début et fin, ou maintenez et glissez",
   "已选 %d 字": "%d sélectionnés",
-  "对选中内容补充问题（可选）...": "Ajouter une question sur cet extrait (facultatif)..."
+  "对选中内容补充问题（可选）...": "Ajouter une question sur cet extrait (facultatif)...",
+  "取消选择": "Désélectionner"
 }

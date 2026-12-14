@@ -507,8 +507,10 @@ extension ChatView {
             if !viewModel.selectedContextItems.isEmpty {
                 ContextMentionsChipBar(
                     items: viewModel.selectedContextItems,
+                    horizontalPadding: 16,
                     onRemove: { id in viewModel.removeContextItem(id: id) }
                 )
+                .fixedSize(horizontal: false, vertical: true)
             }
 
             // Input field and send/stop button (isolated into child View so typing never invalidates ChatView.body)
@@ -665,6 +667,7 @@ extension ChatView {
                 if !viewModel.selectedContextItems.isEmpty {
                     ContextMentionsChipBar(
                         items: viewModel.selectedContextItems,
+                        horizontalPadding: 12,
                         onRemove: { id in viewModel.removeContextItem(id: id) }
                     )
                     .padding(.top, (viewModel.selectedImageData.isEmpty && viewModel.selectedFiles.isEmpty) ? 10 : 4)
@@ -1827,8 +1830,10 @@ private struct ChatExpandedAttachmentStrip: View {
                 if !viewModel.selectedContextItems.isEmpty {
                     ContextMentionsChipBar(
                         items: viewModel.selectedContextItems,
+                        horizontalPadding: 16,
                         onRemove: { id in viewModel.removeContextItem(id: id) }
                     )
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.top, 8)
@@ -2816,6 +2821,7 @@ private struct SuggestedReplyChipView: View {
 
 private struct ContextMentionsChipBar: View {
     let items: [ContextMentionItem]
+    var horizontalPadding: CGFloat = 12
     let onRemove: (String) -> Void
     @State private var expandedQuoteItem: ContextMentionItem? = nil
 
@@ -2835,11 +2841,14 @@ private struct ContextMentionsChipBar: View {
                         ComposerQuoteStripCard(
                             item: item,
                             onTap: { expandedQuoteItem = item },
-                            onRemove: { onRemove(item.id) }
+                            onRemove: {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                onRemove(item.id)
+                            }
                         )
                     }
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, horizontalPadding)
             }
 
             if !mentionItems.isEmpty {
@@ -2869,10 +2878,11 @@ private struct ContextMentionsChipBar: View {
                             .clipShape(Capsule())
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, horizontalPadding)
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .sheet(item: $expandedQuoteItem) { quoteItem in
             NavigationStack {
                 ScrollView {
@@ -2906,6 +2916,7 @@ private struct ContextMentionsChipBar: View {
 }
 
 /// Style A compact left-accent quote bar rendered above the composer input area.
+/// Uses an overlay accent bar + vertical fixedSize so it never asks for infinite height in classicInputBar.
 private struct ComposerQuoteStripCard: View {
     let item: ContextMentionItem
     let onTap: () -> Void
@@ -2913,23 +2924,19 @@ private struct ComposerQuoteStripCard: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(Color.indigo)
-                .frame(width: 2.5)
-                .padding(.vertical, 2)
-
             Button(action: onTap) {
-                HStack(alignment: .top, spacing: 5) {
+                HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "quote.opening")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(.indigo)
-                        .padding(.top, 2)
+                        .padding(.top, 2.5)
                     Text(item.quoteCompactPreview)
                         .font(.system(size: 12.5))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.primary.opacity(0.88))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .contentShape(Rectangle())
             }
@@ -2937,21 +2944,31 @@ private struct ComposerQuoteStripCard: View {
 
             Button(action: onRemove) {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 15))
-                    .foregroundColor(.secondary.opacity(0.75))
+                    .font(.system(size: 16))
+                    .foregroundColor(.secondary.opacity(0.78))
                     .padding(2)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "移除引用"))
         }
-        .padding(.horizontal, 10)
+        .padding(.leading, 17)
+        .padding(.trailing, 8)
         .padding(.vertical, 7)
-        .background(Color.indigo.opacity(0.08))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.indigo.opacity(0.09))
+        .overlay(alignment: .leading) {
+            Capsule(style: .continuous)
+                .fill(Color.indigo)
+                .frame(width: 3)
+                .padding(.leading, 8)
+                .padding(.vertical, 6)
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Color.indigo.opacity(0.20), lineWidth: 0.7)
+                .stroke(Color.indigo.opacity(0.24), lineWidth: 0.75)
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

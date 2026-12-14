@@ -27,30 +27,8 @@ extension MessageBubbleView {
         }
     }
     
-    var hasTranslatedAgentContent: Bool {
-        guard !isStreaming, AIAssistManager.shared.isManualTranslateAvailable else { return false }
-        return translatedAgentContent != nil
-            || AIAssistManager.shared.cachedManualAgentReplyTranslation(messageId: message.id, content: message.content) != nil
-    }
-
-    var canManuallyTranslateAgentContent: Bool {
-        guard !isStreaming,
-              AIAssistManager.shared.isManualTranslateAvailable,
-              !hasTranslatedAgentContent else { return false }
-        return AIAssistManager.needsStepDetailTranslation(message.content)
-    }
-
     var displayedAgentContent: String {
-        guard !isStreaming, !showOriginalAgentContent, AIAssistManager.shared.isManualTranslateAvailable else {
-            return message.content
-        }
-        if let tr = translatedAgentContent, !tr.isEmpty {
-            return tr
-        }
-        if let cached = AIAssistManager.shared.cachedManualAgentReplyTranslation(messageId: message.id, content: message.content) {
-            return cached
-        }
-        return message.content
+        message.content
     }
 
     func displayedInlineThinking(_ raw: String) -> String {
@@ -224,48 +202,6 @@ extension MessageBubbleView {
             // 仅做轻量非空判断；绝不在 body / contextMenu 构建期同步执行 MarkdownPlainText.convert 全量二次解析，
             // 延迟至用户实际点击菜单项时按需转换。
             let hasAgentText = !displayedAgentContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            if hasTranslatedAgentContent {
-                Section {
-                    Button {
-                        showOriginalAgentContent.toggle()
-                    } label: {
-                        Label(
-                            showOriginalAgentContent ? String(localized: "查看译文") : String(localized: "查看原文"),
-                            systemImage: "character.bubble"
-                        )
-                    }
-                }
-            } else if hasAgentText && canManuallyTranslateAgentContent {
-                Section {
-                    Button {
-                        guard !isTranslatingAgentContent else { return }
-                        isTranslatingAgentContent = true
-                        CopiedHUD.show(String(localized: "正在翻译…"))
-                        let raw = message.content
-                        let msgId = message.id
-                        let cid = currentCascadeId
-                        Task { @MainActor in
-                            defer { isTranslatingAgentContent = false }
-                            if let tr = await AIAssistManager.shared.translateAgentReplyManually(
-                                raw,
-                                messageId: msgId,
-                                cascadeId: cid
-                            ), !tr.isEmpty {
-                                translatedAgentContent = tr
-                                showOriginalAgentContent = false
-                            } else {
-                                CopiedHUD.show(String(localized: "翻译失败，请稍后重试"))
-                            }
-                        }
-                    } label: {
-                        Label(
-                            isTranslatingAgentContent ? String(localized: "正在翻译…") : String(localized: "翻译此条"),
-                            systemImage: "character.bubble"
-                        )
-                    }
-                    .disabled(isTranslatingAgentContent)
-                }
-            }
             if hasAgentText, let onInsertToParent {
                 Section {
                     Button {

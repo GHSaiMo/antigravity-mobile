@@ -253,3 +253,86 @@ func TestNativeQuote_BtwStartQuoteOnlySendsNativeTextBlock(t *testing.T) {
 		t.Fatalf("expected English explain prompt for quote-only btw, got %q", explainText)
 	}
 }
+
+func TestNativeQuote_CloudDraftSendHydratesTextAndPrependsTextBlock(t *testing.T) {
+	p, _ := setupIsolatedDraftEnv(t)
+	cid := "cid-quote-cloud-draft"
+	scope := "conv:" + cid
+
+	putRec := doDraftPut(t, p, map[string]any{
+		"scopeKey":    scope,
+		"text":        "请帮我解释这一段",
+		"deviceId":    "ios-test",
+		"deviceLabel": "iPhone",
+	})
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("doDraftPut failed: %d %s", putRec.Code, putRec.Body.String())
+	}
+
+	rawMap := map[string]interface{}{
+		"cascadeId":     cid,
+		"items":         []interface{}{},
+		"useCloudDraft": true,
+		"draftRev":      float64(1),
+		"contextItems": []interface{}{
+			map[string]interface{}{
+				"id":      "q-1",
+				"type":    "quote",
+				"label":   "selected clause",
+				"content": "selected clause",
+			},
+		},
+	}
+
+	hydrated, stripped, release, err := HydrateCloudDraftForSend(rawMap, cid, scope)
+	if release != nil {
+		defer release()
+	}
+	if err != nil {
+		t.Fatalf("HydrateCloudDraftForSend failed: %v", err)
+	}
+	if !hydrated || !stripped {
+		t.Fatalf("expected hydrated=true stripped=true, got hydrated=%v stripped=%v", hydrated, stripped)
+	}
+
+	applied, err := appendNormalizedContextItems(rawMap)
+	if err != nil {
+		t.Fatalf("appendNormalizedContextItems failed: %v", err)
+	}
+	if !applied {
+		t.Fatalf("expected contextItems to be applied")
+	}
+	if _, exists := rawMap["contextItems"]; exists {
+		t.Fatalf("expected contextItems key to be deleted")
+	}
+	items, _ := rawMap["items"].([]interface{})
+	if len(items) != 2 {
+		t.Fatalf("expected 2 items [textBlock, text], got %+v", items)
+	}
+	tb := items[0].(map[string]interface{})["item"].(map[string]interface{})["textBlock"].(map[string]interface{})
+	if tb["content"] != "selected clause" || tb["label"] != "Quote" {
+		t.Fatalf("unexpected textBlock: %+v", tb)
+	}
+	if gotText, _ := items[1].(map[string]interface{})["text"].(string); gotText != " 请帮我解释这一段" {
+		t.Fatalf("expected space-separated hydrated draft text, got %q", gotText)
+	}
+}
+
+func TestNativeQuote_ExtractDisplayFromRawMessageQuoteOnly(t *testing.T) {
+	rawMap := map[string]interface{}{
+		"items": []interface{}{
+			map[string]interface{}{
+				"item": map[string]interface{}{
+					"textBlock": map[string]interface{}{
+						"content": "  multi\n  line quote snippet  ",
+						"label":   "Quote",
+					},
+				},
+			},
+		},
+	}
+	got, _, _ := extractDisplayFromRawMessage(rawMap)
+	if got != "“multi line quote snippet”" {
+		t.Fatalf("unexpected quote-only queue display text: %q", got)
+	}
+}

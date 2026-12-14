@@ -925,6 +925,7 @@ func generateManagedQueueID() string {
 
 func extractDisplayFromRawMessage(rawMap map[string]interface{}) (text string, media []string, imageURLs []string) {
 	var parts []string
+	var firstQuotePreview string
 	if items, ok := rawMap["items"].([]interface{}); ok && len(items) > 0 {
 		for _, it := range items {
 			m, ok := it.(map[string]interface{})
@@ -935,13 +936,28 @@ func extractDisplayFromRawMessage(rawMap map[string]interface{}) (text string, m
 				parts = append(parts, t)
 			} else if name, _, isSlash := slashCommandName(m); isSlash && name != "" {
 				parts = append(parts, "/"+name)
+			} else if firstQuotePreview == "" {
+				if scopeObj, ok := m["item"].(map[string]interface{}); ok {
+					if tb, ok := scopeObj["textBlock"].(map[string]interface{}); ok {
+						if content, _ := tb["content"].(string); strings.TrimSpace(content) != "" {
+							collapsed := strings.Join(strings.Fields(content), " ")
+							runes := []rune(collapsed)
+							if len(runes) > 64 {
+								collapsed = string(runes[:64]) + "…"
+							}
+							firstQuotePreview = "“" + collapsed + "”"
+						}
+					}
+				}
 			}
 		}
 	}
 	if len(parts) > 0 {
 		text = strings.TrimSpace(strings.Join(parts, ""))
-	} else if t, ok := rawMap["text"].(string); ok {
+	} else if t, ok := rawMap["text"].(string); ok && strings.TrimSpace(t) != "" {
 		text = strings.TrimSpace(t)
+	} else if firstQuotePreview != "" {
+		text = firstQuotePreview
 	}
 
 	if mediaList, ok := rawMap["media"].([]interface{}); ok {

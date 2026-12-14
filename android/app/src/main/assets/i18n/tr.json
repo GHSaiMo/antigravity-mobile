@@ -3280,5 +3280,6 @@
   "引用局部片段提问": "Alıntılanan parça hakkında sor",
   "轻点首尾词块或按住滑动选区": "Başlangıç ve bitişe dokunun veya basılı tutup sürükleyin",
   "已选 %d 字": "%d seçildi",
-  "对选中内容补充问题（可选）...": "Bu alıntı hakkında soru ekleyin (isteğe bağlı)..."
+  "对选中内容补充问题（可选）...": "Bu alıntı hakkında soru ekleyin (isteğe bağlı)...",
+  "取消选择": "Seçimi Kaldır"
 }

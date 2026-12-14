@@ -108,14 +108,14 @@ public struct TextSelectionSheet: View {
                         },
                         onQuote: onQuote.map { cb in
                             { snippet in
-                                dismiss()
                                 cb(snippet)
+                                dismiss()
                             }
                         },
                         onSideQuestion: onSideQuestion.map { cb in
                             { snippet in
-                                dismiss()
                                 cb(snippet)
+                                dismiss()
                             }
                         }
                     )
@@ -130,10 +130,19 @@ public struct TextSelectionSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(String(localized: "关闭")) {
-                        dismiss()
+                    if mode == .tokens && tokenSelectionRange != nil {
+                        Button(String(localized: "取消选择")) {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            tokenSelectionRange = nil
+                        }
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.indigo)
+                    } else {
+                        Button(String(localized: "关闭")) {
+                            dismiss()
+                        }
+                        .font(.system(size: 15))
                     }
-                    .font(.system(size: 15))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -174,15 +183,16 @@ public struct TextSelectionSheet: View {
                     .foregroundColor(.secondary)
                     .lineLimit(1)
                     Spacer(minLength: 4)
-                    Button {
-                        tokenSelectionRange = nil
-                        freeSelectedText = ""
-                    } label: {
-                        Text(String(localized: "清除"))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(.secondary)
+                    if mode == .free {
+                        Button {
+                            freeSelectedText = ""
+                        } label: {
+                            Text(String(localized: "清除"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
 
@@ -209,8 +219,8 @@ public struct TextSelectionSheet: View {
                     Button {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         let snippet = selected
-                        dismiss()
                         onQuote(snippet)
+                        dismiss()
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "quote.opening")
@@ -232,8 +242,8 @@ public struct TextSelectionSheet: View {
                     Button {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         let snippet = selected
-                        dismiss()
                         onSideQuestion(snippet)
+                        dismiss()
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "questionmark.bubble")

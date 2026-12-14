@@ -3280,5 +3280,6 @@
   "引用局部片段提问": "Zapytaj o cytowany fragment",
   "轻点首尾词块或按住滑动选区": "Dotknij początku i końca albo przytrzymaj i przeciągnij",
   "已选 %d 字": "Wybrano: %d",
-  "对选中内容补充问题（可选）...": "Dodaj pytanie do cytatu (opcjonalnie)..."
+  "对选中内容补充问题（可选）...": "Dodaj pytanie do cytatu (opcjonalnie)...",
+  "取消选择": "Odznacz"
 }

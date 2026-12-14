@@ -36,6 +36,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -66,7 +68,6 @@ fun TextSelectionSheet(
     val colors = AntigravityTheme.colors
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var copiedHintVisible by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(TextSelectionMode.BIG_BANG) }
     var selectedRange by remember(content, markdownContent) { mutableStateOf<IntRange?>(null) }
@@ -83,36 +84,45 @@ fun TextSelectionSheet(
         if (doc != null && range != null) doc.extractText(range).trim() else ""
     }
 
-    ModalBottomSheet(
+    Dialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = Dp.Unspecified,
-        containerColor = Color.Transparent,
-        shape = RectangleShape,
-        tonalElevation = 0.dp,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        modifier = modifier
-            .fillMaxWidth()
-            .fillMaxHeight()
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        TallSheetBody(containerColor = colors.background, onDismiss = onDismiss) {
-            SheetGrabHandle(colors.textMuted.copy(alpha = 0.35f))
-
-            // Top Bar: close | segmented mode switcher (分词 / 自由) | copy all
+        Surface(
+            modifier = modifier.fillMaxSize(),
+            color = colors.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
+            // Top Bar: deselect/close | segmented mode switcher (分词 / 自由) | copy all
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
+                val showDeselect = mode == TextSelectionMode.BIG_BANG && selectedRange != null
                 Text(
-                    text = "关闭".loc,
-                    color = colors.textSecondary,
+                    text = if (showDeselect) "取消选择".loc else "关闭".loc,
+                    color = if (showDeselect) colors.accentIndigo else colors.textSecondary,
                     fontSize = 15.sp,
+                    fontWeight = if (showDeselect) FontWeight.Medium else FontWeight.Normal,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { onDismiss() }
+                        .clickable {
+                            if (showDeselect) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedRange = null
+                            } else {
+                                onDismiss()
+                            }
+                        }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
 
@@ -206,15 +216,6 @@ fun TextSelectionSheet(
                         color = colors.accentIndigo,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "清除".loc,
-                        color = colors.textSecondary,
-                        fontSize = 11.5.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { selectedRange = null }
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -318,8 +319,9 @@ fun TextSelectionSheet(
                             onClick = {
                                 if (selectedText.isNotEmpty()) {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    val snippet = selectedText
+                                    onQuote(snippet)
                                     onDismiss()
-                                    onQuote(selectedText)
                                 }
                             }
                         )
@@ -338,8 +340,9 @@ fun TextSelectionSheet(
                             onClick = {
                                 if (selectedText.isNotEmpty()) {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    val snippet = selectedText
+                                    onSideQuestion(stepIndex, snippet)
                                     onDismiss()
-                                    onSideQuestion(stepIndex, selectedText)
                                 }
                             }
                         )
@@ -353,6 +356,7 @@ fun TextSelectionSheet(
                 visible = copiedHintVisible,
                 onHidden = { copiedHintVisible = false }
             )
+            }
         }
     }
 }

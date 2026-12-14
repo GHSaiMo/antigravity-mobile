@@ -113,6 +113,7 @@ public struct ChatView: View {
     @State var initialKeyboardLatch: Bool
     @State var hasConsumedLaunchAction = false
     @State var shouldFocusInputAfterCaptureDismiss = false
+    @State var shouldFocusInputAfterTextSelectionDismiss = false
     @State var isViewAppeared = false
     @State var isPoppingBack = false
     @State var autoFocusTask: Task<Void, Never>? = nil
@@ -1126,20 +1127,27 @@ public struct ChatView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
             }
-            .sheet(item: $bubbleTextSelectionPresentation) { presentation in
+            .fullScreenCover(item: $bubbleTextSelectionPresentation, onDismiss: {
+                guard shouldFocusInputAfterTextSelectionDismiss else { return }
+                shouldFocusInputAfterTextSelectionDismiss = false
+                guard viewModel.pendingInteraction == nil else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                    isInputFocused = true
+                }
+            }) { presentation in
                 TextSelectionSheet(
                     title: presentation.title,
                     content: presentation.content,
                     markdownContent: presentation.markdownContent,
                     onQuote: presentation.canQuote ? { snippet in
+                        preserveScrollOnReturn = true
                         viewModel.addQuote(snippet)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            isInputFocused = true
-                        }
+                        shouldFocusInputAfterTextSelectionDismiss = true
                     } : nil,
                     onSideQuestion: presentation.canSideQuestion ? { snippet in
+                        preserveScrollOnReturn = true
                         let stepIdx = presentation.stepIndex
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                             btwSheetPresentation = BtwSheetPresentation(
                                 anchorStepIndex: stepIdx,
                                 anchorPreview: snippet,
@@ -1148,8 +1156,6 @@ public struct ChatView: View {
                         }
                     } : nil
                 )
-                .presentationDetents([.large, .medium])
-                .presentationDragIndicator(.visible)
             }
             .environment(\.openURL, OpenURLAction { url in
                 handleURLTap(url)
@@ -1677,6 +1683,7 @@ public struct ChatView: View {
         showCameraPicker = false
         showDocumentScanner = false
         shouldFocusInputAfterCaptureDismiss = false
+        shouldFocusInputAfterTextSelectionDismiss = false
         pendingLaunchActionTask?.cancel()
         pendingLaunchActionTask = nil
         btwSheetPresentation = nil
@@ -2142,6 +2149,7 @@ public struct ChatView: View {
     private func handleCaptureOverlayDismissed() {
         guard shouldFocusInputAfterCaptureDismiss else { return }
         shouldFocusInputAfterCaptureDismiss = false
+        shouldFocusInputAfterTextSelectionDismiss = false
         guard viewModel.pendingInteraction == nil else { return }
         hasAutoFocused = false
         scheduleAutoFocus(delay: 0.28)

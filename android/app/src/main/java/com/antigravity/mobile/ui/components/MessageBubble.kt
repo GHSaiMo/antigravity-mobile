@@ -1131,43 +1131,7 @@ fun MessageBubble(
                 }.map { u -> ImageViewerItem(url = urlResolver?.invoke(u) ?: u) }
             }
             if (displayText.isNotBlank() || hasArtifacts || standaloneAgentImages.isNotEmpty()) {
-                val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
-                val manualTranslateAvailable = AIAssistCache.isManualTranslateAvailable(aiAssistStatus)
-                val currentCascadeId = LocalCurrentCascadeId.current
-                val translateScope = rememberCoroutineScope()
-                var translatedAgentContent by remember(message.id, displayText, manualTranslateAvailable) {
-                    mutableStateOf(
-                        if (!isStreaming && manualTranslateAvailable && displayText.isNotBlank()) {
-                            AIAssistCache.cachedManualAgentReplyTranslation(
-                                messageId = message.id,
-                                raw = displayText
-                            )
-                        } else {
-                            null
-                        }
-                    )
-                }
-                var showOriginalAgentContent by remember(message.id) { mutableStateOf(false) }
-                var isTranslatingAgentContent by remember(message.id, displayText) { mutableStateOf(false) }
-
-                val hasTranslatedAgentContent = !isStreaming && manualTranslateAvailable && !translatedAgentContent.isNullOrBlank()
-                val canManuallyTranslateAgentContent = remember(
-                    isStreaming,
-                    manualTranslateAvailable,
-                    hasTranslatedAgentContent,
-                    displayText
-                ) {
-                    !isStreaming &&
-                        manualTranslateAvailable &&
-                        !hasTranslatedAgentContent &&
-                        displayText.isNotBlank() &&
-                        AIAssistCache.needsStepDetailTranslation(displayText)
-                }
-                val effectiveAgentText = if (hasTranslatedAgentContent && !showOriginalAgentContent) {
-                    translatedAgentContent!!
-                } else {
-                    displayText
-                }
+                val effectiveAgentText = displayText
 
                 // Agent Bubble: Card background, textPrimary, 18.dp radius with subtle soft shadow
                 // 非流式状态下：长按文字直接原位选字；长按气泡边缘或文字行尾空白处弹出菜单（菜单内仍保留「选择文本」兜底）
@@ -1273,62 +1237,6 @@ fun MessageBubble(
                         containerColor = colors.surface
                     ) {
                         if (displayText.isNotBlank()) {
-                            if (hasTranslatedAgentContent) {
-                                DropdownMenuItem(
-                                    text = { Text(if (showOriginalAgentContent) "查看译文".loc else "查看原文".loc) },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Default.Translate,
-                                            contentDescription = if (showOriginalAgentContent) "查看译文".loc else "查看原文".loc,
-                                            tint = colors.accentIndigo
-                                        )
-                                    },
-                                    onClick = {
-                                        showAgentMenu = false
-                                        showOriginalAgentContent = !showOriginalAgentContent
-                                    }
-                                )
-                                HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
-                            } else if (canManuallyTranslateAgentContent) {
-                                DropdownMenuItem(
-                                    text = { Text(if (isTranslatingAgentContent) "正在翻译…".loc else "翻译此条".loc) },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Default.Translate,
-                                            contentDescription = "翻译此条".loc,
-                                            tint = colors.accentIndigo
-                                        )
-                                    },
-                                    enabled = !isTranslatingAgentContent,
-                                    onClick = {
-                                        showAgentMenu = false
-                                        if (isTranslatingAgentContent) return@DropdownMenuItem
-                                        isTranslatingAgentContent = true
-                                        Toast.makeText(context, "正在翻译…".loc, Toast.LENGTH_SHORT).show()
-                                        val rawText = displayText
-                                        val msgId = message.id
-                                        val cid = currentCascadeId
-                                        translateScope.launch {
-                                            try {
-                                                val tr = AIAssistCache.translateAgentReplyManually(
-                                                    raw = rawText,
-                                                    messageId = msgId,
-                                                    cascadeId = cid
-                                                )
-                                                if (!tr.isNullOrBlank()) {
-                                                    translatedAgentContent = tr
-                                                    showOriginalAgentContent = false
-                                                } else {
-                                                    Toast.makeText(context, "翻译失败，请稍后重试".loc, Toast.LENGTH_SHORT).show()
-                                                }
-                                            } finally {
-                                                isTranslatingAgentContent = false
-                                            }
-                                        }
-                                    }
-                                )
-                                HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
-                            }
                             if (onInsertToParentClick != null) {
                                 DropdownMenuItem(
                                     text = { Text("插入主对话".loc) },
