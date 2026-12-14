@@ -13,6 +13,11 @@ import ObjectiveC.runtime
 /// Wrapping programmatic pops in SwiftUI's public `Transaction(disablesAnimations = true)` on
 /// iPhone Duo (or any iOS 27.1+ portrait window with an active side vertical bar safe-area inset)
 /// bypasses `_UINavigationParallaxTransition` cleanly without affecting regular iPhones or split mode.
+///
+/// To preserve a natural backward transition without ever re-entering UIKit's parallax animator or
+/// triggering layout on the incoming view, `performPop` captures a GPU-side snapshot of the active
+/// window (`afterScreenUpdates: false`, zero layout pass), performs the non-animated SwiftUI pop
+/// underneath, and slides the snapshot off-screen with a lightweight CoreAnimation transform.
 enum NavigationPopWorkaround {
     private static let hardwareModelIdentifier: String = {
         #if targetEnvironment(simulator)
@@ -31,15 +36,36 @@ enum NavigationPopWorkaround {
     /// True on iPhone Duo (`iPhone19,4`) hardware or iPhone Duo Simulator.
     static let isPhoneDuoHardware: Bool = (hardwareModelIdentifier == "iPhone19,4")
 
+    private struct PopOverlay {
+        let container: UIView
+        let scrim: UIView
+        let card: UIView
+        let exitTranslationX: CGFloat
+        let reduceMotion: Bool
+    }
+
     @MainActor
-    private static func hasActivePortraitVerticalBarSafeAreaInset() -> Bool {
-        guard #available(iOS 27.1, *) else { return false }
+    private static weak var activeOverlayContainer: UIView?
+
+    @MainActor
+    private static var activeAnimator: UIViewPropertyAnimator?
+
+    @MainActor
+    private static var activeCleanupWorkItem: DispatchWorkItem?
+
+    @MainActor
+    private static func activeKeyWindow() -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let activeWindow = scenes
+        return scenes
             .first(where: { $0.activationState == .foregroundActive })?
             .windows.first(where: \.isKeyWindow)
             ?? scenes.flatMap(\.windows).first(where: \.isKeyWindow)
-        guard let window = activeWindow else { return false }
+    }
+
+    @MainActor
+    private static func hasActivePortraitVerticalBarSafeAreaInset() -> Bool {
+        guard #available(iOS 27.1, *) else { return false }
+        guard let window = activeKeyWindow() else { return false }
         // In portrait, regular iPhones/iPads have zero horizontal safe-area insets;
         // iOS 27.1+ vertical side-bar windows (e.g. iPhone Duo outer screen) reserve ~84pt on one side.
         guard window.bounds.height > window.bounds.width else { return false }
@@ -53,13 +79,161 @@ enum NavigationPopWorkaround {
         return isPhoneDuoHardware || hasActivePortraitVerticalBarSafeAreaInset()
     }
 
+    /// Immediately removes any in-flight snapshot pop overlay (e.g., if a push, modal, or fold change starts).
     @MainActor
-    static func performPop(usesSplitLayout: Bool, _ action: () -> Void) {
+    static func cancelActiveTransition() {
+        activeCleanupWorkItem?.cancel()
+        activeCleanupWorkItem = nil
+        if let animator = activeAnimator {
+            animator.stopAnimation(true)
+            activeAnimator = nil
+        }
+        if let container = activeOverlayContainer {
+            container.layer.removeAllAnimations()
+            container.subviews.forEach { $0.layer.removeAllAnimations() }
+            container.removeFromSuperview()
+            activeOverlayContainer = nil
+        }
+    }
+
+    @MainActor
+    private static func preparePopOverlay() -> PopOverlay? {
+        guard let window = activeKeyWindow(),
+              window.bounds.width >= 1,
+              window.bounds.height >= 1,
+              window.rootViewController?.presentedViewController == nil else {
+            return nil
+        }
+        // `afterScreenUpdates: false` reuses the already-composited GPU buffer with zero UIKit layout pass.
+        guard let snapshot = window.snapshotView(afterScreenUpdates: false) else {
+            return nil
+        }
+
+        let bounds = window.bounds
+        let safeInsets = window.safeAreaInsets
+        let hasVerticalSideBar = bounds.height > bounds.width && max(safeInsets.left, safeInsets.right) >= 60
+        let clipRect: CGRect = {
+            guard hasVerticalSideBar else { return bounds }
+            let width = bounds.width - safeInsets.left - safeInsets.right
+            guard width >= 1 else { return bounds }
+            return CGRect(x: safeInsets.left, y: 0, width: width, height: bounds.height)
+        }()
+
+        let isRTL = window.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+
+        let container = UIView(frame: clipRect)
+        container.backgroundColor = .clear
+        container.isUserInteractionEnabled = false
+        container.clipsToBounds = true
+        container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+
+        let scrim = UIView(frame: container.bounds)
+        scrim.backgroundColor = UIColor.black.withAlphaComponent(reduceMotion ? 0.0 : 0.14)
+        scrim.isUserInteractionEnabled = false
+        scrim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(scrim)
+
+        let card = UIView(frame: container.bounds)
+        card.backgroundColor = .clear
+        card.isUserInteractionEnabled = false
+        card.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+
+        let snapshotClip = UIView(frame: card.bounds)
+        snapshotClip.backgroundColor = .clear
+        snapshotClip.isUserInteractionEnabled = false
+        snapshotClip.clipsToBounds = true
+        snapshotClip.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+
+        snapshot.frame = CGRect(
+            x: -clipRect.minX,
+            y: -clipRect.minY,
+            width: bounds.width,
+            height: bounds.height
+        )
+        snapshot.isUserInteractionEnabled = false
+        snapshotClip.addSubview(snapshot)
+        card.addSubview(snapshotClip)
+
+        if !reduceMotion {
+            card.layer.shadowColor = UIColor.black.cgColor
+            card.layer.shadowOpacity = 0.22
+            card.layer.shadowRadius = 12
+            card.layer.shadowOffset = CGSize(width: isRTL ? 4 : -4, height: 0)
+            card.layer.shadowPath = UIBezierPath(rect: card.bounds).cgPath
+        }
+
+        container.addSubview(card)
+        window.addSubview(container)
+        activeOverlayContainer = container
+
+        return PopOverlay(
+            container: container,
+            scrim: scrim,
+            card: card,
+            exitTranslationX: isRTL ? -clipRect.width : clipRect.width,
+            reduceMotion: reduceMotion
+        )
+    }
+
+    @MainActor
+    private static func animatePopOverlay(_ overlay: PopOverlay) {
+        let container = overlay.container
+        let cleanup: () -> Void = {
+            MainActor.assumeIsolated {
+                guard activeOverlayContainer === container else { return }
+                cancelActiveTransition()
+            }
+        }
+
+        // Hard safety net in case UIKit drops the animation completion (e.g. app backgrounded mid-flight).
+        let safetyItem = DispatchWorkItem(block: cleanup)
+        activeCleanupWorkItem = safetyItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: safetyItem)
+
+        let animator: UIViewPropertyAnimator
+        if overlay.reduceMotion {
+            animator = UIViewPropertyAnimator(duration: 0.18, curve: .easeOut) {
+                overlay.card.alpha = 0
+                overlay.scrim.alpha = 0
+            }
+        } else {
+            let timing = UICubicTimingParameters(
+                controlPoint1: CGPoint(x: 0.22, y: 0.84),
+                controlPoint2: CGPoint(x: 0.36, y: 1.0)
+            )
+            animator = UIViewPropertyAnimator(duration: 0.32, timingParameters: timing)
+            animator.addAnimations {
+                overlay.card.transform = CGAffineTransform(translationX: overlay.exitTranslationX, y: 0)
+                overlay.scrim.alpha = 0
+            }
+        }
+        animator.isUserInteractionEnabled = true
+        animator.addCompletion { _ in
+            cleanup()
+        }
+        activeAnimator = animator
+        animator.startAnimation()
+    }
+
+    @MainActor
+    static func performPop(
+        usesSplitLayout: Bool,
+        animateVisualFallback: Bool = true,
+        _ action: () -> Void
+    ) {
         if shouldDisableAnimatedPop(usesSplitLayout: usesSplitLayout) {
+            cancelActiveTransition()
+            let overlay = animateVisualFallback ? preparePopOverlay() : nil
+
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) {
                 action()
+            }
+
+            if let overlay {
+                animatePopOverlay(overlay)
             }
         } else {
             action()

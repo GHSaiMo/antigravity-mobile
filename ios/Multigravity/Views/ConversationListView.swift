@@ -656,6 +656,9 @@ public struct ConversationListView: View {
             }
         }
         .onChange(of: navigationPath) { oldPath, newPath in
+            if newPath.count > oldPath.count {
+                NavigationPopWorkaround.cancelActiveTransition()
+            }
             let viewingId = newPath.last?.id
             PushNotificationManager.shared.activeViewingCascadeId = viewingId
             if let viewingId, !viewingId.isEmpty {
@@ -723,6 +726,7 @@ public struct ConversationListView: View {
         .onChange(of: hasBlockingModalPresented) { oldBlocked, isBlocked in
             PushNotificationManager.shared.hasBlockingModalPresented = isBlocked
             if isBlocked {
+                NavigationPopWorkaround.cancelActiveTransition()
                 dismissHomeDiscoveryTooltips()
             } else if oldBlocked && navigationPath.isEmpty {
                 // 额度/分享等 Sheet 关闭回到安静列表页时，顺势承接挂起的高爽点弹窗（如 Token 报告导出）
@@ -866,6 +870,7 @@ public struct ConversationListView: View {
             }
         }
         .onChange(of: usesSplitLayout) { _, isSplit in
+            NavigationPopWorkaround.cancelActiveTransition()
             if isSplit {
                 lastReturnedConversationID = nil
             }
@@ -1263,7 +1268,10 @@ public struct ConversationListView: View {
 
     private func clearNavigationPathSafely() {
         guard !navigationPath.isEmpty else { return }
-        NavigationPopWorkaround.performPop(usesSplitLayout: usesSplitLayout) {
+        NavigationPopWorkaround.performPop(
+            usesSplitLayout: usesSplitLayout,
+            animateVisualFallback: false
+        ) {
             navigationPath = []
         }
     }
