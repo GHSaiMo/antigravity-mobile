@@ -40,6 +40,13 @@ import java.io.File
 import java.net.URLEncoder
 import java.util.Locale
 
+enum class DictationTriggerSource {
+    NONE,
+    VOICE_BUTTON,
+    INPUT_BOX,
+    INLINE_MIC
+}
+
 class AudioDictationManager(private val apiClient: ApiClient) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -68,6 +75,22 @@ class AudioDictationManager(private val apiClient: ApiClient) {
     private val _isFinalizing = MutableStateFlow(false)
     val isFinalizing: StateFlow<Boolean> = _isFinalizing.asStateFlow()
 
+    private val _triggerSource = MutableStateFlow(DictationTriggerSource.NONE)
+    val triggerSource: StateFlow<DictationTriggerSource> = _triggerSource.asStateFlow()
+
+    private val _isHoldToTalkActive = MutableStateFlow(false)
+    val isHoldToTalkActive: StateFlow<Boolean> = _isHoldToTalkActive.asStateFlow()
+
+    private val _isCancellingHold = MutableStateFlow(false)
+    val isCancellingHold: StateFlow<Boolean> = _isCancellingHold.asStateFlow()
+
+    fun setCancellingHold(cancelling: Boolean) {
+        if (_isCancellingHold.value != cancelling) {
+            _isCancellingHold.value = cancelling
+        }
+    }
+
+    private var initialRawText: String = ""
     private var committedText: String = ""
     private var currentInterim: String = ""
 
@@ -78,6 +101,8 @@ class AudioDictationManager(private val apiClient: ApiClient) {
     fun start(
         cascadeId: String,
         initialText: String = "",
+        triggerSource: DictationTriggerSource = DictationTriggerSource.VOICE_BUTTON,
+        isHoldToTalk: Boolean = false,
         onTranscriptUpdate: (String) -> Unit,
         onError: (String) -> Unit
     ) {
@@ -88,6 +113,7 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         }
         val gen = synchronized(stateLock) {
             sessionGeneration += 1L
+            initialRawText = initialText
             committedText = initialText.trim()
             currentInterim = ""
             onTranscriptCallback = onTranscriptUpdate
@@ -132,6 +158,9 @@ class AudioDictationManager(private val apiClient: ApiClient) {
             audioRecord = record
             audioRecordReleased = releasedFlag
         }
+        _triggerSource.value = triggerSource
+        _isHoldToTalkActive.value = isHoldToTalk
+        _isCancellingHold.value = false
         _isDictating.value = true
         _isFinalizing.value = false
 
@@ -252,6 +281,8 @@ class AudioDictationManager(private val apiClient: ApiClient) {
 
     private fun stopAudioCaptureOnly() {
         _isDictating.value = false
+        _isHoldToTalkActive.value = false
+        _isCancellingHold.value = false
         val rec: AudioRecord?
         val releasedFlag: AtomicBoolean
         val job: Job?
@@ -298,6 +329,9 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         finalizeJob?.cancel()
         finalizeJob = null
         _isFinalizing.value = false
+        _triggerSource.value = DictationTriggerSource.NONE
+        _isHoldToTalkActive.value = false
+        _isCancellingHold.value = false
         try {
             wsToClose?.close(1000, "done")
         } catch (_: Exception) {}
@@ -317,6 +351,40 @@ class AudioDictationManager(private val apiClient: ApiClient) {
             onTranscriptCallback = null
         }
         scope.cancel()
+    }
+
+    fun cancel() {
+        val restoreText: String
+        val callback: ((String) -> Unit)?
+        val wsToClose: WebSocket?
+        val deferredToComplete: CompletableDeferred<String>?
+        synchronized(stateLock) {
+            sessionGeneration += 1L
+            restoreText = initialRawText
+            committedText = restoreText.trim()
+            currentInterim = ""
+            callback = onTranscriptCallback
+            wsToClose = webSocket
+            webSocket = null
+            deferredToComplete = finalizationDeferred
+            finalizationDeferred = null
+        }
+        stopAudioCaptureOnly()
+        finalizeJob?.cancel()
+        finalizeJob = null
+        _isFinalizing.value = false
+        _triggerSource.value = DictationTriggerSource.NONE
+        _isHoldToTalkActive.value = false
+        _isCancellingHold.value = false
+        try {
+            wsToClose?.close(1000, "cancelled")
+        } catch (_: Exception) {}
+        if (callback != null && !isDisposed) {
+            runOnMain {
+                if (!isDisposed) callback.invoke(restoreText)
+            }
+        }
+        deferredToComplete?.complete(restoreText)
     }
 
     fun stop() {

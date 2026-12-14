@@ -3264,55 +3264,350 @@
     // --- 6. Long-Press Right Voice Button -> Streaming Dictation ---
     bindDictationLongPress() {
       const btn = document.getElementById("btn-send");
-      if (!btn) return;
-      let timer = 0;
-      let holding = false;
-      let startX = 0;
-      let startY = 0;
+      if (btn) {
+        let timer = 0;
+        let holding = false;
+        let startX = 0;
+        let startY = 0;
 
-      const canDictate = () => {
-        const inputEl = document.getElementById("chat-input");
-        const hasText = inputEl && inputEl.value.trim().length > 0;
-        const isRunning = typeof isCascadeRunning === "function" && isCascadeRunning(activeCascadeId);
-        return !hasText && !isRunning;
-      };
+        const canDictate = () => {
+          const inputEl = document.getElementById("chat-input");
+          const hasText = inputEl && inputEl.value.trim().length > 0;
+          const isRunning = typeof isCascadeRunning === "function" && isCascadeRunning(activeCascadeId);
+          return !hasText && !isRunning;
+        };
 
-      btn.addEventListener("touchstart", (e) => {
-        if (!canDictate()) return;
-        holding = false;
-        const touch = e.touches && e.touches[0];
-        startX = touch ? touch.clientX : 0;
-        startY = touch ? touch.clientY : 0;
-        timer = setTimeout(() => {
-          holding = true;
-          this.startDictation();
-        }, 450);
-      }, { passive: true });
-      btn.addEventListener("touchmove", (e) => {
-        if (!timer || holding) return;
-        const touch = e.touches && e.touches[0];
-        if (!touch) return;
-        if (Math.hypot(touch.clientX - startX, touch.clientY - startY) > 12) {
+        btn.addEventListener("touchstart", (e) => {
+          if (!canDictate()) return;
+          holding = false;
+          const touch = e.touches && e.touches[0];
+          startX = touch ? touch.clientX : 0;
+          startY = touch ? touch.clientY : 0;
+          timer = setTimeout(() => {
+            holding = true;
+            this.startDictation({ source: "voice_btn", isHold: true });
+          }, 450);
+        }, { passive: true });
+        btn.addEventListener("touchmove", (e) => {
+          if (!timer || holding) return;
+          const touch = e.touches && e.touches[0];
+          if (!touch) return;
+          if (Math.hypot(touch.clientX - startX, touch.clientY - startY) > 12) {
+            clearTimeout(timer);
+            timer = 0;
+          }
+        }, { passive: true });
+        btn.addEventListener("touchend", () => {
           clearTimeout(timer);
           timer = 0;
-        }
-      }, { passive: true });
-      btn.addEventListener("touchend", () => {
-        clearTimeout(timer);
-        timer = 0;
-        if (holding) {
-          holding = false;
+          if (holding) {
+            holding = false;
+            this.stopDictation();
+          }
+        });
+        btn.addEventListener("touchcancel", () => {
+          clearTimeout(timer);
+          timer = 0;
+          if (holding) {
+            holding = false;
+            this.stopDictation();
+          }
+        });
+      }
+
+      this._bindWeChatHoldVoiceUi();
+      this.syncHoldVoiceUi();
+    },
+
+    _bindWeChatHoldVoiceUi() {
+      const overlay = document.getElementById("hold-voice-overlay");
+      const chatInput = document.getElementById("chat-input");
+      const inlineMic = document.getElementById("btn-inline-mic");
+      const expandMic = document.getElementById("btn-expand-mic");
+      const doneBtn = document.getElementById("btn-dictation-done");
+
+      if (doneBtn && !doneBtn.dataset.boundDictateDone) {
+        doneBtn.dataset.boundDictateDone = "1";
+        doneBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
           this.stopDictation();
-        }
-      });
-      btn.addEventListener("touchcancel", () => {
-        clearTimeout(timer);
-        timer = 0;
-        if (holding) {
-          holding = false;
-          this.stopDictation();
-        }
-      });
+        });
+      }
+
+      if (overlay && chatInput && !overlay.dataset.boundHoldVoice) {
+        overlay.dataset.boundHoldVoice = "1";
+        let activePointerId = null;
+        let startX = 0;
+        let startY = 0;
+        let holdTimer = 0;
+        let triggeredHold = false;
+        let movedBeforeTrigger = false;
+
+        const clearHoldTimer = () => {
+          if (holdTimer) {
+            clearTimeout(holdTimer);
+            holdTimer = 0;
+          }
+        };
+
+        overlay.addEventListener("contextmenu", (e) => e.preventDefault());
+
+        overlay.addEventListener("pointerdown", (e) => {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          if (activePointerId !== null) return;
+          activePointerId = e.pointerId;
+          startX = e.clientX;
+          startY = e.clientY;
+          triggeredHold = false;
+          movedBeforeTrigger = false;
+          clearHoldTimer();
+          try { overlay.setPointerCapture?.(e.pointerId); } catch (_) {}
+          holdTimer = setTimeout(() => {
+            holdTimer = 0;
+            if (activePointerId === null || movedBeforeTrigger) return;
+            triggeredHold = true;
+            this._inputBoxHoldActive = true;
+            this.startDictation({ source: "input_box", isHold: true });
+          }, 280);
+        });
+
+        overlay.addEventListener("pointermove", (e) => {
+          if (e.pointerId !== activePointerId) return;
+          const dx = e.clientX - startX;
+          const dy = e.clientY - startY;
+          if (!triggeredHold) {
+            if (Math.hypot(dx, dy) > 16) {
+              movedBeforeTrigger = true;
+              clearHoldTimer();
+            }
+          } else {
+            const shouldCancel = dy < -44;
+            if (this._dictateCancelling !== shouldCancel) {
+              this._dictateCancelling = shouldCancel;
+              triggerHaptic?.("light");
+              this.syncDictationVisuals();
+            }
+          }
+        });
+
+        const finishOverlayGesture = (e, cancelledBySystem) => {
+          if (e.pointerId !== activePointerId) return;
+          activePointerId = null;
+          clearHoldTimer();
+          try { overlay.releasePointerCapture?.(e.pointerId); } catch (_) {}
+          const wasHold = triggeredHold || (this.isDictating && this._dictateSource === "input_box");
+          const wasMoved = movedBeforeTrigger;
+          const shouldCancel = this._dictateCancelling;
+          triggeredHold = false;
+          movedBeforeTrigger = false;
+          this._inputBoxHoldActive = false;
+
+          if (wasHold) {
+            if (shouldCancel) {
+              this.cancelDictation();
+            } else {
+              this.stopDictation();
+            }
+          } else if (!cancelledBySystem && !wasMoved) {
+            overlay.classList.add("hidden");
+            chatInput.focus();
+            this.syncHoldVoiceUi();
+          } else {
+            this.syncHoldVoiceUi();
+          }
+        };
+
+        overlay.addEventListener("pointerup", (e) => finishOverlayGesture(e, false));
+        overlay.addEventListener("pointercancel", (e) => finishOverlayGesture(e, true));
+      }
+
+      if (inlineMic && !inlineMic.dataset.boundInlineMic) {
+        inlineMic.dataset.boundInlineMic = "1";
+        let activePointerId = null;
+        let startY = 0;
+        let holdTimer = 0;
+        let triggeredHold = false;
+        let wasAlreadyDictating = false;
+        let suppressNextClick = false;
+
+        inlineMic.addEventListener("contextmenu", (e) => e.preventDefault());
+
+        inlineMic.addEventListener("pointerdown", (e) => {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (activePointerId !== null) return;
+          activePointerId = e.pointerId;
+          startY = e.clientY;
+          triggeredHold = false;
+          wasAlreadyDictating = !!this.isDictating;
+          if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; }
+          try { inlineMic.setPointerCapture?.(e.pointerId); } catch (_) {}
+          if (!wasAlreadyDictating) {
+            holdTimer = setTimeout(() => {
+              holdTimer = 0;
+              if (activePointerId === null) return;
+              triggeredHold = true;
+              this.startDictation({ source: "inline_mic", isHold: true });
+            }, 280);
+          }
+        });
+
+        inlineMic.addEventListener("pointermove", (e) => {
+          if (e.pointerId !== activePointerId || !triggeredHold) return;
+          const shouldCancel = (e.clientY - startY) < -44;
+          if (this._dictateCancelling !== shouldCancel) {
+            this._dictateCancelling = shouldCancel;
+            triggerHaptic?.("light");
+            this.syncDictationVisuals();
+          }
+        });
+
+        const finishMicGesture = (e, cancelledBySystem) => {
+          if (e.pointerId !== activePointerId) return;
+          activePointerId = null;
+          if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; }
+          try { inlineMic.releasePointerCapture?.(e.pointerId); } catch (_) {}
+          const wasHold = triggeredHold;
+          const shouldCancel = this._dictateCancelling;
+          triggeredHold = false;
+          suppressNextClick = true;
+          setTimeout(() => { suppressNextClick = false; }, 320);
+
+          if (wasHold) {
+            if (shouldCancel) {
+              this.cancelDictation();
+            } else {
+              this.stopDictation();
+            }
+          } else if (!cancelledBySystem) {
+            if (wasAlreadyDictating || this.isDictating) {
+              this.stopDictation();
+            } else {
+              this.startDictation({ source: "inline_mic", isHold: false });
+            }
+          }
+        };
+
+        inlineMic.addEventListener("pointerup", (e) => finishMicGesture(e, false));
+        inlineMic.addEventListener("pointercancel", (e) => finishMicGesture(e, true));
+        inlineMic.addEventListener("click", (e) => {
+          if (suppressNextClick) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          e.preventDefault();
+          e.stopPropagation();
+          if (this.isDictating) {
+            this.stopDictation();
+          } else {
+            this.startDictation({ source: "inline_mic", isHold: false });
+          }
+        });
+      }
+
+      if (expandMic && !expandMic.dataset.boundExpandMic) {
+        expandMic.dataset.boundExpandMic = "1";
+        expandMic.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (this.isDictating) {
+            this.stopDictation();
+          } else {
+            this.startDictation({ source: "inline_mic", isHold: false });
+          }
+        });
+      }
+    },
+
+    syncDictationVisuals() {
+      const tr = (s) => (typeof t === "function" ? t(s) : s);
+      const statusBar = document.getElementById("dictation-status-bar");
+      const statusText = document.getElementById("dictation-status-text");
+      const doneBtn = document.getElementById("btn-dictation-done");
+      const wrapper = document.querySelector(".ios-input-bar .textfield-wrapper");
+      const inlineMic = document.getElementById("btn-inline-mic");
+      const expandMic = document.getElementById("btn-expand-mic");
+      const isDict = !!this.isDictating;
+      const isCancelling = isDict && !!this._dictateCancelling;
+      const isInputHold = (isDict && this._dictateSource === "input_box") || !!this._inputBoxHoldActive;
+      const isInlineMicActive = isDict && this._dictateSource === "inline_mic";
+
+      if (statusBar) {
+        statusBar.classList.toggle("hidden", !isDict);
+        statusBar.classList.toggle("is-cancelling", isCancelling);
+      }
+      if (statusText && isDict) {
+        statusText.textContent = isCancelling
+          ? tr("松手取消本次语音")
+          : (this._dictateIsHold ? tr("正在转文字，松手完成 · 上滑取消") : tr("按住流式听写中，松开结束..."));
+      }
+      if (doneBtn) {
+        doneBtn.textContent = tr("完成");
+      }
+      if (wrapper) {
+        wrapper.classList.toggle("is-hold-dictating", isInputHold);
+        wrapper.classList.toggle("is-hold-cancelling", isInputHold && isCancelling);
+      }
+      if (inlineMic) {
+        inlineMic.classList.toggle("is-dictating", isInlineMicActive);
+        inlineMic.classList.toggle("is-cancelling", isInlineMicActive && isCancelling);
+        inlineMic.setAttribute("aria-pressed", isInlineMicActive ? "true" : "false");
+        const micSvg = inlineMic.querySelector(".icon-mic");
+        const cancelSvg = inlineMic.querySelector(".icon-mic-cancel");
+        if (micSvg) micSvg.classList.toggle("hidden", isInlineMicActive && isCancelling);
+        if (cancelSvg) cancelSvg.classList.toggle("hidden", !(isInlineMicActive && isCancelling));
+      }
+      if (expandMic) {
+        expandMic.classList.toggle("is-dictating", isInlineMicActive);
+        expandMic.setAttribute("aria-pressed", isInlineMicActive ? "true" : "false");
+      }
+    },
+
+    syncHoldVoiceUi() {
+      const tr = (s) => (typeof t === "function" ? t(s) : s);
+      const chatInput = document.getElementById("chat-input");
+      const wrapper = chatInput?.closest?.(".textfield-wrapper");
+      const overlay = document.getElementById("hold-voice-overlay");
+      const inlineMic = document.getElementById("btn-inline-mic");
+      const expandMic = document.getElementById("btn-expand-mic");
+      if (!chatInput || !wrapper) return;
+
+      const voiceEnabled = typeof WebVoiceCallManager !== "undefined" && WebVoiceCallManager.isVoiceModeEnabled();
+      const inVoiceCall = typeof WebVoiceCallManager !== "undefined" && WebVoiceCallManager.isInCall;
+      const isFocused = document.activeElement === chatInput;
+      const isEmpty = !chatInput.value;
+      const isInputHold = !!this._inputBoxHoldActive || (this.isDictating && this._dictateSource === "input_box");
+      const isHoldReady = voiceEnabled && !inVoiceCall && !isFocused && isEmpty;
+      const showOverlay = isHoldReady || isInputHold;
+      const showInlineMic = voiceEnabled && !inVoiceCall && !isInputHold && (isFocused || !isEmpty || (this.isDictating && this._dictateSource === "inline_mic"));
+
+      wrapper.classList.toggle("hold-voice-ready", isHoldReady);
+      wrapper.classList.toggle("has-inline-mic", showInlineMic);
+      if (overlay) {
+        overlay.classList.toggle("hidden", !showOverlay);
+        overlay.setAttribute("aria-label", tr("可按住 转文字"));
+      }
+      if (inlineMic) {
+        inlineMic.classList.toggle("hidden", !showInlineMic);
+        const micLabel = tr("语音输入");
+        inlineMic.title = micLabel;
+        inlineMic.setAttribute("aria-label", micLabel);
+      }
+      if (expandMic) {
+        expandMic.classList.toggle("hidden", !(voiceEnabled && !inVoiceCall));
+        const micLabel = tr("语音输入");
+        expandMic.title = micLabel;
+        expandMic.setAttribute("aria-label", micLabel);
+      }
+
+      const targetPlaceholder = isHoldReady ? tr("可按住 转文字") : tr("发送对 Agent 的指令...");
+      if (chatInput.placeholder !== targetPlaceholder) {
+        chatInput.placeholder = targetPlaceholder;
+      }
+      this.syncDictationVisuals();
     },
 
     _joinDictationText(base, append) {
@@ -3350,7 +3645,7 @@
       return i16;
     },
 
-    async startDictation() {
+    async startDictation({ source = "voice_btn", isHold = false } = {}) {
       if (this.isDictating) return;
       if (this._dictateCloseTimer) {
         clearTimeout(this._dictateCloseTimer);
@@ -3359,12 +3654,19 @@
       try { this.dictateWs?.close(); } catch (_) {}
       this.dictateWs = null;
 
+      const inputEl = document.getElementById("chat-input");
+      this._dictateInitialRaw = inputEl ? inputEl.value : "";
+      this._dictateSource = source;
+      this._dictateIsHold = !!isHold;
+      this._dictateCancelling = false;
       this.isDictating = true;
       const gen = (this._dictateGen = (this._dictateGen || 0) + 1);
-      triggerHaptic?.("medium");
-      showToast?.("🎙️ 正在聆听实时听写（松开结束）…", 10000);
-      const btn = document.getElementById("btn-send");
-      btn?.classList.add("dictating");
+      triggerHaptic?.(isHold ? "heavy" : "medium");
+      if (source === "voice_btn") {
+        const btn = document.getElementById("btn-send");
+        btn?.classList.add("dictating");
+      }
+      this.syncHoldVoiceUi();
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: 16000 } });
@@ -3383,13 +3685,18 @@
         const ws = new WebSocket(`${proto}//${location.host}/gateway/audio/dictate?cascadeId=${encodeURIComponent(activeCascadeId || "")}&mimeType=${encodeURIComponent("audio/pcm;rate=16000")}${ticketParam}`);
         this.dictateWs = ws;
 
-        const inputEl = document.getElementById("chat-input");
         this._dictateCommitted = inputEl ? inputEl.value.trim() : "";
         this._dictateInterim = "";
         const applyTranscript = (full) => {
           if (!inputEl) return;
           inputEl.value = full;
           inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+          const expandTa = document.getElementById("composer-expand-textarea");
+          const expandOverlay = document.getElementById("composer-expand-overlay");
+          if (expandTa && expandOverlay && !expandOverlay.classList.contains("hidden") && expandTa.value !== full) {
+            expandTa.value = full;
+            expandTa.dispatchEvent(new Event("input", { bubbles: true }));
+          }
         };
 
         ws.onmessage = (ev) => {
@@ -3472,12 +3779,37 @@
       }
     },
 
-    stopDictation({ immediate = false } = {}) {
-      if (!this.isDictating && !this.dictateWs && !this.dictateStream && !this.dictateCtx) return;
+    cancelDictation() {
+      const restoreRaw = typeof this._dictateInitialRaw === "string" ? this._dictateInitialRaw : "";
+      this._dictateGen = (this._dictateGen || 0) + 1;
+      this._dictateInterim = "";
+      this._dictateCommitted = restoreRaw.trim();
+      this.stopDictation({ immediate: true, cancelled: true });
+      const inputEl = document.getElementById("chat-input");
+      if (inputEl && inputEl.value !== restoreRaw) {
+        inputEl.value = restoreRaw;
+        inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      const expandTa = document.getElementById("composer-expand-textarea");
+      const expandOverlay = document.getElementById("composer-expand-overlay");
+      if (expandTa && expandOverlay && !expandOverlay.classList.contains("hidden") && expandTa.value !== restoreRaw) {
+        expandTa.value = restoreRaw;
+        expandTa.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      this.syncHoldVoiceUi();
+    },
+
+    stopDictation({ immediate = false, cancelled = false } = {}) {
+      if (!this.isDictating && !this.dictateWs && !this.dictateStream && !this.dictateCtx && !this._inputBoxHoldActive) return;
       const wasDictating = this.isDictating;
       this.isDictating = false;
+      this._inputBoxHoldActive = false;
+      this._dictateSource = "none";
+      this._dictateIsHold = false;
+      this._dictateCancelling = false;
       document.getElementById("btn-send")?.classList.remove("dictating");
-      if (wasDictating && !immediate) {
+      this.syncHoldVoiceUi();
+      if (wasDictating && !immediate && !cancelled) {
         showToast?.("听写结束，可编辑后发送", 1200);
       }
       try { this.dictateCtx?.close(); } catch (_) {}

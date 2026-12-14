@@ -118,12 +118,17 @@ extension ChatView {
         }
     }
 
-    private func handleStartDictation() {
+    private func handleStartDictation(
+        source: DictationTriggerSource = .voiceButton,
+        isHoldToTalk: Bool = false
+    ) {
         if let gwUrl = AppSettings.shared.gatewayURL {
             dictationManager.start(
                 cascadeId: viewModel.cascadeId,
                 baseURL: gwUrl,
                 initialText: viewModel.inputText,
+                triggerSource: source,
+                isHoldToTalk: isHoldToTalk,
                 onTranscriptUpdate: { fullText in
                     viewModel.inputText = fullText
                 },
@@ -497,7 +502,7 @@ extension ChatView {
             }
 
             if dictationManager.isDictating {
-                DictationActiveBar {
+                DictationActiveBar(dictationManager: dictationManager) {
                     dictationManager.stop()
                 }
             }
@@ -547,7 +552,7 @@ extension ChatView {
             }
 
             if dictationManager.isDictating {
-                DictationActiveBar {
+                DictationActiveBar(dictationManager: dictationManager) {
                     dictationManager.stop()
                 }
             }
@@ -679,11 +684,14 @@ extension ChatView {
                 // 2. Multiline Text Area + Unclipped Conditional Fullscreen Button (全屏在字多才出现)
                 ChatFloatingInputTextRow(
                     viewModel: viewModel,
+                    voiceCall: voiceCall,
+                    dictationManager: dictationManager,
                     isInputFocused: $isInputFocused,
                     isInputExpanded: $isInputExpanded,
                     isSlashPickerDismissed: $isSlashPickerDismissed,
                     hasTopAttachments: !viewModel.selectedImageData.isEmpty || !viewModel.selectedFiles.isEmpty || !viewModel.selectedContextItems.isEmpty,
-                    onPasteImages: { images in handlePickedImages(images) }
+                    onPasteImages: { images in handlePickedImages(images) },
+                    onStartDictation: handleStartDictation
                 )
                 .clipped()
                 .zIndex(1)
@@ -877,6 +885,7 @@ extension ChatView {
                         viewModel: viewModel,
                         voiceCall: voiceCall,
                         dictationManager: dictationManager,
+                        isInputFocused: isInputFocused,
                         onSend: handleSend,
                         onCancel: handleCancel,
                         onStartVoiceCall: handleStartVoiceCall,
@@ -1060,14 +1069,14 @@ private struct ChatComposerActionButton: View {
     let onSend: () -> Void
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
-    let onStartDictation: () -> Void
+    let onStartDictation: (DictationTriggerSource, Bool) -> Void
 
     var body: some View {
         let diameter: CGFloat = compact ? 36 : 44
         let arrowSize: CGFloat = compact ? 15.5 : 18
         let stopSize: CGFloat = compact ? 13 : 15
 
-        let showVoiceModeButton = dictationManager.isDictating
+        let showVoiceModeButton = (dictationManager.isDictating && dictationManager.triggerSource == .voiceButton)
             || (!voiceCall.isInCall
                 && !hasSendableDraft
                 && !viewModel.isSending
@@ -1079,9 +1088,9 @@ private struct ChatComposerActionButton: View {
             // 瞬间卸载按钮换上发送键，导致 DragGesture.onEnded 失火、松手后 DictationActiveBar 滞留。
             VoiceModeButton(
                 diameter: diameter,
-                isDictating: dictationManager.isDictating,
+                isDictating: dictationManager.isDictating && dictationManager.triggerSource == .voiceButton,
                 onStartVoiceCall: onStartVoiceCall,
-                onStartDictation: onStartDictation,
+                onStartDictation: { onStartDictation(.voiceButton, true) },
                 onStopDictation: {
                     if dictationManager.isDictating {
                         dictationManager.stop()
@@ -1365,10 +1374,11 @@ private struct ChatComposerBottomTrailingCluster: View {
     @Bindable var viewModel: ChatViewModel
     var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
+    let isInputFocused: Bool
     let onSend: () -> Void
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
-    let onStartDictation: () -> Void
+    let onStartDictation: (DictationTriggerSource, Bool) -> Void
 
     private var hasSendableDraft: Bool {
         !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1384,21 +1394,23 @@ private struct ChatComposerBottomTrailingCluster: View {
             || !hasSendableDraft
     }
 
+    private var showInlineMicButton: Bool {
+        let isHoldingInputBox = dictationManager.isDictating && dictationManager.triggerSource == .inputBox
+        let isHoldingVoiceBtn = dictationManager.isDictating && dictationManager.triggerSource == .voiceButton
+        return AppSettings.shared.enableVoiceMode
+            && !voiceCall.isInCall
+            && !isHoldingInputBox
+            && !isHoldingVoiceBtn
+            && (hasSendableDraft || isInputFocused || dictationManager.triggerSource == .inlineMic)
+    }
+
     var body: some View {
         HStack(spacing: 8) {
-            if hasSendableDraft && AppSettings.shared.enableVoiceMode && !dictationManager.isDictating && !voiceCall.isInCall {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onStartDictation()
-                } label: {
-                    Image(systemName: "mic")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 30, height: 30)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "语音输入"))
+            if showInlineMicButton {
+                InlineMicDictationButton(
+                    dictationManager: dictationManager,
+                    onStartDictation: onStartDictation
+                )
             }
 
             ChatComposerActionButton(
@@ -1415,6 +1427,7 @@ private struct ChatComposerBottomTrailingCluster: View {
             )
         }
         .animation(.easeInOut(duration: 0.18), value: hasSendableDraft)
+        .animation(.easeInOut(duration: 0.18), value: isInputFocused)
         .animation(.easeInOut(duration: 0.2), value: viewModel.isActivelyRunning)
         .animation(.easeInOut(duration: 0.2), value: voiceCall.isInCall)
     }
@@ -1506,7 +1519,9 @@ private struct ChatClassicInputTextAndSendRow: View {
     let onSend: () -> Void
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
-    let onStartDictation: () -> Void
+    let onStartDictation: (DictationTriggerSource, Bool) -> Void
+
+    @State private var isHoldingInputBoxLocal = false
 
     private var hasSendableDraft: Bool {
         !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1527,7 +1542,28 @@ private struct ChatClassicInputTextAndSendRow: View {
         !isInputExpanded && (viewModel.inputText.contains("\n") || viewModel.inputText.count >= 38)
     }
 
+    private var isHoldVoiceReady: Bool {
+        !isInputFocused
+            && viewModel.inputText.isEmpty
+            && AppSettings.shared.enableVoiceMode
+            && !voiceCall.isInCall
+    }
+
+    private var isHoldingInputBox: Bool {
+        isHoldingInputBoxLocal || (dictationManager.isDictating && dictationManager.triggerSource == .inputBox)
+    }
+
+    private var showInlineMicButton: Bool {
+        AppSettings.shared.enableVoiceMode
+            && !voiceCall.isInCall
+            && !isHoldingInputBox
+            && (isInputFocused || !viewModel.inputText.isEmpty || dictationManager.triggerSource == .inlineMic)
+    }
+
     private var placeholderText: String {
+        if isHoldVoiceReady {
+            return String(localized: "可按住 转文字")
+        }
         if viewModel.selectedSlashCommands.contains(where: { $0.name.lowercased() == "btw" }) {
             return String(localized: "输入旁路提问（不打断主对话）...")
         }
@@ -1537,12 +1573,31 @@ private struct ChatClassicInputTextAndSendRow: View {
         return String(localized: "发送对 Agent 的指令...")
     }
 
+    private var capsuleFillColor: Color {
+        if isHoldingInputBox {
+            return dictationManager.isCancellingHold
+                ? Color.red.opacity(0.12)
+                : Color.indigo.opacity(0.11)
+        }
+        return Color(uiColor: .secondarySystemBackground)
+    }
+
+    private var capsuleStrokeColor: Color {
+        if isHoldingInputBox {
+            return dictationManager.isCancellingHold
+                ? Color.red.opacity(0.50)
+                : Color.indigo.opacity(0.42)
+        }
+        return Color.primary.opacity(0.06)
+    }
+
     var body: some View {
         HStack(alignment: .bottom, spacing: 10) {
             ZStack(alignment: .topTrailing) {
                 BracketPlaceholderUITextView(
                     text: $viewModel.inputText,
                     placeholder: placeholderText,
+                    placeholderAlignment: isHoldVoiceReady ? .center : .natural,
                     isFocused: $isInputFocused,
                     pendingSelectFirstPlaceholder: $viewModel.pendingSelectFirstPlaceholder,
                     pendingPlaceholderSearchStartUTF16: $viewModel.pendingPlaceholderSearchStartUTF16,
@@ -1557,11 +1612,32 @@ private struct ChatClassicInputTextAndSendRow: View {
                         top: 11,
                         left: 14,
                         bottom: 11,
-                        right: shouldShowInlineExpandButton ? 38 : 14
+                        right: (shouldShowInlineExpandButton || showInlineMicButton) ? 40 : 14
                     ),
                     onPasteImages: onPasteImages
                 )
                 .frame(maxWidth: .infinity)
+                .overlay {
+                    if isHoldVoiceReady || isHoldingInputBox {
+                        HoldToDictateInputOverlay(
+                            dictationManager: dictationManager,
+                            isHoldingLocal: $isHoldingInputBoxLocal,
+                            onTapFocus: { isInputFocused = true },
+                            onStartDictation: { onStartDictation(.inputBox, true) }
+                        )
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if showInlineMicButton {
+                        InlineMicDictationButton(
+                            dictationManager: dictationManager,
+                            onStartDictation: onStartDictation
+                        )
+                        .padding(.bottom, 7)
+                        .padding(.trailing, 7)
+                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                    }
+                }
 
                 if shouldShowInlineExpandButton {
                     Button {
@@ -1585,13 +1661,16 @@ private struct ChatClassicInputTextAndSendRow: View {
                 }
             }
             .frame(minHeight: 44)
-            .background(Color(uiColor: .secondarySystemBackground))
+            .background(capsuleFillColor)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(Color.primary.opacity(0.06), lineWidth: 0.8)
+                    .stroke(capsuleStrokeColor, lineWidth: isHoldingInputBox ? 1.2 : 0.8)
             )
             .animation(.easeOut(duration: 0.16), value: shouldShowInlineExpandButton)
+            .animation(.easeOut(duration: 0.16), value: showInlineMicButton)
+            .animation(.easeOut(duration: 0.16), value: isHoldingInputBox)
+            .animation(.easeOut(duration: 0.14), value: dictationManager.isCancellingHold)
 
             ChatComposerActionButton(
                 viewModel: viewModel,
@@ -1632,11 +1711,27 @@ private struct ChatClassicInputTextAndSendRow: View {
 /// 悬浮 24pt 圆角输入框内的无边框多行文本区域（发送与语音按钮位于其下方的集成底栏）。
 private struct ChatFloatingInputTextRow: View {
     @Bindable var viewModel: ChatViewModel
+    var voiceCall: VoiceCallManager
+    let dictationManager: AudioDictationManager
     @Binding var isInputFocused: Bool
     @Binding var isInputExpanded: Bool
     @Binding var isSlashPickerDismissed: Bool
     var hasTopAttachments: Bool = false
     var onPasteImages: (([UIImage]) -> Void)? = nil
+    let onStartDictation: (DictationTriggerSource, Bool) -> Void
+
+    @State private var isHoldingInputBoxLocal = false
+
+    private var isHoldVoiceReady: Bool {
+        !isInputFocused
+            && viewModel.inputText.isEmpty
+            && AppSettings.shared.enableVoiceMode
+            && !voiceCall.isInCall
+    }
+
+    private var isHoldingInputBox: Bool {
+        isHoldingInputBoxLocal || (dictationManager.isDictating && dictationManager.triggerSource == .inputBox)
+    }
 
     /// 仅当输入内容超过约 4 行（较长多行草稿）时才在文本区右上角露出全屏展开按钮，且置于独立安全内边距中永不裁切。
     private var shouldShowInlineExpandButton: Bool {
@@ -1661,6 +1756,9 @@ private struct ChatFloatingInputTextRow: View {
     }
 
     private var placeholderText: String {
+        if isHoldVoiceReady {
+            return String(localized: "可按住 转文字")
+        }
         if viewModel.selectedSlashCommands.contains(where: { $0.name.lowercased() == "btw" }) {
             return String(localized: "输入旁路提问（不打断主对话）...")
         }
@@ -1675,6 +1773,7 @@ private struct ChatFloatingInputTextRow: View {
             BracketPlaceholderUITextView(
                 text: $viewModel.inputText,
                 placeholder: placeholderText,
+                placeholderAlignment: isHoldVoiceReady ? .center : .natural,
                 isFocused: $isInputFocused,
                 pendingSelectFirstPlaceholder: $viewModel.pendingSelectFirstPlaceholder,
                 pendingPlaceholderSearchStartUTF16: $viewModel.pendingPlaceholderSearchStartUTF16,
@@ -1695,6 +1794,16 @@ private struct ChatFloatingInputTextRow: View {
             )
             .frame(maxWidth: .infinity)
             .clipped()
+            .overlay {
+                if isHoldVoiceReady || isHoldingInputBox {
+                    HoldToDictateInputOverlay(
+                        dictationManager: dictationManager,
+                        isHoldingLocal: $isHoldingInputBoxLocal,
+                        onTapFocus: { isInputFocused = true },
+                        onStartDictation: { onStartDictation(.inputBox, true) }
+                    )
+                }
+            }
 
             if shouldShowInlineExpandButton {
                 Button {
@@ -1718,7 +1827,14 @@ private struct ChatFloatingInputTextRow: View {
             }
         }
         .frame(minHeight: 40)
+        .background(
+            isHoldingInputBox
+                ? (dictationManager.isCancellingHold ? Color.red.opacity(0.10) : Color.indigo.opacity(0.08))
+                : Color.clear
+        )
         .animation(.easeOut(duration: 0.16), value: shouldShowInlineExpandButton)
+        .animation(.easeOut(duration: 0.16), value: isHoldingInputBox)
+        .animation(.easeOut(duration: 0.14), value: dictationManager.isCancellingHold)
         .onChange(of: viewModel.inputText) { oldText, newText in
             ChatComposerTypingDetector.handleTextChange(
                 oldText: oldText,
@@ -1865,7 +1981,7 @@ private struct ChatExpandedComposerOverlay: View {
     let onSend: () -> Void
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
-    let onStartDictation: () -> Void
+    let onStartDictation: (DictationTriggerSource, Bool) -> Void
 
     @State private var showModelFilterPanel: Bool = false
     @State private var selectedModelProviderFilter: String = "all"
@@ -1986,6 +2102,13 @@ private struct ChatExpandedComposerOverlay: View {
                 DraftConflictBannerHost(viewModel: viewModel)
                     .padding(.top, 6)
 
+                if dictationManager.isDictating {
+                    DictationActiveBar(dictationManager: dictationManager) {
+                        dictationManager.stop()
+                    }
+                    .padding(.top, 6)
+                }
+
                 ChatExpandedAttachmentStrip(
                     viewModel: viewModel,
                     onPreviewImageAt: onPreviewImageAt,
@@ -2074,6 +2197,13 @@ private struct ChatExpandedComposerOverlay: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(String(localized: "收起键盘"))
+                    }
+
+                    if AppSettings.shared.enableVoiceMode && !voiceCall.isInCall && (hasSendableDraft || isInputFocused || dictationManager.triggerSource == .inlineMic) {
+                        InlineMicDictationButton(
+                            dictationManager: dictationManager,
+                            onStartDictation: onStartDictation
+                        )
                     }
 
                     ChatComposerActionButton(
@@ -2535,29 +2665,291 @@ private struct VoiceModeButton: View {
     }
 }
 
+private struct HoldToDictateInputOverlay: View {
+    let dictationManager: AudioDictationManager
+    @Binding var isHoldingLocal: Bool
+    let onTapFocus: () -> Void
+    let onStartDictation: () -> Void
+
+    @State private var isPressing = false
+    @State private var hasTriggeredHold = false
+    @State private var cancelledBeforeTrigger = false
+    @State private var holdTask: Task<Void, Never>? = nil
+    @GestureState private var isGestureActive = false
+
+    private let cancelDragThreshold: CGFloat = -44
+
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .updating($isGestureActive) { _, state, _ in
+                        state = true
+                    }
+                    .onChanged { value in
+                        if !isPressing {
+                            isPressing = true
+                            hasTriggeredHold = false
+                            cancelledBeforeTrigger = false
+                            holdTask?.cancel()
+                            holdTask = Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 280_000_000)
+                                if !Task.isCancelled && isPressing && !cancelledBeforeTrigger {
+                                    hasTriggeredHold = true
+                                    isHoldingLocal = true
+                                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                                    onStartDictation()
+                                }
+                            }
+                        } else if !hasTriggeredHold {
+                            if hypot(value.translation.width, value.translation.height) > 16 {
+                                cancelledBeforeTrigger = true
+                                holdTask?.cancel()
+                                holdTask = nil
+                            }
+                        } else {
+                            let shouldCancel = value.translation.height < cancelDragThreshold
+                            if dictationManager.isCancellingHold != shouldCancel {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                dictationManager.isCancellingHold = shouldCancel
+                            }
+                        }
+                    }
+                    .onEnded { _ in
+                        holdTask?.cancel()
+                        holdTask = nil
+                        let wasHold = hasTriggeredHold || (dictationManager.isDictating && dictationManager.triggerSource == .inputBox)
+                        let wasMovedBeforeTrigger = cancelledBeforeTrigger
+                        let shouldCancel = dictationManager.isCancellingHold
+                        isPressing = false
+                        hasTriggeredHold = false
+                        cancelledBeforeTrigger = false
+                        isHoldingLocal = false
+
+                        if wasHold {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            if shouldCancel {
+                                dictationManager.cancel()
+                            } else {
+                                dictationManager.stop()
+                            }
+                        } else if !wasMovedBeforeTrigger {
+                            onTapFocus()
+                        }
+                    }
+            )
+            .onChange(of: isGestureActive) { wasActive, nowActive in
+                if wasActive && !nowActive {
+                    holdTask?.cancel()
+                    holdTask = nil
+                    if isPressing {
+                        let wasHold = hasTriggeredHold || (dictationManager.isDictating && dictationManager.triggerSource == .inputBox)
+                        let shouldCancel = dictationManager.isCancellingHold
+                        isPressing = false
+                        hasTriggeredHold = false
+                        cancelledBeforeTrigger = false
+                        isHoldingLocal = false
+                        if wasHold {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            if shouldCancel {
+                                dictationManager.cancel()
+                            } else {
+                                dictationManager.stop()
+                            }
+                        }
+                    }
+                }
+            }
+            .onDisappear {
+                holdTask?.cancel()
+                holdTask = nil
+                if isPressing && (hasTriggeredHold || (dictationManager.isDictating && dictationManager.triggerSource == .inputBox)) {
+                    dictationManager.stop()
+                }
+                isPressing = false
+                hasTriggeredHold = false
+                cancelledBeforeTrigger = false
+                isHoldingLocal = false
+            }
+            .accessibilityElement()
+            .accessibilityLabel(String(localized: "可按住 转文字"))
+            .accessibilityHint(String(localized: "正在转文字，松手完成 · 上滑取消"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                onTapFocus()
+            }
+    }
+}
+
+private struct InlineMicDictationButton: View {
+    let dictationManager: AudioDictationManager
+    let onStartDictation: (DictationTriggerSource, Bool) -> Void
+
+    @State private var isPressing = false
+    @State private var hasTriggeredHold = false
+    @State private var holdTask: Task<Void, Never>? = nil
+    @GestureState private var isGestureActive = false
+
+    private let cancelDragThreshold: CGFloat = -44
+
+    private var isActiveHere: Bool {
+        dictationManager.isDictating && dictationManager.triggerSource == .inlineMic
+    }
+
+    var body: some View {
+        let cancelling = isActiveHere && dictationManager.isCancellingHold
+        ZStack {
+            Circle()
+                .fill(
+                    cancelling
+                        ? Color.red
+                        : (isActiveHere ? Color.indigo : (isPressing ? Color.primary.opacity(0.08) : Color.clear))
+                )
+                .frame(width: 30, height: 30)
+                .scaleEffect(isActiveHere ? 1.08 : (isPressing ? 0.92 : 1.0))
+                .animation(.spring(response: 0.22, dampingFraction: 0.72), value: isActiveHere)
+                .animation(.spring(response: 0.18, dampingFraction: 0.75), value: isPressing)
+
+            Image(systemName: cancelling ? "xmark" : (isActiveHere ? "mic.fill" : "mic"))
+                .font(.system(size: isActiveHere ? 14 : 16, weight: .medium))
+                .foregroundStyle(isActiveHere ? Color.white : Color.secondary)
+        }
+        .frame(width: 30, height: 30)
+        .contentShape(Circle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .updating($isGestureActive) { _, state, _ in
+                    state = true
+                }
+                .onChanged { value in
+                    if !isPressing {
+                        isPressing = true
+                        hasTriggeredHold = false
+                        holdTask?.cancel()
+                        if !dictationManager.isDictating {
+                            holdTask = Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 280_000_000)
+                                if !Task.isCancelled && isPressing {
+                                    hasTriggeredHold = true
+                                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                                    onStartDictation(.inlineMic, true)
+                                }
+                            }
+                        }
+                    } else if hasTriggeredHold {
+                        let shouldCancel = value.translation.height < cancelDragThreshold
+                        if dictationManager.isCancellingHold != shouldCancel {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            dictationManager.isCancellingHold = shouldCancel
+                        }
+                    }
+                }
+                .onEnded { _ in
+                    holdTask?.cancel()
+                    holdTask = nil
+                    let wasHold = hasTriggeredHold
+                    let shouldCancel = dictationManager.isCancellingHold
+                    isPressing = false
+                    hasTriggeredHold = false
+
+                    if wasHold {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        if shouldCancel {
+                            dictationManager.cancel()
+                        } else {
+                            dictationManager.stop()
+                        }
+                    } else {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        if dictationManager.isDictating {
+                            dictationManager.stop()
+                        } else {
+                            onStartDictation(.inlineMic, false)
+                        }
+                    }
+                }
+        )
+        .onChange(of: isGestureActive) { wasActive, nowActive in
+            if wasActive && !nowActive {
+                holdTask?.cancel()
+                holdTask = nil
+                if isPressing {
+                    let wasHold = hasTriggeredHold
+                    let shouldCancel = dictationManager.isCancellingHold
+                    isPressing = false
+                    hasTriggeredHold = false
+                    if wasHold && dictationManager.isDictating {
+                        if shouldCancel {
+                            dictationManager.cancel()
+                        } else {
+                            dictationManager.stop()
+                        }
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            holdTask?.cancel()
+            holdTask = nil
+            if isPressing && hasTriggeredHold && dictationManager.isDictating {
+                dictationManager.stop()
+            }
+            isPressing = false
+            hasTriggeredHold = false
+        }
+        .accessibilityLabel(String(localized: "语音输入"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            if dictationManager.isDictating {
+                dictationManager.stop()
+            } else {
+                onStartDictation(.inlineMic, false)
+            }
+        }
+    }
+}
+
 private struct DictationActiveBar: View {
+    let dictationManager: AudioDictationManager
     let onStop: () -> Void
 
     var body: some View {
+        let isCancelling = dictationManager.isCancellingHold
         HStack(spacing: 8) {
-            Circle()
-                .fill(Color.red)
-                .frame(width: 8, height: 8)
-            Text("按住流式听写中，松开结束...")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(.primary)
-            Spacer()
-            Button("完成") {
-                onStop()
+            if isCancelling {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.red)
+            } else {
+                Circle()
+                    .fill(Color.red)
+                    .frame(width: 8, height: 8)
             }
-            .font(.system(size: 11.5, weight: .semibold))
-            .foregroundColor(.indigo)
+            Text(
+                isCancelling
+                    ? String(localized: "松手取消本次语音")
+                    : (dictationManager.isHoldToTalkActive
+                        ? String(localized: "正在转文字，松手完成 · 上滑取消")
+                        : String(localized: "按住流式听写中，松开结束..."))
+            )
+            .font(.system(size: 12, weight: .medium))
+            .foregroundColor(isCancelling ? .red : .primary)
+            Spacer()
+            if !isCancelling {
+                Button(String(localized: "完成")) {
+                    onStop()
+                }
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(.indigo)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(Color.red.opacity(0.1))
+        .background(isCancelling ? Color.red.opacity(0.16) : Color.red.opacity(0.10))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .padding(.horizontal, 16)
+        .animation(.easeOut(duration: 0.14), value: isCancelling)
     }
 }
 
@@ -3441,7 +3833,7 @@ private final class DraftAwareUITextView: UITextView {
         scrollToDraftBottomIfNeeded()
     }
 
-    func updatePlaceholder(text placeholder: String, fontSize: CGFloat) {
+    func updatePlaceholder(text placeholder: String, fontSize: CGFloat, alignment: NSTextAlignment = .natural) {
         var needsLayout = false
         if placeholderLabel.text != placeholder {
             placeholderLabel.text = placeholder
@@ -3449,6 +3841,10 @@ private final class DraftAwareUITextView: UITextView {
         }
         if placeholderLabel.font?.pointSize != fontSize {
             placeholderLabel.font = .systemFont(ofSize: fontSize)
+            needsLayout = true
+        }
+        if placeholderLabel.textAlignment != alignment {
+            placeholderLabel.textAlignment = alignment
             needsLayout = true
         }
         let shouldHide = !((self.text ?? "").isEmpty)
@@ -3538,6 +3934,7 @@ private final class DraftAwareUITextView: UITextView {
 private struct BracketPlaceholderUITextView: UIViewRepresentable {
     @Binding var text: String
     let placeholder: String
+    var placeholderAlignment: NSTextAlignment = .natural
     @Binding var isFocused: Bool
     @Binding var pendingSelectFirstPlaceholder: Bool
     @Binding var pendingPlaceholderSearchStartUTF16: Int
@@ -3583,7 +3980,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
         textView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         textView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         textView.setContentHuggingPriority(.defaultLow, for: .vertical)
-        textView.updatePlaceholder(text: placeholder, fontSize: fontSize)
+        textView.updatePlaceholder(text: placeholder, fontSize: fontSize, alignment: placeholderAlignment)
 
         if !text.isEmpty {
             textView.text = text
@@ -3637,7 +4034,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
             uiView.markTextLayoutDirty()
             uiView.setNeedsLayout()
         }
-        uiView.updatePlaceholder(text: placeholder, fontSize: fontSize)
+        uiView.updatePlaceholder(text: placeholder, fontSize: fontSize, alignment: placeholderAlignment)
 
         let wasExpanded = context.coordinator.lastExpandedState
         context.coordinator.lastExpandedState = isExpanded

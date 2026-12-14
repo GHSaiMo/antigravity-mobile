@@ -3237,7 +3237,11 @@
     "引用局部片段提问": "Zum Zitat fragen",
     "对选中内容补充问题（可选）...": "Frage zum Zitat hinzufügen (optional)...",
     "选中文本操作": "Aktionen für ausgewählten Text",
-    "输入旁路问题（/btw）...": "Nebenfrage eingeben (/btw)..."
+    "输入旁路问题（/btw）...": "Nebenfrage eingeben (/btw)...",
+    "可按住 转文字": "Zum Diktieren halten",
+    "正在转文字，松手完成 · 上滑取消": "Diktat läuft · Loslassen fertig · Hochziehen Abbruch",
+    "松手取消本次语音": "Zum Abbrechen loslassen",
+    "语音输入": "Spracheingabe"
   },
   "rules": [
     [

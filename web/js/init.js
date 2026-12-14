@@ -1094,6 +1094,7 @@ function initApp() {
     voiceModeCheckbox.addEventListener("change", (e) => {
       WebVoiceCallManager.setVoiceModeEnabled(!!e.target.checked);
       window.syncSettingsSummaries?.();
+      window.Phase3?.syncHoldVoiceUi?.();
     });
   }
 
@@ -6093,7 +6094,7 @@ function initApp() {
     // Forward taps anywhere inside the 48px capsule padding synchronously to textarea
     // so iOS WebKit treats the user gesture as direct input focus and summons the keyboard.
     chatInput.closest(".textfield-wrapper")?.addEventListener("click", (e) => {
-      if (e.target !== chatInput && !e.target.closest("#btn-expand-input")) {
+      if (e.target !== chatInput && !e.target.closest("#btn-expand-input, #btn-inline-mic, #hold-voice-overlay")) {
         chatInput.focus();
       }
     });
@@ -6120,12 +6121,14 @@ function initApp() {
       const isRunning = isCascadeRunning(activeCascadeId);
       updateChatControls(isRunning, null, false);
       window.Phase3?.syncExpandInputButton?.();
+      window.Phase3?.syncHoldVoiceUi?.();
     });
 
     let queueCompactBlurTimer = null;
     chatInput.addEventListener("focus", () => {
       clearTimeout(queueCompactBlurTimer);
       document.getElementById("queued-messages-card")?.classList.add("is-keyboard-compact");
+      window.Phase3?.syncHoldVoiceUi?.();
       // Keep messages pinned to bottom if already near bottom; avoid unconditional
       // window.scrollTo(0, 0) here so iOS Standalone WebClips that lift the scroll view
       // instead of shrinking visualViewport.height never yank the input back behind the keyboard.
@@ -6147,6 +6150,7 @@ function initApp() {
         if (document.activeElement !== chatInput) {
           document.getElementById("queued-messages-card")?.classList.remove("is-keyboard-compact");
         }
+        window.Phase3?.syncHoldVoiceUi?.();
       }, 160);
       // Immediately flush roaming draft on composer blur
       const scopeKey = typeof getActiveDraftScopeKey === "function" ? getActiveDraftScopeKey() : "";

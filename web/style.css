@@ -2581,6 +2581,159 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
   padding-right: 38px;
 }
 
+.textfield-wrapper.has-inline-mic {
+  padding-right: 40px;
+}
+
+.textfield-wrapper.hold-voice-ready textarea::placeholder {
+  text-align: center;
+}
+
+.textfield-wrapper.is-hold-dictating {
+  background-color: rgba(94, 92, 230, 0.11);
+  box-shadow: inset 0 0 0 1.2px rgba(94, 92, 230, 0.42);
+}
+
+.textfield-wrapper.is-hold-dictating.is-hold-cancelling {
+  background-color: rgba(255, 59, 48, 0.12);
+  box-shadow: inset 0 0 0 1.2px rgba(255, 59, 48, 0.50);
+}
+
+.hold-voice-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: text;
+}
+
+.btn-inline-mic {
+  position: absolute;
+  bottom: 7px;
+  right: 7px;
+  z-index: 3;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--ios-secondary-label);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color 150ms ease-out, color 150ms ease-out, scale 150ms ease-out;
+}
+
+.btn-inline-mic:hover {
+  color: var(--ios-indigo);
+  background: rgba(94, 92, 230, 0.12);
+}
+
+.btn-inline-mic:active {
+  scale: 0.92;
+}
+
+.btn-inline-mic:focus-visible {
+  outline: 2px solid CanvasText;
+  outline-offset: 2px;
+}
+
+.btn-inline-mic.is-dictating {
+  background: var(--ios-indigo);
+  color: #ffffff;
+  scale: 1.06;
+}
+
+.btn-inline-mic.is-dictating.is-cancelling {
+  background: var(--ios-red, #ff3b30);
+  color: #ffffff;
+}
+
+.btn-inline-mic.btn-expand-mic {
+  position: static;
+  background: var(--ios-quaternary-bg);
+}
+
+.btn-inline-mic.btn-expand-mic.is-dictating {
+  background: var(--ios-indigo);
+  color: #ffffff;
+}
+
+.dictation-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px 0;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(255, 59, 48, 0.10);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ios-label);
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.dictation-status-bar.is-cancelling {
+  background: rgba(255, 59, 48, 0.16);
+  color: var(--ios-red, #ff3b30);
+}
+
+.dictation-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ios-red, #ff3b30);
+  flex-shrink: 0;
+}
+
+.dictation-status-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dictation-done-btn {
+  border: none;
+  background: transparent;
+  color: var(--ios-indigo);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.dictation-done-btn:focus-visible {
+  outline: 2px solid CanvasText;
+  outline-offset: 2px;
+}
+
+.dictation-status-bar.is-cancelling .dictation-done-btn {
+  display: none;
+}
+
+html.mgy-floating-composer .ios-input-bar .btn-inline-mic {
+  bottom: 4px;
+  right: 4px;
+}
+
+html.mgy-floating-composer .ios-input-bar .textfield-wrapper.has-inline-mic {
+  padding-right: 36px;
+}
+
 .btn-expand-input {
   position: absolute;
   top: 7px;
@@ -20575,9 +20728,29 @@ html[dir="rtl"] .textfield-wrapper.has-expand-btn {
   padding-left: 38px;
 }
 
+html[dir="rtl"] .textfield-wrapper.has-inline-mic {
+  padding-right: 14px;
+  padding-left: 40px;
+}
+
 html[dir="rtl"] .btn-expand-input {
   right: auto;
   left: 7px;
+}
+
+html[dir="rtl"] .btn-inline-mic {
+  right: auto;
+  left: 7px;
+}
+
+html[dir="rtl"].mgy-floating-composer .ios-input-bar .btn-inline-mic {
+  right: auto;
+  left: 4px;
+}
+
+html[dir="rtl"].mgy-floating-composer .ios-input-bar .textfield-wrapper.has-inline-mic {
+  padding-right: 8px;
+  padding-left: 36px;
 }
 
 html[dir="rtl"] input.ios-switch-input::after {

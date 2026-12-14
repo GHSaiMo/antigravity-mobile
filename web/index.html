@@ -427,16 +427,35 @@
           <!-- Image Attachment Previews Container -->
           <div id="image-previews-bar" class="image-previews-bar hidden"></div>
 
+          <!-- Active Streaming Dictation Bar (Hold-to-talk / Slide-up cancel / Tap) -->
+          <div id="dictation-status-bar" class="dictation-status-bar hidden" role="status" aria-live="polite">
+            <span class="dictation-status-dot" aria-hidden="true"></span>
+            <span id="dictation-status-text" class="dictation-status-text">正在转文字，松手完成 · 上滑取消</span>
+            <button id="btn-dictation-done" class="dictation-done-btn" type="button">完成</button>
+          </div>
+
           <!-- Input Row: Capsule Textfield + 44x44 Circle Send/Stop Button -->
           <div class="input-row">
             <div class="textfield-wrapper">
               <textarea id="chat-input" placeholder="发送对 Agent 的指令..." rows="1"></textarea>
+              <div id="hold-voice-overlay" class="hold-voice-overlay hidden" role="button" tabindex="-1" aria-label="可按住 转文字"></div>
               <button id="btn-expand-input" class="btn-expand-input hidden" type="button" title="展开全屏编辑" aria-label="展开全屏编辑">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="15 3 21 3 21 9"></polyline>
                   <polyline points="9 21 3 21 3 15"></polyline>
                   <line x1="21" y1="3" x2="14" y2="10"></line>
                   <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+              </button>
+              <button id="btn-inline-mic" class="btn-inline-mic hidden" type="button" title="语音输入" aria-label="语音输入" aria-pressed="false">
+                <svg class="icon-mic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                  <line x1="12" y1="19" x2="12" y2="22"></line>
+                </svg>
+                <svg class="icon-mic-cancel hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
                 </svg>
               </button>
             </div>
@@ -504,6 +523,13 @@
           </div>
           <div class="composer-expand-right">
             <span id="composer-expand-count" class="composer-expand-count"></span>
+            <button id="btn-expand-mic" class="btn-inline-mic btn-expand-mic hidden" type="button" title="语音输入" aria-label="语音输入" aria-pressed="false">
+              <svg class="icon-mic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                <line x1="12" y1="19" x2="12" y2="22"></line>
+              </svg>
+            </button>
             <button id="btn-expand-send" class="btn-action-circle send-mode composer-expand-send-btn" type="button" aria-label="发送">
               <svg class="icon-send" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="12" y1="19" x2="12" y2="5"></line>

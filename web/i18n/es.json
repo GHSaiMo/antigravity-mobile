@@ -3237,7 +3237,11 @@
     "引用局部片段提问": "Preguntar sobre la cita",
     "对选中内容补充问题（可选）...": "Añade una pregunta sobre la cita (opcional)...",
     "选中文本操作": "Acciones del texto seleccionado",
-    "输入旁路问题（/btw）...": "Escribe una pregunta paralela (/btw)..."
+    "输入旁路问题（/btw）...": "Escribe una pregunta paralela (/btw)...",
+    "可按住 转文字": "Mantén para dictar",
+    "正在转文字，松手完成 · 上滑取消": "Dictando · Suelta para terminar · Desliza arriba para cancelar",
+    "松手取消本次语音": "Suelta para cancelar el dictado",
+    "语音输入": "Entrada de voz"
   },
   "rules": [
     [

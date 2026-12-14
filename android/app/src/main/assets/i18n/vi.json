@@ -3281,5 +3281,9 @@
   "轻点首尾词块或按住滑动选区": "Chạm từ đầu và cuối, hoặc nhấn giữ rồi kéo để chọn",
   "已选 %d 字": "Đã chọn %d ký tự",
   "对选中内容补充问题（可选）...": "Thêm câu hỏi về đoạn trích dẫn (không bắt buộc)...",
-  "取消选择": "Bỏ chọn"
+  "取消选择": "Bỏ chọn",
+  "可按住 转文字": "Giữ để nhập giọng nói",
+  "正在转文字，松手完成 · 上滑取消": "Đang nhận giọng nói · Thả để xong · Vuốt lên để hủy",
+  "松手取消本次语音": "Thả tay để hủy nhập giọng nói",
+  "语音输入": "Nhập giọng nói"
 }

@@ -3281,5 +3281,9 @@
   "轻点首尾词块或按住滑动选区": "Tocca inizio e fine, o tieni premuto e trascina",
   "已选 %d 字": "%d selezionati",
   "对选中内容补充问题（可选）...": "Aggiungi una domanda sulla citazione (opzionale)...",
-  "取消选择": "Deseleziona"
+  "取消选择": "Deseleziona",
+  "可按住 转文字": "Tieni premuto per dettare",
+  "正在转文字，松手完成 · 上滑取消": "Dettatura · Rilascia per finire · Scorri su per annullare",
+  "松手取消本次语音": "Rilascia per annullare",
+  "语音输入": "Input vocale"
 }

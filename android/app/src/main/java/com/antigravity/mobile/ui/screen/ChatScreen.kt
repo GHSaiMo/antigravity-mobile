@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.LinearScale
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Terminal
@@ -1398,6 +1399,11 @@ fun ChatScreen(
     }
     val isDictating by dictationManager.isDictating.collectAsState()
     val isDictationFinalizing by dictationManager.isFinalizing.collectAsState()
+    val dictationTriggerSource by dictationManager.triggerSource.collectAsState()
+    val isDictationHoldActive by dictationManager.isHoldToTalkActive.collectAsState()
+    val isDictationCancelling by dictationManager.isCancellingHold.collectAsState()
+    var pendingDictationSource by remember { mutableStateOf(com.antigravity.mobile.ui.util.DictationTriggerSource.VOICE_BUTTON) }
+    var pendingDictationHold by remember { mutableStateOf(false) }
     var showPermissionMenu by remember { mutableStateOf(false) }
     var pendingTurboModeConfirm by remember { mutableStateOf(false) }
     var showBtwSheet by remember { mutableStateOf(false) }
@@ -1454,10 +1460,12 @@ fun ChatScreen(
         }
     }
 
-    val startDictation: () -> Unit = {
+    val startDictation: (com.antigravity.mobile.ui.util.DictationTriggerSource, Boolean) -> Unit = { source, isHold ->
         dictationManager.start(
             cascadeId = uiState.cascadeId.ifBlank { cascadeId },
             initialText = viewModel.inputText.value,
+            triggerSource = source,
+            isHoldToTalk = isHold,
             onTranscriptUpdate = { fullText ->
                 viewModel.onInputTextChanged(fullText)
             },
@@ -1467,20 +1475,29 @@ fun ChatScreen(
     val dictationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) startDictation()
+        if (granted) startDictation(pendingDictationSource, false)
         else phase3Notice = "需要麦克风权限以开启流式听写".loc
     }
-    val toggleDictation: () -> Unit = {
-        if (isDictating) {
-            dictationManager.stop()
-        } else if (androidx.core.content.ContextCompat.checkSelfPermission(
+    val requestStartDictation: (com.antigravity.mobile.ui.util.DictationTriggerSource, Boolean) -> Boolean = { source, isHold ->
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.RECORD_AUDIO
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
             if (isInVoiceCall) voiceCall.endCall()
-            startDictation()
+            startDictation(source, isHold)
+            true
         } else {
+            pendingDictationSource = source
+            pendingDictationHold = isHold
             dictationPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+            false
+        }
+    }
+    val toggleDictation: () -> Unit = {
+        if (isDictating) {
+            dictationManager.stop()
+        } else {
+            requestStartDictation(com.antigravity.mobile.ui.util.DictationTriggerSource.VOICE_BUTTON, false)
         }
     }
 
@@ -4989,11 +5006,79 @@ fun ChatScreen(
                             }
                         }
 
+                        // Active dictation status bar (hold-to-talk / slide-up cancel / tap-to-dictate)
+                        if (isDictating) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        colors.accentRed.copy(alpha = if (isDictationCancelling) 0.16f else 0.10f)
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (isDictationCancelling) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = null,
+                                        tint = colors.accentRed,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.accentRed)
+                                    )
+                                }
+                                Text(
+                                    text = when {
+                                        isDictationCancelling -> "松手取消本次语音".loc
+                                        isDictationHoldActive -> "正在转文字，松手完成 · 上滑取消".loc
+                                        else -> "按住流式听写中，松开结束...".loc
+                                    },
+                                    color = if (isDictationCancelling) colors.accentRed else colors.textPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (!isDictationCancelling) {
+                                    Text(
+                                        text = "完成".loc,
+                                        color = colors.accentIndigo,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable {
+                                                haptic.light()
+                                                dictationManager.stop()
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
                         // Input Field & iOS Circular Action Button (1:1 iOS Alignment & Style)
                         // Isolated in ChatScopedBoundary so typing recomposes only the input bar, never LazyColumn/MessageBubble.
                         ChatScopedBoundary {
                             val inputText by viewModel.inputText.collectAsStateWithLifecycle()
                             val inputFieldValue = composerState.fieldValue
+                            var isInputBoxHoldingLocal by remember { mutableStateOf(false) }
+                            val holdDensity = LocalDensity.current
+                            val cancelDragThresholdPx = with(holdDensity) { 44.dp.toPx() }
+                            val slopMoveThresholdPx = with(holdDensity) { 16.dp.toPx() }
+                            val isHoldVoiceReady = !isInputFocused && inputText.isEmpty() && enableVoiceMode && !isInVoiceCall
+                            val isHoldingInputBox = isInputBoxHoldingLocal || (isDictating && dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INPUT_BOX)
+                            val showInlineMic = enableVoiceMode && !isInVoiceCall && !isHoldingInputBox && (isInputFocused || inputText.isNotEmpty() || dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INLINE_MIC)
+                            val isInlineMicActive = isDictating && dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INLINE_MIC
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -5048,12 +5133,29 @@ fun ChatScreen(
                                     ),
                                     decorationBox = { innerTextField ->
                                         val shouldShowInlineExpand = !isInputExpanded && (inputText.contains('\n') || inputText.length >= 38)
+                                        val capsuleBg = when {
+                                            isHoldingInputBox && isDictationCancelling -> colors.accentRed.copy(alpha = 0.12f)
+                                            isHoldingInputBox -> colors.accentIndigo.copy(alpha = 0.11f)
+                                            else -> colors.surfaceVariant
+                                        }
+                                        val capsuleBorder = when {
+                                            isHoldingInputBox && isDictationCancelling -> colors.accentRed.copy(alpha = 0.50f)
+                                            isHoldingInputBox -> colors.accentIndigo.copy(alpha = 0.42f)
+                                            else -> Color.Transparent
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .heightIn(min = 44.dp)
                                                 .clip(RoundedCornerShape(22.dp))
-                                                .background(colors.surfaceVariant)
+                                                .background(capsuleBg)
+                                                .then(
+                                                    if (isHoldingInputBox) {
+                                                        Modifier.border(1.2.dp, capsuleBorder, RoundedCornerShape(22.dp))
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                )
                                         ) {
                                             Box(
                                                 modifier = Modifier
@@ -5062,10 +5164,10 @@ fun ChatScreen(
                                                     .padding(
                                                         start = 16.dp,
                                                         top = 8.dp,
-                                                        end = if (shouldShowInlineExpand) 38.dp else 16.dp,
+                                                        end = if (shouldShowInlineExpand || showInlineMic) 40.dp else 16.dp,
                                                         bottom = 8.dp
                                                     ),
-                                                contentAlignment = Alignment.CenterStart
+                                                contentAlignment = if (isHoldVoiceReady) Alignment.Center else Alignment.CenterStart
                                             ) {
                                                 val shouldQueueNow = !isImmediateDeliveryStrategy && (
                                                     uiState.isRunning
@@ -5076,6 +5178,7 @@ fun ChatScreen(
                                                     )
                                                 if (inputText.isEmpty()) {
                                                     val placeholderText = when {
+                                                        isHoldVoiceReady -> "可按住 转文字".loc
                                                         uiState.selectedSlashCommands.any { it.name.equals("btw", ignoreCase = true) } -> "输入旁路提问（不打断主对话）...".loc
                                                         shouldQueueNow -> "向队列添加指令...".loc
                                                         else -> "发送对 Agent 的指令...".loc
@@ -5086,10 +5189,79 @@ fun ChatScreen(
                                                         fontSize = 16.sp,
                                                         lineHeight = 22.sp,
                                                         maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        textAlign = if (isHoldVoiceReady) TextAlign.Center else TextAlign.Start,
+                                                        modifier = if (isHoldVoiceReady) Modifier.fillMaxWidth() else Modifier
                                                     )
                                                 }
                                                 innerTextField()
+                                            }
+                                            if (isHoldVoiceReady || isHoldingInputBox) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .matchParentSize()
+                                                        .pointerInput(enableVoiceMode, isInVoiceCall) {
+                                                            awaitEachGesture {
+                                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                                var triggeredHold = false
+                                                                var movedBeforeTrigger = false
+                                                                var endedCleanly = false
+                                                                val holdJob = coroutineScope.launch {
+                                                                    kotlinx.coroutines.delay(280L)
+                                                                    if (!movedBeforeTrigger) {
+                                                                        val started = requestStartDictation(
+                                                                            com.antigravity.mobile.ui.util.DictationTriggerSource.INPUT_BOX,
+                                                                            true
+                                                                        )
+                                                                        if (started) {
+                                                                            triggeredHold = true
+                                                                            isInputBoxHoldingLocal = true
+                                                                            haptic.heavy()
+                                                                        }
+                                                                    }
+                                                                }
+                                                                try {
+                                                                    while (true) {
+                                                                        val event = awaitPointerEvent()
+                                                                        val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                                                        if (change == null || !change.pressed) {
+                                                                            endedCleanly = true
+                                                                            break
+                                                                        }
+                                                                        val dx = change.position.x - down.position.x
+                                                                        val dy = change.position.y - down.position.y
+                                                                        if (!triggeredHold) {
+                                                                            if (kotlin.math.hypot(dx.toDouble(), dy.toDouble()) > slopMoveThresholdPx) {
+                                                                                movedBeforeTrigger = true
+                                                                                holdJob.cancel()
+                                                                            }
+                                                                        } else {
+                                                                            change.consume()
+                                                                            val shouldCancel = dy < -cancelDragThresholdPx
+                                                                            if (dictationManager.isCancellingHold.value != shouldCancel) {
+                                                                                haptic.light()
+                                                                                dictationManager.setCancellingHold(shouldCancel)
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                } finally {
+                                                                    holdJob.cancel()
+                                                                    isInputBoxHoldingLocal = false
+                                                                    if (triggeredHold || (dictationManager.isDictating.value && dictationManager.triggerSource.value == com.antigravity.mobile.ui.util.DictationTriggerSource.INPUT_BOX)) {
+                                                                        haptic.medium()
+                                                                        if (dictationManager.isCancellingHold.value) {
+                                                                            dictationManager.cancel()
+                                                                        } else {
+                                                                            dictationManager.stop()
+                                                                        }
+                                                                    } else if (endedCleanly && !movedBeforeTrigger) {
+                                                                        focusRequester.requestFocus()
+                                                                        keyboardController?.show()
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                )
                                             }
                                             if (shouldShowInlineExpand) {
                                                 Box(
@@ -5110,6 +5282,87 @@ fun ChatScreen(
                                                         contentDescription = "展开全屏编辑".loc,
                                                         tint = colors.textSecondary,
                                                         modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
+                                            }
+                                            if (showInlineMic) {
+                                                val micCancelling = isInlineMicActive && isDictationCancelling
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomEnd)
+                                                        .padding(bottom = 7.dp, end = 7.dp)
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            when {
+                                                                micCancelling -> colors.accentRed
+                                                                isInlineMicActive -> colors.accentIndigo
+                                                                else -> Color.Transparent
+                                                            }
+                                                        )
+                                                        .pointerInput(enableVoiceMode, isInVoiceCall) {
+                                                            awaitEachGesture {
+                                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                                var triggeredHold = false
+                                                                val wasAlreadyDictating = dictationManager.isDictating.value
+                                                                val holdJob = if (!wasAlreadyDictating) {
+                                                                    coroutineScope.launch {
+                                                                        kotlinx.coroutines.delay(280L)
+                                                                        val started = requestStartDictation(
+                                                                            com.antigravity.mobile.ui.util.DictationTriggerSource.INLINE_MIC,
+                                                                            true
+                                                                        )
+                                                                        if (started) {
+                                                                            triggeredHold = true
+                                                                            haptic.heavy()
+                                                                        }
+                                                                    }
+                                                                } else null
+                                                                try {
+                                                                    while (true) {
+                                                                        val event = awaitPointerEvent()
+                                                                        val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                                                        if (change == null || !change.pressed) break
+                                                                        if (triggeredHold) {
+                                                                            change.consume()
+                                                                            val dy = change.position.y - down.position.y
+                                                                            val shouldCancel = dy < -cancelDragThresholdPx
+                                                                            if (dictationManager.isCancellingHold.value != shouldCancel) {
+                                                                                haptic.light()
+                                                                                dictationManager.setCancellingHold(shouldCancel)
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                } finally {
+                                                                    holdJob?.cancel()
+                                                                    if (triggeredHold) {
+                                                                        haptic.medium()
+                                                                        if (dictationManager.isCancellingHold.value) {
+                                                                            dictationManager.cancel()
+                                                                        } else {
+                                                                            dictationManager.stop()
+                                                                        }
+                                                                    } else {
+                                                                        haptic.light()
+                                                                        if (wasAlreadyDictating || dictationManager.isDictating.value) {
+                                                                            dictationManager.stop()
+                                                                        } else {
+                                                                            requestStartDictation(
+                                                                                com.antigravity.mobile.ui.util.DictationTriggerSource.INLINE_MIC,
+                                                                                false
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (micCancelling) Icons.Default.Close else Icons.Default.Mic,
+                                                        contentDescription = "语音输入".loc,
+                                                        tint = if (isInlineMicActive) Color.White else colors.textSecondary,
+                                                        modifier = Modifier.size(if (isInlineMicActive) 16.dp else 18.dp)
                                                     )
                                                 }
                                             }
@@ -5151,7 +5404,7 @@ fun ChatScreen(
                                             )
                                         }
                                     }
-                                    isDictating -> {
+                                    isDictating && dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.VOICE_BUTTON -> {
                                         // Dictation active: red stop button always accessible even after partial transcript populates the input box
                                         Box(
                                             modifier = Modifier
@@ -6556,6 +6809,35 @@ fun ChatScreen(
                                     contentDescription = "收起键盘".loc,
                                     tint = colors.textSecondary,
                                     modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+
+                        if (enableVoiceMode && !isInVoiceCall) {
+                            val expandedMicActive = isDictating && dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INLINE_MIC
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(if (expandedMicActive) colors.accentIndigo else colors.surfaceVariant)
+                                    .clickable {
+                                        haptic.light()
+                                        if (isDictating) {
+                                            dictationManager.stop()
+                                        } else {
+                                            requestStartDictation(
+                                                com.antigravity.mobile.ui.util.DictationTriggerSource.INLINE_MIC,
+                                                false
+                                            )
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Mic,
+                                    contentDescription = "语音输入".loc,
+                                    tint = if (expandedMicActive) Color.White else colors.textSecondary,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }

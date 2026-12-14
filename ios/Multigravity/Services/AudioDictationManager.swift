@@ -77,12 +77,22 @@ private nonisolated final class DictationPCMGate: @unchecked Sendable {
     }
 }
 
+public enum DictationTriggerSource: Equatable {
+    case none
+    case voiceButton
+    case inputBox
+    case inlineMic
+}
+
 /// 原生流式语音听写管理器 (/gateway/audio/dictate)
 @MainActor
 @Observable
 public final class AudioDictationManager {
     public private(set) var isDictating = false
     public private(set) var isFinalizing = false
+    public var triggerSource: DictationTriggerSource = .none
+    public var isHoldToTalkActive = false
+    public var isCancellingHold = false
 
     private static let maxReconnectAttempts = 2
 
@@ -105,6 +115,7 @@ public final class AudioDictationManager {
     @ObservationIgnored private nonisolated(unsafe) var backgroundObserver: NSObjectProtocol?
 
     // 句段多句累加状态机（防止停顿后新一句话冲掉前面已定稿的句子）
+    private var initialRawText: String = ""
     private var committedText: String = ""
     private var currentInterim: String = ""
 
@@ -147,6 +158,8 @@ public final class AudioDictationManager {
         cascadeId: String,
         baseURL: URL,
         initialText: String = "",
+        triggerSource: DictationTriggerSource = .voiceButton,
+        isHoldToTalk: Bool = false,
         onTranscriptUpdate: @escaping (String) -> Void,
         onError: @escaping (String) -> Void
     ) {
@@ -157,6 +170,7 @@ public final class AudioDictationManager {
         sessionGeneration &+= 1
         let activeGen = sessionGeneration
 
+        self.initialRawText = initialText
         self.committedText = initialText.trimmingCharacters(in: .whitespacesAndNewlines)
         self.currentInterim = ""
         self.activeCascadeId = cascadeId
@@ -209,6 +223,9 @@ public final class AudioDictationManager {
 
         pcmGate.prepareForNewSession()
         self.audioEngine = engine
+        self.triggerSource = triggerSource
+        self.isHoldToTalkActive = isHoldToTalk
+        self.isCancellingHold = false
         self.isDictating = true
         self.isFinalizing = false
         self.isReceiving = true
@@ -372,6 +389,35 @@ public final class AudioDictationManager {
         cleanupWebSocket(expectedGeneration: sessionGen)
     }
 
+    /// 取消本次听写并丢弃本次识别文本，将输入框回滚至听写前的原始草稿。
+    public func cancel() {
+        let restoreText = initialRawText
+        let callback = onTranscriptUpdate
+        sessionGeneration &+= 1
+        socketGeneration &+= 1
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        stopAudioCapture()
+        isReceiving = false
+        isFinalizing = false
+        triggerSource = .none
+        isHoldToTalkActive = false
+        isCancellingHold = false
+        pcmGate.markDisconnected(keepPending: false)
+        webSocketTask?.cancel()
+        webSocketTask = nil
+        committedText = restoreText.trimmingCharacters(in: .whitespacesAndNewlines)
+        currentInterim = ""
+        callback?(restoreText)
+        if !finalizeWaiters.isEmpty {
+            let waiters = finalizeWaiters
+            finalizeWaiters.removeAll()
+            for waiter in waiters {
+                waiter.resume(returning: restoreText)
+            }
+        }
+    }
+
     public func stop() {
         guard isDictating || isReceiving || audioEngine != nil || webSocketTask != nil || reconnectTask != nil else { return }
         let gen = sessionGeneration
@@ -436,6 +482,8 @@ public final class AudioDictationManager {
 
     private func stopAudioCapture() {
         isDictating = false
+        isHoldToTalkActive = false
+        isCancellingHold = false
         if let engine = audioEngine {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
@@ -456,6 +504,9 @@ public final class AudioDictationManager {
         let hadActive = isReceiving || isFinalizing || webSocketTask != nil
         isReceiving = false
         isFinalizing = false
+        triggerSource = .none
+        isHoldToTalkActive = false
+        isCancellingHold = false
         socketGeneration &+= 1
         pcmGate.markDisconnected(keepPending: false)
         webSocketTask?.cancel()

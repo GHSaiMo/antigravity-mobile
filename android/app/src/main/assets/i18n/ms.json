@@ -3281,5 +3281,9 @@
   "轻点首尾词块或按住滑动选区": "Ketik perkataan mula & akhir, atau tekan dan seret",
   "已选 %d 字": "%d dipilih",
   "对选中内容补充问题（可选）...": "Tambah soalan tentang petikan ini (pilihan)...",
-  "取消选择": "Nyahpilih"
+  "取消选择": "Nyahpilih",
+  "可按住 转文字": "Tahan untuk imlak",
+  "正在转文字，松手完成 · 上滑取消": "Mengimlak · Lepas untuk selesai · Leret atas untuk batal",
+  "松手取消本次语音": "Lepas untuk batal imlak",
+  "语音输入": "Input Suara"
 }
