@@ -656,9 +656,6 @@ public struct ConversationListView: View {
             }
         }
         .onChange(of: navigationPath) { oldPath, newPath in
-            if newPath.count > oldPath.count {
-                NavigationPopWorkaround.cancelActiveTransition()
-            }
             let viewingId = newPath.last?.id
             PushNotificationManager.shared.activeViewingCascadeId = viewingId
             if let viewingId, !viewingId.isEmpty {
@@ -726,7 +723,6 @@ public struct ConversationListView: View {
         .onChange(of: hasBlockingModalPresented) { oldBlocked, isBlocked in
             PushNotificationManager.shared.hasBlockingModalPresented = isBlocked
             if isBlocked {
-                NavigationPopWorkaround.cancelActiveTransition()
                 dismissHomeDiscoveryTooltips()
             } else if oldBlocked && navigationPath.isEmpty {
                 // 额度/分享等 Sheet 关闭回到安静列表页时，顺势承接挂起的高爽点弹窗（如 Token 报告导出）
@@ -756,35 +752,7 @@ public struct ConversationListView: View {
             handleTokenRevoked(notif)
         }
         .onReceive(NotificationCenter.default.publisher(for: .didSwitchGatewayProfile)) { _ in
-            dismissAllModals()
-            conversationDragState.reset()
-            if !navigationPath.isEmpty { suppressNextReturnedHighlight = true }
-            lastReturnedConversationID = nil
-            clearNavigationPathSafely()
-            chatSessionStore.clearAll()
-            AIAssistManager.shared.resetForGatewaySwitch()
-            versionGuard.resetForGatewaySwitch()
-            viewModel.resetForGatewaySwitch()
-            workbenchChromePinState.reset()
-            scrollToTopToken += 1
-            gatewaySwitchRefreshTask?.cancel()
-            let switchEpoch = GatewayRuntimeState.shared.epoch
-            let switchProfileId = GatewayProfileStore.shared.activeProfileId
-            gatewaySwitchRefreshTask = Task {
-                async let projects = ProjectCacheManager.shared.fetchAndCacheProjects()
-                async let workflows: Void = WorkflowTemplateStore.shared.refresh()
-                async let launchpad: Void = LaunchpadShortcutsStore.shared.refresh()
-                async let mcp: Void = CacheManager.shared.fetchAndCacheMcpAndSkills()
-                async let aiAssist: Void = AIAssistManager.shared.fetchStatus()
-                async let drafts: Void = RoamingDraftSyncManager.shared.pullIncrementalIfPaired(force: true)
-                _ = await (projects, workflows, launchpad, mcp, aiAssist, drafts)
-                guard !Task.isCancelled,
-                      GatewayRuntimeState.shared.epoch == switchEpoch,
-                      GatewayProfileStore.shared.activeProfileId == switchProfileId else {
-                    return
-                }
-                versionGuard.checkIfNeeded(force: true, allowAlert: true)
-            }
+            handleDidSwitchGatewayProfile()
         }
         .onReceive(NotificationCenter.default.publisher(for: .conversationDraftChanged)) { _ in
             draftsVersion += 1
@@ -898,7 +866,6 @@ public struct ConversationListView: View {
             }
         }
         .onChange(of: usesSplitLayout) { _, isSplit in
-            NavigationPopWorkaround.cancelActiveTransition()
             if isSplit {
                 lastReturnedConversationID = nil
             }
@@ -1296,11 +1263,40 @@ public struct ConversationListView: View {
 
     private func clearNavigationPathSafely() {
         guard !navigationPath.isEmpty else { return }
-        NavigationPopWorkaround.performPop(
-            usesSplitLayout: usesSplitLayout,
-            animateVisualFallback: false
-        ) {
+        NavigationPopWorkaround.performPop(usesSplitLayout: usesSplitLayout) {
             navigationPath = []
+        }
+    }
+
+    private func handleDidSwitchGatewayProfile() {
+        dismissAllModals()
+        conversationDragState.reset()
+        if !navigationPath.isEmpty { suppressNextReturnedHighlight = true }
+        lastReturnedConversationID = nil
+        clearNavigationPathSafely()
+        chatSessionStore.clearAll()
+        AIAssistManager.shared.resetForGatewaySwitch()
+        versionGuard.resetForGatewaySwitch()
+        viewModel.resetForGatewaySwitch()
+        workbenchChromePinState.reset()
+        scrollToTopToken += 1
+        gatewaySwitchRefreshTask?.cancel()
+        let switchEpoch = GatewayRuntimeState.shared.epoch
+        let switchProfileId = GatewayProfileStore.shared.activeProfileId
+        gatewaySwitchRefreshTask = Task {
+            async let projects = ProjectCacheManager.shared.fetchAndCacheProjects()
+            async let workflows: Void = WorkflowTemplateStore.shared.refresh()
+            async let launchpad: Void = LaunchpadShortcutsStore.shared.refresh()
+            async let mcp: Void = CacheManager.shared.fetchAndCacheMcpAndSkills()
+            async let aiAssist: Void = AIAssistManager.shared.fetchStatus()
+            async let drafts: Void = RoamingDraftSyncManager.shared.pullIncrementalIfPaired(force: true)
+            _ = await (projects, workflows, launchpad, mcp, aiAssist, drafts)
+            guard !Task.isCancelled,
+                  GatewayRuntimeState.shared.epoch == switchEpoch,
+                  GatewayProfileStore.shared.activeProfileId == switchProfileId else {
+                return
+            }
+            versionGuard.checkIfNeeded(force: true, allowAlert: true)
         }
     }
 
