@@ -27,16 +27,41 @@ import (
 	"antigravity-mobile/internal/testutil"
 )
 
+func clearPushChannelTestEnvs(t *testing.T) {
+	t.Helper()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_ENV", "")
+	t.Setenv("MULTIGRAVITY_LOAD_CWD_ENV", "")
+	t.Setenv("MGY_PUSH_WEB_URL", "")
+	t.Setenv("MULTIGRAVITY_PUSH_WEB_URL", "")
+	for _, k := range []string{
+		"BARK_URL",
+		"BARK_ENC_KEY",
+		"BARK_GROUP",
+		"BARK_ICON",
+		"BARK_WEB_URL",
+		"BARK_AUTO_RECALL",
+		"FEISHU_WEBHOOK_URL",
+		"FEISHU_WEBHOOK_SECRET",
+		"DINGTALK_WEBHOOK_URL",
+		"DINGTALK_WEBHOOK_SECRET",
+		"TELEGRAM_BOT_TOKEN",
+		"TELEGRAM_CHAT_ID",
+		"TELEGRAM_API_BASE",
+		"DISCORD_WEBHOOK_URL",
+		"SLACK_WEBHOOK_URL",
+		"WEBHOOK_URL",
+		"WEBHOOK_SECRET",
+	} {
+		t.Setenv(k, "")
+		t.Setenv("MGY_"+k, "")
+		t.Setenv("MULTIGRAVITY_"+k, "")
+	}
+}
+
 func TestWebhookChannelStore_CRUD_Masking_Perms_EnvMerge(t *testing.T) {
 	tmpHome := testutil.TempHome(t)
-	t.Setenv("BARK_URL", "")
-	t.Setenv("FEISHU_WEBHOOK_URL", "")
-	t.Setenv("DINGTALK_WEBHOOK_URL", "")
-	t.Setenv("TELEGRAM_BOT_TOKEN", "")
-	t.Setenv("TELEGRAM_CHAT_ID", "")
-	t.Setenv("DISCORD_WEBHOOK_URL", "")
-	t.Setenv("SLACK_WEBHOOK_URL", "")
-	t.Setenv("WEBHOOK_URL", "")
+	clearPushChannelTestEnvs(t)
 
 	storePath := filepath.Join(tmpHome, ".multigravity", "push_channels.json")
 	store, err := NewWebhookChannelStore(storePath)
@@ -159,8 +184,8 @@ func TestWebhookChannelStore_CRUD_Masking_Perms_EnvMerge(t *testing.T) {
 	}
 
 	// 5. Env channel merge, toggle-only persistence, and read-only config/delete protection
-	t.Setenv("WEBHOOK_URL", "https://hooks.example.com/env-hook")
-	t.Setenv("WEBHOOK_SECRET", "env-secret-val")
+	t.Setenv("MGY_WEBHOOK_URL", "https://hooks.example.com/env-hook")
+	t.Setenv("MGY_WEBHOOK_SECRET", "env-secret-val")
 	all := store.ListMasked()
 	foundEnv := false
 	for _, m := range all {
@@ -1171,10 +1196,11 @@ func TestWebhookDispatcher_EventFiltering_Localization_Retry_DesktopMute(t *test
 
 func TestWebhookSecurityHardening_NoSecretExfiltrationOnDraftOrURLOrTypeChange(t *testing.T) {
 	testutil.TempHome(t)
-	t.Setenv("TELEGRAM_BOT_TOKEN", "999888:SUPER_SECRET_ENV_TG_TOKEN")
-	t.Setenv("TELEGRAM_CHAT_ID", "-100999")
-	t.Setenv("FEISHU_WEBHOOK_URL", "https://open.feishu.cn/open-apis/bot/v2/hook/env-feishu-hook")
-	t.Setenv("FEISHU_WEBHOOK_SECRET", "SUPER_SECRET_ENV_FEISHU_HMAC")
+	clearPushChannelTestEnvs(t)
+	t.Setenv("MGY_TELEGRAM_BOT_TOKEN", "999888:SUPER_SECRET_ENV_TG_TOKEN")
+	t.Setenv("MGY_TELEGRAM_CHAT_ID", "-100999")
+	t.Setenv("MGY_FEISHU_WEBHOOK_URL", "https://open.feishu.cn/open-apis/bot/v2/hook/env-feishu-hook")
+	t.Setenv("MGY_FEISHU_WEBHOOK_SECRET", "SUPER_SECRET_ENV_FEISHU_HMAC")
 
 	store, err := NewWebhookChannelStore("")
 	if err != nil {
@@ -1760,14 +1786,7 @@ func TestProviders_Discord_And_Slack(t *testing.T) {
 
 func TestWebhookChannelStore_Discord_And_Slack_CRUD_Validation_Masking_EnvToggle(t *testing.T) {
 	tmpHome := testutil.TempHome(t)
-	t.Setenv("BARK_URL", "")
-	t.Setenv("FEISHU_WEBHOOK_URL", "")
-	t.Setenv("DINGTALK_WEBHOOK_URL", "")
-	t.Setenv("TELEGRAM_BOT_TOKEN", "")
-	t.Setenv("TELEGRAM_CHAT_ID", "")
-	t.Setenv("DISCORD_WEBHOOK_URL", "")
-	t.Setenv("SLACK_WEBHOOK_URL", "")
-	t.Setenv("WEBHOOK_URL", "")
+	clearPushChannelTestEnvs(t)
 
 	storePath := filepath.Join(tmpHome, ".multigravity", "push_channels.json")
 	store, err := NewWebhookChannelStore(storePath)
@@ -1875,9 +1894,9 @@ func TestWebhookChannelStore_Discord_And_Slack_CRUD_Validation_Masking_EnvToggle
 		t.Fatalf("ResolveDraft slack default name: ch=%+v err=%v", draftSL, err)
 	}
 
-	// 4. Env channels (DISCORD_WEBHOOK_URL & SLACK_WEBHOOK_URL) + 41e4d708 toggle persistence
-	t.Setenv("DISCORD_WEBHOOK_URL", discordURL)
-	t.Setenv("SLACK_WEBHOOK_URL", slackURL)
+	// 4. Env channels (MGY_DISCORD_WEBHOOK_URL & MGY_SLACK_WEBHOOK_URL) + 41e4d708 toggle persistence
+	t.Setenv("MGY_DISCORD_WEBHOOK_URL", discordURL)
+	t.Setenv("MGY_SLACK_WEBHOOK_URL", slackURL)
 
 	for _, envID := range []string{"env-discord", "env-slack"} {
 		ch, ok := store.Get(envID)
@@ -1970,5 +1989,111 @@ func TestBark_StatusIconVersionMatchesWebAssets(t *testing.T) {
 				t.Fatalf("%s missing %q — keep defaultStatusIconVersion in webhook_bark.go synced with web assets so Bark iOS busts its permanent icon cache", path, want)
 			}
 		}
+	}
+}
+
+func TestWebhookDispatcher_IgnoresAmbientHostBarkAndTriggersPrefixedOrDotEnv(t *testing.T) {
+	tmpHome := testutil.TempHome(t)
+	clearPushChannelTestEnvs(t)
+
+	var (
+		hostHits        int32
+		dotEnvBarkHits  int32
+		prefixedHits    int32
+	)
+
+	hostSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hostHits, 1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":200,"message":"success"}`))
+	}))
+	defer hostSrv.Close()
+
+	dotEnvSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&dotEnvBarkHits, 1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":200,"message":"success"}`))
+	}))
+	defer dotEnvSrv.Close()
+
+	prefixedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&prefixedHits, 1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":200,"message":"success"}`))
+	}))
+	defer prefixedSrv.Close()
+
+	// 1. Ambient host shell exports unprefixed BARK_URL and other provider URLs for unrelated tools.
+	t.Setenv("BARK_URL", hostSrv.URL+"/hostPersonalKey")
+	t.Setenv("FEISHU_WEBHOOK_URL", hostSrv.URL+"/feishu")
+	t.Setenv("DINGTALK_WEBHOOK_URL", hostSrv.URL+"/dingtalk")
+	t.Setenv("TELEGRAM_BOT_TOKEN", "123456:HOST_BOT")
+	t.Setenv("TELEGRAM_CHAT_ID", "-100999")
+	t.Setenv("TELEGRAM_API_BASE", hostSrv.URL)
+	t.Setenv("DISCORD_WEBHOOK_URL", hostSrv.URL+"/api/webhooks/123456789012345678/HostToken")
+	t.Setenv("SLACK_WEBHOOK_URL", hostSrv.URL+"/services/T1/B2/HostSlack")
+	t.Setenv("WEBHOOK_URL", hostSrv.URL+"/webhook")
+
+	config.LoadDotEnv()
+
+	store, err := NewWebhookChannelStore(filepath.Join(tmpHome, ".multigravity", "push_channels.json"))
+	if err != nil {
+		t.Fatalf("NewWebhookChannelStore: %v", err)
+	}
+	disp := NewWebhookDispatcher(store, WebhookDispatcherOptions{})
+	notif := NewNotifier(config.NotificationConfig{})
+	notif.AttachWebhookDispatcher(disp)
+
+	if all := store.ListAll(); len(all) != 0 {
+		t.Fatalf("ambient unprefixed host env vars must not register push channels, got %+v", all)
+	}
+	if store.HasEnabledChannels() {
+		t.Fatalf("expected HasEnabledChannels() == false for ambient unprefixed host env")
+	}
+	if err := notif.NotifyCompleted("cid-ambient-1", "Ambient Check", 2); err != nil {
+		t.Fatalf("NotifyCompleted: %v", err)
+	}
+	if err := notif.NotifyAction("cid-ambient-2", "Ambient Action", &proxy.PendingInteraction{
+		Type:      "run_command",
+		StepIndex: 1,
+		Target:    "echo hi",
+	}); err != nil {
+		t.Fatalf("NotifyAction: %v", err)
+	}
+	if hits := atomic.LoadInt32(&hostHits); hits != 0 {
+		t.Fatalf("ambient host push endpoints must NEVER be called, got %d requests", hits)
+	}
+
+	// 2. Explicitly declaring legacy BARK_URL in ~/.multigravity/.env activates ONLY the .env endpoint,
+	//    even while host shell's unrelated BARK_URL remains exported.
+	dotEnvPath := filepath.Join(tmpHome, ".multigravity", ".env")
+	if err := os.MkdirAll(filepath.Dir(dotEnvPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dotEnvPath, []byte("BARK_URL="+dotEnvSrv.URL+"/dotEnvKey\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config.LoadDotEnv()
+
+	ch, ok := store.Get("env-bark")
+	if !ok || !ch.Enabled || ch.URL != dotEnvSrv.URL+"/dotEnvKey" {
+		t.Fatalf("expected enabled env-bark from ~/.multigravity/.env, got ok=%v ch=%+v", ok, ch)
+	}
+	if err := notif.NotifyCompleted("cid-dotenv-1", "DotEnv Bark", 3); err != nil {
+		t.Fatalf("NotifyCompleted (.env): %v", err)
+	}
+	if atomic.LoadInt32(&dotEnvBarkHits) != 1 || atomic.LoadInt32(&hostHits) != 0 {
+		t.Fatalf("expected 1 hit to .env Bark and 0 to ambient host Bark, got dotenv=%d host=%d",
+			atomic.LoadInt32(&dotEnvBarkHits), atomic.LoadInt32(&hostHits))
+	}
+
+	// 3. Explicit MGY_BARK_URL overrides legacy .env BARK_URL while still ignoring host BARK_URL.
+	t.Setenv("MGY_BARK_URL", prefixedSrv.URL+"/prefixedKey")
+	if err := notif.NotifyCompleted("cid-prefixed-1", "Prefixed Bark", 4); err != nil {
+		t.Fatalf("NotifyCompleted (MGY_BARK_URL): %v", err)
+	}
+	if atomic.LoadInt32(&prefixedHits) != 1 || atomic.LoadInt32(&dotEnvBarkHits) != 1 || atomic.LoadInt32(&hostHits) != 0 {
+		t.Fatalf("expected MGY_BARK_URL delivery only (prefixed=1, dotenv=1, host=0), got prefixed=%d dotenv=%d host=%d",
+			atomic.LoadInt32(&prefixedHits), atomic.LoadInt32(&dotEnvBarkHits), atomic.LoadInt32(&hostHits))
 	}
 }

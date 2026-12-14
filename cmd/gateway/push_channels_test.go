@@ -23,14 +23,23 @@ import (
 func setupPushChannelsTestRouter(t *testing.T, trustLAN bool) (http.Handler, *auth.AuthStore, string) {
 	t.Helper()
 	tmpHome := testutil.TempHome(t)
-	t.Setenv("BARK_URL", "")
-	t.Setenv("FEISHU_WEBHOOK_URL", "")
-	t.Setenv("DINGTALK_WEBHOOK_URL", "")
-	t.Setenv("TELEGRAM_BOT_TOKEN", "")
-	t.Setenv("TELEGRAM_CHAT_ID", "")
-	t.Setenv("DISCORD_WEBHOOK_URL", "")
-	t.Setenv("SLACK_WEBHOOK_URL", "")
-	t.Setenv("WEBHOOK_URL", "")
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_ENV", "")
+	t.Setenv("MULTIGRAVITY_LOAD_CWD_ENV", "")
+	for _, k := range []string{
+		"BARK_URL",
+		"FEISHU_WEBHOOK_URL",
+		"DINGTALK_WEBHOOK_URL",
+		"TELEGRAM_BOT_TOKEN",
+		"TELEGRAM_CHAT_ID",
+		"DISCORD_WEBHOOK_URL",
+		"SLACK_WEBHOOK_URL",
+		"WEBHOOK_URL",
+	} {
+		t.Setenv(k, "")
+		t.Setenv("MGY_"+k, "")
+		t.Setenv("MULTIGRAVITY_"+k, "")
+	}
 
 	authStore, err := auth.NewAuthStore(filepath.Join(tmpHome, "auth.json"))
 	if err != nil {
@@ -218,8 +227,19 @@ func TestPushChannelsRESTAPI_CRUD_Test_SSRF_And_LANRejection(t *testing.T) {
 		t.Fatalf("expected 2 live test deliveries, got %d", atomic.LoadInt32(&testHits))
 	}
 
-	// 9. Env channel: visible in GET, toggle-only PUT succeeds, config PUT/DELETE/draft /test return 403, /{id}/test returns 200
-	t.Setenv("WEBHOOK_URL", receiver.URL+"/env-hook")
+	// 9. Ambient unprefixed host BARK_URL is ignored (not exposed via GET and cannot be test-fired);
+	//    prefixed MGY_WEBHOOK_URL is visible, supports toggle-only PUT, blocks config PUT/DELETE/draft /test (403), and allows /{id}/test (200).
+	t.Setenv("BARK_URL", receiver.URL+"/ambient-host-bark")
+	ambientList := doReq(http.MethodGet, "/api/v1/push/channels", nil, pairedToken, "")
+	if ambientList.Code != http.StatusOK || strings.Contains(ambientList.Body.String(), `"env-bark"`) {
+		t.Fatalf("ambient unprefixed BARK_URL must not appear in GET /api/v1/push/channels: %d %s", ambientList.Code, ambientList.Body.String())
+	}
+	ambientTest := doReq(http.MethodPost, "/api/v1/push/channels/env-bark/test", nil, pairedToken, "")
+	if ambientTest.Code != http.StatusNotFound {
+		t.Fatalf("ambient unprefixed BARK_URL must not be testable via /env-bark/test, got %d %s", ambientTest.Code, ambientTest.Body.String())
+	}
+
+	t.Setenv("MGY_WEBHOOK_URL", receiver.URL+"/env-hook")
 	envMutateRR := doReq(http.MethodPut, "/api/v1/push/channels/env-webhook", map[string]any{
 		"name":    "Renamed Env",
 		"enabled": false,
@@ -355,8 +375,8 @@ func TestPushChannelsRESTAPI_CRUD_Test_SSRF_And_LANRejection(t *testing.T) {
 	}
 
 	// Env-configured Discord & Slack support toggle-only PUT while blocking config mutation
-	t.Setenv("DISCORD_WEBHOOK_URL", discordSrv.URL+"/api/webhooks/123456789012345678/"+dcRawTok)
-	t.Setenv("SLACK_WEBHOOK_URL", slackSrv.URL+"/services/T01234567/B01234567/"+slRawTok)
+	t.Setenv("MGY_DISCORD_WEBHOOK_URL", discordSrv.URL+"/api/webhooks/123456789012345678/"+dcRawTok)
+	t.Setenv("MGY_SLACK_WEBHOOK_URL", slackSrv.URL+"/services/T01234567/B01234567/"+slRawTok)
 	for _, envID := range []string{"env-discord", "env-slack"} {
 		if rr := doReq(http.MethodPut, "/api/v1/push/channels/"+envID, map[string]any{"enabled": false}, pairedToken, ""); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"enabled":false`) {
 			t.Fatalf("toggle off %s failed: %d %s", envID, rr.Code, rr.Body.String())

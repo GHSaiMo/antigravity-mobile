@@ -1732,6 +1732,10 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 			}
 		}
 	}
+	if ignoredPushKeys := config.IgnoredAmbientPushEnvKeys(); len(ignoredPushKeys) > 0 {
+		slog.Info("[PushChannels] Ignored unprefixed host environment variables to avoid triggering unrelated push services; use MGY_* prefix or configure in ~/.multigravity/.env instead",
+			"keys", ignoredPushKeys)
+	}
 	webhookStore, wsErr := notifier.NewWebhookChannelStore(notifCfg.PushChannelsPath)
 	if wsErr != nil {
 		slog.Warn("[WebhookStore] Failed to initialize external push channels store", "path", notifCfg.PushChannelsPath, "err", wsErr)

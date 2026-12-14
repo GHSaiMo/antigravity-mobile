@@ -121,8 +121,11 @@ func UpdateEnvVariables(updates map[string]string) (string, error) {
 
 	// Update current runtime environment
 	for k, v := range updates {
-		_ = os.Setenv(k, v)
+		if !isLegacyUnprefixedPushEnvKey(k) {
+			_ = os.Setenv(k, v)
+		}
 	}
+	syncLoadedDotEnvUpdates(updates)
 
 	return targetPath, nil
 }

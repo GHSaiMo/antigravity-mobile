@@ -78,14 +78,7 @@ func TestMuteAppPushWhenExternalActive_DefaultOffEnvAndPersistence(t *testing.T)
 func TestMuteAppPushWhenExternalActive_DispatchSemantics(t *testing.T) {
 	testutil.TempHome(t)
 	t.Setenv("MGY_MUTE_APP_PUSH_WHEN_EXTERNAL_ACTIVE", "")
-	t.Setenv("BARK_URL", "")
-	t.Setenv("FEISHU_WEBHOOK_URL", "")
-	t.Setenv("DINGTALK_WEBHOOK_URL", "")
-	t.Setenv("TELEGRAM_BOT_TOKEN", "")
-	t.Setenv("TELEGRAM_CHAT_ID", "")
-	t.Setenv("DISCORD_WEBHOOK_URL", "")
-	t.Setenv("SLACK_WEBHOOK_URL", "")
-	t.Setenv("WEBHOOK_URL", "")
+	clearPushChannelTestEnvs(t)
 
 	var (
 		apnsHits    int32
@@ -311,7 +304,7 @@ func TestMuteAppPushWhenExternalActive_DispatchSemantics(t *testing.T) {
 			_ = chStore.Delete(m.ID)
 		}
 	}
-	t.Setenv("WEBHOOK_URL", webhookSrv.URL+"/env-hook")
+	t.Setenv("MGY_WEBHOOK_URL", webhookSrv.URL+"/env-hook")
 	if !disp.HasEnabledChannelForPayload(PushPayload{Category: "antigravity_complete"}) {
 		t.Fatalf("expected HasEnabledChannelForPayload=true for env webhook")
 	}

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"antigravity-mobile/internal/securefile"
 )
@@ -299,9 +300,114 @@ func GetDataDir() string {
 	return filepath.Join(home, ".multigravity")
 }
 
+type dotEnvScope struct {
+	dataDir   string
+	customEnv string
+	cwdOptIn  bool
+	cwd       string
+}
+
+type loadedDotEnvState struct {
+	loaded bool
+	scope  dotEnvScope
+	values map[string]string
+}
+
+var (
+	dotEnvMu    sync.RWMutex
+	dotEnvState loadedDotEnvState
+)
+
+func currentDotEnvScope() dotEnvScope {
+	cwdOptInRaw := strings.ToLower(strings.TrimSpace(os.Getenv("MULTIGRAVITY_LOAD_CWD_ENV")))
+	cwdOptIn := cwdOptInRaw == "1" || cwdOptInRaw == "true"
+	cwd := ""
+	if cwdOptIn {
+		if wd, err := os.Getwd(); err == nil {
+			cwd = filepath.Clean(wd)
+		}
+	}
+	dataDir := strings.TrimSpace(GetDataDir())
+	if dataDir != "" {
+		dataDir = filepath.Clean(dataDir)
+	}
+	customEnv := strings.TrimSpace(os.Getenv("MULTIGRAVITY_ENV"))
+	if customEnv != "" {
+		customEnv = filepath.Clean(customEnv)
+	}
+	return dotEnvScope{
+		dataDir:   dataDir,
+		customEnv: customEnv,
+		cwdOptIn:  cwdOptIn,
+		cwd:       cwd,
+	}
+}
+
+func dotEnvValue(key string) (string, bool) {
+	scope := currentDotEnvScope()
+	dotEnvMu.RLock()
+	defer dotEnvMu.RUnlock()
+	if !dotEnvState.loaded || dotEnvState.scope != scope {
+		return "", false
+	}
+	val, ok := dotEnvState.values[key]
+	return val, ok
+}
+
+func syncLoadedDotEnvUpdates(updates map[string]string) {
+	if len(updates) == 0 {
+		return
+	}
+	scope := currentDotEnvScope()
+	dotEnvMu.Lock()
+	defer dotEnvMu.Unlock()
+	if !dotEnvState.loaded || dotEnvState.scope != scope {
+		return
+	}
+	if dotEnvState.values == nil {
+		dotEnvState.values = make(map[string]string, len(updates))
+	}
+	for k, v := range updates {
+		dotEnvState.values[k] = v
+	}
+}
+
+// isLegacyUnprefixedPushEnvKey reports whether key is a legacy unprefixed external push
+// channel variable name. These keys are accepted ONLY when explicitly declared inside a
+// trusted Multigravity .env file (loaded via LoadDotEnv) and are kept out of os.Environ
+// so host shell variables for unrelated tools never trigger Multigravity pushes and
+// Multigravity's .env push credentials never leak to child processes or self-restart execs.
+func isLegacyUnprefixedPushEnvKey(key string) bool {
+	switch key {
+	case "BARK_URL",
+		"BARK_ENC_KEY",
+		"BARK_GROUP",
+		"BARK_ICON",
+		"BARK_WEB_URL",
+		"BARK_AUTO_RECALL",
+		"FEISHU_WEBHOOK_URL",
+		"FEISHU_WEBHOOK_SECRET",
+		"DINGTALK_WEBHOOK_URL",
+		"DINGTALK_WEBHOOK_SECRET",
+		"TELEGRAM_BOT_TOKEN",
+		"TELEGRAM_CHAT_ID",
+		"TELEGRAM_API_BASE",
+		"DISCORD_WEBHOOK_URL",
+		"SLACK_WEBHOOK_URL",
+		"WEBHOOK_URL",
+		"WEBHOOK_SECRET":
+		return true
+	default:
+		return false
+	}
+}
+
 // LoadDotEnv searches for a .env file in trusted locations
 // (explicit paths..., MULTIGRAVITY_ENV, optional CWD ./.env only when MULTIGRAVITY_LOAD_CWD_ENV=1|true,
 // and ~/.multigravity/.env) and populates environment variables that are not already set.
+// It also records a scope-bound snapshot of keys explicitly declared in loaded .env files so
+// legacy unprefixed external push channel keys remain backward-compatible in .env while
+// ambient host shell variables with generic names (e.g. BARK_URL, WEBHOOK_URL) are ignored.
 func LoadDotEnv(paths ...string) {
 	searchPaths := make([]string, 0, len(paths)+4)
 	searchPaths = append(searchPaths, paths...)
@@ -321,15 +427,25 @@ func LoadDotEnv(paths ...string) {
 		searchPaths = append(searchPaths, filepath.Join(dataDir, ".env"))
 	}
 
+	loadedValues := make(map[string]string)
 	for _, p := range searchPaths {
 		p = strings.TrimSpace(p)
 		if p == "" {
 			continue
 		}
 		if fi, err := os.Lstat(p); err == nil && !fi.IsDir() && fi.Mode()&os.ModeSymlink == 0 {
-			parseEnvFile(p)
+			parseEnvFile(p, loadedValues)
 		}
 	}
+
+	scope := currentDotEnvScope()
+	dotEnvMu.Lock()
+	dotEnvState = loadedDotEnvState{
+		loaded: true,
+		scope:  scope,
+		values: loadedValues,
+	}
+	dotEnvMu.Unlock()
 }
 
 func resolveParentPath(absPath string) string {
@@ -382,7 +498,7 @@ func shouldChmodEnvFile(filename string) bool {
 	return false
 }
 
-func parseEnvFile(filename string) {
+func parseEnvFile(filename string, loadedValues map[string]string) {
 	lfi, err := os.Lstat(filename)
 	if err != nil || lfi.IsDir() || lfi.Mode()&os.ModeSymlink != 0 {
 		return
@@ -413,6 +529,9 @@ func parseEnvFile(filename string) {
 		}
 
 		key := strings.TrimSpace(parts[0])
+		if key == "" {
+			continue
+		}
 		val := strings.TrimSpace(parts[1])
 
 		// Strip surrounding quotes
@@ -423,7 +542,13 @@ func parseEnvFile(filename string) {
 			}
 		}
 
-		if os.Getenv(key) == "" {
+		if loadedValues != nil {
+			if _, exists := loadedValues[key]; !exists {
+				loadedValues[key] = val
+			}
+		}
+
+		if !isLegacyUnprefixedPushEnvKey(key) && os.Getenv(key) == "" {
 			os.Setenv(key, val)
 		}
 	}
@@ -546,7 +671,7 @@ func GetNotificationConfig() NotificationConfig {
 	if pushChannelsPath == "" {
 		pushChannelsPath = filepath.Join(GetDataDir(), "push_channels.json")
 	}
-	pushWebBaseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("MGY_PUSH_WEB_URL")), "/")
+	pushWebBaseURL := strings.TrimRight(resolvePrefixedEnv("MGY_PUSH_WEB_URL", "MULTIGRAVITY_PUSH_WEB_URL"), "/")
 
 	pushRedact := envBoolAny("MGY_PUSH_REDACT", "PUSH_REDACT", "APNS_REDACT")
 
@@ -576,27 +701,102 @@ func GetNotificationConfig() NotificationConfig {
 	}
 }
 
-// GetEnvPushChannels parses optional external push channels from environment variables.
-// Every channel is default-OFF when its primary URL or token env vars are unset.
+func resolvePrefixedEnv(keys ...string) string {
+	for _, key := range keys {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// resolvePushEnv resolves an external push channel setting with strict host-shell isolation:
+//  1. MGY_<legacyKey> from process env (including values loaded from Multigravity's .env)
+//  2. MULTIGRAVITY_<legacyKey> from process env (including values loaded from Multigravity's .env)
+//  3. <legacyKey> ONLY when explicitly declared in Multigravity's loaded .env file
+//
+// Ambient unprefixed host shell variables (e.g. BARK_URL, WEBHOOK_URL) are never read.
+func resolvePushEnv(legacyKey string) string {
+	if v := resolvePrefixedEnv("MGY_"+legacyKey, "MULTIGRAVITY_"+legacyKey); v != "" {
+		return v
+	}
+	if v, ok := dotEnvValue(legacyKey); ok {
+		return strings.TrimSpace(v)
+	}
+	return ""
+}
+
+// IgnoredAmbientPushEnvKeys returns the variable names (never values) of legacy unprefixed
+// external push channel trigger variables that are currently set in the host process
+// environment but ignored because neither MGY_/MULTIGRAVITY_ prefixed variables nor
+// Multigravity's loaded .env file explicitly configured them.
+func IgnoredAmbientPushEnvKeys() []string {
+	var ignored []string
+	checkSingle := func(legacyKey string) {
+		if strings.TrimSpace(os.Getenv(legacyKey)) == "" {
+			return
+		}
+		if resolvePrefixedEnv("MGY_"+legacyKey, "MULTIGRAVITY_"+legacyKey) != "" {
+			return
+		}
+		if _, inDotEnv := dotEnvValue(legacyKey); inDotEnv {
+			return
+		}
+		ignored = append(ignored, legacyKey)
+	}
+
+	checkSingle("BARK_URL")
+	checkSingle("FEISHU_WEBHOOK_URL")
+	checkSingle("DINGTALK_WEBHOOK_URL")
+	if strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")) != "" &&
+		strings.TrimSpace(os.Getenv("TELEGRAM_CHAT_ID")) != "" {
+		tokenConfigured := resolvePrefixedEnv("MGY_TELEGRAM_BOT_TOKEN", "MULTIGRAVITY_TELEGRAM_BOT_TOKEN") != ""
+		if !tokenConfigured {
+			_, tokenConfigured = dotEnvValue("TELEGRAM_BOT_TOKEN")
+		}
+		chatConfigured := resolvePrefixedEnv("MGY_TELEGRAM_CHAT_ID", "MULTIGRAVITY_TELEGRAM_CHAT_ID") != ""
+		if !chatConfigured {
+			_, chatConfigured = dotEnvValue("TELEGRAM_CHAT_ID")
+		}
+		if !tokenConfigured {
+			ignored = append(ignored, "TELEGRAM_BOT_TOKEN")
+		}
+		if !chatConfigured {
+			ignored = append(ignored, "TELEGRAM_CHAT_ID")
+		}
+	}
+	checkSingle("DISCORD_WEBHOOK_URL")
+	checkSingle("SLACK_WEBHOOK_URL")
+	checkSingle("WEBHOOK_URL")
+	return ignored
+}
+
+// GetEnvPushChannels parses optional external push channels from Multigravity-scoped
+// environment variables (MGY_* / MULTIGRAVITY_*) and legacy unprefixed keys explicitly
+// declared in Multigravity's .env file loaded via LoadDotEnv().
+// Ambient unprefixed host shell variables (such as BARK_URL, FEISHU_WEBHOOK_URL,
+// DINGTALK_WEBHOOK_URL, TELEGRAM_BOT_TOKEN, DISCORD_WEBHOOK_URL, SLACK_WEBHOOK_URL,
+// or WEBHOOK_URL) are intentionally ignored so Multigravity never silently triggers
+// unrelated external push services configured for other tools.
 func GetEnvPushChannels() []EnvPushChannel {
 	var channels []EnvPushChannel
-	sharedWebURL := strings.TrimRight(strings.TrimSpace(os.Getenv("MGY_PUSH_WEB_URL")), "/")
-	defaultGroup := strings.TrimSpace(os.Getenv("NOTIFICATION_GROUP"))
+	sharedWebURL := strings.TrimRight(resolvePrefixedEnv("MGY_PUSH_WEB_URL", "MULTIGRAVITY_PUSH_WEB_URL"), "/")
+	defaultGroup := resolvePushEnv("NOTIFICATION_GROUP")
 	if defaultGroup == "" {
 		defaultGroup = "Antigravity"
 	}
 
-	if barkURL := strings.TrimSpace(os.Getenv("BARK_URL")); barkURL != "" {
-		group := strings.TrimSpace(os.Getenv("BARK_GROUP"))
+	if barkURL := resolvePushEnv("BARK_URL"); barkURL != "" {
+		group := resolvePushEnv("BARK_GROUP")
 		if group == "" {
 			group = defaultGroup
 		}
-		webURL := strings.TrimRight(strings.TrimSpace(os.Getenv("BARK_WEB_URL")), "/")
+		webURL := strings.TrimRight(resolvePushEnv("BARK_WEB_URL"), "/")
 		if webURL == "" {
 			webURL = sharedWebURL
 		}
 		autoRecall := true
-		if raw := strings.ToLower(strings.TrimSpace(os.Getenv("BARK_AUTO_RECALL"))); raw != "" {
+		if raw := strings.ToLower(resolvePushEnv("BARK_AUTO_RECALL")); raw != "" {
 			switch raw {
 			case "0", "false", "no", "off":
 				autoRecall = false
@@ -609,51 +809,51 @@ func GetEnvPushChannels() []EnvPushChannel {
 			Type:          "bark",
 			Name:          "Bark (ENV)",
 			URL:           barkURL,
-			EncryptionKey: strings.TrimSpace(os.Getenv("BARK_ENC_KEY")),
+			EncryptionKey: resolvePushEnv("BARK_ENC_KEY"),
 			Group:         group,
-			IconURL:       strings.TrimSpace(os.Getenv("BARK_ICON")),
+			IconURL:       resolvePushEnv("BARK_ICON"),
 			AutoRecall:    &autoRecall,
 			WebBaseURL:    webURL,
 		})
 	}
 
-	if feishuURL := strings.TrimSpace(os.Getenv("FEISHU_WEBHOOK_URL")); feishuURL != "" {
+	if feishuURL := resolvePushEnv("FEISHU_WEBHOOK_URL"); feishuURL != "" {
 		channels = append(channels, EnvPushChannel{
 			ID:         "env-feishu",
 			Type:       "feishu",
 			Name:       "Feishu (ENV)",
 			URL:        feishuURL,
-			Secret:     strings.TrimSpace(os.Getenv("FEISHU_WEBHOOK_SECRET")),
+			Secret:     resolvePushEnv("FEISHU_WEBHOOK_SECRET"),
 			WebBaseURL: sharedWebURL,
 		})
 	}
 
-	if dingURL := strings.TrimSpace(os.Getenv("DINGTALK_WEBHOOK_URL")); dingURL != "" {
+	if dingURL := resolvePushEnv("DINGTALK_WEBHOOK_URL"); dingURL != "" {
 		channels = append(channels, EnvPushChannel{
 			ID:         "env-dingtalk",
 			Type:       "dingtalk",
 			Name:       "DingTalk (ENV)",
 			URL:        dingURL,
-			Secret:     strings.TrimSpace(os.Getenv("DINGTALK_WEBHOOK_SECRET")),
+			Secret:     resolvePushEnv("DINGTALK_WEBHOOK_SECRET"),
 			WebBaseURL: sharedWebURL,
 		})
 	}
 
-	tgToken := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN"))
-	tgChatID := strings.TrimSpace(os.Getenv("TELEGRAM_CHAT_ID"))
+	tgToken := resolvePushEnv("TELEGRAM_BOT_TOKEN")
+	tgChatID := resolvePushEnv("TELEGRAM_CHAT_ID")
 	if tgToken != "" && tgChatID != "" {
 		channels = append(channels, EnvPushChannel{
 			ID:         "env-telegram",
 			Type:       "telegram",
 			Name:       "Telegram (ENV)",
-			URL:        strings.TrimRight(strings.TrimSpace(os.Getenv("TELEGRAM_API_BASE")), "/"),
+			URL:        strings.TrimRight(resolvePushEnv("TELEGRAM_API_BASE"), "/"),
 			BotToken:   tgToken,
 			ChatID:     tgChatID,
 			WebBaseURL: sharedWebURL,
 		})
 	}
 
-	if discordURL := strings.TrimSpace(os.Getenv("DISCORD_WEBHOOK_URL")); discordURL != "" {
+	if discordURL := resolvePushEnv("DISCORD_WEBHOOK_URL"); discordURL != "" {
 		channels = append(channels, EnvPushChannel{
 			ID:         "env-discord",
 			Type:       "discord",
@@ -663,7 +863,7 @@ func GetEnvPushChannels() []EnvPushChannel {
 		})
 	}
 
-	if slackURL := strings.TrimSpace(os.Getenv("SLACK_WEBHOOK_URL")); slackURL != "" {
+	if slackURL := resolvePushEnv("SLACK_WEBHOOK_URL"); slackURL != "" {
 		channels = append(channels, EnvPushChannel{
 			ID:         "env-slack",
 			Type:       "slack",
@@ -673,13 +873,13 @@ func GetEnvPushChannels() []EnvPushChannel {
 		})
 	}
 
-	if webhookURL := strings.TrimSpace(os.Getenv("WEBHOOK_URL")); webhookURL != "" {
+	if webhookURL := resolvePushEnv("WEBHOOK_URL"); webhookURL != "" {
 		channels = append(channels, EnvPushChannel{
 			ID:         "env-webhook",
 			Type:       "webhook",
 			Name:       "Webhook (ENV)",
 			URL:        webhookURL,
-			Secret:     strings.TrimSpace(os.Getenv("WEBHOOK_SECRET")),
+			Secret:     resolvePushEnv("WEBHOOK_SECRET"),
 			WebBaseURL: sharedWebURL,
 		})
 	}

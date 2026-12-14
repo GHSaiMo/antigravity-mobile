@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"testing"
 
@@ -381,28 +382,46 @@ func TestLoadDotEnv_SecurityPrecedenceAndChmodBoundary(t *testing.T) {
 	}
 }
 
+func clearAllPushChannelEnvs(t *testing.T) {
+	t.Helper()
+	t.Setenv("MGY_PUSH_WEB_URL", "")
+	t.Setenv("MULTIGRAVITY_PUSH_WEB_URL", "")
+	t.Setenv("MGY_NOTIFICATION_GROUP", "")
+	t.Setenv("MULTIGRAVITY_NOTIFICATION_GROUP", "")
+	t.Setenv("NOTIFICATION_GROUP", "")
+	legacyKeys := []string{
+		"BARK_URL",
+		"BARK_ENC_KEY",
+		"BARK_GROUP",
+		"BARK_ICON",
+		"BARK_WEB_URL",
+		"BARK_AUTO_RECALL",
+		"FEISHU_WEBHOOK_URL",
+		"FEISHU_WEBHOOK_SECRET",
+		"DINGTALK_WEBHOOK_URL",
+		"DINGTALK_WEBHOOK_SECRET",
+		"TELEGRAM_BOT_TOKEN",
+		"TELEGRAM_CHAT_ID",
+		"TELEGRAM_API_BASE",
+		"DISCORD_WEBHOOK_URL",
+		"SLACK_WEBHOOK_URL",
+		"WEBHOOK_URL",
+		"WEBHOOK_SECRET",
+	}
+	for _, k := range legacyKeys {
+		t.Setenv(k, "")
+		t.Setenv("MGY_"+k, "")
+		t.Setenv("MULTIGRAVITY_"+k, "")
+	}
+}
+
 func TestPushChannelsConfigAndEnvChannels(t *testing.T) {
 	tmpHome := testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_ENV", "")
+	t.Setenv("MULTIGRAVITY_LOAD_CWD_ENV", "")
 	t.Setenv("MULTIGRAVITY_PUSH_CHANNELS_PATH", "")
-	t.Setenv("MGY_PUSH_WEB_URL", "")
-	t.Setenv("BARK_URL", "")
-	t.Setenv("BARK_ENC_KEY", "")
-	t.Setenv("BARK_GROUP", "")
-	t.Setenv("BARK_ICON", "")
-	t.Setenv("BARK_WEB_URL", "")
-	t.Setenv("BARK_AUTO_RECALL", "")
-	t.Setenv("FEISHU_WEBHOOK_URL", "")
-	t.Setenv("FEISHU_WEBHOOK_SECRET", "")
-	t.Setenv("DINGTALK_WEBHOOK_URL", "")
-	t.Setenv("DINGTALK_WEBHOOK_SECRET", "")
-	t.Setenv("TELEGRAM_BOT_TOKEN", "")
-	t.Setenv("TELEGRAM_CHAT_ID", "")
-	t.Setenv("TELEGRAM_API_BASE", "")
-	t.Setenv("DISCORD_WEBHOOK_URL", "")
-	t.Setenv("SLACK_WEBHOOK_URL", "")
-	t.Setenv("WEBHOOK_URL", "")
-	t.Setenv("WEBHOOK_SECRET", "")
+	clearAllPushChannelEnvs(t)
 
 	// 1. Default-OFF when unset; default PushChannelsPath under GetDataDir()
 	cfg := GetNotificationConfig()
@@ -414,27 +433,27 @@ func TestPushChannelsConfigAndEnvChannels(t *testing.T) {
 		t.Fatalf("expected 0 env push channels when unset, got %d", len(got))
 	}
 
-	// 2. Custom path override + all 7 env providers populated
+	// 2. Custom path override + all 7 MGY_-prefixed env providers populated
 	customPath := filepath.Join(tmpHome, "custom_channels.json")
 	t.Setenv("MULTIGRAVITY_PUSH_CHANNELS_PATH", customPath)
 	t.Setenv("MGY_PUSH_WEB_URL", "https://web.example.com/")
-	t.Setenv("BARK_URL", "https://api.day.app/TestKey123")
-	t.Setenv("BARK_ENC_KEY", "0123456789abcdef0123456789abcdef")
-	t.Setenv("BARK_GROUP", "MyDev")
-	t.Setenv("BARK_ICON", "https://cdn.example.com/icon.png")
-	t.Setenv("BARK_WEB_URL", "https://bark-web.example.com/")
-	t.Setenv("BARK_AUTO_RECALL", "0")
-	t.Setenv("FEISHU_WEBHOOK_URL", "https://open.feishu.cn/open-apis/bot/v2/hook/abc")
-	t.Setenv("FEISHU_WEBHOOK_SECRET", "feishu-sec")
-	t.Setenv("DINGTALK_WEBHOOK_URL", "https://oapi.dingtalk.com/robot/send?access_token=abc")
-	t.Setenv("DINGTALK_WEBHOOK_SECRET", "ding-sec")
-	t.Setenv("TELEGRAM_BOT_TOKEN", "123456:ABCDEF")
-	t.Setenv("TELEGRAM_CHAT_ID", "-100999")
-	t.Setenv("TELEGRAM_API_BASE", "https://tg-proxy.example.com/")
-	t.Setenv("DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWx")
-	t.Setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/example-team/example-bot/example-token")
-	t.Setenv("WEBHOOK_URL", "https://hooks.example.com/notify")
-	t.Setenv("WEBHOOK_SECRET", "wh-sec")
+	t.Setenv("MGY_BARK_URL", "https://api.day.app/TestKey123")
+	t.Setenv("MGY_BARK_ENC_KEY", "0123456789abcdef0123456789abcdef")
+	t.Setenv("MGY_BARK_GROUP", "MyDev")
+	t.Setenv("MGY_BARK_ICON", "https://cdn.example.com/icon.png")
+	t.Setenv("MGY_BARK_WEB_URL", "https://bark-web.example.com/")
+	t.Setenv("MGY_BARK_AUTO_RECALL", "0")
+	t.Setenv("MGY_FEISHU_WEBHOOK_URL", "https://open.feishu.cn/open-apis/bot/v2/hook/abc")
+	t.Setenv("MGY_FEISHU_WEBHOOK_SECRET", "feishu-sec")
+	t.Setenv("MGY_DINGTALK_WEBHOOK_URL", "https://oapi.dingtalk.com/robot/send?access_token=abc")
+	t.Setenv("MGY_DINGTALK_WEBHOOK_SECRET", "ding-sec")
+	t.Setenv("MGY_TELEGRAM_BOT_TOKEN", "123456:ABCDEF")
+	t.Setenv("MGY_TELEGRAM_CHAT_ID", "-100999")
+	t.Setenv("MGY_TELEGRAM_API_BASE", "https://tg-proxy.example.com/")
+	t.Setenv("MGY_DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWx")
+	t.Setenv("MGY_SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/example-team/example-bot/example-token")
+	t.Setenv("MGY_WEBHOOK_URL", "https://hooks.example.com/notify")
+	t.Setenv("MGY_WEBHOOK_SECRET", "wh-sec")
 
 	cfg = GetNotificationConfig()
 	if cfg.PushChannelsPath != customPath {
@@ -475,6 +494,243 @@ func TestPushChannelsConfigAndEnvChannels(t *testing.T) {
 	wh := byType["webhook"]
 	if wh.Secret != "wh-sec" || wh.WebBaseURL != "https://web.example.com" {
 		t.Fatalf("unexpected webhook env config: %+v", wh)
+	}
+}
+
+func TestGetEnvPushChannels_IgnoresAmbientUnprefixedHostEnv(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", dataDir)
+	t.Setenv("MULTIGRAVITY_ENV", "")
+	t.Setenv("MULTIGRAVITY_LOAD_CWD_ENV", "")
+	clearAllPushChannelEnvs(t)
+
+	// Simulate ambient host shell variables configured for unrelated tools.
+	t.Setenv("BARK_URL", "https://api.day.app/HostToolKey")
+	t.Setenv("BARK_ENC_KEY", "0123456789abcdef0123456789abcdef")
+	t.Setenv("BARK_GROUP", "HostTool")
+	t.Setenv("BARK_ICON", "https://host.example.com/icon.png")
+	t.Setenv("BARK_WEB_URL", "https://host.example.com")
+	t.Setenv("BARK_AUTO_RECALL", "0")
+	t.Setenv("FEISHU_WEBHOOK_URL", "https://open.feishu.cn/open-apis/bot/v2/hook/host-feishu")
+	t.Setenv("FEISHU_WEBHOOK_SECRET", "host-feishu-sec")
+	t.Setenv("DINGTALK_WEBHOOK_URL", "https://oapi.dingtalk.com/robot/send?access_token=host-ding")
+	t.Setenv("DINGTALK_WEBHOOK_SECRET", "host-ding-sec")
+	t.Setenv("TELEGRAM_BOT_TOKEN", "999999:HOST_BOT")
+	t.Setenv("TELEGRAM_CHAT_ID", "-100123456")
+	t.Setenv("TELEGRAM_API_BASE", "https://tg.host.example.com")
+	t.Setenv("DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/111111111111111111/HostDiscordTok")
+	t.Setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/T111/B222/HostSlackTok")
+	t.Setenv("WEBHOOK_URL", "https://host.example.com/webhook")
+	t.Setenv("WEBHOOK_SECRET", "host-wh-sec")
+
+	// Before LoadDotEnv(): ambient host vars must produce 0 channels.
+	if got := GetEnvPushChannels(); len(got) != 0 {
+		t.Fatalf("expected 0 channels from ambient unprefixed host env before LoadDotEnv, got %+v", got)
+	}
+
+	// After LoadDotEnv() with a .env containing only unrelated gateway keys: still 0 channels.
+	if err := os.WriteFile(filepath.Join(dataDir, ".env"), []byte("MULTIGRAVITY_PORT=58900\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	LoadDotEnv()
+	if got := GetEnvPushChannels(); len(got) != 0 {
+		t.Fatalf("expected 0 channels from ambient unprefixed host env after LoadDotEnv, got %+v", got)
+	}
+
+	wantIgnored := []string{
+		"BARK_URL",
+		"FEISHU_WEBHOOK_URL",
+		"DINGTALK_WEBHOOK_URL",
+		"TELEGRAM_BOT_TOKEN",
+		"TELEGRAM_CHAT_ID",
+		"DISCORD_WEBHOOK_URL",
+		"SLACK_WEBHOOK_URL",
+		"WEBHOOK_URL",
+	}
+	if got := IgnoredAmbientPushEnvKeys(); !reflect.DeepEqual(got, wantIgnored) {
+		t.Fatalf("IgnoredAmbientPushEnvKeys() = %v, want %v", got, wantIgnored)
+	}
+
+	// Partial ambient Telegram (token without chat_id) must not be reported as ignored trigger.
+	t.Setenv("TELEGRAM_CHAT_ID", "")
+	for _, k := range IgnoredAmbientPushEnvKeys() {
+		if k == "TELEGRAM_BOT_TOKEN" || k == "TELEGRAM_CHAT_ID" {
+			t.Fatalf("partial ambient Telegram vars should not be reported as ignored trigger: %v", IgnoredAmbientPushEnvKeys())
+		}
+	}
+}
+
+func TestGetEnvPushChannels_PrefixPrecedenceAndCompanionIsolation(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", dataDir)
+	t.Setenv("MULTIGRAVITY_ENV", "")
+	t.Setenv("MULTIGRAVITY_LOAD_CWD_ENV", "")
+	clearAllPushChannelEnvs(t)
+
+	// Host shell exports unrelated unprefixed companion vars.
+	t.Setenv("BARK_URL", "https://api.day.app/HostBark")
+	t.Setenv("BARK_ENC_KEY", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	t.Setenv("BARK_GROUP", "OtherToolGroup")
+	t.Setenv("BARK_ICON", "https://other.example.com/icon.png")
+	t.Setenv("BARK_WEB_URL", "https://other.example.com")
+	t.Setenv("BARK_AUTO_RECALL", "0")
+	t.Setenv("NOTIFICATION_GROUP", "HostNotifGroup")
+	t.Setenv("TELEGRAM_CHAT_ID", "-100888")
+	t.Setenv("WEBHOOK_SECRET", "other-tool-secret")
+
+	// Set only MGY_BARK_URL + MGY_TELEGRAM_BOT_TOKEN (no MGY_TELEGRAM_CHAT_ID) + MULTIGRAVITY_WEBHOOK_URL.
+	t.Setenv("MGY_BARK_URL", "https://api.day.app/MgyBark")
+	t.Setenv("MGY_TELEGRAM_BOT_TOKEN", "12345:MGY_BOT")
+	t.Setenv("MULTIGRAVITY_WEBHOOK_URL", "https://multi.example.com/hook")
+	t.Setenv("MULTIGRAVITY_WEBHOOK_SECRET", "multi-sec")
+	LoadDotEnv()
+
+	envs := GetEnvPushChannels()
+	if len(envs) != 2 {
+		t.Fatalf("expected exactly 2 channels (bark + webhook; partial telegram must not borrow host chat_id), got %d: %+v", len(envs), envs)
+	}
+	byType := map[string]EnvPushChannel{}
+	for _, ch := range envs {
+		byType[ch.Type] = ch
+	}
+
+	bark := byType["bark"]
+	if bark.URL != "https://api.day.app/MgyBark" ||
+		bark.EncryptionKey != "" ||
+		bark.Group != "Antigravity" ||
+		bark.IconURL != "" ||
+		bark.WebBaseURL != "" ||
+		bark.AutoRecall == nil || !*bark.AutoRecall {
+		t.Fatalf("ambient host companion vars contaminated MGY_BARK_URL channel: %+v", bark)
+	}
+
+	wh := byType["webhook"]
+	if wh.URL != "https://multi.example.com/hook" || wh.Secret != "multi-sec" {
+		t.Fatalf("expected MULTIGRAVITY_WEBHOOK_* to work, got %+v", wh)
+	}
+
+	// MGY_* must take precedence over MULTIGRAVITY_*.
+	t.Setenv("MGY_WEBHOOK_URL", "https://mgy.example.com/hook")
+	t.Setenv("MGY_WEBHOOK_SECRET", "mgy-sec")
+	envs2 := GetEnvPushChannels()
+	var gotWH EnvPushChannel
+	for _, ch := range envs2 {
+		if ch.Type == "webhook" {
+			gotWH = ch
+		}
+	}
+	if gotWH.URL != "https://mgy.example.com/hook" || gotWH.Secret != "mgy-sec" {
+		t.Fatalf("expected MGY_WEBHOOK_* precedence over MULTIGRAVITY_WEBHOOK_*, got %+v", gotWH)
+	}
+}
+
+func TestGetEnvPushChannels_LegacyUnprefixedAllowedInTrustedDotEnvOnly(t *testing.T) {
+	root := t.TempDir()
+	dataDir := filepath.Join(root, "data")
+	otherDataDir := filepath.Join(root, "other-data")
+	for _, d := range []string{dataDir, otherDataDir} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Setenv("MULTIGRAVITY_DATA_DIR", dataDir)
+	t.Setenv("MULTIGRAVITY_ENV", "")
+	t.Setenv("MULTIGRAVITY_LOAD_CWD_ENV", "")
+	clearAllPushChannelEnvs(t)
+
+	// Host shell has conflicting unprefixed values for Bark & Webhook.
+	t.Setenv("BARK_URL", "https://api.day.app/HostOtherTool")
+	t.Setenv("BARK_ENC_KEY", "ffffffffffffffffffffffffffffffff")
+	t.Setenv("WEBHOOK_URL", "https://host-other-tool.example.com/hook")
+	t.Setenv("WEBHOOK_SECRET", "host-secret")
+
+	dotEnvContent := `
+BARK_URL=https://api.day.app/DotEnvMgyKey
+BARK_ENC_KEY=0123456789abcdef0123456789abcdef
+BARK_GROUP=DotEnvGroup
+BARK_AUTO_RECALL=0
+FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/dotenv-feishu
+FEISHU_WEBHOOK_SECRET=dotenv-feishu-sec
+DINGTALK_WEBHOOK_URL=https://oapi.dingtalk.com/robot/send?access_token=dotenv-ding
+DINGTALK_WEBHOOK_SECRET=dotenv-ding-sec
+TELEGRAM_BOT_TOKEN=123456:DOTENV_TG
+TELEGRAM_CHAT_ID=-100777
+TELEGRAM_API_BASE=https://tg.dotenv.example.com/
+DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/123456789012345678/DotEnvDiscordToken
+SLACK_WEBHOOK_URL=https://hooks.slack.com/services/T000/B000/DotEnvSlackToken
+WEBHOOK_URL=https://mgy.dotenv.example.com/hook
+WEBHOOK_SECRET=dotenv-wh-sec
+`
+	if err := os.WriteFile(filepath.Join(dataDir, ".env"), []byte(dotEnvContent), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	LoadDotEnv()
+
+	// 1. All 7 legacy unprefixed channels explicitly in dataDir/.env must load with .env values (never host values).
+	envs := GetEnvPushChannels()
+	if len(envs) != 7 {
+		t.Fatalf("expected 7 channels from trusted dataDir/.env, got %d: %+v", len(envs), envs)
+	}
+	byType := map[string]EnvPushChannel{}
+	for _, ch := range envs {
+		byType[ch.Type] = ch
+	}
+	if byType["bark"].URL != "https://api.day.app/DotEnvMgyKey" ||
+		byType["bark"].EncryptionKey != "0123456789abcdef0123456789abcdef" ||
+		byType["bark"].Group != "DotEnvGroup" ||
+		byType["bark"].AutoRecall == nil || *byType["bark"].AutoRecall {
+		t.Fatalf("unexpected bark channel from .env: %+v", byType["bark"])
+	}
+	if byType["webhook"].URL != "https://mgy.dotenv.example.com/hook" || byType["webhook"].Secret != "dotenv-wh-sec" {
+		t.Fatalf("unexpected webhook channel from .env: %+v", byType["webhook"])
+	}
+	if byType["feishu"].Secret != "dotenv-feishu-sec" || byType["dingtalk"].Secret != "dotenv-ding-sec" {
+		t.Fatalf("unexpected feishu/dingtalk from .env: %+v / %+v", byType["feishu"], byType["dingtalk"])
+	}
+	if byType["telegram"].BotToken != "123456:DOTENV_TG" || byType["telegram"].ChatID != "-100777" || byType["telegram"].URL != "https://tg.dotenv.example.com" {
+		t.Fatalf("unexpected telegram from .env: %+v", byType["telegram"])
+	}
+
+	// 2. Host os.Environ() must neither be overwritten nor polluted with legacy push secrets from .env.
+	if got := os.Getenv("BARK_URL"); got != "https://api.day.app/HostOtherTool" {
+		t.Fatalf("LoadDotEnv must not overwrite existing host BARK_URL, got %q", got)
+	}
+	if got := os.Getenv("FEISHU_WEBHOOK_URL"); got != "" {
+		t.Fatalf("LoadDotEnv must not leak legacy unprefixed FEISHU_WEBHOOK_URL from .env into os.Environ(), got %q", got)
+	}
+	if ignored := IgnoredAmbientPushEnvKeys(); len(ignored) != 0 {
+		t.Fatalf("expected no ignored ambient keys when .env explicitly configures them, got %v", ignored)
+	}
+
+	// 3. MGY_* in process env overrides legacy .env value.
+	t.Setenv("MGY_BARK_URL", "https://api.day.app/PrefixedOverride")
+	for _, ch := range GetEnvPushChannels() {
+		if ch.Type == "bark" && ch.URL != "https://api.day.app/PrefixedOverride" {
+			t.Fatalf("expected MGY_BARK_URL to override legacy .env BARK_URL, got %q", ch.URL)
+		}
+	}
+	t.Setenv("MGY_BARK_URL", "")
+
+	// 4. Higher-priority MULTIGRAVITY_ENV with blank BARK_URL= suppresses lower-priority dataDir/.env BARK_URL.
+	overrideEnv := filepath.Join(root, "override.env")
+	if err := os.WriteFile(overrideEnv, []byte("BARK_URL=\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MULTIGRAVITY_ENV", overrideEnv)
+	LoadDotEnv()
+	for _, ch := range GetEnvPushChannels() {
+		if ch.Type == "bark" {
+			t.Fatalf("expected higher-priority MULTIGRAVITY_ENV BARK_URL= to suppress dataDir/.env BARK_URL, got %+v", ch)
+		}
+	}
+	t.Setenv("MULTIGRAVITY_ENV", "")
+
+	// 5. Switching MULTIGRAVITY_DATA_DIR invalidates the previous .env snapshot (no cross-scope leakage).
+	t.Setenv("MULTIGRAVITY_DATA_DIR", otherDataDir)
+	if got := GetEnvPushChannels(); len(got) != 0 {
+		t.Fatalf("expected 0 channels after switching MULTIGRAVITY_DATA_DIR without reloading, got %+v", got)
 	}
 }
 

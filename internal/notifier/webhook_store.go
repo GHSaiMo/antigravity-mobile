@@ -820,6 +820,10 @@ func defaultChannelNameForType(chType string) string {
 	}
 }
 
+// loadEnvChannels converts Multigravity-scoped env push channel specs (MGY_* / MULTIGRAVITY_*
+// process env vars or legacy unprefixed keys declared explicitly inside Multigravity's .env)
+// into read-only PushChannel records. Ambient unprefixed host shell variables are filtered out
+// upstream in config.GetEnvPushChannels so unrelated host services are never auto-enabled.
 func loadEnvChannels(envFn func() []config.EnvPushChannel) []PushChannel {
 	if envFn == nil {
 		return nil
