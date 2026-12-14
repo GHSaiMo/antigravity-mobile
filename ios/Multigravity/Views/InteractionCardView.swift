@@ -1095,26 +1095,7 @@ public struct InteractionCardView: View {
     @ViewBuilder
     private var writeInDictationActiveBar: some View {
         if dictationManager.isDictating {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(Color.red)
-                    .frame(width: 7, height: 7)
-                Text(String(localized: "语音输入"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.primary)
-                Spacer()
-                Button(String(localized: "完成")) {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    stopWriteInDictation()
-                }
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundColor(.indigo)
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color.red.opacity(0.1))
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            DictationActiveBar(dictationManager: dictationManager, horizontalInset: 0)
         }
     }
 

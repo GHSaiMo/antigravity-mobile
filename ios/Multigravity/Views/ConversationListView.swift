@@ -9,6 +9,10 @@ public struct ConversationListView: View {
     @Environment(\.colorScheme) private var colorScheme
     /// Wide screens (iPad / unfolded iPhone Duo landscape): whether the conversation list column is shown next to the chat.
     @State private var showSidebar = true
+    @FocusState private var isSplitSearchFocused: Bool
+    @State private var isCompactSearchPresented: Bool = false
+    @State private var pendingSplitSearchFocus: Bool = false
+    @State private var splitSearchFocusTask: Task<Void, Never>? = nil
     @State private var swipedBranchChildId: String? = nil
     @State private var layoutGeometry = AdaptiveLayoutGeometry()
     @State private var chatSessionStore = ChatSessionStore.shared
@@ -342,6 +346,11 @@ public struct ConversationListView: View {
         .coordinateSpace(name: "homeListRoot")
         .animation(.spring(response: 0.28, dampingFraction: 0.85), value: gatewaySwitcher.switchBannerText)
         .animation(.spring(response: 0.28, dampingFraction: 0.85), value: copyToastMessage)
+        .background {
+            if settings.isPaired {
+                hardwareKeyboardShortcuts
+            }
+        }
         .background {
             // Measure adaptive container geometry ignoring keyboard safe-area changes so keyboard
             // open/resize/close inside ChatView or `.searchable` never mutates root `layoutGeometry`
@@ -871,8 +880,14 @@ public struct ConversationListView: View {
         }
         .onChange(of: usesSplitLayout) { _, isSplit in
             NavigationPopWorkaround.cancelActiveTransition()
+            splitSearchFocusTask?.cancel()
+            splitSearchFocusTask = nil
+            pendingSplitSearchFocus = false
             if isSplit {
                 lastReturnedConversationID = nil
+                isCompactSearchPresented = false
+            } else {
+                isSplitSearchFocused = false
             }
         }
         .onChange(of: settings.showHomeStatusFilterBar) { _, newValue in
@@ -1837,6 +1852,120 @@ public struct ConversationListView: View {
         )
     }
 
+    private var isShortcutBlockedByModal: Bool {
+        if hasBlockingModalPresented { return true }
+        if let presented = Self.activePresentedViewController(), !(presented is UISearchController) {
+            return true
+        }
+        return false
+    }
+
+    private func dismissHomeOverlaysForShortcut() {
+        dismissHomeDiscoveryTooltips()
+        if gatewayPickerState.isPresented {
+            gatewayPickerState.dismiss()
+        }
+        if workspaceDrawer.isPresented {
+            workspaceDrawer.close(animated: false)
+        }
+    }
+
+    private func toggleSidebar() {
+        guard usesSplitLayout else { return }
+        dismissHomeOverlaysForShortcut()
+        let willShow = !showSidebar
+        if !willShow {
+            pendingSplitSearchFocus = false
+            splitSearchFocusTask?.cancel()
+            splitSearchFocusTask = nil
+            isSplitSearchFocused = false
+        }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            showSidebar = willShow
+        }
+    }
+
+    private func handleOpenSettingsShortcut() {
+        guard !isShortcutBlockedByModal else { return }
+        dismissHomeOverlaysForShortcut()
+        showSettings = true
+    }
+
+    private func handleNewConversationShortcut() {
+        guard !isShortcutBlockedByModal else { return }
+        dismissHomeOverlaysForShortcut()
+        handleNewConversationTapped()
+    }
+
+    private func handleFocusSearchShortcut() {
+        guard !isShortcutBlockedByModal else { return }
+        dismissHomeOverlaysForShortcut()
+        if usesSplitLayout {
+            if showSidebar {
+                pendingSplitSearchFocus = false
+                splitSearchFocusTask?.cancel()
+                splitSearchFocusTask = nil
+                isSplitSearchFocused = true
+            } else {
+                pendingSplitSearchFocus = true
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    showSidebar = true
+                }
+            }
+        } else if navigationPath.isEmpty {
+            isCompactSearchPresented = true
+        }
+    }
+
+    private func handleSplitSearchFieldAppeared() {
+        guard pendingSplitSearchFocus else { return }
+        pendingSplitSearchFocus = false
+        splitSearchFocusTask?.cancel()
+        splitSearchFocusTask = Task { @MainActor in
+            // Let the newly mounted sidebar search field attach to its UIWindow before focusing.
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            guard !Task.isCancelled, usesSplitLayout, showSidebar, !isShortcutBlockedByModal else { return }
+            isSplitSearchFocused = true
+        }
+    }
+
+    /// Hardware keyboard shortcuts mounted at the paired root container so they stay active on iPad
+    /// even when the sidebar (`listWithChrome`) is collapsed, while remaining outside `ToolbarItem`
+    /// so SwiftUI never injects hidden button nodes into navigation bar hosts.
+    private var hardwareKeyboardShortcuts: some View {
+        ZStack {
+            Button(String(localized: "设置")) {
+                handleOpenSettingsShortcut()
+            }
+            .keyboardShortcut(",", modifiers: .command)
+
+            Button(String(localized: "新建会话")) {
+                handleNewConversationShortcut()
+            }
+            .keyboardShortcut("n", modifiers: .command)
+
+            if usesSplitLayout {
+                Button(showSidebar ? String(localized: "收起侧栏") : String(localized: "展开侧栏")) {
+                    guard !isShortcutBlockedByModal else { return }
+                    toggleSidebar()
+                }
+                .keyboardShortcut("b", modifiers: .command)
+            }
+
+            if usesSplitLayout || navigationPath.isEmpty {
+                Button(String(localized: "搜索")) {
+                    handleFocusSearchShortcut()
+                }
+                .keyboardShortcut("f", modifiers: .command)
+            }
+        }
+        .frame(width: 0, height: 0)
+        .clipped()
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     /// The conversation list with its navigation chrome (title, search, toolbar).
     private var listWithChrome: some View {
         pairedContentView
@@ -1851,7 +1980,10 @@ public struct ConversationListView: View {
                 text: $viewModel.searchQuery,
                 usesBottomCapsule: usesSplitLayout,
                 bottomSafeArea: usesSplitLayout ? layoutGeometry.bottomSafeArea : 0,
-                filterName: viewModel.selectedWorkspaceFilter?.displayName
+                filterName: viewModel.selectedWorkspaceFilter?.displayName,
+                isSearchFocused: $isSplitSearchFocused,
+                isSearchPresented: $isCompactSearchPresented,
+                onBottomCapsuleAppear: handleSplitSearchFieldAppeared
             ))
             .onChange(of: viewModel.searchQuery) { _, newQuery in
                 // Defer side effects onto the next VSync so `.searchable` Liquid Glass `glassEffect()`
@@ -1905,26 +2037,6 @@ public struct ConversationListView: View {
                     .frame(width: 36, height: 36)
                     .help(viewModel.selectedWorkspaceFilter.map { String(localized: "在 \($0.displayName) 新建会话（长按直接发起纯对话）") } ?? String(localized: "新建会话（长按直接发起纯对话）"))
                 }
-            }
-            .background {
-                // Keep hardware keyboard shortcuts outside ToolbarItem so SwiftUI never injects
-                // duplicate hidden UIButton/accessibility nodes inside navigation bar button hosts.
-                ZStack {
-                    Button("") {
-                        dismissHomeDiscoveryTooltips()
-                        showSettings = true
-                    }
-                    .keyboardShortcut(",", modifiers: .command)
-
-                    Button("") {
-                        handleNewConversationTapped()
-                    }
-                    .keyboardShortcut("n", modifiers: .command)
-                }
-                .opacity(0)
-                .frame(width: 0, height: 0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
             }
             .background(
                 NavigationBarTapHelper(
@@ -2053,7 +2165,7 @@ public struct ConversationListView: View {
                 }
                 .toolbar {
                     SidebarToggleToolbarItem(isShown: showSidebar) {
-                        withAnimation(.easeInOut(duration: 0.25)) { showSidebar.toggle() }
+                        toggleSidebar()
                     }
                 }
             }
@@ -6616,6 +6728,9 @@ private struct ConversationSearch: ViewModifier {
     let usesBottomCapsule: Bool
     let bottomSafeArea: CGFloat
     var filterName: String? = nil
+    var isSearchFocused: FocusState<Bool>.Binding
+    @Binding var isSearchPresented: Bool
+    var onBottomCapsuleAppear: (() -> Void)? = nil
     @State private var isDockedKeyboardVisible: Bool = false
     @State private var keyboardStateCoalescer = NextFrameCoalescer()
 
@@ -6642,8 +6757,12 @@ private struct ConversationSearch: ViewModifier {
                             .foregroundStyle(.secondary)
                         TextField(prompt, text: $text)
                             .textFieldStyle(.plain)
+                            .focused(isSearchFocused)
                             .submitLabel(.search)
                             .autocorrectionDisabled()
+                            .onAppear {
+                                onBottomCapsuleAppear?()
+                            }
                         if !text.isEmpty {
                             Button { text = "" } label: {
                                 Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
@@ -6678,7 +6797,7 @@ private struct ConversationSearch: ViewModifier {
                     }
                 }
         } else {
-            content.searchable(text: $text, prompt: prompt)
+            content.searchable(text: $text, isPresented: $isSearchPresented, prompt: prompt)
         }
     }
 }

@@ -17,6 +17,7 @@ private nonisolated final class DictationPCMGate: @unchecked Sendable {
         var socketGen: UInt64 = 0
         var isOpen = false
         var pendingChunks: [Data] = []
+        var lastMeterUptime: TimeInterval = 0
     }
 
     private let lock = OSAllocatedUnfairLock(initialState: State())
@@ -27,6 +28,15 @@ private nonisolated final class DictationPCMGate: @unchecked Sendable {
             st.socketGen = 0
             st.isOpen = false
             st.pendingChunks.removeAll(keepingCapacity: true)
+            st.lastMeterUptime = 0
+        }
+    }
+
+    func shouldEmitMeter(now: TimeInterval, minInterval: TimeInterval = 0.055) -> Bool {
+        lock.withLock { st in
+            guard now - st.lastMeterUptime >= minInterval else { return false }
+            st.lastMeterUptime = now
+            return true
         }
     }
 
@@ -90,10 +100,13 @@ public enum DictationTriggerSource: Equatable {
 public final class AudioDictationManager {
     public private(set) var isDictating = false
     public private(set) var isFinalizing = false
+    public private(set) var soundLevels: [CGFloat] = Array(repeating: idleSoundLevel, count: waveformBarCount)
     public var triggerSource: DictationTriggerSource = .none
     public var isHoldToTalkActive = false
     public var isCancellingHold = false
 
+    private nonisolated static let waveformBarCount = 16
+    private nonisolated static let idleSoundLevel: CGFloat = 0.14
     private static let maxReconnectAttempts = 2
 
     @ObservationIgnored private nonisolated(unsafe) var audioEngine: AVAudioEngine?
@@ -223,6 +236,7 @@ public final class AudioDictationManager {
 
         pcmGate.prepareForNewSession()
         self.audioEngine = engine
+        self.soundLevels = Array(repeating: Self.idleSoundLevel, count: Self.waveformBarCount)
         self.triggerSource = triggerSource
         self.isHoldToTalkActive = isHoldToTalk
         self.isCancellingHold = false
@@ -231,7 +245,7 @@ public final class AudioDictationManager {
         self.isReceiving = true
 
         let gate = pcmGate
-        inputNode.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { buffer, _ in
+        inputNode.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { [weak self] buffer, _ in
             let ratio = targetFormat.sampleRate / max(1.0, hwFormat.sampleRate)
             let cap = AVAudioFrameCount(max(256, Int(Double(buffer.frameLength) * ratio) + 64))
             guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: cap) else { return }
@@ -248,9 +262,23 @@ public final class AudioDictationManager {
             }
             guard status != .error, err == nil, outBuf.frameLength > 0,
                   let ch = outBuf.int16ChannelData?[0] else { return }
-            let byteCount = Int(outBuf.frameLength) * MemoryLayout<Int16>.size
+            let frameCount = Int(outBuf.frameLength)
+            let byteCount = frameCount * MemoryLayout<Int16>.size
             let data = Data(bytes: ch, count: byteCount)
             gate.enqueueOrSend(data)
+
+            if gate.shouldEmitMeter(now: ProcessInfo.processInfo.systemUptime) {
+                var sumSquares: Float = 0
+                for i in 0..<frameCount {
+                    let sample = Float(ch[i]) / 32768.0
+                    sumSquares += sample * sample
+                }
+                let rms = sqrt(sumSquares / Float(max(1, frameCount)))
+                let level = min(1.0, max(Self.idleSoundLevel, CGFloat(rms * 5.2)))
+                Task { @MainActor [weak self] in
+                    self?.pushSoundLevel(level, expectedGeneration: activeGen)
+                }
+            }
         }
 
         do {
@@ -480,10 +508,21 @@ public final class AudioDictationManager {
         }
     }
 
+    private func pushSoundLevel(_ level: CGFloat, expectedGeneration: UInt64) {
+        guard isDictating, expectedGeneration == sessionGeneration else { return }
+        var next = soundLevels
+        if !next.isEmpty {
+            next.removeFirst()
+        }
+        next.append(level)
+        soundLevels = next
+    }
+
     private func stopAudioCapture() {
         isDictating = false
         isHoldToTalkActive = false
         isCancellingHold = false
+        soundLevels = Array(repeating: Self.idleSoundLevel, count: Self.waveformBarCount)
         if let engine = audioEngine {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()

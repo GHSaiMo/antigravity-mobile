@@ -502,9 +502,7 @@ extension ChatView {
             }
 
             if dictationManager.isDictating {
-                DictationActiveBar(dictationManager: dictationManager) {
-                    dictationManager.stop()
-                }
+                DictationActiveBar(dictationManager: dictationManager)
             }
 
             DraftConflictBannerHost(viewModel: viewModel)
@@ -552,9 +550,7 @@ extension ChatView {
             }
 
             if dictationManager.isDictating {
-                DictationActiveBar(dictationManager: dictationManager) {
-                    dictationManager.stop()
-                }
+                DictationActiveBar(dictationManager: dictationManager)
             }
 
             // Non-blocking cross-device roaming draft conflict banner (isolated child view for zero typing re-render overhead)
@@ -1547,6 +1543,7 @@ private struct ChatClassicInputTextAndSendRow: View {
             && viewModel.inputText.isEmpty
             && AppSettings.shared.enableVoiceMode
             && !voiceCall.isInCall
+            && !dictationManager.isDictating
     }
 
     private var isHoldingInputBox: Bool {
@@ -1727,6 +1724,7 @@ private struct ChatFloatingInputTextRow: View {
             && viewModel.inputText.isEmpty
             && AppSettings.shared.enableVoiceMode
             && !voiceCall.isInCall
+            && !dictationManager.isDictating
     }
 
     private var isHoldingInputBox: Bool {
@@ -2103,10 +2101,8 @@ private struct ChatExpandedComposerOverlay: View {
                     .padding(.top, 6)
 
                 if dictationManager.isDictating {
-                    DictationActiveBar(dictationManager: dictationManager) {
-                        dictationManager.stop()
-                    }
-                    .padding(.top, 6)
+                    DictationActiveBar(dictationManager: dictationManager)
+                        .padding(.top, 6)
                 }
 
                 ChatExpandedAttachmentStrip(
@@ -2910,46 +2906,82 @@ private struct InlineMicDictationButton: View {
     }
 }
 
-private struct DictationActiveBar: View {
+struct DictationActiveBar: View {
     let dictationManager: AudioDictationManager
-    let onStop: () -> Void
+    var horizontalInset: CGFloat = 16
 
     var body: some View {
         let isCancelling = dictationManager.isCancellingHold
-        HStack(spacing: 8) {
+        let isHold = dictationManager.isHoldToTalkActive
+        let levels = dictationManager.soundLevels
+
+        HStack(spacing: 10) {
             if isCancelling {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(.red)
+                Text(String(localized: "松手取消本次语音"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.red)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            } else if isHold {
+                waveformBars(levels: Array(levels.suffix(10)), barWidth: 2.5, spacing: 2, maxHeight: 17)
+                Text(String(localized: "正在转文字，松手完成 · 上滑取消"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+                Spacer(minLength: 0)
             } else {
-                Circle()
-                    .fill(Color.red)
-                    .frame(width: 8, height: 8)
-            }
-            Text(
-                isCancelling
-                    ? String(localized: "松手取消本次语音")
-                    : (dictationManager.isHoldToTalkActive
-                        ? String(localized: "正在转文字，松手完成 · 上滑取消")
-                        : String(localized: "按住流式听写中，松开结束..."))
-            )
-            .font(.system(size: 12, weight: .medium))
-            .foregroundColor(isCancelling ? .red : .primary)
-            Spacer()
-            if !isCancelling {
-                Button(String(localized: "完成")) {
-                    onStop()
-                }
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundColor(.indigo)
+                Text(String(localized: "语音输入"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                waveformBars(levels: levels, barWidth: 3, spacing: 2.5, maxHeight: 19)
+                    .frame(maxWidth: .infinity)
             }
         }
+        .frame(height: 20)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(isCancelling ? Color.red.opacity(0.16) : Color.red.opacity(0.10))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .padding(.horizontal, 16)
+        .background(isCancelling ? Color.red.opacity(0.14) : Color.indigo.opacity(0.09))
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke(
+                    isCancelling ? Color.red.opacity(0.30) : Color.indigo.opacity(0.20),
+                    lineWidth: 0.75
+                )
+        )
+        .padding(.horizontal, horizontalInset)
         .animation(.easeOut(duration: 0.14), value: isCancelling)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            isCancelling
+                ? String(localized: "松手取消本次语音")
+                : (isHold
+                    ? String(localized: "正在转文字，松手完成 · 上滑取消")
+                    : String(localized: "语音输入"))
+        )
+    }
+
+    private func waveformBars(
+        levels: [CGFloat],
+        barWidth: CGFloat,
+        spacing: CGFloat,
+        maxHeight: CGFloat
+    ) -> some View {
+        HStack(spacing: spacing) {
+            ForEach(0..<levels.count, id: \.self) { index in
+                let level = levels[index]
+                RoundedRectangle(cornerRadius: barWidth / 2, style: .continuous)
+                    .fill(Color.indigo)
+                    .frame(width: barWidth, height: max(3.5, level * maxHeight))
+                    .animation(.easeOut(duration: 0.08), value: level)
+            }
+        }
+        .frame(height: maxHeight)
     }
 }
 
