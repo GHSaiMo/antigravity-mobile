@@ -666,7 +666,7 @@ public struct ConversationListView: View {
         }
         .onChange(of: navigationPath) { oldPath, newPath in
             if newPath.count > oldPath.count {
-                NavigationPopWorkaround.cancelActiveTransition()
+                NavigationPopWorkaround.cancelActivePopTransition()
             }
             let viewingId = newPath.last?.id
             PushNotificationManager.shared.activeViewingCascadeId = viewingId

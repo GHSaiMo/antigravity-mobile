@@ -714,7 +714,7 @@ public struct ChatView: View {
         // In the iPad split view the detail column has no back navigation.
         if !isSplitDetail {
             ToolbarItem(placement: .topBarLeading) {
-                Button(action: handleBackButtonTap) {
+                Button(action: { handleBackButtonTap(trigger: "button") }) {
                     Image(systemName: "chevron.left").flipsForRightToLeftLayoutDirection(true)
                         .font(.system(size: 16, weight: .semibold))
                 }
@@ -974,6 +974,9 @@ public struct ChatView: View {
                     isSplitDetail: isSplitDetail,
                     onPushTransitionComplete: {
                         handlePushTransitionComplete()
+                    },
+                    onRequestSafePop: {
+                        handleBackButtonTap(trigger: "swipe")
                     }
                 )
             )
@@ -2139,7 +2142,7 @@ public struct ChatView: View {
         scheduleAutoFocus(delay: 0.28)
     }
 
-    private func handleBackButtonTap() {
+    private func handleBackButtonTap(trigger: String = "button") {
         guard !isPoppingBack else { return }
         isPoppingBack = true
         autoFocusTask?.cancel()
@@ -2163,6 +2166,12 @@ public struct ChatView: View {
         let popEpoch = activeHUD.viewLifecycleEpoch
         let popAction = onRequestBack
         let splitDetail = isSplitDetail
+        if NavigationPopWorkaround.shouldDisableAnimatedPop(usesSplitLayout: splitDetail) {
+            DiagnosticLogStore.shared.record(
+                tag: "Nav",
+                message: "back trigger=\(trigger) route=\(popAction != nil ? "path" : "dismiss") duoGuard=on"
+            )
+        }
         // Defer the stack pop to the next main RunLoop turn so UIKit responder teardown and
         // SwiftUI's toolbar Button action dispatch never re-enter NavigationStack synchronously.
         DispatchQueue.main.async {

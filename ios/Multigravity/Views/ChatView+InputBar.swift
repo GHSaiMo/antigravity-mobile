@@ -167,6 +167,7 @@ struct ChatSwipeBackHost: View {
     let commitPickerState: CommitSlidePickerState
     let isSplitDetail: Bool
     let onPushTransitionComplete: () -> Void
+    let onRequestSafePop: () -> Void
 
     var body: some View {
         SwipeBackEnabler(
@@ -176,7 +177,8 @@ struct ChatSwipeBackHost: View {
                 || workflowPickerState.isPresented
                 || commitPickerState.isPresented,
             isSplitDetail: isSplitDetail,
-            onPushTransitionComplete: onPushTransitionComplete
+            onPushTransitionComplete: onPushTransitionComplete,
+            onRequestSafePop: onRequestSafePop
         )
     }
 }

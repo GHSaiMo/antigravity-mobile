@@ -8,6 +8,7 @@ struct MultigravityApp: App {
 
     init() {
         DiagnosticLogStore.shared.installCrashHandler()
+        NavigationPopWorkaround.installUIKitTransitionGuardIfNeeded()
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-chaosReset") {
             AppSettings.shared.unpair()
@@ -51,6 +52,7 @@ struct MultigravityApp: App {
                 .environment(\.layoutDirection, settings.isRTLLanguage ? .rightToLeft : .leftToRight)
                 .applyingRTLWesternDigitsLocale(settings.rtlWesternDigitsLocale)
                 .onAppear {
+                    NavigationPopWorkaround.installUIKitTransitionGuardIfNeeded()
                     settings.applyAppearance()
                     DiagnosticLogStore.shared.markDidBecomeActive()
                     ConnectionManager.shared.ensureStarted()
