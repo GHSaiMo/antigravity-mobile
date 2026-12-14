@@ -4,13 +4,6 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <b>Русский</b> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
 </p>
 
-> [!WARNING]
-> ⚠️ **Предупреждение о совместимости с iOS 27.2.0 (затрагивает только iOS 27.2.0 + приложение `1.3.3` / `1.3.4`)**  
-> Если ваш iPhone работает именно на **iOS 27.2.0** (не обновлен до 27.2.1+) с версией из App Store `1.3.3` / `1.3.4 (Build 91)` или TestFlight `Build ≤ 90` и шлюзом `v1.3.3` / `v1.3.4`, открытие списка диалогов может приводить к мгновенному вылету из-за несовместимости символа `Date.>=` в Xcode 27.2 SDK (**iOS 27.1 и ниже, Android и Web не затронуты**).  
-> 👉 **Проверенное немедленное решение**: Выполните `mgy update --beta` на компьютере, чтобы обновить шлюз до **[`v1.3.5-beta.1`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (встроенная защита сразу устраняет вылет в App Store `1.3.4` и исправляет ошибку HTTP 400 для вложений `.xlsx`), либо обновите iOS до **27.2.1+**. Клиентское исправление **`1.3.5 (Build 92)`** уже проходит проверку в TestFlight.
-
-<!-- -->
-
 > **Полнофункциональный мобильный и удалённый компаньон для Google Antigravity AI Agent.**  
 > Чаты в реальном времени, подтверждение решений, мультиагентные сценарии, индикатор заполнения контекста и мониторинг квот на iPhone, iPhone Duo, iPad, Android или в мобильном браузере — где угодно и когда угодно.  
 > 🔒 **Официальный локальный мост ConnectRPC · Нулевое извлечение учётных данных**: локальный Go-шлюз общается напрямую с официальным рантаймом Antigravity на вашей машине по локальному **ConnectRPC** — **никогда не извлекает Google OAuth-токены, не работает как API-прокси и не выполняет пулинг аккаунтов (account pooling)**. Маршруты через релей принудительно используют сквозное шифрование с нулевым разглашением `mgy-e2ee-v1`, а опциональная проверка квот резервных аккаунтов выполняется лениво по запросу без фонового опроса.  
@@ -37,7 +30,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>Сайт</b>: <a href="https://multigravity.app/ru.html">multigravity.app/ru.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Скачать для iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Публичная бета</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Последний релиз v1.3.3</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Бета-канал (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">Группа WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Поддержать</a>
+  🌐 <b>Сайт</b>: <a href="https://multigravity.app/ru.html">multigravity.app/ru.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Скачать для iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Публичная бета</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Последний релиз v1.3.5</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Бета-канал (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">Группа WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Поддержать</a>
 </p>
 
 > 🎉 **Multigravity для iOS официально вышел в Apple App Store!**  
@@ -90,7 +83,7 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 
 ### 2. Установите или откройте мобильный / веб-клиент
 - **iOS**: 🎉 Официально доступен в Apple App Store! Установите в одно касание из **[App Store](https://apps.apple.com/app/id6835508934)** (нативный интерфейс на **20 языках: 简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), присоединяйтесь к **[публичной бете в TestFlight](https://testflight.apple.com/join/YM7f4aSK)** или установите последний `Multigravity-*-unsigned.ipa` из **[бета-канала](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** через sideload (неподписанный IPA публикуется только в бета-канале; стабильная версия iOS — в App Store; для сборки из исходников см. [Руководство по локальной сборке и отладке iOS](docs/ios_build_guide_en.md)).
-- **Android**: Скачайте `Multigravity-v1.3.3.apk` напрямую из [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; подписан нашим приватным релизным ключом; встроенные автообновления с проверкой SHA-256 в разделе **Настройки → О приложении → Версия** и поддержка [Obtainium](https://github.com/ImranR98/Obtainium); пользователи `v1.2.7`–`v1.3.2` обновляются поверх, а для `v1.2.6` и ниже потребуется однократное удаление перед установкой).
+- **Android**: Скачайте `Multigravity-v1.3.5.apk` напрямую из [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; подписан нашим приватным релизным ключом; встроенные автообновления с проверкой SHA-256 в разделе **Настройки → О приложении → Версия** и поддержка [Obtainium](https://github.com/ImranR98/Obtainium); пользователи `v1.2.7`–`v1.3.4` обновляются поверх, а для `v1.2.6` и ниже потребуется однократное удаление перед установкой).
 - **Веб-консоль для ПК / мобильная PWA**: Установка приложения не требуется. Откройте постоянный выделенный поддомен (`https://<8hex>.multigravity.app`) из консоли `mgy`, чтобы пользоваться полноценной **десктопной веб-консолью (не PWA)** на ПК, или добавьте мобильную PWA (`/?view=pwa`) на главный экран — со сквозным E2EE и автоматическим отслеживанием смены узлов без повторного сопряжения.
 - **🧪 Постоянный бета-канал (Превью / Sideload)**: Переходите по постоянной ссылке **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** за новейшими тестовыми сборками шлюза, Android Beta APK (с тем же ключом подписи) и **неподписанным iOS IPA**. В CLI используйте `mgy update --beta` для бета-канала и `mgy update` для возврата на стабильный релиз.
 
@@ -205,7 +198,7 @@ mgy
 mgy                  # Запуск шлюза на переднем плане и вывод QR-кода сопряжения (RU: mgy --lang ru)
 mgy service install  # Регистрация системной фоновой службы с автозапуском (Windows Task Scheduler / macOS launchd / Linux systemd)
 mgy service status   # Проверка статуса и логов службы (поддерживает start / stop / restart / logs -f / uninstall)
-mgy update           # Проверка и автообновление шлюза mgy (поддерживает выбор версии, напр. mgy update v1.3.3)
+mgy update           # Проверка и автообновление шлюза mgy (поддерживает выбор версии, напр. mgy update v1.3.5)
 mgy pair             # Генерация нового QR-кода сопряжения (поддерживает -copy / -uri / -hub для 6-значного кода Hub)
 mgy hub              # Запуск мультихостового Hub (автопоиск хостов mgy в LAN; поддерживает -headless)
 mgy hub pair <name>  # Сопряжение найденного в LAN хоста mgy по 6-значному коду подтверждения
