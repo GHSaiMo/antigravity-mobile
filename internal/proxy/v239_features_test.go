@@ -498,6 +498,390 @@ func TestBtwPromoteToStandaloneConversationAndCleanup(t *testing.T) {
 	}
 }
 
+func TestPromotedSideQuestionOverridesStaleSideTrajectoryTypeAndNoticeVariants(t *testing.T) {
+	testutil.TempHome(t)
+	forkLineageMu.Lock()
+	forkLineageCache = nil
+	forkLineagePath = ""
+	forkLineageMu.Unlock()
+
+	setCachedCascadeTitle("main-conv-240", "主对话标题")
+	setCachedCascadeTitle("promoted-p1-240", "转正后的独立对话")
+
+	t.Run("stale SIDE_QUESTION trajectoryType overridden by own fork_notice", func(t *testing.T) {
+		var steps []TrajectoryStep
+		if err := json.Unmarshal([]byte(`[
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Parent Q1"}]}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Parent A1"}},
+			{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"side_question_boundary","message":"Above is the conversation history from the parent conversation; what follows is a side question (/btw) branched from that conversation."}},
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Side Q1"}]}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Side A1"}},
+			{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"fork_notice","message":"<fork_notice>\nThis conversation was branched from a previous conversation (ID: side-ephemeral-240).\nThis conversation was promoted from a side question (/btw); the side-question guardrail above no longer applies.\n</fork_notice>"}},
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Follow-up standalone turn"}]}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Follow-up standalone answer"}}
+		]`), &steps); err != nil {
+			t.Fatal(err)
+		}
+		raw := &upstreamTrajectoryResp{}
+		raw.Trajectory.CascadeID = "promoted-stale-type-240"
+		raw.Trajectory.TrajectoryType = "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION"
+		raw.Trajectory.Steps = steps
+		raw.Trajectory.ParentReferences = []TrajectoryParentReference{
+			{ConversationID: "main-conv-240", TrajectoryType: "CORTEX_TRAJECTORY_TYPE_CASCADE", StepIndex: 1, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+			{ConversationID: "side-ephemeral-240", TrajectoryType: "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION", StepIndex: 4, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+		}
+		origin := extractBranchOrigin(raw, steps)
+		if origin == nil || origin.IsSideQuestion || origin.ParentCascadeID != "main-conv-240" || origin.ForkStepIndex != -1 {
+			t.Fatalf("expected standalone non-side origin pointing to main-conv-240, got %+v", origin)
+		}
+	})
+
+	t.Run("fork_notice without promoted phrase and renderInfo markdown still marks standalone", func(t *testing.T) {
+		var steps []TrajectoryStep
+		if err := json.Unmarshal([]byte(`[
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Parent Q1"}]}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Parent A1"}},
+			{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"side_question_boundary","message":"Above is the conversation history from the parent conversation; what follows is a side question (/btw) branched from that conversation."}},
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Side Q1"}]}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Side A1"}},
+			{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"fork_notice","renderInfo":{"title":"Conversation Forked","markdown":"Branched from conversation `+"`side-md-240`"+`.\n\n/tmp/brain/new"}}}
+		]`), &steps); err != nil {
+			t.Fatal(err)
+		}
+		raw := &upstreamTrajectoryResp{}
+		raw.Trajectory.CascadeID = "promoted-markdown-only-240"
+		raw.Trajectory.TrajectoryType = ""
+		raw.Trajectory.Steps = steps
+		raw.Trajectory.ParentReferences = []TrajectoryParentReference{
+			{ConversationID: "main-conv-240", StepIndex: 1, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+			{ConversationID: "side-md-240", StepIndex: 4, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+		}
+		origin := extractBranchOrigin(raw, steps)
+		if origin == nil || origin.IsSideQuestion || origin.ParentCascadeID != "main-conv-240" || origin.ForkStepIndex != -1 {
+			t.Fatalf("expected standalone origin skipping side-md-240 via markdown fork_notice, got %+v", origin)
+		}
+
+		// When only the ephemeral side ref exists, must return nil (never fall back to side_question_boundary).
+		rawOnlySide := *raw
+		rawOnlySide.Trajectory.ParentReferences = []TrajectoryParentReference{
+			{ConversationID: "side-md-240", StepIndex: 4, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+		}
+		if got := extractBranchOrigin(&rawOnlySide, steps); got != nil {
+			t.Fatalf("expected nil BranchOrigin when only ephemeral side parent exists, got %+v", got)
+		}
+	})
+
+	t.Run("active /btw branched from a previously promoted conversation stays a side question", func(t *testing.T) {
+		var stepsWithNewBoundary []TrajectoryStep
+		if err := json.Unmarshal([]byte(`[
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Parent Q1"}]}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Parent A1"}},
+			{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"side_question_boundary","message":"Above is the conversation history from the parent conversation; what follows is a side question (/btw) branched from that conversation."}},
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Old Side Q"}]}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Old Side A"}},
+			{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"fork_notice","message":"<fork_notice>\nThis conversation was branched from a previous conversation (ID: old-side-240).\nThis conversation was promoted from a side question (/btw); the side-question guardrail above no longer applies.\n</fork_notice>"}},
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Promoted Q2"}]}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Promoted A2"}},
+			{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"side_question_boundary","message":"Above is the conversation history from the parent conversation; what follows is a side question (/btw) branched from that conversation."}},
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"New Side Q from P1"}]}}
+		]`), &stepsWithNewBoundary); err != nil {
+			t.Fatal(err)
+		}
+		raw := &upstreamTrajectoryResp{}
+		raw.Trajectory.CascadeID = "new-side-from-promoted-240"
+		raw.Trajectory.TrajectoryType = "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION"
+		raw.Trajectory.Steps = stepsWithNewBoundary
+		raw.Trajectory.ParentReferences = []TrajectoryParentReference{
+			{ConversationID: "main-conv-240", TrajectoryType: "CORTEX_TRAJECTORY_TYPE_CASCADE", StepIndex: 1, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+			{ConversationID: "old-side-240", TrajectoryType: "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION", StepIndex: 4, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+			{ConversationID: "promoted-p1-240", TrajectoryType: "CORTEX_TRAJECTORY_TYPE_CASCADE", StepIndex: 7, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+		}
+		origin := extractBranchOrigin(raw, stepsWithNewBoundary)
+		if origin == nil || !origin.IsSideQuestion || origin.ParentCascadeID != "promoted-p1-240" || origin.ForkStepIndex != 7 {
+			t.Fatalf("expected active /btw from promoted chat to remain IsSideQuestion=true with forkStepIndex=7, got %+v", origin)
+		}
+
+		// Even if upstream omitted the newer side_question_boundary step, inherited fork_notice at step 5 <= ref.StepIndex 7
+		// must NOT misclassify this active SIDE_QUESTION cascade as promoted.
+		stepsNoNewBoundary := stepsWithNewBoundary[:8]
+		rawNoNewBoundary := *raw
+		rawNoNewBoundary.Trajectory.Steps = stepsNoNewBoundary
+		originNoNewBoundary := extractBranchOrigin(&rawNoNewBoundary, stepsNoNewBoundary)
+		if originNoNewBoundary == nil || !originNoNewBoundary.IsSideQuestion || originNoNewBoundary.ParentCascadeID != "promoted-p1-240" || originNoNewBoundary.ForkStepIndex != 7 {
+			t.Fatalf("expected active /btw without newer boundary to remain IsSideQuestion=true, got %+v", originNoNewBoundary)
+		}
+	})
+
+	t.Run("regular fork of a promoted standalone conversation keeps promoted chat as parent", func(t *testing.T) {
+		var steps []TrajectoryStep
+		if err := json.Unmarshal([]byte(`[
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Parent Q1"}]}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Parent A1"}},
+			{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"side_question_boundary","message":"Above is the conversation history from the parent conversation; what follows is a side question (/btw) branched from that conversation."}},
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Old Side Q"}]}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Old Side A"}},
+			{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"fork_notice","message":"<fork_notice>\nThis conversation was branched from a previous conversation (ID: old-side-240).\nThis conversation was promoted from a side question (/btw); the side-question guardrail above no longer applies.\n</fork_notice>"}},
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Promoted Q2"}]}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Promoted A2"}},
+			{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"fork_notice","message":"<fork_notice>\nThis conversation was branched from a previous conversation (ID: promoted-p1-240).\n</fork_notice>"}}
+		]`), &steps); err != nil {
+			t.Fatal(err)
+		}
+		raw := &upstreamTrajectoryResp{}
+		raw.Trajectory.CascadeID = "regular-fork-of-promoted-240"
+		raw.Trajectory.TrajectoryType = "CORTEX_TRAJECTORY_TYPE_CASCADE"
+		raw.Trajectory.Steps = steps
+		raw.Trajectory.ParentReferences = []TrajectoryParentReference{
+			{ConversationID: "main-conv-240", StepIndex: 1, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+			{ConversationID: "old-side-240", StepIndex: 4, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+			{ConversationID: "promoted-p1-240", StepIndex: 7, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+		}
+		origin := extractBranchOrigin(raw, steps)
+		if origin == nil || origin.IsSideQuestion || origin.ParentCascadeID != "promoted-p1-240" || origin.ForkStepIndex != -1 {
+			t.Fatalf("expected regular fork of promoted chat to point to promoted-p1-240, got %+v", origin)
+		}
+	})
+}
+
+func TestBtwPromoteOverridesStaleSideTrajectoryTypeAcrossMessagesAndSummaries(t *testing.T) {
+	testutil.TempHome(t)
+	forkLineageMu.Lock()
+	forkLineageCache = nil
+	forkLineagePath = ""
+	forkLineageMu.Unlock()
+
+	const parentID = "parent-promote-stale-1"
+	const sideID = "side-promote-stale-1"
+	const promotedID = "standalone-promote-stale-1"
+	const orphanSideID = "side-promote-orphan-1"
+	const orphanPromotedID = "standalone-promote-orphan-1"
+
+	t.Cleanup(func() {
+		defaultBtwTracker.remove(sideID)
+		defaultBtwTracker.remove(promotedID)
+		defaultBtwTracker.remove(orphanSideID)
+		defaultBtwTracker.remove(orphanPromotedID)
+		RemoveDeletedCascadeTombstone(sideID)
+		RemoveDeletedCascadeTombstone(orphanSideID)
+		ClearTrajectoryCache(sideID)
+		ClearTrajectoryCache(promotedID)
+		ClearTrajectoryCache(orphanSideID)
+		ClearTrajectoryCache(orphanPromotedID)
+	})
+
+	setCachedCascadeTitle(parentID, "主会话")
+	defaultBtwTracker.record(BtwSideQuestionEntry{
+		CascadeID:       sideID,
+		ParentCascadeID: parentID,
+		Title:           "旁路探讨",
+	})
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/ForkConversation"):
+			var body struct {
+				SourceCascadeID string `json:"sourceCascadeId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body.SourceCascadeID == orphanSideID {
+				_, _ = w.Write([]byte(`{"newCascadeId":"` + orphanPromotedID + `"}`))
+			} else {
+				_, _ = w.Write([]byte(`{"newCascadeId":"` + promotedID + `"}`))
+			}
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			var body struct {
+				CascadeID string `json:"cascadeId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			switch body.CascadeID {
+			case sideID:
+				_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + sideID + `","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","parentReferences":[{"conversationId":"` + parentID + `","trajectoryType":"CORTEX_TRAJECTORY_TYPE_CASCADE","stepIndex":1,"referenceType":"CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"}],"steps":[]}}`))
+			case promotedID:
+				// Worst-case upstream bug: stale SIDE_QUESTION trajectoryType, ONLY ephemeral side ref,
+				// inherited side_question_boundary, and NO fork_notice step at all.
+				_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + promotedID + `","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","parentReferences":[{"conversationId":"` + sideID + `","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","stepIndex":4,"referenceType":"CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"}],"steps":[{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Parent Q"}]}},{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Parent A"}},{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"side_question_boundary","message":"Above is the conversation history from the parent conversation; what follows is a side question (/btw) branched from that conversation."}},{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Side Q"}]}},{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Side A"}},{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"More turn 1"}]}},{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"More answer 1"}}]}}`))
+			case orphanSideID:
+				_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + orphanSideID + `","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","steps":[]}}`))
+			case orphanPromotedID:
+				_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + orphanPromotedID + `","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","steps":[{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"side_question_boundary","message":"This conversation is a side question (/btw) branched from a parent conversation."}},{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Orphan Q"}]}},{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Orphan A"}}]}}`))
+			default:
+				_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + body.CascadeID + `","steps":[]}}`))
+			}
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{
+				"` + parentID + `":{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"trajectoryType":"CORTEX_TRAJECTORY_TYPE_CASCADE","annotations":{"title":"主会话"},"lastModifiedTime":"2026-12-14T08:00:00Z"},
+				"` + promotedID + `":{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":7,"trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","annotations":{"title":"旁路探讨"},"lastModifiedTime":"2026-12-14T08:05:00Z"}
+			}}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	// 1. Promote sideID -> promotedID
+	promoteRec := httptest.NewRecorder()
+	p.ServeHTTP(promoteRec, httptest.NewRequest(http.MethodPost, "/gateway/btw/promote", strings.NewReader(`{"cascadeId":"`+sideID+`"}`)))
+	if promoteRec.Code != http.StatusOK {
+		t.Fatalf("promote failed: %d %s", promoteRec.Code, promoteRec.Body.String())
+	}
+
+	// 2. /gateway/cascade/messages must return branchOrigin with IsSideQuestion=false and ParentCascadeID=parentID
+	msgRec := httptest.NewRecorder()
+	p.ServeHTTP(msgRec, httptest.NewRequest(http.MethodGet, "/gateway/cascade/messages?cascadeId="+promotedID, nil))
+	if msgRec.Code != http.StatusOK {
+		t.Fatalf("messages failed: %d %s", msgRec.Code, msgRec.Body.String())
+	}
+	var msgResp CascadeMessagesResponse
+	if err := json.Unmarshal(msgRec.Body.Bytes(), &msgResp); err != nil {
+		t.Fatal(err)
+	}
+	if msgResp.BranchOrigin == nil || msgResp.BranchOrigin.IsSideQuestion || msgResp.BranchOrigin.ParentCascadeID != parentID || msgResp.BranchOrigin.ForkStepIndex != -1 {
+		t.Fatalf("promoted messages must have non-side BranchOrigin pointing to %q, got %+v", parentID, msgResp.BranchOrigin)
+	}
+
+	// 3. GetAllCascadeTrajectories must NOT flag promotedID as isSideQuestion=true even if upstream kept SIDE_QUESTION
+	listReq := httptest.NewRequest(http.MethodPost, "/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+	listReq.Header.Set("X-Client-Type", "ios")
+	listRec := httptest.NewRecorder()
+	p.ServeHTTP(listRec, listReq)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list failed: %d %s", listRec.Code, listRec.Body.String())
+	}
+	var listResp struct {
+		TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(listRec.Body.Bytes(), &listResp); err != nil {
+		t.Fatal(err)
+	}
+	promotedSummary := listResp.TrajectorySummaries[promotedID]
+	if promotedSummary == nil {
+		t.Fatalf("expected %q in trajectorySummaries: %+v", promotedID, listResp.TrajectorySummaries)
+	}
+	if promotedSummary["isSideQuestion"] == true {
+		t.Fatalf("promoted summary must not be marked isSideQuestion=true: %+v", promotedSummary)
+	}
+	if promotedSummary["branchParentId"] != parentID {
+		t.Fatalf("promoted summary branchParentId = %v, want %q", promotedSummary["branchParentId"], parentID)
+	}
+
+	// 4. Promote an orphan side question (no originalParentID) -> messages must have BranchOrigin=nil (never isSideQuestion=true)
+	orphanRec := httptest.NewRecorder()
+	p.ServeHTTP(orphanRec, httptest.NewRequest(http.MethodPost, "/gateway/btw/promote", strings.NewReader(`{"cascadeId":"`+orphanSideID+`"}`)))
+	if orphanRec.Code != http.StatusOK {
+		t.Fatalf("orphan promote failed: %d %s", orphanRec.Code, orphanRec.Body.String())
+	}
+	orphanMsgRec := httptest.NewRecorder()
+	p.ServeHTTP(orphanMsgRec, httptest.NewRequest(http.MethodGet, "/gateway/cascade/messages?cascadeId="+orphanPromotedID, nil))
+	if orphanMsgRec.Code != http.StatusOK {
+		t.Fatalf("orphan messages failed: %d %s", orphanMsgRec.Code, orphanMsgRec.Body.String())
+	}
+	var orphanMsgResp CascadeMessagesResponse
+	if err := json.Unmarshal(orphanMsgRec.Body.Bytes(), &orphanMsgResp); err != nil {
+		t.Fatal(err)
+	}
+	if orphanMsgResp.BranchOrigin != nil {
+		t.Fatalf("expected nil BranchOrigin for promoted orphan side question, got %+v", orphanMsgResp.BranchOrigin)
+	}
+}
+
+func TestSummaryEnrichmentAndReconcileClearStaleSideQuestion(t *testing.T) {
+	testutil.TempHome(t)
+	forkLineageMu.Lock()
+	forkLineageCache = nil
+	forkLineagePath = ""
+	forkLineageMu.Unlock()
+
+	recordPromotedForkLineage("promoted-lineage-1", "deleted-side-1", "main-parent-1", "主会话", false)
+
+	// 1. readSummaryEnrichmentDisk drops stale IsSideQuestion=true entries tracked in fork_lineage.json
+	dir := t.TempDir()
+	path := filepath.Join(dir, "summary_enrichment.json")
+	raw := `{
+		"version": 2,
+		"entries": {
+			"promoted-lineage-1": {
+				"cascadeId": "promoted-lineage-1",
+				"stepCount": 18,
+				"branchOrigin": {
+					"parentCascadeId": "main-parent-1",
+					"forkStepIndex": 4,
+					"isSideQuestion": true
+				},
+				"updatedAtUnix": 1796942915
+			},
+			"real-side-1": {
+				"cascadeId": "real-side-1",
+				"stepCount": 6,
+				"branchOrigin": {
+					"parentCascadeId": "main-parent-1",
+					"forkStepIndex": 4,
+					"isSideQuestion": true
+				},
+				"updatedAtUnix": 1796942915
+			}
+		}
+	}`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded := readSummaryEnrichmentDisk(path)
+	if _, exists := loaded["promoted-lineage-1"]; exists {
+		t.Fatalf("expected stale side-question enrichment for promoted-lineage-1 to be dropped on load")
+	}
+	if _, exists := loaded["real-side-1"]; !exists {
+		t.Fatalf("expected active real-side-1 enrichment to be preserved on load")
+	}
+
+	// 2. ApplySummaryEnrichmentToMap never stamps isSideQuestion=true onto an explicit CASCADE summary
+	// and clears any pre-existing isSideQuestion=true flag.
+	sumMap := map[string]interface{}{
+		"trajectoryType": "CORTEX_TRAJECTORY_TYPE_CASCADE",
+		"isSideQuestion": true,
+	}
+	ApplySummaryEnrichmentToMap(sumMap, SummaryEnrichment{
+		CascadeID: "desktop-promoted-1",
+		BranchOrigin: &SideQuestionOrigin{
+			ParentCascadeID: "main-parent-1",
+			ParentTitle:     "主会话",
+			ForkStepIndex:   5,
+			IsSideQuestion:  true,
+		},
+	}, nil)
+	if _, has := sumMap["isSideQuestion"]; has {
+		t.Fatalf("expected isSideQuestion cleared on explicit CASCADE summary, got %+v", sumMap)
+	}
+	if sumMap["forkStepIndex"] != -1 {
+		t.Fatalf("expected forkStepIndex=-1 on explicit CASCADE summary, got %+v", sumMap)
+	}
+
+	// 3. applyTrajectoryDetailsToSummary clears pre-existing isSideQuestion=true when BranchOrigin is standalone
+	sumMap2 := map[string]interface{}{
+		"isSideQuestion": true,
+	}
+	applyTrajectoryDetailsToSummary(sumMap2, "promoted-lineage-1", TrajectoryDetails{
+		BranchOrigin: &SideQuestionOrigin{
+			ParentCascadeID: "main-parent-1",
+			ParentTitle:     "主会话",
+			ForkStepIndex:   -1,
+			IsSideQuestion:  false,
+		},
+	}, nil)
+	if _, has := sumMap2["isSideQuestion"]; has {
+		t.Fatalf("expected applyTrajectoryDetailsToSummary to clear isSideQuestion on standalone origin, got %+v", sumMap2)
+	}
+
+	// 4. reconcileBranchOriginWithForkLineage overrides stale cached IsSideQuestion=true
+	p := &Proxy{}
+	reconciled := p.reconcileBranchOriginWithForkLineage("promoted-lineage-1", &SideQuestionOrigin{
+		ParentCascadeID: "deleted-side-1",
+		ForkStepIndex:   4,
+		IsSideQuestion:  true,
+	}, 0, "")
+	if reconciled == nil || reconciled.IsSideQuestion || reconciled.ParentCascadeID != "main-parent-1" || reconciled.ForkStepIndex != -1 {
+		t.Fatalf("expected reconcileBranchOriginWithForkLineage to override stale side origin, got %+v", reconciled)
+	}
+}
+
 func TestV239_TerminalLiveTitleExtraction(t *testing.T) {
 	if got := extractOSCTerminalTitle("hello \x1b]0;npm run dev\x07 world"); got != "npm run dev" {
 		t.Fatalf("BEL OSC title mismatch: got %q", got)

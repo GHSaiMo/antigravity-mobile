@@ -1946,6 +1946,9 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 // isSideQuestionRawSummary reports whether a raw summary JSON belongs to an ephemeral /btw
 // side-question branch (which upstream JetboxSubscribeToSummaries intentionally omits).
 func isSideQuestionRawSummary(id string, raw json.RawMessage) bool {
+	if isTrackedStandaloneFork(id) {
+		return false
+	}
 	if defaultBtwTracker.isSideQuestion(id) {
 		return true
 	}
