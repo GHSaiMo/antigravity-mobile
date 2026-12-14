@@ -797,6 +797,10 @@ func (p *Proxy) HandleCascadeFork(w http.ResponseWriter, r *http.Request) {
 		port, token := p.ActiveUpstream()
 		parentTitle := p.lookupCascadeTitle(req.CascadeID, port, token)
 		recordForkLineage(cid, req.CascadeID, parentTitle, req.StepIndex, req.CreateWorktree)
+		defaultBtwTracker.remove(cid)
+		ClearTrajectoryCache(cid)
+		defaultSummaryEnrichment.Invalidate(cid)
+		p.invalidateAllTrajectories()
 	}
 	p.notifyStreamTouch(cid)
 	writeJSONStatus(w, http.StatusOK, map[string]interface{}{

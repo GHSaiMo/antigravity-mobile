@@ -1455,12 +1455,14 @@ func (p *Proxy) fetchCloudTrajectoryFallback(
 		}
 	}
 
-	// Hydrate status, title, annotations, and workspace URIs from cached summary when available.
+	// Hydrate status, title, annotations, trajectoryType, forkParentConversationId, and workspace URIs from cached summary when available.
 	if rawSummary := p.LookupSummaryRaw(cascadeID); len(rawSummary) > 0 {
 		var s struct {
-			Summary     string `json:"summary"`
-			Status      string `json:"status"`
-			Annotations *struct {
+			Summary                  string `json:"summary"`
+			Status                   string `json:"status"`
+			TrajectoryType           string `json:"trajectoryType"`
+			ForkParentConversationID string `json:"forkParentConversationId"`
+			Annotations              *struct {
 				Title            string `json:"title"`
 				LastUserViewTime string `json:"lastUserViewTime"`
 				PlanExecute      bool   `json:"planExecute"`
@@ -1469,8 +1471,9 @@ func (p *Proxy) fetchCloudTrajectoryFallback(
 				WorkspaceFolderAbsoluteUri string `json:"workspaceFolderAbsoluteUri"`
 			} `json:"workspaces"`
 			TrajectoryMetadata *struct {
-				WorkspaceUris []string `json:"workspaceUris"`
-				ProjectID     string   `json:"projectId"`
+				WorkspaceUris  []string `json:"workspaceUris"`
+				ProjectID      string   `json:"projectId"`
+				TrajectoryType string   `json:"trajectoryType"`
 			} `json:"trajectoryMetadata"`
 		}
 		if json.Unmarshal(rawSummary, &s) == nil {
@@ -1479,6 +1482,22 @@ func (p *Proxy) fetchCloudTrajectoryFallback(
 			}
 			if s.Summary != "" {
 				data.Trajectory.Summary = s.Summary
+			}
+			if data.Trajectory.TrajectoryType == "" {
+				if tt := strings.TrimSpace(s.TrajectoryType); tt != "" {
+					data.Trajectory.TrajectoryType = tt
+				} else if s.TrajectoryMetadata != nil && strings.TrimSpace(s.TrajectoryMetadata.TrajectoryType) != "" {
+					data.Trajectory.TrajectoryType = strings.TrimSpace(s.TrajectoryMetadata.TrajectoryType)
+				}
+			}
+			if len(data.Trajectory.ParentReferences) == 0 {
+				if fp := strings.TrimSpace(s.ForkParentConversationID); fp != "" && fp != cascadeID {
+					data.Trajectory.ParentReferences = []TrajectoryParentReference{{
+						ConversationID: fp,
+						StepIndex:      -1,
+						ReferenceType:  "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK",
+					}}
+				}
 			}
 			if s.Annotations != nil && (s.Annotations.Title != "" || s.Annotations.LastUserViewTime != "" || s.Annotations.PlanExecute) {
 				data.Trajectory.Annotations = &struct {

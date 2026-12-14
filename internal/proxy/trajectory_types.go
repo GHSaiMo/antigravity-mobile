@@ -1128,9 +1128,13 @@ type TrajectoryStep struct {
 		FullError        string `json:"fullError"`
 	} `json:"error"`
 	SystemMessage *struct {
-		Content   string `json:"content"`
-		Message   string `json:"message,omitempty"`
-		EventType string `json:"eventType,omitempty"`
+		Content    string `json:"content"`
+		Message    string `json:"message,omitempty"`
+		EventType  string `json:"eventType,omitempty"`
+		RenderInfo *struct {
+			Title    string `json:"title,omitempty"`
+			Markdown string `json:"markdown,omitempty"`
+		} `json:"renderInfo,omitempty"`
 	} `json:"systemMessage,omitempty"`
 	Checkpoint *struct {
 		SessionSummary           string `json:"sessionSummary,omitempty"`

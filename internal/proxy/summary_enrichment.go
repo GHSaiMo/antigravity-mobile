@@ -146,6 +146,10 @@ func readSummaryEnrichmentDisk(path string) map[string]SummaryEnrichment {
 		if snap.Version < summaryEnrichmentDiskVersion && entry.BranchOrigin != nil && !entry.BranchOrigin.IsSideQuestion {
 			continue
 		}
+		// Never retain a stale side-question BranchOrigin for a cascade already persisted in fork_lineage.json.
+		if entry.BranchOrigin != nil && entry.BranchOrigin.IsSideQuestion && isTrackedStandaloneFork(cid) {
+			continue
+		}
 		if entry.CascadeID == "" {
 			entry.CascadeID = cid
 		}
@@ -605,7 +609,8 @@ func ApplySummaryEnrichmentToMap(s map[string]interface{}, entry SummaryEnrichme
 		s["status"] = "CASCADE_RUN_STATUS_RUNNING"
 	}
 	if entry.BranchOrigin != nil {
-		if entry.BranchOrigin.IsSideQuestion {
+		effectiveSide := entry.BranchOrigin.IsSideQuestion && !isExplicitNonSideSummary(s) && !isTrackedStandaloneFork(entry.CascadeID)
+		if effectiveSide {
 			s["isSideQuestion"] = true
 			if entry.BranchOrigin.ParentCascadeID != "" {
 				if cur, _ := s["branchParentId"].(string); cur == "" {
@@ -621,6 +626,7 @@ func ApplySummaryEnrichmentToMap(s map[string]interface{}, entry SummaryEnrichme
 				s["forkStepIndex"] = entry.BranchOrigin.ForkStepIndex
 			}
 		} else {
+			delete(s, "isSideQuestion")
 			if entry.BranchOrigin.ParentCascadeID != "" {
 				s["branchParentId"] = entry.BranchOrigin.ParentCascadeID
 			}

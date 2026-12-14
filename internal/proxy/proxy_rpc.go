@@ -1435,6 +1435,14 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			modStr, _ := cs.data["lastModifiedTime"].(string)
 			se, seOK := defaultSummaryEnrichment.GetFresh(id, cs.stepCount, modStr, cs.status)
 			hashSummaryEnrichmentEntry(&h, se, seOK)
+			if forkRec, hasFork := lookupForkLineage(id); hasFork {
+				h.u8(1)
+				h.str(forkRec.ParentCascadeID)
+				h.str(forkRec.ParentTitle)
+				h.str(forkRec.PromotedFromCascadeID)
+			} else {
+				h.u8(0)
+			}
 
 			if sw := InspectSwarmCoordinatorForList(id, rawStatuses, rawModTimes); sw != nil && sw.HasSwarm {
 				h.u8(1)
@@ -1654,12 +1662,25 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			}
 			keptSideQuestionIDs = append(keptSideQuestionIDs, id)
 		} else if forkParentID, _ := s["forkParentConversationId"].(string); strings.TrimSpace(forkParentID) != "" && strings.TrimSpace(forkParentID) != id {
+			delete(s, "isSideQuestion")
 			fp := strings.TrimSpace(forkParentID)
 			if cur, _ := s["branchParentId"].(string); cur == "" {
 				s["branchParentId"] = fp
 			}
 			s["forkStepIndex"] = -1
 			forkedStandaloneIDs = append(forkedStandaloneIDs, id)
+		} else if forkRec, hasFork := lookupForkLineage(id); hasFork {
+			delete(s, "isSideQuestion")
+			if forkRec.ParentCascadeID != "" && forkRec.ParentCascadeID != id {
+				if cur, _ := s["branchParentId"].(string); cur == "" {
+					s["branchParentId"] = forkRec.ParentCascadeID
+				}
+				if cur, _ := s["branchParentTitle"].(string); cur == "" && forkRec.ParentTitle != "" {
+					s["branchParentTitle"] = forkRec.ParentTitle
+				}
+				s["forkStepIndex"] = -1
+				forkedStandaloneIDs = append(forkedStandaloneIDs, id)
+			}
 		}
 
 		// Backfill archived state from top-level archived flag or disk .pbtxt when upstream omits annotations.archived.
@@ -2561,7 +2582,8 @@ func applyTrajectoryDetailsToSummary(s map[string]interface{}, cid string, detai
 		s["status"] = "CASCADE_RUN_STATUS_RUNNING"
 	}
 	if details.BranchOrigin != nil {
-		if details.BranchOrigin.IsSideQuestion {
+		effectiveSide := details.BranchOrigin.IsSideQuestion && !isExplicitNonSideSummary(s) && !isTrackedStandaloneFork(cid)
+		if effectiveSide {
 			s["isSideQuestion"] = true
 			if details.BranchOrigin.ParentCascadeID != "" {
 				if cur, _ := s["branchParentId"].(string); cur == "" {
@@ -2577,6 +2599,7 @@ func applyTrajectoryDetailsToSummary(s map[string]interface{}, cid string, detai
 				s["forkStepIndex"] = details.BranchOrigin.ForkStepIndex
 			}
 		} else {
+			delete(s, "isSideQuestion")
 			if details.BranchOrigin.ParentCascadeID != "" {
 				s["branchParentId"] = details.BranchOrigin.ParentCascadeID
 			}

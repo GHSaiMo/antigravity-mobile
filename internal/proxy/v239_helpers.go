@@ -22,11 +22,12 @@ import (
 // so Web PWA, iOS, and Android can render the Antigravity 2.39.0 "Forked from" banner
 // even when upstream does not emit a side-question origin step.
 type ForkLineageRecord struct {
-	ParentCascadeID string `json:"parentCascadeId"`
-	ParentTitle     string `json:"parentTitle,omitempty"`
-	ForkStepIndex   int    `json:"forkStepIndex"`
-	CreateWorktree  bool   `json:"createWorktree,omitempty"`
-	CreatedAt       string `json:"createdAt,omitempty"`
+	ParentCascadeID       string `json:"parentCascadeId"`
+	ParentTitle           string `json:"parentTitle,omitempty"`
+	ForkStepIndex         int    `json:"forkStepIndex"`
+	CreateWorktree        bool   `json:"createWorktree,omitempty"`
+	PromotedFromCascadeID string `json:"promotedFromCascadeId,omitempty"`
+	CreatedAt             string `json:"createdAt,omitempty"`
 }
 
 var (
@@ -66,23 +67,27 @@ func loadForkLineageLocked() map[string]ForkLineageRecord {
 	return forkLineageCache
 }
 
-func recordForkLineage(newCascadeID, parentCascadeID, parentTitle string, forkStepIndex int, createWorktree bool) {
+func persistForkLineageRecord(newCascadeID string, rec ForkLineageRecord) {
 	newCascadeID = strings.TrimSpace(newCascadeID)
-	parentCascadeID = strings.TrimSpace(parentCascadeID)
-	if newCascadeID == "" || parentCascadeID == "" || newCascadeID == parentCascadeID {
+	rec.ParentCascadeID = strings.TrimSpace(rec.ParentCascadeID)
+	rec.ParentTitle = strings.TrimSpace(rec.ParentTitle)
+	rec.PromotedFromCascadeID = strings.TrimSpace(rec.PromotedFromCascadeID)
+	if rec.ParentCascadeID == newCascadeID {
+		rec.ParentCascadeID = ""
+	}
+	if rec.PromotedFromCascadeID == newCascadeID {
+		rec.PromotedFromCascadeID = ""
+	}
+	if newCascadeID == "" || (rec.ParentCascadeID == "" && rec.PromotedFromCascadeID == "") {
 		return
 	}
-	forkLineageMu.Lock()
-	defer forkLineageMu.Unlock()
-
-	store := loadForkLineageLocked()
-	store[newCascadeID] = ForkLineageRecord{
-		ParentCascadeID: parentCascadeID,
-		ParentTitle:     strings.TrimSpace(parentTitle),
-		ForkStepIndex:   forkStepIndex,
-		CreateWorktree:  createWorktree,
-		CreatedAt:       time.Now().UTC().Format(time.RFC3339),
+	if rec.CreatedAt == "" {
+		rec.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 	}
+
+	forkLineageMu.Lock()
+	store := loadForkLineageLocked()
+	store[newCascadeID] = rec
 	if len(store) > maxForkLineageRecords {
 		type kv struct {
 			id string
@@ -103,6 +108,33 @@ func recordForkLineage(newCascadeID, parentCascadeID, parentTitle string, forkSt
 			_ = writeFileAtomicSync(forkLineagePath, append(encoded, '\n'), 0o600)
 		}
 	}
+	forkLineageMu.Unlock()
+
+	invalidateRawSummaryParsedCache(newCascadeID)
+}
+
+func recordForkLineage(newCascadeID, parentCascadeID, parentTitle string, forkStepIndex int, createWorktree bool) {
+	newCascadeID = strings.TrimSpace(newCascadeID)
+	parentCascadeID = strings.TrimSpace(parentCascadeID)
+	if newCascadeID == "" || parentCascadeID == "" || newCascadeID == parentCascadeID {
+		return
+	}
+	persistForkLineageRecord(newCascadeID, ForkLineageRecord{
+		ParentCascadeID: parentCascadeID,
+		ParentTitle:     strings.TrimSpace(parentTitle),
+		ForkStepIndex:   forkStepIndex,
+		CreateWorktree:  createWorktree,
+	})
+}
+
+func recordPromotedForkLineage(newCascadeID, promotedFromCascadeID, parentCascadeID, parentTitle string, createWorktree bool) {
+	persistForkLineageRecord(newCascadeID, ForkLineageRecord{
+		ParentCascadeID:       parentCascadeID,
+		ParentTitle:           parentTitle,
+		ForkStepIndex:         -1,
+		CreateWorktree:        createWorktree,
+		PromotedFromCascadeID: promotedFromCascadeID,
+	})
 }
 
 func lookupForkLineage(cascadeID string) (ForkLineageRecord, bool) {
@@ -115,6 +147,25 @@ func lookupForkLineage(cascadeID string) (ForkLineageRecord, bool) {
 	store := loadForkLineageLocked()
 	rec, ok := store[cascadeID]
 	return rec, ok
+}
+
+func isTrackedStandaloneFork(cascadeID string) bool {
+	_, ok := lookupForkLineage(cascadeID)
+	return ok
+}
+
+func invalidateRawSummaryParsedCache(ids ...string) {
+	if len(ids) == 0 {
+		return
+	}
+	rawSummaryParsedMu.Lock()
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id != "" {
+			delete(rawSummaryParsedCache, id)
+		}
+	}
+	rawSummaryParsedMu.Unlock()
 }
 
 func (p *Proxy) resolveForkOriginForCascade(cascadeID string, port int, token string) *SideQuestionOrigin {
@@ -132,6 +183,43 @@ func (p *Proxy) resolveForkOriginForCascade(cascadeID string, port int, token st
 		ForkStepIndex:   -1,
 		IsSideQuestion:  false,
 	}
+}
+
+// reconcileBranchOriginWithForkLineage ensures persisted standalone fork/promotion lineage
+// always takes precedence over any stale/erroneous side-question flag on BranchOrigin.
+func (p *Proxy) reconcileBranchOriginWithForkLineage(cascadeID string, origin *SideQuestionOrigin, port int, token string) *SideQuestionOrigin {
+	rec, hasLineage := lookupForkLineage(cascadeID)
+	if !hasLineage {
+		return origin
+	}
+	forkOrigin := p.resolveForkOriginForCascade(cascadeID, port, token)
+	if origin == nil {
+		return forkOrigin
+	}
+	if !origin.IsSideQuestion && origin.ForkStepIndex == -1 &&
+		(origin.ParentCascadeID != "" || forkOrigin == nil) &&
+		(rec.PromotedFromCascadeID == "" || origin.ParentCascadeID != rec.PromotedFromCascadeID) {
+		return origin
+	}
+	if forkOrigin != nil {
+		cp := *forkOrigin
+		if cp.ForkTurnNumber == 0 && origin.ForkTurnNumber > 0 && origin.ParentCascadeID == cp.ParentCascadeID {
+			cp.ForkTurnNumber = origin.ForkTurnNumber
+		}
+		return &cp
+	}
+	// Standalone promoted cascade without a non-side parent (e.g. orphan side question):
+	// never expose a stale side-question origin or point back at the deleted ephemeral side cascade.
+	if rec.PromotedFromCascadeID != "" && origin.ParentCascadeID == rec.PromotedFromCascadeID {
+		return nil
+	}
+	if origin.ParentCascadeID == "" {
+		return nil
+	}
+	cp := *origin
+	cp.IsSideQuestion = false
+	cp.ForkStepIndex = -1
+	return &cp
 }
 
 // ---------------------------------------------------------------------------
