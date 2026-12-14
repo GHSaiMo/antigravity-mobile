@@ -22,7 +22,12 @@ private func isCancellationTransportError(_ error: Error) -> Bool {
 }
 
 extension APIClient {
-    private func p4Get<Resp: Decodable>(pathAndQuery: String, baseURL: URL, timeout: TimeInterval = 15) async throws -> Resp {
+    private func p4Get<Resp: Decodable>(
+        pathAndQuery: String,
+        baseURL: URL,
+        timeout: TimeInterval = 15,
+        context: GatewayRequestContext? = nil
+    ) async throws -> Resp {
         let baseStr = baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let cleanRel = pathAndQuery.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: "\(baseStr)/\(cleanRel)") else {
@@ -35,7 +40,11 @@ extension APIClient {
         let reqEpoch = GatewayRuntimeState.shared.epoch
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await transport.send(request: request)
+            if let context {
+                (data, response) = try await transport.send(request: request, context: context)
+            } else {
+                (data, response) = try await transport.send(request: request)
+            }
         } catch {
             if isCancellationTransportError(error) {
                 throw CancellationError()
@@ -46,7 +55,9 @@ extension APIClient {
             throw APIError.networkError("Invalid response type")
         }
         guard (200...299).contains(http.statusCode) else {
-            if http.statusCode == 401 { postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data) }
+            if http.statusCode == 401 && (context == nil || context?.profileId == GatewayRuntimeState.shared.activeProfileId) {
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data)
+            }
             if let upstreamErr = APIError.upstreamUnavailableIfMatched(statusCode: http.statusCode, headers: http.allHeaderFields, data: data) {
                 throw upstreamErr
             }
@@ -61,7 +72,8 @@ extension APIClient {
         path: String,
         payload: [String: JSONValue],
         baseURL: URL,
-        timeout: TimeInterval = 25
+        timeout: TimeInterval = 25,
+        context: GatewayRequestContext? = nil
     ) async throws -> Resp {
         let endpoint = baseURL.appendingPathComponent(path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
         var request = URLRequest(url: endpoint)
@@ -73,7 +85,11 @@ extension APIClient {
         let reqEpoch = GatewayRuntimeState.shared.epoch
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await transport.send(request: request)
+            if let context {
+                (data, response) = try await transport.send(request: request, context: context)
+            } else {
+                (data, response) = try await transport.send(request: request)
+            }
         } catch {
             if isCancellationTransportError(error) {
                 throw CancellationError()
@@ -84,7 +100,9 @@ extension APIClient {
             throw APIError.networkError("Invalid response type")
         }
         guard (200...299).contains(http.statusCode) else {
-            if http.statusCode == 401 { postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data) }
+            if http.statusCode == 401 && (context == nil || context?.profileId == GatewayRuntimeState.shared.activeProfileId) {
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data)
+            }
             if let upstreamErr = APIError.upstreamUnavailableIfMatched(statusCode: http.statusCode, headers: http.allHeaderFields, data: data) {
                 throw upstreamErr
             }
@@ -319,43 +337,52 @@ extension APIClient {
 
     // MARK: - 4. Desktop Self-Update & Changelog
 
-    public func fetchDesktopUpdateStatus(baseURL: URL) async throws -> DesktopUpdateStatus {
-        try await p4Get(pathAndQuery: "gateway/desktop/update", baseURL: baseURL, timeout: 10)
+    public func fetchDesktopUpdateStatus(baseURL: URL, context: GatewayRequestContext? = nil) async throws -> DesktopUpdateStatus {
+        try await p4Get(pathAndQuery: "gateway/desktop/update", baseURL: baseURL, timeout: 10, context: context)
     }
 
-    public func fetchDesktopChangelog(version: String?, baseURL: URL) async throws -> DesktopChangelogResponse {
+    public func fetchDesktopChangelog(version: String?, baseURL: URL, context: GatewayRequestContext? = nil) async throws -> DesktopChangelogResponse {
         var path = "gateway/desktop/changelog"
         if let v = version?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
             let enc = Self.encodeQueryValue(v)
             path += "?version=\(enc)"
         }
-        return try await p4Get(pathAndQuery: path, baseURL: baseURL, timeout: 10)
+        return try await p4Get(pathAndQuery: path, baseURL: baseURL, timeout: 10, context: context)
     }
 
-    public func applyDesktopUpdate(baseURL: URL) async throws -> DesktopApplyUpdateResponse {
-        try await p4PostJSON(path: "gateway/desktop/update/apply", payload: ["confirm": .bool(true)], baseURL: baseURL, timeout: 15)
+    public func applyDesktopUpdate(baseURL: URL, context: GatewayRequestContext? = nil) async throws -> DesktopApplyUpdateResponse {
+        try await p4PostJSON(path: "gateway/desktop/update/apply", payload: ["confirm": .bool(true)], baseURL: baseURL, timeout: 15, context: context)
     }
 
-    public func fetchGatewayVersion(baseURL: URL) async throws -> GatewayVersionInfo {
-        try await p4Get(pathAndQuery: "api/v1/version", baseURL: baseURL, timeout: 6)
+    public func fetchGatewayVersion(baseURL: URL, context: GatewayRequestContext? = nil) async throws -> GatewayVersionInfo {
+        try await p4Get(pathAndQuery: "api/v1/version", baseURL: baseURL, timeout: 6, context: context)
     }
 
-    public func fetchGatewaySelfUpdateStatus(baseURL: URL, refresh: Bool = false, channel: String? = nil) async throws -> GatewaySelfUpdateStatus {
+    public func fetchGatewaySelfUpdateStatus(
+        baseURL: URL,
+        refresh: Bool = false,
+        channel: String? = nil,
+        context: GatewayRequestContext? = nil
+    ) async throws -> GatewaySelfUpdateStatus {
         var params: [String] = []
         if refresh { params.append("refresh=1") }
         if let ch = channel?.trimmingCharacters(in: .whitespacesAndNewlines), !ch.isEmpty {
             params.append("channel=\(Self.encodeQueryValue(ch))")
         }
         let qs = params.isEmpty ? "" : "?\(params.joined(separator: "&"))"
-        return try await p4Get(pathAndQuery: "gateway/self/update\(qs)", baseURL: baseURL, timeout: 12)
+        return try await p4Get(pathAndQuery: "gateway/self/update\(qs)", baseURL: baseURL, timeout: 12, context: context)
     }
 
-    public func applyGatewaySelfUpdate(baseURL: URL, channel: String? = nil) async throws -> GatewaySelfUpdateApplyResponse {
+    public func applyGatewaySelfUpdate(
+        baseURL: URL,
+        channel: String? = nil,
+        context: GatewayRequestContext? = nil
+    ) async throws -> GatewaySelfUpdateApplyResponse {
         var payload: [String: JSONValue] = ["confirm": .bool(true)]
         if let ch = channel?.trimmingCharacters(in: .whitespacesAndNewlines), !ch.isEmpty {
             payload["channel"] = .string(ch)
         }
-        return try await p4PostJSON(path: "gateway/self/update/apply", payload: payload, baseURL: baseURL, timeout: 15)
+        return try await p4PostJSON(path: "gateway/self/update/apply", payload: payload, baseURL: baseURL, timeout: 15, context: context)
     }
 
     // MARK: - 5. Workspace Code & File Search

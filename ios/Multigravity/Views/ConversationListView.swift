@@ -16,6 +16,7 @@ public struct ConversationListView: View {
     @State private var viewModel = ConversationListViewModel()
     @State private var showSettings = false
     @State private var settingsInitialDestination: SettingsInitialDestination? = nil
+    @State private var gatewaySwitchRefreshTask: Task<Void, Never>? = nil
     @State private var versionGuard = GatewayVersionGuard.shared
     @State private var conversationDragState = ConversationOrderDragState()
     @State private var showQRScanner = false
@@ -595,8 +596,20 @@ public struct ConversationListView: View {
             )
         ) {
             Button(String(localized: "前往升级")) {
+                let mismatch = versionGuard.activeMismatch
+                let targetProfileId = mismatch?.profileId
+                    ?? GatewayProfileStore.shared.profile(matchingGatewayId: mismatch?.gatewayId)?.id
+                    ?? GatewayProfileStore.shared.activeProfileId
                 versionGuard.dismissAlertForNavigation()
-                settingsInitialDestination = .hostUpdates
+                if let targetProfileId,
+                   targetProfileId != GatewayProfileStore.shared.activeProfileId {
+                    _ = GatewaySwitcher.shared.switchTo(
+                        profileId: targetProfileId,
+                        currentConversations: viewModel.conversations,
+                        showToast: true
+                    )
+                }
+                settingsInitialDestination = .hostUpdates(profileId: targetProfileId)
                 showSettings = true
             }
             Button(String(localized: "稍后再说（24小时后提醒）"), role: .cancel) {
@@ -643,6 +656,9 @@ public struct ConversationListView: View {
             }
         }
         .onChange(of: navigationPath) { oldPath, newPath in
+            if newPath.count > oldPath.count {
+                NavigationPopWorkaround.cancelActiveTransition()
+            }
             let viewingId = newPath.last?.id
             PushNotificationManager.shared.activeViewingCascadeId = viewingId
             if let viewingId, !viewingId.isEmpty {
@@ -710,6 +726,7 @@ public struct ConversationListView: View {
         .onChange(of: hasBlockingModalPresented) { oldBlocked, isBlocked in
             PushNotificationManager.shared.hasBlockingModalPresented = isBlocked
             if isBlocked {
+                NavigationPopWorkaround.cancelActiveTransition()
                 dismissHomeDiscoveryTooltips()
             } else if oldBlocked && navigationPath.isEmpty {
                 // 额度/分享等 Sheet 关闭回到安静列表页时，顺势承接挂起的高爽点弹窗（如 Token 报告导出）
@@ -750,7 +767,10 @@ public struct ConversationListView: View {
             viewModel.resetForGatewaySwitch()
             workbenchChromePinState.reset()
             scrollToTopToken += 1
-            Task {
+            gatewaySwitchRefreshTask?.cancel()
+            let switchEpoch = GatewayRuntimeState.shared.epoch
+            let switchProfileId = GatewayProfileStore.shared.activeProfileId
+            gatewaySwitchRefreshTask = Task {
                 async let projects = ProjectCacheManager.shared.fetchAndCacheProjects()
                 async let workflows: Void = WorkflowTemplateStore.shared.refresh()
                 async let launchpad: Void = LaunchpadShortcutsStore.shared.refresh()
@@ -758,6 +778,11 @@ public struct ConversationListView: View {
                 async let aiAssist: Void = AIAssistManager.shared.fetchStatus()
                 async let drafts: Void = RoamingDraftSyncManager.shared.pullIncrementalIfPaired(force: true)
                 _ = await (projects, workflows, launchpad, mcp, aiAssist, drafts)
+                guard !Task.isCancelled,
+                      GatewayRuntimeState.shared.epoch == switchEpoch,
+                      GatewayProfileStore.shared.activeProfileId == switchProfileId else {
+                    return
+                }
                 versionGuard.checkIfNeeded(force: true, allowAlert: true)
             }
         }
@@ -873,6 +898,7 @@ public struct ConversationListView: View {
             }
         }
         .onChange(of: usesSplitLayout) { _, isSplit in
+            NavigationPopWorkaround.cancelActiveTransition()
             if isSplit {
                 lastReturnedConversationID = nil
             }
@@ -1270,7 +1296,10 @@ public struct ConversationListView: View {
 
     private func clearNavigationPathSafely() {
         guard !navigationPath.isEmpty else { return }
-        NavigationPopWorkaround.performPop(usesSplitLayout: usesSplitLayout) {
+        NavigationPopWorkaround.performPop(
+            usesSplitLayout: usesSplitLayout,
+            animateVisualFallback: false
+        ) {
             navigationPath = []
         }
     }

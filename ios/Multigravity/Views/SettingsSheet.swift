@@ -5,7 +5,7 @@ import UIKit
 import UserNotifications
 
 public enum SettingsInitialDestination: Hashable, Sendable {
-    case hostUpdates
+    case hostUpdates(profileId: String? = nil)
 }
 
 public struct SettingsSheet: View {
@@ -623,7 +623,7 @@ public struct SettingsSheet: View {
                         let gwBehind = versionGuard.activeMismatch != nil
                         let anyHostUpdate = (desktopUpdateStatus?.hasUpdate == true) || (gatewayUpdateStatus?.hasUpdate == true) || gwBehind
                         let hasHostStatus = (desktopUpdateStatus != nil) || (gatewayUpdateStatus != nil)
-                        NavigationLink(value: SettingsInitialDestination.hostUpdates) {
+                        NavigationLink(value: SettingsInitialDestination.hostUpdates(profileId: gatewayStore.activeProfileId)) {
                             HStack(spacing: 6) {
                                 Text("宿主机更新")
                                 Spacer()
@@ -790,11 +790,17 @@ public struct SettingsSheet: View {
             .presentationDragIndicator(.visible)
             .navigationDestination(for: SettingsInitialDestination.self) { dest in
                 switch dest {
-                case .hostUpdates:
+                case .hostUpdates(let requestedProfileId):
+                    let resolvedProfileId = requestedProfileId ?? openedProfileId ?? gatewayStore.activeProfileId
+                    let matchesLoadedCache = (resolvedProfileId == nil || resolvedProfileId == openedProfileId)
                     DesktopUpdateSheet(
-                        initialStatus: desktopUpdateStatus,
-                        initialGatewayStatus: gatewayUpdateStatus,
+                        targetProfileId: resolvedProfileId,
+                        initialStatus: matchesLoadedCache ? desktopUpdateStatus : nil,
+                        initialGatewayStatus: matchesLoadedCache ? gatewayUpdateStatus : nil,
                         onStatusUpdated: { dStatus, gStatus in
+                            guard resolvedProfileId == nil || resolvedProfileId == GatewayProfileStore.shared.activeProfileId else {
+                                return
+                            }
                             if let dStatus { desktopUpdateStatus = dStatus }
                             if let gStatus { gatewayUpdateStatus = gStatus }
                         }
@@ -872,11 +878,26 @@ public struct SettingsSheet: View {
             localCacheBytes = await cacheBytesCalc
 
             guard !Task.isCancelled else { return }
+            let taskEpoch = GatewayRuntimeState.shared.epoch
+            let taskProfileId = GatewayProfileStore.shared.activeProfileId
+            let taskContext = gatewayStore.hasMultipleGateways
+                ? taskProfileId.flatMap { GatewayProfileStore.shared.requestContext(for: $0) }
+                : nil
             if let url = settings.serverURL {
                 await modelCatalog.refresh(settings: settings, baseURL: url, force: true)
             }
+            guard !Task.isCancelled,
+                  GatewayRuntimeState.shared.epoch == taskEpoch,
+                  GatewayProfileStore.shared.activeProfileId == taskProfileId else {
+                return
+            }
             if let gwUrl = settings.gatewayURL {
                 if let state = try? await APIClient.shared.fetchPermissionSettings(baseURL: gwUrl) {
+                    guard !Task.isCancelled,
+                          GatewayRuntimeState.shared.epoch == taskEpoch,
+                          GatewayProfileStore.shared.activeProfileId == taskProfileId else {
+                        return
+                    }
                     if settings.cachedPermissionPreset != state.effectiveMode {
                         settings.cachedPermissionPreset = state.effectiveMode
                     }
@@ -888,29 +909,43 @@ public struct SettingsSheet: View {
                     }
                 }
                 if !settings.isDemoMode {
-                    async let desktopUpd = try? APIClient.shared.fetchDesktopUpdateStatus(baseURL: gwUrl)
+                    async let desktopUpd = try? APIClient.shared.fetchDesktopUpdateStatus(baseURL: gwUrl, context: taskContext)
                     async let gwUpd = try? APIClient.shared.fetchGatewaySelfUpdateStatus(
                         baseURL: gwUrl,
                         refresh: false,
-                        channel: versionGuard.effectivePreferredGatewayChannel()
+                        channel: versionGuard.effectivePreferredGatewayChannel(),
+                        context: taskContext
                     )
                     async let fileLimits = try? APIClient.shared.fetchFileTransferLimits(baseURL: gwUrl)
                     async let queueModeState = try? APIClient.shared.fetchQueueModeState(baseURL: gwUrl)
                     await settings.syncUIPreferencesFromGateway(baseURL: gwUrl)
-                    if let upd = await desktopUpd, desktopUpdateStatus != upd {
+                    let resolvedDesktopUpd = await desktopUpd
+                    let resolvedGwUpd = await gwUpd
+                    let resolvedLimits = await fileLimits
+                    let resolvedQueueState = await queueModeState
+                    guard !Task.isCancelled,
+                          GatewayRuntimeState.shared.epoch == taskEpoch,
+                          GatewayProfileStore.shared.activeProfileId == taskProfileId else {
+                        return
+                    }
+                    if let upd = resolvedDesktopUpd, desktopUpdateStatus != upd {
                         desktopUpdateStatus = upd
                     }
-                    if let gUpd = await gwUpd {
+                    if let gUpd = resolvedGwUpd {
                         if gatewayUpdateStatus != gUpd {
                             gatewayUpdateStatus = gUpd
                         }
-                        versionGuard.observeSelfUpdateStatus(gUpd)
+                        versionGuard.observeSelfUpdateStatus(
+                            gUpd,
+                            expectedEpoch: taskEpoch,
+                            expectedProfileId: taskProfileId
+                        )
                     }
-                    if let lim = await fileLimits {
+                    if let lim = resolvedLimits {
                         maxPreviewMB = lim.maxPreviewMB
                         maxDownloadMB = lim.maxDownloadMB
                     }
-                    if let qState = await queueModeState {
+                    if let qState = resolvedQueueState {
                         if settings.messageDeliveryStrategy != qState.deliveryStrategy {
                             settings.messageDeliveryStrategy = qState.deliveryStrategy
                         }
@@ -920,6 +955,10 @@ public struct SettingsSheet: View {
                     }
                 }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .didSwitchGatewayProfile)) { _ in
+            desktopUpdateStatus = nil
+            gatewayUpdateStatus = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task {

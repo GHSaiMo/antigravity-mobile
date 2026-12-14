@@ -828,6 +828,7 @@ public final class PairingService: Sendable {
                     WeChatArchiveCacheManager.shared.switchStorageNamespace(profile.storageNamespace)
                     DraftFileStore.shared.switchStorageNamespace(profile.storageNamespace)
                     RoamingDraftSyncManager.shared.switchStorageNamespace(profile.storageNamespace)
+                    GatewayVersionGuard.shared.resetForGatewaySwitch()
                     AppSettings.shared.applyProfile(profile)
                     AppSettings.shared.syncWidgetConfiguration(reloadWidget: true)
                 }

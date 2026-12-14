@@ -422059,6 +422059,750 @@
           }
         }
       }
+    },
+    "确认更新并重启「%@」的 Antigravity？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update and restart Antigravity on \"%@\"?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」の Antigravity を更新して再起動しますか？"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" üzerindeki Antigravity güncellenip yeniden başlatılsın mı?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认更新并重启「%@」的 Antigravity？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認更新並重啟「%@」的 Antigravity？"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cập nhật và khởi động lại Antigravity trên \"%@\"?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\"의 Antigravity를 업데이트하고 재시작할까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar e reiniciar o Antigravity em \"%@\"?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить и перезапустить Antigravity на «%@»?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Actualizar y reiniciar Antigravity en \"%@\"?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity auf „%@“ aktualisieren und neu starten?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre à jour et redémarrer Antigravity sur « %@ » ?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perbarui dan mulai ulang Antigravity di \"%@\"?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "อัปเดตและรีสตาร์ท Antigravity บน \"%@\" หรือไม่?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiornare e riavviare Antigravity su \"%@\"?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaktualizować i zrestartować Antigravity na „%@”?"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحديث وإعادة تشغيل Antigravity على \"%@\"؟"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оновити та перезапустити Antigravity на «%@»?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לעדכן ולהפעיל מחדש את Antigravity ב-\"%@\"?"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kemas kini dan mulakan semula Antigravity pada \"%@\"?"
+          }
+        }
+      }
+    },
+    "确认更新并重启「%@」的 mgy 网关？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update and restart mgy Gateway on \"%@\"?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」の mgy ゲートウェイを更新して再起動しますか？"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" üzerindeki mgy Gateway güncellenip yeniden başlatılsın mı?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认更新并重启「%@」的 mgy 网关？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認更新並重啟「%@」的 mgy 閘道？"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cập nhật và khởi động lại mgy Gateway trên \"%@\"?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\"의 mgy Gateway를 업데이트하고 재시작할까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar e reiniciar o mgy Gateway em \"%@\"?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить и перезапустить шлюз mgy на «%@»?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Actualizar y reiniciar el Gateway mgy en \"%@\"?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mgy-Gateway auf „%@“ aktualisieren und neu starten?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre à jour et redémarrer mgy Gateway sur « %@ » ?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perbarui dan mulai ulang Gateway mgy di \"%@\"?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "อัปเดตและรีสตาร์ท mgy Gateway บน \"%@\" หรือไม่?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiornare e riavviare mgy Gateway su \"%@\"?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaktualizować i zrestartować mgy Gateway na „%@”?"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحديث وإعادة تشغيل بوابة mgy على \"%@\"؟"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оновити та перезапустити шлюз mgy на «%@»?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לעדכן ולהפעיל מחדש את שער mgy ב-\"%@\"?"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kemas kini dan mulakan semula get laluan mgy pada \"%@\"?"
+          }
+        }
+      }
+    },
+    "「%@」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" will download, verify, and restart mgy Gateway. Mobile connection will briefly reconnect automatically."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」で最新の mgy をダウンロード・検証して再起動します。接続は一時的に切れた後、自動で復帰します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" en son mgy Gateway sürümünü indirip doğrulayacak ve yeniden başlatacaktır. Mobil bağlantı kısa süre kesilip otomatik yeniden bağlanacaktır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」將下載校驗最新 mgy 閘道並重啟，期間手機會短暫中斷連線並自動恢復連線。"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" sẽ tải về, xác minh và khởi động lại mgy Gateway. Kết nối trên điện thoại sẽ tạm ngắt và tự động kết nối lại."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\"에서 최신 mgy Gateway를 다운로드하고 검증한 뒤 재시작해요. 모바일 연결은 잠시 후 자동으로 다시 연결돼요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" baixará, verificará e reiniciará o mgy Gateway. A conexão móvel será reconectada automaticamente em instantes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» загрузит, проверит и перезапустит шлюз mgy. Телефон ненадолго отключится и переподключится сам."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" descargará, verificará y reiniciará el Gateway mgy. La conexión móvil se reconectará brevemente de forma automática."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ lädt das neueste mgy-Gateway, prüft es und startet neu. Die Verbindung auf dem iPhone wird kurz unterbrochen und automatisch wiederhergestellt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » va télécharger, vérifier et redémarrer mgy Gateway. Votre téléphone sera brièvement déconnecté puis reconnecté automatiquement."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" akan mengunduh, memverifikasi, dan memulai ulang Gateway mgy. Koneksi ponsel akan tersambung kembali secara otomatis."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" จะดาวน์โหลด ตรวจสอบ และรีสตาร์ท mgy Gateway การเชื่อมต่อบนมือถือจะหลุดชั่วคราวแล้วเชื่อมต่อใหม่อัตโนมัติ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" scaricherà, verificherà e riavvierà mgy Gateway. La connessione mobile si ripristinerà automaticamente in pochi istanti."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@” pobierze, zweryfikuje i zrestartuje mgy Gateway. Połączenie na telefonie zostanie na chwilę przerwane i samoczynnie wznowione."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيقوم \"%@\" بتنزيل أحدث بوابة mgy والتحقق منها وإعادة تشغيلها. سيعاود الهاتف الاتصال تلقائيًا بعد انقطاع وجيز."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» завантажить, перевірить і перезапустить шлюз mgy. Мобільне підключення автоматично відновиться."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" יוריד, יאמת ויפעיל מחדש את mgy Gateway. החיבור בנייד יתנתק לרגע ויתחדש אוטומטית."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" akan memuat turun, mengesahkan dan memulakan semula Get Laluan mgy. Sambungan mudah alih akan menyambung semula secara automatik sebentar nanti."
+          }
+        }
+      }
+    },
+    "目标主机已被移除，请返回后重新选择": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target host has been removed. Go back and select another host."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対象ホストは削除されました。戻って別のホストを選択してください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hedef ana bilgisayar kaldırıldı. Geri dönüp başka bir ana bilgisayar seçin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目标主机已被移除，请返回后重新选择"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目標主機已被移除，請返回後重新選擇"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máy chủ đích đã bị xóa. Vui lòng quay lại và chọn lại."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대상 호스트가 제거되었어요. 뒤로 돌아가 다시 선택해 주세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O host de destino foi removido. Volte e selecione outro host."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Целевой хост удалён. Вернитесь назад и выберите другой."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El equipo de destino fue eliminado. Vuelve atrás y selecciona otro."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Ziel-Host wurde entfernt. Bitte gehe zurück und wähle erneut."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'hôte cible a été supprimé. Revenez en arrière et sélectionnez-en un autre."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host target telah dihapus. Kembali dan pilih host lain."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โฮสต์เป้าหมายถูกลบออกแล้ว โปรดย้อนกลับแล้วเลือกใหม่"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'host di destinazione è stato rimosso. Torna indietro e seleziona un altro host."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host docelowy został usunięty. Wróć i wybierz inny host."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تمت إزالة المضيف المستهدف. ارجع واختر مضيفًا آخر."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цільовий хост видалено. Поверніться та виберіть інший."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המארח היעד הוסר. חזור ובחר מארח אחר."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hos sasaran telah dialih keluar. Kembali dan pilih hos lain."
+          }
+        }
+      }
+    },
+    "无法解析目标主机连接地址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to resolve target host endpoint URL."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対象ホストの接続アドレスを解決できません。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hedef ana bilgisayar bağlantı adresi çözümlenemedi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法解析目标主机连接地址"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法解析目標主機連線位址"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể phân giải địa chỉ kết nối của máy chủ đích."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대상 호스트 연결 주소를 확인할 수 없어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível resolver o endereço de conexão do host de destino."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось определить адрес подключения целевого хоста."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo resolver la dirección de conexión del equipo de destino."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindungsadresse des Ziel-Hosts konnte nicht aufgelöst werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de résoudre l'adresse de connexion de l'hôte cible."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak dapat menyelesaikan alamat koneksi host target."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่สามารถระบุที่อยู่การเชื่อมต่อของโฮสต์เป้าหมายได้"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile risolvere l'indirizzo di connessione dell'host di destinazione."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie można ustalić adresu połączenia hosta docelowego."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذر تحديد عنوان الاتصال للمضيف المستهدف."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не вдалося визначити адресу підключення цільового хоста."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן לפענח את כתובת החיבור של המארח היעד."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak dapat menyelesaikan alamat sambungan hos sasaran."
+          }
+        }
+      }
+    },
+    "目标主机地址与网关身份不匹配，已阻止误发升级指令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target host endpoint does not match gateway identity; upgrade request blocked to prevent updating the wrong host."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対象ホストのアドレスとゲートウェイ識別情報が一致しないため、誤更新防止のためアップグレードを中止しました。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hedef ana bilgisayar adresi ağ geçidi kimliğiyle eşleşmiyor; yanlış ana bilgisayarın güncellenmesini önlemek için yükseltme engellendi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目标主机地址与网关身份不匹配，已阻止误发升级指令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目標主機位址與閘道身分不符，已阻止誤發升級指令"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Địa chỉ máy chủ đích không khớp danh tính gateway; đã chặn lệnh nâng cấp để tránh cập nhật nhầm máy."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대상 호스트 주소가 게이트웨이 식별 정보와 일치하지 않아 잘못된 호스트 업그레이드를 차단했어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O endereço do host de destino não corresponde à identidade do gateway; atualização bloqueada para evitar atualizar o host errado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Адрес целевого хоста не совпадает с идентификатором шлюза; обновление заблокировано, чтобы избежать обновления не того ПК."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dirección del equipo de destino no coincide con la identidad del gateway; se bloqueó la actualización para evitar actualizar el equipo equivocado."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ziel-Host-Adresse stimmt nicht mit der Gateway-Identität überein; Update blockiert, um ein versehentliches Upgrade eines falschen Hosts zu verhindern."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'adresse de l'hôte cible ne correspond pas à l'identité de la passerelle ; mise à jour bloquée pour éviter de mettre à jour le mauvais ordinateur."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alamat host target tidak cocok dengan identitas gateway; pembaruan diblokir untuk mencegah pembaruan ke host yang salah."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ที่อยู่โฮสต์เป้าหมายไม่ตรงกับตัวตนเกตเวย์ ระบบจึงบล็อกคำสั่งอัปเกรดเพื่อป้องกันการอัปเดตผิดเครื่อง"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'indirizzo dell'host di destinazione non corrisponde all'identità del gateway; aggiornamento bloccato per evitare di aggiornare l'host sbagliato."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adres hosta docelowego nie zgadza się z tożsamością bramy; zablokowano aktualizację, aby uniknąć aktualizacji niewłaściwego komputera."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عنوان المضيف المستهدف لا يطابق هوية البوابة؛ تم حظر طلب الترقية لمنع تحديث المضيف الخطأ."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Адреса цільового хоста не відповідає ідентифікатору шлюзу; оновлення заблоковано, щоб уникнути оновлення іншого комп’ютера."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כתובת המארח אינה תואמת את זהות השער; בקשת השדרוג נחסמה כדי למנוע עדכון של המחשב הלא נכון."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alamat hos sasaran tidak sepadan dengan identiti get laluan; permintaan naik taraf disekat untuk mengelak pengemaskinian hos yang salah."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

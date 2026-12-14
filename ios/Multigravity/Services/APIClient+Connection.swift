@@ -40,6 +40,8 @@ extension APIClient {
 
     // Test gateway connection
     public func testConnection(baseURL: URL) async throws -> GatewayStatusResponse {
+        let reqEpoch = GatewayRuntimeState.shared.epoch
+        let reqProfileId = GatewayRuntimeState.shared.activeProfileId
         let endpoint = baseURL.appendingPathComponent("gateway/status")
         var request = URLRequest(url: endpoint)
         request.httpMethod = "GET"
@@ -57,10 +59,23 @@ extension APIClient {
             
             var decoded = try JSONDecoder().decode(GatewayStatusResponse.self, from: data)
             await MainActor.run {
+                guard GatewayRuntimeState.shared.epoch == reqEpoch,
+                      GatewayRuntimeState.shared.activeProfileId == reqProfileId else {
+                    return
+                }
+                if let decodedGwId = decoded.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !decodedGwId.isEmpty,
+                   GatewayRuntimeState.shared.isGatewayIdOwnedByInactiveProfile(decodedGwId) {
+                    return
+                }
                 if let plat = decoded.platform ?? decoded.os {
                     AppSettings.shared.gatewayPlatform = plat
                 }
-                GatewayVersionGuard.shared.observeGatewayStatus(decoded)
+                GatewayVersionGuard.shared.observeGatewayStatus(
+                    decoded,
+                    expectedEpoch: reqEpoch,
+                    expectedProfileId: reqProfileId
+                )
             }
             let ifaceHeader = (httpResp.allHeaderFields["X-Antigravity-Interface"] as? String) ??
                               (httpResp.allHeaderFields["x-antigravity-interface"] as? String)

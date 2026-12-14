@@ -1707,7 +1707,8 @@ public final class AppSettings {
         let clean = rawLanURL
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard NetworkTransport.isValidAdvertisedLanURL(clean) else {
+        guard NetworkTransport.isValidAdvertisedLanURL(clean),
+              !GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(URL(string: clean)) else {
             return false
         }
         let currentLan = lanServerURL?

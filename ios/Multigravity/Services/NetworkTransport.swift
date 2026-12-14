@@ -240,16 +240,19 @@ public nonisolated final class NetworkTransport: Sendable {
             }
         }
         // Self-heal LAN URL only when advertised by an authenticated 2xx response from the active gateway
-        // (never from outer cleartext headers of an E2EE/relay host or unauthenticated health/pairing paths).
+        // (never from outer cleartext headers of an E2EE/relay host, never from unauthenticated health/pairing
+        // paths, and never overwriting with an origin owned by an inactive sibling gateway profile).
         if canAcceptAdvertisedEndpoints,
            let rawLanHeader = http.value(forHTTPHeaderField: "X-Antigravity-Lan-URL")?.trimmingCharacters(in: .whitespacesAndNewlines),
            !rawLanHeader.isEmpty {
             let lanHeader = rawLanHeader.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             if !lanHeader.isEmpty,
+               !GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(URL(string: lanHeader)),
                Self.isValidAdvertisedLanURL(lanHeader) {
                 Task { @MainActor in
                     guard GatewayRuntimeState.shared.epoch == expectedEpoch else { return }
-                    guard !GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(targetURL) else {
+                    guard !GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(targetURL),
+                          !GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(URL(string: lanHeader)) else {
                         return
                     }
                     if AppSettings.shared.applyAdvertisedLanURL(lanHeader, syncWidget: true) {

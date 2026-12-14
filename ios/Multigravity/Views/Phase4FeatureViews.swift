@@ -831,6 +831,7 @@ public struct OAuthHybridSheet: View {
 
 public struct DesktopUpdateSheet: View {
     @Environment(\.colorScheme) private var colorScheme
+    public let targetProfileId: String?
     public let initialStatus: DesktopUpdateStatus?
     public let initialGatewayStatus: GatewaySelfUpdateStatus?
     public let onStatusUpdated: ((DesktopUpdateStatus?, GatewaySelfUpdateStatus?) -> Void)?
@@ -858,18 +859,27 @@ public struct DesktopUpdateSheet: View {
     @State private var isForcedLoadInFlight: Bool = false
     @State private var inFlightGatewayChannel: String? = nil
     @State private var gatewayPollTask: Task<Void, Never>? = nil
+    @State private var pinnedBaseURL: URL? = nil
+    @State private var targetHostName: String
     @State private var versionGuard = GatewayVersionGuard.shared
 
     public init(
+        targetProfileId: String? = nil,
         initialStatus: DesktopUpdateStatus? = nil,
         initialGatewayStatus: GatewaySelfUpdateStatus? = nil,
         onStatusUpdated: ((DesktopUpdateStatus?, GatewaySelfUpdateStatus?) -> Void)? = nil
     ) {
+        let resolvedTargetId = targetProfileId ?? GatewayProfileStore.shared.activeProfileId
+        self.targetProfileId = resolvedTargetId
         self.initialStatus = initialStatus
         self.initialGatewayStatus = initialGatewayStatus
         self.onStatusUpdated = onStatusUpdated
         _status = State(initialValue: initialStatus)
         _gatewayStatus = State(initialValue: initialGatewayStatus)
+        let resolvedName = resolvedTargetId.flatMap {
+            GatewayProfileStore.shared.profile(for: $0)?.resolvedDisplayName
+        } ?? AppSettings.shared.gatewayPlatformDisplayName
+        _targetHostName = State(initialValue: resolvedName)
         let defaultCh = GatewayVersionGuard.shared.effectivePreferredGatewayChannel(
             initialChannel: initialGatewayStatus?.channel,
             gatewayVersion: initialGatewayStatus?.currentVersion
@@ -878,7 +888,123 @@ public struct DesktopUpdateSheet: View {
         _loadedGatewayChannel = State(initialValue: initialGatewayStatus?.channel)
     }
 
-    private var gatewayURL: URL? { AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL }
+    private var isMultiGateway: Bool {
+        GatewayProfileStore.shared.hasMultipleGateways
+    }
+
+    private var isTargetStillActive: Bool {
+        guard let pid = targetProfileId else { return true }
+        return GatewayProfileStore.shared.activeProfileId == pid
+    }
+
+    private var resolvedTargetHostName: String {
+        if let pid = targetProfileId,
+           let profile = GatewayProfileStore.shared.profile(for: pid) {
+            return profile.resolvedDisplayName
+        }
+        return targetHostName
+    }
+
+    private func resolveTargetContext() -> GatewayRequestContext? {
+        guard let pid = targetProfileId else { return nil }
+        return GatewayProfileStore.shared.requestContext(for: pid)
+    }
+
+    private func candidateTargetURLs(context: GatewayRequestContext?) -> [URL] {
+        let isCellular = !NetworkStatus.shared.isDirectWifi
+        let allowVpnLan = NetworkStatus.shared.isVpnActive
+        var out: [URL] = []
+        var seen = Set<String>()
+        func appendIfSafe(_ url: URL?) {
+            guard let url else { return }
+            if let pid = targetProfileId,
+               GatewayRuntimeState.shared.isOriginOwnedByOtherProfile(url, excludingProfileId: pid) {
+                return
+            }
+            let key = url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            guard seen.insert(key).inserted else { return }
+            out.append(url)
+        }
+        if let pinnedBaseURL {
+            appendIfSafe(pinnedBaseURL)
+        }
+        if isTargetStillActive {
+            appendIfSafe(AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL)
+        }
+        if let context {
+            for candidate in context.candidateURLs(isCellular: isCellular, allowVpnLan: allowVpnLan) {
+                appendIfSafe(candidate)
+            }
+        }
+        return out
+    }
+
+    @MainActor
+    private func resolveVerifiedTargetEndpoint(
+        requireIdentityCheck: Bool = false
+    ) async throws -> (baseURL: URL, context: GatewayRequestContext?) {
+        if let pid = targetProfileId, GatewayProfileStore.shared.profile(for: pid) == nil {
+            throw APIError.networkError(String(localized: "目标主机已被移除，请返回后重新选择"))
+        }
+        let context = resolveTargetContext()
+        let candidates = candidateTargetURLs(context: context)
+        guard let firstCandidate = candidates.first else {
+            throw APIError.networkError(String(localized: "无法解析目标主机连接地址"))
+        }
+
+        // Single-gateway / Demo mode: direct resolution without extra /healthz probe overhead,
+        // preserving full active-transport E2EE retry & relay auto-migration.
+        guard GatewayProfileStore.shared.hasMultipleGateways,
+              let pid = targetProfileId,
+              let context else {
+            pinnedBaseURL = firstCandidate
+            return (firstCandidate, nil)
+        }
+
+        let expectedGwId = context.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var sawIdentityMismatch = false
+        var firstReachableWithoutId: URL? = nil
+        for cand in candidates {
+            if !requireIdentityCheck,
+               let pinned = pinnedBaseURL,
+               APIClient.isSameGatewayHost(cand, gateway: pinned) {
+                return (pinned, context)
+            }
+            let probe = await ConnectionManager.testSingleEndpoint(
+                urlString: cand.absoluteString,
+                timeout: NetworkTransport.isLanOnlyHost(cand.host ?? "") ? 1.5 : 3.5,
+                expectedGatewayId: expectedGwId,
+                excludingProfileId: pid
+            )
+            if probe.isReachable {
+                if let probedGwId = probe.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !probedGwId.isEmpty {
+                    if let exp = expectedGwId, !exp.isEmpty, probedGwId != exp {
+                        sawIdentityMismatch = true
+                        continue
+                    }
+                    if GatewayRuntimeState.shared.isGatewayIdOwnedByOtherProfile(probedGwId, excludingProfileId: pid) {
+                        sawIdentityMismatch = true
+                        continue
+                    }
+                    pinnedBaseURL = cand
+                    return (cand, context)
+                } else if firstReachableWithoutId == nil {
+                    firstReachableWithoutId = cand
+                }
+            } else if probe.errorMessage == String(localized: "网关身份不匹配") {
+                sawIdentityMismatch = true
+            }
+        }
+        if let fallback = firstReachableWithoutId {
+            pinnedBaseURL = fallback
+            return (fallback, context)
+        }
+        if sawIdentityMismatch {
+            throw APIError.networkError(String(localized: "目标主机地址与网关身份不匹配，已阻止误发升级指令"))
+        }
+        return (firstCandidate, context)
+    }
 
     private var desktopCurrentVersionDisplay: String {
         if let cur = status?.currentVersion, !cur.isEmpty {
@@ -896,7 +1022,7 @@ public struct DesktopUpdateSheet: View {
         if let cur = gatewayStatus?.currentVersion, !cur.isEmpty {
             return "v\(cur)"
         }
-        if let cached = versionGuard.lastKnownGatewayVersion, !cached.isEmpty {
+        if isTargetStillActive, let cached = versionGuard.lastKnownGatewayVersion, !cached.isEmpty {
             return "v\(cached)"
         }
         return String(localized: "未知")
@@ -923,7 +1049,7 @@ public struct DesktopUpdateSheet: View {
     }
 
     private var isGatewayBehindClient: Bool {
-        let gwVer = gatewayStatus?.currentVersion ?? versionGuard.lastKnownGatewayVersion ?? ""
+        let gwVer = gatewayStatus?.currentVersion ?? (isTargetStillActive ? versionGuard.lastKnownGatewayVersion : nil) ?? ""
         let clientVer = versionGuard.clientReleaseVersion
         let rawBehind = GatewayVersionGuard.isGatewayBehindClient(
             gatewayVersion: gwVer,
@@ -937,7 +1063,7 @@ public struct DesktopUpdateSheet: View {
             return true
         }
         let knownBehind: Bool = {
-            guard let m = versionGuard.activeMismatch else { return false }
+            guard isTargetStillActive, let m = versionGuard.activeMismatch else { return false }
             return GatewayVersionGuard.normalizeVersion(m.gatewayVersion) == GatewayVersionGuard.normalizeVersion(gwVer)
                 && GatewayVersionGuard.normalizeVersion(m.clientVersion) == GatewayVersionGuard.normalizeVersion(clientVer)
         }()
@@ -1027,7 +1153,7 @@ public struct DesktopUpdateSheet: View {
         return String(localized: "已是最新版本")
     }
 
-    private var heroSubtitle: String? {
+    private var baseHeroSubtitle: String? {
         if isLoading && !hasAnyLoadedData { return nil }
         if bothFailed { return nil }
         if isWaitingGatewayReconnect {
@@ -1063,6 +1189,17 @@ public struct DesktopUpdateSheet: View {
             return String(localized: "宿主机 Antigravity 已是最新版本")
         }
         return nil
+    }
+
+    private var heroSubtitle: String? {
+        let base = baseHeroSubtitle
+        guard isMultiGateway else { return base }
+        let host = resolvedTargetHostName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !host.isEmpty else { return base }
+        if let base, !base.isEmpty {
+            return "\(host) · \(base)"
+        }
+        return host
     }
 
     private var gatewayStageDisplayText: String {
@@ -1151,7 +1288,13 @@ public struct DesktopUpdateSheet: View {
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .navigationTitle("宿主机更新")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("确认更新并重启电脑端 Antigravity？", isPresented: $showConfirmDesktopApply, titleVisibility: .visible) {
+        .confirmationDialog(
+            isMultiGateway && !resolvedTargetHostName.isEmpty
+                ? String(localized: "确认更新并重启「\(resolvedTargetHostName)」的 Antigravity？")
+                : String(localized: "确认更新并重启电脑端 Antigravity？"),
+            isPresented: $showConfirmDesktopApply,
+            titleVisibility: .visible
+        ) {
             Button("确认更新并重启") {
                 Task { await triggerApplyDesktopUpdate() }
             }
@@ -1159,13 +1302,23 @@ public struct DesktopUpdateSheet: View {
         } message: {
             Text("电脑端将安装新版本并短暂停机重启，网关会自动重连。")
         }
-        .confirmationDialog("确认更新并重启 mgy 网关？", isPresented: $showConfirmGatewayApply, titleVisibility: .visible) {
+        .confirmationDialog(
+            isMultiGateway && !resolvedTargetHostName.isEmpty
+                ? String(localized: "确认更新并重启「\(resolvedTargetHostName)」的 mgy 网关？")
+                : String(localized: "确认更新并重启 mgy 网关？"),
+            isPresented: $showConfirmGatewayApply,
+            titleVisibility: .visible
+        ) {
             Button("确认升级并重启") {
                 Task { await triggerApplyGatewayUpdate() }
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("电脑端将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。")
+            if isMultiGateway && !resolvedTargetHostName.isEmpty {
+                Text(String(localized: "「\(resolvedTargetHostName)」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。"))
+            } else {
+                Text("电脑端将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。")
+            }
         }
         .task {
             if status == nil, let initialStatus { status = initialStatus }
@@ -1569,6 +1722,9 @@ public struct DesktopUpdateSheet: View {
 
     private func handoffGatewayUpgradeToAgent() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        if let pid = targetProfileId, pid != GatewayProfileStore.shared.activeProfileId {
+            _ = GatewaySwitcher.shared.switchTo(profileId: pid, showToast: true)
+        }
         let prompt = versionGuard.buildAgentUpgradePrompt(
             gatewayStatus: gatewayStatus,
             errorMessage: gatewayErrorText,
@@ -1681,15 +1837,22 @@ public struct DesktopUpdateSheet: View {
                 inFlightGatewayChannel = nil
             }
         }
-        guard let gw = gatewayURL else {
-            return
-        }
         isLoading = true
         desktopErrorText = nil
         gatewayErrorText = nil
 
-        async let desktopTask: Void = loadDesktopUpdate(gw: gw, generation: generation)
-        async let gatewayTask: Void = loadGatewayUpdate(gw: gw, refresh: forceGatewayRefresh, channel: gatewayChannel, generation: generation)
+        let resolved: (baseURL: URL, context: GatewayRequestContext?)
+        do {
+            resolved = try await resolveVerifiedTargetEndpoint(requireIdentityCheck: forceGatewayRefresh)
+        } catch {
+            if isRequestCancellation(error) || loadGeneration != generation { return }
+            gatewayErrorText = error.localizedDescription
+            return
+        }
+        guard loadGeneration == generation, !Task.isCancelled else { return }
+
+        async let desktopTask: Void = loadDesktopUpdate(gw: resolved.baseURL, context: resolved.context, generation: generation)
+        async let gatewayTask: Void = loadGatewayUpdate(gw: resolved.baseURL, context: resolved.context, refresh: forceGatewayRefresh, channel: gatewayChannel, generation: generation)
         _ = await (desktopTask, gatewayTask)
 
         guard loadGeneration == generation, !Task.isCancelled else { return }
@@ -1697,14 +1860,14 @@ public struct DesktopUpdateSheet: View {
     }
 
     @MainActor
-    private func loadDesktopUpdate(gw: URL, generation: UInt64) async {
+    private func loadDesktopUpdate(gw: URL, context: GatewayRequestContext?, generation: UInt64) async {
         do {
-            let st = try await APIClient.shared.fetchDesktopUpdateStatus(baseURL: gw)
+            let st = try await APIClient.shared.fetchDesktopUpdateStatus(baseURL: gw, context: context)
             guard loadGeneration == generation, !Task.isCancelled else { return }
             status = st
             desktopErrorText = nil
             let targetVer = (st.latestVersion?.isEmpty == false ? st.latestVersion : st.currentVersion)
-            if let cl = try? await APIClient.shared.fetchDesktopChangelog(version: targetVer, baseURL: gw),
+            if let cl = try? await APIClient.shared.fetchDesktopChangelog(version: targetVer, baseURL: gw, context: context),
                loadGeneration == generation,
                !Task.isCancelled,
                let md = cl.markdown, !md.isEmpty {
@@ -1717,21 +1880,24 @@ public struct DesktopUpdateSheet: View {
     }
 
     @MainActor
-    private func loadGatewayUpdate(gw: URL, refresh: Bool, channel reqChannel: String, generation: UInt64) async {
+    private func loadGatewayUpdate(gw: URL, context: GatewayRequestContext?, refresh: Bool, channel reqChannel: String, generation: UInt64) async {
         do {
-            let gSt = try await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: gw, refresh: refresh, channel: reqChannel)
+            let gSt = try await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: gw, refresh: refresh, channel: reqChannel, context: context)
             guard loadGeneration == generation, !Task.isCancelled else { return }
             gatewayUnsupported = false
             gatewayStatus = gSt
             loadedGatewayChannel = reqChannel
             gatewayErrorText = nil
-            versionGuard.observeSelfUpdateStatus(gSt)
+            if isTargetStillActive {
+                versionGuard.observeSelfUpdateStatus(gSt, expectedProfileId: targetProfileId)
+            }
             if gSt.state == "failed", let err = gSt.error, !err.isEmpty {
                 gatewayErrorText = err
             }
             if gSt.isInProgress {
                 startPollingGatewayUpdate(
                     gw: gw,
+                    context: context,
                     previousVersion: gSt.currentVersion ?? "",
                     expectedVersion: gSt.targetVersion ?? gSt.latestVersion,
                     resumingActiveUpdate: true
@@ -1742,7 +1908,9 @@ public struct DesktopUpdateSheet: View {
             if case .serverError(let code, _) = apiErr, code == 404 {
                 gatewayUnsupported = true
                 loadedGatewayChannel = nil
-                versionGuard.checkIfNeeded(force: false, allowAlert: false)
+                if isTargetStillActive {
+                    versionGuard.checkIfNeeded(force: false, allowAlert: false)
+                }
             } else {
                 gatewayErrorText = apiErr.localizedDescription
             }
@@ -1754,12 +1922,12 @@ public struct DesktopUpdateSheet: View {
 
     @MainActor
     private func triggerApplyDesktopUpdate() async {
-        guard let gw = gatewayURL else { return }
         isApplyingDesktop = true
         desktopErrorText = nil
         defer { isApplyingDesktop = false }
         do {
-            let resp = try await APIClient.shared.applyDesktopUpdate(baseURL: gw)
+            let resolved = try await resolveVerifiedTargetEndpoint(requireIdentityCheck: true)
+            let resp = try await APIClient.shared.applyDesktopUpdate(baseURL: resolved.baseURL, context: resolved.context)
             desktopMessageText = resp.message ?? String(localized: "已通知桌面端应用更新并重启")
         } catch {
             if isRequestCancellation(error) { return }
@@ -1769,7 +1937,6 @@ public struct DesktopUpdateSheet: View {
 
     @MainActor
     private func triggerApplyGatewayUpdate() async {
-        guard let gw = gatewayURL else { return }
         isApplyingGateway = true
         gatewayErrorText = nil
         gatewayMessageText = nil
@@ -1777,13 +1944,23 @@ public struct DesktopUpdateSheet: View {
         let expectedVer = matchedGatewayStatus?.latestVersion
         let reqChannel = selectedGatewayChannel
         do {
-            let resp = try await APIClient.shared.applyGatewaySelfUpdate(baseURL: gw, channel: reqChannel)
+            let resolved = try await resolveVerifiedTargetEndpoint(requireIdentityCheck: true)
+            let resp = try await APIClient.shared.applyGatewaySelfUpdate(
+                baseURL: resolved.baseURL,
+                channel: reqChannel,
+                context: resolved.context
+            )
             if resp.ok == false {
                 isApplyingGateway = false
                 gatewayErrorText = resp.error ?? String(localized: "触发 mgy 网关更新失败")
                 return
             }
-            startPollingGatewayUpdate(gw: gw, previousVersion: prevVer, expectedVersion: expectedVer)
+            startPollingGatewayUpdate(
+                gw: resolved.baseURL,
+                context: resolved.context,
+                previousVersion: prevVer,
+                expectedVersion: expectedVer
+            )
         } catch {
             isApplyingGateway = false
             if isRequestCancellation(error) { return }
@@ -1794,6 +1971,7 @@ public struct DesktopUpdateSheet: View {
     @MainActor
     private func startPollingGatewayUpdate(
         gw: URL,
+        context initialContext: GatewayRequestContext?,
         previousVersion: String,
         expectedVersion: String?,
         resumingActiveUpdate: Bool = false
@@ -1818,12 +1996,18 @@ public struct DesktopUpdateSheet: View {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
                 if Task.isCancelled { return }
 
-                // Dynamically read the latest active gateway URL on every poll so a gateway restart that
-                // migrates from a legacy Cloudflare tunnel to the E2EE relay pool (or another VPS) heals cleanly.
-                let pollBaseURL = gatewayURL ?? gw
+                // Always stay pinned to targetProfileId's own endpoints & credentials so a gateway restart
+                // or sibling profile switch can never cause polling or status updates to drift across hosts.
+                let pollContext = isMultiGateway ? (resolveTargetContext() ?? initialContext) : nil
+                let pollBaseURL = candidateTargetURLs(context: pollContext ?? resolveTargetContext()).first ?? gw
                 let pollChannel = selectedGatewayChannel
                 do {
-                    let st = try await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: pollBaseURL, refresh: false, channel: pollChannel)
+                    let st = try await APIClient.shared.fetchGatewaySelfUpdateStatus(
+                        baseURL: pollBaseURL,
+                        refresh: false,
+                        channel: pollChannel,
+                        context: pollContext
+                    )
                     consecutiveErrors = 0
                     errorStartedAt = nil
                     gatewayStatus = st
@@ -1873,17 +2057,27 @@ public struct DesktopUpdateSheet: View {
                         } else {
                             gatewayMessageText = st.stageMessage ?? String(localized: "mgy 网关更新完成")
                         }
-                        let refreshBaseURL = gatewayURL ?? pollBaseURL
-                        if let refreshed = try? await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: refreshBaseURL, refresh: true, channel: pollChannel) {
+                        let refreshContext = isMultiGateway ? (resolveTargetContext() ?? pollContext) : nil
+                        let refreshBaseURL = candidateTargetURLs(context: refreshContext ?? resolveTargetContext()).first ?? pollBaseURL
+                        if let refreshed = try? await APIClient.shared.fetchGatewaySelfUpdateStatus(
+                            baseURL: refreshBaseURL,
+                            refresh: true,
+                            channel: pollChannel,
+                            context: refreshContext
+                        ) {
                             gatewayStatus = refreshed
                             loadedGatewayChannel = pollChannel
-                            versionGuard.observeSelfUpdateStatus(refreshed)
+                            if isTargetStillActive {
+                                versionGuard.observeSelfUpdateStatus(refreshed, expectedProfileId: targetProfileId)
+                            }
                             onStatusUpdated?(status, refreshed)
                         } else {
-                            versionGuard.observeSelfUpdateStatus(st)
+                            if isTargetStillActive {
+                                versionGuard.observeSelfUpdateStatus(st, expectedProfileId: targetProfileId)
+                            }
                             onStatusUpdated?(status, st)
                         }
-                        if sawRestarting || versionChanged || reachedExpected {
+                        if isTargetStillActive && (sawRestarting || versionChanged || reachedExpected) {
                             NotificationCenter.default.post(name: .gatewaySelfUpdateReconnected, object: nil)
                         }
                         return
@@ -1895,21 +2089,31 @@ public struct DesktopUpdateSheet: View {
                         if consecutiveIdleAfterUpdate >= 2 {
                             isApplyingGateway = false
                             isWaitingGatewayReconnect = false
-                            let refreshBaseURL = gatewayURL ?? pollBaseURL
-                            let finalStatus = (try? await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: refreshBaseURL, refresh: true, channel: pollChannel)) ?? st
+                            let refreshContext = isMultiGateway ? (resolveTargetContext() ?? pollContext) : nil
+                            let refreshBaseURL = candidateTargetURLs(context: refreshContext ?? resolveTargetContext()).first ?? pollBaseURL
+                            let finalStatus = (try? await APIClient.shared.fetchGatewaySelfUpdateStatus(
+                                baseURL: refreshBaseURL,
+                                refresh: true,
+                                channel: pollChannel,
+                                context: refreshContext
+                            )) ?? st
                             gatewayStatus = finalStatus
                             loadedGatewayChannel = pollChannel
-                            versionGuard.observeSelfUpdateStatus(finalStatus)
+                            if isTargetStillActive {
+                                versionGuard.observeSelfUpdateStatus(finalStatus, expectedProfileId: targetProfileId)
+                            }
                             onStatusUpdated?(status, finalStatus)
                             let finalCur = finalStatus.currentVersion ?? ""
                             let finalChanged = !finalCur.isEmpty && !previousVersion.isEmpty && finalCur != previousVersion
                             let finalReached = !(expectedVersion ?? "").isEmpty && finalCur == expectedVersion
                             if finalChanged || finalReached {
                                 gatewayMessageText = String(localized: "mgy 网关已升级至 v\(finalCur)")
-                                NotificationCenter.default.post(name: .gatewaySelfUpdateReconnected, object: nil)
+                                if isTargetStillActive {
+                                    NotificationCenter.default.post(name: .gatewaySelfUpdateReconnected, object: nil)
+                                }
                             } else if finalStatus.updateAvailable == false {
                                 gatewayMessageText = finalStatus.stageMessage ?? String(localized: "mgy 网关更新完成")
-                                if sawDisconnectDuringUpdate {
+                                if isTargetStillActive && sawDisconnectDuringUpdate {
                                     NotificationCenter.default.post(name: .gatewaySelfUpdateReconnected, object: nil)
                                 }
                             } else {
@@ -1923,7 +2127,7 @@ public struct DesktopUpdateSheet: View {
                     consecutiveErrors += 1
                     let now = Date()
                     if errorStartedAt == nil { errorStartedAt = now }
-                    if consecutiveErrors % 3 == 0 {
+                    if consecutiveErrors % 3 == 0 && isTargetStillActive {
                         _ = await ConnectionManager.shared.probeEndpoints()
                     }
                     // After entering restarting (or observing an active self-update before restart),

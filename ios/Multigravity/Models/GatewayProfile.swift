@@ -123,23 +123,24 @@ public nonisolated final class GatewayRuntimeState: Sendable {
         return origins
     }
 
-    /// Returns `true` when `url` matches an origin configured on an INACTIVE paired gateway profile
-    /// and is NOT configured on the currently active profile. Prevents stale pre-switch tasks from
-    /// leaking the new active gateway's credentials to an old host or poisoning its cloud URL.
-    public func isOriginOwnedByInactiveProfile(_ url: URL?) -> Bool {
+    /// Returns `true` when `url` matches an origin configured on another paired gateway profile
+    /// (excluding `excludingProfileId`) and is NOT configured on `excludingProfileId`.
+    public func isOriginOwnedByOtherProfile(_ url: URL?, excludingProfileId: String?) -> Bool {
         guard let targetOrigin = Self.normalizedOriginKey(url: url) else {
             return false
         }
         return lock.withLock { state in
-            guard state.profilesById.count > 1,
-                  let activeId = state.activeProfileId else {
+            guard state.profilesById.count > 1 else {
                 return false
             }
-            if let active = state.profilesById[activeId],
-               Self.profileOrigins(active).contains(targetOrigin) {
+            guard let excludedId = excludingProfileId ?? state.activeProfileId else {
                 return false
             }
-            for (pid, prof) in state.profilesById where pid != activeId {
+            if let own = state.profilesById[excludedId],
+               Self.profileOrigins(own).contains(targetOrigin) {
+                return false
+            }
+            for (pid, prof) in state.profilesById where pid != excludedId {
                 if Self.profileOrigins(prof).contains(targetOrigin) {
                     return true
                 }
@@ -148,27 +149,42 @@ public nonisolated final class GatewayRuntimeState: Sendable {
         }
     }
 
-    public func isGatewayIdOwnedByInactiveProfile(_ rawGatewayId: String?) -> Bool {
+    /// Returns `true` when `url` matches an origin configured on an INACTIVE paired gateway profile
+    /// and is NOT configured on the currently active profile. Prevents stale pre-switch tasks from
+    /// leaking the new active gateway's credentials to an old host or poisoning its cloud URL.
+    public func isOriginOwnedByInactiveProfile(_ url: URL?) -> Bool {
+        isOriginOwnedByOtherProfile(url, excludingProfileId: nil)
+    }
+
+    /// Returns `true` when `rawGatewayId` matches another paired gateway profile
+    /// (excluding `excludingProfileId`).
+    public func isGatewayIdOwnedByOtherProfile(_ rawGatewayId: String?, excludingProfileId: String?) -> Bool {
         guard let target = rawGatewayId?.trimmingCharacters(in: .whitespacesAndNewlines),
               !target.isEmpty else {
             return false
         }
         return lock.withLock { state in
-            guard state.profilesById.count > 1,
-                  let activeId = state.activeProfileId else {
+            guard state.profilesById.count > 1 else {
                 return false
             }
-            if let active = state.profilesById[activeId],
-               (active.gatewayId == target || active.id == target) {
+            guard let excludedId = excludingProfileId ?? state.activeProfileId else {
                 return false
             }
-            for (pid, prof) in state.profilesById where pid != activeId {
+            if let own = state.profilesById[excludedId],
+               (own.gatewayId == target || own.id == target) {
+                return false
+            }
+            for (pid, prof) in state.profilesById where pid != excludedId {
                 if prof.gatewayId == target || prof.id == target {
                     return true
                 }
             }
             return false
         }
+    }
+
+    public func isGatewayIdOwnedByInactiveProfile(_ rawGatewayId: String?) -> Bool {
+        isGatewayIdOwnedByOtherProfile(rawGatewayId, excludingProfileId: nil)
     }
 
     public func allProfilesSnapshot() -> [GatewayProfile] {
@@ -837,7 +853,11 @@ public final class GatewayProfileStore {
     public func updateCloudURL(profileId: String, cloudURL: String) {
         guard let idx = profiles.firstIndex(where: { $0.id == profileId }) else { return }
         let clean = cloudURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard !clean.isEmpty, !NetworkTransport.isLocalOrPrivateHost(clean) else { return }
+        guard !clean.isEmpty,
+              !NetworkTransport.isLocalOrPrivateHost(clean),
+              !GatewayRuntimeState.shared.isOriginOwnedByOtherProfile(URL(string: clean), excludingProfileId: profileId) else {
+            return
+        }
         if profiles[idx].primaryCloudURL != clean {
             profiles[idx].primaryCloudURL = clean
             persistToDisk()
@@ -849,7 +869,10 @@ public final class GatewayProfileStore {
         let clean = lanURL
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard NetworkTransport.isValidAdvertisedLanURL(clean) else { return }
+        guard NetworkTransport.isValidAdvertisedLanURL(clean),
+              !GatewayRuntimeState.shared.isOriginOwnedByOtherProfile(URL(string: clean), excludingProfileId: profileId) else {
+            return
+        }
         if let existing = profiles[idx].lanServerURL?.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
            !existing.isEmpty {
             if existing.caseInsensitiveCompare(clean) == .orderedSame { return }

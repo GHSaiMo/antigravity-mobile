@@ -4,6 +4,7 @@ import UIKit
 
 /// Represents a detected mismatch where the paired desktop `mgy` gateway is older than the mobile app.
 public struct GatewayVersionMismatch: Equatable, Sendable {
+    public let profileId: String?
     public let gatewayId: String
     public let gatewayName: String
     public let gatewayVersion: String
@@ -11,6 +12,26 @@ public struct GatewayVersionMismatch: Equatable, Sendable {
     public let isClientBeta: Bool
     public let gatewayOS: String?
     public let gatewayArch: String?
+
+    public init(
+        profileId: String? = nil,
+        gatewayId: String,
+        gatewayName: String,
+        gatewayVersion: String,
+        clientVersion: String,
+        isClientBeta: Bool,
+        gatewayOS: String?,
+        gatewayArch: String?
+    ) {
+        self.profileId = profileId
+        self.gatewayId = gatewayId
+        self.gatewayName = gatewayName
+        self.gatewayVersion = gatewayVersion
+        self.clientVersion = clientVersion
+        self.isClientBeta = isClientBeta
+        self.gatewayOS = gatewayOS
+        self.gatewayArch = gatewayArch
+    }
 
     public var pairKey: String {
         "\(gatewayId)|\(clientVersion)|\(gatewayVersion)"
@@ -317,27 +338,51 @@ public final class GatewayVersionGuard {
         if lastKnownGatewayArch != nil { lastKnownGatewayArch = nil }
     }
 
-    private func currentGatewayIdentity() -> (id: String, name: String) {
+    private func currentGatewayIdentity() -> (profileId: String?, id: String, activeGatewayId: String?, name: String) {
         let store = GatewayProfileStore.shared
-        let id = store.activeProfile?.id
+        let active = store.activeProfile
+        let profileId = active?.id
+        let id = profileId
             ?? AppSettings.shared.gatewayURL?.host
             ?? AppSettings.shared.serverURL?.host
             ?? "default"
-        let name = store.activeProfile?.resolvedDisplayName
+        let activeGatewayId = active?.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = active?.resolvedDisplayName
             ?? AppSettings.shared.gatewayPlatformDisplayName
-        return (id, name)
+        return (profileId, id, (activeGatewayId?.isEmpty == false ? activeGatewayId : nil), name)
     }
 
-    public func observeGatewayStatus(_ status: GatewayStatusResponse, allowAlert: Bool = true) {
+    public func observeGatewayStatus(
+        _ status: GatewayStatusResponse,
+        allowAlert: Bool = true,
+        expectedEpoch: UInt64? = nil,
+        expectedProfileId: String? = nil
+    ) {
         guard AppSettings.shared.isPaired, !AppSettings.shared.isDemoMode else { return }
+        if let expectedEpoch, GatewayRuntimeState.shared.epoch != expectedEpoch { return }
         let identity = currentGatewayIdentity()
-        let gwId = (status.gatewayId?.isEmpty == false ? status.gatewayId! : identity.id)
+        if let expectedProfileId, identity.profileId != expectedProfileId { return }
+
+        let statusGwId = status.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let statusGwId, !statusGwId.isEmpty {
+            if GatewayRuntimeState.shared.isGatewayIdOwnedByInactiveProfile(statusGwId) {
+                return
+            }
+            if let activeGwId = identity.activeGatewayId, activeGwId != statusGwId {
+                return
+            }
+        }
+
+        let gwId = (statusGwId?.isEmpty == false ? statusGwId! : identity.id)
         let gwName = (status.gatewayName?.isEmpty == false ? status.gatewayName! : identity.name)
         let gwOS = status.os ?? status.platform
         let gwArch = status.gatewayArch
         if let ver = status.gatewayVersion, !Self.normalizeVersion(ver).isEmpty {
-            lastFetchDateByGateway[gwId] = Date()
+            let now = Date()
+            lastFetchDateByGateway[identity.id] = now
+            lastFetchDateByGateway[gwId] = now
             evaluate(
+                profileId: identity.profileId,
                 gatewayId: gwId,
                 gatewayName: gwName,
                 gatewayVersion: ver,
@@ -374,10 +419,16 @@ public final class GatewayVersionGuard {
         return keys
     }
 
-    public func observeSelfUpdateStatus(_ status: GatewaySelfUpdateStatus) {
+    public func observeSelfUpdateStatus(
+        _ status: GatewaySelfUpdateStatus,
+        expectedEpoch: UInt64? = nil,
+        expectedProfileId: String? = nil
+    ) {
         guard AppSettings.shared.isPaired, !AppSettings.shared.isDemoMode else { return }
-        guard let ver = status.currentVersion, !Self.normalizeVersion(ver).isEmpty else { return }
+        if let expectedEpoch, GatewayRuntimeState.shared.epoch != expectedEpoch { return }
         let identity = currentGatewayIdentity()
+        if let expectedProfileId, identity.profileId != expectedProfileId { return }
+        guard let ver = status.currentVersion, !Self.normalizeVersion(ver).isEmpty else { return }
         let normGw = Self.normalizeVersion(ver)
         let clientVer = clientReleaseVersion
         if status.ok == true,
@@ -405,6 +456,7 @@ public final class GatewayVersionGuard {
         }
         lastFetchDateByGateway[identity.id] = Date()
         evaluate(
+            profileId: identity.profileId,
             gatewayId: identity.id,
             gatewayName: identity.name,
             gatewayVersion: ver,
@@ -420,22 +472,33 @@ public final class GatewayVersionGuard {
         let identity = currentGatewayIdentity()
         if !force, let last = lastFetchDateByGateway[identity.id],
            Date().timeIntervalSince(last) < Self.checkThrottleSeconds {
-            if let mismatch = activeMismatch, mismatch.gatewayId == identity.id, allowAlert {
+            if let mismatch = activeMismatch,
+               (mismatch.profileId == identity.profileId || mismatch.gatewayId == identity.id || (identity.activeGatewayId != nil && mismatch.gatewayId == identity.activeGatewayId)),
+               allowAlert {
                 scheduleAlertIfEligible(mismatch)
             }
             return
         }
         checkTask?.cancel()
         let expectedEpoch = GatewayRuntimeState.shared.epoch
+        let expectedProfileId = identity.profileId
+        let requestContext = GatewayProfileStore.shared.hasMultipleGateways
+            ? expectedProfileId.flatMap { GatewayProfileStore.shared.requestContext(for: $0) }
+            : nil
         checkTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let info = try await APIClient.shared.fetchGatewayVersion(baseURL: gwURL)
-                guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == expectedEpoch else { return }
+                let info = try await APIClient.shared.fetchGatewayVersion(baseURL: gwURL, context: requestContext)
+                guard !Task.isCancelled,
+                      GatewayRuntimeState.shared.epoch == expectedEpoch,
+                      GatewayProfileStore.shared.activeProfileId == expectedProfileId else {
+                    return
+                }
                 let ver = Self.normalizeVersion(info.version ?? "")
                 guard !ver.isEmpty else { return }
                 self.lastFetchDateByGateway[identity.id] = Date()
                 self.evaluate(
+                    profileId: expectedProfileId,
                     gatewayId: identity.id,
                     gatewayName: identity.name,
                     gatewayVersion: ver,
@@ -474,6 +537,7 @@ public final class GatewayVersionGuard {
     }
 
     private func evaluate(
+        profileId: String?,
         gatewayId: String,
         gatewayName: String,
         gatewayVersion: String,
@@ -527,6 +591,9 @@ public final class GatewayVersionGuard {
                 prereleaseVerifyKey = pairKey
                 prereleaseVerifyAllowAlert = allowAlert
                 let expectedEpoch = GatewayRuntimeState.shared.epoch
+                let requestContext = GatewayProfileStore.shared.hasMultipleGateways
+                    ? profileId.flatMap { GatewayProfileStore.shared.requestContext(for: $0) }
+                    : nil
                 prereleaseVerifyTask = Task { [weak self] in
                     guard let self else { return }
                     let fetchedStatus: GatewaySelfUpdateStatus?
@@ -534,7 +601,8 @@ public final class GatewayVersionGuard {
                         fetchedStatus = try await APIClient.shared.fetchGatewaySelfUpdateStatus(
                             baseURL: gwURL,
                             refresh: false,
-                            channel: "beta"
+                            channel: "beta",
+                            context: requestContext
                         )
                     } catch {
                         fetchedStatus = nil
@@ -547,6 +615,7 @@ public final class GatewayVersionGuard {
 
                     guard !Task.isCancelled,
                           GatewayRuntimeState.shared.epoch == expectedEpoch,
+                          (profileId == nil || GatewayProfileStore.shared.activeProfileId == profileId),
                           self.lastKnownGatewayVersion == normGw else {
                         return
                     }
@@ -568,6 +637,7 @@ public final class GatewayVersionGuard {
                         }
                     }
                     let mismatch = GatewayVersionMismatch(
+                        profileId: profileId,
                         gatewayId: gatewayId,
                         gatewayName: gatewayName,
                         gatewayVersion: normGw,
@@ -585,6 +655,7 @@ public final class GatewayVersionGuard {
         }
 
         let mismatch = GatewayVersionMismatch(
+            profileId: profileId,
             gatewayId: gatewayId,
             gatewayName: gatewayName,
             gatewayVersion: normGw,
@@ -601,10 +672,16 @@ public final class GatewayVersionGuard {
         guard !shouldPresentAlert else { return }
         pendingAlertTask?.cancel()
         let expectedKey = mismatch.pairKey
+        let expectedEpoch = GatewayRuntimeState.shared.epoch
+        let expectedProfileId = mismatch.profileId
         pendingAlertTask = Task { [weak self] in
             // Wait past the initial launch/foreground NavigationStack settle window before presenting.
             try? await Task.sleep(nanoseconds: 1_250_000_000)
             guard !Task.isCancelled, let self else { return }
+            guard GatewayRuntimeState.shared.epoch == expectedEpoch else { return }
+            if let expectedProfileId, GatewayProfileStore.shared.activeProfileId != expectedProfileId {
+                return
+            }
             guard let cur = self.activeMismatch, cur.pairKey == expectedKey else { return }
             guard !self.isSuppressed(cur) else { return }
             if let canPresent = self.canPresentAlertProvider, !canPresent() {
