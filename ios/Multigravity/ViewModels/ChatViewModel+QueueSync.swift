@@ -957,6 +957,12 @@ extension ChatViewModel {
                 )
                 self.cacheManager.upsertConversation(newConv)
                 self.cacheManager.markConversationAsRead(cascadeId: newCascadeId)
+                if let url = self.settings.serverURL {
+                    let api = self.apiClient
+                    Task {
+                        await api.markConversationAsRead(cascadeId: newCascadeId, baseURL: url)
+                    }
+                }
                 ChatScrollBookmarkStore.shared.clear(for: newCascadeId)
                 
                 syncLiveActivity()
@@ -1229,6 +1235,12 @@ extension ChatViewModel {
         )
         self.cacheManager.upsertConversation(newConv)
         self.cacheManager.markConversationAsRead(cascadeId: newCascadeId)
+        if let url = self.settings.serverURL {
+            let api = self.apiClient
+            Task {
+                await api.markConversationAsRead(cascadeId: newCascadeId, baseURL: url)
+            }
+        }
         ChatScrollBookmarkStore.shared.clear(for: newCascadeId)
         connectStream()
     }

@@ -731,7 +731,12 @@ type summaryFreshnessProbe struct {
 	Summary          string `json:"summary"`
 	Cloud            bool   `json:"cloud"`
 	Annotations      *struct {
-		Title string `json:"title"`
+		Title            string `json:"title"`
+		LastUserViewTime string `json:"lastUserViewTime"`
+		MarkedAsUnread   *bool  `json:"markedAsUnread"`
+		Pinned           *bool  `json:"pinned"`
+		Archived         *bool  `json:"archived"`
+		Starred          *bool  `json:"starred"`
 	} `json:"annotations"`
 }
 
@@ -740,6 +745,21 @@ func (p summaryFreshnessProbe) hasTitle() bool {
 		return true
 	}
 	return strings.TrimSpace(p.Summary) != ""
+}
+
+func (p summaryFreshnessProbe) viewTime() (time.Time, bool) {
+	if p.Annotations == nil || strings.TrimSpace(p.Annotations.LastUserViewTime) == "" {
+		return time.Time{}, false
+	}
+	t, err := parseTime(p.Annotations.LastUserViewTime)
+	if err != nil || t.IsZero() {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+func (p summaryFreshnessProbe) markedAsUnread() bool {
+	return p.Annotations != nil && p.Annotations.MarkedAsUnread != nil && *p.Annotations.MarkedAsUnread
 }
 
 // isRawSummaryFresher reports whether candidate (e.g. from GetAllCascadeTrajectories) represents
@@ -793,14 +813,68 @@ func isRawSummaryFresher(candidate, existing json.RawMessage) bool {
 		return false
 	}
 
-	// Same timestamp & stepCount: prefer an active running state or newly backfilled title.
+	// Same timestamp & stepCount: prefer an active running state, newly backfilled title,
+	// or strictly fresher read/unread annotations (e.g. Desktop viewed or marked unread while
+	// JetboxSubscribeToSummaries missed or delayed the annotation frame).
 	if cand.Status == "CASCADE_RUN_STATUS_RUNNING" && cur.Status != "CASCADE_RUN_STATUS_RUNNING" {
 		return true
 	}
 	if cand.hasTitle() && !cur.hasTitle() {
 		return true
 	}
+	candView, candHasView := cand.viewTime()
+	curView, curHasView := cur.viewTime()
+	if candHasView && (!curHasView || candView.After(curView)) {
+		return true
+	}
+	if cand.markedAsUnread() != cur.markedAsUnread() {
+		// Only adopt markedAsUnread difference when existing does not have a strictly newer view time.
+		if !(curHasView && (!candHasView || curView.After(candView))) {
+			return true
+		}
+	}
 	return false
+}
+
+// preserveRicherStreamFields copies streaming-only fields (backgroundTaskCount, notFullyIdle)
+// from existing onto candidate when candidate replaces existing on an equal-step annotation refresh.
+func preserveRicherStreamFields(candidate, existing json.RawMessage) json.RawMessage {
+	if len(candidate) == 0 || len(existing) == 0 {
+		return candidate
+	}
+	if !bytes.Contains(existing, []byte(`"backgroundTaskCount"`)) && !bytes.Contains(existing, []byte(`"notFullyIdle"`)) {
+		return candidate
+	}
+	var candMap, curMap map[string]interface{}
+	if json.Unmarshal(candidate, &candMap) != nil || json.Unmarshal(existing, &curMap) != nil || candMap == nil || curMap == nil {
+		return candidate
+	}
+	// Only preserve when candidate did not advance to a newer turn/step.
+	if summaryStepCount(candMap["stepCount"]) != summaryStepCount(curMap["stepCount"]) {
+		return candidate
+	}
+	candMod, _ := candMap["lastModifiedTime"].(string)
+	curMod, _ := curMap["lastModifiedTime"].(string)
+	if candMod != curMod {
+		return candidate
+	}
+	changed := false
+	for _, k := range [...]string{"backgroundTaskCount", "notFullyIdle"} {
+		if _, hasCand := candMap[k]; !hasCand {
+			if v, hasCur := curMap[k]; hasCur {
+				candMap[k] = v
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return candidate
+	}
+	b, err := json.Marshal(candMap)
+	if err != nil {
+		return candidate
+	}
+	return json.RawMessage(b)
 }
 
 // fetchAllTrajectoriesComplete assembles the complete conversation summary map by combining:
@@ -863,12 +937,13 @@ func (p *Proxy) fetchAllTrajectoriesComplete(ctx context.Context, port int, toke
 						}
 						prev, exists := hubEntries[id]
 						if !exists || isCascadeRecentlyMutated(id) || isRawSummaryFresher(raw, prev) {
-							hubEntries[id] = raw
+							mergedRaw := preserveRicherStreamFields(raw, prev)
+							hubEntries[id] = mergedRaw
 							if !summaryJSONHasCloudFlag(prev) {
 								if promoted == nil {
 									promoted = make(map[string]json.RawMessage)
 								}
-								promoted[id] = raw
+								promoted[id] = mergedRaw
 							}
 						}
 					}
@@ -1248,6 +1323,9 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 
 		// Shallow-copy only active non-archived summary maps before annotating transient overlay fields.
 		s := shallowCopySummaryMap(rawS)
+		if !isCloudSummaryMap(s) && !p.IsCloudCascade(id) {
+			overlayDiskReadStateInDirs(candidates, id, s)
+		}
 
 		interDismissed := IsInteractionDismissed(id, stepCount)
 		procDismissed := IsProceedDismissed(id, stepCount)

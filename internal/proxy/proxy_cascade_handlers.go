@@ -1600,6 +1600,48 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 			pendingPermPreset = &v
 		}
 
+		var effectiveReadViewTime time.Time
+		isReadStateMutation := payload.Annotations.MarkedAsUnread != nil || strings.TrimSpace(payload.Annotations.LastUserViewTime) != ""
+		if strings.TrimSpace(payload.Annotations.LastUserViewTime) != "" &&
+			(payload.Annotations.MarkedAsUnread == nil || !*payload.Annotations.MarkedAsUnread) {
+			reqViewT, parseErr := parseTime(payload.Annotations.LastUserViewTime)
+			floorT := time.Now().UTC()
+			for _, cid := range activeIDs {
+				if cid == "" {
+					continue
+				}
+				if raw := p.LookupSummaryRaw(cid); len(raw) > 0 {
+					var probe struct {
+						LastModifiedTime string `json:"lastModifiedTime"`
+					}
+					if json.Unmarshal(raw, &probe) == nil && strings.TrimSpace(probe.LastModifiedTime) != "" {
+						if modT, merr := parseTime(probe.LastModifiedTime); merr == nil && !modT.IsZero() {
+							if minView := modT.UTC().Add(time.Second); minView.After(floorT) {
+								floorT = minView
+							}
+						}
+					}
+				}
+			}
+			if parseErr != nil || reqViewT.IsZero() || reqViewT.Before(floorT) {
+				effectiveReadViewTime = floorT
+				clampedISO := floorT.UTC().Format("2006-01-02T15:04:05.999Z")
+				payload.Annotations.LastUserViewTime = clampedISO
+				// Rewrite annotations.lastUserViewTime in-place on generic map to preserve all unknown fields.
+				var rawObj map[string]interface{}
+				if json.Unmarshal(bodyBytes, &rawObj) == nil && rawObj != nil {
+					if annObj, ok := rawObj["annotations"].(map[string]interface{}); ok && annObj != nil {
+						annObj["lastUserViewTime"] = clampedISO
+						if rewritten, merr := json.Marshal(rawObj); merr == nil {
+							bodyBytes = rewritten
+						}
+					}
+				}
+			} else {
+				effectiveReadViewTime = reqViewT.UTC()
+			}
+		}
+
 		// Backward compatibility: normalize legacy SetCascadeTrajectoryMetadata for upstream
 		if strings.HasSuffix(reqPath, "/SetCascadeTrajectoryMetadata") {
 			reqPath = strings.Replace(reqPath, "SetCascadeTrajectoryMetadata", "UpdateConversationAnnotations", 1)
@@ -1618,7 +1660,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		fwdReq.URL.RawPath = ""
 		fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 		fwdReq.ContentLength = int64(len(bodyBytes))
-		if pendingPermPreset != nil {
+		if pendingPermPreset != nil || isReadStateMutation {
 			rw := newBufferedResponseWriter()
 			defer rw.release()
 			rp.ServeHTTP(rw, fwdReq)
@@ -1627,16 +1669,32 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 				return
 			}
 			if rw.statusCode >= 200 && rw.statusCode < 400 {
-				upPreset := upstreamPresetForCanonicalMode(*pendingPermPreset)
-				for _, cid := range activeIDs {
-					if cid != "" {
-						writeAnnotationPermissionPresetInDir(agHomeDir, cid, upPreset)
-						ObserveUpstreamCascadePermissionPreset(cid, upPreset)
-						stripCachedCascadePermissionConfig(cid)
-						ClearTrajectoryCache(cid)
+				if pendingPermPreset != nil {
+					upPreset := upstreamPresetForCanonicalMode(*pendingPermPreset)
+					for _, cid := range activeIDs {
+						if cid != "" {
+							writeAnnotationPermissionPresetInDir(agHomeDir, cid, upPreset)
+							ObserveUpstreamCascadePermissionPreset(cid, upPreset)
+							stripCachedCascadePermissionConfig(cid)
+							ClearTrajectoryCache(cid)
+						}
+					}
+				}
+				if isReadStateMutation {
+					port, _ := p.ActiveUpstream()
+					for _, cid := range activeIDs {
+						if cid == "" {
+							continue
+						}
+						p.summariesHub.PatchEntryReadState(port, cid, effectiveReadViewTime, payload.Annotations.MarkedAsUnread)
+						MarkCascadeMutated(cid, 4*time.Second)
+						invalidateAnnotationCache(cid)
 					}
 				}
 				p.invalidateAllTrajectories()
+				if isReadStateMutation {
+					p.notifyEnrichedListChanged()
+				}
 			}
 			for k, vals := range rw.header {
 				for _, v := range vals {

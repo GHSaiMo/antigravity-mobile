@@ -1394,6 +1394,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		perIDVariant += "|tl:" + reqTitleLang
 	}
 	perIDGlobalGen := p.enrichedList.currentPerIDGen()
+	annHomeCandidates := p.antigravityHomeCandidates()
 	autoTitleEnabled := !isEnglishLangTag(langHint) && p.AIAssistPrefs().TitleTranslateEnabled && p.IsTranslationAvailable()
 	now := time.Now()
 
@@ -1428,6 +1429,24 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				h.u8(1)
 			} else {
 				h.u8(0)
+			}
+			if !isCloudSummaryMap(cs.data) && !p.IsCloudCascade(id) {
+				if diskView, hasDiskView, diskMarked, hasDiskMarked := readAnnotationReadStateInDirs(annHomeCandidates, id); hasDiskView || hasDiskMarked {
+					if hasDiskView {
+						h.i64(diskView.UnixNano())
+					} else {
+						h.i64(0)
+					}
+					if hasDiskMarked {
+						h.u8(1)
+						h.flag(diskMarked)
+					} else {
+						h.u8(0)
+					}
+				} else {
+					h.i64(0)
+					h.u8(0)
+				}
 			}
 			if cs.permissionPreset == "" {
 				h.str(readAnnotationPermissionPreset(id))
@@ -1700,6 +1719,9 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 					ann["starred"] = true
 					s["annotations"] = ann
 				}
+			}
+			if !isCloudSummaryMap(s) && !p.IsCloudCascade(id) {
+				overlayDiskReadStateInDirs(annHomeCandidates, id, s)
 			}
 		}
 

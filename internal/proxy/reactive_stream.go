@@ -960,6 +960,91 @@ func (h *reactiveSummariesHub) deleteEntryReported(id string) bool {
 	return removed
 }
 
+// PatchEntryReadState updates an existing cached summary's annotations.lastUserViewTime
+// (monotonically) and/or annotations.markedAsUnread in-place so read/unread transitions
+// from UpdateConversationAnnotations or Desktop disk annotations propagate immediately
+// without waiting for JetboxSubscribeToSummaries or a 20s reconciliation cycle.
+func (h *reactiveSummariesHub) PatchEntryReadState(port int, id string, viewTime time.Time, markedAsUnread *bool) bool {
+	if id == "" || (viewTime.IsZero() && markedAsUnread == nil) {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if port > 0 && h.port != 0 && h.port != port {
+		return false
+	}
+
+	patchRaw := func(raw json.RawMessage) (json.RawMessage, bool) {
+		if len(raw) == 0 {
+			return nil, false
+		}
+		var m map[string]interface{}
+		if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+			return nil, false
+		}
+		ann, _ := m["annotations"].(map[string]interface{})
+		if ann == nil {
+			ann = make(map[string]interface{})
+		}
+		changed := false
+		var curView time.Time
+		if uvStr, _ := ann["lastUserViewTime"].(string); strings.TrimSpace(uvStr) != "" {
+			if parsed, err := parseTime(uvStr); err == nil {
+				curView = parsed
+			}
+		}
+		if !viewTime.IsZero() {
+			if !curView.IsZero() && curView.After(viewTime) {
+				// Never let a stale timestamp (e.g. lagging disk .pbtxt) regress newer state.
+				return nil, false
+			}
+			if curView.IsZero() || viewTime.After(curView) {
+				ann["lastUserViewTime"] = viewTime.UTC().Format("2006-01-02T15:04:05.999Z")
+				changed = true
+			}
+		}
+		if markedAsUnread != nil {
+			curMarked, hasCur := ann["markedAsUnread"].(bool)
+			if !hasCur || curMarked != *markedAsUnread {
+				ann["markedAsUnread"] = *markedAsUnread
+				changed = true
+			}
+		}
+		if !changed {
+			return nil, false
+		}
+		m["annotations"] = ann
+		b, err := json.Marshal(m)
+		if err != nil {
+			return nil, false
+		}
+		return json.RawMessage(b), true
+	}
+
+	anyChanged := false
+	for _, bm := range h.entriesByBackend {
+		if raw, ok := bm[id]; ok {
+			if updated, did := patchRaw(raw); did {
+				bm[id] = updated
+				anyChanged = true
+			}
+		}
+	}
+	if anyChanged {
+		h.rebuildMergedEntriesLocked()
+		return true
+	}
+	if h.entries != nil {
+		if raw, ok := h.entries[id]; ok {
+			if updated, did := patchRaw(raw); did {
+				h.entries[id] = updated
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // PromoteFresherLocalEntries merges strictly fresher GetAllCascadeTrajectories summaries back into
 // the local backend map so LookupSummaryRaw and subsequent snapshots stay up to date when
 // JetboxSubscribeToSummaries lags or misses an external update (e.g. scheduled tasks or /schedule).

@@ -533,11 +533,29 @@ class ChatViewModel(
             !it.id.startsWith("opt_") && !it.id.startsWith("optimistic-")
         }?.id
 
-    fun markLocallyViewedNow(cascadeId: String) {
+    private var lastUpstreamReadCascadeId: String? = null
+    private var lastUpstreamReadModTime: String? = null
+    private var lastUpstreamReadAtMs: Long = 0L
+
+    fun markLocallyViewedNow(cascadeId: String, forceUpstream: Boolean = false) {
         if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")) return
-        val modTime = currentLastModifiedTime?.let { ConversationItem.parseIsoDate(it) } ?: 0L
-        val viewTime = maxOf(System.currentTimeMillis(), modTime + 1000L)
+        val modStr = currentLastModifiedTime
+        val modTime = modStr?.let { ConversationItem.parseIsoDate(it) } ?: 0L
+        val nowMs = System.currentTimeMillis()
+        val viewTime = maxOf(nowMs, modTime + 1000L)
         prefs?.setLastViewTime(cascadeId, viewTime)
+        val sameRecent = !forceUpstream &&
+            lastUpstreamReadCascadeId == cascadeId &&
+            lastUpstreamReadModTime == modStr &&
+            (nowMs - lastUpstreamReadAtMs) < 2000L
+        if (!sameRecent) {
+            lastUpstreamReadCascadeId = cascadeId
+            lastUpstreamReadModTime = modStr
+            lastUpstreamReadAtMs = nowMs
+            viewModelScope.launch {
+                apiClient.markConversationAsRead(cascadeId, viewTime)
+            }
+        }
     }
 
     val latestAgentMessageId: String?

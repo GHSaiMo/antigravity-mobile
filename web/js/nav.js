@@ -329,6 +329,9 @@ function renderRoute() {
       }
     }
   } else if (isDraftHash(hash)) {
+    if (previousCascadeId && !previousCascadeId.startsWith("draft_") && !prevWasRunning && typeof markConversationAsRead === "function") {
+      markConversationAsRead(previousCascadeId, { force: true });
+    }
     if (typeof WebVoiceCallManager !== "undefined" && WebVoiceCallManager.isInCall) {
       WebVoiceCallManager.endCall();
     }
@@ -492,6 +495,9 @@ function renderRoute() {
       }
     }
   } else {
+    if (previousCascadeId && !previousCascadeId.startsWith("draft_") && !prevWasRunning && typeof markConversationAsRead === "function") {
+      markConversationAsRead(previousCascadeId, { force: true });
+    }
     if (typeof WebVoiceCallManager !== "undefined" && WebVoiceCallManager.isInCall) {
       WebVoiceCallManager.endCall();
     }
@@ -2602,17 +2608,26 @@ async function setConversationUnread(cascadeId, unread) {
 
 const lastReadReportedByCascade = new Map();
 
-async function markConversationAsRead(cascadeId) {
-  if (!cascadeId) return;
+async function markConversationAsRead(cascadeId, opts) {
+  if (!cascadeId || cascadeId.startsWith("draft_")) return;
+  const force = Boolean(opts && opts.force);
   const traj = currentTrajectories && currentTrajectories[cascadeId];
   const lastModKey = String(traj?.lastModifiedTime || "");
-  const wasUnread = traj ? isConversationUnread(traj) : true;
+  const lastModMs = lastModKey ? new Date(lastModKey).getTime() : 0;
+  const serverViewMs = traj?.annotations?.lastUserViewTime
+    ? new Date(traj.annotations.lastUserViewTime).getTime()
+    : 0;
   const wasMarkedUnread = Boolean(traj?.annotations?.markedAsUnread);
+  const serverNeedsSync = !traj
+    || wasMarkedUnread
+    || !serverViewMs
+    || (lastModMs > 0 && Math.floor(lastModMs / 1000) > (serverViewMs / 1000));
   const nowMs = Date.now();
-  const nowIso = new Date(nowMs).toISOString();
+  const viewMs = Math.max(nowMs, lastModMs > 0 ? lastModMs + 1000 : 0);
+  const viewIso = new Date(viewMs).toISOString();
 
   try {
-    localStorage.setItem(`ag_last_view_${cascadeId}`, nowMs.toString());
+    localStorage.setItem(`ag_last_view_${cascadeId}`, viewMs.toString());
   } catch (e) {}
 
   // 内存中乐观更新，从会话详情返回列表时立即体现已读状态
@@ -2620,16 +2635,18 @@ async function markConversationAsRead(cascadeId) {
     if (!traj.annotations) {
       traj.annotations = {};
     }
-    traj.annotations.lastUserViewTime = nowIso;
+    traj.annotations.lastUserViewTime = viewIso;
     traj.annotations.markedAsUnread = false;
+    traj.isUnread = false;
   }
 
   // Per-(cascadeId, lastModifiedTime) dedup: avoid firing redundant UpdateConversationAnnotations POSTs
+  // while never letting localStorage suppress upstream sync when serverViewMs is still behind lastModMs.
   const prev = lastReadReportedByCascade.get(cascadeId);
-  if (prev && prev.lastModKey === lastModKey && !wasMarkedUnread) {
+  if (!force && prev && prev.lastModKey === lastModKey && !wasMarkedUnread && !serverNeedsSync) {
     return;
   }
-  if (traj && !wasUnread && !wasMarkedUnread) {
+  if (!force && traj && !serverNeedsSync) {
     lastReadReportedByCascade.set(cascadeId, { lastModKey, at: nowMs });
     return;
   }
@@ -2651,7 +2668,7 @@ async function markConversationAsRead(cascadeId) {
         cascadeIds: [cascadeId],
         annotations: {
           markedAsUnread: false,
-          lastUserViewTime: nowIso,
+          lastUserViewTime: viewIso,
         },
         mergeAnnotations: true,
       }),

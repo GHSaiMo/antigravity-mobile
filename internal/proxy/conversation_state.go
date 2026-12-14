@@ -320,7 +320,10 @@ func ComputeCanonicalSummaryState(s map[string]interface{}, queuedCount int, now
 					}
 				}
 				if hasView {
-					isUnread = modT.After(viewT)
+					// Align with Antigravity Desktop Eo(a), which compares whole-second
+					// lastModifiedTime.seconds against lastUserViewTime so a view in the
+					// same second as lastModifiedTime does not stay unread on mobile.
+					isUnread = modT.Truncate(time.Second).After(viewT)
 				} else if summaryStepCount(s["stepCount"]) > 0 {
 					age := now.Sub(modT)
 					if age <= UnreadColdStartWindow {

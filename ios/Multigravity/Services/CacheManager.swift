@@ -857,11 +857,17 @@ public final class CacheManager: @unchecked Sendable {
         lock.unlock()
     }
 
-    public func markConversationAsRead(cascadeId: String) {
+    public func markConversationAsRead(cascadeId: String, at date: Date = Date()) {
         lock.lock()
-        let now = Date()
-        memLastViewDates[cascadeId] = .present(now)
-        UserDefaults.standard.set(now, forKey: defaultsKey("ag_last_view_\(cascadeId)"))
+        let effectiveDate: Date
+        if let existing = memLastViewDates[cascadeId]?.date,
+           existing.timeIntervalSinceReferenceDate > date.timeIntervalSinceReferenceDate {
+            effectiveDate = existing
+        } else {
+            effectiveDate = date
+        }
+        memLastViewDates[cascadeId] = .present(effectiveDate)
+        UserDefaults.standard.set(effectiveDate, forKey: defaultsKey("ag_last_view_\(cascadeId)"))
         
         if var items = memConversations, let idx = items.firstIndex(where: { $0.id == cascadeId }) {
             let old = items[idx]

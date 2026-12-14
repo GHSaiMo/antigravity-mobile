@@ -2053,7 +2053,11 @@ public struct ConversationListView: View {
                 }
                 Task {
                     if let url = AppSettings.shared.gatewayURL {
-                        await APIClient.shared.markConversationAsRead(cascadeId: item.id, baseURL: url)
+                        await APIClient.shared.markConversationAsRead(
+                            cascadeId: item.id,
+                            lastModified: item.lastModified,
+                            baseURL: url
+                        )
                     } else {
                         CacheManager.shared.markConversationAsRead(cascadeId: item.id)
                     }

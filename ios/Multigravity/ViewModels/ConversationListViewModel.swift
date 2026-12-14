@@ -3128,6 +3128,7 @@ public final class ConversationListViewModel {
         cacheManager.saveConversations(nonDraft)
         GatewayProfileStore.shared.updateActiveSummary(from: nonDraft)
         ActivityManager.shared.syncWithConversations(nonDraft)
+        QuotaWidgetStore.shared.publishConversationsFromApp(items: nonDraft, isDemo: settings.isDemoMode)
         scheduleActiveTasksAutoPrefetch(from: nonDraft)
     }
 

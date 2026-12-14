@@ -1242,6 +1242,13 @@ fun ChatScreen(
 
     val shouldCollapseTools = !showToolDetails
     val isSessionRunning = uiState.isRunning || uiState.isAwaitingResponse
+    var prevSessionRunningForReadSync by remember(cascadeId) { mutableStateOf(false) }
+    LaunchedEffect(effectiveCascadeId, isSessionRunning) {
+        if (prevSessionRunningForReadSync && !isSessionRunning && effectiveCascadeId.isNotBlank()) {
+            viewModel.markLocallyViewedNow(effectiveCascadeId, forceUpstream = true)
+        }
+        prevSessionRunningForReadSync = isSessionRunning
+    }
     val hasPendingApproval = uiState.pendingInteraction != null || uiState.canProceed
     val shouldShowRealtimeContext = uiState.contextMeter?.let { meter ->
         showAlwaysContextMeter ||
@@ -1642,6 +1649,13 @@ fun ChatScreen(
     DisposableEffect(lifecycleOwner, cascadeId) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    val state = viewModel.uiState.value
+                    val activeId = latestEffectiveCascadeId
+                    if (activeId.isNotBlank() && !state.isRunning && !state.isAwaitingResponse) {
+                        viewModel.markLocallyViewedNow(activeId)
+                    }
+                }
                 Lifecycle.Event.ON_PAUSE -> {
                     saveCurrentScrollBookmarkAndReadState()
                     textToolbar.hide()

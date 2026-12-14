@@ -6751,6 +6751,9 @@ function renderMessages(steps, isRunning = false, options = null) {
   if (justFinished) {
     LocalQueueManager.onAgentCompleted();
     if (typeof refreshActionAvailability === "function") refreshActionAvailability();
+    if (activeCascadeId && !activeCascadeId.startsWith("draft_") && typeof markConversationAsRead === "function") {
+      markConversationAsRead(activeCascadeId, { force: true });
+    }
     if (shouldFollowBottom) {
       userIsNearBottom = true;
       markProgrammaticStreamScroll(220);

@@ -1061,6 +1061,11 @@ public struct ChatView: View {
             .onChange(of: scenePhase) { _, newPhase in
                 handleScenePhaseChange(newPhase)
             }
+            .onChange(of: viewModel.isActivelyRunning) { wasRunning, isRunning in
+                if wasRunning && !isRunning && isViewAppeared && scenePhase == .active {
+                    syncConversationReadStateUpstream()
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .audioRecordingDidFinishFromLiveActivity)) { notif in
                 handleLiveActivityRecordingFinished(notif)
             }
@@ -1700,6 +1705,9 @@ public struct ChatView: View {
             if !viewModel.cascadeId.isEmpty {
                 PushNotificationManager.shared.clearDeliveredNotifications(for: viewModel.cascadeId, approvalOnly: true)
             }
+            if isViewAppeared {
+                syncConversationReadStateUpstream()
+            }
             viewModel.restoreDraftsIfNeeded()
             Task {
                 await viewModel.resumeActiveSession()
@@ -2158,15 +2166,40 @@ public struct ChatView: View {
         }
     }
 
+    private func syncConversationReadStateUpstream() {
+        let cid = viewModel.cascadeId
+        guard !cid.isEmpty,
+              !viewModel.isDraftConversation,
+              !viewModel.isSubagentSession,
+              !viewModel.isActivelyRunning else { return }
+        let lastMod = CacheManager.shared.loadConversations().first(where: { $0.id == cid })?.lastModified
+            ?? initialConversation?.lastModified
+        var effectiveLocal = Date()
+        if let mod = lastMod {
+            let floor = mod.addingTimeInterval(1.0)
+            if floor.timeIntervalSinceReferenceDate > effectiveLocal.timeIntervalSinceReferenceDate {
+                effectiveLocal = floor
+            }
+        }
+        CacheManager.shared.markConversationAsRead(cascadeId: cid, at: effectiveLocal)
+        if let url = AppSettings.shared.gatewayURL {
+            Task {
+                await APIClient.shared.markConversationAsRead(
+                    cascadeId: cid,
+                    lastModified: lastMod,
+                    baseURL: url
+                )
+            }
+        }
+    }
+
     private func handleViewDisappear() {
         let isStillActiveHUD = sessionStore.isActiveScrollHUD(scrollHUD, for: sessionKey)
         // 离开前再同步采集一次当前阅读锚点（滚动停稳时已实时更新，此处仅在仍为当前活跃 HUD 且底层 UIScrollView 仍挂载时补采）。
         if isStillActiveHUD {
             captureLiveBookmarkIfNeeded(allowWhenNotSettled: scrollHUD.hasUserManuallyScrolledThisVisit)
         }
-        if !viewModel.cascadeId.isEmpty && !viewModel.isDraftConversation && !viewModel.isActivelyRunning {
-            CacheManager.shared.markConversationAsRead(cascadeId: viewModel.cascadeId)
-        }
+        syncConversationReadStateUpstream()
         scrollHUD.cancelEntryPhaseTask()
         scrollHUD.cancelScrollHealAndJumpTasks()
         activeTurnJumpTask?.cancel()

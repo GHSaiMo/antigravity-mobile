@@ -658,7 +658,7 @@ func isSummaryLikelyUnread(s map[string]interface{}, rawStatus string) bool {
 	if ann != nil {
 		if uvStr, _ := ann["lastUserViewTime"].(string); strings.TrimSpace(uvStr) != "" {
 			if uvTime, err := parseTime(uvStr); err == nil {
-				return modTime.After(uvTime)
+				return modTime.Truncate(time.Second).After(uvTime)
 			}
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -89,15 +90,19 @@ type metadataCacheEntry struct {
 }
 
 // annotationFieldsCacheEntry caches all parsed fields from a single .pbtxt annotation file read
-// so title, archived, starred, and permission_preset share one parse and one cache lookup.
+// so title, archived, starred, permission_preset, and read-state share one parse and one cache lookup.
 type annotationFieldsCacheEntry struct {
-	title            string
-	hasArchived      bool
-	archived         bool
-	hasStarred       bool
-	starred          bool
-	permissionPreset string
-	fetchedAt        time.Time
+	title               string
+	hasArchived         bool
+	archived            bool
+	hasStarred          bool
+	starred             bool
+	permissionPreset    string
+	hasLastUserViewTime bool
+	lastUserViewTime    time.Time
+	hasMarkedAsUnread   bool
+	markedAsUnread      bool
+	fetchedAt           time.Time
 }
 
 // annotationDirIndexEntry caches the set of existing .pbtxt filenames in an annotations/ directory
@@ -1111,6 +1116,20 @@ func readAnnotationFieldsInDirs(candidates []string, cascadeID string) annotatio
 					parsed.permissionPreset = raw
 				}
 			}
+			if mTime := lastViewTimeRegex.FindSubmatch(b); len(mTime) > 1 {
+				if sec, serr := strconv.ParseInt(string(mTime[1]), 10, 64); serr == nil && sec > 0 {
+					var nanos int64
+					if len(mTime) > 2 && len(mTime[2]) > 0 {
+						nanos, _ = strconv.ParseInt(string(mTime[2]), 10, 64)
+					}
+					parsed.hasLastUserViewTime = true
+					parsed.lastUserViewTime = time.Unix(sec, nanos).UTC()
+				}
+			}
+			if spans := findPbtxtTopLevelFields(s, "marked_as_unread", isPbtxtBoolVal); len(spans) > 0 {
+				parsed.hasMarkedAsUnread = true
+				parsed.markedAsUnread = spans[len(spans)-1].val == "true"
+			}
 		}
 	}
 
@@ -1504,6 +1523,61 @@ func writeAnnotationStarredInDir(baseDir, cascadeID string, starred bool) {
 func readAnnotationStarred(cascadeID string) (bool, bool) {
 	f := readAnnotationFields(cascadeID)
 	return f.starred, f.hasStarred
+}
+
+func readAnnotationReadState(cascadeID string) (lastView time.Time, hasLastView bool, markedUnread bool, hasMarkedUnread bool) {
+	return readAnnotationReadStateInDirs(nil, cascadeID)
+}
+
+func readAnnotationReadStateInDirs(candidates []string, cascadeID string) (lastView time.Time, hasLastView bool, markedUnread bool, hasMarkedUnread bool) {
+	f := readAnnotationFieldsInDirs(candidates, cascadeID)
+	return f.lastUserViewTime, f.hasLastUserViewTime, f.markedAsUnread, f.hasMarkedAsUnread
+}
+
+// overlayDiskReadStateInDirs applies strictly newer last_user_view_time (and matching cleared
+// marked_as_unread=false) from local annotations/<id>.pbtxt onto summary map s without mutating
+// any shared upstream annotations map in place.
+func overlayDiskReadStateInDirs(candidates []string, id string, s map[string]interface{}) {
+	if s == nil {
+		return
+	}
+	diskView, hasDiskView, diskMarked, hasDiskMarked := readAnnotationReadStateInDirs(candidates, id)
+	if !hasDiskView && !hasDiskMarked {
+		return
+	}
+	ann, _ := s["annotations"].(map[string]interface{})
+	var summaryView time.Time
+	hasSummaryView := false
+	if ann != nil {
+		if uvStr, _ := ann["lastUserViewTime"].(string); strings.TrimSpace(uvStr) != "" {
+			if parsed, err := parseTime(uvStr); err == nil && !parsed.IsZero() {
+				summaryView = parsed
+				hasSummaryView = true
+			}
+		}
+	}
+
+	needViewUpdate := hasDiskView && (!hasSummaryView || diskView.After(summaryView))
+	needClearUnread := needViewUpdate && hasDiskMarked && !diskMarked && ann != nil && ann["markedAsUnread"] == true
+	needSetUnread := hasDiskMarked && diskMarked && (ann == nil || ann["markedAsUnread"] != true) &&
+		(!hasSummaryView || (hasDiskView && !summaryView.After(diskView)))
+
+	if !needViewUpdate && !needClearUnread && !needSetUnread {
+		return
+	}
+	cpAnn := make(map[string]interface{}, len(ann)+2)
+	for k, v := range ann {
+		cpAnn[k] = v
+	}
+	if needViewUpdate {
+		cpAnn["lastUserViewTime"] = diskView.UTC().Format("2006-01-02T15:04:05.999Z")
+	}
+	if needClearUnread {
+		cpAnn["markedAsUnread"] = false
+	} else if needSetUnread {
+		cpAnn["markedAsUnread"] = true
+	}
+	s["annotations"] = cpAnn
 }
 
 func readAnnotationPermissionPreset(cascadeID string) string {
