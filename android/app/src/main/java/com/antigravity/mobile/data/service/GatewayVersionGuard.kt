@@ -34,7 +34,8 @@ data class GatewayVersionMismatch(
     val clientVersion: String,
     val isClientBeta: Boolean,
     val gatewayOS: String? = null,
-    val gatewayArch: String? = null
+    val gatewayArch: String? = null,
+    val profileId: String? = null
 ) {
     val pairKey: String
         get() = "$gatewayId|$clientVersion|$gatewayVersion"
@@ -503,24 +504,34 @@ object GatewayVersionGuard {
         lastKnownGatewayArch = null
     }
 
-    private fun currentGatewayIdentity(prefs: PreferencesManager?): Pair<String, String> {
+    private fun currentGatewayIdentity(prefs: PreferencesManager?): Triple<String, String, String?> {
         val store = GatewayProfileStore.sharedOrNull()
         val active = store?.activeProfile
-        val id = active?.id?.takeIf { it.isNotBlank() }
+        val profileId = active?.id?.takeIf { it.isNotBlank() }
+        val id = profileId
             ?: prefs?.gatewayBaseUrl?.takeIf { it.isNotBlank() }
             ?: "default"
         val name = active?.resolvedDisplayName?.takeIf { it.isNotBlank() }
             ?: prefs?.gatewayPlatformDisplayName?.takeIf { it.isNotBlank() }
             ?: ""
-        return id to name
+        return Triple(id, name, profileId)
     }
 
-    fun observeSelfUpdateStatus(status: GatewaySelfUpdateStatus, context: Context? = null, prefs: PreferencesManager? = null) {
+    fun observeSelfUpdateStatus(
+        status: GatewaySelfUpdateStatus,
+        context: Context? = null,
+        prefs: PreferencesManager? = null,
+        expectedEpoch: Long? = null,
+        expectedProfileId: String? = null
+    ) {
         if (prefs?.isDemoMode == true) return
+        if (expectedEpoch != null && GatewayRuntimeState.epoch != expectedEpoch) return
+        val currentActiveProfileId = GatewayProfileStore.sharedOrNull()?.activeProfileId
+        if (expectedProfileId != null && currentActiveProfileId != expectedProfileId) return
         val ver = normalizeVersion(status.currentVersion.orEmpty())
         if (ver.isEmpty()) return
         ensurePreloadStarted(context)
-        val (gwId, gwName) = currentGatewayIdentity(prefs)
+        val (gwId, gwName, resolvedProfileId) = currentGatewayIdentity(prefs)
         val now = System.currentTimeMillis()
         lastFetchMsByGateway[gwId] = now
         val clientVer = clientReleaseVersion
@@ -544,6 +555,7 @@ object GatewayVersionGuard {
             gatewayVersion = ver,
             gatewayOS = status.os,
             gatewayArch = status.arch,
+            profileId = expectedProfileId ?: resolvedProfileId,
             allowAlert = false,
             context = context
         )
@@ -558,7 +570,7 @@ object GatewayVersionGuard {
         if (!prefs.isPaired() || prefs.isDemoMode) return
         ensurePreloadStarted(context)
         val api = ApiClient.defaultInstance ?: return
-        val (gwId, gwName) = currentGatewayIdentity(prefs)
+        val (gwId, gwName, expectedProfileId) = currentGatewayIdentity(prefs)
         val now = System.currentTimeMillis()
         val lastMs = lastFetchMsByGateway[gwId] ?: 0L
         if (!force && lastMs > 0L && now - lastMs < CHECK_THROTTLE_MS) {
@@ -570,9 +582,18 @@ object GatewayVersionGuard {
         }
         checkJob?.cancel()
         val expectedEpoch = GatewayRuntimeState.epoch
+        val store = GatewayProfileStore.sharedOrNull()
+        val multiCtx = if (store != null && store.hasMultipleGateways && expectedProfileId != null) {
+            store.requestContext(expectedProfileId)
+        } else {
+            null
+        }
         checkJob = scope.launch {
-            val res = api.fetchGatewayVersion()
+            val res = api.fetchGatewayVersion(context = multiCtx)
             if (GatewayRuntimeState.epoch != expectedEpoch) return@launch
+            if (expectedProfileId != null && GatewayProfileStore.sharedOrNull()?.activeProfileId != expectedProfileId) {
+                return@launch
+            }
             val info = res.getOrNull() ?: return@launch
             val ver = normalizeVersion(info.version.orEmpty())
             if (ver.isEmpty()) return@launch
@@ -583,6 +604,7 @@ object GatewayVersionGuard {
                 gatewayVersion = ver,
                 gatewayOS = info.os,
                 gatewayArch = null,
+                profileId = expectedProfileId,
                 allowAlert = allowAlert,
                 context = context
             )
@@ -595,6 +617,7 @@ object GatewayVersionGuard {
         gatewayVersion: String,
         gatewayOS: String?,
         gatewayArch: String?,
+        profileId: String? = null,
         allowAlert: Boolean,
         context: Context?
     ) {
@@ -617,7 +640,8 @@ object GatewayVersionGuard {
             clientVersion = clientVer,
             isClientBeta = isClientBeta,
             gatewayOS = gatewayOS ?: lastKnownGatewayOS,
-            gatewayArch = gatewayArch ?: lastKnownGatewayArch
+            gatewayArch = gatewayArch ?: lastKnownGatewayArch,
+            profileId = profileId ?: GatewayProfileStore.sharedOrNull()?.activeProfileId
         )
 
         if (isSameCorePrereleaseBehind(normGw, clientVer)) {
@@ -656,8 +680,19 @@ object GatewayVersionGuard {
                     if (alreadyInFlight) return
                     oldJobToCancel?.cancel()
                     val expectedEpoch = GatewayRuntimeState.epoch
+                    val expectedProfileId = mismatch.profileId
+                    val store = GatewayProfileStore.sharedOrNull()
+                    val multiCtx = if (store != null && store.hasMultipleGateways && expectedProfileId != null) {
+                        store.requestContext(expectedProfileId)
+                    } else {
+                        null
+                    }
                     val job = scope.launch {
-                        val res = api.fetchGatewaySelfUpdateStatus(refresh = false, channel = "beta")
+                        val res = api.fetchGatewaySelfUpdateStatus(
+                            refresh = false,
+                            channel = "beta",
+                            context = multiCtx
+                        )
                         if (!isActive) return@launch
                         val shouldAlert: Boolean? = synchronized(prereleaseVerifyLock) {
                             if (prereleaseVerifyGeneration != verifyGen || prereleaseVerifyKey != pairKey) {
@@ -672,6 +707,9 @@ object GatewayVersionGuard {
                         }
                         if (shouldAlert == null) return@launch
                         if (GatewayRuntimeState.epoch != expectedEpoch || _lastKnownGatewayVersion.value != normGw) {
+                            return@launch
+                        }
+                        if (expectedProfileId != null && GatewayProfileStore.sharedOrNull()?.activeProfileId != expectedProfileId) {
                             return@launch
                         }
                         val st = res.getOrNull()
@@ -726,10 +764,20 @@ object GatewayVersionGuard {
         if (_shouldPresentAlert.value) return
         pendingAlertJob?.cancel()
         val expectedKey = mismatch.pairKey
+        val expectedEpoch = GatewayRuntimeState.epoch
+        val expectedProfileId = mismatch.profileId ?: GatewayProfileStore.sharedOrNull()?.activeProfileId
         pendingAlertJob = scope.launch {
             ensureLoadedAsync(context)
+            if (GatewayRuntimeState.epoch != expectedEpoch) return@launch
+            if (expectedProfileId != null && GatewayProfileStore.sharedOrNull()?.activeProfileId != expectedProfileId) {
+                return@launch
+            }
             if (isSuppressed(mismatch, context)) return@launch
             delay(900L)
+            if (GatewayRuntimeState.epoch != expectedEpoch) return@launch
+            if (expectedProfileId != null && GatewayProfileStore.sharedOrNull()?.activeProfileId != expectedProfileId) {
+                return@launch
+            }
             val cur = _activeMismatch.value ?: return@launch
             if (cur.pairKey != expectedKey) return@launch
             if (isSuppressed(cur, context)) return@launch

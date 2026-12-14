@@ -424,6 +424,9 @@ class GatewayProfileStore private constructor(
             if (idx < 0) return
             val existing = current[idx]
             val cleanGw = gatewayId?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanGw != null && GatewayRuntimeState.isGatewayIdOwnedByOtherProfile(cleanGw, excludingProfileId = profileId)) {
+                return
+            }
             val cleanName = gatewayName?.trim()?.takeIf { it.isNotEmpty() }
             val cleanPlat = platform?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
             val updated = existing.copy(
@@ -442,6 +445,7 @@ class GatewayProfileStore private constructor(
     fun updateCloudUrl(profileId: String, cloudUrl: String) {
         val clean = cloudUrl.trim().trimEnd('/')
         if (!ConnectionManager.isValidAdvertisedCloudUrl(clean, emptyList(), trustedByE2ee = true)) return
+        if (GatewayRuntimeState.isOriginOwnedByOtherProfile(clean, excludingProfileId = profileId)) return
         synchronized(lock) {
             val current = _profilesFlow.value.toMutableList()
             val idx = current.indexOfFirst { it.id == profileId }
@@ -457,6 +461,7 @@ class GatewayProfileStore private constructor(
     fun updateLanUrl(profileId: String, lanUrl: String) {
         val clean = lanUrl.trim().trimEnd('/')
         if (!ConnectionManager.isValidAdvertisedLanUrl(clean)) return
+        if (GatewayRuntimeState.isOriginOwnedByOtherProfile(clean, excludingProfileId = profileId)) return
         var isActive = false
         synchronized(lock) {
             val current = _profilesFlow.value.toMutableList()

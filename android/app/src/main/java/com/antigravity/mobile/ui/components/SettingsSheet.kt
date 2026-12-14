@@ -194,6 +194,7 @@ fun SettingsSheet(
     onCreateAutomationWithPrompt: (() -> Unit)? = null,
     onHandoffGatewayUpgradeToAgent: ((String) -> Unit)? = null,
     openHostUpdatesDirectly: Boolean = false,
+    initialHostUpdatesProfileId: String? = null,
     onLoadModels: suspend () -> Result<ModelsResponse> = { Result.failure(IllegalStateException("未提供模型目录".loc)) },
     onSaveFavoriteModels: ((String, String) -> Unit)? = null,
     onSaveOrchestratorExecutorModel: ((String) -> Unit)? = null,
@@ -221,6 +222,12 @@ fun SettingsSheet(
     var aiAssistSyncError by remember { mutableStateOf<String?>(null) }
     var desktopUpdateStatus by remember { mutableStateOf<com.antigravity.mobile.data.model.DesktopUpdateStatus?>(null) }
     var gatewayUpdateStatus by remember { mutableStateOf<com.antigravity.mobile.data.model.GatewaySelfUpdateStatus?>(null) }
+    var hostUpdatesTargetProfileId by remember {
+        mutableStateOf(
+            initialHostUpdatesProfileId
+                ?: com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()?.activeProfileId
+        )
+    }
     var hostUpdatesRefreshSignal by remember { mutableIntStateOf(0) }
     var isHostUpdatesBusy by remember { mutableStateOf(false) }
     var navStack by remember {
@@ -329,15 +336,32 @@ fun SettingsSheet(
     }
 
     LaunchedEffect(Unit) {
+        com.antigravity.mobile.data.service.GatewaySwitcher.switchEvents.collect {
+            desktopUpdateStatus = null
+            gatewayUpdateStatus = null
+        }
+    }
+
+    LaunchedEffect(Unit) {
         if (prefs.isPaired()) {
+            val taskEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+            val gwStore = com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()
+            val taskProfileId = gwStore?.activeProfileId
+            val multiCtx = if (gwStore != null && gwStore.hasMultipleGateways && taskProfileId != null) {
+                gwStore.requestContext(taskProfileId)
+            } else {
+                null
+            }
             launch {
                 ApiClient.defaultInstance?.fetchPermissionSettings()?.onSuccess {
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != taskEpoch) return@onSuccess
                     permMode = it.effectiveGlobalMode
                     permPrefs.edit().putString("cached_permission_preset", it.effectiveGlobalMode).apply()
                 }
             }
             launch {
                 ApiClient.defaultInstance?.fetchAlertPreferences()?.onSuccess {
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != taskEpoch) return@onSuccess
                     alertPrefs = it
                 }
             }
@@ -345,17 +369,28 @@ fun SettingsSheet(
                 com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
             }
             launch {
-                ApiClient.defaultInstance?.fetchDesktopUpdateStatus()?.onSuccess {
+                ApiClient.defaultInstance?.fetchDesktopUpdateStatus(context = multiCtx)?.onSuccess {
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != taskEpoch) return@onSuccess
+                    if (taskProfileId != null && gwStore?.activeProfileId != taskProfileId) return@onSuccess
                     desktopUpdateStatus = it
                 }
             }
             launch {
                 ApiClient.defaultInstance?.fetchGatewaySelfUpdateStatus(
                     refresh = false,
-                    channel = com.antigravity.mobile.data.service.GatewayVersionGuard.effectivePreferredGatewayChannel()
+                    channel = com.antigravity.mobile.data.service.GatewayVersionGuard.effectivePreferredGatewayChannel(),
+                    context = multiCtx
                 )?.onSuccess {
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != taskEpoch) return@onSuccess
+                    if (taskProfileId != null && gwStore?.activeProfileId != taskProfileId) return@onSuccess
                     gatewayUpdateStatus = it
-                    com.antigravity.mobile.data.service.GatewayVersionGuard.observeSelfUpdateStatus(it, context, prefs)
+                    com.antigravity.mobile.data.service.GatewayVersionGuard.observeSelfUpdateStatus(
+                        status = it,
+                        context = context,
+                        prefs = prefs,
+                        expectedEpoch = taskEpoch,
+                        expectedProfileId = taskProfileId
+                    )
                 }
             }
         }
@@ -833,7 +868,11 @@ fun SettingsSheet(
                                             },
                                             onOpenNotificationSounds = { openSubpage(SettingsSubpage.NOTIFICATION_SOUNDS) },
                                             onOpenTipsGuide = { openSubpage(SettingsSubpage.TIPS) },
-                                            onOpenHostUpdates = { openSubpage(SettingsSubpage.HOST_UPDATES) },
+                                            onOpenHostUpdates = {
+                                                hostUpdatesTargetProfileId =
+                                                    com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()?.activeProfileId
+                                                openSubpage(SettingsSubpage.HOST_UPDATES)
+                                            },
                                             onOpenLicenses = { showLicensesDialog = true },
                                             onPromptUnpair = { showUnpairAlert = true },
                                             onPromptClearCache = { showClearCacheAlert = true },
@@ -1094,19 +1133,30 @@ fun SettingsSheet(
                                             isPaired = prefs.isPaired()
                                         )
                                         SettingsSubpage.TIPS -> TipsAndGesturesSubpageContent()
-                                        SettingsSubpage.HOST_UPDATES -> HostUpdatesSubpageContent(
-                                            initialDesktopStatus = desktopUpdateStatus,
-                                            initialGatewayStatus = gatewayUpdateStatus,
-                                            refreshSignal = hostUpdatesRefreshSignal,
-                                            connectionManager = connectionManager,
-                                            prefs = prefs,
-                                            onBusyChange = { isHostUpdatesBusy = it },
-                                            onStatusUpdated = { dSt, gSt ->
-                                                if (dSt != null) desktopUpdateStatus = dSt
-                                                if (gSt != null) gatewayUpdateStatus = gSt
-                                            },
-                                            onHandoffGatewayUpgradeToAgent = onHandoffGatewayUpgradeToAgent
-                                        )
+                                        SettingsSubpage.HOST_UPDATES -> {
+                                            val gwStore = com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()
+                                            val resolvedTargetId = hostUpdatesTargetProfileId ?: gwStore?.activeProfileId
+                                            val matchesActive = resolvedTargetId == null ||
+                                                gwStore?.activeProfileId == null ||
+                                                resolvedTargetId == gwStore.activeProfileId
+                                            HostUpdatesSubpageContent(
+                                                initialDesktopStatus = if (matchesActive) desktopUpdateStatus else null,
+                                                initialGatewayStatus = if (matchesActive) gatewayUpdateStatus else null,
+                                                targetProfileId = resolvedTargetId,
+                                                refreshSignal = hostUpdatesRefreshSignal,
+                                                connectionManager = connectionManager,
+                                                prefs = prefs,
+                                                onBusyChange = { isHostUpdatesBusy = it },
+                                                onStatusUpdated = { dSt, gSt ->
+                                                    val currentActiveId = com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()?.activeProfileId
+                                                    if (resolvedTargetId == null || currentActiveId == null || resolvedTargetId == currentActiveId) {
+                                                        if (dSt != null) desktopUpdateStatus = dSt
+                                                        if (gSt != null) gatewayUpdateStatus = gSt
+                                                    }
+                                                },
+                                                onHandoffGatewayUpgradeToAgent = onHandoffGatewayUpgradeToAgent
+                                            )
+                                        }
                                     }
                                 }
                             }

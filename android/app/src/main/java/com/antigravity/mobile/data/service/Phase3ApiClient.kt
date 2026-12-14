@@ -52,10 +52,104 @@ private suspend fun Call.awaitP3(): Response = suspendCancellableCoroutine { con
     })
 }
 
-internal suspend fun ApiClient.p3Get(path: String): Result<String> = withContext(Dispatchers.IO) {
-    val base = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+internal suspend fun ApiClient.resolveVerifiedContextBaseUrl(
+    context: GatewayRequestContext,
+    preferredBaseUrl: String? = null,
+    connectionManager: ConnectionManager? = null,
+    requireIdentityCheck: Boolean = true
+): Pair<String?, String?> = withContext(Dispatchers.IO) {
+    val primaryContextUrls = candidateUrlsFor(context)
+    val effectiveContextUrls = if (primaryContextUrls.isNotEmpty()) {
+        primaryContextUrls
+    } else {
+        // LAN/EasyTier-only profiles have no cloud endpoint; fall back to probing their configured
+        // private endpoints (still guarded by origin ownership + /healthz gateway_id verification).
+        context.candidateUrls(isCellular = false, allowVpnLan = true)
+    }
+    val rawOrdered = buildList {
+        preferredBaseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { add(it) }
+        addAll(effectiveContextUrls)
+    }
+    val seen = HashSet<String>()
+    val candidates = mutableListOf<String>()
+    var sawForeignOrigin = false
+    for (raw in rawOrdered) {
+        val clean = raw.trim().trimEnd('/')
+        if (clean.isEmpty()) continue
+        if (!seen.add(clean.lowercase())) continue
+        if (GatewayRuntimeState.isOriginOwnedByOtherProfile(clean, excludingProfileId = context.profileId)) {
+            sawForeignOrigin = true
+            continue
+        }
+        candidates.add(clean)
+    }
+    if (candidates.isEmpty()) {
+        val err = if (sawForeignOrigin) {
+            "目标主机地址与网关身份不匹配，已阻止误发升级指令".loc
+        } else {
+            "未配置网关地址".loc
+        }
+        return@withContext null to err
+    }
+    if (!requireIdentityCheck) {
+        return@withContext candidates.first() to null
+    }
+    val cm = connectionManager
+        ?: boundConnectionManager
+        ?: GatewayProfileStore.sharedOrNull()?.runtimeConnectionManager()
+    if (cm == null) {
+        return@withContext candidates.first() to null
+    }
+    var sawIdentityMismatch = sawForeignOrigin
+    var lastError: String? = null
+    val mismatchMsg = "网关身份不匹配".loc
+    for (cand in candidates) {
+        val status = cm.testSingleEndpoint(
+            urlString = cand,
+            expectedGatewayId = context.gatewayId,
+            excludingProfileId = context.profileId
+        )
+        if (status.isReachable) {
+            return@withContext cand to null
+        }
+        if (status.errorMessage == mismatchMsg) {
+            sawIdentityMismatch = true
+        } else if (!status.errorMessage.isNullOrBlank()) {
+            lastError = status.errorMessage
+        }
+    }
+    val err = if (sawIdentityMismatch) {
+        "目标主机地址与网关身份不匹配，已阻止误发升级指令".loc
+    } else {
+        lastError ?: "连接超时".loc
+    }
+    null to err
+}
+
+internal suspend fun ApiClient.p3Get(
+    path: String,
+    baseUrlOverride: String? = null,
+    context: GatewayRequestContext? = null
+): Result<String> = withContext(Dispatchers.IO) {
+    val base = if (context != null) {
+        val explicit = baseUrlOverride?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+        if (explicit != null) {
+            explicit
+        } else {
+            val (verified, err) = resolveVerifiedContextBaseUrl(context = context, requireIdentityCheck = true)
+            verified ?: return@withContext Result.failure(IllegalStateException(err ?: "未配置网关地址".loc))
+        }
+    } else {
+        baseUrlOverride?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            ?: currentBaseUrl
+            ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+    }
     try {
-        val req = buildAuthorizedRequest("$base$path").get().build()
+        val req = if (context != null) {
+            buildContextRequest("$base$path", context).get().build()
+        } else {
+            buildAuthorizedRequest("$base$path").get().build()
+        }
         okHttpClient.newCall(req).awaitP3().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (resp.isSuccessful) Result.success(body)
@@ -81,9 +175,23 @@ internal suspend fun ApiClient.p3PostJson(
     path: String,
     payload: JsonObject,
     timeoutSeconds: Long? = null,
-    extraHeaders: Map<String, String> = emptyMap()
+    extraHeaders: Map<String, String> = emptyMap(),
+    baseUrlOverride: String? = null,
+    context: GatewayRequestContext? = null
 ): Result<String> = withContext(Dispatchers.IO) {
-    val base = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+    val base = if (context != null) {
+        val explicit = baseUrlOverride?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+        if (explicit != null) {
+            explicit
+        } else {
+            val (verified, err) = resolveVerifiedContextBaseUrl(context = context, requireIdentityCheck = true)
+            verified ?: return@withContext Result.failure(IllegalStateException(err ?: "未配置网关地址".loc))
+        }
+    } else {
+        baseUrlOverride?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            ?: currentBaseUrl
+            ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+    }
     try {
         val bodyBytes = payload.toString().toByteArray(Charsets.UTF_8)
         val effectiveTimeout = timeoutSeconds ?: if (bodyBytes.size >= ApiClient.LARGE_PAYLOAD_TIMEOUT_BYTE_THRESHOLD) {
@@ -91,8 +199,11 @@ internal suspend fun ApiClient.p3PostJson(
         } else {
             ApiClient.SEND_MESSAGE_DEFAULT_TIMEOUT_SECONDS
         }
-        val reqBuilder = buildAuthorizedRequest("$base$path")
-            .post(bodyBytes.toRequestBody(p3JsonMediaType))
+        val reqBuilder = (if (context != null) {
+            buildContextRequest("$base$path", context)
+        } else {
+            buildAuthorizedRequest("$base$path")
+        }).post(bodyBytes.toRequestBody(p3JsonMediaType))
         extraHeaders.forEach { (k, v) ->
             if (k.isNotBlank() && v.isNotBlank()) {
                 reqBuilder.header(k, v)

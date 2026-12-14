@@ -3252,5 +3252,11 @@
   "顶栏徽标": "Górna plakietka",
   "悬浮胶囊": "Pływający chip",
   "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Łączy aktywne zadania i subagentów w kompaktową plakietkę w prawym górnym rogu bez zasłaniania czatu; stuknij, aby otworzyć Przegląd.",
-  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Wyświetla pływający chip statusu w prawym górnym rogu czatu; stuknij, aby rozwinąć Przegląd i zwolnić miejsce na dole."
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Wyświetla pływający chip statusu w prawym górnym rogu czatu; stuknij, aby rozwinąć Przegląd i zwolnić miejsce na dole.",
+  "目标主机已被移除，请返回后重新选择": "Host docelowy został usunięty. Wróć i wybierz inny host.",
+  "目标主机地址与网关身份不匹配，已阻止误发升级指令": "Adres hosta docelowego nie zgadza się z tożsamością bramy; zablokowano aktualizację, aby uniknąć aktualizacji niewłaściwego komputera.",
+  "确认更新并重启「%s」的 Antigravity？": "Zaktualizować i zrestartować Antigravity na „%s”?",
+  "确认更新并重启「%s」的 mgy 网关？": "Zaktualizować i zrestartować mgy Gateway na „%s”?",
+  "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": "„%s” pobierze, zweryfikuje i zrestartuje mgy Gateway. Połączenie na telefonie zostanie na chwilę przerwane i samoczynnie wznowione.",
+  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity na \"%s\" uruchomi się krótko ponownie podczas aktualizacji, a brama mobilna połączy się ponownie automatycznie."
 }

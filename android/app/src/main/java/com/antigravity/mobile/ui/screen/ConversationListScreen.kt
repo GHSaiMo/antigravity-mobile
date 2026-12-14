@@ -195,6 +195,7 @@ fun ConversationListScreen(
     var showNewConvSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var openSettingsHostUpdates by remember { mutableStateOf(false) }
+    var openSettingsHostUpdatesProfileId by remember { mutableStateOf<String?>(null) }
     val gwVersionMismatch by com.antigravity.mobile.data.service.GatewayVersionGuard.activeMismatch.collectAsState()
     val showGwVersionMismatchAlert by com.antigravity.mobile.data.service.GatewayVersionGuard.shouldPresentAlert.collectAsState()
     var showWorkspaceDrawer by remember { mutableStateOf(false) }
@@ -1513,9 +1514,11 @@ fun ConversationListScreen(
                     onRunLinkProbe = { viewModel.runLinkProbe() },
                     onThemeModeChange = { viewModel.prefs.themeMode = it },
                     openHostUpdatesDirectly = openSettingsHostUpdates,
+                    initialHostUpdatesProfileId = openSettingsHostUpdatesProfileId,
                     onCreateAutomationWithPrompt = {
                         showSettingsSheet = false
                         openSettingsHostUpdates = false
+                        openSettingsHostUpdatesProfileId = null
                         val automationCmd = com.antigravity.mobile.data.model.SlashCommandOption(
                             name = "automation",
                             title = "automation",
@@ -1533,6 +1536,7 @@ fun ConversationListScreen(
                     onHandoffGatewayUpgradeToAgent = { promptText ->
                         showSettingsSheet = false
                         openSettingsHostUpdates = false
+                        openSettingsHostUpdatesProfileId = null
                         val draftSession = viewModel.createLocalDraftSession(
                             project = ProjectItem.PURE_CHAT,
                             draftText = promptText
@@ -1542,16 +1546,19 @@ fun ConversationListScreen(
                     onUnpair = {
                         showSettingsSheet = false
                         openSettingsHostUpdates = false
+                        openSettingsHostUpdatesProfileId = null
                         onNavigateToPair()
                     },
                     onAddGateway = {
                         showSettingsSheet = false
                         openSettingsHostUpdates = false
+                        openSettingsHostUpdatesProfileId = null
                         onAddGateway()
                     },
                     onDismiss = {
                         showSettingsSheet = false
                         openSettingsHostUpdates = false
+                        openSettingsHostUpdatesProfileId = null
                         com.antigravity.mobile.data.service.GatewayVersionGuard.checkIfNeeded(
                             context = screenContext,
                             prefs = viewModel.prefs,
@@ -1603,7 +1610,19 @@ fun ConversationListScreen(
                     ) {
                         Button(
                             onClick = {
+                                val targetProfileId = activeMismatch.profileId
+                                    ?: gwStore?.profileMatchingGatewayId(activeMismatch.gatewayId)?.id
+                                    ?: gwStore?.activeProfileId
                                 com.antigravity.mobile.data.service.GatewayVersionGuard.dismissAlertForNavigation()
+                                if (targetProfileId != null && targetProfileId != gwStore?.activeProfileId) {
+                                    val convs = (uiState as? ConversationListUiState.Success)?.conversations
+                                    com.antigravity.mobile.data.service.GatewaySwitcher.switchTo(
+                                        profileId = targetProfileId,
+                                        currentConversations = convs,
+                                        showToast = true
+                                    )
+                                }
+                                openSettingsHostUpdatesProfileId = targetProfileId
                                 openSettingsHostUpdates = true
                                 showSettingsSheet = true
                             },

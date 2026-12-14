@@ -3252,5 +3252,11 @@
   "顶栏徽标": "Lencana Atas",
   "悬浮胶囊": "Chip Melayang",
   "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Gabungkan status tugas dan subagent yang berjalan ke lencana ringkas di kanan atas tanpa menutupi obrolan; ketuk untuk membuka Ringkasan.",
-  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Tampilkan chip status melayang di kanan atas area obrolan; ketuk untuk membuka Ringkasan dan melegakan ruang bawah."
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Tampilkan chip status melayang di kanan atas area obrolan; ketuk untuk membuka Ringkasan dan melegakan ruang bawah.",
+  "目标主机已被移除，请返回后重新选择": "Host target telah dihapus. Kembali dan pilih host lain.",
+  "目标主机地址与网关身份不匹配，已阻止误发升级指令": "Alamat host target tidak cocok dengan identitas gateway; pembaruan diblokir untuk mencegah pembaruan ke host yang salah.",
+  "确认更新并重启「%s」的 Antigravity？": "Perbarui dan mulai ulang Antigravity di \"%s\"?",
+  "确认更新并重启「%s」的 mgy 网关？": "Perbarui dan mulai ulang Gateway mgy di \"%s\"?",
+  "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": "\"%s\" akan mengunduh, memverifikasi, dan memulai ulang Gateway mgy. Koneksi ponsel akan tersambung kembali secara otomatis.",
+  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity di \"%s\" akan dimulai ulang sebentar selama pembaruan, dan gateway seluler akan terhubung kembali secara otomatis."
 }

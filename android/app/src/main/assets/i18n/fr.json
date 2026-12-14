@@ -3252,5 +3252,11 @@
   "顶栏徽标": "Badge haut",
   "悬浮胶囊": "Puce flottante",
   "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Regroupe tâches et sous-agents actifs dans un badge compact en haut à droite sans masquer le chat ; appuyez pour ouvrir l’aperçu.",
-  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Affiche une puce d’état flottante en haut à droite du chat ; appuyez pour déployer l’aperçu et libérer l’espace en bas."
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Affiche une puce d’état flottante en haut à droite du chat ; appuyez pour déployer l’aperçu et libérer l’espace en bas.",
+  "目标主机已被移除，请返回后重新选择": "L'hôte cible a été supprimé. Revenez en arrière et sélectionnez-en un autre.",
+  "目标主机地址与网关身份不匹配，已阻止误发升级指令": "L'adresse de l'hôte cible ne correspond pas à l'identité de la passerelle ; mise à jour bloquée pour éviter de mettre à jour le mauvais ordinateur.",
+  "确认更新并重启「%s」的 Antigravity？": "Mettre à jour et redémarrer Antigravity sur « %s » ?",
+  "确认更新并重启「%s」的 mgy 网关？": "Mettre à jour et redémarrer mgy Gateway sur « %s » ?",
+  "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": "« %s » va télécharger, vérifier et redémarrer mgy Gateway. Votre téléphone sera brièvement déconnecté puis reconnecté automatiquement.",
+  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity sur « %s » redémarrera brièvement pendant la mise à jour, puis la passerelle mobile se reconnectera automatiquement."
 }

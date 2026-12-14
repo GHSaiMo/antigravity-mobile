@@ -3252,5 +3252,11 @@
   "顶栏徽标": "Huy hiệu trên",
   "悬浮胶囊": "Thẻ nổi",
   "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Gộp trạng thái tác vụ và subagent đang chạy vào huy hiệu gọn ở góc trên phải, không che nội dung; chạm để mở bảng Tổng quan.",
-  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Hiển thị thẻ trạng thái nổi ở góc trên phải vùng trò chuyện; chạm để mở bảng Tổng quan và giải phóng không gian phía dưới."
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Hiển thị thẻ trạng thái nổi ở góc trên phải vùng trò chuyện; chạm để mở bảng Tổng quan và giải phóng không gian phía dưới.",
+  "目标主机已被移除，请返回后重新选择": "Máy chủ đích đã bị xóa. Vui lòng quay lại và chọn lại.",
+  "目标主机地址与网关身份不匹配，已阻止误发升级指令": "Địa chỉ máy chủ đích không khớp danh tính gateway; đã chặn lệnh nâng cấp để tránh cập nhật nhầm máy.",
+  "确认更新并重启「%s」的 Antigravity？": "Cập nhật và khởi động lại Antigravity trên \"%s\"?",
+  "确认更新并重启「%s」的 mgy 网关？": "Cập nhật và khởi động lại mgy Gateway trên \"%s\"?",
+  "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": "\"%s\" sẽ tải về, xác minh và khởi động lại mgy Gateway. Kết nối trên điện thoại sẽ tạm ngắt và tự động kết nối lại.",
+  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity trên \"%s\" sẽ khởi động lại trong giây lát khi cập nhật, và cổng di động sẽ tự động kết nối lại sau đó."
 }

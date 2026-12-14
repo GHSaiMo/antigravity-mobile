@@ -74,6 +74,8 @@ class ApiClient(
     private val prefs: PreferencesManager,
     private val connectionManager: ConnectionManager? = null
 ) {
+    internal val boundConnectionManager: ConnectionManager?
+        get() = connectionManager
     companion object {
         private const val MAX_MESSAGES_ETAG_ENTRIES = 16
         const val IMAGE_PREVIEW_THUMB = "thumb"
@@ -741,6 +743,7 @@ class ApiClient(
                     } else {
                         store.setActiveProfileId(profile.id)
                         E2eeCrypto.resetForGatewaySwitch(profile.e2eeRequiredHosts)
+                        GatewayVersionGuard.resetForGatewaySwitch()
                         store.runtimeCacheManager()?.switchStorageNamespace(profile.storageNamespace)
                         store.runtimeDocumentCacheManager()?.switchStorageNamespace(profile.storageNamespace)
                         prefs.applyProfile(
@@ -3126,28 +3129,37 @@ class ApiClient(
         val now = System.currentTimeMillis()
         if (!force && now - lastCompatRefreshAt < 30_000L) return@withContext Result.success(GatewayCompatStore.state.value)
         val reqEpoch = GatewayRuntimeState.epoch
+        val reqProfileId = GatewayProfileStore.sharedOrNull()?.activeProfileId
         try {
             val request = buildAuthorizedRequest("$baseUrl/gateway/status").get().build()
             client.newCall(request).await().use { response ->
                 if (!response.isSuccessful) return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
                 if (GatewayRuntimeState.epoch != reqEpoch) return@withContext Result.success(GatewayCompatStore.state.value)
                 val bodyText = response.body?.string().orEmpty()
+                val obj = runCatching { org.json.JSONObject(bodyText) }.getOrNull()
+                val gwId = obj?.optString("gateway_id")?.takeIf { it.isNotBlank() }
+                if (GatewayRuntimeState.isGatewayIdOwnedByInactiveProfile(gwId)) {
+                    return@withContext Result.failure(IllegalStateException("网关身份不匹配".loc))
+                }
                 val compat = GatewayCompat.fromStatusJson(bodyText)
                 GatewayCompatStore.update(compat)
                 var isConnected = false
                 runCatching {
-                    val obj = org.json.JSONObject(bodyText)
-                    isConnected = obj.optString("status").equals("connected", ignoreCase = true)
-                    val gwId = obj.optString("gateway_id").takeIf { it.isNotBlank() }
-                    val gwName = obj.optString("gateway_name").takeIf { it.isNotBlank() }
-                    val plat = obj.optString("platform").takeIf { it.isNotBlank() }
-                    val store = GatewayProfileStore.sharedOrNull()
-                    val activeId = store?.activeProfileId
-                    if (store != null && activeId != null) {
-                        store.backfillGatewayMetadata(activeId, gwId, gwName, plat)
-                    }
-                    if (!plat.isNullOrBlank() && prefs.gatewayPlatform != plat) {
-                        prefs.gatewayPlatform = plat
+                    if (obj != null) {
+                        isConnected = obj.optString("status").equals("connected", ignoreCase = true)
+                        val gwName = obj.optString("gateway_name").takeIf { it.isNotBlank() }
+                        val plat = obj.optString("platform").takeIf { it.isNotBlank() }
+                        val store = GatewayProfileStore.sharedOrNull()
+                        val activeId = store?.activeProfileId
+                        if (store != null && activeId != null && (reqProfileId == null || activeId == reqProfileId)) {
+                            store.backfillGatewayMetadata(activeId, gwId, gwName, plat)
+                        }
+                        if (!plat.isNullOrBlank() &&
+                            (reqProfileId == null || activeId == reqProfileId) &&
+                            prefs.gatewayPlatform != plat
+                        ) {
+                            prefs.gatewayPlatform = plat
+                        }
                     }
                 }
                 lastCompatRefreshAt = if (isConnected) System.currentTimeMillis() else 0L
@@ -3555,7 +3567,7 @@ class ApiClient(
 
     private fun currentPushLangCode(): String = DeviceTitleTargetLanguage.current().bcp47Tag
 
-    private fun buildContextRequest(url: String, context: GatewayRequestContext): Request.Builder {
+    internal fun buildContextRequest(url: String, context: GatewayRequestContext): Request.Builder {
         val builder = Request.Builder()
             .url(url)
             .header("Accept-Language", DeviceTitleTargetLanguage.current().bcp47Tag)
@@ -3570,7 +3582,7 @@ class ApiClient(
     private fun isAvoidLanNow(): Boolean =
         connectionManager?.let { !it.isDirectWifi } ?: false
 
-    private fun candidateUrlsFor(context: GatewayRequestContext): List<String> =
+    internal fun candidateUrlsFor(context: GatewayRequestContext): List<String> =
         context.candidateUrls(
             isCellular = isAvoidLanNow(),
             allowVpnLan = connectionManager?.isVpnActive == true,

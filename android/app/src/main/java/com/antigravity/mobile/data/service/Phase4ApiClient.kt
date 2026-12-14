@@ -225,36 +225,71 @@ suspend fun ApiClient.forwardLoopbackOAuthCallback(callbackUrl: String): Result<
 
 // region 4. Desktop Self-Update & Changelog
 
-suspend fun ApiClient.fetchDesktopUpdateStatus(): Result<DesktopUpdateStatus> =
-    p3Get("/gateway/desktop/update").mapCatching { json.decodeFromString(it) }
-
-suspend fun ApiClient.fetchDesktopChangelog(version: String? = null): Result<DesktopChangelogResponse> {
-    val q = if (!version.isNullOrBlank()) "?version=${urlEnc(version)}" else ""
-    return p3Get("/gateway/desktop/changelog$q").mapCatching { json.decodeFromString(it) }
-}
-
-suspend fun ApiClient.applyDesktopUpdate(): Result<DesktopApplyUpdateResponse> =
-    p3PostJson("/gateway/desktop/update/apply", buildJsonObject { put("confirm", true) })
+suspend fun ApiClient.fetchDesktopUpdateStatus(
+    baseUrlOverride: String? = null,
+    context: GatewayRequestContext? = null
+): Result<DesktopUpdateStatus> =
+    p3Get("/gateway/desktop/update", baseUrlOverride = baseUrlOverride, context = context)
         .mapCatching { json.decodeFromString(it) }
 
-suspend fun ApiClient.fetchGatewayVersion(): Result<GatewayVersionInfo> =
-    p3Get("/api/v1/version").mapCatching { json.decodeFromString(it) }
+suspend fun ApiClient.fetchDesktopChangelog(
+    version: String? = null,
+    baseUrlOverride: String? = null,
+    context: GatewayRequestContext? = null
+): Result<DesktopChangelogResponse> {
+    val q = if (!version.isNullOrBlank()) "?version=${urlEnc(version)}" else ""
+    return p3Get("/gateway/desktop/changelog$q", baseUrlOverride = baseUrlOverride, context = context)
+        .mapCatching { json.decodeFromString(it) }
+}
 
-suspend fun ApiClient.fetchGatewaySelfUpdateStatus(refresh: Boolean = false, channel: String? = null): Result<GatewaySelfUpdateStatus> {
+suspend fun ApiClient.applyDesktopUpdate(
+    baseUrlOverride: String? = null,
+    context: GatewayRequestContext? = null
+): Result<DesktopApplyUpdateResponse> =
+    p3PostJson(
+        "/gateway/desktop/update/apply",
+        buildJsonObject { put("confirm", true) },
+        baseUrlOverride = baseUrlOverride,
+        context = context
+    ).mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.fetchGatewayVersion(
+    baseUrlOverride: String? = null,
+    context: GatewayRequestContext? = null
+): Result<GatewayVersionInfo> =
+    p3Get("/api/v1/version", baseUrlOverride = baseUrlOverride, context = context)
+        .mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.fetchGatewaySelfUpdateStatus(
+    refresh: Boolean = false,
+    channel: String? = null,
+    baseUrlOverride: String? = null,
+    context: GatewayRequestContext? = null
+): Result<GatewaySelfUpdateStatus> {
     val params = mutableListOf<String>()
     if (refresh) params.add("refresh=1")
     val ch = channel?.trim().orEmpty()
     if (ch.isNotEmpty()) params.add("channel=${urlEnc(ch)}")
     val qs = if (params.isEmpty()) "" else "?${params.joinToString("&")}"
-    return p3Get("/gateway/self/update$qs").mapCatching { json.decodeFromString(it) }
+    return p3Get("/gateway/self/update$qs", baseUrlOverride = baseUrlOverride, context = context)
+        .mapCatching { json.decodeFromString(it) }
 }
 
-suspend fun ApiClient.applyGatewaySelfUpdate(channel: String? = null): Result<GatewaySelfUpdateApplyResponse> =
-    p3PostJson("/gateway/self/update/apply", buildJsonObject {
-        put("confirm", true)
-        val ch = channel?.trim().orEmpty()
-        if (ch.isNotEmpty()) put("channel", ch)
-    }).mapCatching { json.decodeFromString(it) }
+suspend fun ApiClient.applyGatewaySelfUpdate(
+    channel: String? = null,
+    baseUrlOverride: String? = null,
+    context: GatewayRequestContext? = null
+): Result<GatewaySelfUpdateApplyResponse> =
+    p3PostJson(
+        "/gateway/self/update/apply",
+        buildJsonObject {
+            put("confirm", true)
+            val ch = channel?.trim().orEmpty()
+            if (ch.isNotEmpty()) put("channel", ch)
+        },
+        baseUrlOverride = baseUrlOverride,
+        context = context
+    ).mapCatching { json.decodeFromString(it) }
 
 // endregion
 

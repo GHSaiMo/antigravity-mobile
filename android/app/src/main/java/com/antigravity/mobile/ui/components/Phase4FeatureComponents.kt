@@ -761,6 +761,7 @@ fun OAuthHybridDialog(
 fun HostUpdatesSubpageContent(
     initialDesktopStatus: DesktopUpdateStatus? = null,
     initialGatewayStatus: GatewaySelfUpdateStatus? = null,
+    targetProfileId: String? = null,
     refreshSignal: Int = 0,
     connectionManager: ConnectionManager? = null,
     prefs: PreferencesManager? = null,
@@ -772,6 +773,49 @@ fun HostUpdatesSubpageContent(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val api = ApiClient.defaultInstance
+    val gwStore = remember { GatewayProfileStore.sharedOrNull() }
+    val profiles by (gwStore?.profilesFlow?.collectAsState() ?: remember { mutableStateOf(emptyList()) })
+    val activeProfileIdState by (gwStore?.activeProfileIdFlow?.collectAsState() ?: remember { mutableStateOf<String?>(null) })
+    val hasMultipleGateways = profiles.size > 1
+    val effectiveTargetProfileId = remember(targetProfileId) {
+        targetProfileId ?: gwStore?.activeProfileId
+    }
+    val targetHostName = remember(effectiveTargetProfileId, profiles) {
+        effectiveTargetProfileId?.let { id ->
+            profiles.firstOrNull { it.id == id }?.resolvedDisplayName?.takeIf { it.isNotBlank() }
+        }
+    }
+    var pinnedBaseUrl by remember(effectiveTargetProfileId) { mutableStateOf<String?>(null) }
+
+    fun isTargetStillActive(): Boolean {
+        val tid = effectiveTargetProfileId ?: return true
+        val aid = gwStore?.activeProfileId ?: return true
+        return tid == aid
+    }
+
+    suspend fun resolveTargetRequest(
+        requireIdentityCheck: Boolean
+    ): Pair<Pair<String?, GatewayRequestContext?>?, String?> {
+        val store = gwStore
+        if (store == null || !store.hasMultipleGateways || effectiveTargetProfileId == null) {
+            return (null to null) to null
+        }
+        val targetCtx = store.requestContext(effectiveTargetProfileId)
+            ?: return null to "目标主机已被移除，请返回后重新选择".loc
+        val liveApi = ApiClient.defaultInstance
+            ?: return null to "未配置网关地址".loc
+        val (verifiedBase, err) = liveApi.resolveVerifiedContextBaseUrl(
+            context = targetCtx,
+            preferredBaseUrl = pinnedBaseUrl,
+            connectionManager = connectionManager,
+            requireIdentityCheck = requireIdentityCheck
+        )
+        if (verifiedBase == null) {
+            return null to (err ?: "连接超时".loc)
+        }
+        pinnedBaseUrl = verifiedBase
+        return (verifiedBase to targetCtx) to null
+    }
 
     var desktopStatus by remember { mutableStateOf(initialDesktopStatus) }
     var changelog by remember { mutableStateOf<String?>(null) }
@@ -803,8 +847,12 @@ fun HostUpdatesSubpageContent(
     var pollJob by remember { mutableStateOf<Job?>(null) }
     val lastKnownGwVer by com.antigravity.mobile.data.service.GatewayVersionGuard.lastKnownGatewayVersion.collectAsState()
     val activeGwMismatch by com.antigravity.mobile.data.service.GatewayVersionGuard.activeMismatch.collectAsState()
+    val targetMatchesActive = effectiveTargetProfileId == null ||
+        activeProfileIdState == null ||
+        effectiveTargetProfileId == activeProfileIdState
 
-    val effectiveGwVer = gatewayStatus?.currentVersion?.takeIf { it.isNotBlank() } ?: lastKnownGwVer.orEmpty()
+    val effectiveGwVer = gatewayStatus?.currentVersion?.takeIf { it.isNotBlank() }
+        ?: if (targetMatchesActive) lastKnownGwVer.orEmpty() else ""
     val clientVer = com.antigravity.mobile.data.service.GatewayVersionGuard.clientReleaseVersion
     val gatewayStatusMatchesSelectedChannel = gatewayStatus != null && loadedGatewayChannel == selectedGatewayChannel
     val matchedGatewayStatus = if (gatewayStatusMatchesSelectedChannel) gatewayStatus else null
@@ -813,7 +861,8 @@ fun HostUpdatesSubpageContent(
         effectiveGwVer,
         clientVer
     )
-    val knownSameCorePrereleaseBehind = activeGwMismatch?.let { m ->
+    val scopedActiveGwMismatch = if (targetMatchesActive) activeGwMismatch else null
+    val knownSameCorePrereleaseBehind = scopedActiveGwMismatch?.let { m ->
         com.antigravity.mobile.data.service.GatewayVersionGuard.normalizeVersion(m.gatewayVersion) ==
             com.antigravity.mobile.data.service.GatewayVersionGuard.normalizeVersion(effectiveGwVer) &&
             com.antigravity.mobile.data.service.GatewayVersionGuard.normalizeVersion(m.clientVersion) ==
@@ -857,10 +906,14 @@ fun HostUpdatesSubpageContent(
     fun startPollingGateway(
         previousVersion: String,
         expectedVersion: String?,
-        resumingActiveUpdate: Boolean = false
+        resumingActiveUpdate: Boolean = false,
+        initialTargetBase: String? = null,
+        initialTargetCtx: GatewayRequestContext? = null
     ) {
         pollJob?.cancel()
         pollJob = scope.launch {
+            var pollTargetBase = initialTargetBase ?: pinnedBaseUrl
+            var pollTargetCtx = initialTargetCtx
             var sawRestarting = (gatewayStatus?.state == "restarting")
             var sawActiveUpdate = resumingActiveUpdate || isApplyingGateway || (gatewayStatus?.isInProgress == true)
             var consecutiveErrors = 0
@@ -879,7 +932,12 @@ fun HostUpdatesSubpageContent(
 
                 val liveApi = ApiClient.defaultInstance
                 val pollChannel = selectedGatewayChannel
-                val res = liveApi?.fetchGatewaySelfUpdateStatus(refresh = false, channel = pollChannel)
+                val res = liveApi?.fetchGatewaySelfUpdateStatus(
+                    refresh = false,
+                    channel = pollChannel,
+                    baseUrlOverride = pollTargetBase,
+                    context = pollTargetCtx
+                )
                 if (res != null && res.isSuccess) {
                     val st = res.getOrNull() ?: continue
                     consecutiveErrors = 0
@@ -912,7 +970,9 @@ fun HostUpdatesSubpageContent(
                         isApplyingGateway = false
                         isWaitingGatewayReconnect = false
                         gatewayErrorMsg = st.error?.takeIf { it.isNotBlank() } ?: "mgy 网关更新失败".loc
-                        onStatusUpdated?.invoke(desktopStatus, st)
+                        if (isTargetStillActive()) {
+                            onStatusUpdated?.invoke(desktopStatus, st)
+                        }
                         return@launch
                     }
 
@@ -927,15 +987,26 @@ fun HostUpdatesSubpageContent(
                         } else {
                             st.stageMessage?.takeIf { it.isNotBlank() } ?: "mgy 网关更新完成".loc
                         }
-                        val refreshed = liveApi.fetchGatewaySelfUpdateStatus(refresh = true, channel = pollChannel).getOrNull()
+                        val refreshed = liveApi.fetchGatewaySelfUpdateStatus(
+                            refresh = true,
+                            channel = pollChannel,
+                            baseUrlOverride = pollTargetBase,
+                            context = pollTargetCtx
+                        ).getOrNull()
+                        val finalStatus = refreshed ?: st
                         if (refreshed != null) {
                             gatewayStatus = refreshed
                             loadedGatewayChannel = pollChannel
-                            com.antigravity.mobile.data.service.GatewayVersionGuard.observeSelfUpdateStatus(refreshed, context, prefs)
-                            onStatusUpdated?.invoke(desktopStatus, refreshed)
-                        } else {
-                            com.antigravity.mobile.data.service.GatewayVersionGuard.observeSelfUpdateStatus(st, context, prefs)
-                            onStatusUpdated?.invoke(desktopStatus, st)
+                        }
+                        if (isTargetStillActive()) {
+                            com.antigravity.mobile.data.service.GatewayVersionGuard.observeSelfUpdateStatus(
+                                status = finalStatus,
+                                context = context,
+                                prefs = prefs,
+                                expectedEpoch = GatewayRuntimeState.epoch,
+                                expectedProfileId = effectiveTargetProfileId
+                            )
+                            onStatusUpdated?.invoke(desktopStatus, finalStatus)
                         }
                         return@launch
                     }
@@ -943,8 +1014,16 @@ fun HostUpdatesSubpageContent(
                     consecutiveErrors++
                     val nowMs = SystemClock.elapsedRealtime()
                     if (errorStartedAtMs == 0L) errorStartedAtMs = nowMs
-                    if (consecutiveErrors % 3 == 0 && connectionManager != null && prefs != null) {
-                        runCatching { connectionManager.probeEndpoints(prefs) }
+                    if (consecutiveErrors % 3 == 0) {
+                        if (pollTargetCtx != null) {
+                            val (reResolved, _) = resolveTargetRequest(requireIdentityCheck = true)
+                            if (reResolved != null) {
+                                pollTargetBase = reResolved.first
+                                pollTargetCtx = reResolved.second
+                            }
+                        } else if (isTargetStillActive() && connectionManager != null && prefs != null) {
+                            runCatching { connectionManager.probeEndpoints(prefs) }
+                        }
                     }
                     if (sawRestarting || isApplyingGateway || sawActiveUpdate) {
                         isWaitingGatewayReconnect = true
@@ -973,30 +1052,60 @@ fun HostUpdatesSubpageContent(
         loadGeneration += 1
         val gen = loadGeneration
         val reqChannel = selectedGatewayChannel
+        val loadEpoch = GatewayRuntimeState.epoch
         isLoading = true
         loadJob = scope.launch {
             desktopErrorMsg = null
             gatewayErrorMsg = null
 
+            val (resolved, resolveErr) = resolveTargetRequest(requireIdentityCheck = true)
+            if (gen != loadGeneration) return@launch
+            if (resolved == null) {
+                desktopErrorMsg = resolveErr
+                gatewayErrorMsg = resolveErr
+                isLoading = false
+                return@launch
+            }
+            val (targetBase, targetCtx) = resolved
+
             val desktopJob = launch {
-                val desktopRes = api?.fetchDesktopUpdateStatus()
+                val desktopRes = api?.fetchDesktopUpdateStatus(
+                    baseUrlOverride = targetBase,
+                    context = targetCtx
+                )
                 if (gen != loadGeneration) return@launch
                 desktopRes
                     ?.onSuccess { desktopStatus = it }
                     ?.onFailure { desktopErrorMsg = it.message }
-                val changelogRes = api?.fetchDesktopChangelog()
+                val changelogRes = api?.fetchDesktopChangelog(
+                    baseUrlOverride = targetBase,
+                    context = targetCtx
+                )
                 if (gen != loadGeneration) return@launch
                 changelogRes?.onSuccess { changelog = it.markdown }
             }
             val gatewayJob = launch {
-                val gwRes = api?.fetchGatewaySelfUpdateStatus(refresh = forceGatewayRefresh, channel = reqChannel)
+                val gwRes = api?.fetchGatewaySelfUpdateStatus(
+                    refresh = forceGatewayRefresh,
+                    channel = reqChannel,
+                    baseUrlOverride = targetBase,
+                    context = targetCtx
+                )
                 if (gen != loadGeneration) return@launch
                 gwRes
                     ?.onSuccess { st ->
                         gatewayUnsupported = false
                         gatewayStatus = st
                         loadedGatewayChannel = reqChannel
-                        com.antigravity.mobile.data.service.GatewayVersionGuard.observeSelfUpdateStatus(st, context, prefs)
+                        if (isTargetStillActive()) {
+                            com.antigravity.mobile.data.service.GatewayVersionGuard.observeSelfUpdateStatus(
+                                status = st,
+                                context = context,
+                                prefs = prefs,
+                                expectedEpoch = loadEpoch,
+                                expectedProfileId = effectiveTargetProfileId
+                            )
+                        }
                         if (st.state == "failed" && !st.error.isNullOrBlank()) {
                             gatewayErrorMsg = st.error
                         }
@@ -1004,7 +1113,9 @@ fun HostUpdatesSubpageContent(
                             startPollingGateway(
                                 previousVersion = st.currentVersion.orEmpty(),
                                 expectedVersion = st.targetVersion ?: st.latestVersion,
-                                resumingActiveUpdate = true
+                                resumingActiveUpdate = true,
+                                initialTargetBase = targetBase,
+                                initialTargetCtx = targetCtx
                             )
                         }
                     }
@@ -1013,7 +1124,7 @@ fun HostUpdatesSubpageContent(
                         if (msg.contains("HTTP 404")) {
                             gatewayUnsupported = true
                             loadedGatewayChannel = null
-                            if (prefs != null) {
+                            if (isTargetStillActive() && prefs != null) {
                                 com.antigravity.mobile.data.service.GatewayVersionGuard.checkIfNeeded(context, prefs, force = false, allowAlert = false)
                             }
                         } else {
@@ -1024,7 +1135,9 @@ fun HostUpdatesSubpageContent(
             desktopJob.join()
             gatewayJob.join()
             if (gen != loadGeneration) return@launch
-            onStatusUpdated?.invoke(desktopStatus, gatewayStatus)
+            if (isTargetStillActive()) {
+                onStatusUpdated?.invoke(desktopStatus, gatewayStatus)
+            }
             isLoading = false
         }
     }
@@ -1075,7 +1188,7 @@ fun HostUpdatesSubpageContent(
         anyHasUpdate -> "发现新版本".loc
         else -> "已是最新版本".loc
     }
-    val heroSubtitle: String? = when {
+    val rawHeroSubtitle: String? = when {
         isLoading && !hasAnyLoadedData -> null
         bothFailed -> null
         isWaitingGatewayReconnect -> "mgy 网关正在重启并恢复连接，请稍候".loc
@@ -1092,6 +1205,13 @@ fun HostUpdatesSubpageContent(
         gatewayStatus != null -> "宿主机 mgy 网关已是最新版本".loc
         desktopStatus != null -> "宿主机 Antigravity 已是最新版本".loc
         else -> null
+    }
+    val heroSubtitle: String? = when {
+        hasMultipleGateways && !targetHostName.isNullOrBlank() && !rawHeroSubtitle.isNullOrBlank() ->
+            "$targetHostName · $rawHeroSubtitle"
+        hasMultipleGateways && !targetHostName.isNullOrBlank() && (isLoading || bothFailed) ->
+            targetHostName
+        else -> rawHeroSubtitle
     }
 
     val gatewayStageLabel = when {
@@ -1619,6 +1739,12 @@ fun HostUpdatesSubpageContent(
                         if (onHandoffGatewayUpgradeToAgent != null) {
                             Button(
                                 onClick = {
+                                    if (effectiveTargetProfileId != null && effectiveTargetProfileId != gwStore?.activeProfileId) {
+                                        GatewaySwitcher.switchTo(
+                                            profileId = effectiveTargetProfileId,
+                                            showToast = false
+                                        )
+                                    }
                                     val prompt = com.antigravity.mobile.data.service.GatewayVersionGuard.buildAgentUpgradePrompt(
                                         gatewayStatus = gatewayStatus,
                                         errorMessage = gatewayErrorMsg,
@@ -1700,13 +1826,23 @@ fun HostUpdatesSubpageContent(
     }
 
     if (showConfirmDesktopApply) {
+        val confirmDesktopTitle = if (hasMultipleGateways && !targetHostName.isNullOrBlank()) {
+            "确认更新并重启「%s」的 Antigravity？".loc(targetHostName)
+        } else {
+            "确认重启并更新桌面端？".loc
+        }
+        val confirmDesktopMessage = if (hasMultipleGateways && !targetHostName.isNullOrBlank()) {
+            "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。".loc(targetHostName)
+        } else {
+            "更新期间电脑端 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。".loc
+        }
         AlertDialog(
             onDismissRequest = { showConfirmDesktopApply = false },
             containerColor = colors.surface,
-            title = { Text("确认重启并更新桌面端？".loc, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            title = { Text(confirmDesktopTitle, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "更新期间电脑端 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。".loc,
+                    confirmDesktopMessage,
                     fontSize = 13.sp,
                     color = colors.textSecondary
                 )
@@ -1718,7 +1854,17 @@ fun HostUpdatesSubpageContent(
                         isApplyingDesktop = true
                         desktopErrorMsg = null
                         scope.launch {
-                            api?.applyDesktopUpdate()
+                            val (resolved, resolveErr) = resolveTargetRequest(requireIdentityCheck = true)
+                            if (resolved == null) {
+                                desktopErrorMsg = resolveErr ?: "目标主机地址与网关身份不匹配，已阻止误发升级指令".loc
+                                isApplyingDesktop = false
+                                return@launch
+                            }
+                            val (targetBase, targetCtx) = resolved
+                            api?.applyDesktopUpdate(
+                                baseUrlOverride = targetBase,
+                                context = targetCtx
+                            )
                                 ?.onSuccess { resp ->
                                     if (resp.ok) desktopResultNotice = resp.message ?: "已下发桌面端更新指令".loc
                                     else desktopErrorMsg = resp.error ?: "触发更新失败".loc
@@ -1741,13 +1887,23 @@ fun HostUpdatesSubpageContent(
     }
 
     if (showConfirmGatewayApply) {
+        val confirmGatewayTitle = if (hasMultipleGateways && !targetHostName.isNullOrBlank()) {
+            "确认更新并重启「%s」的 mgy 网关？".loc(targetHostName)
+        } else {
+            "确认更新并重启 mgy 网关？".loc
+        }
+        val confirmGatewayMessage = if (hasMultipleGateways && !targetHostName.isNullOrBlank()) {
+            "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。".loc(targetHostName)
+        } else {
+            "电脑端将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。".loc
+        }
         AlertDialog(
             onDismissRequest = { showConfirmGatewayApply = false },
             containerColor = colors.surface,
-            title = { Text("确认更新并重启 mgy 网关？".loc, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            title = { Text(confirmGatewayTitle, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "电脑端将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。".loc,
+                    confirmGatewayMessage,
                     fontSize = 13.sp,
                     color = colors.textSecondary
                 )
@@ -1762,10 +1918,26 @@ fun HostUpdatesSubpageContent(
                         val prevVer = gatewayStatus?.currentVersion.orEmpty()
                         val expectedVer = matchedGatewayStatus?.latestVersion
                         scope.launch {
-                            api?.applyGatewaySelfUpdate(channel = selectedGatewayChannel)
+                            val (resolved, resolveErr) = resolveTargetRequest(requireIdentityCheck = true)
+                            if (resolved == null) {
+                                isApplyingGateway = false
+                                gatewayErrorMsg = resolveErr ?: "目标主机地址与网关身份不匹配，已阻止误发升级指令".loc
+                                return@launch
+                            }
+                            val (targetBase, targetCtx) = resolved
+                            api?.applyGatewaySelfUpdate(
+                                channel = selectedGatewayChannel,
+                                baseUrlOverride = targetBase,
+                                context = targetCtx
+                            )
                                 ?.onSuccess { resp ->
                                     if (resp.ok) {
-                                        startPollingGateway(previousVersion = prevVer, expectedVersion = expectedVer)
+                                        startPollingGateway(
+                                            previousVersion = prevVer,
+                                            expectedVersion = expectedVer,
+                                            initialTargetBase = targetBase,
+                                            initialTargetCtx = targetCtx
+                                        )
                                     } else {
                                         isApplyingGateway = false
                                         gatewayErrorMsg = resp.error ?: "触发 mgy 网关更新失败".loc

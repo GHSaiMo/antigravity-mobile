@@ -3252,5 +3252,11 @@
   "顶栏徽标": "Insignia superior",
   "悬浮胶囊": "Chip flotante",
   "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Integra tareas y subagentes activos en una insignia compacta en la barra superior sin cubrir el chat; toca para abrir el panel de Resumen.",
-  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Muestra un chip flotante de estado en la esquina superior derecha del chat; toca para abrir el Resumen y liberar espacio inferior."
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Muestra un chip flotante de estado en la esquina superior derecha del chat; toca para abrir el Resumen y liberar espacio inferior.",
+  "目标主机已被移除，请返回后重新选择": "El equipo de destino fue eliminado. Vuelve atrás y selecciona otro.",
+  "目标主机地址与网关身份不匹配，已阻止误发升级指令": "La dirección del equipo de destino no coincide con la identidad del gateway; se bloqueó la actualización para evitar actualizar el equipo equivocado.",
+  "确认更新并重启「%s」的 Antigravity？": "¿Actualizar y reiniciar Antigravity en \"%s\"?",
+  "确认更新并重启「%s」的 mgy 网关？": "¿Actualizar y reiniciar el Gateway mgy en \"%s\"?",
+  "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": "\"%s\" descargará, verificará y reiniciará el Gateway mgy. La conexión móvil se reconectará brevemente de forma automática.",
+  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity en \"%s\" se reiniciará brevemente durante la actualización y la puerta de enlace móvil se volverá a conectar automáticamente."
 }

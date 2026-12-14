@@ -49,17 +49,72 @@ object GatewayRuntimeState {
 
     fun profile(id: String): GatewayProfile? = profilesMap[id]
 
-    fun isGatewayIdOwnedByInactiveProfile(rawGatewayId: String?): Boolean {
+    fun isGatewayIdOwnedByOtherProfile(rawGatewayId: String?, excludingProfileId: String?): Boolean {
         val target = rawGatewayId?.trim()?.takeIf { it.isNotEmpty() } ?: return false
-        val aid = activeProfileId ?: return false
         if (profilesMap.size <= 1) return false
-        val active = profilesMap[aid]
-        if (active != null && (active.gatewayId == target || active.id == target)) {
-            return false
+        if (!excludingProfileId.isNullOrBlank()) {
+            val excluded = profilesMap[excludingProfileId]
+            if (excluded != null && (excluded.gatewayId == target || excluded.id == target)) {
+                return false
+            }
         }
         return profilesMap.entries.any { (pid, prof) ->
-            pid != aid && (prof.gatewayId == target || prof.id == target)
+            pid != excludingProfileId && (prof.gatewayId == target || prof.id == target)
         }
+    }
+
+    fun isGatewayIdOwnedByInactiveProfile(rawGatewayId: String?): Boolean {
+        val aid = activeProfileId ?: return false
+        return isGatewayIdOwnedByOtherProfile(rawGatewayId, excludingProfileId = aid)
+    }
+
+    fun isOriginOwnedByOtherProfile(rawUrl: String?, excludingProfileId: String?): Boolean {
+        val targetOrigin = originKey(rawUrl) ?: return false
+        if (profilesMap.size <= 1) return false
+        if (!excludingProfileId.isNullOrBlank()) {
+            val excluded = profilesMap[excludingProfileId]
+            if (excluded != null && profileOwnsOrigin(excluded, targetOrigin)) {
+                return false
+            }
+        }
+        return profilesMap.entries.any { (pid, prof) ->
+            pid != excludingProfileId && profileOwnsOrigin(prof, targetOrigin)
+        }
+    }
+
+    fun isOriginOwnedByInactiveProfile(rawUrl: String?): Boolean {
+        val aid = activeProfileId ?: return false
+        return isOriginOwnedByOtherProfile(rawUrl, excludingProfileId = aid)
+    }
+
+    internal fun originKey(rawUrl: String?): String? {
+        val clean = rawUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return null
+        val uri = try {
+            java.net.URI(if (!clean.contains("://")) "http://$clean" else clean)
+        } catch (_: Exception) {
+            return null
+        }
+        val scheme = uri.scheme?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        val host = uri.host?.trim('[', ']')?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        val port = when {
+            uri.port > 0 -> uri.port
+            scheme == "https" || scheme == "wss" -> 443
+            scheme == "http" || scheme == "ws" -> 80
+            else -> -1
+        }
+        val formattedHost = if (host.contains(':')) "[$host]" else host
+        return if (port > 0) "$scheme://$formattedHost:$port" else "$scheme://$formattedHost"
+    }
+
+    private fun profileOwnsOrigin(profile: GatewayProfile, targetOrigin: String): Boolean {
+        val candidates = listOf(
+            profile.gatewayBaseUrl,
+            profile.primaryCloudUrl,
+            profile.lanServerUrl,
+            profile.relayServerUrl,
+            profile.customServerUrl
+        )
+        return candidates.any { originKey(it) == targetOrigin }
     }
 
     fun allProfilesSnapshot(): List<GatewayProfile> = profilesMap.values.toList()

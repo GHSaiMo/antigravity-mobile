@@ -77,6 +77,7 @@ object GatewaySwitcher {
         // 3. Tear down active transport / WebSocket / endpoint probing state.
         store.runtimeWsClient()?.disconnect(intentional = true)
         store.runtimeConnectionManager()?.resetForGatewaySwitch()
+        GatewayVersionGuard.resetForGatewaySwitch()
 
         // 4. Commit active profile & swap E2EE / Cache / Prefs namespaces atomically.
         store.setActiveProfileId(target.id)

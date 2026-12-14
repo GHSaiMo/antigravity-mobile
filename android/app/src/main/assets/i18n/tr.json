@@ -3252,5 +3252,11 @@
   "顶栏徽标": "Üst Rozet",
   "悬浮胶囊": "Yüzen Çip",
   "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Çalışan görev ve alt ajan durumunu üst sağdaki kompakt rozette birleştirir, sohbeti kapatmaz; Genel Bakış paneli için dokunun.",
-  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Sohbet alanının sağ üst köşesinde yüzen durum çipi gösterir; Genel Bakış panelini açmak ve alt alanı boş tutmak için dokunun."
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Sohbet alanının sağ üst köşesinde yüzen durum çipi gösterir; Genel Bakış panelini açmak ve alt alanı boş tutmak için dokunun.",
+  "目标主机已被移除，请返回后重新选择": "Hedef ana bilgisayar kaldırıldı. Geri dönüp başka bir ana bilgisayar seçin.",
+  "目标主机地址与网关身份不匹配，已阻止误发升级指令": "Hedef ana bilgisayar adresi ağ geçidi kimliğiyle eşleşmiyor; yanlış ana bilgisayarın güncellenmesini önlemek için yükseltme engellendi.",
+  "确认更新并重启「%s」的 Antigravity？": "\"%s\" üzerindeki Antigravity güncellenip yeniden başlatılsın mı?",
+  "确认更新并重启「%s」的 mgy 网关？": "\"%s\" üzerindeki mgy Gateway güncellenip yeniden başlatılsın mı?",
+  "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": "\"%s\" en son mgy Gateway sürümünü indirip doğrulayacak ve yeniden başlatacaktır. Mobil bağlantı kısa süre kesilip otomatik yeniden bağlanacaktır.",
+  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Güncelleme sırasında \"%s\" üzerindeki Antigravity kısa süreliğine yeniden başlatılacak ve mobil ağ geçidi otomatik olarak yeniden bağlanacaktır."
 }

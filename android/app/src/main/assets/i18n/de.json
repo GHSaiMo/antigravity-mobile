@@ -3252,5 +3252,11 @@
   "顶栏徽标": "Top-Badge",
   "悬浮胶囊": "Schwebe-Chip",
   "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。": "Bündelt laufende Tasks und Subagenten als kompaktes Badge oben rechts ohne den Chat zu verdecken; tippen öffnet die Übersicht.",
-  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Zeigt einen schwebenden Status-Chip oben rechts im Chatbereich; tippen öffnet die Übersicht und hält den unteren Bereich frei."
+  "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。": "Zeigt einen schwebenden Status-Chip oben rechts im Chatbereich; tippen öffnet die Übersicht und hält den unteren Bereich frei.",
+  "目标主机已被移除，请返回后重新选择": "Der Ziel-Host wurde entfernt. Bitte gehe zurück und wähle erneut.",
+  "目标主机地址与网关身份不匹配，已阻止误发升级指令": "Ziel-Host-Adresse stimmt nicht mit der Gateway-Identität überein; Update blockiert, um ein versehentliches Upgrade eines falschen Hosts zu verhindern.",
+  "确认更新并重启「%s」的 Antigravity？": "Antigravity auf „%s“ aktualisieren und neu starten?",
+  "确认更新并重启「%s」的 mgy 网关？": "mgy-Gateway auf „%s“ aktualisieren und neu starten?",
+  "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": "„%s“ lädt das neueste mgy-Gateway, prüft es und startet neu. Die Verbindung auf dem iPhone wird kurz unterbrochen und automatisch wiederhergestellt.",
+  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity auf \"%s\" wird während des Updates kurz neu gestartet; das mobile Gateway verbindet sich danach automatisch wieder."
 }
