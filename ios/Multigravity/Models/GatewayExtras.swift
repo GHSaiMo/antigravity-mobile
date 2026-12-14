@@ -1462,26 +1462,87 @@ public enum WorkflowTemplateDefaults {
         return Array(sorted.prefix(limit))
     }
 
-    /// 为斜杠命令匹配安全的默认图标与非洋红主题色（遵守禁用洋红色系规范）。
+    public static let slashIconPrefix = "slash:"
+
+    /// 从 Workflow 模板的 `icon` 字段提取对应的斜杠图标键（例如 `"slash:swarm_bee"` -> `"swarm_bee"`），无效或普通图标返回 nil。
+    public static func slashIconKey(from iconKey: String) -> String? {
+        let trimmed = iconKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.lowercased().hasPrefix(slashIconPrefix) else { return nil }
+        let raw = String(trimmed.dropFirst(slashIconPrefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+        if raw.caseInsensitiveCompare("swarm_bee") == .orderedSame ||
+           raw.caseInsensitiveCompare("hub") == .orderedSame {
+            return "swarm_bee"
+        }
+        if SlashCommandIconCatalog.svgPaths[raw] != nil {
+            return raw
+        }
+        let lower = raw.lowercased()
+        if SlashCommandIconCatalog.svgPaths[lower] != nil {
+            return lower
+        }
+        return nil
+    }
+
+    /// 将斜杠命令转换为 Workflow 模板可持久化的图标键（直接采用该命令在斜杠菜单中的真实图标，如 `/swarm` -> `"slash:swarm_bee"`）。
+    public static func slashWorkflowIconKey(for command: SlashCommandOption) -> String {
+        let lower = command.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower == "workflow" && command.kind.lowercased() != "skill" {
+            return "workflow"
+        }
+        let resolved = SlashCommandIconCatalog.resolveIcon(
+            name: command.name,
+            icon: command.icon,
+            kind: command.kind
+        )
+        return "\(slashIconPrefix)\(resolved)"
+    }
+
+    /// 根据模板正文开头的 `/<cmd>` 推导对应的斜杠图标键（离线/未拉全量命令时仍可命中内置系统斜杠图标）。
+    public static func leadingSlashIconKey(
+        from templatePrompt: String,
+        availableCommands: [SlashCommandOption] = []
+    ) -> String? {
+        if let extracted = extractLeadingSlashCommands(from: templatePrompt, availableCommands: availableCommands),
+           let first = extracted.commands.first {
+            let key = slashWorkflowIconKey(for: first)
+            return slashIconKey(from: key) != nil ? key : nil
+        }
+        let trimmedStart = templatePrompt.drop(while: { $0.isWhitespace })
+        guard trimmedStart.hasPrefix("/") else { return nil }
+        let token = String(trimmedStart.dropFirst().prefix(while: { !$0.isWhitespace }))
+        let lower = token.lowercased()
+        guard !lower.isEmpty, !lower.contains("/"), lower != "workflow" else { return nil }
+        if let sysIcon = SlashCommandIconCatalog.defaultSystemIcons[lower] {
+            return "\(slashIconPrefix)\(sysIcon)"
+        }
+        return nil
+    }
+
+    /// 为斜杠命令匹配对应的真实斜杠图标与非洋红主题色（遵守禁用洋红色系规范）。
     public static func recommendedStyle(for command: SlashCommandOption) -> (icon: String, color: String) {
         let lower = command.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        switch lower {
-        case "btw": return ("sparkles", "indigo")
-        case "plan", "grill-me": return ("checklist", "blue")
-        case "goal", "boost": return ("bolt", "orange")
-        case "compact": return ("pipeline", "teal")
-        case "schedule", "automation": return ("pipeline", "teal")
-        case "browser": return ("search", "blue")
-        case "learn": return ("doc", "green")
-        case "swarm", "teamwork", "workflow": return ("workflow", "indigo")
-        default:
-            return command.kind.lowercased() == "skill" ? ("code", "teal") : ("bolt", "indigo")
-        }
+        let icon = slashWorkflowIconKey(for: command)
+        let color: String = {
+            switch lower {
+            case "btw": return "indigo"
+            case "plan", "grill-me": return "blue"
+            case "goal", "boost", "swarm": return "orange"
+            case "compact", "schedule", "automation": return "teal"
+            case "browser": return "blue"
+            case "learn": return "green"
+            case "teamwork", "workflow": return "indigo"
+            default:
+                return command.kind.lowercased() == "skill" ? "teal" : "indigo"
+            }
+        }()
+        return (icon, color)
     }
 
     /// 编辑页点击常用斜杠胶囊或「全部斜杠」条目后更新表单状态：
-    /// - 新增且标题/正文均为空时：自动填标题、简介、正文 `/<name>`、推荐图标/主题色并开启「加入长按快捷菜单」；
-    /// - 已有标题/正文或编辑已有模板时：保留元信息，仅在正文前置插入 `/<name>`（若已在开头则去重不重复插）。
+    /// - 新增且标题/正文均为空时：自动填标题、简介、正文 `/<name>`、对应斜杠图标/主题色并开启「加入长按快捷菜单」；
+    /// - 新增且仅填了标题/简介（正文为空且图标仍为默认 `workflow`）时：在填入 `/<name>` 的同时顺手切换为对应斜杠图标；
+    /// - 已有正文或编辑已有模板时：保留元信息，仅在正文前置插入 `/<name>`（若已在开头则去重不重复插）。
     public static func applyQuickSlashToDraft(
         command: SlashCommandOption,
         isNew: Bool,
@@ -1503,6 +1564,7 @@ public enum WorkflowTemplateDefaults {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedPrompt = templatePrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let isPristineNew = isNew && trimmedTitle.isEmpty && (trimmedPrompt.isEmpty || trimmedPrompt == "/workflow 请使用 run_workflow")
+        let style = recommendedStyle(for: command)
 
         if isPristineNew {
             let autoTitle: String = {
@@ -1514,7 +1576,6 @@ public enum WorkflowTemplateDefaults {
                 let d = command.description.trimmingCharacters(in: .whitespacesAndNewlines)
                 return d.isEmpty ? slashToken : d
             }()
-            let style = recommendedStyle(for: command)
             return WorkflowTemplateRecord(
                 id: id,
                 title: autoTitle,
@@ -1544,12 +1605,16 @@ public enum WorkflowTemplateDefaults {
             return "\(slashToken) \(trimmedPrompt)"
         }()
 
+        let shouldAdoptStyle = isNew && trimmedPrompt.isEmpty && icon == "workflow"
+        let nextIcon = shouldAdoptStyle ? style.icon : icon
+        let nextColor = (shouldAdoptStyle && color == "indigo") ? style.color : color
+
         return WorkflowTemplateRecord(
             id: id,
             title: title,
             subtitle: subtitle,
-            icon: icon,
-            color: color,
+            icon: nextIcon,
+            color: nextColor,
             templatePrompt: nextPrompt,
             inQuickMenu: inQuickMenu
         )

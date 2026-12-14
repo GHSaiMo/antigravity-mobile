@@ -141,3 +141,56 @@ func TestHandleWorkflowTemplates_Validation(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleWorkflowTemplates_PreservesSlashIcons(t *testing.T) {
+	tmpDir := testutil.TempHome(t)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpDir)
+
+	p := &Proxy{}
+	payload := map[string]interface{}{
+		"templates": []WorkflowTemplate{
+			{
+				ID:             "wf_swarm",
+				Title:          "swarm",
+				Subtitle:       "Run a swarm of parallel agents",
+				Icon:           "slash:swarm_bee",
+				Color:          "orange",
+				TemplatePrompt: "/swarm",
+				InQuickMenu:    true,
+			},
+			{
+				ID:             "wf_btw",
+				Title:          "旁路提问",
+				Icon:           "slash:chat_add_on",
+				Color:          "indigo",
+				TemplatePrompt: "/btw",
+				InQuickMenu:    true,
+			},
+		},
+	}
+	body, _ := json.Marshal(payload)
+	putRec := httptest.NewRecorder()
+	p.ServeHTTP(putRec, httptest.NewRequest(http.MethodPut, "/gateway/workflow-templates", bytes.NewReader(body)))
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, want 200: %s", putRec.Code, putRec.Body.String())
+	}
+
+	getRec := httptest.NewRecorder()
+	p.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/gateway/workflow-templates", nil))
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200: %s", getRec.Code, getRec.Body.String())
+	}
+	var got WorkflowTemplatesResponse
+	if err := json.Unmarshal(getRec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode GET: %v", err)
+	}
+	if len(got.Templates) != 2 {
+		t.Fatalf("len(templates) = %d, want 2", len(got.Templates))
+	}
+	if got.Templates[0].Icon != "slash:swarm_bee" || got.Templates[0].Color != "orange" {
+		t.Fatalf("swarm template icon/color altered: %+v", got.Templates[0])
+	}
+	if got.Templates[1].Icon != "slash:chat_add_on" {
+		t.Fatalf("btw template icon altered: %+v", got.Templates[1])
+	}
+}

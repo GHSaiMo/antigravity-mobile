@@ -1223,16 +1223,24 @@ struct LaunchpadSVGIconView: View {
     var size: CGFloat = 15
 
     var body: some View {
-        LaunchpadSVGShape(iconKey: iconKey)
-            .stroke(
-                tint,
-                style: StrokeStyle(
-                    lineWidth: max(1.45, size * (1.9 / 24.0)),
-                    lineCap: .round,
-                    lineJoin: .round
-                )
+        if iconKey.hasPrefix("wf:slash:") {
+            WorkflowVectorIconView(
+                iconKey: String(iconKey.dropFirst(3)),
+                size: size,
+                color: tint
             )
-            .frame(width: size, height: size)
+        } else {
+            LaunchpadSVGShape(iconKey: iconKey)
+                .stroke(
+                    tint,
+                    style: StrokeStyle(
+                        lineWidth: max(1.45, size * (1.9 / 24.0)),
+                        lineCap: .round,
+                        lineJoin: .round
+                    )
+                )
+                .frame(width: size, height: size)
+        }
     }
 }
 

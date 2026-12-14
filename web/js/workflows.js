@@ -146,8 +146,91 @@ const workflowState = {
 
 let webWorkflowPickerState = null;
 
+const WORKFLOW_SLASH_ICON_PREFIX = "slash:";
+const WORKFLOW_KNOWN_SLASH_ICON_KEYS = new Set([
+  "swarm_bee",
+  "forum",
+  "code_blocks",
+  "ballot",
+  "timer",
+  "collapse_all",
+  "schedule",
+  "language",
+  "graph_2",
+  "lightbulb_2",
+  "bolt",
+  "code",
+  "chat_add_on"
+]);
+
+function extractWorkflowSlashIconKey(iconKey) {
+  const trimmed = String(iconKey || "").trim();
+  if (!trimmed.toLowerCase().startsWith(WORKFLOW_SLASH_ICON_PREFIX)) return null;
+  const raw = trimmed.slice(WORKFLOW_SLASH_ICON_PREFIX.length).trim();
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  if (lower === "swarm_bee" || lower === "hub") return "swarm_bee";
+  if (typeof SLASH_ICON_PATHS !== "undefined") {
+    if (SLASH_ICON_PATHS[raw]) return raw;
+    if (SLASH_ICON_PATHS[lower]) return lower;
+  }
+  if (WORKFLOW_KNOWN_SLASH_ICON_KEYS.has(lower)) return lower;
+  return null;
+}
+
+function workflowSlashIconLabel(slashKey) {
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  switch (slashKey) {
+    case "swarm_bee": return "/swarm";
+    case "chat_add_on": return "/btw";
+    case "ballot": return "/plan";
+    case "forum": return "/grill-me";
+    case "timer": return "/goal";
+    case "collapse_all": return "/compact";
+    case "schedule": return "/automation";
+    case "language": return "/browser";
+    case "graph_2": return "/teamwork";
+    case "lightbulb_2": return "/learn";
+    case "bolt": return "/boost";
+    case "code_blocks": return tr("技能");
+    default: return tr("系统");
+  }
+}
+
+function slashWorkflowIconKeyForCommand(cmd) {
+  const name = String(cmd?.name || "").trim();
+  const lower = name.toLowerCase();
+  const kind = String(cmd?.kind || "").toLowerCase();
+  if (lower === "workflow" && kind !== "skill") return "workflow";
+  if (typeof resolveSlashCommandIcon === "function") {
+    const resolved = resolveSlashCommandIcon(name, cmd?.icon, cmd?.kind);
+    return `${WORKFLOW_SLASH_ICON_PREFIX}${resolved}`;
+  }
+  if (lower === "swarm") return `${WORKFLOW_SLASH_ICON_PREFIX}swarm_bee`;
+  return kind === "skill" ? `${WORKFLOW_SLASH_ICON_PREFIX}code_blocks` : `${WORKFLOW_SLASH_ICON_PREFIX}code`;
+}
+
+function leadingSlashIconKeyFromPrompt(templatePrompt, availableCommands) {
+  const extracted = extractLeadingSlashCommandsFromWorkflow(templatePrompt, availableCommands);
+  if (extracted && extracted.commands.length > 0) {
+    const key = slashWorkflowIconKeyForCommand(extracted.commands[0]);
+    return extractWorkflowSlashIconKey(key) ? key : null;
+  }
+  const trimmedStart = String(templatePrompt || "").replace(/^\s+/, "");
+  if (!trimmedStart.startsWith("/")) return null;
+  const match = /^\/([^\s]+)/.exec(trimmedStart);
+  const lower = match ? match[1].toLowerCase() : "";
+  if (!lower || lower.includes("/") || lower === "workflow") return null;
+  if (typeof DEFAULT_SYSTEM_SLASH_ICONS !== "undefined" && DEFAULT_SYSTEM_SLASH_ICONS[lower]) {
+    return `${WORKFLOW_SLASH_ICON_PREFIX}${DEFAULT_SYSTEM_SLASH_ICONS[lower]}`;
+  }
+  return null;
+}
+
 function normalizeWorkflowIconKey(iconKey) {
   if (iconKey === "star") return "build";
+  const slashKey = extractWorkflowSlashIconKey(iconKey);
+  if (slashKey) return `${WORKFLOW_SLASH_ICON_PREFIX}${slashKey}`;
   return WORKFLOW_ICON_CATALOG.some((ic) => ic.key === iconKey) ? iconKey : "workflow";
 }
 
@@ -178,6 +261,10 @@ function workflowColorHex(colorKey) {
 
 function workflowIconSvg(iconKey, size = 18) {
   const resolved = normalizeWorkflowIconKey(iconKey);
+  const slashKey = extractWorkflowSlashIconKey(resolved);
+  if (slashKey && typeof renderSlashCommandIconSvg === "function") {
+    return renderSlashCommandIconSvg(slashKey === "swarm_bee" ? "swarm" : "", slashKey, null, size);
+  }
   const entry = WORKFLOW_ICON_CATALOG.find((ic) => ic.key === resolved) || WORKFLOW_ICON_CATALOG[0];
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="${entry.path}"></path></svg>`;
 }
@@ -464,17 +551,16 @@ function getWorkflowQuickSlashCandidates(commands, localUsageCounts = {}, limit 
 
 function recommendedWorkflowStyleForSlash(cmd) {
   const lower = String(cmd?.name || "").trim().toLowerCase();
-  if (lower === "btw") return { icon: "sparkles", color: "indigo" };
-  if (lower === "plan" || lower === "grill-me") return { icon: "checklist", color: "blue" };
-  if (lower === "goal" || lower === "boost") return { icon: "bolt", color: "orange" };
-  if (lower === "compact") return { icon: "pipeline", color: "teal" };
-  if (lower === "schedule" || lower === "automation") return { icon: "pipeline", color: "teal" };
-  if (lower === "browser") return { icon: "search", color: "blue" };
-  if (lower === "learn") return { icon: "doc", color: "green" };
-  if (lower === "swarm" || lower === "teamwork" || lower === "workflow") return { icon: "workflow", color: "indigo" };
-  return String(cmd?.kind || "").toLowerCase() === "skill"
-    ? { icon: "code", color: "teal" }
-    : { icon: "bolt", color: "indigo" };
+  const icon = slashWorkflowIconKeyForCommand(cmd);
+  let color;
+  if (lower === "btw") color = "indigo";
+  else if (lower === "plan" || lower === "grill-me" || lower === "browser") color = "blue";
+  else if (lower === "goal" || lower === "boost" || lower === "swarm") color = "orange";
+  else if (lower === "compact" || lower === "schedule" || lower === "automation") color = "teal";
+  else if (lower === "learn") color = "green";
+  else if (lower === "teamwork" || lower === "workflow") color = "indigo";
+  else color = String(cmd?.kind || "").toLowerCase() === "skill" ? "teal" : "indigo";
+  return { icon, color };
 }
 
 function applyQuickSlashToWorkflowDraft(cmd, draft, isNew) {
@@ -487,6 +573,7 @@ function applyQuickSlashToWorkflowDraft(cmd, draft, isNew) {
     Boolean(isNew) &&
     !trimmedTitle &&
     (!trimmedPrompt || trimmedPrompt === "/workflow 请使用 run_workflow");
+  const style = recommendedWorkflowStyleForSlash(cmd);
 
   if (isPristineNew) {
     const tr = (s) => (typeof t === "function" ? t(s) : s);
@@ -495,7 +582,6 @@ function applyQuickSlashToWorkflowDraft(cmd, draft, isNew) {
         ? tr("旁路提问")
         : String(cmd?.title || "").trim() || slashToken;
     const autoSubtitle = String(cmd?.description || "").trim() || slashToken;
-    const style = recommendedWorkflowStyleForSlash(cmd);
     return {
       ...draft,
       title: autoTitle,
@@ -518,8 +604,11 @@ function applyQuickSlashToWorkflowDraft(cmd, draft, isNew) {
       (lowerPrompt.startsWith(lowerToken) && /\s/.test(trimmedPrompt.charAt(slashToken.length)));
     nextPrompt = alreadyLeading ? draft.templatePrompt : `${slashToken} ${trimmedPrompt}`;
   }
+  const shouldAdoptStyle = Boolean(isNew) && !trimmedPrompt && normalizeWorkflowIconKey(draft.icon) === "workflow";
   return {
     ...draft,
+    icon: shouldAdoptStyle ? style.icon : draft.icon,
+    color: shouldAdoptStyle && draft.color === "indigo" ? style.color : draft.color,
     templatePrompt: nextPrompt,
   };
 }
@@ -646,16 +735,44 @@ function renderWorkflowHeader() {
   }
 }
 
+function getDisplayedWorkflowIcons(draft, availableSlashes) {
+  const dynamicKeys = [];
+  const currentSlash = extractWorkflowSlashIconKey(draft?.icon);
+  if (currentSlash) {
+    dynamicKeys.push(`${WORKFLOW_SLASH_ICON_PREFIX}${currentSlash}`);
+  }
+  const promptSlash = leadingSlashIconKeyFromPrompt(draft?.templatePrompt, availableSlashes);
+  if (promptSlash && !dynamicKeys.includes(promptSlash)) {
+    dynamicKeys.push(promptSlash);
+  }
+  if (!dynamicKeys.length) return WORKFLOW_ICON_CATALOG;
+  const prefix = dynamicKeys
+    .map((fullKey) => {
+      const sk = extractWorkflowSlashIconKey(fullKey);
+      return sk ? { key: fullKey, label: workflowSlashIconLabel(sk) } : null;
+    })
+    .filter(Boolean);
+  return [...prefix, ...WORKFLOW_ICON_CATALOG];
+}
+
 function renderWorkflowForm(body) {
   const draft = workflowState.formMode.item;
-  const resolvedIcon = normalizeWorkflowIconKey(draft.icon);
-  const iconButtons = WORKFLOW_ICON_CATALOG.map((ic) => {
-    const selected = resolvedIcon === ic.key;
+  const availableSlashes = typeof slashState !== "undefined" && Array.isArray(slashState?.commands)
+    ? slashState.commands
+    : [];
+  const buildIconGridHtml = () => {
+    const resolvedIcon = normalizeWorkflowIconKey(draft.icon);
     const colorHex = workflowColorHex(draft.color);
-    return `<button type="button" class="wf-icon-opt ${selected ? "selected" : ""}" data-wf-icon="${ic.key}" title="${ic.label}" style="${selected ? `color:${colorHex};border-color:${colorHex};background:${colorHex}20;` : ""}">
+    return getDisplayedWorkflowIcons(draft, availableSlashes)
+      .map((ic) => {
+        const selected = resolvedIcon === ic.key;
+        return `<button type="button" class="wf-icon-opt ${selected ? "selected" : ""}" data-wf-icon="${escapeHtml(ic.key)}" title="${escapeHtml(ic.label)}" style="${selected ? `color:${colorHex};border-color:${colorHex};background:${colorHex}20;` : ""}">
       ${workflowIconSvg(ic.key, 17)}
     </button>`;
-  }).join("");
+      })
+      .join("");
+  };
+  const iconButtons = buildIconGridHtml();
 
   const colorDots = WORKFLOW_COLOR_CATALOG.map((c) => {
     const selected = draft.color === c.key;
@@ -667,9 +784,6 @@ function renderWorkflowForm(body) {
     : "";
 
   const tr = (s) => (typeof t === "function" ? t(s) : s);
-  const availableSlashes = typeof slashState !== "undefined" && Array.isArray(slashState?.commands)
-    ? slashState.commands
-    : [];
   const localSlashCounts = typeof _loadLocalSlashUsage === "function" ? _loadLocalSlashUsage() : {};
   const quickSlashes = getWorkflowQuickSlashCandidates(availableSlashes, localSlashCounts, 6);
   const slashIcon = (c, size = 12) =>
@@ -746,8 +860,27 @@ function renderWorkflowForm(body) {
   body.querySelector("#wf-input-quick")?.addEventListener("change", (e) => {
     workflowState.formMode.item.inQuickMenu = Boolean(e.target.checked);
   });
+  const bindIconGridButtons = () => {
+    body.querySelectorAll(".wf-icon-opt").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        workflowState.formMode.item.icon = btn.dataset.wfIcon;
+        renderWorkflowSheet();
+      });
+    });
+  };
+  let lastLeadingSlashIcon = leadingSlashIconKeyFromPrompt(draft.templatePrompt, availableSlashes);
+
   body.querySelector("#wf-input-prompt")?.addEventListener("input", (e) => {
     workflowState.formMode.item.templatePrompt = e.target.value;
+    const nextLeadingSlashIcon = leadingSlashIconKeyFromPrompt(e.target.value, availableSlashes);
+    if (nextLeadingSlashIcon !== lastLeadingSlashIcon) {
+      lastLeadingSlashIcon = nextLeadingSlashIcon;
+      const gridEl = body.querySelector(".wf-icon-grid");
+      if (gridEl) {
+        gridEl.innerHTML = buildIconGridHtml();
+        bindIconGridButtons();
+      }
+    }
   });
   body.querySelectorAll(".wf-quick-slash-chip").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -760,12 +893,7 @@ function renderWorkflowForm(body) {
     triggerHaptic("light");
     openWorkflowAllSlashPicker(applySlashToCurrentForm);
   });
-  body.querySelectorAll(".wf-icon-opt").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      workflowState.formMode.item.icon = btn.dataset.wfIcon;
-      renderWorkflowSheet();
-    });
-  });
+  bindIconGridButtons();
   body.querySelectorAll(".wf-color-opt").forEach((btn) => {
     btn.addEventListener("click", () => {
       workflowState.formMode.item.color = btn.dataset.wfColor;

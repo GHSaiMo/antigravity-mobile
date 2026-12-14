@@ -107,7 +107,28 @@ enum WorkflowTemplateStyle {
 
     static func normalizedIconKey(_ key: String) -> String {
         if key == "star" { return "build" }
+        if let slashKey = WorkflowTemplateDefaults.slashIconKey(from: key) {
+            return "\(WorkflowTemplateDefaults.slashIconPrefix)\(slashKey)"
+        }
         return icons.contains(where: { $0.key == key }) ? key : "workflow"
+    }
+
+    static func slashIconLabel(for slashKey: String) -> String {
+        switch slashKey {
+        case "swarm_bee": return "/swarm"
+        case "chat_add_on": return "/btw"
+        case "ballot": return "/plan"
+        case "forum": return "/grill-me"
+        case "timer": return "/goal"
+        case "collapse_all": return "/compact"
+        case "schedule": return "/automation"
+        case "language": return "/browser"
+        case "graph_2": return "/teamwork"
+        case "lightbulb_2": return "/learn"
+        case "bolt": return "/boost"
+        case "code_blocks": return String(localized: "技能")
+        default: return String(localized: "系统")
+        }
     }
 
     static func pathData(for key: String) -> String {
@@ -217,16 +238,32 @@ struct WorkflowVectorIconView: View {
     var color: Color = .primary
 
     var body: some View {
-        WorkflowVectorIconShape(iconKey: iconKey)
-            .stroke(
-                color,
-                style: StrokeStyle(
-                    lineWidth: max(1.4, size * (2.1 / 24.0)),
-                    lineCap: .round,
-                    lineJoin: .round
+        if let slashKey = WorkflowTemplateDefaults.slashIconKey(from: iconKey) {
+            if slashKey == "swarm_bee" {
+                SwarmPixelBeeSpriteView(
+                    name: "coordinator",
+                    pose: .landed,
+                    width: size * 1.22,
+                    height: size
                 )
-            )
-            .frame(width: size, height: size)
+            } else {
+                SlashCommandShape(iconKey: slashKey)
+                    .fill(style: FillStyle(eoFill: false))
+                    .foregroundColor(color)
+                    .frame(width: size, height: size)
+            }
+        } else {
+            WorkflowVectorIconShape(iconKey: iconKey)
+                .stroke(
+                    color,
+                    style: StrokeStyle(
+                        lineWidth: max(1.4, size * (2.1 / 24.0)),
+                        lineCap: .round,
+                        lineJoin: .round
+                    )
+                )
+                .frame(width: size, height: size)
+        }
     }
 }
 
@@ -1284,6 +1321,29 @@ private struct WorkflowTemplateEditorSheet: View {
         )
     }
 
+    private var displayedIcons: [WorkflowTemplateStyle.IconOption] {
+        var dynamicKeys: [String] = []
+        if let currentSlash = WorkflowTemplateDefaults.slashIconKey(from: icon) {
+            dynamicKeys.append("\(WorkflowTemplateDefaults.slashIconPrefix)\(currentSlash)")
+        }
+        if let promptSlash = WorkflowTemplateDefaults.leadingSlashIconKey(
+            from: templatePrompt,
+            availableCommands: slashCommands
+        ), !dynamicKeys.contains(promptSlash) {
+            dynamicKeys.append(promptSlash)
+        }
+        guard !dynamicKeys.isEmpty else { return WorkflowTemplateStyle.icons }
+        let prefix = dynamicKeys.compactMap { fullKey -> WorkflowTemplateStyle.IconOption? in
+            guard let slashKey = WorkflowTemplateDefaults.slashIconKey(from: fullKey) else { return nil }
+            return WorkflowTemplateStyle.IconOption(
+                key: fullKey,
+                pathData: "",
+                label: WorkflowTemplateStyle.slashIconLabel(for: slashKey)
+            )
+        }
+        return prefix + WorkflowTemplateStyle.icons
+    }
+
     private func applyQuickSlash(_ cmd: SlashCommandOption) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         let updated = WorkflowTemplateDefaults.applyQuickSlashToDraft(
@@ -1350,7 +1410,7 @@ private struct WorkflowTemplateEditorSheet: View {
 
                     let selectedColor = WorkflowTemplateStyle.color(for: color)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
-                        ForEach(WorkflowTemplateStyle.icons) { ic in
+                        ForEach(displayedIcons) { ic in
                             let active = icon == ic.key
                             Button {
                                 icon = ic.key
@@ -1360,6 +1420,7 @@ private struct WorkflowTemplateEditorSheet: View {
                                     size: 20,
                                     color: active ? selectedColor : .secondary
                                 )
+                                .opacity(ic.key == "slash:swarm_bee" && !active ? 0.72 : 1.0)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 40)
                                 .background(active ? selectedColor.opacity(0.16) : Color(uiColor: .tertiarySystemFill))

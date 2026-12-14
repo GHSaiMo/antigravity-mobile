@@ -54,15 +54,24 @@ const DEFAULT_SYSTEM_SLASH_ICONS = {
   automation: "schedule",
   browser: "language",
   teamwork: "graph_2",
+  swarm: "swarm_bee",
   learn: "lightbulb_2",
   boost: "bolt",
   btw: "chat_add_on",
 };
 
 function resolveSlashCommandIcon(name, icon, kind) {
+  const cleanName = String(name || "").trim();
   const trimmed = String(icon || "").trim();
+  if (
+    cleanName.toLowerCase() === "swarm" ||
+    trimmed.toLowerCase() === "swarm_bee" ||
+    trimmed.toLowerCase() === "hub"
+  ) {
+    return "swarm_bee";
+  }
   if (trimmed && SLASH_ICON_PATHS[trimmed]) return trimmed;
-  const sys = DEFAULT_SYSTEM_SLASH_ICONS[String(name || "").trim()];
+  const sys = DEFAULT_SYSTEM_SLASH_ICONS[cleanName] || DEFAULT_SYSTEM_SLASH_ICONS[cleanName.toLowerCase()];
   if (sys) return sys;
   if (kind === "skill") return "code_blocks";
   return "code";
@@ -70,9 +79,21 @@ function resolveSlashCommandIcon(name, icon, kind) {
 
 function renderSlashCommandIconSvg(name, icon, kind, size = 16, className = "") {
   const iconKey = resolveSlashCommandIcon(name, icon, kind);
+  if (iconKey === "swarm_bee") {
+    const w = Math.max(12, Math.round(size * 1.22));
+    const beeUrl =
+      typeof SwarmUI !== "undefined" && typeof SwarmUI.getQueenBeeSpriteURL === "function"
+        ? SwarmUI.getQueenBeeSpriteURL(false)
+        : "";
+    const cls = ["slash-swarm-bee-icon", className].filter(Boolean).join(" ");
+    if (beeUrl) {
+      return `<span class="${cls}" data-slash-icon="swarm_bee" style="width:${w}px;height:${size}px;background-image:url('${beeUrl}');background-size:100% 100%;" aria-hidden="true"></span>`;
+    }
+    return `<svg class="${cls}" data-slash-icon="swarm_bee" width="${w}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 12 3 L 16.2 5.4 L 16.2 10.2 L 12 12.6 L 7.8 10.2 L 7.8 5.4 Z M 7.8 10.2 L 12 12.6 L 12 17.4 L 7.8 19.8 L 3.6 17.4 L 3.6 12.6 Z M 16.2 10.2 L 20.4 12.6 L 20.4 17.4 L 16.2 19.8 L 12 17.4 L 12 12.6 Z"></path></svg>`;
+  }
   const path = SLASH_ICON_PATHS[iconKey] || SLASH_ICON_PATHS.code_blocks;
   const cls = className ? ` class="${className}"` : "";
-  return `<svg${cls} width="${size}" height="${size}" viewBox="0 0 960 960" fill="currentColor" aria-hidden="true"><path d="${path}"></path></svg>`;
+  return `<svg${cls} data-slash-icon="${iconKey}" width="${size}" height="${size}" viewBox="0 0 960 960" fill="currentColor" aria-hidden="true"><path d="${path}"></path></svg>`;
 }
 
 // 从 trajectory 的 userInput 对象提取展示文字与斜杠命令条目

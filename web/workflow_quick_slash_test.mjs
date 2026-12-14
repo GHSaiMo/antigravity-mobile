@@ -284,7 +284,7 @@ test("workflows.js quick-slash extraction, ranking, and draft auto-fill work acr
   );
   assert.ok(!quick.some((c) => c.name === "workflow"));
 
-  // 3. 空白新建表单一键自动填充并默认开启长按快捷菜单
+  // 3. 空白新建表单一键自动填充并默认开启长按快捷菜单，且图标直接采用斜杠命令对应图标
   const validColors = new Set(sandbox.WORKFLOW_COLOR_CATALOG.map((c) => c.key));
   const autoBtw = sandbox.applyQuickSlashToWorkflowDraft(
     sandbox.getWorkflowFallbackBtwCommand(),
@@ -293,8 +293,43 @@ test("workflows.js quick-slash extraction, ranking, and draft auto-fill work acr
   );
   assert.equal(autoBtw.title, "旁路提问");
   assert.equal(autoBtw.templatePrompt, "/btw");
+  assert.equal(autoBtw.icon, "slash:chat_add_on");
   assert.equal(autoBtw.inQuickMenu, true);
   assert.ok(validColors.has(autoBtw.color));
+
+  // 3b. /swarm 直接采用蜜蜂图标与暖橙色主题（含先填标题再点 /swarm 场景）
+  const swarmCmd = { name: "swarm", title: "swarm", description: "Run a swarm", icon: "hub", kind: "system" };
+  const autoSwarm = sandbox.applyQuickSlashToWorkflowDraft(
+    swarmCmd,
+    { id: "wf-swarm", title: "", subtitle: "", icon: "workflow", color: "indigo", templatePrompt: "", inQuickMenu: false },
+    true
+  );
+  assert.equal(autoSwarm.title, "swarm");
+  assert.equal(autoSwarm.templatePrompt, "/swarm");
+  assert.equal(autoSwarm.icon, "slash:swarm_bee");
+  assert.equal(autoSwarm.color, "orange");
+  assert.equal(autoSwarm.inQuickMenu, true);
+
+  const titledSwarm = sandbox.applyQuickSlashToWorkflowDraft(
+    swarmCmd,
+    { id: "wf-swarm-2", title: "蜂群并发", subtitle: "", icon: "workflow", color: "indigo", templatePrompt: "", inQuickMenu: false },
+    true
+  );
+  assert.equal(titledSwarm.title, "蜂群并发");
+  assert.equal(titledSwarm.templatePrompt, "/swarm");
+  assert.equal(titledSwarm.icon, "slash:swarm_bee");
+  assert.equal(titledSwarm.color, "orange");
+
+  // 3c. slash:* 图标归一化、蜜蜂图标渲染与离线前导斜杠推导
+  assert.equal(sandbox.normalizeWorkflowIconKey("slash:swarm_bee"), "slash:swarm_bee");
+  assert.equal(sandbox.normalizeWorkflowIconKey("slash:hub"), "slash:swarm_bee");
+  assert.equal(sandbox.normalizeWorkflowIconKey("slash:forum"), "slash:forum");
+  assert.equal(sandbox.normalizeWorkflowIconKey("slash:invalid_nope"), "workflow");
+  assert.equal(sandbox.leadingSlashIconKeyFromPrompt("/swarm 并行重构", []), "slash:swarm_bee");
+  assert.equal(sandbox.leadingSlashIconKeyFromPrompt("/ppt-master 做复盘", sample), "slash:code_blocks");
+  assert.equal(sandbox.leadingSlashIconKeyFromPrompt("/workflow 请使用 run_workflow", sample), null);
+  assert.ok(sandbox.workflowIconSvg("slash:swarm_bee", 18).includes('data-slash-icon="swarm_bee"'));
+  assert.ok(sandbox.workflowIconSvg("slash:chat_add_on", 18).includes('data-slash-icon="chat_add_on"'));
 
   // 4. 已有内容或编辑已有模板时保留原元信息，仅前置插入且防重复
   const preserved = sandbox.applyQuickSlashToWorkflowDraft(
@@ -316,12 +351,31 @@ test("workflows.js quick-slash extraction, ranking, and draft auto-fill work acr
   );
   assert.equal(noDup.templatePrompt, "/PLAN 分析 [文件]");
 
-  // 5. 所有推荐色都在 WORKFLOW_COLOR_CATALOG 内且严禁洋红
-  for (const name of ["btw", "plan", "grill-me", "goal", "boost", "compact", "schedule", "automation", "browser", "learn", "swarm", "teamwork", "other"]) {
+  // 5. 所有推荐色都在 WORKFLOW_COLOR_CATALOG 内且严禁洋红，且图标直接对齐斜杠真实图标
+  const expectedIcons = {
+    btw: "slash:chat_add_on",
+    plan: "slash:ballot",
+    "grill-me": "slash:forum",
+    goal: "slash:timer",
+    boost: "slash:bolt",
+    compact: "slash:collapse_all",
+    schedule: "slash:schedule",
+    automation: "slash:schedule",
+    browser: "slash:language",
+    learn: "slash:lightbulb_2",
+    swarm: "slash:swarm_bee",
+    teamwork: "slash:graph_2",
+    other: "slash:code",
+  };
+  for (const [name, wantIcon] of Object.entries(expectedIcons)) {
     const style = sandbox.recommendedWorkflowStyleForSlash({ name, kind: "system" });
+    assert.equal(style.icon, wantIcon, `unexpected icon for ${name}`);
     assert.ok(validColors.has(style.color), `invalid color ${style.color} for ${name}`);
     assert.notEqual(style.color, "purple");
   }
+  const skillStyle = sandbox.recommendedWorkflowStyleForSlash({ name: "ppt-master", kind: "skill" });
+  assert.equal(skillStyle.icon, "slash:code_blocks");
+  assert.equal(skillStyle.color, "teal");
 });
 
 test("applyWorkflowTemplate mounts leading slashes idempotently and preserves existing composer text", () => {
@@ -447,9 +501,11 @@ test("iOS and Android wire parseTypedBtw, leading-slash workflow mounting, and e
   assert.ok(iosModels.includes("public static func parseTypedBtw("), "iOS must define parseTypedBtw");
   assert.ok(iosModels.includes("public static func extractLeadingSlashCommands("), "iOS must define extractLeadingSlashCommands");
   assert.ok(iosModels.includes("public static func applyQuickSlashToDraft("), "iOS must define applyQuickSlashToDraft");
+  assert.ok(iosModels.includes("public static func slashWorkflowIconKey("), "iOS must define slashWorkflowIconKey");
   assert.ok(iosExtras.includes("mountSlashCommandsFromWorkflow("), "iOS must mount workflow leading slashes");
   assert.ok(iosActions.includes("SlashCommandFilter.parseTypedBtw("), "iOS send path must use parseTypedBtw");
   assert.ok(iosSheet.includes("WorkflowAllSlashPickerSheet"), "iOS WorkflowTemplateSheet must provide All-Slash search sheet");
+  assert.ok(iosSheet.includes("SwarmPixelBeeSpriteView"), "iOS WorkflowVectorIconView must render swarm bee icon");
 
   const andModels = fs.readFileSync(
     path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/data/model/GatewayExtras.kt"),
@@ -471,8 +527,10 @@ test("iOS and Android wire parseTypedBtw, leading-slash workflow mounting, and e
   assert.ok(andModels.includes("fun parseTypedBtw("), "Android must define parseTypedBtw");
   assert.ok(andModels.includes("fun extractLeadingSlashCommands("), "Android must define extractLeadingSlashCommands");
   assert.ok(andModels.includes("fun applyQuickSlashToDraft("), "Android must define applyQuickSlashToDraft");
+  assert.ok(andModels.includes("fun slashWorkflowIconKey("), "Android must define slashWorkflowIconKey");
   assert.ok(andExtras.includes("mountSlashCommandsFromWorkflow("), "Android must mount workflow leading slashes");
   const parseMatches = andScreen.match(/SlashCommandFilter\.parseTypedBtw\(/g) || [];
   assert.equal(parseMatches.length, 2, "Android main and expanded composer send paths must both use parseTypedBtw");
   assert.ok(andSheet.includes("WorkflowAllSlashPickerSheet"), "Android WorkflowTemplateSheet must provide All-Slash search sheet");
+  assert.ok(andSheet.includes("SlashCommandIcon("), "Android WorkflowVectorIcon must delegate slash:* icons to SlashCommandIcon");
 });

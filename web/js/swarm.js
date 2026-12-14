@@ -1410,6 +1410,7 @@ const SwarmManager = (() => {
     reset,
     toggleSwarmModal,
     renderListBeeBadge,
+    getQueenBeeSpriteURL: (isWorking = false) => getQueenBeeSpriteSheetURL(Boolean(isWorking)),
     onTranslatePrefChanged,
   };
 })();

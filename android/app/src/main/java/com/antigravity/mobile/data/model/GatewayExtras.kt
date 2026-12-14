@@ -1843,8 +1843,59 @@ data class WorkflowTemplatesUpdateRequest(
 )
 
 object WorkflowTemplateDefaults {
-    fun normalizeIconKey(key: String): String =
-        if (key == "star") "build" else key.ifBlank { "workflow" }
+    const val SLASH_ICON_PREFIX = "slash:"
+
+    /** 从 Workflow 模板的 `icon` 字段提取对应的斜杠图标键（例如 `"slash:swarm_bee"` -> `"swarm_bee"`），无效或普通图标返回 null。 */
+    fun slashIconKey(iconKey: String): String? {
+        val trimmed = iconKey.trim()
+        if (!trimmed.startsWith(SLASH_ICON_PREFIX, ignoreCase = true)) return null
+        val raw = trimmed.substring(SLASH_ICON_PREFIX.length).trim()
+        if (raw.isEmpty()) return null
+        if (raw.equals("swarm_bee", ignoreCase = true) || raw.equals("hub", ignoreCase = true)) {
+            return "swarm_bee"
+        }
+        if (SlashCommandIconCatalog.svgPaths.containsKey(raw)) return raw
+        val lower = raw.lowercase()
+        if (SlashCommandIconCatalog.svgPaths.containsKey(lower)) return lower
+        return null
+    }
+
+    /** 将斜杠命令转换为 Workflow 模板可持久化的图标键（直接采用斜杠菜单中的真实图标，如 `/swarm` -> `"slash:swarm_bee"`）。 */
+    fun slashWorkflowIconKey(command: SlashCommandOption): String {
+        val lower = command.name.trim().lowercase()
+        if (lower == "workflow" && !command.kind.equals("skill", ignoreCase = true)) {
+            return "workflow"
+        }
+        val resolved = SlashCommandIconCatalog.resolveIcon(command.name, command.icon, command.kind)
+        return "$SLASH_ICON_PREFIX$resolved"
+    }
+
+    /** 根据模板正文开头的 `/<cmd>` 推导对应的斜杠图标键（离线/未拉全量命令时仍可命中内置系统斜杠图标）。 */
+    fun leadingSlashIconKey(
+        templatePrompt: String,
+        availableCommands: List<SlashCommandOption> = emptyList()
+    ): String? {
+        val extracted = extractLeadingSlashCommands(templatePrompt, availableCommands)
+        val first = extracted?.first?.firstOrNull()
+        if (first != null) {
+            val key = slashWorkflowIconKey(first)
+            return if (slashIconKey(key) != null) key else null
+        }
+        val trimmedStart = templatePrompt.trimStart()
+        if (!trimmedStart.startsWith("/")) return null
+        val token = trimmedStart.substring(1).takeWhile { !it.isWhitespace() }
+        val lower = token.lowercase()
+        if (lower.isEmpty() || lower.contains("/") || lower == "workflow") return null
+        val sysIcon = SlashCommandIconCatalog.defaultSystemIcons[lower] ?: return null
+        return "$SLASH_ICON_PREFIX$sysIcon"
+    }
+
+    fun normalizeIconKey(key: String): String {
+        if (key == "star") return "build"
+        val slashKey = slashIconKey(key)
+        if (slashKey != null) return "$SLASH_ICON_PREFIX$slashKey"
+        return key.ifBlank { "workflow" }
+    }
 
     fun partition(list: List<WorkflowTemplateRecord>): List<WorkflowTemplateRecord> {
         val quick = list.filter { it.inQuickMenu }
@@ -1992,25 +2043,27 @@ object WorkflowTemplateDefaults {
             .take(limit)
     }
 
-    /** 为斜杠命令匹配安全的默认图标与非洋红主题色（遵守禁用洋红色系规范）。 */
+    /** 为斜杠命令匹配对应的真实斜杠图标与非洋红主题色（遵守禁用洋红色系规范）。 */
     fun recommendedStyle(command: SlashCommandOption): Pair<String, String> {
-        return when (command.name.trim().lowercase()) {
-            "btw" -> "sparkles" to "indigo"
-            "plan", "grill-me" -> "checklist" to "blue"
-            "goal", "boost" -> "bolt" to "orange"
-            "compact" -> "pipeline" to "teal"
-            "schedule", "automation" -> "pipeline" to "teal"
-            "browser" -> "search" to "blue"
-            "learn" -> "doc" to "green"
-            "swarm", "teamwork", "workflow" -> "workflow" to "indigo"
-            else -> if (command.kind.equals("skill", ignoreCase = true)) "code" to "teal" else "bolt" to "indigo"
+        val icon = slashWorkflowIconKey(command)
+        val color = when (command.name.trim().lowercase()) {
+            "btw" -> "indigo"
+            "plan", "grill-me" -> "blue"
+            "goal", "boost", "swarm" -> "orange"
+            "compact", "schedule", "automation" -> "teal"
+            "browser" -> "blue"
+            "learn" -> "green"
+            "teamwork", "workflow" -> "indigo"
+            else -> if (command.kind.equals("skill", ignoreCase = true)) "teal" else "indigo"
         }
+        return icon to color
     }
 
     /**
      * 编辑页点击常用斜杠胶囊或「全部斜杠」条目后更新表单状态：
-     * - 新增且标题/正文均为空时：自动填标题、简介、正文 `/<name>`、推荐图标/主题色并开启「加入长按快捷菜单」；
-     * - 已有标题/正文或编辑已有模板时：保留元信息，仅在正文前置插入 `/<name>`（若已在开头则去重不重复插）。
+     * - 新增且标题/正文均为空时：自动填标题、简介、正文 `/<name>`、对应斜杠图标/主题色并开启「加入长按快捷菜单」；
+     * - 新增且仅填了标题/简介（正文为空且图标仍为默认 `workflow`）时：在填入 `/<name>` 的同时顺手切换为对应斜杠图标；
+     * - 已有正文或编辑已有模板时：保留元信息，仅在正文前置插入 `/<name>`（若已在开头则去重不重复插）。
      */
     fun applyQuickSlashToDraft(
         command: SlashCommandOption,
@@ -2033,6 +2086,7 @@ object WorkflowTemplateDefaults {
         val trimmedTitle = title.trim()
         val trimmedPrompt = templatePrompt.trim()
         val isPristineNew = isNew && trimmedTitle.isEmpty() && (trimmedPrompt.isEmpty() || trimmedPrompt == "/workflow 请使用 run_workflow")
+        val (recIcon, recColor) = recommendedStyle(command)
 
         if (isPristineNew) {
             val autoTitle = when {
@@ -2041,7 +2095,6 @@ object WorkflowTemplateDefaults {
                 else -> slashToken
             }
             val autoSubtitle = command.description.trim().ifEmpty { slashToken }
-            val (recIcon, recColor) = recommendedStyle(command)
             return WorkflowTemplateRecord(
                 id = id,
                 title = autoTitle,
@@ -2061,12 +2114,16 @@ object WorkflowTemplateDefaults {
                 trimmedPrompt[slashToken.length].isWhitespace() -> templatePrompt
             else -> "$slashToken $trimmedPrompt"
         }
+        val shouldAdoptStyle = isNew && trimmedPrompt.isEmpty() && icon == "workflow"
+        val nextIcon = if (shouldAdoptStyle) recIcon else icon
+        val nextColor = if (shouldAdoptStyle && color == "indigo") recColor else color
+
         return WorkflowTemplateRecord(
             id = id,
             title = title,
             subtitle = subtitle,
-            icon = icon,
-            color = color,
+            icon = nextIcon,
+            color = nextColor,
             templatePrompt = nextPrompt,
             inQuickMenu = inQuickMenu
         )

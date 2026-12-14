@@ -244,6 +244,15 @@ internal fun LaunchpadSvgIcon(
     size: Dp = 14.dp,
     modifier: Modifier = Modifier
 ) {
+    if (svgKey.startsWith("wf:slash:")) {
+        WorkflowVectorIcon(
+            iconKey = svgKey.removePrefix("wf:"),
+            tint = tint,
+            size = size,
+            modifier = modifier
+        )
+        return
+    }
     val path = remember(svgKey) { LaunchpadSvgCatalog.getPath(svgKey) }
     Canvas(modifier = modifier.size(size)) {
         val s = this.size.minDimension / 24f

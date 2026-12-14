@@ -7321,6 +7321,21 @@ html[data-unavail~="models"] [data-feature="models"] {
   opacity: 0.78;
 }
 
+.slash-swarm-bee-icon {
+  display: inline-block;
+  flex: 0 0 auto;
+  background-repeat: no-repeat;
+  background-position: center;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  vertical-align: middle;
+  opacity: 1;
+}
+
+.wf-icon-opt:not(.selected) .slash-swarm-bee-icon {
+  opacity: 0.72;
+}
+
 .user-slash-pill-name {
   font-weight: 600;
 }

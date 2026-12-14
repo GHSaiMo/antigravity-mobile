@@ -193,10 +193,53 @@ class WorkflowQuickSlashTest {
         )
         assertEquals("旁路提问", filledBtw.title)
         assertEquals("/btw", filledBtw.templatePrompt)
+        assertEquals("slash:chat_add_on", filledBtw.icon)
         assertTrue(filledBtw.inQuickMenu)
         assertTrue(filledBtw.color in validPalette)
 
-        // 2. 新增空白表单（含旧默认占位前缀）点击其他技能也自动填充
+        // 1b. 新增空白表单点击 /swarm：直接采用蜜蜂图标与暖橙色主题
+        val swarmCmd = SlashCommandOption(
+            name = "swarm",
+            title = "swarm",
+            description = "Run a swarm of parallel agents",
+            icon = "hub",
+            kind = "system"
+        )
+        val filledSwarm = WorkflowTemplateDefaults.applyQuickSlashToDraft(
+            command = swarmCmd,
+            isNew = true,
+            id = "wf-swarm",
+            title = "",
+            subtitle = "",
+            icon = "workflow",
+            color = "indigo",
+            templatePrompt = "",
+            inQuickMenu = false
+        )
+        assertEquals("swarm", filledSwarm.title)
+        assertEquals("/swarm", filledSwarm.templatePrompt)
+        assertEquals("slash:swarm_bee", filledSwarm.icon)
+        assertEquals("orange", filledSwarm.color)
+        assertTrue(filledSwarm.inQuickMenu)
+
+        // 1c. 新增表单先填标题（正文仍空、图标仍默认 workflow）再点 /swarm：保留自定义标题并同步切到蜜蜂图标
+        val filledSwarmWithTitle = WorkflowTemplateDefaults.applyQuickSlashToDraft(
+            command = swarmCmd,
+            isNew = true,
+            id = "wf-swarm-titled",
+            title = "蜂群并发",
+            subtitle = "",
+            icon = "workflow",
+            color = "indigo",
+            templatePrompt = "",
+            inQuickMenu = false
+        )
+        assertEquals("蜂群并发", filledSwarmWithTitle.title)
+        assertEquals("/swarm", filledSwarmWithTitle.templatePrompt)
+        assertEquals("slash:swarm_bee", filledSwarmWithTitle.icon)
+        assertEquals("orange", filledSwarmWithTitle.color)
+
+        // 2. 新增空白表单（含旧默认占位前缀）点击其他技能也直接采用技能斜杠图标
         val skillCmd = sampleCommands.first { it.name == "ppt-master" }
         val filledSkill = WorkflowTemplateDefaults.applyQuickSlashToDraft(
             command = skillCmd,
@@ -213,7 +256,7 @@ class WorkflowQuickSlashTest {
         assertEquals("生成可编辑 PPTX 演示文稿", filledSkill.subtitle)
         assertEquals("/ppt-master", filledSkill.templatePrompt)
         assertTrue(filledSkill.inQuickMenu)
-        assertEquals("code", filledSkill.icon)
+        assertEquals("slash:code_blocks", filledSkill.icon)
         assertEquals("teal", filledSkill.color)
 
         // 3. 已有标题或正文（或编辑已有模板）：保留所有元信息，仅前置插入 `/<name> `
@@ -263,13 +306,56 @@ class WorkflowQuickSlashTest {
         )
         assertEquals("/plan /plan2 内容", similarPrefix.templatePrompt)
 
-        // 6. 所有推荐样式色值均在合法调色板内且严禁洋红/紫红
-        val probeNames = listOf("btw", "plan", "grill-me", "goal", "boost", "compact", "schedule", "automation", "browser", "learn", "swarm", "teamwork", "other-sys")
-        for (name in probeNames) {
-            val (_, color) = WorkflowTemplateDefaults.recommendedStyle(SlashCommandOption(name = name, kind = "system"))
+        // 6. 所有推荐样式色值均在合法调色板内且严禁洋红/紫红，且图标直接对齐斜杠真实图标
+        val expectedIcons = mapOf(
+            "btw" to "slash:chat_add_on",
+            "plan" to "slash:ballot",
+            "grill-me" to "slash:forum",
+            "goal" to "slash:timer",
+            "boost" to "slash:bolt",
+            "compact" to "slash:collapse_all",
+            "schedule" to "slash:schedule",
+            "automation" to "slash:schedule",
+            "browser" to "slash:language",
+            "learn" to "slash:lightbulb_2",
+            "swarm" to "slash:swarm_bee",
+            "teamwork" to "slash:graph_2",
+            "other-sys" to "slash:code"
+        )
+        for ((name, wantIcon) in expectedIcons) {
+            val (icon, color) = WorkflowTemplateDefaults.recommendedStyle(SlashCommandOption(name = name, kind = "system"))
+            assertEquals("unexpected icon for $name", wantIcon, icon)
             assertTrue("unexpected color '$color' for $name", color in validPalette)
         }
-        val (_, skillColor) = WorkflowTemplateDefaults.recommendedStyle(SlashCommandOption(name = "custom-skill", kind = "skill"))
+        val (skillIcon, skillColor) = WorkflowTemplateDefaults.recommendedStyle(SlashCommandOption(name = "custom-skill", kind = "skill"))
+        assertEquals("slash:code_blocks", skillIcon)
         assertTrue("unexpected skill color '$skillColor'", skillColor in validPalette)
+    }
+
+    @Test
+    fun slashIconKeyNormalizationAndLeadingPromptDetectionWorkOfflineAndOnline() {
+        assertEquals("swarm_bee", WorkflowTemplateDefaults.slashIconKey("slash:swarm_bee"))
+        assertEquals("swarm_bee", WorkflowTemplateDefaults.slashIconKey("slash:hub"))
+        assertEquals("forum", WorkflowTemplateDefaults.slashIconKey("slash:forum"))
+        assertEquals("code_blocks", WorkflowTemplateDefaults.slashIconKey("slash:code_blocks"))
+        assertNull(WorkflowTemplateDefaults.slashIconKey("workflow"))
+        assertNull(WorkflowTemplateDefaults.slashIconKey("slash:nonexistent_icon"))
+
+        assertEquals("slash:swarm_bee", WorkflowTemplateDefaults.normalizeIconKey("slash:hub"))
+        assertEquals("slash:ballot", WorkflowTemplateDefaults.normalizeIconKey("slash:ballot"))
+        assertEquals("build", WorkflowTemplateDefaults.normalizeIconKey("star"))
+
+        // 离线（未传 availableCommands）也能识别内置系统命令的前导图标
+        assertEquals("slash:swarm_bee", WorkflowTemplateDefaults.leadingSlashIconKey("/swarm 并行重构"))
+        assertEquals("slash:chat_add_on", WorkflowTemplateDefaults.leadingSlashIconKey("/btw 问个细节"))
+        assertEquals("slash:forum", WorkflowTemplateDefaults.leadingSlashIconKey("/grill-me"))
+        assertNull(WorkflowTemplateDefaults.leadingSlashIconKey("/workflow 请使用 run_workflow"))
+        assertNull(WorkflowTemplateDefaults.leadingSlashIconKey("/Users/hal9000/test.kt"))
+
+        // 传入技能列表时识别技能图标
+        assertEquals(
+            "slash:code_blocks",
+            WorkflowTemplateDefaults.leadingSlashIconKey("/ppt-master 做一份复盘", sampleCommands)
+        )
     }
 }

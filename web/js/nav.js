@@ -5928,6 +5928,9 @@ const _LP_SVG_PATHS = {
 };
 
 function _renderLaunchpadSvg(key, size = 14) {
+  if (typeof key === "string" && key.startsWith("wf:slash:") && typeof workflowIconSvg === "function") {
+    return workflowIconSvg(key.slice(3), size);
+  }
   let d = null;
   if (typeof key === "string" && key.startsWith("wf:") && typeof WORKFLOW_ICON_CATALOG !== "undefined") {
     const wfKey = typeof normalizeWorkflowIconKey === "function" ? normalizeWorkflowIconKey(key.slice(3)) : key.slice(3);

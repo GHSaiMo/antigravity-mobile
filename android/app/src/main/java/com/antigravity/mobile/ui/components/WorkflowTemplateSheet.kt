@@ -190,7 +190,25 @@ internal object WorkflowStyleCatalog {
 
     fun normalizeIconKey(key: String): String {
         if (key == "star") return "build"
+        val slashKey = WorkflowTemplateDefaults.slashIconKey(key)
+        if (slashKey != null) return "${WorkflowTemplateDefaults.SLASH_ICON_PREFIX}$slashKey"
         return if (icons.any { it.key == key }) key else "workflow"
+    }
+
+    fun slashIconLabel(slashKey: String): String = when (slashKey) {
+        "swarm_bee" -> "/swarm"
+        "chat_add_on" -> "/btw"
+        "ballot" -> "/plan"
+        "forum" -> "/grill-me"
+        "timer" -> "/goal"
+        "collapse_all" -> "/compact"
+        "schedule" -> "/automation"
+        "language" -> "/browser"
+        "graph_2" -> "/teamwork"
+        "lightbulb_2" -> "/learn"
+        "bolt" -> "/boost"
+        "code_blocks" -> "技能".loc
+        else -> "系统".loc
     }
 
     fun getPath(iconKey: String): Path {
@@ -219,6 +237,18 @@ internal fun WorkflowVectorIcon(
     size: Dp = 20.dp,
     modifier: Modifier = Modifier
 ) {
+    val slashKey = remember(iconKey) { WorkflowTemplateDefaults.slashIconKey(iconKey) }
+    if (slashKey != null) {
+        SlashCommandIcon(
+            name = if (slashKey == "swarm_bee") "swarm" else "",
+            icon = slashKey,
+            kind = null,
+            tint = tint,
+            size = size,
+            modifier = modifier
+        )
+        return
+    }
     val path = remember(iconKey) { WorkflowStyleCatalog.getPath(iconKey) }
     Canvas(modifier = modifier.size(size)) {
         val s = this.size.minDimension / 24f
@@ -1625,8 +1655,30 @@ private fun WorkflowTemplateEditorContent(
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textSecondary
             )
+            val displayedIcons = remember(icon, promptValue.text, slashCommands) {
+                val dynamicKeys = mutableListOf<String>()
+                WorkflowTemplateDefaults.slashIconKey(icon)?.let {
+                    dynamicKeys.add("${WorkflowTemplateDefaults.SLASH_ICON_PREFIX}$it")
+                }
+                WorkflowTemplateDefaults.leadingSlashIconKey(promptValue.text, slashCommands)?.let {
+                    if (it !in dynamicKeys) dynamicKeys.add(it)
+                }
+                if (dynamicKeys.isEmpty()) {
+                    WorkflowStyleCatalog.icons
+                } else {
+                    val prefix = dynamicKeys.mapNotNull { fullKey ->
+                        val slashKey = WorkflowTemplateDefaults.slashIconKey(fullKey) ?: return@mapNotNull null
+                        WorkflowIconOption(
+                            key = fullKey,
+                            pathData = "",
+                            label = WorkflowStyleCatalog.slashIconLabel(slashKey)
+                        )
+                    }
+                    prefix + WorkflowStyleCatalog.icons
+                }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                WorkflowStyleCatalog.icons.chunked(5).forEach { rowIcons ->
+                displayedIcons.chunked(5).forEach { rowIcons ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1653,9 +1705,15 @@ private fun WorkflowTemplateEditorContent(
                                 WorkflowVectorIcon(
                                     iconKey = ic.key,
                                     tint = if (active) selectedColor else colors.textSecondary,
-                                    size = 20.dp
+                                    size = 20.dp,
+                                    modifier = Modifier.graphicsLayer {
+                                        alpha = if (ic.key == "slash:swarm_bee" && !active) 0.72f else 1f
+                                    }
                                 )
                             }
+                        }
+                        repeat(5 - rowIcons.size) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
