@@ -401,27 +401,40 @@ func TestPhase2RelaxedReconcileWhenSummariesHubLive(t *testing.T) {
 	defaultTrajCache.mutatedUntil = make(map[string]time.Time)
 	defaultTrajCache.trajCacheMu.Unlock()
 
+	const cid = "reconcile-live-c1"
 	var rpcCalls atomic.Int32
 
-	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+	// Construct the proxy directly without SetTestUpstream/updateUpstream so its async
+	// scheduleUpstreamHubTransition goroutine cannot race with our manually seeded summariesHub
+	// state and call OnUpstreamChanged(..., force=true) right before fetchAllTrajectoriesComplete.
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories") {
 			rpcCalls.Add(1)
-			_, _ = w.Write([]byte(`{"trajectorySummaries":{"c1":{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"summary":"One"}}}`))
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{"` + cid + `":{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"summary":"One"}}}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{}`))
-	})
+	}))
+	t.Cleanup(srv.Close)
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	const token = "test-token"
+	p := &Proxy{
+		shortClient:  srv.Client(),
+		mediumClient: srv.Client(),
+		longClient:   srv.Client(),
+		activePort:   port,
+		activeToken:  token,
+	}
 	t.Cleanup(p.Shutdown)
-	port, token := p.ActiveUpstream()
 
 	// Seed warm snapshot + live summariesHub with recent lastFullSync (1s ago < 20s reconcile interval).
 	entries := map[string]json.RawMessage{
-		"c1": json.RawMessage(`{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"summary":"One"}`),
+		cid: json.RawMessage(`{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"summary":"One"}`),
 	}
 	p.allTrajectories.mu.Lock()
 	p.allTrajectories.entries = entries
-	p.allTrajectories.body = []byte(`{"trajectorySummaries":{"c1":{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"summary":"One"}}}`)
+	p.allTrajectories.body = []byte(`{"trajectorySummaries":{"` + cid + `":{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"summary":"One"}}}`)
 	p.allTrajectories.parsed = buildTrajectoriesIndexFromMap(entries)
 	p.allTrajectories.port = port
 	p.allTrajectories.token = token
@@ -431,14 +444,20 @@ func TestPhase2RelaxedReconcileWhenSummariesHubLive(t *testing.T) {
 	p.allTrajectories.forceFullReconcile = false
 	p.allTrajectories.mu.Unlock()
 
+	_, hubCancel := context.WithCancel(context.Background())
+	t.Cleanup(hubCancel)
 	p.summariesHub.mu.Lock()
 	p.summariesHub.port = port
 	p.summariesHub.ready = true
 	p.summariesHub.live = true
-	p.summariesHub.cancel = func() {}
-	p.summariesHub.entries = map[string]json.RawMessage{
-		"c1": json.RawMessage(`{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"summary":"One"}`),
+	p.summariesHub.keepAlive = true
+	p.summariesHub.cancel = hubCancel
+	p.summariesHub.entriesByBackend = map[string]map[string]json.RawMessage{
+		backendTypeLocal: {
+			cid: json.RawMessage(`{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"summary":"One"}`),
+		},
 	}
+	p.summariesHub.rebuildMergedEntriesLocked()
 	p.summariesHub.mu.Unlock()
 
 	gotEntries, _, err := p.fetchAllTrajectoriesComplete(context.Background(), port, token)
