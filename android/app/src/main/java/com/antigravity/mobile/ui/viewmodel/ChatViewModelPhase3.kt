@@ -197,6 +197,26 @@ internal fun ChatViewModel.removeContextMention(id: String) {
     )
 }
 
+internal fun ChatViewModel.addQuote(rawText: String) {
+    val normalized = rawText.trim()
+    if (normalized.isEmpty()) return
+    isMentionPickerManual = false
+    isMentionPickerDismissedForCurrentAt = false
+    val cur = _uiState.value.selectedContextItems
+    if (cur.none { it.isQuote && it.quoteText == normalized }) {
+        _uiState.value = _uiState.value.copy(
+            selectedContextItems = cur + ContextMentionItem.quote(normalized),
+            showMentionPicker = false,
+            focusInputTrigger = _uiState.value.focusInputTrigger + 1
+        )
+    } else {
+        _uiState.value = _uiState.value.copy(
+            showMentionPicker = false,
+            focusInputTrigger = _uiState.value.focusInputTrigger + 1
+        )
+    }
+}
+
 internal fun ChatViewModel.forkConversationAt(
     stepIndex: Int,
     createWorktree: Boolean,

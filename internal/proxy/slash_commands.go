@@ -639,7 +639,24 @@ func (p *Proxy) upgradeLeadingPlainTextSystemSlash(ctx context.Context, rawMap m
 	if len(items) == 0 {
 		return false, nil
 	}
-	firstMap, ok := items[0].(map[string]interface{})
+	textIdx := 0
+	for textIdx < len(items) {
+		if isTextBlockScopeItem(items[textIdx]) {
+			textIdx++
+			continue
+		}
+		if m, ok := items[textIdx].(map[string]interface{}); ok {
+			if t, ok := m["text"].(string); ok && strings.TrimSpace(t) == "" {
+				textIdx++
+				continue
+			}
+		}
+		break
+	}
+	if textIdx >= len(items) {
+		return false, nil
+	}
+	firstMap, ok := items[textIdx].(map[string]interface{})
 	if !ok {
 		return false, nil
 	}
@@ -673,13 +690,20 @@ func (p *Proxy) upgradeLeadingPlainTextSystemSlash(ctx context.Context, rawMap m
 			},
 		},
 	})
+	if textIdx > 0 {
+		upgraded = append(upgraded, items[:textIdx]...)
+	}
 	if strings.TrimSpace(rest) != "" {
+		prefix := ""
+		if textIdx > 0 && !strings.HasPrefix(rest, " ") && !strings.HasPrefix(rest, "\n") {
+			prefix = " "
+		}
 		upgraded = append(upgraded, map[string]interface{}{
-			"text": rest,
+			"text": prefix + rest,
 		})
 	}
-	if len(items) > 1 {
-		upgraded = append(upgraded, items[1:]...)
+	if textIdx+1 < len(items) {
+		upgraded = append(upgraded, items[textIdx+1:]...)
 	}
 	rawMap["items"] = upgraded
 	cockpit.RecordSlashCommandUsage(cand)

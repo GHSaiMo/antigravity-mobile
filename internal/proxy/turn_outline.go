@@ -199,6 +199,11 @@ func extractTurnPromptSummary(userMsg *CascadeMessageItem) (string, bool) {
 	if summary := firstTwoLinesTruncated(body, 48); summary != "" {
 		return summary, false
 	}
+	if len(userMsg.Quotes) > 0 {
+		if qSummary := firstTwoLinesTruncated(userMsg.Quotes[0].Content, 48); qSummary != "" {
+			return qSummary, false
+		}
+	}
 	if len(fileNames) > 0 {
 		firstFile := fileNames[0]
 		if len(fileNames) == 1 {

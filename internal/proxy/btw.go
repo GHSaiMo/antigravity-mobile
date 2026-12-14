@@ -851,6 +851,32 @@ func repairTruncatedInlineMarkdown(s string) string {
 	return body + suffix
 }
 
+func btwExplainQuotePromptForLang(lang string) string {
+	l := i18n.ResolveLang(lang)
+	return i18n.T20For(l,
+		"请解释以上引用内容",
+		"請解釋以上引用內容",
+		"Please explain the quoted content",
+		"上記の引用内容を説明してください",
+		"Lütfen alıntılanan içeriği açıklayın",
+		"Vui lòng giải thích nội dung được trích dẫn",
+		"인용된 내용을 설명해 주세요",
+		"Por favor, explique o conteúdo citado",
+		"Пожалуйста, объясните процитированное содержание",
+		"Por favor, explica el contenido citado",
+		"Bitte erkläre den zitierten Inhalt",
+		"Veuillez expliquer le contenu cité",
+		"Tolong jelaskan konten yang dikutip",
+		"โปรดอธิบายเนื้อหาที่อ้างอิง",
+		"Spiega il contenuto citato",
+		"Wyjaśnij zacytowaną treść",
+		"يرجى شرح المحتوى المقتبس",
+		"Будь ласка, поясніть процитований вміст",
+		"אנא הסבר את התוכן המצוטט",
+		"Sila terangkan kandungan yang dipetik",
+	)
+}
+
 func formatBtwPrompt(question, quote string) string {
 	return formatBtwPromptForLang(question, quote, i18n.GetLang())
 }
@@ -941,8 +967,19 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	promptText := formatBtwPromptForLang(req.Question, req.Quote, resolveRequestUILang(r))
-	if strings.TrimSpace(promptText) == "" && len(req.Attachments) == 0 && len(req.Media) == 0 && len(req.MediaAttachmentIDs) == 0 && len(req.ContextItems) == 0 {
+	uiLang := resolveRequestUILang(r)
+	trimmedQuestion := strings.TrimSpace(req.Question)
+	trimmedQuote := strings.TrimSpace(req.Quote)
+	var normalizedQuote string
+	if trimmedQuote != "" {
+		nq, qErr := normalizeQuoteContent(trimmedQuote)
+		if qErr != nil {
+			writeRPCError(w, http.StatusBadRequest, qErr.Error())
+			return
+		}
+		normalizedQuote = nq
+	}
+	if trimmedQuestion == "" && normalizedQuote == "" && len(req.Attachments) == 0 && len(req.Media) == 0 && len(req.MediaAttachmentIDs) == 0 && len(req.ContextItems) == 0 {
 		writeRPCError(w, http.StatusBadRequest, "question or quote is required")
 		return
 	}
@@ -975,9 +1012,25 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 
 	// Build and validate the outgoing SendUserCascadeMessage payload (including attachment refs)
 	// BEFORE calling StartCascade so invalid/expired attachments never create orphaned side cascades.
+	// Send quote via native Antigravity Desktop ContextScopeItem.textBlock(label="Quote") so Desktop
+	// renders it as a native quote-scope-pill and mobile renders it cleanly in the quote header.
 	items := []interface{}{}
-	if strings.TrimSpace(promptText) != "" || (len(req.Attachments) == 0 && len(req.ContextItems) == 0) {
-		items = append(items, map[string]interface{}{"text": promptText})
+	if normalizedQuote != "" {
+		items = append(items, map[string]interface{}{
+			"item": map[string]interface{}{
+				"textBlock": map[string]interface{}{
+					"content": normalizedQuote,
+					"label":   "Quote",
+				},
+			},
+		})
+		if trimmedQuestion != "" {
+			items = append(items, map[string]interface{}{"text": " " + trimmedQuestion})
+		} else {
+			items = append(items, map[string]interface{}{"text": " " + btwExplainQuotePromptForLang(uiLang)})
+		}
+	} else if trimmedQuestion != "" || (len(req.Attachments) == 0 && len(req.ContextItems) == 0) {
+		items = append(items, map[string]interface{}{"text": trimmedQuestion})
 	}
 	msgMap := map[string]interface{}{
 		"items": items,

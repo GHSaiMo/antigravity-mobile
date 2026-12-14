@@ -375,6 +375,11 @@ extension ChatViewModel {
         if !message.imageDataList.isEmpty {
             self.selectedImageData = message.imageDataList
         }
+        if let quotes = message.quotes, !quotes.isEmpty {
+            for q in quotes {
+                self.addQuote(q.content)
+            }
+        }
     }
 
     private func cloneMessageWithStepIndex(_ msg: ChatMessage, stepIndex: Int) -> ChatMessage {
@@ -399,6 +404,7 @@ extension ChatViewModel {
             timestamp: msg.timestamp,
             durationMs: msg.durationMs,
             slashCommands: msg.slashCommands,
+            quotes: msg.quotes,
             clientMessageId: msg.clientMessageId,
             errorKind: msg.errorKind,
             isOverflow: msg.isOverflow,

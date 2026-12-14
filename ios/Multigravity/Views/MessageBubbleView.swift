@@ -12,6 +12,26 @@ struct BubbleTextSelectionPresentation: Identifiable {
     let id = UUID()
     let title: String
     let content: String
+    let markdownContent: String?
+    let stepIndex: Int?
+    let canQuote: Bool
+    let canSideQuestion: Bool
+
+    init(
+        title: String,
+        content: String,
+        markdownContent: String? = nil,
+        stepIndex: Int? = nil,
+        canQuote: Bool = true,
+        canSideQuestion: Bool = false
+    ) {
+        self.title = title
+        self.content = content
+        self.markdownContent = markdownContent
+        self.stepIndex = stepIndex
+        self.canQuote = canQuote
+        self.canSideQuestion = canSideQuestion
+    }
 }
 
 public struct MessageBubbleView: View {

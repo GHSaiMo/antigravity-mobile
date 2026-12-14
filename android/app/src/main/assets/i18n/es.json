@@ -3273,5 +3273,12 @@
   "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret": "Ve a Ajustes → Red → Personalizado → Cloudflare Access para verificar o actualizar CF-Access-Client-Id y Client-Secret",
   "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）": "Confirma que la Access Policy de Cloudflare Zero Trust permite este Service Token (un token caducado y un bloqueo de política pueden mostrar el mismo error)",
   "若与电脑在同一局域网，可先切回局域网直连或点击重试": "Si estás en la misma red LAN que tu ordenador, cambia a conexión LAN local o pulsa Reintentar",
-  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "Error de autenticación de Cloudflare Access (HTTP %d). Verifica que CF-Access-Client-Id y Client-Secret sean correctos y estén vigentes, y confirma que la Access Policy permita este Service Token."
+  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "Error de autenticación de Cloudflare Access (HTTP %d). Verifica que CF-Access-Client-Id y Client-Secret sean correctos y estén vigentes, y confirma que la Access Policy permita este Service Token.",
+  "分词": "Palabras",
+  "自由": "Libre",
+  "引用内容": "Texto citado",
+  "引用局部片段提问": "Preguntar sobre la cita",
+  "轻点首尾词块或按住滑动选区": "Toca inicio y fin, o mantén pulsado y arrastra",
+  "已选 %d 字": "%d seleccionados",
+  "对选中内容补充问题（可选）...": "Añade una pregunta sobre la cita (opcional)..."
 }

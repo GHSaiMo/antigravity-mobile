@@ -380,6 +380,7 @@ extension ChatMessage {
             timestamp: timestamp,
             durationMs: durationMs,
             slashCommands: slashCommands,
+            quotes: quotes,
             clientMessageId: clientMessageId,
             errorKind: errorKind,
             isOverflow: isOverflow,

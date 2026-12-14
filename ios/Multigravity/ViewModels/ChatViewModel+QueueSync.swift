@@ -594,18 +594,25 @@ extension ChatViewModel {
                 self.deletedQueueItemTombstones.removeAll(where: { $0.text == displayText })
             }
             let mediaBase64 = sendImages.isEmpty ? nil : sendImages.map { $0.base64EncodedString() }
+            let queueDisplayText: String = {
+                if !displayText.isEmpty { return displayText }
+                if let firstQuote = currentContextItems.first(where: \.isQuote) {
+                    return "“\(firstQuote.quoteCompactPreview)”"
+                }
+                return displayText
+            }()
             // 同一个 uuid 既做本地乐观条目的 id，也随消息发给网关（写进 tags），之后在服务端队列里按它精确对应
             let queueClientMsgId = UUID().uuidString
             let queueItem = QueuedMessageItem(
                 id: "queue-\(queueClientMsgId)",
-                text: displayText,
+                text: queueDisplayText,
                 media: mediaBase64,
                 clientMessageId: queueClientMsgId
             )
             let lastUserMsgId = self.messages.last(where: { $0.isUser })?.id
             self.pendingOptimisticQueueItems.append(PendingOptimisticQueueItem(
                 id: queueItem.id,
-                text: displayText,
+                text: queueDisplayText,
                 media: mediaBase64,
                 imageUrls: nil,
                 createdAt: Date(),
@@ -842,7 +849,11 @@ extension ChatViewModel {
                 return SlashCommandMention(name: slash, icon: icon, kind: kind, definitionPath: matched?.definitionPath)
             }
         }()
-        let optimisticMsg = ChatMessage(id: optId, sender: .user, content: displayText, imageDataList: sendImages, timestamp: MessageTimestampFormatter.isoNow(), slashCommands: optSlashMentions, clientMessageId: clientMessageId)
+        let optQuotes: [QuotedTextItem]? = {
+            let quoted = currentContextItems.filter(\.isQuote).map { QuotedTextItem(content: $0.quoteText, label: "Quote") }
+            return quoted.isEmpty ? nil : quoted
+        }()
+        let optimisticMsg = ChatMessage(id: optId, sender: .user, content: displayText, imageDataList: sendImages, timestamp: MessageTimestampFormatter.isoNow(), slashCommands: optSlashMentions, quotes: optQuotes, clientMessageId: clientMessageId)
         messages.append(optimisticMsg)
         self.setMessageDeliveryStatus(.sending, forKeys: deliveryKeys(for: optimisticMsg))
         self.isShowingCachedMessages = false

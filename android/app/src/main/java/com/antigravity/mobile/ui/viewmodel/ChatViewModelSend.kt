@@ -547,11 +547,14 @@ internal fun ChatViewModel.sendMessage(
             Base64.encodeToString(att.byteArray, Base64.NO_WRAP)
         }.takeIf { it.isNotEmpty() }
 
+        val queueDisplayText = displayText.ifBlank {
+            ctxItems.firstOrNull { it.isQuote }?.let { "“${it.quoteCompactPreview}”" } ?: displayText
+        }
         // 同一个 uuid 既做本地乐观条目的 id，也随消息发给网关（写进 tags），之后在服务端队列里按它精确对应
         val queueClientMsgId = UUID.randomUUID().toString()
         val queueItem = QueuedMessageItem(
             id = "queue-$queueClientMsgId",
-            text = displayText,
+            text = queueDisplayText,
             media = mediaBase64,
             clientMessageId = queueClientMsgId
         )
@@ -559,7 +562,7 @@ internal fun ChatViewModel.sendMessage(
         pendingOptimisticQueueItems.add(
             PendingOptimisticQueueItem(
                 id = queueItem.id,
-                text = displayText,
+                text = queueDisplayText,
                 media = mediaBase64,
                 imageUrls = null,
                 createdAt = System.currentTimeMillis(),
@@ -728,6 +731,10 @@ internal fun ChatViewModel.sendMessage(
             com.antigravity.mobile.data.model.SlashCommandMention(name = cmdName, icon = icon, kind = kind, definitionPath = matched?.definitionPath)
         }
     } else null
+    val optQuotes = ctxItems
+        .filter { it.isQuote && it.quoteText.isNotEmpty() }
+        .map { com.antigravity.mobile.data.model.QuotedTextItem(content = it.quoteText, label = "Quote") }
+        .takeIf { it.isNotEmpty() }
     val optimisticUserMsg = GatewayMessageItem(
         id = optId,
         type = "user",
@@ -737,6 +744,7 @@ internal fun ChatViewModel.sendMessage(
         timestamp = com.antigravity.mobile.data.model.MessageTimestampFormatter.isoNow(),
         imageDataList = imageBytesList,
         slashCommands = optSlashMentions,
+        quotes = optQuotes,
         clientMessageId = optId
     )
     awaitingStartedAtMs = System.currentTimeMillis()

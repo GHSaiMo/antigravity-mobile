@@ -3232,7 +3232,12 @@
     "运行中发送消息": "Mensagens em execução",
     "排队等待": "Na fila",
     "与桌面端同步：在当前工具调用结束后立即发送，不进入队列": "Sincronizado com o desktop: enviar imediatamente após a chamada de ferramenta atual, sem fila",
-    "与桌面端同步：等当前回复全部完成后再发送": "Sincronizado com o desktop: aguardar na fila até o término da resposta atual"
+    "与桌面端同步：等当前回复全部完成后再发送": "Sincronizado com o desktop: aguardar na fila até o término da resposta atual",
+    "移除引用": "Remover citação",
+    "引用局部片段提问": "Perguntar sobre o trecho citado",
+    "对选中内容补充问题（可选）...": "Adicione uma pergunta sobre a citação (opcional)...",
+    "选中文本操作": "Ações do texto selecionado",
+    "输入旁路问题（/btw）...": "Digite uma pergunta paralela (/btw)..."
   },
   "rules": [
     [

@@ -4690,15 +4690,17 @@ function groupSteps(steps, baseOffset = 0) {
       pendingToolsStartedAt = "";
       const extracted = typeof extractUserInputTextAndSlashCommands === "function"
         ? extractUserInputTextAndSlashCommands(s.userInput)
-        : { text: (s.userInput?.userResponse || s.userInput?.items?.[0]?.text || "").trim(), slashCommands: [] };
+        : { text: (s.userInput?.userResponse || s.userInput?.items?.[0]?.text || "").trim(), slashCommands: [], quotes: [] };
       const userText = extracted.text;
       const slashCommands = extracted.slashCommands;
+      const quotes = Array.isArray(extracted.quotes) ? extracted.quotes : [];
+      const hasQuotes = quotes.length > 0;
       const hasMedia = Array.isArray(s.userInput?.media) && s.userInput.media.length > 0;
       const hasImages = Array.isArray(s.userInput?.images) && s.userInput.images.length > 0;
       const isArtifactApproval = Array.isArray(s.userInput?.artifactComments) && s.userInput.artifactComments.length > 0 && !userText;
       const isSystemApprovalText = userText.startsWith("Comments on artifact URI:") || userText.includes("The user has approved this document");
 
-      if ((userText && !isArtifactApproval && !isSystemApprovalText) || hasMedia || hasImages) {
+      if ((userText && !isArtifactApproval && !isSystemApprovalText) || hasQuotes || hasMedia || hasImages) {
         const mediaList = [];
         const imageUrls = [];
         if (hasMedia) {
@@ -4738,6 +4740,7 @@ function groupSteps(steps, baseOffset = 0) {
           index: absIdx,
           text: userText,
           slashCommands: slashCommands,
+          quotes: quotes,
           media: mediaList,
           imageUrls: imageUrls,
           isScheduledTask: isScheduledPrompt,
@@ -5045,11 +5048,12 @@ function getItemFingerprint(item, isRunning, isLastItem, isActivePlan = false) {
   if (item.type === "user") {
     const mediaLen = (item.media || []).length;
     const scKey = (item.slashCommands || []).map(c => c.name).join(",");
+    const qKey = (item.quotes || []).map(q => `${(q.content || "").length}:${(q.content || "").slice(0, 12)}`).join("|");
     const vc = item.voiceChat;
     const vcKey = vc
       ? `vc:${vc.durationSec || 0}:${vc.summaryPending ? 1 : 0}:${(vc.summary || "").length}:${(vc.summaryPoints || []).length}:${(vc.lines || []).length}:${item.isLiveVoice ? 1 : 0}`
       : (item.isVoicePrompt ? "vp:1" : "vp:0");
-    return `u:${(item.text || "").length}:${(item.text || "").slice(-10)}:m${mediaLen}:sc${scKey}:st${item.isScheduledTask ? 1 : 0}:${vcKey}:ds${item.deliveryStatus || ""}:ts${item.timestamp || ""}:div${item._timeDivider || ""}`;
+    return `u:${(item.text || "").length}:${(item.text || "").slice(-10)}:m${mediaLen}:sc${scKey}:q${qKey}:st${item.isScheduledTask ? 1 : 0}:${vcKey}:ds${item.deliveryStatus || ""}:ts${item.timestamp || ""}:div${item._timeDivider || ""}`;
   }
   if (item.type === "agent") {
     const thinkLen = (item.thinking || "").length;
@@ -5634,7 +5638,10 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
         : `<div class="bubble-col user-bubble-stack">${filesHtml}<div class="user-bubble-row">${deliveryHtml}${schedBubbleHtml}</div>${actionsHtml}</div>`;
       return `${dividerHtml}<div class="msg-swipe-stage"><div class="msg-swipe-content">${colHtml}</div>${railHtml}</div>`;
     }
-    const bubbleInner = `${imagesHtml}${renderedUserText ? `<div class="user-message-text" data-i18n-skip="1">${renderedUserText}</div>` : ""}`;
+    const quotesHtml = (Array.isArray(item.quotes) && item.quotes.length > 0 && typeof window.buildUserQuotesHtml === "function")
+      ? window.buildUserQuotesHtml(item.quotes)
+      : "";
+    const bubbleInner = `${imagesHtml}${quotesHtml}${renderedUserText ? `<div class="user-message-text" data-i18n-skip="1">${renderedUserText}</div>` : ""}`;
     if (!filesHtml) {
       const colHtml = `<div class="bubble-col"><div class="user-bubble-row">${deliveryHtml}<div class="bubble">${bubbleInner}</div></div>${actionsHtml}</div>`;
       return `${dividerHtml}<div class="msg-swipe-stage"><div class="msg-swipe-content">${colHtml}</div>${railHtml}</div>`;
@@ -6280,6 +6287,7 @@ function renderMessages(steps, isRunning = false, options = null) {
         text: pending.text || "",
         images: Array.isArray(pending.images) ? pending.images : [],
         slashCommands: Array.isArray(pending.slashes) ? pending.slashes : [],
+        quotes: Array.isArray(pending.quotes) ? pending.quotes : [],
         deliveryStatus: pending.deliveryStatus || "sending",
         timestamp: new Date(pending.sentAt || Date.now()).toISOString(),
         isOptimistic: true,

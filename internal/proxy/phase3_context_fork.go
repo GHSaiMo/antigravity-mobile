@@ -225,8 +225,93 @@ func extractScopeAbsoluteURI(obj map[string]interface{}) string {
 	return ""
 }
 
+const (
+	maxQuoteContentBytes = 32 * 1024
+	maxQuoteLabelBytes   = 160
+)
+
+func normalizeQuoteContent(raw string) (string, error) {
+	cleaned := strings.ReplaceAll(raw, "\r\n", "\n")
+	cleaned = strings.ReplaceAll(cleaned, "\r", "\n")
+	cleaned = strings.TrimSpace(cleaned)
+	if cleaned == "" {
+		return "", fmt.Errorf("invalid_argument: quote content is empty")
+	}
+	if len(cleaned) > maxQuoteContentBytes {
+		return "", fmt.Errorf("invalid_argument: quote content exceeds %d bytes", maxQuoteContentBytes)
+	}
+	return cleaned, nil
+}
+
+func sanitizeQuoteLabel(raw string) string {
+	lbl := strings.TrimSpace(raw)
+	if lbl == "" {
+		return "Quote"
+	}
+	lbl = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 {
+			return -1
+		}
+		return r
+	}, lbl)
+	lbl = strings.TrimSpace(lbl)
+	if len(lbl) > maxQuoteLabelBytes {
+		lbl = string([]rune(lbl)[:maxQuoteLabelBytes/2])
+	}
+	switch {
+	case lbl == "Quote", lbl == "code_block", strings.HasPrefix(lbl, "Side question ("):
+		return lbl
+	default:
+		return "Quote"
+	}
+}
+
+func sanitizeTextBlockScopeItem(sub map[string]interface{}) (map[string]interface{}, error) {
+	rawContent, _ := sub["content"].(string)
+	content, err := normalizeQuoteContent(rawContent)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]interface{}{
+		"content": content,
+	}
+	if flr, ok := sub["fileLineRange"].(map[string]interface{}); ok && flr != nil {
+		rawURI := extractScopeAbsoluteURI(flr)
+		normURI, err := validateContextLocalURI(rawURI)
+		if err != nil {
+			return nil, err
+		}
+		flrOut := map[string]interface{}{"absoluteUri": normURI}
+		if v, ok := flr["startLine"]; ok {
+			flrOut["startLine"] = v
+		}
+		if v, ok := flr["endLine"]; ok {
+			flrOut["endLine"] = v
+		}
+		out["fileLineRange"] = flrOut
+	} else {
+		rawLabel, _ := sub["label"].(string)
+		out["label"] = sanitizeQuoteLabel(rawLabel)
+	}
+	if dl, ok := sub["displayLabel"].(string); ok {
+		dl = strings.TrimSpace(strings.Map(func(r rune) rune {
+			if r < 32 || r == 127 {
+				return -1
+			}
+			return r
+		}, dl))
+		if len(dl) > maxQuoteLabelBytes {
+			dl = string([]rune(dl)[:maxQuoteLabelBytes/2])
+		}
+		if dl != "" {
+			out["displayLabel"] = dl
+		}
+	}
+	return map[string]interface{}{"textBlock": out}, nil
+}
+
 // sanitizeContextScopeItem strictly allowlists scopeItem kinds (`file`, `directory`,
-// `conversation`, `link`) and validates any local paths or URLs, preventing clients from
+// `conversation`, `link`, `textBlock`) and validates any local paths or URLs, preventing clients from
 // smuggling forged `slashCommand`/`slash_command` or sensitive local paths through `contextItems`.
 func sanitizeContextScopeItem(scopeItem map[string]interface{}) (map[string]interface{}, error) {
 	if len(scopeItem) != 1 {
@@ -274,6 +359,8 @@ func sanitizeContextScopeItem(scopeItem map[string]interface{}) (map[string]inte
 				linkObj["title"] = strings.TrimSpace(title)
 			}
 			return map[string]interface{}{"link": linkObj}, nil
+		case "textBlock":
+			return sanitizeTextBlockScopeItem(sub)
 		default:
 			return nil, fmt.Errorf("invalid_argument: unsupported context scopeItem %q", k)
 		}
@@ -281,8 +368,8 @@ func sanitizeContextScopeItem(scopeItem map[string]interface{}) (map[string]inte
 	return nil, fmt.Errorf("invalid_argument: empty scopeItem")
 }
 
-// validateRawScopeItems ensures direct `items[].item.{file,directory}` payloads cannot smuggle
-// sensitive or out-of-root local paths past `contextItems` normalization.
+// validateRawScopeItems ensures direct `items[].item.{file,directory,textBlock}` payloads cannot smuggle
+// sensitive or out-of-root local paths or oversized quotes past `contextItems` normalization.
 func validateRawScopeItems(rawMap map[string]interface{}) error {
 	items, _ := rawMap["items"].([]interface{})
 	for _, it := range items {
@@ -308,12 +395,39 @@ func validateRawScopeItems(rawMap map[string]interface{}) error {
 				inner[field] = map[string]interface{}{"absoluteUri": normURI}
 			}
 		}
+		if rawTB, exists := inner["textBlock"]; exists {
+			sub, ok := rawTB.(map[string]interface{})
+			if !ok || sub == nil {
+				return fmt.Errorf("invalid_argument: malformed textBlock scope item")
+			}
+			safeTB, err := sanitizeTextBlockScopeItem(sub)
+			if err != nil {
+				return err
+			}
+			inner["textBlock"] = safeTB["textBlock"]
+		}
 	}
 	return nil
 }
 
+// isTextBlockScopeItem reports whether an items[] entry is a ContextScopeItem.textBlock.
+func isTextBlockScopeItem(it interface{}) bool {
+	m, ok := it.(map[string]interface{})
+	if !ok {
+		return false
+	}
+	inner, ok := m["item"].(map[string]interface{})
+	if !ok || inner == nil {
+		return false
+	}
+	_, exists := inner["textBlock"]
+	return exists
+}
+
 // appendNormalizedContextItems injects client-provided `contextItems` into `rawMap["items"]` using
-// LanguageServer's TextOrScopeItem contract so `@file` / `@dir` / `@conversation` attach natively.
+// LanguageServer's TextOrScopeItem contract so `@file` / `@dir` / `@conversation` / `Quote` attach natively.
+// Quote (`textBlock`) items are placed before user text (after any leading slash commands) to mirror
+// Antigravity Desktop's native `[quote-pill] <text>` ordering.
 // All scopeItem keys are strictly allowlisted and local file/directory URIs are validated.
 func appendNormalizedContextItems(rawMap map[string]interface{}) (bool, error) {
 	rawContext, ok := rawMap["contextItems"].([]interface{})
@@ -321,6 +435,7 @@ func appendNormalizedContextItems(rawMap map[string]interface{}) (bool, error) {
 		return false, nil
 	}
 	items, _ := rawMap["items"].([]interface{})
+	var quoteItems []interface{}
 	for _, rc := range rawContext {
 		cm, ok := rc.(map[string]interface{})
 		if !ok {
@@ -331,7 +446,12 @@ func appendNormalizedContextItems(rawMap map[string]interface{}) (bool, error) {
 			if err != nil {
 				return false, err
 			}
-			items = append(items, map[string]interface{}{"item": safeScope})
+			entry := map[string]interface{}{"item": safeScope}
+			if _, isTB := safeScope["textBlock"]; isTB {
+				quoteItems = append(quoteItems, entry)
+			} else {
+				items = append(items, entry)
+			}
 			continue
 		}
 		typ, _ := cm["type"].(string)
@@ -341,6 +461,30 @@ func appendNormalizedContextItems(rawMap map[string]interface{}) (bool, error) {
 			uri = filePathToURI(path)
 		}
 		switch strings.ToLower(typ) {
+		case "quote", "textblock", "text_block":
+			rawContent, _ := cm["content"].(string)
+			if strings.TrimSpace(rawContent) == "" {
+				rawContent, _ = cm["text"].(string)
+			}
+			if strings.TrimSpace(rawContent) == "" {
+				rawContent, _ = cm["label"].(string)
+			}
+			rawLabel, _ := cm["quoteLabel"].(string)
+			if strings.TrimSpace(rawLabel) == "" {
+				rawLabel, _ = cm["label"].(string)
+			}
+			tbSub := map[string]interface{}{
+				"content": rawContent,
+				"label":   sanitizeQuoteLabel(rawLabel),
+			}
+			if dl, _ := cm["displayLabel"].(string); strings.TrimSpace(dl) != "" {
+				tbSub["displayLabel"] = dl
+			}
+			safeScope, err := sanitizeTextBlockScopeItem(tbSub)
+			if err != nil {
+				return false, err
+			}
+			quoteItems = append(quoteItems, map[string]interface{}{"item": safeScope})
 		case "directory", "dir", "folder":
 			if uri != "" {
 				normURI, err := validateContextLocalURI(uri)
@@ -400,6 +544,40 @@ func appendNormalizedContextItems(rawMap map[string]interface{}) (bool, error) {
 				})
 			}
 		}
+	}
+	if len(quoteItems) > 0 {
+		insertAt := 0
+		for insertAt < len(items) {
+			if m, ok := items[insertAt].(map[string]interface{}); ok {
+				if _, _, isSlash := slashCommandName(m); isSlash {
+					insertAt++
+					continue
+				}
+			}
+			break
+		}
+		merged := make([]interface{}, 0, len(items)+len(quoteItems)*2)
+		merged = append(merged, items[:insertAt]...)
+		for i, qi := range quoteItems {
+			if i > 0 {
+				merged = append(merged, map[string]interface{}{"text": " "})
+			}
+			merged = append(merged, qi)
+		}
+		if insertAt < len(items) {
+			if nextMap, ok := items[insertAt].(map[string]interface{}); ok {
+				if txt, ok := nextMap["text"].(string); ok && txt != "" && !strings.HasPrefix(txt, " ") && !strings.HasPrefix(txt, "\n") {
+					nextCopy := make(map[string]interface{}, len(nextMap))
+					for k, v := range nextMap {
+						nextCopy[k] = v
+					}
+					nextCopy["text"] = " " + txt
+					items[insertAt] = nextCopy
+				}
+			}
+			merged = append(merged, items[insertAt:]...)
+		}
+		items = merged
 	}
 	rawMap["items"] = items
 	delete(rawMap, "contextItems")

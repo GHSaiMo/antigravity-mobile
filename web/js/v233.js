@@ -1452,12 +1452,27 @@
     const card = document.getElementById("btw-quote-card");
     const txt = document.getElementById("btw-quote-text");
     const lbl = document.getElementById("btw-quote-label");
+    const clearBtn = document.getElementById("btn-btw-clear-quote");
+    const input = document.getElementById("btw-question-input");
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
     if (!card || !txt) return;
-    if (activeBtwStepIndex !== null) {
+    if (activeBtwQuote) {
       if (lbl) {
-        const ctxLabel = typeof t === "function" ? t("承接至所选消息的上下文") : "承接至所选消息的上下文";
+        const quoteLabel = tr("引用局部片段提问");
+        lbl.innerHTML = `${btwIconHtml(12)}<span>${escapeHtmlLocal(quoteLabel)}</span>`;
+      }
+      if (clearBtn) clearBtn.textContent = tr("移除");
+      if (input) input.placeholder = tr("对选中内容补充问题（可选）...");
+      txt.setAttribute("data-i18n-skip", "1");
+      txt.textContent = activeBtwQuote;
+      card.classList.remove("hidden");
+    } else if (activeBtwStepIndex !== null) {
+      if (lbl) {
+        const ctxLabel = tr("承接至所选消息的上下文");
         lbl.innerHTML = `${btwIconHtml(12)}<span>${escapeHtmlLocal(ctxLabel)}</span>`;
       }
+      if (clearBtn) clearBtn.textContent = tr("改用最新上下文");
+      if (input) input.placeholder = tr("输入旁路问题（/btw）...");
       if (activeBtwPreview) {
         txt.setAttribute("data-i18n-skip", "1");
         txt.innerHTML = renderBtwPreviewMarkdown(activeBtwPreview);
@@ -1466,12 +1481,9 @@
         txt.textContent = `将从 Step #${activeBtwStepIndex} 处分叉，不携带后续消息。`;
       }
       card.classList.remove("hidden");
-    } else if (activeBtwQuote) {
-      if (lbl) lbl.textContent = "引用片段";
-      txt.setAttribute("data-i18n-skip", "1");
-      txt.innerHTML = renderBtwPreviewMarkdown(activeBtwQuote);
-      card.classList.remove("hidden");
     } else {
+      if (clearBtn) clearBtn.textContent = tr("改用最新上下文");
+      if (input) input.placeholder = tr("输入旁路问题（/btw）...");
       txt.textContent = "";
       card.classList.add("hidden");
     }
@@ -1607,11 +1619,12 @@
   async function startBtwAndOpen({ parentCascadeId, question, stepIndex = null, quote = "", media = null, mediaAttachmentIds = null, attachments = null, contextItems = null, clientMessageId = "" } = {}) {
     const pid = parentCascadeId || (typeof activeCascadeId !== "undefined" ? activeCascadeId : "");
     const q = String(question || "").trim();
+    const trimmedQuote = String(quote || "").trim();
     const hasMedia = Array.isArray(media) && media.length > 0;
     const hasMediaAttachmentIds = Array.isArray(mediaAttachmentIds) && mediaAttachmentIds.length > 0;
     const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
     const hasContextItems = Array.isArray(contextItems) && contextItems.length > 0;
-    if ((!q && !hasMedia && !hasMediaAttachmentIds && !hasAttachments && !hasContextItems) || !pid) return false;
+    if ((!q && !trimmedQuote && !hasMedia && !hasMediaAttachmentIds && !hasAttachments && !hasContextItems) || !pid) return false;
     const sendBtn = document.getElementById("btn-btw-send");
     const input = document.getElementById("btw-question-input");
     if (sendBtn) sendBtn.disabled = true;
@@ -1623,8 +1636,9 @@
       };
       if (stepIndex !== null && stepIndex !== undefined && !Number.isNaN(Number(stepIndex)) && Number(stepIndex) >= 0) {
         payload.stepIndex = Number(stepIndex);
-      } else if (quote && String(quote).trim()) {
-        payload.quote = String(quote).trim();
+      }
+      if (trimmedQuote) {
+        payload.quote = trimmedQuote;
       }
       if (hasMedia) payload.media = media;
       if (hasMediaAttachmentIds) payload.mediaAttachmentIds = mediaAttachmentIds;
@@ -1669,7 +1683,7 @@
     activeBtwParentId = parentId;
     activeBtwStepIndex = stepIndex !== null && stepIndex !== undefined && !Number.isNaN(Number(stepIndex)) ? Number(stepIndex) : null;
     activeBtwPreview = String(preview || "").trim().slice(0, 220);
-    activeBtwQuote = activeBtwStepIndex === null ? String(quote || "").trim() : "";
+    activeBtwQuote = String(quote || "").trim();
 
     renderBtwQuote();
     refreshBtwHistory(parentId);
@@ -1686,9 +1700,12 @@
       dlg?.close();
     });
     document.getElementById("btn-btw-clear-quote")?.addEventListener("click", () => {
-      activeBtwStepIndex = null;
-      activeBtwPreview = "";
-      activeBtwQuote = "";
+      if (activeBtwQuote) {
+        activeBtwQuote = "";
+      } else {
+        activeBtwStepIndex = null;
+        activeBtwPreview = "";
+      }
       renderBtwQuote();
     });
     document.getElementById("btn-btw-send")?.addEventListener("click", () => {

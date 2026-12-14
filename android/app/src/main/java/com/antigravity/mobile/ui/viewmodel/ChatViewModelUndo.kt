@@ -295,6 +295,14 @@ internal fun ChatViewModel.confirmUndo(
             if (!shouldResend) {
                 draftSyncManager?.markRestoredFromUndo(activeCid)
                 onInputTextChanged(message.effectiveText)
+                val restoredQuotes = message.quotes.orEmpty()
+                    .mapNotNull { q -> q.content.trim().takeIf { it.isNotEmpty() } }
+                    .map { com.antigravity.mobile.data.model.ContextMentionItem.quote(it) }
+                if (restoredQuotes.isNotEmpty()) {
+                    val existing = _uiState.value.selectedContextItems
+                    val merged = existing + restoredQuotes.filter { rq -> existing.none { it.isQuote && it.quoteText == rq.quoteText } }
+                    _uiState.value = _uiState.value.copy(selectedContextItems = merged)
+                }
                 if (restoredAttachments.isNotEmpty()) {
                     _uiState.value = _uiState.value.copy(selectedImages = restoredAttachments)
                     prefs?.saveDraftImages(activeCid, restoredAttachments.map { it.byteArray })

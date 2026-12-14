@@ -49,14 +49,49 @@ data class ToolDetailItem(
 @Serializable
 data class ContextMentionItem(
     val id: String = "",
-    val type: String = "file", // "file" | "directory" | "conversation"
+    val type: String = "file", // "file" | "directory" | "conversation" | "quote"
     val label: String = "",
     val detail: String? = null,
     val path: String? = null,
     val uri: String? = null,
     val cascadeId: String? = null,
+    val content: String? = null,
     val scopeItem: JsonElement? = null
-)
+) {
+    val isQuote: Boolean
+        get() = when (type.trim().lowercase()) {
+            "quote", "textblock", "text_block" -> true
+            else -> false
+        }
+
+    val quoteText: String
+        get() = (content?.takeIf { it.isNotBlank() } ?: detail?.takeIf { it.isNotBlank() } ?: label).trim()
+
+    val quoteCompactPreview: String
+        get() {
+            val singleLine = quoteText.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+            return if (singleLine.length <= 120) singleLine else singleLine.take(120) + "…"
+        }
+
+    companion object {
+        fun quote(rawContent: String): ContextMentionItem {
+            val trimmed = rawContent.trim()
+            val singleLine = trimmed.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+            val preview = if (singleLine.length <= 64) singleLine else singleLine.take(64) + "…"
+            return ContextMentionItem(
+                id = "quote:${java.util.UUID.randomUUID()}",
+                type = "quote",
+                label = preview.ifEmpty { "Quote" },
+                detail = null,
+                path = null,
+                uri = null,
+                cascadeId = null,
+                content = trimmed,
+                scopeItem = null
+            )
+        }
+    }
+}
 
 @Serializable
 data class ContextMentionsResponse(

@@ -310,7 +310,11 @@ extension MessageBubbleView {
                         Button {
                             onPresentTextSelection?(BubbleTextSelectionPresentation(
                                 title: String(localized: "选择文本"),
-                                content: agentPlainText
+                                content: agentPlainText,
+                                markdownContent: displayedAgentContent,
+                                stepIndex: message.effectiveStepIndex,
+                                canQuote: true,
+                                canSideQuestion: onAskBtw != nil
                             ))
                         } label: {
                             Label("选择文本", systemImage: "selection.pin.in.out")

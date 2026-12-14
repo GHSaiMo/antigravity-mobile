@@ -78,6 +78,7 @@ function renderSlashCommandIconSvg(name, icon, kind, size = 16, className = "") 
 // 从 trajectory 的 userInput 对象提取展示文字与斜杠命令条目
 function extractUserInputTextAndSlashCommands(userInput) {
   const slashCommands = [];
+  const quotes = [];
   const itemParts = [];
   const items = Array.isArray(userInput?.items) ? userInput.items : [];
   for (const it of items) {
@@ -94,6 +95,12 @@ function extractUserInputTextAndSlashCommands(userInput) {
       const definitionPath = String(scInfo.definitionPath || "").trim();
       slashCommands.push(definitionPath ? { name, icon, kind, definitionPath } : { name, icon, kind });
       itemParts.push("/" + name);
+    } else if (it?.item?.textBlock && typeof it.item.textBlock.content === "string" && it.item.textBlock.content.trim()) {
+      const tb = it.item.textBlock;
+      const content = tb.content.trim();
+      const label = typeof tb.label === "string" && tb.label.trim() ? tb.label.trim() : "Quote";
+      const displayLabel = typeof tb.displayLabel === "string" && tb.displayLabel.trim() ? tb.displayLabel.trim() : "";
+      quotes.push(displayLabel ? { content, label, displayLabel } : { content, label });
     } else if (typeof it?.text === "string" && it.text) {
       itemParts.push(it.text);
     } else if (typeof it?.item?.chunk?.text === "string" && it.item.chunk.text) {
@@ -101,7 +108,35 @@ function extractUserInputTextAndSlashCommands(userInput) {
     }
   }
   const text = String(userInput?.userResponse || itemParts.join("") || "").trim();
-  return { text, slashCommands };
+  return { text, slashCommands, quotes };
+}
+
+function buildUserQuotesHtml(quotes) {
+  if (!Array.isArray(quotes) || quotes.length === 0) return "";
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  const quoteSvg = '<svg class="user-bubble-quote-icon" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z"></path></svg>';
+  const cards = quotes
+    .filter((q) => q && typeof q.content === "string" && q.content.trim())
+    .map((q) => {
+      const content = q.content.trim();
+      const label = (typeof q.displayLabel === "string" && q.displayLabel.trim())
+        ? q.displayLabel.trim()
+        : tr("引用");
+      const isLong = content.length > 120 || content.includes("\n");
+      return `
+        <div class="user-bubble-quote-card${isLong ? " is-expandable" : ""}"${isLong ? ' data-quote-expandable="1" role="button" tabindex="0"' : ""}>
+          <span class="user-bubble-quote-bar" aria-hidden="true"></span>
+          <div class="user-bubble-quote-body">
+            <div class="user-bubble-quote-head">${quoteSvg}<span>${escapeHtml(label)}</span></div>
+            <div class="user-bubble-quote-text" data-i18n-skip="1">${escapeHtml(content)}</div>
+          </div>
+        </div>`;
+    })
+    .join("");
+  return cards ? `<div class="user-bubble-quotes">${cards}</div>` : "";
+}
+if (typeof window !== "undefined") {
+  window.buildUserQuotesHtml = buildUserQuotesHtml;
 }
 
 // 将用户消息中的 /<command> 渲染为桌面端同款 [图标] command 内联样式（不误伤 /Users/... 等路径）

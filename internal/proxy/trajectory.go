@@ -656,8 +656,14 @@ func extractTitleFromUserInput(s TrajectoryStep) string {
 		return ""
 	}
 	prompt := strings.TrimSpace(s.UserInput.UserResponse)
-	if prompt == "" && len(s.UserInput.Items) > 0 {
-		prompt = strings.TrimSpace(s.UserInput.Items[0].Text)
+	if prompt == "" {
+		extracted, _ := s.UserInput.ExtractTextAndSlashCommands()
+		prompt = strings.TrimSpace(extracted)
+	}
+	if prompt == "" {
+		if quotes := s.UserInput.ExtractQuotes(); len(quotes) > 0 {
+			prompt = strings.TrimSpace(quotes[0].Content)
+		}
 	}
 	return SanitizeTitle(prompt)
 }

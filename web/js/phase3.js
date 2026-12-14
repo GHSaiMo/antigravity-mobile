@@ -2918,6 +2918,44 @@
       document.getElementById("context-mention-picker")?.classList.add("hidden");
     },
 
+    isQuoteItem(it) {
+      if (!it || typeof it !== "object") return false;
+      const typ = String(it.type || "").trim().toLowerCase();
+      return typ === "quote" || typ === "textblock" || typ === "text_block";
+    },
+
+    addQuote(rawText) {
+      const normalized = String(rawText || "").trim();
+      if (!normalized) return false;
+      const singleLine = normalized.replace(/\s+/g, " ").trim();
+      const preview = singleLine.length > 64 ? singleLine.slice(0, 64) + "…" : singleLine;
+      const alreadyExists = this.contextItems.some(
+        (x) => this.isQuoteItem(x) && String(x.content || x.detail || x.label || "").trim() === normalized
+      );
+      if (!alreadyExists) {
+        this.contextItems.push({
+          id: "quote:" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+          type: "quote",
+          label: preview || "Quote",
+          content: normalized,
+        });
+      }
+      this.renderContextChips();
+      this.syncExpandInputButton?.();
+      if (typeof updateChatControls === "function") {
+        updateChatControls(isCascadeRunning(activeCascadeId), null, false);
+      }
+      const inp = this.isComposerExpanded
+        ? document.getElementById("expanded-composer-input") || document.getElementById("chat-input")
+        : document.getElementById("chat-input");
+      if (inp && typeof inp.focus === "function") {
+        setTimeout(() => {
+          try { inp.focus(); } catch (_) {}
+        }, 40);
+      }
+      return true;
+    },
+
     renderContextChips() {
       const bar = document.getElementById("context-chips-bar");
       if (!bar) return;
@@ -2928,13 +2966,47 @@
         return;
       }
       bar.classList.remove("hidden");
-      bar.innerHTML = this.contextItems.map((it, idx) => `
-        <span class="p3-context-chip">
-          <span>${it.type === "directory" ? "📁" : it.type === "conversation" ? "💬" : "📄"} ${escapeHtml(it.label)}</span>
-          <button type="button" data-ctx-rm="${idx}" aria-label="移除">✕</button>
-        </span>`).join("");
+      const tr = (s) => (typeof t === "function" ? t(s) : s);
+      const quoteSvg = '<svg class="p3-quote-icon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z"></path></svg>';
+      const quoteEntries = [];
+      const mentionEntries = [];
+      this.contextItems.forEach((it, idx) => {
+        if (this.isQuoteItem(it)) quoteEntries.push({ it, idx });
+        else mentionEntries.push({ it, idx });
+      });
+
+      const quotesHtml = quoteEntries.length > 0
+        ? `<div class="p3-quote-strips">${quoteEntries.map(({ it, idx }) => {
+            const fullText = String(it.content || it.detail || it.label || "").trim();
+            const isLong = fullText.length > 100 || fullText.includes("\n");
+            return `
+              <div class="p3-quote-strip${isLong ? " is-expandable" : ""}" data-quote-idx="${idx}">
+                <span class="p3-quote-bar" aria-hidden="true"></span>
+                ${quoteSvg}
+                <div class="p3-quote-text" data-i18n-skip="1">${escapeHtml(fullText)}</div>
+                <button type="button" class="p3-quote-rm" data-ctx-rm="${idx}" aria-label="${escapeHtml(tr("移除引用"))}">✕</button>
+              </div>`;
+          }).join("")}</div>`
+        : "";
+
+      const mentionsHtml = mentionEntries.length > 0
+        ? `<div class="p3-mention-chips-row">${mentionEntries.map(({ it, idx }) => `
+            <span class="p3-context-chip">
+              <span>${it.type === "directory" ? "📁" : it.type === "conversation" ? "💬" : "📄"} ${escapeHtml(it.label)}</span>
+              <button type="button" data-ctx-rm="${idx}" aria-label="${escapeHtml(tr("移除"))}">✕</button>
+            </span>`).join("")}</div>`
+        : "";
+
+      bar.innerHTML = `${quotesHtml}${mentionsHtml}`;
+      bar.querySelectorAll(".p3-quote-strip.is-expandable").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          if (e.target && e.target.closest && e.target.closest("[data-ctx-rm]")) return;
+          el.classList.toggle("is-expanded");
+        });
+      });
       bar.querySelectorAll("[data-ctx-rm]").forEach((b) => {
-        b.addEventListener("click", () => {
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
           this.contextItems.splice(Number(b.getAttribute("data-ctx-rm")), 1);
           this.renderContextChips();
           if (typeof updateChatControls === "function") {
@@ -2954,9 +3026,12 @@
 
     restoreContextItems(items) {
       if (!Array.isArray(items) || items.length === 0) return;
-      const existingKeys = new Set(this.contextItems.map((it) => `${it.type}:${it.value || it.uri || it.label}`));
+      const keyOf = (it) => this.isQuoteItem(it)
+        ? `quote:${String(it.content || it.detail || it.label || "").trim()}`
+        : `${it.type}:${it.value || it.uri || it.label}`;
+      const existingKeys = new Set(this.contextItems.map(keyOf));
       for (const it of items) {
-        const key = `${it.type}:${it.value || it.uri || it.label}`;
+        const key = keyOf(it);
         if (!existingKeys.has(key)) {
           existingKeys.add(key);
           this.contextItems.push(it);

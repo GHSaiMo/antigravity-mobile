@@ -22,6 +22,14 @@ type SlashCommandMention struct {
 	DefinitionPath string `json:"definitionPath,omitempty"`
 }
 
+// QuotedTextItem represents a native Antigravity Desktop ContextScopeItem.textBlock quote
+// attached to a USER_INPUT step (either from Desktop Quote / Side Question or mobile Quote).
+type QuotedTextItem struct {
+	Content      string `json:"content"`
+	Label        string `json:"label,omitempty"`
+	DisplayLabel string `json:"displayLabel,omitempty"`
+}
+
 // ThinkingBlockItem represents one chronological thinking step inside a tools/thinking timeline.
 type ThinkingBlockItem struct {
 	StepIndex int    `json:"stepIndex"`
@@ -137,6 +145,7 @@ type CascadeMessageItem struct {
 	ImageURLs     []string              `json:"imageUrls,omitempty"`     // Markdown image URLs
 	Artifacts     []ArtifactItem        `json:"artifacts,omitempty"`     // Linked/generated artifact cards
 	SlashCommands []SlashCommandMention `json:"slashCommands,omitempty"` // Slash commands / skills invoked in this user message
+	Quotes        []QuotedTextItem      `json:"quotes,omitempty"`        // Native Desktop/mobile textBlock quotes attached to this user message
 	AttemptCount  int                   `json:"attemptCount,omitempty"`
 	MaxAttempts   int                   `json:"maxAttempts,omitempty"`
 	// Model / ModelName identify the model that actually generated an agent reply (from the step's
@@ -204,6 +213,7 @@ func (m CascadeMessageItem) MarshalJSON() ([]byte, error) {
 		ImageURLs        []string              `json:"imageUrls,omitempty"`
 		Artifacts        []ArtifactItem        `json:"artifacts,omitempty"`
 		SlashCommands    []SlashCommandMention `json:"slashCommands,omitempty"`
+		Quotes           []QuotedTextItem      `json:"quotes,omitempty"`
 		AttemptCount     int                   `json:"attemptCount,omitempty"`
 		MaxAttempts      int                   `json:"maxAttempts,omitempty"`
 		Model            string                `json:"model,omitempty"`
@@ -615,6 +625,16 @@ type TrajectoryUserInput struct {
 			Directory *struct {
 				AbsoluteURI string `json:"absoluteUri,omitempty"`
 			} `json:"directory,omitempty"`
+			TextBlock *struct {
+				Content       string `json:"content,omitempty"`
+				Label         string `json:"label,omitempty"`
+				DisplayLabel  string `json:"displayLabel,omitempty"`
+				FileLineRange *struct {
+					AbsoluteURI string `json:"absoluteUri,omitempty"`
+					StartLine   int    `json:"startLine,omitempty"`
+					EndLine     int    `json:"endLine,omitempty"`
+				} `json:"fileLineRange,omitempty"`
+			} `json:"textBlock,omitempty"`
 		} `json:"item,omitempty"`
 	} `json:"items"`
 	Images []struct {
@@ -771,6 +791,10 @@ func (ui *TrajectoryUserInput) ExtractTextAndSlashCommands() (string, []SlashCom
 				sb.WriteString("/")
 				continue
 			}
+			if it.Item.TextBlock != nil {
+				// Native textBlock quotes are surfaced structurally via ExtractQuotes().
+				continue
+			}
 		}
 		if it.Text != "" {
 			sb.WriteString(it.Text)
@@ -781,6 +805,42 @@ func (ui *TrajectoryUserInput) ExtractTextAndSlashCommands() (string, []SlashCom
 		text = sb.String()
 	}
 	return text, mentions
+}
+
+// ExtractQuotes returns any native Antigravity textBlock quotes carried in USER_INPUT items.
+func (ui *TrajectoryUserInput) ExtractQuotes() []QuotedTextItem {
+	if ui == nil {
+		return nil
+	}
+	var quotes []QuotedTextItem
+	for _, it := range ui.Items {
+		if it.Item == nil || it.Item.TextBlock == nil {
+			continue
+		}
+		tb := it.Item.TextBlock
+		content := strings.TrimSpace(tb.Content)
+		if content == "" {
+			continue
+		}
+		label := strings.TrimSpace(tb.Label)
+		displayLabel := strings.TrimSpace(tb.DisplayLabel)
+		if displayLabel == "" && tb.FileLineRange != nil && strings.TrimSpace(tb.FileLineRange.AbsoluteURI) != "" {
+			uri := strings.TrimPrefix(strings.TrimSpace(tb.FileLineRange.AbsoluteURI), "file://")
+			if slash := strings.LastIndexAny(uri, "/\\"); slash >= 0 && slash+1 < len(uri) {
+				uri = uri[slash+1:]
+			}
+			displayLabel = uri
+		}
+		if label == "" && displayLabel == "" {
+			label = "Quote"
+		}
+		quotes = append(quotes, QuotedTextItem{
+			Content:      content,
+			Label:        label,
+			DisplayLabel: displayLabel,
+		})
+	}
+	return quotes
 }
 
 type TrajectoryCommandOutput struct {

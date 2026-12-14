@@ -408,6 +408,7 @@ extension ChatViewModel {
                         || cur.maxAttempts != inc.maxAttempts
                         || cur.thinkingDuration != inc.thinkingDuration
                         || cur.slashCommands != inc.slashCommands
+                        || cur.quotes != inc.quotes
                         || cur.imageUrls.count != (inc.imageUrls?.count ?? 0)
                         || cur.imageDataList.count != (inc.media?.count ?? 0) {
                         return false
@@ -470,6 +471,7 @@ extension ChatViewModel {
                     timestamp: lastRaw.timestamp,
                     durationMs: lastRaw.durationMs,
                     slashCommands: lastRaw.slashCommands,
+                    quotes: lastRaw.quotes,
                     clientMessageId: lastRaw.clientMessageId,
                     errorKind: lastRaw.errorKind,
                     isOverflow: lastRaw.isOverflow,
@@ -543,6 +545,7 @@ extension ChatViewModel {
                     timestamp: item.timestamp,
                     durationMs: item.durationMs,
                     slashCommands: item.slashCommands,
+                    quotes: item.quotes,
                     clientMessageId: item.clientMessageId,
                     errorKind: item.errorKind,
                     isOverflow: item.isOverflow,

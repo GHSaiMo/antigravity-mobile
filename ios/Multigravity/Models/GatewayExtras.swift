@@ -166,11 +166,19 @@ public struct BtwSheetPresentation: Identifiable, Hashable, Sendable {
     public let id: UUID
     public let anchorStepIndex: Int?
     public let anchorPreview: String?
+    /// Explicit partial text selection to send as a native Desktop `textBlock(label: "Quote")`.
+    public let selectedQuote: String?
 
-    public init(id: UUID = UUID(), anchorStepIndex: Int? = nil, anchorPreview: String? = nil) {
+    public init(
+        id: UUID = UUID(),
+        anchorStepIndex: Int? = nil,
+        anchorPreview: String? = nil,
+        selectedQuote: String? = nil
+    ) {
         self.id = id
         self.anchorStepIndex = anchorStepIndex
         self.anchorPreview = anchorPreview
+        self.selectedQuote = selectedQuote
     }
 }
 
@@ -780,6 +788,29 @@ public nonisolated struct SlashCommandMention: Codable, Sendable, Hashable {
         definitionPath = try c.decodeIfPresent(String.self, forKey: .definitionPath)
     }
     enum CodingKeys: String, CodingKey { case name, icon, kind, definitionPath }
+}
+
+/// Native Antigravity Desktop / mobile `ContextScopeItem.textBlock` quote attached to a user message.
+public nonisolated struct QuotedTextItem: Codable, Sendable, Hashable, Identifiable {
+    public let content: String
+    public let label: String?
+    public let displayLabel: String?
+
+    public var id: String {
+        "\(label ?? "Quote")|\(displayLabel ?? "")|\(content)"
+    }
+
+    public var compactPreview: String {
+        content
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public init(content: String, label: String? = "Quote", displayLabel: String? = nil) {
+        self.content = content
+        self.label = label
+        self.displayLabel = displayLabel
+    }
 }
 
 /// 桌面端（Antigravity Desktop）斜杠命令与技能图标矢量目录（统一归一化到 0..960 坐标系，仅含 M/L/Q/Z 指令）。

@@ -3273,5 +3273,12 @@
   "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret": "CF-Access-Client-Id ve Client-Secret bilgilerini doğrulamak veya güncellemek için Ayarlar → Ağ → Özel → Cloudflare Access bölümüne gidin",
   "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）": "Cloudflare Zero Trust Access Policy ayarlarının bu Service Token'a izin verdiğini doğrulayın (süresi dolmuş belirteç ve politika reddi aynı hatayı verebilir)",
   "若与电脑在同一局域网，可先切回局域网直连或点击重试": "Bilgisayarınızla aynı yerel ağdaysanız yerel LAN bağlantısına dönün veya Yeniden Dene'ye dokunun",
-  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "Cloudflare Access kimlik doğrulaması başarısız oldu (HTTP %d). CF-Access-Client-Id ve Client-Secret değerlerinin doğru ve geçerli olduğunu, Access Policy'nin bu Service Token'a izin verdiğini kontrol edin."
+  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "Cloudflare Access kimlik doğrulaması başarısız oldu (HTTP %d). CF-Access-Client-Id ve Client-Secret değerlerinin doğru ve geçerli olduğunu, Access Policy'nin bu Service Token'a izin verdiğini kontrol edin.",
+  "分词": "Kelime",
+  "自由": "Serbest",
+  "引用内容": "Alıntılanan Metin",
+  "引用局部片段提问": "Alıntılanan parça hakkında sor",
+  "轻点首尾词块或按住滑动选区": "Başlangıç ve bitişe dokunun veya basılı tutup sürükleyin",
+  "已选 %d 字": "%d seçildi",
+  "对选中内容补充问题（可选）...": "Bu alıntı hakkında soru ekleyin (isteğe bağlı)..."
 }

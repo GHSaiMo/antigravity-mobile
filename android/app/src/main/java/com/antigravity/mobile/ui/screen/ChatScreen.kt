@@ -187,7 +187,9 @@ import com.antigravity.mobile.ui.viewmodel.dismissOversizedVideos
 import com.antigravity.mobile.ui.components.AttachmentPickerSheet
 import com.antigravity.mobile.ui.components.AttachmentFileChip
 import com.antigravity.mobile.ui.components.AudioRecordingCard
+import com.antigravity.mobile.ui.components.ComposerContextAttachmentsBar
 import com.antigravity.mobile.ui.components.ContextMentionPicker
+import com.antigravity.mobile.ui.viewmodel.addQuote
 import com.antigravity.mobile.ui.components.VoiceCallCard
 import com.antigravity.mobile.ui.components.VoiceTroubleshootBubble
 import com.antigravity.mobile.ui.util.AudioRecorderManager
@@ -1401,6 +1403,7 @@ fun ChatScreen(
     var showBtwSheet by remember { mutableStateOf(false) }
     var btwAnchorStepIndex by remember { mutableStateOf<Int?>(null) }
     var btwAnchorPreview by remember { mutableStateOf<String?>(null) }
+    var btwSelectedQuote by remember { mutableStateOf<String?>(null) }
     var pendingForkStepIndex by remember { mutableStateOf<Int?>(null) }
     var showSharedBranchContext by remember(cascadeId) { mutableStateOf(false) }
     var showPromoteSideQuestionDialog by remember(cascadeId) { mutableStateOf(false) }
@@ -1435,6 +1438,7 @@ fun ChatScreen(
             pendingForkStepIndex = null
             showPromoteSideQuestionDialog = false
             btwAnchorPreview = null
+            btwSelectedQuote = null
             selectedWorkflowSubagent = null
             selectedGitHubPRUrl = null
             pendingExternalLink = null
@@ -2961,6 +2965,7 @@ fun ChatScreen(
             pendingTurboModeConfirm = false
                                     btwAnchorStepIndex = null
                                     btwAnchorPreview = null
+                                    btwSelectedQuote = null
                                     showBtwSheet = true
                                 }
                             )
@@ -3358,6 +3363,20 @@ fun ChatScreen(
                                 { stepIdx, preview ->
                                     btwAnchorStepIndex = stepIdx
                                     btwAnchorPreview = preview
+                                    btwSelectedQuote = null
+                                    showBtwSheet = true
+                                }
+                            }
+                            val stableOnQuoteClick = remember<((String) -> Unit)> {
+                                { snippet ->
+                                    latestViewModel.addQuote(snippet)
+                                }
+                            }
+                            val stableOnSideQuestionQuoteClick = remember<((Int?, String) -> Unit)> {
+                                { stepIdx, snippet ->
+                                    btwAnchorStepIndex = stepIdx
+                                    btwAnchorPreview = null
+                                    btwSelectedQuote = snippet
                                     showBtwSheet = true
                                 }
                             }
@@ -3741,6 +3760,8 @@ fun ChatScreen(
                                                     onForkClick = stableOnForkClick,
                                                     onNarrateClick = stableOnNarrateClick,
                                                     onAskBtwClick = stableOnAskBtwClick,
+                                                    onQuoteClick = stableOnQuoteClick,
+                                                    onSideQuestionQuoteClick = stableOnSideQuestionQuoteClick,
                                                     onCompactClick = stableOnCompactClick,
                                                     onStartNewSessionClick = onStartNewSession,
                                                     onUndoClick = null,
@@ -3871,6 +3892,8 @@ fun ChatScreen(
                                                 onForkClick = stableOnForkClick,
                                                 onNarrateClick = stableOnNarrateClick,
                                                 onAskBtwClick = stableOnAskBtwClick,
+                                                onQuoteClick = stableOnQuoteClick,
+                                                onSideQuestionQuoteClick = stableOnSideQuestionQuoteClick,
                                                 onInsertToParentClick = if (allowInsertParent) stableOnInsertToParent else null,
                                                 onCompactClick = stableOnCompactClick,
                                                 onStartNewSessionClick = onStartNewSession,
@@ -4311,6 +4334,7 @@ fun ChatScreen(
                             isOverviewHubExpanded = false
                             btwAnchorStepIndex = null
                             btwAnchorPreview = null
+                            btwSelectedQuote = null
                             showBtwSheet = true
                         },
                         onOpenSideQuestion = { targetId, targetTitle ->
@@ -4852,41 +4876,14 @@ fun ChatScreen(
                             }
                         }
 
-                        // Phase 3: Selected @ Context Mention chips
+                        // Phase 3 & Native Quote: Style A Quote Strips + Selected @ Context Mention chips
                         if (uiState.selectedContextItems.isNotEmpty()) {
-                            LazyRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                items(uiState.selectedContextItems, key = { it.id }) { item ->
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(colors.accentIndigo.copy(alpha = 0.14f))
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(
-                                            text = "@${item.label}",
-                                            fontSize = 12.sp,
-                                            color = colors.accentIndigo,
-                                            maxLines = 1
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "移除引用".loc,
-                                            tint = colors.accentIndigo,
-                                            modifier = Modifier
-                                                .size(13.dp)
-                                                .clickable { viewModel.removeContextMention(item.id) }
-                                        )
-                                    }
-                                }
-                            }
+                            ComposerContextAttachmentsBar(
+                                items = uiState.selectedContextItems,
+                                onRemove = { viewModel.removeContextMention(it) },
+                                horizontalPadding = 16.dp,
+                                modifier = Modifier.padding(vertical = 2.dp)
+                            )
                         }
 
                         // Cross-device Roaming Draft non-blocking conflict banner (above composer)
@@ -5234,6 +5231,7 @@ fun ChatScreen(
                                                                 }
                                                                 btwAnchorStepIndex = null
                                                                 btwAnchorPreview = null
+                                                                btwSelectedQuote = null
                                                                 showBtwSheet = true
                                                             }
                                                         } else {
@@ -5880,7 +5878,8 @@ fun ChatScreen(
             },
             onAskBtw = { quote ->
                 btwAnchorStepIndex = null
-                btwAnchorPreview = quote
+                btwAnchorPreview = null
+                btwSelectedQuote = quote
                 showBtwSheet = true
             }
         )
@@ -6054,12 +6053,13 @@ fun ChatScreen(
             parentTitle = uiState.title,
             anchorStepIndex = btwAnchorStepIndex,
             anchorPreview = btwAnchorPreview,
+            selectedQuote = btwSelectedQuote,
             existingBranches = uiState.sideQuestions,
             onOpenBranch = { targetId, targetTitle ->
                 openChildConversation(targetId, targetTitle)
             },
-            onStartBranch = { question, stepIdx ->
-                viewModel.startBtwAndOpen(question = question, stepIndex = stepIdx) { newId, newTitle ->
+            onStartBranch = { question, stepIdx, quote ->
+                viewModel.startBtwAndOpen(question = question, stepIndex = stepIdx, quote = quote) { newId, newTitle ->
                     openChildConversation(newId, newTitle)
                 }
             },
@@ -6067,6 +6067,7 @@ fun ChatScreen(
                 showBtwSheet = false
                 btwAnchorStepIndex = null
                 btwAnchorPreview = null
+                btwSelectedQuote = null
             }
         )
     }
@@ -6359,39 +6360,11 @@ fun ChatScreen(
                                 }
                             }
                             if (uiState.selectedContextItems.isNotEmpty()) {
-                                LazyRow(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    items(uiState.selectedContextItems, key = { it.id }) { item ->
-                                        Row(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(colors.accentIndigo.copy(alpha = 0.14f))
-                                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = "@${item.label}",
-                                                fontSize = 12.sp,
-                                                color = colors.accentIndigo,
-                                                maxLines = 1
-                                            )
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "移除引用".loc,
-                                                tint = colors.accentIndigo,
-                                                modifier = Modifier
-                                                    .size(13.dp)
-                                                    .clickable { viewModel.removeContextMention(item.id) }
-                                            )
-                                        }
-                                    }
-                                }
+                                ComposerContextAttachmentsBar(
+                                    items = uiState.selectedContextItems,
+                                    onRemove = { viewModel.removeContextMention(it) },
+                                    horizontalPadding = 16.dp
+                                )
                             }
                             if (expDocFiles.isNotEmpty()) {
                                 LazyRow(
@@ -6629,6 +6602,7 @@ fun ChatScreen(
                                                     }
                                                     btwAnchorStepIndex = null
                                                     btwAnchorPreview = null
+                                                    btwSelectedQuote = null
                                                     showBtwSheet = true
                                                 }
                                             } else {

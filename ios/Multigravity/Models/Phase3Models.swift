@@ -253,13 +253,52 @@ public struct ToolDetailItem: Codable, Hashable, Sendable {
 
 public nonisolated struct ContextMentionItem: Codable, Hashable, Sendable, Identifiable {
     public let id: String
-    public let type: String // "file" | "directory" | "conversation"
+    public let type: String // "file" | "directory" | "conversation" | "quote"
     public let label: String
     public let detail: String?
     public let path: String?
     public let uri: String?
     public let cascadeId: String?
+    public let content: String?
     public let scopeItem: JSONValue?
+
+    public var isQuote: Bool {
+        let lower = type.lowercased()
+        return lower == "quote" || lower == "textblock" || lower == "text_block"
+    }
+
+    public var quoteText: String {
+        let raw = (content?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? content! : label
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var quoteCompactPreview: String {
+        quoteText
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static func quote(_ rawText: String, id: String = UUID().uuidString) -> ContextMentionItem {
+        let normalized = rawText
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let collapsed = normalized
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let shortLabel = collapsed.count > 48 ? String(collapsed.prefix(48)) + "…" : collapsed
+        return ContextMentionItem(
+            id: id,
+            type: "quote",
+            label: shortLabel.isEmpty ? "Quote" : shortLabel,
+            detail: nil,
+            path: nil,
+            uri: nil,
+            cascadeId: nil,
+            content: normalized,
+            scopeItem: nil
+        )
+    }
 
     public init(
         id: String = UUID().uuidString,
@@ -269,6 +308,7 @@ public nonisolated struct ContextMentionItem: Codable, Hashable, Sendable, Ident
         path: String? = nil,
         uri: String? = nil,
         cascadeId: String? = nil,
+        content: String? = nil,
         scopeItem: JSONValue? = nil
     ) {
         self.id = id
@@ -278,6 +318,7 @@ public nonisolated struct ContextMentionItem: Codable, Hashable, Sendable, Ident
         self.path = path
         self.uri = uri
         self.cascadeId = cascadeId
+        self.content = content
         self.scopeItem = scopeItem
     }
 }

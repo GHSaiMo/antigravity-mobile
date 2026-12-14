@@ -773,6 +773,10 @@ func buildTrajectoryMessagesIncremental(
 			turnArtifacts = nil
 			seenArtifactURIs = make(map[string]bool)
 			text, slashCommands := s.UserInput.ExtractTextAndSlashCommands()
+			quotes := s.UserInput.ExtractQuotes()
+			if len(quotes) > 0 {
+				text = strings.TrimLeft(text, " \t")
+			}
 
 			var mediaList []string
 			var userImageURLs []string
@@ -856,7 +860,7 @@ func buildTrajectoryMessagesIncremental(
 			if userTS == "" {
 				userTS = strings.TrimSpace(s.Metadata.StartedAt)
 			}
-			if (trimmed != "" && !isSystemApproval) || len(mediaList) > 0 || len(userImageURLs) > 0 || len(nonImageMediaFiles) > 0 {
+			if (trimmed != "" && !isSystemApproval) || len(mediaList) > 0 || len(userImageURLs) > 0 || len(nonImageMediaFiles) > 0 || len(quotes) > 0 {
 				stepIdx := idx
 				if t, ok := parseStepTimestamp(userTS); ok {
 					turnAnchorTime = t
@@ -873,6 +877,7 @@ func buildTrajectoryMessagesIncremental(
 					Media:           mediaList,
 					ImageURLs:       userImageURLs,
 					SlashCommands:   slashCommands,
+					Quotes:          quotes,
 					Timestamp:       userTS,
 					ClientMessageID: s.UserInput.ResolvedClientMessageID(),
 					isVoiceTurn:     s.UserInput.HasTag("voice_turn"),

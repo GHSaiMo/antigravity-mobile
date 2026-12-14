@@ -922,12 +922,14 @@ public struct BtwSideQuestionSheet: View {
     public let parentTitle: String
     public let anchorStepIndex: Int?
     public let anchorPreview: String?
+    public let selectedQuote: String?
     public let existingBranches: [SideQuestionCardItem]
     public let onOpenBranch: (String) -> Void
-    public let onStartBranch: (String, Int?) async -> Bool
+    public let onStartBranch: (String, Int?, String?) async -> Bool
 
     @State private var questionText: String = ""
     @State private var useAnchorStep: Bool = true
+    @State private var includeQuote: Bool = true
     @State private var isStarting: Bool = false
     @State private var loadedBranches: [SideQuestionCardItem] = []
     @FocusState private var isQuestionFocused: Bool
@@ -937,18 +939,33 @@ public struct BtwSideQuestionSheet: View {
         parentTitle: String,
         anchorStepIndex: Int? = nil,
         anchorPreview: String? = nil,
+        selectedQuote: String? = nil,
         existingBranches: [SideQuestionCardItem] = [],
         onOpenBranch: @escaping (String) -> Void,
-        onStartBranch: @escaping (String, Int?) async -> Bool
+        onStartBranch: @escaping (String, Int?, String?) async -> Bool
     ) {
         self.parentCascadeId = parentCascadeId
         self.parentTitle = parentTitle
         self.anchorStepIndex = anchorStepIndex
         self.anchorPreview = anchorPreview
+        self.selectedQuote = selectedQuote
         self.existingBranches = existingBranches
         self.onOpenBranch = onOpenBranch
         self.onStartBranch = onStartBranch
         self._useAnchorStep = State(initialValue: anchorStepIndex != nil)
+        let trimmedQ = selectedQuote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self._includeQuote = State(initialValue: !trimmedQ.isEmpty)
+    }
+
+    private var activeQuote: String? {
+        guard includeQuote,
+              let q = selectedQuote?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !q.isEmpty else { return nil }
+        return q
+    }
+
+    private var canSubmit: Bool {
+        !questionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || activeQuote != nil
     }
 
     private var effectiveBranches: [SideQuestionCardItem] {
@@ -960,7 +977,45 @@ public struct BtwSideQuestionSheet: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if let stepIdx = anchorStepIndex, useAnchorStep {
+                        if let quote = activeQuote {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    Label(String(localized: "引用局部片段提问"), systemImage: "quote.opening")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundColor(.indigo)
+                                    Spacer()
+                                    Button {
+                                        withAnimation(.easeInOut(duration: 0.15)) {
+                                            includeQuote = false
+                                        }
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.system(size: 14))
+                                            .foregroundColor(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                HStack(alignment: .top, spacing: 8) {
+                                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                                        .fill(Color.indigo)
+                                        .frame(width: 2.5)
+                                    Text(quote)
+                                        .font(.system(size: 12.5))
+                                        .foregroundColor(.primary.opacity(0.88))
+                                        .lineLimit(4)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                            .padding(11)
+                            .background(Color.indigo.opacity(0.08))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(Color.indigo.opacity(0.24), lineWidth: 0.8)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+
+                        if let stepIdx = anchorStepIndex, useAnchorStep, activeQuote == nil {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 6) {
                                     Label("承接至所选消息的上下文", systemImage: "questionmark.bubble")
@@ -1059,7 +1114,13 @@ public struct BtwSideQuestionSheet: View {
 
                 Divider()
                 HStack(spacing: 8) {
-                    TextField("输入旁路问题（/btw）...", text: $questionText, axis: .vertical)
+                    TextField(
+                        activeQuote != nil
+                            ? String(localized: "对选中内容补充问题（可选）...")
+                            : String(localized: "输入旁路问题（/btw）..."),
+                        text: $questionText,
+                        axis: .vertical
+                    )
                         .lineLimit(1...4)
                         .font(.system(size: 14.5))
                         .focused($isQuestionFocused)
@@ -1080,12 +1141,12 @@ public struct BtwSideQuestionSheet: View {
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundColor(.white)
                                 .frame(width: 36, height: 36)
-                                .background(questionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.secondary.opacity(0.35) : Color.indigo)
+                                .background(canSubmit ? Color.indigo : Color.secondary.opacity(0.35))
                                 .clipShape(Circle())
                         }
                     }
                     .buttonStyle(.plain)
-                    .disabled(isStarting || questionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(isStarting || !canSubmit)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
@@ -1130,9 +1191,9 @@ public struct BtwSideQuestionSheet: View {
 
     private func submitQuestion() async {
         let q = questionText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, !isStarting else { return }
+        guard (!q.isEmpty || activeQuote != nil), !isStarting else { return }
         isStarting = true
-        let ok = await onStartBranch(q, useAnchorStep ? anchorStepIndex : nil)
+        let ok = await onStartBranch(q, useAnchorStep ? anchorStepIndex : nil, activeQuote)
         isStarting = false
         if ok {
             dismiss()

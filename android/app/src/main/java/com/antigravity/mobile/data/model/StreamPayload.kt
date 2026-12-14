@@ -110,6 +110,14 @@ data class VoiceChatItem(
     val lines: List<VoiceChatLineItem>? = null
 )
 
+@androidx.compose.runtime.Immutable
+@Serializable
+data class QuotedTextItem(
+    val content: String = "",
+    val label: String? = null,
+    val displayLabel: String? = null
+)
+
 @Serializable
 data class GatewayMessageItem(
     val id: String = "",
@@ -148,6 +156,8 @@ data class GatewayMessageItem(
     val startedAt: String? = null,
     /** type == "user" 时引用的斜杠命令 / 技能列表。 */
     val slashCommands: List<SlashCommandMention>? = null,
+    /** type == "user" 时附带的原生文本引用片段（Antigravity Desktop textBlock Quote）。 */
+    val quotes: List<QuotedTextItem>? = null,
     /** 客户端发送时生成的幂等标识（Antigravity 2.30+）。 */
     val clientMessageId: String? = null,
     val errorKind: String? = null,

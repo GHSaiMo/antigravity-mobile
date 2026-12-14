@@ -96,6 +96,23 @@ public nonisolated struct UserInputPayload: Codable, Sendable {
         }
         return (parts.joined().trimmingCharacters(in: .whitespacesAndNewlines), slashCommands)
     }
+
+    public func extractQuotes() -> [QuotedTextItem] {
+        var quotes: [QuotedTextItem] = []
+        for it in items ?? [] {
+            guard let tb = it.item?.textBlock,
+                  let content = tb.content?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !content.isEmpty else { continue }
+            let label = tb.label?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let displayLabel = tb.displayLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
+            quotes.append(QuotedTextItem(
+                content: content,
+                label: (label?.isEmpty == false) ? label : "Quote",
+                displayLabel: (displayLabel?.isEmpty == false) ? displayLabel : nil
+            ))
+        }
+        return quotes
+    }
 }
 
 public nonisolated struct UserImageItem: Codable, Sendable {
@@ -118,6 +135,12 @@ public nonisolated struct TextItem: Codable, Sendable {
     public nonisolated struct UserInputScopeItem: Codable, Sendable {
         public let slashCommand: UserInputSlashCommand?
         public let chunk: UserInputChunk?
+        public let textBlock: UserInputTextBlock?
+    }
+    public nonisolated struct UserInputTextBlock: Codable, Sendable {
+        public let content: String?
+        public let label: String?
+        public let displayLabel: String?
     }
     public nonisolated struct UserInputSlashCommand: Codable, Sendable {
         public let info: UserInputSlashCommandInfo?
@@ -856,6 +879,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
     public let durationMs: Int64?
     /// 用户消息里引用的斜杠命令 / 技能（可选，兼容旧版缓存解码）
     public let slashCommands: [SlashCommandMention]?
+    /// 用户消息里携带的原生桌面端/移动端 `textBlock` 引用片段（可选，兼容旧版缓存解码）
+    public let quotes: [QuotedTextItem]?
     /// 客户端发送时生成的幂等标识（Antigravity 2.30+ 原生字段或网关 tags 还原）
     public let clientMessageId: String?
     public let errorKind: String?
@@ -1001,6 +1026,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         timestamp: String? = nil,
         durationMs: Int64? = nil,
         slashCommands: [SlashCommandMention]? = nil,
+        quotes: [QuotedTextItem]? = nil,
         clientMessageId: String? = nil,
         errorKind: String? = nil,
         isOverflow: Bool? = nil,
@@ -1021,6 +1047,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         self.timestamp = timestamp
         self.durationMs = durationMs
         self.slashCommands = slashCommands
+        self.quotes = quotes
         self.clientMessageId = clientMessageId
         self.errorKind = errorKind
         self.isOverflow = isOverflow
@@ -1145,6 +1172,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
             timestamp: timestamp,
             durationMs: durationMs,
             slashCommands: slashCommands,
+            quotes: quotes,
             clientMessageId: clientMessageId,
             errorKind: errorKind,
             isOverflow: isOverflow,

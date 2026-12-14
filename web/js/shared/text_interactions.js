@@ -242,7 +242,11 @@
       ? [["path", { d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" }], ["polyline", { points: "15 3 21 3 21 9" }], ["line", { x1: 10, y1: 14, x2: 21, y2: 3 }]]
       : kind === "copy"
         ? [["rect", { x: 9, y: 9, width: 13, height: 13, rx: 2, ry: 2 }], ["path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }]]
-        : [["polyline", { points: "4 7 4 4 20 4 20 7" }], ["line", { x1: 9, y1: 20, x2: 15, y2: 20 }], ["line", { x1: 12, y1: 4, x2: 12, y2: 20 }]];
+        : kind === "quote"
+          ? [["path", { d: "M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z", fill: "currentColor", stroke: "none" }]]
+          : kind === "btw"
+            ? [["path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" }], ["path", { d: "M9.5 9a2.5 2.5 0 0 1 4.8.8c0 1.4-2.3 1.7-2.3 2.7" }], ["circle", { cx: 12, cy: 15, r: 0.9, fill: "currentColor", stroke: "none" }]]
+            : [["polyline", { points: "4 7 4 4 20 4 20 7" }], ["line", { x1: 9, y1: 20, x2: 15, y2: 20 }], ["line", { x1: 12, y1: 4, x2: 12, y2: 20 }]];
     for (const [tag, attrs] of shapes) svg.appendChild(createSvgEl(doc, tag, attrs));
     return svg;
   }
@@ -250,6 +254,187 @@
   let activePopover = null;
   let activePopoverAnchor = null;
   let detachPopoverDismiss = null;
+
+  let activeSelectionPopover = null;
+  let detachSelectionPopoverDismiss = null;
+  let selectionDebounceTimer = null;
+  let selectionQuoteBound = false;
+
+  function supportsNativePopover() {
+    try {
+      return typeof HTMLElement !== "undefined" && Object.hasOwn(HTMLElement.prototype, "popover");
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function closeSelectionPopover() {
+    if (typeof detachSelectionPopoverDismiss === "function") {
+      detachSelectionPopoverDismiss();
+      detachSelectionPopoverDismiss = null;
+    }
+    if (activeSelectionPopover) {
+      if (supportsNativePopover() && typeof activeSelectionPopover.hidePopover === "function") {
+        try { activeSelectionPopover.hidePopover(); } catch (_) {}
+      }
+      if (activeSelectionPopover.parentNode) activeSelectionPopover.parentNode.removeChild(activeSelectionPopover);
+    }
+    activeSelectionPopover = null;
+  }
+
+  function resolveMessageSelectionContext() {
+    const doc = root?.document;
+    const sel = typeof root?.getSelection === "function" ? root.getSelection() : null;
+    if (!doc || !sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+    const text = String(sel.toString() || "").trim();
+    if (!text) return null;
+    const streamEl = doc.getElementById("messages-stream");
+    if (!streamEl) return null;
+    const range = sel.getRangeAt(0);
+    const toEl = (node) => (node?.nodeType === 1 ? node : node?.parentElement);
+    const startEl = toEl(range.startContainer);
+    const endEl = toEl(range.endContainer);
+    if (!startEl || !endEl) return null;
+    if (!streamEl.contains(startEl) || !streamEl.contains(endEl)) return null;
+    if (startEl.closest?.("input, textarea, [contenteditable='true'], .message-actions-row, .text-selection-popover, .text-link-popover")) {
+      return null;
+    }
+    const rowEl = startEl.closest?.(".message-row");
+    if (!rowEl || !streamEl.contains(rowEl)) return null;
+    const rect = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : null;
+    if (!rect || (rect.width === 0 && rect.height === 0)) return null;
+    const rawStep = rowEl.getAttribute("data-step-index");
+    const parsedStep = rawStep !== null && rawStep !== "" && Number.isFinite(Number(rawStep)) && Number(rawStep) >= 0
+      ? Number(rawStep)
+      : null;
+    return { text, rect, stepIndex: parsedStep, selection: sel };
+  }
+
+  function openSelectionQuotePopover(ctx) {
+    const doc = root?.document;
+    if (!doc?.body || !ctx || !ctx.text) return;
+    closeSelectionPopover();
+
+    const pop = doc.createElement("div");
+    pop.className = "text-selection-popover";
+    pop.setAttribute("role", "group");
+    pop.setAttribute("aria-label", _t("选中文本操作"));
+    pop.setAttribute("data-i18n-skip", "1");
+    const useNativePopover = supportsNativePopover() && typeof pop.showPopover === "function";
+    if (useNativePopover) {
+      pop.setAttribute("popover", "manual");
+    }
+    pop.style.visibility = "hidden";
+
+    const clearCurrentSelection = () => {
+      try { root?.getSelection?.()?.removeAllRanges?.(); } catch (_) {}
+    };
+
+    const makeSelBtn = (icon, label, primary, handler) => {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = primary ? "text-selection-popover-btn primary" : "text-selection-popover-btn";
+      btn.appendChild(createActionIcon(doc, icon));
+      const span = doc.createElement("span");
+      span.textContent = label;
+      btn.appendChild(span);
+      btn.addEventListener("pointerdown", (e) => {
+        // Keep browser text selection intact until click completes.
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSelectionPopover();
+        clearCurrentSelection();
+        handler();
+      });
+      return btn;
+    };
+
+    if (typeof root?.Phase3?.addQuote === "function") {
+      pop.appendChild(makeSelBtn("quote", _t("引用"), true, () => {
+        root.Phase3.addQuote(ctx.text);
+      }));
+    }
+
+    const activeCid = typeof root?.activeCascadeId === "string" ? root.activeCascadeId : "";
+    if (activeCid && typeof root?.V233?.openBtwModal === "function") {
+      pop.appendChild(makeSelBtn("btw", _t("旁路提问"), false, () => {
+        root.V233.openBtwModal({
+          parentCascadeId: activeCid,
+          stepIndex: ctx.stepIndex,
+          quote: ctx.text,
+        });
+      }));
+    }
+
+    if (pop.childNodes.length === 0) return;
+
+    doc.body.appendChild(pop);
+    if (useNativePopover) {
+      try { pop.showPopover(); } catch (_) {}
+    }
+
+    const vp = {
+      width: root.innerWidth || doc.documentElement?.clientWidth || 1024,
+      height: root.innerHeight || doc.documentElement?.clientHeight || 768,
+    };
+    const popRect = pop.getBoundingClientRect();
+    const gap = 8;
+    const margin = 10;
+    const rawLeft = ctx.rect.left + (ctx.rect.width || 0) / 2 - popRect.width / 2;
+    const left = Math.round(Math.min(Math.max(rawLeft, margin), Math.max(margin, vp.width - popRect.width - margin)));
+    const spaceAbove = ctx.rect.top - gap - margin;
+    const preferTop = spaceAbove >= popRect.height;
+    const placement = preferTop ? "top" : "bottom";
+    const rawTop = preferTop ? ctx.rect.top - gap - popRect.height : ctx.rect.bottom + gap;
+    const top = Math.round(Math.min(Math.max(rawTop, margin), Math.max(margin, vp.height - popRect.height - margin)));
+
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+    pop.setAttribute("data-placement", placement);
+    pop.style.visibility = "";
+    pop.classList.add("is-open");
+    activeSelectionPopover = pop;
+
+    const onPointerDown = (e) => {
+      if (!activeSelectionPopover || activeSelectionPopover.contains(e.target)) return;
+      closeSelectionPopover();
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        closeSelectionPopover();
+      }
+    };
+    const onScrollOrResize = () => closeSelectionPopover();
+
+    doc.addEventListener("pointerdown", onPointerDown, true);
+    doc.addEventListener("scroll", onScrollOrResize, { capture: true, passive: true });
+    root.addEventListener("keydown", onKeyDown, true);
+    root.addEventListener("resize", onScrollOrResize);
+    root.addEventListener("hashchange", onScrollOrResize);
+    detachSelectionPopoverDismiss = () => {
+      doc.removeEventListener("pointerdown", onPointerDown, true);
+      doc.removeEventListener("scroll", onScrollOrResize, true);
+      root.removeEventListener("keydown", onKeyDown, true);
+      root.removeEventListener("resize", onScrollOrResize);
+      root.removeEventListener("hashchange", onScrollOrResize);
+    };
+  }
+
+  function scheduleSelectionPopoverCheck(delayMs = 130) {
+    clearTimeout(selectionDebounceTimer);
+    selectionDebounceTimer = setTimeout(() => {
+      const ctx = resolveMessageSelectionContext();
+      if (!ctx) {
+        closeSelectionPopover();
+        return;
+      }
+      openSelectionQuotePopover(ctx);
+    }, delayMs);
+  }
 
   function closePopover() {
     if (typeof detachPopoverDismiss === "function") {
@@ -478,6 +663,14 @@
       return;
     }
 
+    // 优先级 1.5：用户气泡中的可展开引用卡片
+    const quoteCardEl = targetEl.closest?.(".user-bubble-quote-card[data-quote-expandable='1']");
+    if (quoteCardEl) {
+      e.stopPropagation();
+      quoteCardEl.classList.toggle("is-expanded");
+      return;
+    }
+
     // 优先级 2：独立行内代码胶囊与 ==高亮== / <mark> 点击直接复制纯文本
     const highlightEl = targetEl.closest(HIGHLIGHT_SELECTOR);
     if (!highlightEl) return;
@@ -519,6 +712,25 @@
         handleContainerClick(e);
       });
     }
+    if (!selectionQuoteBound) {
+      selectionQuoteBound = true;
+      doc.addEventListener("selectionchange", () => {
+        const sel = typeof root?.getSelection === "function" ? root.getSelection() : null;
+        if (!sel || sel.isCollapsed || !String(sel.toString() || "").trim()) {
+          clearTimeout(selectionDebounceTimer);
+          closeSelectionPopover();
+          return;
+        }
+        scheduleSelectionPopoverCheck(160);
+      });
+      doc.addEventListener("mouseup", () => scheduleSelectionPopoverCheck(40), { passive: true });
+      doc.addEventListener("touchend", () => scheduleSelectionPopoverCheck(200), { passive: true });
+      doc.addEventListener("keyup", (e) => {
+        if (e.shiftKey || e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
+          scheduleSelectionPopoverCheck(120);
+        }
+      });
+    }
   }
 
   return {
@@ -528,6 +740,7 @@
     init,
     bindContainer,
     closePopover,
+    closeSelectionPopover,
     hasActiveTextSelection,
     shouldIgnoreClickForSelection,
     isDirectOpenModifierEvent,

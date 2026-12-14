@@ -622,7 +622,9 @@ async function sendMessage(options = null) {
     // Enqueue message while agent/background work is active or earlier messages are already queued
     const targetCascadeId = activeCascadeId;
     const queueClientMsgId = "web-q-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
-    const qLabel = displayText || (attachmentsToSend.length ? `[${attachmentsToSend.length} 个附件]` : (imagesToSend.length ? `[${imagesToSend.length} 张图片]` : ""));
+    const firstQuote = ctxItems.find((it) => it && (it.type === "quote" || it.type === "textblock" || it.type === "text_block"));
+    const firstQuoteLabel = firstQuote ? `“${String(firstQuote.label || firstQuote.content || "").trim().slice(0, 64)}”` : "";
+    const qLabel = displayText || firstQuoteLabel || (attachmentsToSend.length ? `[${attachmentsToSend.length} 个附件]` : (imagesToSend.length ? `[${imagesToSend.length} 张图片]` : ""));
     const qMedia = imagesToSend.length > 0 ? imagesToSend.map(img => img.base64Data).filter(Boolean) : null;
     const queuedLocalId = LocalQueueManager.enqueue(qLabel, queueClientMsgId, qMedia);
     const abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -765,6 +767,13 @@ async function sendMessage(options = null) {
   const tempId = `temp-user-${Date.now()}`;
   const clientMsgId = `web-msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const targetCascadeForOptimistic = activeCascadeId;
+  const optQuotes = ctxItems
+    .filter((it) => it && (it.type === "quote" || it.type === "textblock" || it.type === "text_block"))
+    .map((it) => ({
+      content: String(it.content || it.detail || it.label || "").trim(),
+      label: "Quote",
+    }))
+    .filter((q) => q.content);
   if (targetCascadeForOptimistic && typeof window.recordPendingOptimisticSend === "function") {
     const cachedSteps = sessionStepsCache?.[targetCascadeForOptimistic]?.steps || [];
     const preSendUserCount = Array.isArray(cachedSteps)
@@ -777,6 +786,7 @@ async function sendMessage(options = null) {
       images: imagesToSend.slice(),
       attachments: attachmentsToSend.slice(),
       slashes: sentSlashes.slice(),
+      quotes: optQuotes,
       preSendUserCount,
       deliveryStatus: "sending",
       sentAt: Date.now(),
@@ -791,6 +801,9 @@ async function sendMessage(options = null) {
       }).join("") +
       `</div>`;
   }
+  const quotesHtml = (optQuotes.length > 0 && typeof window.buildUserQuotesHtml === "function")
+    ? window.buildUserQuotesHtml(optQuotes)
+    : "";
   let attPreviewHtml = "";
   if (attachmentsToSend.length > 0) {
     attPreviewHtml = `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px;">` +
@@ -809,7 +822,7 @@ async function sendMessage(options = null) {
   streamEl.insertAdjacentHTML("beforeend", `
     <div id="${tempId}" class="message-row user">
       <div class="bubble-col">
-        <div class="bubble">${imgHtml}${attPreviewHtml}${textHtml}</div>
+        <div class="bubble">${imgHtml}${quotesHtml}${attPreviewHtml}${textHtml}</div>
         ${sendingStatusHtml}
       </div>
     </div>

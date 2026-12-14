@@ -3273,5 +3273,12 @@
   "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret": "انتقل إلى الإعدادات ← الشبكة ← مخصص ← Cloudflare Access للتحقق من CF-Access-Client-Id وClient-Secret أو تحديثهما",
   "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）": "تأكد من أن سياسة Cloudflare Zero Trust Access تسمح برمز Service Token هذا (قد يظهر الرمز المنتهي ورفض السياسة بنفس الخطأ)",
   "若与电脑在同一局域网，可先切回局域网直连或点击重试": "إذا كنت على نفس الشبكة المحلية مع جهاز الكمبيوتر، فارجع إلى الاتصال المحلي LAN أو اضغط على إعادة المحاولة",
-  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "فشلت مصادقة Cloudflare Access (HTTP %d). يرجى التحقق من صحة وصلاحية CF-Access-Client-Id وClient-Secret، وتأكيد سماح Access Policy برمز Service Token هذا."
+  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "فشلت مصادقة Cloudflare Access (HTTP %d). يرجى التحقق من صحة وصلاحية CF-Access-Client-Id وClient-Secret، وتأكيد سماح Access Policy برمز Service Token هذا.",
+  "分词": "كلمات",
+  "自由": "حر",
+  "引用内容": "النص المقتبس",
+  "引用局部片段提问": "سؤال حول المقتطف المحدد",
+  "轻点首尾词块或按住滑动选区": "انقر البداية والنهاية، أو اضغط مطولًا واسحب للتحديد",
+  "已选 %d 字": "تم تحديد %d",
+  "对选中内容补充问题（可选）...": "أضف سؤالًا حول هذا الاقتباس (اختياري)..."
 }

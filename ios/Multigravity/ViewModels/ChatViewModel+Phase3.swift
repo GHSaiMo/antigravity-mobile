@@ -234,6 +234,23 @@ extension ChatViewModel {
         selectedContextItems.removeAll(where: { $0.id == id })
     }
 
+    @MainActor
+    public func addQuote(_ rawText: String) {
+        let normalized = rawText
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty else { return }
+        markDraftMutated()
+        if !selectedContextItems.contains(where: { $0.isQuote && $0.quoteText == normalized }) {
+            selectedContextItems.append(ContextMentionItem.quote(normalized))
+        }
+        let key = draftKey
+        if !key.isEmpty && !selectedContextItems.isEmpty {
+            RoamingDraftSyncManager.shared.noteLocalComposerTokensChanged(localKey: key)
+        }
+    }
+
     // MARK: - Phase 3: Fork Conversation & Background Tasks
 
     @MainActor

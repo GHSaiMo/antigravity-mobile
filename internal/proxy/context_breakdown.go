@@ -164,6 +164,12 @@ func estimateSingleStepContribution(stepIdx int, s TrajectoryStep, lang string) 
 	if s.UserInput != nil {
 		text, _ := s.UserInput.ExtractTextAndSlashCommands()
 		tok := estimateTextTokens(text)
+		for _, q := range s.UserInput.ExtractQuotes() {
+			tok += estimateTextTokens(q.Content)
+			if strings.TrimSpace(text) == "" {
+				text = q.Content
+			}
+		}
 		mediaTok := int64(len(s.UserInput.Images)+len(s.UserInput.Media)) * 1024
 		if mediaTok > tok {
 			return "system_attachments", "attachment", summarizeConsumerLabel(i18n.T20For(lang, "附件输入", "附件輸入", "Attachment", "添付ファイル", "Ek", "Tệp đính kèm", "첨부 파일", "Anexo", "Вложение", "Archivo adjunto", "Anhang", "Pièce jointe", "Lampiran", "ไฟล์แนบ", "Allegato", "Załącznik", "مرفق", "Вкладення", "קובץ מצורף", "Lampiran"), text), tok + mediaTok

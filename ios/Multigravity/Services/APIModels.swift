@@ -344,6 +344,8 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
         public let answeredQuestion: AnsweredQuestionItem?
         /// type == "user" 时引用的斜杠命令 / 技能列表。
         public let slashCommands: [SlashCommandMention]?
+        /// type == "user" 时引用的原生文本片段列表 (`ContextScopeItem.textBlock`)。
+        public let quotes: [QuotedTextItem]?
         /// 客户端发送时生成的幂等标识（Antigravity 2.30+）。
         public let clientMessageId: String?
         public let errorKind: String?
@@ -361,7 +363,7 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
             case focusText, startedAt, toolCount, toolNames, toolDetails
             case media, imageUrls, artifacts, stepIndex, attemptCount, maxAttempts
             case model, modelName, timestamp, completedAt, durationMs
-            case subagent, workflow, stepPlan, answeredQuestion, slashCommands
+            case subagent, workflow, stepPlan, answeredQuestion, slashCommands, quotes
             case clientMessageId, errorKind, isOverflow, isScheduledTask, voiceChat
             case textAppend, textBaseLen, thinkingAppend, thinkingBaseLen
         }
@@ -396,6 +398,7 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
             self.stepPlan = try c.decodeIfPresent(StepPlanItem.self, forKey: .stepPlan)
             self.answeredQuestion = try c.decodeIfPresent(AnsweredQuestionItem.self, forKey: .answeredQuestion)
             self.slashCommands = try c.decodeIfPresent([SlashCommandMention].self, forKey: .slashCommands)
+            self.quotes = try c.decodeIfPresent([QuotedTextItem].self, forKey: .quotes)
             self.clientMessageId = try c.decodeIfPresent(String.self, forKey: .clientMessageId)
             self.errorKind = try c.decodeIfPresent(String.self, forKey: .errorKind)
             self.isOverflow = try c.decodeIfPresent(Bool.self, forKey: .isOverflow)
@@ -435,6 +438,7 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
             stepPlan: StepPlanItem? = nil,
             answeredQuestion: AnsweredQuestionItem? = nil,
             slashCommands: [SlashCommandMention]? = nil,
+            quotes: [QuotedTextItem]? = nil,
             clientMessageId: String? = nil,
             errorKind: String? = nil,
             isOverflow: Bool? = nil,
@@ -472,6 +476,7 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
             self.stepPlan = stepPlan
             self.answeredQuestion = answeredQuestion
             self.slashCommands = slashCommands
+            self.quotes = quotes
             self.clientMessageId = clientMessageId
             self.errorKind = errorKind
             self.isOverflow = isOverflow
@@ -547,6 +552,7 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
                 stepPlan: stepPlan ?? prev.stepPlan,
                 answeredQuestion: answeredQuestion ?? prev.answeredQuestion,
                 slashCommands: slashCommands ?? prev.slashCommands,
+                quotes: quotes ?? prev.quotes,
                 clientMessageId: clientMessageId ?? prev.clientMessageId,
                 errorKind: errorKind ?? prev.errorKind,
                 isOverflow: isOverflow ?? prev.isOverflow,

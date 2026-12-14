@@ -176,11 +176,25 @@ func TestBtwSideQuestionLifecycleAndHiddenFromMainList(t *testing.T) {
 				CascadeID string `json:"cascadeId"`
 				Items     []struct {
 					Text string `json:"text"`
+					Item *struct {
+						TextBlock *struct {
+							Content string `json:"content"`
+							Label   string `json:"label"`
+						} `json:"textBlock"`
+					} `json:"item"`
 				} `json:"items"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			if len(body.Items) > 0 && sentParentMsg == "" {
-				sentParentMsg = body.Items[0].Text
+				var parts []string
+				for _, it := range body.Items {
+					if it.Item != nil && it.Item.TextBlock != nil {
+						parts = append(parts, "[textBlock:"+it.Item.TextBlock.Label+"]"+it.Item.TextBlock.Content)
+					} else if it.Text != "" {
+						parts = append(parts, it.Text)
+					}
+				}
+				sentParentMsg = strings.Join(parts, "")
 			}
 			replyCount.Add(1)
 			_, _ = w.Write([]byte(`{}`))
@@ -274,8 +288,8 @@ func TestBtwSideQuestionLifecycleAndHiddenFromMainList(t *testing.T) {
 	if forkFrom == nil || forkFrom["cascadeId"] != "main-conv" || forkFrom["stepIndex"] != float64(1) || forkFrom["referenceType"] != "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK" {
 		t.Fatalf("expected baseTrajectoryIdentifier.forkFrom(main-conv, 1, FORK), got: %+v", startBase)
 	}
-	if !strings.Contains(sentParentMsg, "> #2E3440") || !strings.Contains(sentParentMsg, "What is Nord?") {
-		t.Fatalf("unexpected formatted btw prompt: %q", sentParentMsg)
+	if !strings.Contains(sentParentMsg, "[textBlock:Quote]#2E3440") || !strings.Contains(sentParentMsg, "What is Nord?") {
+		t.Fatalf("unexpected native textBlock btw prompt: %q", sentParentMsg)
 	}
 
 	// Verify status endpoint returns ONLY branch messages after forkStepIndex=1 (never parent history!).

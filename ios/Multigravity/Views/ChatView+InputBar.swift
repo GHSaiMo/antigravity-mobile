@@ -2817,36 +2817,141 @@ private struct SuggestedReplyChipView: View {
 private struct ContextMentionsChipBar: View {
     let items: [ContextMentionItem]
     let onRemove: (String) -> Void
+    @State private var expandedQuoteItem: ContextMentionItem? = nil
+
+    private var quoteItems: [ContextMentionItem] {
+        items.filter(\.isQuote)
+    }
+
+    private var mentionItems: [ContextMentionItem] {
+        items.filter { !$0.isQuote }
+    }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(items) { item in
-                    HStack(spacing: 4) {
-                        Image(systemName: item.type == "directory" ? "folder.fill" : (item.type == "conversation" ? "bubble.left.fill" : "doc.text.fill"))
-                            .font(.system(size: 10))
-                            .foregroundColor(.indigo)
-                        Text("@\(item.label)")
-                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                            .foregroundColor(.primary)
-                            .lineLimit(1)
-                        Button {
-                            onRemove(item.id)
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
+        VStack(alignment: .leading, spacing: 6) {
+            if !quoteItems.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(quoteItems) { item in
+                        ComposerQuoteStripCard(
+                            item: item,
+                            onTap: { expandedQuoteItem = item },
+                            onRemove: { onRemove(item.id) }
+                        )
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.indigo.opacity(0.1))
-                    .clipShape(Capsule())
+                }
+                .padding(.horizontal, 12)
+            }
+
+            if !mentionItems.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(mentionItems) { item in
+                            HStack(spacing: 4) {
+                                Image(systemName: item.type == "directory" ? "folder.fill" : (item.type == "conversation" ? "bubble.left.fill" : "doc.text.fill"))
+                                    .font(.system(size: 10))
+                                    .foregroundColor(.indigo)
+                                Text("@\(item.label)")
+                                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                                Button {
+                                    onRemove(item.id)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.indigo.opacity(0.1))
+                            .clipShape(Capsule())
+                        }
+                    }
+                    .padding(.horizontal, 16)
                 }
             }
-            .padding(.horizontal, 16)
         }
+        .sheet(item: $expandedQuoteItem) { quoteItem in
+            NavigationStack {
+                ScrollView {
+                    Text(quoteItem.quoteText)
+                        .font(.system(size: 15))
+                        .foregroundColor(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(16)
+                }
+                .navigationTitle(String(localized: "引用内容"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(String(localized: "移除"), role: .destructive) {
+                            onRemove(quoteItem.id)
+                            expandedQuoteItem = nil
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(String(localized: "关闭")) {
+                            expandedQuoteItem = nil
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+/// Style A compact left-accent quote bar rendered above the composer input area.
+private struct ComposerQuoteStripCard: View {
+    let item: ContextMentionItem
+    let onTap: () -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                .fill(Color.indigo)
+                .frame(width: 2.5)
+                .padding(.vertical, 2)
+
+            Button(action: onTap) {
+                HStack(alignment: .top, spacing: 5) {
+                    Image(systemName: "quote.opening")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.indigo)
+                        .padding(.top, 2)
+                    Text(item.quoteCompactPreview)
+                        .font(.system(size: 12.5))
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button(action: onRemove) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 15))
+                    .foregroundColor(.secondary.opacity(0.75))
+                    .padding(2)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "移除引用"))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color.indigo.opacity(0.08))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color.indigo.opacity(0.20), lineWidth: 0.7)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 

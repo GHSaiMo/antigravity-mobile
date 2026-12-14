@@ -3273,5 +3273,12 @@
   "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret": "Vào Cài đặt → Mạng → Tùy chỉnh → Cloudflare Access để kiểm tra hoặc cập nhật CF-Access-Client-Id và Client-Secret",
   "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）": "Xác nhận Access Policy trên Cloudflare Zero Trust cho phép Service Token này (token hết hạn và từ chối chính sách có thể trả về cùng một lỗi)",
   "若与电脑在同一局域网，可先切回局域网直连或点击重试": "Nếu đang ở cùng mạng LAN với máy tính, hãy chuyển lại kết nối LAN trực tiếp hoặc nhấn Thử lại",
-  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "Xác thực Cloudflare Access thất bại (HTTP %d). Vui lòng kiểm tra CF-Access-Client-Id và Client-Secret có đúng và còn hạn không, đồng thời xác nhận Access Policy cho phép Service Token này."
+  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "Xác thực Cloudflare Access thất bại (HTTP %d). Vui lòng kiểm tra CF-Access-Client-Id và Client-Secret có đúng và còn hạn không, đồng thời xác nhận Access Policy cho phép Service Token này.",
+  "分词": "Từ",
+  "自由": "Tự do",
+  "引用内容": "Nội dung trích dẫn",
+  "引用局部片段提问": "Hỏi về đoạn trích dẫn",
+  "轻点首尾词块或按住滑动选区": "Chạm từ đầu và cuối, hoặc nhấn giữ rồi kéo để chọn",
+  "已选 %d 字": "Đã chọn %d ký tự",
+  "对选中内容补充问题（可选）...": "Thêm câu hỏi về đoạn trích dẫn (không bắt buộc)..."
 }

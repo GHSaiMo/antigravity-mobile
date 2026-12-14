@@ -1129,9 +1129,26 @@ public struct ChatView: View {
             .sheet(item: $bubbleTextSelectionPresentation) { presentation in
                 TextSelectionSheet(
                     title: presentation.title,
-                    content: presentation.content
+                    content: presentation.content,
+                    markdownContent: presentation.markdownContent,
+                    onQuote: presentation.canQuote ? { snippet in
+                        viewModel.addQuote(snippet)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                            isInputFocused = true
+                        }
+                    } : nil,
+                    onSideQuestion: presentation.canSideQuestion ? { snippet in
+                        let stepIdx = presentation.stepIndex
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
+                            btwSheetPresentation = BtwSheetPresentation(
+                                anchorStepIndex: stepIdx,
+                                anchorPreview: snippet,
+                                selectedQuote: snippet
+                            )
+                        }
+                    } : nil
                 )
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large, .medium])
                 .presentationDragIndicator(.visible)
             }
             .environment(\.openURL, OpenURLAction { url in
@@ -1443,6 +1460,7 @@ public struct ChatView: View {
                     parentTitle: viewModel.currentTitle,
                     anchorStepIndex: ctx.anchorStepIndex,
                     anchorPreview: ctx.anchorPreview,
+                    selectedQuote: ctx.selectedQuote,
                     existingBranches: viewModel.sideQuestions,
                     onOpenBranch: { targetId in
                         NotificationCenter.default.post(
@@ -1450,8 +1468,8 @@ public struct ChatView: View {
                             object: targetId
                         )
                     },
-                    onStartBranch: { question, stepIdx in
-                        await viewModel.startBtwAndOpen(question: question, stepIndex: stepIdx)
+                    onStartBranch: { question, stepIdx, quote in
+                        await viewModel.startBtwAndOpen(question: question, stepIndex: stepIdx, quote: quote)
                     }
                 )
             }
