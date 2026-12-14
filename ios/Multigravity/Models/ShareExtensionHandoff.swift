@@ -10,6 +10,7 @@ nonisolated public enum ShareExtensionHandoff {
     public static let inboxDirectoryName = "ShareExtensionInbox"
     public static let manifestFileName = "manifest.json"
     public static let filesDirectoryName = "files"
+    public static let diagnosticFileName = "ShareExtensionLastDiagnostic.json"
     public static let deepLinkScheme = "multigravity"
     public static let deepLinkHost = "share"
     public static let maxBatchAge: TimeInterval = 24 * 60 * 60
@@ -32,6 +33,15 @@ nonisolated public enum ShareExtensionHandoff {
             return nil
         }
         return container.appendingPathComponent(inboxDirectoryName, isDirectory: true)
+    }
+
+    /// Location for the latest redacted ShareExtension failure diagnostic summary (outside `ShareExtensionInbox`
+    /// so batch enumeration and orphan pruning never treat it as a pending share batch).
+    public static func diagnosticFileURL(fileManager: FileManager = .default) -> URL? {
+        guard let container = fileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else {
+            return nil
+        }
+        return container.appendingPathComponent(diagnosticFileName, isDirectory: false)
     }
 
     public static func deepLinkURL(batchId: String) -> URL? {

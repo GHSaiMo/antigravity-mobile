@@ -40,6 +40,9 @@
         ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.audio" ||
         ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url" ||
         ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf" ||
+        ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.archive" ||
+        ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.zip-archive" ||
+        ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.pkware.zip-archive" ||
         ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.data"
     ).@count &gt;= 1
 ).@count &gt;= 1</string>
