@@ -1,5 +1,7 @@
+import Darwin
 import Foundation
 import ImageIO
+import os
 import UIKit
 import UniformTypeIdentifiers
 
@@ -11,6 +13,10 @@ import UniformTypeIdentifiers
 /// below the ~120 MB extension Jetsam limit) and handed off to `Multigravity` via
 /// `multigravity://share?batch=<id>` with a graceful fallback if the host blocks launch.
 final class ShareViewController: UIViewController {
+    nonisolated private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "com.ghsaimo.antigravity.ShareExtension",
+        category: "ShareExtension"
+    )
     private var hasStarted = false
 
     private let backdropView = UIView()
@@ -365,24 +371,55 @@ final class ShareViewController: UIViewController {
         // 4. Local file URL (Files, Mail, WeChat, etc.)
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             guard canAddFile else { return .none }
-            if let localURL = await Self.loadURL(provider: provider, typeIdentifier: UTType.fileURL.identifier),
+            let localURL = await Self.loadURL(provider: provider, typeIdentifier: UTType.fileURL.identifier)
+            if let localURL,
                localURL.isFileURL,
                let entry = Self.copyLocalFileURL(localURL, suggestedName: provider.suggestedName, destDir: filesDir, index: fileIndex) {
                 fileIndex += 1
                 return .file(entry)
             }
+            // If direct file-URL copy failed (e.g. cross-app sandbox / symlink / missing security scope),
+            // prefer the provider's concrete non-URL data UTI (e.g. `public.zip-archive` for WeChat chat
+            // history exports) rather than `"public.file-url"`, which yields the URL text instead of file bytes.
+            let fallbackName: String? = {
+                if let name = provider.suggestedName, !name.isEmpty { return name }
+                if let localURL, localURL.isFileURL, !localURL.lastPathComponent.isEmpty {
+                    return localURL.lastPathComponent
+                }
+                return nil
+            }()
+            let concreteType = Self.preferredConcreteType(in: provider, conformingTo: .data)
+            let loadTypeId = concreteType ?? UTType.data.identifier
+            let fallbackExt = UTType(loadTypeId)?.preferredFilenameExtension
+                ?? (localURL?.isFileURL == true ? localURL?.pathExtension : nil)
+                ?? ""
             if let entry = await Self.copyFileRepresentation(
                 provider: provider,
-                typeIdentifier: UTType.fileURL.identifier,
+                typeIdentifier: loadTypeId,
                 destDir: filesDir,
                 index: fileIndex,
                 defaultStem: "file",
-                defaultExt: "",
-                isImage: false
+                defaultExt: fallbackExt,
+                isImage: false,
+                fallbackName: fallbackName
             ) {
                 fileIndex += 1
                 return .file(entry)
             }
+            if let entry = await Self.copyInPlaceOrDataFallback(
+                provider: provider,
+                typeIdentifier: loadTypeId,
+                destDir: filesDir,
+                index: fileIndex,
+                defaultStem: "file",
+                defaultExt: fallbackExt,
+                isImage: false,
+                fallbackName: fallbackName
+            ) {
+                fileIndex += 1
+                return .file(entry)
+            }
+            Self.logger.warning("fileURL extraction fell through; types=\(provider.registeredTypeIdentifiers.joined(separator: ","), privacy: .public)")
         }
 
         // 5. Structured document streams without fileURL (PDF, vCard, Calendar ICS)
@@ -444,21 +481,22 @@ final class ShareViewController: UIViewController {
                         fileIndex += 1
                         return .file(entry)
                     }
-                    return .none
-                }
-
-                let urlString = loadedURL.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
-                var extraText: String? = nil
-                if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
-                   let plain = await Self.loadPlainText(provider: provider),
-                   !plain.isEmpty {
-                    if plain.contains(urlString) {
-                        return .text(text: plain, url: nil)
-                    } else if plain != urlString {
-                        extraText = plain
+                    // Fall through to Step 8 (UTType.data) instead of short-circuiting with `.none`
+                    // so concrete archive/file representations can still be loaded.
+                } else {
+                    let urlString = loadedURL.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
+                    var extraText: String? = nil
+                    if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+                       let plain = await Self.loadPlainText(provider: provider),
+                       !plain.isEmpty {
+                        if plain.contains(urlString) {
+                            return .text(text: plain, url: nil)
+                        } else if plain != urlString {
+                            extraText = plain
+                        }
                     }
+                    return .text(text: extraText, url: urlString.isEmpty ? nil : urlString)
                 }
-                return .text(text: extraText, url: urlString.isEmpty ? nil : urlString)
             }
         }
 
@@ -504,8 +542,21 @@ final class ShareViewController: UIViewController {
                 fileIndex += 1
                 return .file(entry)
             }
+            if let entry = await Self.copyInPlaceOrDataFallback(
+                provider: provider,
+                typeIdentifier: typeId,
+                destDir: filesDir,
+                index: fileIndex,
+                defaultStem: "attachment",
+                defaultExt: fallbackExt,
+                isImage: false
+            ) {
+                fileIndex += 1
+                return .file(entry)
+            }
         }
 
+        Self.logger.warning("extractProvider returned .none; types=\(provider.registeredTypeIdentifiers.joined(separator: ","), privacy: .public)")
         return .none
     }
 
@@ -525,6 +576,12 @@ final class ShareViewController: UIViewController {
                   identifier != UTType.data.identifier,
                   let ut = UTType(identifier),
                   ut.conforms(to: base) else {
+                continue
+            }
+            // When looking for a concrete binary/file representation under `public.data`,
+            // skip URL reference types (`public.file-url`, `public.url`) which conform to `public.data`
+            // but represent the URL string rather than the file's payload bytes.
+            if base == .data && (ut == .fileURL || ut == .url) {
                 continue
             }
             return identifier
@@ -576,6 +633,183 @@ final class ShareViewController: UIViewController {
         return forced
     }
 
+    /// Verifies that a symlink's resolved target does not point into our own App Group container,
+    /// the extension's persistent storage (`Library`/`Documents`), or sensitive system directories.
+    /// Legitimate cross-app share staging symlinks (e.g. WeChat or iOS ShareSheet temp staging)
+    /// point outside these paths and are safe to dereference into a newly created regular file.
+    nonisolated private static func isSafeSymlinkTarget(_ resolvedURL: URL) -> Bool {
+        let resolvedPath = resolvedURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let fm = FileManager.default
+        var forbiddenPrefixes: [String] = [
+            "/etc",
+            "/private/etc",
+            "/System",
+            "/usr",
+            "/bin",
+            "/sbin",
+            "/dev",
+            "/var/db",
+            "/private/var/db",
+        ]
+        if let appGroupURL = fm.containerURL(forSecurityApplicationGroupIdentifier: ShareExtensionHandoff.appGroupID) {
+            forbiddenPrefixes.append(appGroupURL.resolvingSymlinksInPath().standardizedFileURL.path)
+        }
+        let extHome = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        forbiddenPrefixes.append(extHome.appendingPathComponent("Library", isDirectory: true).path)
+        forbiddenPrefixes.append(extHome.appendingPathComponent("Documents", isDirectory: true).path)
+
+        for rawPrefix in forbiddenPrefixes {
+            let prefix = rawPrefix.hasSuffix("/") ? String(rawPrefix.dropLast()) : rawPrefix
+            if resolvedPath == prefix || resolvedPath.hasPrefix(prefix + "/") {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// Streams bytes from a validated regular file (dereferencing safe host-staged symlinks) into a
+    /// brand-new regular file at `destDir/<index>-<displayName>`.
+    ///
+    /// - Never creates a symlink in the App Group handoff directory (`O_CREAT | O_NOFOLLOW`).
+    /// - Validates `S_IFREG` on the opened file descriptor (`fstat`) to avoid TOCTOU races and reject directories/FIFOs.
+    /// - Enforces `ShareExtensionHandoff.maxCopyBytes` with constant ~256 KB RAM usage.
+    nonisolated private static func streamCopyValidatedRegularFile(
+        from sourceURL: URL,
+        destDir: URL,
+        index: Int,
+        displayName: String,
+        isImage: Bool
+    ) -> ShareExtensionHandoff.FileEntry? {
+        let fm = FileManager.default
+        let storedName = "\(index)-\(displayName)"
+        let targetURL = destDir.appendingPathComponent(storedName)
+        let stdDest = destDir.standardizedFileURL.path
+        let stdTarget = targetURL.standardizedFileURL.path
+        guard stdTarget.hasPrefix(stdDest.hasSuffix("/") ? stdDest : stdDest + "/") else {
+            return nil
+        }
+
+        // Check whether the leaf is a symlink; if so, ensure its resolved target cannot read
+        // Multigravity's own App Group / extension storage or system paths.
+        let lstatAttrs = try? fm.attributesOfItem(atPath: sourceURL.path)
+        let readFD: Int32
+        if let fileType = lstatAttrs?[.type] as? FileAttributeType {
+            if fileType == .typeSymbolicLink {
+                let resolved = sourceURL.resolvingSymlinksInPath().standardizedFileURL
+                guard isSafeSymlinkTarget(resolved) else {
+                    logger.warning("Blocked unsafe symlink target in ShareExtension")
+                    return nil
+                }
+                let fd = open(sourceURL.path, O_RDONLY)
+                readFD = fd >= 0 ? fd : open(resolved.path, O_RDONLY)
+            } else if fileType != .typeRegular {
+                logger.warning("Rejected non-regular shared item type=\(fileType.rawValue, privacy: .public)")
+                return nil
+            } else {
+                readFD = open(sourceURL.path, O_RDONLY | O_NOFOLLOW)
+            }
+        } else {
+            // `lstat` can fail on some coordinated/security-scoped paths before open(); still guard resolved target.
+            let resolved = sourceURL.resolvingSymlinksInPath().standardizedFileURL
+            guard isSafeSymlinkTarget(resolved) else {
+                logger.warning("Blocked unsafe resolved path in ShareExtension")
+                return nil
+            }
+            readFD = open(sourceURL.path, O_RDONLY)
+        }
+        guard readFD >= 0 else {
+            let err = errno
+            logger.warning("open(read) failed in ShareExtension errno=\(err, privacy: .public)")
+            return nil
+        }
+        defer { close(readFD) }
+
+        var st = stat()
+        guard fstat(readFD, &st) == 0 else { return nil }
+        guard (st.st_mode & S_IFMT) == S_IFREG else {
+            logger.warning("fstat rejected non-regular fd mode=\(st.st_mode, privacy: .public)")
+            return nil
+        }
+        let reportedSize = Int64(st.st_size)
+        if reportedSize > ShareExtensionHandoff.maxCopyBytes {
+            return ShareExtensionHandoff.FileEntry(
+                storedName: "",
+                originalName: displayName,
+                isImage: isImage,
+                oversizedBytes: reportedSize
+            )
+        }
+
+        try? fm.removeItem(at: targetURL)
+        let writeFD = open(targetURL.path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, mode_t(0o600))
+        guard writeFD >= 0 else {
+            let err = errno
+            logger.warning("open(write) failed in ShareExtension errno=\(err, privacy: .public)")
+            return nil
+        }
+
+        let chunkSize = 256 * 1024
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: chunkSize)
+        defer { buffer.deallocate() }
+
+        var totalWritten: Int64 = 0
+        var oversized = false
+        var ioFailed = false
+
+        readLoop: while true {
+            let n = read(readFD, buffer, chunkSize)
+            if n == 0 {
+                break
+            }
+            if n < 0 {
+                if errno == EINTR { continue }
+                ioFailed = true
+                break
+            }
+            totalWritten += Int64(n)
+            if totalWritten > ShareExtensionHandoff.maxCopyBytes {
+                oversized = true
+                break
+            }
+            var offset = 0
+            while offset < n {
+                let w = write(writeFD, buffer.advanced(by: offset), n - offset)
+                if w < 0 {
+                    if errno == EINTR { continue }
+                    ioFailed = true
+                    break readLoop
+                }
+                offset += w
+            }
+        }
+
+        close(writeFD)
+
+        if oversized {
+            try? fm.removeItem(at: targetURL)
+            return ShareExtensionHandoff.FileEntry(
+                storedName: "",
+                originalName: displayName,
+                isImage: isImage,
+                oversizedBytes: max(reportedSize, totalWritten)
+            )
+        }
+        guard !ioFailed, totalWritten > 0 else {
+            try? fm.removeItem(at: targetURL)
+            return nil
+        }
+
+        try? fm.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: targetURL.path
+        )
+        return ShareExtensionHandoff.FileEntry(
+            storedName: storedName,
+            originalName: displayName,
+            isImage: isImage
+        )
+    }
+
     nonisolated private static func copyLocalFileURL(
         _ sourceURL: URL,
         suggestedName: String?,
@@ -590,62 +824,28 @@ final class ShareViewController: UIViewController {
         let displayName = sanitizeFileName(rawName, defaultStem: "file", fallbackExtension: fallbackExt)
         let isImage = isImageFileName(displayName, forced: false)
 
-        let fm = FileManager.default
-        // Use attributesOfItem directly (lstat on leaf) without resolvingSymlinksInPath()
-        // so leaf symlinks report .typeSymbolicLink and are rejected.
-        let attrs = try? fm.attributesOfItem(atPath: sourceURL.path)
-        if let fileType = attrs?[.type] as? FileAttributeType, fileType != .typeRegular {
-            return nil
-        }
-        let fileSize = (attrs?[.size] as? NSNumber)?.int64Value ?? -1
-        if fileSize > ShareExtensionHandoff.maxCopyBytes {
-            return ShareExtensionHandoff.FileEntry(
-                storedName: "",
-                originalName: displayName,
-                isImage: isImage,
-                oversizedBytes: fileSize
-            )
-        }
-
-        let storedName = "\(index)-\(displayName)"
-        let targetURL = destDir.appendingPathComponent(storedName)
-        let stdDest = destDir.standardizedFileURL.path
-        let stdTarget = targetURL.standardizedFileURL.path
-        guard stdTarget.hasPrefix(stdDest.hasSuffix("/") ? stdDest : stdDest + "/") else {
-            return nil
-        }
         var coordinationError: NSError?
-        var copied = false
+        var coordinatedEntry: ShareExtensionHandoff.FileEntry?
         NSFileCoordinator().coordinate(readingItemAt: sourceURL, options: [], error: &coordinationError) { readURL in
-            guard let readType = (try? fm.attributesOfItem(atPath: readURL.path))?[.type] as? FileAttributeType,
-                  readType == .typeRegular else {
-                return
-            }
-            try? fm.removeItem(at: targetURL)
-            if (try? fm.copyItem(at: readURL, to: targetURL)) != nil {
-                try? fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: targetURL.path)
-                copied = true
-            }
-        }
-        guard copied else { return nil }
-        let finalAttrs = try? fm.attributesOfItem(atPath: targetURL.path)
-        let finalSize = (finalAttrs?[.size] as? NSNumber)?.int64Value ?? 0
-        guard finalSize > 0 else {
-            try? fm.removeItem(at: targetURL)
-            return nil
-        }
-        if finalSize > ShareExtensionHandoff.maxCopyBytes {
-            try? fm.removeItem(at: targetURL)
-            return ShareExtensionHandoff.FileEntry(
-                storedName: "",
-                originalName: displayName,
-                isImage: isImage,
-                oversizedBytes: finalSize
+            coordinatedEntry = streamCopyValidatedRegularFile(
+                from: readURL,
+                destDir: destDir,
+                index: index,
+                displayName: displayName,
+                isImage: isImage
             )
         }
-        return ShareExtensionHandoff.FileEntry(
-            storedName: storedName,
-            originalName: displayName,
+        if let coordinatedEntry {
+            return coordinatedEntry
+        }
+        if let coordinationError {
+            logger.warning("NSFileCoordinator failed domain=\(coordinationError.domain, privacy: .public) code=\(coordinationError.code, privacy: .public); trying direct read")
+        }
+        return streamCopyValidatedRegularFile(
+            from: sourceURL,
+            destDir: destDir,
+            index: index,
+            displayName: displayName,
             isImage: isImage
         )
     }
@@ -657,21 +857,27 @@ final class ShareViewController: UIViewController {
         index: Int,
         defaultStem: String,
         defaultExt: String,
-        isImage: Bool
+        isImage: Bool,
+        fallbackName: String? = nil
     ) async -> ShareExtensionHandoff.FileEntry? {
-        let suggestedName = provider.suggestedName
+        let preferredSuggested = (provider.suggestedName?.isEmpty == false) ? provider.suggestedName : fallbackName
         let inferredExt = UTType(typeIdentifier)?.preferredFilenameExtension ?? defaultExt
 
         return await withCheckedContinuation { continuation in
-            provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { tempURL, _ in
+            provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { tempURL, error in
                 guard let tempURL else {
+                    if let error = error as NSError? {
+                        logger.warning("loadFileRepresentation failed type=\(typeIdentifier, privacy: .public) domain=\(error.domain, privacy: .public) code=\(error.code, privacy: .public)")
+                    }
                     continuation.resume(returning: nil)
                     return
                 }
-                let fm = FileManager.default
+                let scoped = tempURL.startAccessingSecurityScopedResource()
+                defer { if scoped { tempURL.stopAccessingSecurityScopedResource() } }
+
                 let rawName: String? = {
                     let tempName = tempURL.lastPathComponent
-                    if let suggested = suggestedName, !suggested.isEmpty {
+                    if let suggested = preferredSuggested, !suggested.isEmpty {
                         let suggestedExt = (suggested as NSString).pathExtension
                         let tempExt = tempURL.pathExtension
                         if suggestedExt.isEmpty && !tempExt.isEmpty {
@@ -685,27 +891,100 @@ final class ShareViewController: UIViewController {
                 let displayName = sanitizeFileName(rawName, defaultStem: defaultStem, fallbackExtension: extToUse)
                 let resolvedIsImage = isImageFileName(displayName, forced: isImage)
 
-                // Check tempURL directly via lstat (without resolvingSymlinksInPath) to reject leaf symlinks.
-                let tempAttrs = try? fm.attributesOfItem(atPath: tempURL.path)
-                guard let fileType = tempAttrs?[.type] as? FileAttributeType, fileType == .typeRegular else {
+                // MUST stream-copy synchronously before returning from loadFileRepresentation,
+                // because iOS deletes `tempURL` as soon as this callback finishes.
+                let entry = streamCopyValidatedRegularFile(
+                    from: tempURL,
+                    destDir: destDir,
+                    index: index,
+                    displayName: displayName,
+                    isImage: resolvedIsImage
+                )
+                continuation.resume(returning: entry)
+            }
+        }
+    }
+
+    /// Last-resort fallback when both `copyLocalFileURL` and `loadFileRepresentation` fail:
+    /// tries `loadInPlaceFileRepresentation` first (streaming from disk), then `loadDataRepresentation`
+    /// for small/medium data-only providers.
+    nonisolated private static func copyInPlaceOrDataFallback(
+        provider: NSItemProvider,
+        typeIdentifier: String,
+        destDir: URL,
+        index: Int,
+        defaultStem: String,
+        defaultExt: String,
+        isImage: Bool,
+        fallbackName: String? = nil
+    ) async -> ShareExtensionHandoff.FileEntry? {
+        let preferredSuggested = (provider.suggestedName?.isEmpty == false) ? provider.suggestedName : fallbackName
+        let inferredExt = UTType(typeIdentifier)?.preferredFilenameExtension ?? defaultExt
+
+        let inPlaceEntry: ShareExtensionHandoff.FileEntry? = await withCheckedContinuation { continuation in
+            provider.loadInPlaceFileRepresentation(forTypeIdentifier: typeIdentifier) { url, isInPlace, _ in
+                guard let url, url.isFileURL else {
                     continuation.resume(returning: nil)
                     return
                 }
-                let fileSize = (tempAttrs?[.size] as? NSNumber)?.int64Value ?? -1
-                if fileSize > ShareExtensionHandoff.maxCopyBytes {
+                if isInPlace {
+                    let entry = copyLocalFileURL(
+                        url,
+                        suggestedName: preferredSuggested,
+                        destDir: destDir,
+                        index: index
+                    )
+                    continuation.resume(returning: entry)
+                    return
+                }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let rawName: String? = {
+                    if let suggested = preferredSuggested, !suggested.isEmpty {
+                        let suggestedExt = (suggested as NSString).pathExtension
+                        let tempExt = url.pathExtension
+                        if suggestedExt.isEmpty && !tempExt.isEmpty {
+                            return "\(suggested).\(tempExt)"
+                        }
+                        return suggested
+                    }
+                    return url.lastPathComponent.isEmpty ? nil : url.lastPathComponent
+                }()
+                let extToUse = url.pathExtension.isEmpty ? inferredExt : url.pathExtension
+                let displayName = sanitizeFileName(rawName, defaultStem: defaultStem, fallbackExtension: extToUse)
+                let resolvedIsImage = isImageFileName(displayName, forced: isImage)
+                let entry = streamCopyValidatedRegularFile(
+                    from: url,
+                    destDir: destDir,
+                    index: index,
+                    displayName: displayName,
+                    isImage: resolvedIsImage
+                )
+                continuation.resume(returning: entry)
+            }
+        }
+        if let inPlaceEntry {
+            return inPlaceEntry
+        }
+
+        return await withCheckedContinuation { continuation in
+            provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, _ in
+                guard let data, !data.isEmpty else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let displayName = sanitizeFileName(preferredSuggested, defaultStem: defaultStem, fallbackExtension: inferredExt)
+                let resolvedIsImage = isImageFileName(displayName, forced: isImage)
+                let byteCount = Int64(data.count)
+                if byteCount > ShareExtensionHandoff.maxCopyBytes {
                     continuation.resume(returning: ShareExtensionHandoff.FileEntry(
                         storedName: "",
                         originalName: displayName,
                         isImage: resolvedIsImage,
-                        oversizedBytes: fileSize
+                        oversizedBytes: byteCount
                     ))
                     return
                 }
-                guard fileSize != 0 else {
-                    continuation.resume(returning: nil)
-                    return
-                }
-
                 let storedName = "\(index)-\(displayName)"
                 let targetURL = destDir.appendingPathComponent(storedName)
                 let stdDest = destDir.standardizedFileURL.path
@@ -715,31 +994,14 @@ final class ShareViewController: UIViewController {
                     return
                 }
                 do {
-                    if fm.fileExists(atPath: targetURL.path) {
-                        try fm.removeItem(at: targetURL)
-                    }
-                    // MUST copy synchronously before returning from loadFileRepresentation,
-                    // because iOS deletes `tempURL` as soon as this callback finishes.
-                    try fm.copyItem(at: tempURL, to: targetURL)
-                    try? fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: targetURL.path)
-                    let copiedSize = ((try? fm.attributesOfItem(atPath: targetURL.path))?[.size] as? NSNumber)?.int64Value ?? 0
-                    if copiedSize > ShareExtensionHandoff.maxCopyBytes {
-                        try? fm.removeItem(at: targetURL)
-                        continuation.resume(returning: ShareExtensionHandoff.FileEntry(
-                            storedName: "",
-                            originalName: displayName,
-                            isImage: resolvedIsImage,
-                            oversizedBytes: copiedSize
-                        ))
-                        return
-                    }
+                    try data.write(to: targetURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                     continuation.resume(returning: ShareExtensionHandoff.FileEntry(
                         storedName: storedName,
                         originalName: displayName,
                         isImage: resolvedIsImage
                     ))
                 } catch {
-                    try? fm.removeItem(at: targetURL)
+                    try? FileManager.default.removeItem(at: targetURL)
                     continuation.resume(returning: nil)
                 }
             }
