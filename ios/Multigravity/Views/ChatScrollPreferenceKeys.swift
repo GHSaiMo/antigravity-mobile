@@ -2011,10 +2011,11 @@ struct ChatStickyCollapseBarView: View {
     let tracker: ChatStickyCollapseTracker
     var topOffset: CGFloat = 0
     var isSuppressed: Bool = false
+    var suppressingExpandedState: ChatExpandedComposerState? = nil
     let onTapCollapse: (ChatStickyCollapseEntry) -> Void
 
     var body: some View {
-        if !isSuppressed, let entry = tracker.activeEntry {
+        if !isSuppressed, !(suppressingExpandedState?.isExpanded ?? false), let entry = tracker.activeEntry {
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 onTapCollapse(entry)

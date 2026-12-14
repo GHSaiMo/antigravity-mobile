@@ -8,7 +8,7 @@ extension ChatView {
     @ViewBuilder
     var floatingActivityHub: some View {
         let suppressForVoiceTip = showVoiceTroubleshootBubble && !voiceCall.isInCall
-        if !suppressForVoiceTip && !isInputExpanded {
+        if !suppressForVoiceTip {
             let deliverables = isOverviewHubExpanded ? Self.extractOverviewDeliverables(from: viewModel.messages) : []
             ChatActivityFloatingHubView(
                 isExpanded: $isOverviewHubExpanded,

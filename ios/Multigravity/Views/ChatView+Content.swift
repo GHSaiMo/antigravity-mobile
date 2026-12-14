@@ -403,7 +403,8 @@ extension ChatView {
             ChatStickyCollapseBarView(
                 tracker: stickyCollapseTracker,
                 topOffset: showsCollapsedFloatingActivityPill ? 38 : 0,
-                isSuppressed: isOverviewHubExpanded || isInputExpanded
+                isSuppressed: isOverviewHubExpanded,
+                suppressingExpandedState: expandedComposerState
             ) { entry in
                 stickyCollapseTracker.remove(id: entry.id)
                 entry.onCollapse()

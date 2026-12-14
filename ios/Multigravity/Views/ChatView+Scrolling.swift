@@ -313,7 +313,7 @@ extension ChatView {
     /// 键盘拉起或增高前（第三方输入法冷启动、候选/语音栏展开等）提前捕获用户是否处于底部附近，
     /// 避免视口刚缩小时被 `onScrollGeometryChange` 抢先翻成 `isNearBottom = false` 而错过贴底。
     func handleKeyboardWillChangeFrame(_ notification: Notification, proxy: ScrollViewProxy) {
-        guard isViewAppeared, !isInputExpanded, !viewModel.showMentionPicker, !hasPresentedModalOverlay() else {
+        guard isViewAppeared, !expandedComposerState.isExpanded, !viewModel.showMentionPicker, !hasPresentedModalOverlay() else {
             return
         }
         let info = ChatBottomBarLayout.keyboardFrameInfo(from: notification)
@@ -339,7 +339,7 @@ extension ChatView {
     /// 键盘完全升起后兜底核验一次：消除第三方键盘 XPC 延迟超过动画时长导致的残留遮挡。
     func handleKeyboardDidShow(proxy: ScrollViewProxy) {
         guard isViewAppeared,
-              !isInputExpanded,
+              !expandedComposerState.isExpanded,
               !viewModel.showMentionPicker,
               !hasPresentedModalOverlay(),
               hasInitiallyAligned,
@@ -397,7 +397,7 @@ extension ChatView {
                 scrollHUD.keyboardScrollSettleTask = nil
             }
             guard isViewAppeared,
-                  !isInputExpanded,
+                  !expandedComposerState.isExpanded,
                   !preserveScrollOnReturn,
                   !scrollHUD.isUserDragging,
                   scrollHUD.underlyingScrollView?.isDragging != true,

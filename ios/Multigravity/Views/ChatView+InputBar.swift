@@ -60,6 +60,127 @@ private final class DraftImageThumbnailCache: @unchecked Sendable {
     }
 }
 
+/// 隔离管理全屏长文编辑浮层的挂载、纯 GPU 进出场动画与焦点切换时序：
+/// 避免 `isInputExpanded` 变化触发整个 `ChatView.body` 与消息列表重绘，
+/// 并把 `UITextView` First Responder / 第三方输入法 XPC 会话切换延后到滑入动画落位之后，彻底消除展开/收起掉帧。
+@MainActor
+@Observable
+final class ChatExpandedComposerState {
+    /// 浮层是否已挂载到视图树（无动画切换，先离屏构建 UITextView，再启动 GPU 位移）
+    var isMounted: Bool = false
+    /// 驱动遮罩淡入与卡片垂直位移的纯 GPU 动画态
+    var isVisualPresented: Bool = false
+    /// 是否由全屏编辑器接管 UITextView 活跃宿主与 First Responder
+    var isExpandedHostActive: Bool = false
+
+    /// 供滚动守护、右滑返回禁用、底部弹窗抑制等使用的逻辑展开态
+    var isExpanded: Bool {
+        isMounted && isVisualPresented
+    }
+
+    private var transitionGeneration: UInt64 = 0
+    private var pendingTask: Task<Void, Never>? = nil
+
+    func present(onWillPresent: (() -> Void)? = nil) {
+        guard !isVisualPresented else { return }
+        transitionGeneration &+= 1
+        let gen = transitionGeneration
+        pendingTask?.cancel()
+        onWillPresent?()
+
+        let alreadyMounted = isMounted
+        if !alreadyMounted {
+            isExpandedHostActive = false
+            isVisualPresented = false
+            isMounted = true
+        }
+
+        pendingTask = Task { @MainActor [weak self] in
+            if !alreadyMounted {
+                // 等待一帧让离屏挂载与 UITextView 首帧构造提交完毕，再发起纯 GPU 120Hz 滑入动画
+                try? await Task.sleep(nanoseconds: 16_000_000)
+                guard let self, self.transitionGeneration == gen, !Task.isCancelled else { return }
+            }
+            guard let self, self.transitionGeneration == gen, !Task.isCancelled else { return }
+            withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                self.isVisualPresented = true
+            }
+            try? await Task.sleep(nanoseconds: 230_000_000)
+            guard self.transitionGeneration == gen, !Task.isCancelled, self.isVisualPresented else { return }
+            self.isExpandedHostActive = true
+        }
+    }
+
+    /// 用户在滑入动画尚未结束时直接点按全屏文本区，立即接管焦点避免丢点击。
+    func claimExpandedHostImmediately() {
+        guard isMounted, isVisualPresented, !isExpandedHostActive else { return }
+        isExpandedHostActive = true
+    }
+
+    func dismiss(animated: Bool = true) {
+        guard isMounted || isVisualPresented || isExpandedHostActive else { return }
+        transitionGeneration &+= 1
+        let gen = transitionGeneration
+        pendingTask?.cancel()
+
+        if !animated {
+            isExpandedHostActive = false
+            isVisualPresented = false
+            isMounted = false
+            return
+        }
+
+        withAnimation(.easeOut(duration: 0.20)) {
+            isVisualPresented = false
+        }
+        pendingTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 205_000_000)
+            guard let self, self.transitionGeneration == gen, !Task.isCancelled else { return }
+            // 先归还内联 UITextView 宿主权，再延迟一帧卸载全屏视图，避免键盘瞬间回弹闪烁
+            self.isExpandedHostActive = false
+            try? await Task.sleep(nanoseconds: 35_000_000)
+            guard self.transitionGeneration == gen, !Task.isCancelled else { return }
+            self.isMounted = false
+        }
+    }
+}
+
+/// 隔离观察全屏编辑展开态以隐藏顶部悬浮组件，避免污染 ChatView.body 依赖。
+struct ChatHideWhenComposerExpanded<Content: View>: View {
+    let expandedComposerState: ChatExpandedComposerState
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let hidden = expandedComposerState.isExpanded
+        content()
+            .opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+    }
+}
+
+/// 隔离观察全屏编辑器与各长按滑选浮层状态以控制右滑返回，避免这些状态变化触发 ChatView.body 全页重绘。
+struct ChatSwipeBackHost: View {
+    let expandedComposerState: ChatExpandedComposerState
+    let modelPickerState: ModelSlidePickerState
+    let permissionPickerState: PermissionSlidePickerState
+    let workflowPickerState: WorkflowSlidePickerState
+    let commitPickerState: CommitSlidePickerState
+    let isSplitDetail: Bool
+    let onPushTransitionComplete: () -> Void
+
+    var body: some View {
+        SwipeBackEnabler(
+            isDisabled: expandedComposerState.isExpanded
+                || modelPickerState.isPresented
+                || permissionPickerState.isPresented
+                || workflowPickerState.isPresented
+                || commitPickerState.isPresented,
+            isSplitDetail: isSplitDetail,
+            onPushTransitionComplete: onPushTransitionComplete
+        )
+    }
+}
+
 extension ChatView {
     /// 悬浮在输入栏顶部横线上方、覆盖在会话界面底部的斜杠命令/技能选择气泡弹窗
     /// 独立为子 View 以隔离 viewModel.inputText 的 @Observable 订阅，避免每次按键重绘整个 ChatView.body 与历史消息列表
@@ -67,6 +188,7 @@ extension ChatView {
     var floatingSlashCommandPopup: some View {
         ChatFloatingSlashPopupHost(
             viewModel: viewModel,
+            expandedComposerState: expandedComposerState,
             isSlashPickerDismissed: $isSlashPickerDismissed,
             currentViewportHeight: currentViewportHeight,
             onSelectWorkflow: {
@@ -80,8 +202,18 @@ extension ChatView {
     var floatingMentionPopup: some View {
         ChatFloatingMentionPopupHost(
             viewModel: viewModel,
+            expandedComposerState: expandedComposerState,
             currentViewportHeight: currentViewportHeight
         )
+    }
+
+    func presentExpandedComposer() {
+        expandedComposerState.present {
+            if isOverviewHubExpanded {
+                isOverviewHubExpanded = false
+            }
+            dismissFavoriteModelsTip()
+        }
     }
 
     var inputBar: some View {
@@ -521,10 +653,11 @@ extension ChatView {
                 viewModel: viewModel,
                 voiceCall: voiceCall,
                 dictationManager: dictationManager,
+                expandedComposerState: expandedComposerState,
                 isInputFocused: $isInputFocused,
-                isInputExpanded: $isInputExpanded,
                 isSlashPickerDismissed: $isSlashPickerDismissed,
                 bottomPadding: chatBottomPadding,
+                onExpandComposer: presentExpandedComposer,
                 onPasteImages: { images in handlePickedImages(images) },
                 onSend: handleSend,
                 onCancel: handleCancel,
@@ -682,10 +815,11 @@ extension ChatView {
                     viewModel: viewModel,
                     voiceCall: voiceCall,
                     dictationManager: dictationManager,
+                    expandedComposerState: expandedComposerState,
                     isInputFocused: $isInputFocused,
-                    isInputExpanded: $isInputExpanded,
                     isSlashPickerDismissed: $isSlashPickerDismissed,
                     hasTopAttachments: !viewModel.selectedImageData.isEmpty || !viewModel.selectedFiles.isEmpty || !viewModel.selectedContextItems.isEmpty,
+                    onExpandComposer: presentExpandedComposer,
                     onPasteImages: { images in handlePickedImages(images) },
                     onStartDictation: handleStartDictation
                 )
@@ -923,21 +1057,21 @@ extension ChatView {
         .readableChatWidth(horizontalSizeClass == .regular)
     }
 
-    /// 非破坏性全屏长文编辑浮层（叠加在对话之上，不卸载消息列表与滚动位置）
+    /// 非破坏性全屏长文编辑浮层宿主（独立观察 expandedComposerState，展开/收起零 ChatView.body 重绘）
     @ViewBuilder
-    var expandedComposerOverlay: some View {
-        ChatExpandedComposerOverlay(
+    var expandedComposerOverlayHost: some View {
+        ChatExpandedComposerOverlayHost(
+            expandedState: expandedComposerState,
             viewModel: viewModel,
             voiceCall: voiceCall,
             dictationManager: dictationManager,
             isInputFocused: $isInputFocused,
-            isInputExpanded: $isInputExpanded,
             isSlashPickerDismissed: $isSlashPickerDismissed,
             isRegularWidth: horizontalSizeClass == .regular,
             bottomPadding: chatBottomPadding,
             chatAreaHeight: chatAreaHeight,
             onSelectWorkflow: {
-                isInputExpanded = false
+                expandedComposerState.dismiss(animated: false)
                 showWorkflowTemplateSheet = true
             },
             onOpenAttachmentSheet: {
@@ -998,6 +1132,7 @@ extension ChatView {
 
 private struct ChatFloatingSlashPopupHost: View {
     @Bindable var viewModel: ChatViewModel
+    var expandedComposerState: ChatExpandedComposerState? = nil
     @Binding var isSlashPickerDismissed: Bool
     let currentViewportHeight: CGFloat
     var onSelectWorkflow: (() -> Void)? = nil
@@ -1013,7 +1148,8 @@ private struct ChatFloatingSlashPopupHost: View {
     }
 
     var body: some View {
-        if GatewayCompatStore.shared.isAvailable(GatewayFeature.slash),
+        if !(expandedComposerState?.isExpanded ?? false),
+           GatewayCompatStore.shared.isAvailable(GatewayFeature.slash),
            !viewModel.showMentionPicker,
            !isSlashPickerDismissed,
            let cursor = activeCursorOffset,
@@ -1507,10 +1643,11 @@ private struct ChatClassicInputTextAndSendRow: View {
     @Bindable var viewModel: ChatViewModel
     var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
+    let expandedComposerState: ChatExpandedComposerState
     @Binding var isInputFocused: Bool
-    @Binding var isInputExpanded: Bool
     @Binding var isSlashPickerDismissed: Bool
     let bottomPadding: CGFloat
+    let onExpandComposer: () -> Void
     var onPasteImages: (([UIImage]) -> Void)? = nil
     let onSend: () -> Void
     let onCancel: () -> Void
@@ -1518,6 +1655,7 @@ private struct ChatClassicInputTextAndSendRow: View {
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
 
     @State private var isHoldingInputBoxLocal = false
+    @State private var hasAtLeastThreeVisualLines = false
 
     private var hasSendableDraft: Bool {
         !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1533,9 +1671,19 @@ private struct ChatClassicInputTextAndSendRow: View {
             || !hasSendableDraft
     }
 
-    /// 仅当输入内容超过单行（含换行或较长草稿）时才在输入框右上角按需露出轻量的全屏展开图标；空框/短句保持零多余控件。
+    private var hasAtLeastThreeExplicitLines: Bool {
+        var newlineCount = 0
+        for scalar in viewModel.inputText.unicodeScalars where scalar.value == 10 {
+            newlineCount += 1
+            if newlineCount >= 2 { return true }
+        }
+        return false
+    }
+
+    /// 仅当输入内容实际达到 3 行及以上（含 ≥2 个换行或自动折满 3 行）时才在输入框右上角露出全屏展开按钮，
+    /// 为右下角麦克风按钮留足垂直间距，避免 2 行时上下两按钮贴紧重叠。
     private var shouldShowInlineExpandButton: Bool {
-        !isInputExpanded && (viewModel.inputText.contains("\n") || viewModel.inputText.count >= 38)
+        !viewModel.inputText.isEmpty && (hasAtLeastThreeVisualLines || hasAtLeastThreeExplicitLines)
     }
 
     private var isHoldVoiceReady: Bool {
@@ -1602,7 +1750,7 @@ private struct ChatClassicInputTextAndSendRow: View {
                     isMarkedTextActive: $viewModel.isInputMarkedTextActive,
                     pendingCursorUTF16Offset: $viewModel.pendingCursorUTF16Offset,
                     isExpanded: false,
-                    isActiveHost: !isInputExpanded,
+                    isActiveHost: !expandedComposerState.isExpandedHostActive,
                     maxCollapsedLines: 5,
                     fontSize: 16,
                     textContainerInset: UIEdgeInsets(
@@ -1611,6 +1759,12 @@ private struct ChatClassicInputTextAndSendRow: View {
                         bottom: 11,
                         right: (shouldShowInlineExpandButton || showInlineMicButton) ? 40 : 14
                     ),
+                    visualLineThreshold: 3,
+                    onVisualLineThresholdChanged: { meets in
+                        if hasAtLeastThreeVisualLines != meets {
+                            hasAtLeastThreeVisualLines = meets
+                        }
+                    },
                     onPasteImages: onPasteImages
                 )
                 .frame(maxWidth: .infinity)
@@ -1639,9 +1793,7 @@ private struct ChatClassicInputTextAndSendRow: View {
                 if shouldShowInlineExpandButton {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                            isInputExpanded = true
-                        }
+                        onExpandComposer()
                     } label: {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                             .font(.system(size: 11, weight: .semibold))
@@ -1688,6 +1840,9 @@ private struct ChatClassicInputTextAndSendRow: View {
         .animation(.easeInOut(duration: 0.2), value: voiceCall.isInCall)
         .animation(.easeInOut(duration: 0.18), value: hasSendableDraft)
         .onChange(of: viewModel.inputText) { oldText, newText in
+            if newText.isEmpty && hasAtLeastThreeVisualLines {
+                hasAtLeastThreeVisualLines = false
+            }
             ChatComposerTypingDetector.handleTextChange(
                 oldText: oldText,
                 newText: newText,
@@ -1710,10 +1865,11 @@ private struct ChatFloatingInputTextRow: View {
     @Bindable var viewModel: ChatViewModel
     var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
+    let expandedComposerState: ChatExpandedComposerState
     @Binding var isInputFocused: Bool
-    @Binding var isInputExpanded: Bool
     @Binding var isSlashPickerDismissed: Bool
     var hasTopAttachments: Bool = false
+    let onExpandComposer: () -> Void
     var onPasteImages: (([UIImage]) -> Void)? = nil
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
 
@@ -1733,7 +1889,6 @@ private struct ChatFloatingInputTextRow: View {
 
     /// 仅当输入内容超过约 4 行（较长多行草稿）时才在文本区右上角露出全屏展开按钮，且置于独立安全内边距中永不裁切。
     private var shouldShowInlineExpandButton: Bool {
-        guard !isInputExpanded else { return false }
         let text = viewModel.inputText
         guard !text.isEmpty else { return false }
         let explicitLines = text.reduce(into: 1) { count, ch in
@@ -1779,7 +1934,7 @@ private struct ChatFloatingInputTextRow: View {
                 isMarkedTextActive: $viewModel.isInputMarkedTextActive,
                 pendingCursorUTF16Offset: $viewModel.pendingCursorUTF16Offset,
                 isExpanded: false,
-                isActiveHost: !isInputExpanded,
+                isActiveHost: !expandedComposerState.isExpandedHostActive,
                 maxCollapsedLines: hasTopAttachments ? 4 : 5,
                 fontSize: 16,
                 textContainerInset: UIEdgeInsets(
@@ -1806,9 +1961,7 @@ private struct ChatFloatingInputTextRow: View {
             if shouldShowInlineExpandButton {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                        isInputExpanded = true
-                    }
+                    onExpandComposer()
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 12.5, weight: .semibold))
@@ -1958,14 +2111,63 @@ private struct ChatExpandedAttachmentStrip: View {
     }
 }
 
-/// 非破坏性全屏长文编辑浮层（叠加在对话上方，完整保留对话滚动位置、审批卡与所有 Sheet 宿主，支持全屏模型筛选切换）
-private struct ChatExpandedComposerOverlay: View {
-    @Environment(\.colorScheme) private var colorScheme
+/// 独立宿主视图：只有此处订阅 `expandedState.isMounted`，展开/收起时不触发 `ChatView.body` 重绘。
+private struct ChatExpandedComposerOverlayHost: View {
+    let expandedState: ChatExpandedComposerState
     @Bindable var viewModel: ChatViewModel
     var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
     @Binding var isInputFocused: Bool
-    @Binding var isInputExpanded: Bool
+    @Binding var isSlashPickerDismissed: Bool
+    let isRegularWidth: Bool
+    let bottomPadding: CGFloat
+    let chatAreaHeight: CGFloat
+    let onSelectWorkflow: () -> Void
+    let onOpenAttachmentSheet: () -> Void
+    let onPreviewImageAt: (Int) -> Void
+    let onPreviewVideo: (DraftVideoPreviewItem) -> Void
+    let onRemoveImageAt: (Int) -> Void
+    var onPasteImages: (([UIImage]) -> Void)? = nil
+    let onSend: () -> Void
+    let onCancel: () -> Void
+    let onStartVoiceCall: () -> Void
+    let onStartDictation: (DictationTriggerSource, Bool) -> Void
+
+    var body: some View {
+        if expandedState.isMounted {
+            ChatExpandedComposerOverlay(
+                expandedState: expandedState,
+                viewModel: viewModel,
+                voiceCall: voiceCall,
+                dictationManager: dictationManager,
+                isInputFocused: $isInputFocused,
+                isSlashPickerDismissed: $isSlashPickerDismissed,
+                isRegularWidth: isRegularWidth,
+                bottomPadding: bottomPadding,
+                chatAreaHeight: chatAreaHeight,
+                onSelectWorkflow: onSelectWorkflow,
+                onOpenAttachmentSheet: onOpenAttachmentSheet,
+                onPreviewImageAt: onPreviewImageAt,
+                onPreviewVideo: onPreviewVideo,
+                onRemoveImageAt: onRemoveImageAt,
+                onPasteImages: onPasteImages,
+                onSend: onSend,
+                onCancel: onCancel,
+                onStartVoiceCall: onStartVoiceCall,
+                onStartDictation: onStartDictation
+            )
+        }
+    }
+}
+
+/// 非破坏性全屏长文编辑浮层（叠加在对话上方，完整保留对话滚动位置、审批卡与所有 Sheet 宿主，支持全屏模型筛选切换）
+private struct ChatExpandedComposerOverlay: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let expandedState: ChatExpandedComposerState
+    @Bindable var viewModel: ChatViewModel
+    var voiceCall: VoiceCallManager
+    let dictationManager: AudioDictationManager
+    @Binding var isInputFocused: Bool
     @Binding var isSlashPickerDismissed: Bool
     let isRegularWidth: Bool
     let bottomPadding: CGFloat
@@ -1984,6 +2186,7 @@ private struct ChatExpandedComposerOverlay: View {
     @State private var showModelFilterPanel: Bool = false
     @State private var selectedModelProviderFilter: String = "all"
     @State private var modelFilterQuery: String = ""
+    @State private var overlayContainerHeight: CGFloat = 0
 
     private var hasSendableDraft: Bool {
         !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -2015,16 +2218,33 @@ private struct ChatExpandedComposerOverlay: View {
         return String(localized: "输入较长指令，支持 @ 引用上下文或 / 调用命令...")
     }
 
+    private var hiddenSheetOffsetY: CGFloat {
+        if overlayContainerHeight > 1 {
+            return overlayContainerHeight
+        }
+        return max(chatAreaHeight + 120, 520)
+    }
+
     var body: some View {
+        let isPresented = expandedState.isVisualPresented
+        let sheetShape = UnevenRoundedRectangle(
+            topLeadingRadius: 20,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: 20,
+            style: .continuous
+        )
+
         ZStack(alignment: .bottom) {
-            Color.black.opacity(0.32)
+            // 纯单层遮罩淡入淡出，避免对整屏 ZStack 施加 .transition(.opacity) 引发离屏 Group Opacity 合成
+            Color.black.opacity(isPresented ? 0.32 : 0)
                 .ignoresSafeArea()
+                .allowsHitTesting(isPresented)
                 .onTapGesture {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     isInputFocused = false
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.90)) {
-                        isInputExpanded = false
-                    }
+                    showModelFilterPanel = false
+                    expandedState.dismiss(animated: true)
                 }
 
             VStack(spacing: 0) {
@@ -2066,10 +2286,8 @@ private struct ChatExpandedComposerOverlay: View {
 
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.spring(response: 0.26, dampingFraction: 0.90)) {
-                            showModelFilterPanel = false
-                            isInputExpanded = false
-                        }
+                        showModelFilterPanel = false
+                        expandedState.dismiss(animated: true)
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.down.right.and.arrow.up.left")
@@ -2123,9 +2341,12 @@ private struct ChatExpandedComposerOverlay: View {
                         isMarkedTextActive: $viewModel.isInputMarkedTextActive,
                         pendingCursorUTF16Offset: $viewModel.pendingCursorUTF16Offset,
                         isExpanded: true,
-                        isActiveHost: true,
+                        isActiveHost: expandedState.isExpandedHostActive,
                         fontSize: 16.5,
                         textContainerInset: UIEdgeInsets(top: 12, left: 16, bottom: 16, right: 16),
+                        onDidBecomeFirstResponder: {
+                            expandedState.claimExpandedHostImmediately()
+                        },
                         onPasteImages: onPasteImages
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2220,19 +2441,33 @@ private struct ChatExpandedComposerOverlay: View {
                 .padding(.bottom, max(bottomPadding, 10))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .systemBackground))
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 20, style: .continuous))
-            .overlay(
-                UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 20, style: .continuous)
+            .clipShape(sheetShape)
+            // 仅对纯几何背景 Shape 投射阴影，彻底避免 CoreAnimation 对含 UITextView 的整屏复合 VStack 做逐帧离屏光栅化阴影计算
+            .background {
+                sheetShape
+                    .fill(Color(uiColor: .systemBackground))
+                    .shadow(color: Color.black.opacity(0.18), radius: 14, x: 0, y: -4)
+            }
+            .overlay {
+                sheetShape
                     .stroke(Color.primary.opacity(0.08), lineWidth: 0.8)
-            )
-            .shadow(color: Color.black.opacity(0.18), radius: 16, x: 0, y: -4)
+                    .allowsHitTesting(false)
+            }
             .readableChatWidth(isRegularWidth)
             .padding(.top, 12)
             .ignoresSafeArea(.container, edges: .bottom)
+            .offset(y: isPresented ? 0 : hiddenSheetOffsetY)
+            .allowsHitTesting(isPresented)
         }
-        .onAppear {
-            if !isInputFocused {
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height.rounded()
+        } action: { newHeight in
+            if newHeight > 1, abs(overlayContainerHeight - newHeight) > 1 {
+                overlayContainerHeight = newHeight
+            }
+        }
+        .onChange(of: expandedState.isExpandedHostActive) { _, isActive in
+            if isActive && !isInputFocused {
                 isInputFocused = true
             }
         }
@@ -3398,10 +3633,11 @@ private struct ComposerQuoteStripCard: View {
 
 private struct ChatFloatingMentionPopupHost: View {
     @Bindable var viewModel: ChatViewModel
+    var expandedComposerState: ChatExpandedComposerState? = nil
     let currentViewportHeight: CGFloat
 
     var body: some View {
-        if viewModel.showMentionPicker {
+        if !(expandedComposerState?.isExpanded ?? false), viewModel.showMentionPicker {
             let maxTotal: CGFloat = currentViewportHeight > 0
                 ? min(max(currentViewportHeight - 12, 168), 500)
                 : 380
@@ -3705,10 +3941,60 @@ private final class DraftAwareUITextView: UITextView {
     private var lastEnsuredLayoutBounds: CGSize = .zero
     private var lastEnsuredTextLength: Int = -1
     private var isZeroOffsetResetScheduled: Bool = false
+    var visualLineThresholdForCallback: Int = 0
+    var onVisualLineThresholdChanged: ((Bool) -> Void)? = nil
+    private var lastReportedMeetsLineThreshold: Bool = false
     var onPasteImages: (([UIImage]) -> Void)? = nil
 
     func markTextLayoutDirty() {
         isTextLayoutDirty = true
+    }
+
+    /// 精确统计真实视觉行数（含自动折行与末尾换行空行），达到阈值立即提前终止，超长草稿亦仅 O(minLines)。
+    func hasAtLeastVisualLines(_ minLines: Int) -> Bool {
+        guard minLines > 0 else { return true }
+        let currentText = text ?? ""
+        guard !currentText.isEmpty else { return false }
+        var newlineCount = 0
+        for scalar in currentText.unicodeScalars where scalar.value == 10 {
+            newlineCount += 1
+            if newlineCount >= minLines - 1 {
+                return true
+            }
+        }
+        guard bounds.width > 1 else { return false }
+        let currentLen = textStorage.length
+        if isTextLayoutDirty
+            || currentLen != lastEnsuredTextLength
+            || abs(bounds.width - lastEnsuredLayoutBounds.width) > 0.5 {
+            layoutManager.ensureLayout(for: textContainer)
+            isTextLayoutDirty = false
+            lastEnsuredTextLength = currentLen
+            lastEnsuredLayoutBounds = bounds.size
+        }
+        let glyphRange = layoutManager.glyphRange(for: textContainer)
+        var lineCount = 0
+        layoutManager.enumerateLineFragments(forGlyphRange: glyphRange) { _, _, _, _, stop in
+            lineCount += 1
+            if lineCount >= minLines {
+                stop.pointee = true
+            }
+        }
+        if lineCount < minLines && layoutManager.extraLineFragmentRect.height > 0.5 {
+            lineCount += 1
+        }
+        return lineCount >= minLines
+    }
+
+    func reportVisualLineThresholdIfNeeded() {
+        guard visualLineThresholdForCallback > 0, let callback = onVisualLineThresholdChanged else { return }
+        let meets = hasAtLeastVisualLines(visualLineThresholdForCallback)
+        if meets != lastReportedMeetsLineThreshold {
+            lastReportedMeetsLineThreshold = meets
+            DispatchQueue.main.async {
+                callback(meets)
+            }
+        }
     }
 
     private func scheduleZeroOffsetResetIfNeeded() {
@@ -3829,7 +4115,10 @@ private final class DraftAwareUITextView: UITextView {
 
         if bounds.width > 1 && bounds.height > 1 {
             let overflows: Bool
-            if currentText.isEmpty {
+            if isExpandedMode {
+                // 全屏模式始终允许滚动且按需由 TextKit 惰性排版可视区，避免首帧全量 ensureLayout 阻塞滑入动画。
+                overflows = true
+            } else if currentText.isEmpty {
                 isTextLayoutDirty = false
                 lastEnsuredTextLength = 0
                 lastEnsuredLayoutBounds = bounds.size
@@ -3840,7 +4129,6 @@ private final class DraftAwareUITextView: UITextView {
                     || markedTextRange != nil
                     || currentLen != lastEnsuredTextLength
                     || abs(bounds.width - lastEnsuredLayoutBounds.width) > 0.5
-                    || abs(bounds.height - lastEnsuredLayoutBounds.height) > 0.5
                 if needsEnsureLayout {
                     layoutManager.ensureLayout(for: textContainer)
                     isTextLayoutDirty = false
@@ -3859,6 +4147,9 @@ private final class DraftAwareUITextView: UITextView {
             if !allowBounce && abs(contentOffset.y) > 0.5 && !isTracking && !isDragging && !isDecelerating {
                 // Never synchronously mutate contentOffset inside layoutSubviews (prevents UIKit/SwiftUI layout re-entrancy on iOS 26).
                 scheduleZeroOffsetResetIfNeeded()
+            }
+            if !isExpandedMode {
+                reportVisualLineThresholdIfNeeded()
             }
         }
 
@@ -3978,6 +4269,9 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
     var maxCollapsedLines: Int = 5
     var fontSize: CGFloat = 16
     var textContainerInset: UIEdgeInsets = UIEdgeInsets(top: 11, left: 14, bottom: 11, right: 14)
+    var visualLineThreshold: Int = 0
+    var onVisualLineThresholdChanged: ((Bool) -> Void)? = nil
+    var onDidBecomeFirstResponder: (() -> Void)? = nil
     var onPasteImages: (([UIImage]) -> Void)? = nil
 
     private static let placeholderRegex = try? NSRegularExpression(pattern: "\\[[^\\[\\]\\n]+\\]")
@@ -4008,6 +4302,8 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
         textView.showsHorizontalScrollIndicator = false
         textView.isDirectionalLockEnabled = false
         textView.clipsToBounds = true
+        textView.visualLineThresholdForCallback = visualLineThreshold
+        textView.onVisualLineThresholdChanged = onVisualLineThresholdChanged
         textView.onPasteImages = onPasteImages
         textView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         textView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
@@ -4052,6 +4348,8 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
     func updateUIView(_ uiView: DraftAwareUITextView, context: Context) {
         context.coordinator.parent = self
         uiView.isExpandedMode = isExpanded
+        uiView.visualLineThresholdForCallback = visualLineThreshold
+        uiView.onVisualLineThresholdChanged = onVisualLineThresholdChanged
         uiView.onPasteImages = onPasteImages
         if !uiView.isScrollEnabled {
             uiView.isScrollEnabled = true
@@ -4078,13 +4376,8 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
         context.coordinator.lastParentFocused = parentFocused
 
         if !isActiveHost {
-            if uiView.markedTextRange == nil && uiView.text != text {
-                uiView.text = text
-                uiView.markTextLayoutDirty()
-                uiView.placeholderLabel.isHidden = !text.isEmpty
-                uiView.invalidateIntrinsicContentSize()
-                uiView.setNeedsLayout()
-            }
+            // 非活跃宿主处于遮挡态或动画过渡态时跳过同步，避免全屏输入时后台内联 UITextView 重复排版与高度抖动；
+            // 待重新接管 isActiveHost 时会自动同步最新文本、光标与行数状态。
             return
         }
 
@@ -4105,6 +4398,10 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
                         self.selectionUTF16 = targetRange
                     }
                 }
+            } else if !wasActiveHost && isActiveHost {
+                let clampedLoc = min(max(0, selectionUTF16.location), nsLen)
+                let clampedLen = min(max(0, selectionUTF16.length), nsLen - clampedLoc)
+                uiView.selectedRange = NSRange(location: clampedLoc, length: clampedLen)
             } else if !text.isEmpty && shouldScrollEnd {
                 uiView.selectedRange = NSRange(location: nsLen, length: 0)
                 uiView.pendingInitialBottomScroll = true
@@ -4124,6 +4421,14 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
                         uiView.scrollSelectionToVisibleWithPadding()
                     }
                 }
+            }
+        } else if !wasActiveHost && isActiveHost && uiView.markedTextRange == nil {
+            let nsLen = ((uiView.text ?? "") as NSString).length
+            let clampedLoc = min(max(0, selectionUTF16.location), nsLen)
+            let clampedLen = min(max(0, selectionUTF16.length), nsLen - clampedLoc)
+            let targetRange = NSRange(location: clampedLoc, length: clampedLen)
+            if uiView.selectedRange != targetRange {
+                uiView.selectedRange = targetRange
             }
         } else if let req = pendingCursorUTF16Offset, uiView.markedTextRange == nil {
             let nsLen = ((uiView.text ?? "") as NSString).length
@@ -4173,14 +4478,15 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
 
         if focusChangedFromParent {
             if parentFocused && !uiView.isFirstResponder {
+                let preserveCursor = isExpanded || (!wasActiveHost && isActiveHost)
                 DispatchQueue.main.async {
                     if self.isActiveHost && self.isFocused && !uiView.isFirstResponder {
                         uiView.becomeFirstResponder()
-                        if !context.coordinator.hasObservedUserTyping, let current = uiView.text, !current.isEmpty {
+                        if !preserveCursor, !context.coordinator.hasObservedUserTyping, let current = uiView.text, !current.isEmpty {
                             let endRange = NSRange(location: (current as NSString).length, length: 0)
                             uiView.selectedRange = endRange
-                            uiView.scrollSelectionToVisibleWithPadding()
                         }
+                        uiView.scrollSelectionToVisibleWithPadding()
                     }
                 }
             } else if !parentFocused && uiView.isFirstResponder {
@@ -4260,9 +4566,12 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
                 parent.text = newText
             }
             textView.invalidateIntrinsicContentSize()
-            if let draftView = textView as? DraftAwareUITextView, draftView.isScrollEnabled {
-                DispatchQueue.main.async {
-                    draftView.scrollSelectionToVisibleWithPadding()
+            if let draftView = textView as? DraftAwareUITextView {
+                draftView.reportVisualLineThresholdIfNeeded()
+                if draftView.isScrollEnabled {
+                    DispatchQueue.main.async {
+                        draftView.scrollSelectionToVisibleWithPadding()
+                    }
                 }
             }
         }
@@ -4285,7 +4594,10 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
             let marked = textView.markedTextRange != nil
             let sel = textView.selectedRange
             DispatchQueue.main.async {
-                guard self.parent.isActiveHost else { return }
+                if !self.parent.isActiveHost {
+                    guard let claim = self.parent.onDidBecomeFirstResponder else { return }
+                    claim()
+                }
                 self.lastParentFocused = true
                 if self.parent.isMarkedTextActive != marked {
                     self.parent.isMarkedTextActive = marked

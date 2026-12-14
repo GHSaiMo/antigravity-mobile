@@ -2549,7 +2549,18 @@
         if (countEl && countEl.textContent) countEl.textContent = "";
         return;
       }
-      const shouldShow = !this.isComposerExpanded && (val.includes("\n") || val.length >= 38 || inputEl.scrollHeight > 54);
+      let shouldShow = false;
+      if (!this.isComposerExpanded) {
+        const explicitNewlines = (val.match(/\n/g) || []).length;
+        if (explicitNewlines >= 2) {
+          shouldShow = true;
+        } else {
+          if (!this._chatInputLineHeight) {
+            this._chatInputLineHeight = parseFloat(window.getComputedStyle?.(inputEl)?.lineHeight || "") || 21.6;
+          }
+          shouldShow = inputEl.scrollHeight >= this._chatInputLineHeight * 2.6;
+        }
+      }
       btn.classList.toggle("hidden", !shouldShow);
       wrapper?.classList.toggle("has-expand-btn", shouldShow);
       const countEl = document.getElementById("composer-expand-count");

@@ -5072,6 +5072,7 @@ fun ChatScreen(
                             val inputText by viewModel.inputText.collectAsStateWithLifecycle()
                             val inputFieldValue = composerState.fieldValue
                             var isInputBoxHoldingLocal by remember { mutableStateOf(false) }
+                            var inlineInputLineCount by remember(cascadeId) { mutableStateOf(1) }
                             val holdDensity = LocalDensity.current
                             val cancelDragThresholdPx = with(holdDensity) { 44.dp.toPx() }
                             val slopMoveThresholdPx = with(holdDensity) { 16.dp.toPx() }
@@ -5123,6 +5124,11 @@ fun ChatScreen(
                                     ),
                                     cursorBrush = SolidColor(colors.accentIndigo),
                                     maxLines = 5,
+                                    onTextLayout = { layoutResult ->
+                                        if (inlineInputLineCount != layoutResult.lineCount) {
+                                            inlineInputLineCount = layoutResult.lineCount
+                                        }
+                                    },
                                     keyboardActions = KeyboardActions(
                                         onSend = {
                                             if (inputText.isNotBlank() || uiState.selectedImages.isNotEmpty() || uiState.selectedFiles.isNotEmpty() || uiState.selectedSlashCommands.isNotEmpty() || uiState.selectedContextItems.isNotEmpty()) {
@@ -5132,7 +5138,9 @@ fun ChatScreen(
                                         }
                                     ),
                                     decorationBox = { innerTextField ->
-                                        val shouldShowInlineExpand = !isInputExpanded && (inputText.contains('\n') || inputText.length >= 38)
+                                        val shouldShowInlineExpand = !isInputExpanded && inputText.isNotEmpty() && (
+                                            inlineInputLineCount >= 3 || inputText.count { it == '\n' } >= 2
+                                        )
                                         val capsuleBg = when {
                                             isHoldingInputBox && isDictationCancelling -> colors.accentRed.copy(alpha = 0.12f)
                                             isHoldingInputBox -> colors.accentIndigo.copy(alpha = 0.11f)

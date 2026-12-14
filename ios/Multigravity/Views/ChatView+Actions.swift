@@ -52,9 +52,7 @@ extension ChatView {
             let question = isSlashBtw ? text : (parsedTypedBtw ?? "")
             let hasExtras = !images.isEmpty || !files.isEmpty || !contextItems.isEmpty
             isInputFocused = false
-            if isInputExpanded {
-                isInputExpanded = false
-            }
+            expandedComposerState.dismiss(animated: false)
             if (!question.isEmpty || hasExtras) && !viewModel.isDraftConversation && !viewModel.cascadeId.isEmpty {
                 viewModel.clearCurrentDraftForSubmission()
                 Task {
@@ -93,10 +91,8 @@ extension ChatView {
         guard viewModel.settings.serverURL != nil else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         dismissKeyboardOnSend()
-        if isInputExpanded {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                isInputExpanded = false
-            }
+        if expandedComposerState.isMounted || expandedComposerState.isVisualPresented {
+            expandedComposerState.dismiss(animated: true)
         }
         scrollHUD.enterFollowingBottom(clearEntrySettle: true)
         viewModel.armPostSendStopGuard(duration: 0.65)
@@ -311,9 +307,7 @@ extension ChatView {
         guard reason != "未配置服务器地址", reason != String(localized: "未配置服务器地址") else { return }
         guard !AppSettings.shared.hasShownVoiceTroubleshootBubble else { return }
         AppSettings.shared.hasShownVoiceTroubleshootBubble = true
-        if isInputExpanded {
-            isInputExpanded = false
-        }
+        expandedComposerState.dismiss(animated: false)
         isInputFocused = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         withAnimation { showVoiceTroubleshootBubble = true }
@@ -389,9 +383,7 @@ extension ChatView {
         guard !viewModel.isSending && !viewModel.isActivelyRunning else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         dismissKeyboardOnSend()
-        if isInputExpanded {
-            isInputExpanded = false
-        }
+        expandedComposerState.dismiss(animated: false)
         let text = viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         let textToSend = text.isEmpty ? "Continue" : "\(text)\nContinue"
         viewModel.inputText = ""
@@ -413,9 +405,7 @@ extension ChatView {
     
     func handleProceed() {
         isInputFocused = false
-        if isInputExpanded {
-            isInputExpanded = false
-        }
+        expandedComposerState.dismiss(animated: false)
         Task {
             await viewModel.proceedArtifact()
         }

@@ -11,7 +11,7 @@ public struct ChatView: View {
     @Environment(\.isSplitDetail) var isSplitDetail
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @State var isInputFocused: Bool = false
-    @State var isInputExpanded: Bool = false
+    @State var expandedComposerState = ChatExpandedComposerState()
     @State var isEditingInteractionWriteIn: Bool = false
     @State var hasInitiallyAligned = false
     /// 进入子代理等子页面再返回时，保持原滚动位置，不重新对齐到底部。
@@ -369,7 +369,6 @@ public struct ChatView: View {
 
     var showsCollapsedFloatingActivityPill: Bool {
         AppSettings.shared.taskAssistMode == .floatingPill
-            && !isInputExpanded
             && !(showVoiceTroubleshootBubble && !voiceCall.isInCall)
             && (!viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning))
     }
@@ -445,29 +444,24 @@ public struct ChatView: View {
                             .layoutPriority((showVoiceTroubleshootBubble && !voiceCall.isInCall) || shouldHideInputBarForInteraction ? 1 : 0)
                     }
                     
-                    if !isInputExpanded {
-                        floatingSlashCommandPopup
-                            .readableChatWidth(horizontalSizeClass == .regular)
-                        
-                        floatingMentionPopup
-                            .readableChatWidth(horizontalSizeClass == .regular)
-                    }
+                    floatingSlashCommandPopup
+                        .readableChatWidth(horizontalSizeClass == .regular)
+                    
+                    floatingMentionPopup
+                        .readableChatWidth(horizontalSizeClass == .regular)
                 }
                 .overlay(alignment: .topTrailing) {
                     if AppSettings.shared.useFloatingOverviewHub {
-                        floatingActivityHub
-                            .padding(.top, floatingActivityHubTopInset)
-                            .zIndex(isOverviewHubExpanded ? 60 : 45)
+                        ChatHideWhenComposerExpanded(expandedComposerState: expandedComposerState) {
+                            floatingActivityHub
+                                .padding(.top, floatingActivityHubTopInset)
+                        }
+                        .zIndex(isOverviewHubExpanded ? 60 : 45)
                     }
                 }
                 .onChange(of: viewModel.swarmBrief?.active == true) { _, isActive in
                     if !isActive && swarmBannerHeight != 0 {
                         swarmBannerHeight = 0
-                    }
-                }
-                .onChange(of: isInputExpanded) { _, expanded in
-                    if expanded {
-                        isOverviewHubExpanded = false
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { proxy in
@@ -584,15 +578,12 @@ public struct ChatView: View {
                 }
             }
 
-            if isInputExpanded {
-                expandedComposerOverlay
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-                    .zIndex(420)
-            }
+            expandedComposerOverlayHost
+                .zIndex(420)
 
             if showAttachmentSheet && AppSettings.shared.useGlassAttachmentPopover {
                 let attachmentPopoverBottomOffset: CGFloat = {
-                    if isInputExpanded {
+                    if expandedComposerState.isExpanded {
                         return max(chatBottomPadding + 56, 72)
                     }
                     if AppSettings.shared.useFloatingComposer {
@@ -974,8 +965,12 @@ public struct ChatView: View {
     private func applyCoreLifecycleModifiers<Content: View>(_ content: Content) -> some View {
         content
             .background(
-                SwipeBackEnabler(
-                    isDisabled: isInputExpanded || modelPickerState.isPresented || permissionPickerState.isPresented || workflowPickerState.isPresented || commitPickerState.isPresented,
+                ChatSwipeBackHost(
+                    expandedComposerState: expandedComposerState,
+                    modelPickerState: modelPickerState,
+                    permissionPickerState: permissionPickerState,
+                    workflowPickerState: workflowPickerState,
+                    commitPickerState: commitPickerState,
                     isSplitDetail: isSplitDetail,
                     onPushTransitionComplete: {
                         handlePushTransitionComplete()
@@ -1025,9 +1020,7 @@ public struct ChatView: View {
                 showSharedBranchContext = false
                 showPromoteSideQuestionDialog = false
                 pendingExternalLink = nil
-                if isInputExpanded {
-                    isInputExpanded = false
-                }
+                expandedComposerState.dismiss(animated: false)
                 if !oldId.isEmpty {
                     RoamingDraftSyncManager.shared.flushDraftNow(localKey: oldId)
                 }
@@ -1044,25 +1037,21 @@ public struct ChatView: View {
             }
             .onChange(of: viewModel.pendingInteraction != nil) { _, hasPending in
                 if hasPending {
-                    if isInputExpanded {
-                        isInputExpanded = false
-                    }
+                    expandedComposerState.dismiss(animated: false)
                     isInputFocused = false
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
             }
             .onChange(of: showVoiceTroubleshootBubble) { _, showing in
                 if showing {
-                    if isInputExpanded {
-                        isInputExpanded = false
-                    }
+                    expandedComposerState.dismiss(animated: false)
                     isInputFocused = false
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
             }
             .onChange(of: audioRecorder.isRecording) { _, recording in
-                if recording && isInputExpanded {
-                    isInputExpanded = false
+                if recording {
+                    expandedComposerState.dismiss(animated: false)
                 }
             }
             .onChange(of: scenePhase) { _, newPhase in
@@ -1088,9 +1077,7 @@ public struct ChatView: View {
             .onChange(of: voiceCall.isInCall) { wasInCall, inCall in
                 if inCall {
                     showVoiceTroubleshootBubble = false
-                    if isInputExpanded {
-                        isInputExpanded = false
-                    }
+                    expandedComposerState.dismiss(animated: false)
                 } else if wasInCall {
                     Task { await viewModel.refreshAfterVoiceCall() }
                 }
@@ -1265,9 +1252,6 @@ public struct ChatView: View {
                 if showing { dismissFavoriteModelsTip() }
             }
             .onChange(of: isOverviewHubExpanded) { _, expanded in
-                if expanded { dismissFavoriteModelsTip() }
-            }
-            .onChange(of: isInputExpanded) { _, expanded in
                 if expanded { dismissFavoriteModelsTip() }
             }
             .onChange(of: showSettingsSheet) { _, showing in
@@ -1670,7 +1654,7 @@ public struct ChatView: View {
     }
 
     private func dismissChatModals() {
-        isInputExpanded = false
+        expandedComposerState.dismiss(animated: false)
         showSettingsSheet = false
         showAttachmentSheet = false
         showNavigatorSheet = false
@@ -2007,7 +1991,7 @@ public struct ChatView: View {
               !showAttachmentSheet,
               !isOverviewHubExpanded,
               !showMcpSkillsSheet,
-              !isInputExpanded,
+              !expandedComposerState.isExpanded,
               !showSettingsSheet,
               !hasVisibleSuggestedResponsesNow,
               DiscoveryTooltipStore.shared.canShowFavoriteModelsTip(
@@ -2039,7 +2023,7 @@ public struct ChatView: View {
                   !showAttachmentSheet,
                   !isOverviewHubExpanded,
                   !showMcpSkillsSheet,
-                  !isInputExpanded,
+                  !expandedComposerState.isExpanded,
                   !showSettingsSheet,
                   !hasVisibleSuggestedResponsesNow,
                   anchor.width > 0,
