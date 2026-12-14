@@ -89,6 +89,7 @@ public struct ChatView: View {
     @State var chatAreaHeight: CGFloat = 0
     @State var swarmBannerHeight: CGFloat = 0
     @State var inputBarRowWidth: CGFloat = 0
+    @State var toolbarContainerWidth: CGFloat = 0
     @State var outerBottomSafeArea: CGFloat = 0
     @State var isDockedKeyboardVisible: Bool = false
     let shouldAutoFocus: Bool
@@ -520,6 +521,9 @@ public struct ChatView: View {
                     if commitPickerState.containerSize != newSize {
                         commitPickerState.containerSize = newSize
                     }
+                    if newSize.width > 0, abs(toolbarContainerWidth - newSize.width) >= 1 {
+                        toolbarContainerWidth = newSize.width
+                    }
                 }
             }
             .overlay {
@@ -729,6 +733,8 @@ public struct ChatView: View {
             ChatToolbarPrincipalView(
                 viewModel: viewModel,
                 scrollHUD: scrollHUD,
+                containerWidth: toolbarContainerWidth,
+                isOverviewHubExpanded: isOverviewHubExpanded,
                 onOpenNavigator: {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     showNavigatorSheet = true
@@ -2479,6 +2485,8 @@ struct ContextRingCapsuleView: View {
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .monospacedDigit()
                     .foregroundColor(ringColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
 
                 if meter.isCacheMissStreak {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -2500,6 +2508,8 @@ struct ContextRingCapsuleView: View {
                             .font(.system(size: 10, weight: .semibold, design: .monospaced))
                             .monospacedDigit()
                             .foregroundColor(colorScheme == .light ? .primary.opacity(0.75) : .secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                 }
             }
@@ -3121,21 +3131,108 @@ private struct ChatTopBarOverviewLabelView: View {
     }
 }
 
+/// Clamps the principal toolbar item's measured & placed width to `maxWidth` even when UIKit
+/// re-measures `UIKitBarItemHost` with an `.unspecified` (`nil`) or `.infinity` width proposal
+/// (e.g. after a cancelled interactive swipe-back, foreground resume, or dynamic title/subtitle
+/// intrinsic-size invalidation on iOS 26/27). Prevents long single-line titles from reporting an
+/// unclamped `idealWidth` that overflows behind the trailing bar button and off the screen edge,
+/// while still filling finite bar-slot proposals so short titles stay centered.
+private struct ClampedPrincipalLayout: Layout {
+    let maxWidth: CGFloat
+
+    private func clampedCap(for proposal: ProposedViewSize) -> CGFloat {
+        let hardMax = (maxWidth.isFinite && maxWidth > 0) ? maxWidth : 240
+        if let proposed = proposal.width, proposed.isFinite {
+            return max(0, min(proposed, hardMax))
+        }
+        return hardMax
+    }
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let cap = clampedCap(for: proposal)
+        guard let child = subviews.first else {
+            return CGSize(width: cap, height: proposal.height ?? 0)
+        }
+        let childSize = child.sizeThatFits(ProposedViewSize(width: cap, height: proposal.height))
+        let width: CGFloat
+        if proposal.width == nil {
+            width = min(childSize.width, cap)
+        } else {
+            width = cap
+        }
+        return CGSize(width: width, height: childSize.height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        guard let child = subviews.first else { return }
+        let hardMax = (maxWidth.isFinite && maxWidth > 0) ? maxWidth : 240
+        let cap = max(0, min(bounds.width, hardMax))
+        child.place(
+            at: CGPoint(x: bounds.midX, y: bounds.midY),
+            anchor: .center,
+            proposal: ProposedViewSize(width: cap, height: bounds.height)
+        )
+    }
+}
+
 /// 独立观察 `scrollHUD.currentVisibleTurnIndex` 的顶部导航栏标题组件，
 /// 避免滚动切换可见轮次时触发 `ChatView.body` 与整条消息列表重新求值。
 private struct ChatToolbarPrincipalView: View {
     let viewModel: ChatViewModel
     let scrollHUD: ChatScrollHUDState
+    let containerWidth: CGFloat
+    let isOverviewHubExpanded: Bool
     let onOpenNavigator: () -> Void
     let onOpenContextAudit: () -> Void
     @State private var settings = AppSettings.shared
 
+    private var hasCompactTrailingBadge: Bool {
+        settings.useFloatingOverviewHub
+            && settings.taskAssistMode == .topBar
+            && !isOverviewHubExpanded
+            && (!viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning))
+    }
+
+    private var maxPrincipalWidth: CGFloat {
+        let baseWidth = containerWidth > 0 ? containerWidth : Self.initialFallbackContainerWidth()
+        // Reserve room for leading back/sidebar (~72pt) and trailing button (~72pt normal,
+        // ~104pt when compact live task badge pill is shown) so unclamped UIKit `.principal`
+        // re-measurement on iOS 26/27 can never run under the trailing control.
+        let horizontalReserve: CGFloat = hasCompactTrailingBadge ? 176 : 144
+        return max(120, floor(baseWidth - horizontalReserve))
+    }
+
+    @MainActor
+    private static func initialFallbackContainerWidth() -> CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes
+            .first(where: { $0.activationState == .foregroundActive })?
+            .windows.first(where: \.isKeyWindow)
+            ?? scenes.flatMap(\.windows).first(where: \.isKeyWindow)
+        guard let window else { return 390 }
+        let usable = window.bounds.width - window.safeAreaInsets.left - window.safeAreaInsets.right
+        return usable > 0 ? usable.rounded() : 390
+    }
+
     var body: some View {
-        // Do not pass an oversized idealWidth (e.g. 10_000): after a cancelled interactive swipe-back
-        // on iOS 26/27, UIKit re-measures the principal UIKitBarItemHost at its idealWidth without
-        // clamping, shifting centered content off-screen.
-        principalContent
-            .frame(maxWidth: .infinity, alignment: .center)
+        // Bound both `idealWidth` (`.unspecified`) and `maxWidth` to the actual available slot
+        // between leading/trailing bar items: on iOS 26/27, UIKit can re-measure `UIKitBarItemHost`
+        // at its `idealWidth` without clamping (after cancelled swipe-back, foreground resume, or
+        // dynamic title/subtitle updates), causing long unwrapped single-line titles to overflow
+        // behind the trailing button and push the centered subtitle off-center.
+        ClampedPrincipalLayout(maxWidth: maxPrincipalWidth) {
+            principalContent
+        }
+        .clipped()
     }
 
     @ViewBuilder
@@ -3148,6 +3245,7 @@ private struct ChatToolbarPrincipalView: View {
                     .font(.system(size: 14.5, weight: .semibold))
                     .foregroundColor(.primary)
                     .lineLimit(1)
+                    .truncationMode(.tail)
 
                 HStack(spacing: 8) {
                     Button {
@@ -3188,6 +3286,7 @@ private struct ChatToolbarPrincipalView: View {
                         ) {
                             onOpenContextAudit()
                         }
+                        .layoutPriority(1)
                     }
                 }
             }
@@ -3198,6 +3297,7 @@ private struct ChatToolbarPrincipalView: View {
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 .buttonStyle(.plain)
 
@@ -3238,6 +3338,7 @@ private struct ChatToolbarPrincipalView: View {
                 Text(viewModel.currentTitle)
                     .font(.system(size: 15.5, weight: .semibold))
                     .lineLimit(1)
+                    .truncationMode(.tail)
                 if let meter = viewModel.contextMeter,
                    settings.shouldShowContextMeter(meter, isRunning: isRunning, hasPendingInteraction: hasPending) {
                     ContextRingCapsuleView(
