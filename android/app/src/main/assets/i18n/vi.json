@@ -3258,5 +3258,20 @@
   "确认更新并重启「%s」的 Antigravity？": "Cập nhật và khởi động lại Antigravity trên \"%s\"?",
   "确认更新并重启「%s」的 mgy 网关？": "Cập nhật và khởi động lại mgy Gateway trên \"%s\"?",
   "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": "\"%s\" sẽ tải về, xác minh và khởi động lại mgy Gateway. Kết nối trên điện thoại sẽ tạm ngắt và tự động kết nối lại.",
-  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity trên \"%s\" sẽ khởi động lại trong giây lát khi cập nhật, và cổng di động sẽ tự động kết nối lại sau đó."
+  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity trên \"%s\" sẽ khởi động lại trong giây lát khi cập nhật, và cổng di động sẽ tự động kết nối lại sau đó.",
+  "可选": "Tùy chọn",
+  "已填写": "Đã nhập",
+  "保存凭据": "Lưu thông tin xác thực",
+  "清除凭据": "Xóa thông tin xác thực",
+  "已保存 Cloudflare Access 凭据": "Đã lưu thông tin xác thực Cloudflare Access",
+  "已清除 Cloudflare Access 凭据": "Đã xóa thông tin xác thực Cloudflare Access",
+  "仅向 %s 携带 · 加密存储": "Chỉ gửi tới %s · Lưu trữ mã hóa",
+  "请同时填写 CF-Access-Client-Id 和 CF-Access-Client-Secret，或全部留空": "Vui lòng nhập cả CF-Access-Client-Id và CF-Access-Client-Secret, hoặc để trống cả hai",
+  "Cloudflare Access 鉴权失败": "Xác thực Cloudflare Access thất bại",
+  "Cloudflare Access 鉴权未通过": "Xác thực Cloudflare Access không thành công",
+  "自定义域名已启用 Cloudflare Access 保护，本次请求被边缘层拦截（非 Multigravity 设备配对失效）。": "Tên miền tùy chỉnh được bảo vệ bởi Cloudflare Access và yêu cầu đã bị chặn ở lớp biên (không phải lỗi mất ghép nối thiết bị Multigravity).",
+  "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret": "Vào Cài đặt → Mạng → Tùy chỉnh → Cloudflare Access để kiểm tra hoặc cập nhật CF-Access-Client-Id và Client-Secret",
+  "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）": "Xác nhận Access Policy trên Cloudflare Zero Trust cho phép Service Token này (token hết hạn và từ chối chính sách có thể trả về cùng một lỗi)",
+  "若与电脑在同一局域网，可先切回局域网直连或点击重试": "Nếu đang ở cùng mạng LAN với máy tính, hãy chuyển lại kết nối LAN trực tiếp hoặc nhấn Thử lại",
+  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "Xác thực Cloudflare Access thất bại (HTTP %d). Vui lòng kiểm tra CF-Access-Client-Id và Client-Secret có đúng và còn hạn không, đồng thời xác nhận Access Policy cho phép Service Token này."
 }

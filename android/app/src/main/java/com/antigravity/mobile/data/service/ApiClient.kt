@@ -585,10 +585,23 @@ class ApiClient(
                     bodyStr
                 }
 
-                val request = Request.Builder()
+                val reqBuilder = Request.Builder()
                     .url(endpoint)
                     .post(postBody.toRequestBody(jsonMediaType))
-                    .build()
+                val pairCfOrigin = info.cfAccessOrigin
+                val pairCfId = CloudflareAccessAuth.sanitizeHeaderValue(info.cfAccessClientId)
+                val pairCfSecret = CloudflareAccessAuth.sanitizeHeaderValue(info.cfAccessClientSecret)
+                if (pairCfOrigin != null && pairCfId != null && pairCfSecret != null) {
+                    reqBuilder.tag(
+                        CloudflareAccessOverrideTag::class.java,
+                        CloudflareAccessOverrideTag(
+                            origin = pairCfOrigin,
+                            clientId = pairCfId,
+                            clientSecret = pairCfSecret
+                        )
+                    )
+                }
+                val request = reqBuilder.build()
 
                 val pairHttpClient = if (ConnectionManager.isPrivateOrTailscaleHost(candHost)) lanPairClient else client
                 pairHttpClient.newCall(request).await().use { response ->
@@ -598,6 +611,13 @@ class ApiClient(
                         E2eeCrypto.decryptPairEnvelope(rawRespStr, activePriv, activeClientPub, gwPub!!)
                     } else {
                         if (!response.isSuccessful) {
+                            if (CloudflareAccessAuth.isCloudflareAccessRejection(response, rawRespStr)) {
+                                return@use PairAttemptOutcome.TransportFailed(
+                                    IOException(
+                                        "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。".loc(outerCode)
+                                    )
+                                )
+                            }
                             val (isRelayLayer, isGatewayOffline) = RelayPoolResolver.classifyRelayPairingFailure(outerCode, rawRespStr)
                             if (isRelayLayer) {
                                 return@use PairAttemptOutcome.RelayRetryable(
@@ -720,6 +740,14 @@ class ApiClient(
 
                     val store = GatewayProfileStore.getOrCreate(context, prefs)
                     val hadActiveBefore = store.activeProfile != null && prefs.isPaired()
+                    val pairedCustomUrl = if (pairCfOrigin != null) {
+                        if (CloudflareAccessAuth.normalizedCustomOrigin(candClean) == pairCfOrigin) candClean else info.serverBaseUrl
+                    } else {
+                        null
+                    }
+                    if (pairedCustomUrl != null && cloudUrl.equals(pairedCustomUrl, ignoreCase = true)) {
+                        cloudUrl = null
+                    }
                     val (profile, _) = store.upsertPairedProfile(
                         gatewayId = resolvedGatewayId,
                         gatewayName = resolvedGatewayName,
@@ -730,8 +758,11 @@ class ApiClient(
                         lanUrl = lanUrl,
                         relayUrl = relayUrl,
                         cloudUrl = cloudUrl,
+                        customUrl = pairedCustomUrl,
                         activeUrl = candClean,
-                        e2eeRequiredHosts = e2eeHosts
+                        e2eeRequiredHosts = e2eeHosts,
+                        cfAccessClientId = pairCfId,
+                        cfAccessClientSecret = pairCfSecret
                     )
 
                     if (hadActiveBefore && store.activeProfileId != profile.id) {
@@ -750,7 +781,9 @@ class ApiClient(
                             profile = profile,
                             profileDeviceToken = pairResp.deviceToken,
                             profileDeviceId = pairResp.deviceId,
-                            profileE2eeKeyB64 = derivedE2eeKeyB64
+                            profileE2eeKeyB64 = derivedE2eeKeyB64,
+                            profileCfAccessClientId = pairCfId,
+                            profileCfAccessClientSecret = pairCfSecret
                         )
                     }
 
@@ -5221,6 +5254,8 @@ class RouteFailoverInterceptor(
 
         val fallbackRequest = request.newBuilder()
             .url(fallbackUrl)
+            .removeHeader(CloudflareAccessAuth.HEADER_CLIENT_ID)
+            .removeHeader(CloudflareAccessAuth.HEADER_CLIENT_SECRET)
             .build()
 
         val fallbackResponse = chain.withConnectTimeout(10, TimeUnit.SECONDS).proceed(fallbackRequest)

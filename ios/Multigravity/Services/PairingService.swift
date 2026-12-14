@@ -14,6 +14,8 @@ public struct PairingInfo: Equatable, Sendable {
     public let os: String?
     public let platform: String?
     public let e2eePubKey: String?
+    public let cfAccessClientId: String?
+    public let cfAccessClientSecret: String?
     
     public init(
         host: String,
@@ -26,7 +28,9 @@ public struct PairingInfo: Equatable, Sendable {
         relayHost: String? = nil,
         os: String? = nil,
         platform: String? = nil,
-        e2eePubKey: String? = nil
+        e2eePubKey: String? = nil,
+        cfAccessClientId: String? = nil,
+        cfAccessClientSecret: String? = nil
     ) {
         self.host = host
         self.port = port
@@ -40,6 +44,38 @@ public struct PairingInfo: Equatable, Sendable {
         self.platform = platform
         let trimmedPK = e2eePubKey?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.e2eePubKey = (trimmedPK?.isEmpty == false) ? trimmedPK : nil
+        let cleanCfId = CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId)
+        let cleanCfSecret = CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret)
+        if let cleanCfId, let cleanCfSecret {
+            self.cfAccessClientId = cleanCfId
+            self.cfAccessClientSecret = cleanCfSecret
+        } else {
+            self.cfAccessClientId = nil
+            self.cfAccessClientSecret = nil
+        }
+    }
+
+    public var cfAccessOrigin: String? {
+        guard cfAccessClientId != nil, cfAccessClientSecret != nil else { return nil }
+        return CloudflareAccessAuth.normalizedCustomOrigin(from: serverBaseURL)
+    }
+
+    public func withCloudflareAccessCredentials(clientId: String?, clientSecret: String?) -> PairingInfo {
+        PairingInfo(
+            host: host,
+            port: port,
+            code: code,
+            ssl: ssl,
+            lanHost: lanHost,
+            lanPort: lanPort,
+            ddnsHost: ddnsHost,
+            relayHost: relayHost,
+            os: os,
+            platform: platform,
+            e2eePubKey: e2eePubKey,
+            cfAccessClientId: clientId,
+            cfAccessClientSecret: clientSecret
+        )
     }
     
     public var gatewayDisplayName: String {
@@ -74,7 +110,9 @@ public struct PairingInfo: Equatable, Sendable {
         rawHost: String,
         rawPort: Int,
         rawCode: String,
-        ssl: Bool
+        ssl: Bool,
+        cfAccessClientId: String? = nil,
+        cfAccessClientSecret: String? = nil
     ) -> PairingInfo {
         var working = rawHost.trimmingCharacters(in: .whitespacesAndNewlines)
         var effectivePort = rawPort
@@ -139,7 +177,9 @@ public struct PairingInfo: Equatable, Sendable {
             host: working,
             port: effectivePort,
             code: rawCode.trimmingCharacters(in: .whitespacesAndNewlines),
-            ssl: effectiveSSL
+            ssl: effectiveSSL,
+            cfAccessClientId: cfAccessClientId,
+            cfAccessClientSecret: cfAccessClientSecret
         )
     }
     
@@ -289,6 +329,7 @@ public enum PairingError: LocalizedError, Sendable {
     case missingFields(String)
     case networkError(String)
     case serverRejected(String)
+    case cloudflareAccessRejected(Int)
     case gatewayOffline
     case decodingError(String)
     
@@ -302,6 +343,8 @@ public enum PairingError: LocalizedError, Sendable {
             return String(localized: "配对网络请求失败: \(msg)")
         case .serverRejected(let msg):
             return String(localized: "配对失败: \(msg)")
+        case .cloudflareAccessRejected(let code):
+            return String(localized: "Cloudflare Access 鉴权未通过（HTTP \(code)）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。", locale: AppUILanguage.westernDigitLocale)
         case .gatewayOffline:
             return String(localized: "电脑端网关暂未连接至中继节点（gateway_offline），请确认电脑上 mgy 已显示中继就绪并重新执行 mgy pair 扫码")
         case .decodingError(let msg):
@@ -654,6 +697,16 @@ public final class PairingService: Sendable {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.timeoutInterval = NetworkTransport.isLocalOrPrivateHost(candHost) ? 2.5 : 8 // Fast timeout on LAN, 8s on public paths
+            if let cfOrigin = info.cfAccessOrigin,
+               let cfId = info.cfAccessClientId,
+               let cfSecret = info.cfAccessClientSecret {
+                CloudflareAccessAuth.applyHeaders(
+                    to: &request,
+                    origin: cfOrigin,
+                    clientId: cfId,
+                    clientSecret: cfSecret
+                )
+            }
 
             var activePairPriv = ephemPriv
             var activeClientPub = clientPubB64
@@ -685,6 +738,9 @@ public final class PairingService: Sendable {
                 data = dec.body
             } else {
                 if outerStatus != 200 {
+                    if CloudflareAccessAuth.isCloudflareAccessRejection(response: httpResponse, data: rawData) {
+                        throw PairingError.cloudflareAccessRejected(outerStatus)
+                    }
                     let relayCheck = Self.classifyRelayLayerPairingFailure(outerStatus: outerStatus, rawData: rawData)
                     if relayCheck.isRelayLayer {
                         let parsedErr = (try? JSONSerialization.jsonObject(with: rawData) as? [String: Any])?["error"] as? String
@@ -803,6 +859,18 @@ public final class PairingService: Sendable {
 
                 let store = GatewayProfileStore.shared
                 let hadActiveBefore = (store.activeProfileId != nil && AppSettings.shared.isPaired && !AppSettings.shared.isDemoMode)
+                let pairedCustomURL: String? = {
+                    guard info.cfAccessOrigin != nil else { return nil }
+                    if CloudflareAccessAuth.normalizedCustomOrigin(from: candClean) == info.cfAccessOrigin {
+                        return candClean
+                    }
+                    return info.serverBaseURL
+                }()
+                if let pairedCustomURL,
+                   let curCloud = cloudURL,
+                   curCloud.caseInsensitiveCompare(pairedCustomURL) == .orderedSame {
+                    cloudURL = nil
+                }
                 let (profile, _) = store.upsertPairedProfile(
                     gatewayId: resolvedGatewayId,
                     gatewayName: resolvedGatewayName,
@@ -813,8 +881,11 @@ public final class PairingService: Sendable {
                     lanURL: lanURL,
                     relayURL: relayURL,
                     cloudURL: cloudURL,
+                    customURL: pairedCustomURL,
                     activeURL: candClean,
-                    e2eeRequiredHosts: e2eeHosts
+                    e2eeRequiredHosts: e2eeHosts,
+                    cfAccessClientId: info.cfAccessClientId,
+                    cfAccessClientSecret: info.cfAccessClientSecret
                 )
 
                 if hadActiveBefore && store.activeProfileId != profile.id {

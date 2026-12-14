@@ -778,11 +778,16 @@ class ConnectionManager(private val context: Context) {
                         gatewayId = gatewayId
                     )
                 } else {
+                    val errMsg = if (CloudflareAccessAuth.isCloudflareAccessRejection(resp)) {
+                        "Cloudflare Access 鉴权失败".loc
+                    } else {
+                        "HTTP ${resp.code}"
+                    }
                     EndpointHealthStatus(
                         urlString = urlString,
                         isReachable = false,
                         latencyMs = took,
-                        errorMessage = "HTTP ${resp.code}"
+                        errorMessage = errMsg
                     )
                 }
             }

@@ -198,7 +198,10 @@ data class GatewayRequestContext(
     val lanUrl: String?,
     val customUrl: String?,
     val cloudUrl: String?,
-    val activeUrl: String?
+    val activeUrl: String?,
+    val cfAccessOrigin: String? = null,
+    val cfAccessClientId: String? = null,
+    val cfAccessClientSecret: String? = null
 ) {
     val isE2eeReady: Boolean
         get() = !deviceId.isNullOrBlank() && e2eeKey != null && e2eeKey.size == 32

@@ -591,6 +591,44 @@ public final class AppSettings {
             mirrorToActiveGatewayProfileIfNeeded()
         }
     }
+
+    public var cfAccessClientId: String? {
+        guard !isDemoMode else { return nil }
+        return CloudflareAccessAuth.sanitizeHeaderValue(KeychainHelper.shared.read(key: .cfAccessClientId))
+    }
+
+    public var cfAccessClientSecret: String? {
+        guard !isDemoMode else { return nil }
+        return CloudflareAccessAuth.sanitizeHeaderValue(KeychainHelper.shared.read(key: .cfAccessClientSecret))
+    }
+
+    public var hasCloudflareAccessCredentials: Bool {
+        cfAccessClientId != nil && cfAccessClientSecret != nil
+    }
+
+    public func saveCloudflareAccessCredentials(clientId: String, clientSecret: String) {
+        guard !isDemoMode else { return }
+        guard let cleanId = CloudflareAccessAuth.sanitizeHeaderValue(clientId),
+              let cleanSecret = CloudflareAccessAuth.sanitizeHeaderValue(clientSecret) else {
+            return
+        }
+        KeychainHelper.shared.save(key: .cfAccessClientId, value: cleanId)
+        KeychainHelper.shared.save(key: .cfAccessClientSecret, value: cleanSecret)
+        syncWidgetConfiguration(reloadWidget: true)
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .networkRoutingPreferenceChanged, object: nil)
+        }
+    }
+
+    public func clearCloudflareAccessCredentials() {
+        guard !isDemoMode else { return }
+        KeychainHelper.shared.delete(key: .cfAccessClientId)
+        KeychainHelper.shared.delete(key: .cfAccessClientSecret)
+        syncWidgetConfiguration(reloadWidget: true)
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .networkRoutingPreferenceChanged, object: nil)
+        }
+    }
     
     public var activeServerURL: String? {
         didSet {
@@ -1892,12 +1930,22 @@ public final class AppSettings {
 
         let preferClaude = (selectedQuotaBucket == .claude5h || selectedQuotaBucket == .claudeWeekly)
         let isEmailMasked = UserDefaults.standard.bool(forKey: "cockpit_email_masked")
+        let cfOrigin: String? = isDemoMode ? nil : (
+            CloudflareAccessAuth.normalizedCustomOrigin(from: customServerURL)
+                ?? CloudflareAccessAuth.normalizedCustomOrigin(from: primaryCloudURL)
+        )
+        let cfId = cfOrigin != nil ? cfAccessClientId : nil
+        let cfSecret = cfOrigin != nil ? cfAccessClientSecret : nil
+        let hasValidCF = (cfOrigin != nil && cfId != nil && cfSecret != nil)
         let config = QuotaWidgetEndpointConfig(
             candidateBaseURLs: urls,
             deviceToken: isDemoMode ? nil : deviceToken,
             deviceID: isDemoMode ? nil : E2EECrypto.shared.currentDeviceID,
             e2eeKeyB64: isDemoMode ? nil : E2EECrypto.shared.currentDeviceKeyB64,
             e2eeRequiredHosts: isDemoMode ? [] : E2EECrypto.shared.snapshotRequiredHosts(),
+            cfAccessOrigin: hasValidCF ? cfOrigin : nil,
+            cfAccessClientId: hasValidCF ? cfId : nil,
+            cfAccessClientSecret: hasValidCF ? cfSecret : nil,
             preferClaude: preferClaude,
             selectedBucketRaw: selectedQuotaBucket.rawValue,
             paceCursorEnabled: shouldShowWeeklyPaceCursor,

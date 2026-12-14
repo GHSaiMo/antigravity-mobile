@@ -22,6 +22,7 @@ enum class ErrorCategory(val code: String) {
     ATTACHMENT_INVALID("attachment_invalid"),
     PROTOCOL_MISMATCH("protocol_mismatch"),
     FILE_ACCESS_RESTRICTED("file_access_restricted"),
+    CF_ACCESS_REJECTED("cf_access_rejected"),
     AUTH_EXPIRED("auth_expired"),
     NOT_FOUND("not_found"),
     PAYLOAD_TOO_LARGE("payload_too_large"),
@@ -289,12 +290,14 @@ object ErrorDiagnostics {
         "upstream_auth_expired",
         "upstream_proxy_error",
         "invalid_inner_request",
+        "cf_access_rejected",
         "e2ee_replay_required",
         "e2ee_replay_invalid_id",
         "e2ee_replay_clock_skew",
         "e2ee_decrypt_failed",
         "unknown_e2ee_device",
         "e2ee_required",
+        "cf_access_rejected",
         "invalid_auth"
     )
 
@@ -346,6 +349,7 @@ object ErrorDiagnostics {
         "invalid_slash_command",
         "invalid_cascade_id",
         "invalid_inner_request",
+        "cf_access_rejected",
         "e2ee_replay_required",
         "e2ee_replay_invalid_id",
         "e2ee_replay_clock_skew",
@@ -1080,6 +1084,30 @@ object ErrorDiagnostics {
                 secondaryAction = ErrorSuggestedAction.RETRY,
                 technicalDetail = techDetail,
                 showsLinkDiagnostics = false
+            )
+        }
+
+        // 7.7. Cloudflare Access Service Token rejected / redirected (HTTP 302 / 403 / edge 401) — classify before AUTH_EXPIRED
+        if (code == "cf_access_rejected" ||
+            lower.contains("cf_access_rejected") ||
+            lower.contains("cloudflareaccess.com") ||
+            lower.contains("/cdn-cgi/access/") ||
+            lower.contains("cloudflare access")
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.CF_ACCESS_REJECTED,
+                severity = ErrorSeverity.CRITICAL,
+                title = "Cloudflare Access 鉴权未通过".loc,
+                summary = "自定义域名已启用 Cloudflare Access 保护，本次请求被边缘层拦截（非 Multigravity 设备配对失效）。".loc,
+                checks = listOf(
+                    "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret".loc,
+                    "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）".loc,
+                    "若与电脑在同一局域网，可先切回局域网直连或点击重试".loc
+                ),
+                primaryAction = ErrorSuggestedAction.OPEN_SETTINGS,
+                secondaryAction = ErrorSuggestedAction.RETRY,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = true
             )
         }
 
@@ -1826,6 +1854,10 @@ object ErrorDiagnostics {
                 "Verify gateway connectivity with `mgy service status`, `curl -s http://127.0.0.1:58900/healthz`, and `mgy service logs` (for headless CLI mode, run `mgy -cli`)."
             )
         }
+        ErrorCategory.CF_ACCESS_REJECTED -> listOf(
+            "The user's custom HTTPS domain is fronted by Cloudflare Access and rejected the edge request (NOT a revoked MGY device token — do NOT run `mgy clear` or re-pair).",
+            "Ask the user to verify or rotate `CF-Access-Client-Id` / `CF-Access-Client-Secret` in Settings -> Network -> Custom -> Cloudflare Access, and confirm their Cloudflare Zero Trust Service Auth policy allows this Service Token."
+        )
         ErrorCategory.AUTH_EXPIRED, ErrorCategory.PROTOCOL_MISMATCH -> listOf(
             "Check `mgy version` (update via `mgy update` if outdated) and `mgy list` to inspect paired devices and E2EE status.",
             "Inspect `mgy service logs` for 401/426/E2EE errors. Do NOT run `mgy clear` without confirmation; if keys are out of sync, guide re-pairing via `mgy pair`."
@@ -1858,7 +1890,7 @@ object ErrorDiagnostics {
     }
 
     private val reportBearerRegex = Regex("""(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]+""")
-    private val reportHeaderSecretRegex = Regex("""(?i)((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device)\s*:\s*)[^\r\n]+""")
+    private val reportHeaderSecretRegex = Regex("""(?i)((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device|CF-Access-Client-Id|CF-Access-Client-Secret)\s*:\s*)[^\r\n]+""")
     private val reportQuerySecretRegex = Regex("""(?i)([?&]|\b)(token|t|pk|secret|key|auth|csrf|password|authorization)=([^&\s,;]+)""")
     private val reportRelaySidRegex = Regex("""(?i)\br-[a-f0-9]{6,}\.""")
 

@@ -128,8 +128,10 @@ extension APIClient {
             )
         } else {
             do {
+                var directRequest = request
+                CloudflareAccessAuth.applyHeaders(to: &directRequest)
                 (data, response) = try await Self.uploadViaStreamedURLSession(
-                    request: request,
+                    request: directRequest,
                     fileURL: fileURL,
                     onProgress: onProgress
                 )
@@ -189,8 +191,18 @@ extension APIClient {
             throw APIError.networkError("Invalid response type")
         }
         guard (200...299).contains(http.statusCode) else {
-            if http.statusCode == 401 {
-                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: finalData)
+            let isCFAccessRejected = CloudflareAccessAuth.isCloudflareAccessRejection(response: http, data: finalData)
+            if http.statusCode == 401 && !isCFAccessRejected {
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: finalData, response: http)
+            }
+            if isCFAccessRejected {
+                let ms = Int((CFAbsoluteTimeGetCurrent() - uploadStartedAt) * 1000)
+                DiagnosticLogStore.shared.record(
+                    tag: "Attachment",
+                    message: "upload blocked by Cloudflare Access HTTP \(http.statusCode) file=\(displayName) bytes=\(uploadBytes) host=\(uploadHost) ms=\(ms)",
+                    level: "ERROR"
+                )
+                throw APIError.serverError(statusCode: http.statusCode, message: "[\(CloudflareAccessAuth.errorCode)] HTTP \(http.statusCode)")
             }
             struct ErrBody: Decodable { let message: String?; let error: String? }
             let parsedErr = try? JSONDecoder().decode(ErrBody.self, from: finalData)
@@ -269,6 +281,8 @@ extension APIClient {
         config.timeoutIntervalForRequest = 120
         config.timeoutIntervalForResource = 600
         config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.httpCookieStorage = nil
         config.protocolClasses = [DemoURLProtocol.self] + (config.protocolClasses ?? [])
         
         let reporter = UploadProgressReporter(onProgress: onProgress)
@@ -309,6 +323,8 @@ extension APIClient {
         config.timeoutIntervalForRequest = 120
         config.timeoutIntervalForResource = 600
         config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.httpCookieStorage = nil
         config.protocolClasses = [DemoURLProtocol.self] + (config.protocolClasses ?? [])
         let reporter = UploadProgressReporter(onProgress: onProgress)
         let delegate = UploadProgressDelegate(reporter: reporter)

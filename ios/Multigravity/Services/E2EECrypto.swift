@@ -393,6 +393,12 @@ public nonisolated final class E2EECrypto: Sendable {
         var headers = request.allHTTPHeaderFields ?? [:]
         headers.removeValue(forKey: "Accept-Encoding")
         headers.removeValue(forKey: "accept-encoding")
+        for key in Array(headers.keys) {
+            let lower = key.lowercased()
+            if lower == "cf-access-client-id" || lower == "cf-access-client-secret" {
+                headers.removeValue(forKey: key)
+            }
+        }
         let resolvedToken = explicitDeviceToken ?? KeychainHelper.shared.read(key: .deviceToken)
         if let token = resolvedToken, !token.isEmpty,
            headers["Authorization"] == nil && headers["authorization"] == nil {

@@ -1169,6 +1169,18 @@ func GetForceE2EE() bool {
 	return envBoolAny("MGY_FORCE_E2EE", "MULTIGRAVITY_FORCE_E2EE")
 }
 
+// GetTrustedProxyCIDRs returns the optional comma/whitespace-separated list of proxy/connector
+// IPs or CIDRs (e.g. a split-host LAN cloudflared or reverse proxy) whose forwarding headers
+// (CF-Connecting-IP/CF-Ray, X-Forwarded-For, X-Real-IP) may be trusted by ExtractClientIP.
+func GetTrustedProxyCIDRs() string {
+	for _, key := range []string{"MGY_TRUSTED_PROXY_CIDRS", "MULTIGRAVITY_TRUSTED_PROXY_CIDRS"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 // GetStrictE2EEReplay reports whether legacy E2EE requests without replay timestamps/IDs
 // should be rejected (MGY_E2EE_STRICT_REPLAY=1).
 func GetStrictE2EEReplay() bool {

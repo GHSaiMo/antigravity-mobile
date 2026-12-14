@@ -46,8 +46,20 @@ public nonisolated final class APIClient: Sendable {
         return parsed.detail
     }
 
-    internal func postTokenRevokedIfCurrentEpoch(_ reqEpoch: UInt64, url: URL? = nil, data: Data? = nil) {
+    internal func postTokenRevokedIfCurrentEpoch(
+        _ reqEpoch: UInt64,
+        url: URL? = nil,
+        data: Data? = nil,
+        response: HTTPURLResponse? = nil
+    ) {
         guard GatewayRuntimeState.shared.epoch == reqEpoch else { return }
+        if let response, CloudflareAccessAuth.isCloudflareAccessRejection(response: response, data: data) {
+            // Never unpair the gateway when Cloudflare Access edge rejects or redirects a request.
+            return
+        }
+        if CloudflareAccessAuth.isCloudflareAccessRejectionBody(data) {
+            return
+        }
         if let url {
             // Never unpair the active gateway because of a 401 from a stale/non-active origin.
             guard NetworkTransport.isConfiguredGatewayOrigin(url),
@@ -122,7 +134,7 @@ public nonisolated final class APIClient: Sendable {
         
         guard (200...299).contains(httpResp.statusCode) else {
             if httpResp.statusCode == 401 {
-                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data, response: httpResp)
             }
             if let upstreamErr = APIError.upstreamUnavailableIfMatched(
                 statusCode: httpResp.statusCode,

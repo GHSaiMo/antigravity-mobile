@@ -718,6 +718,9 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
     public let deviceID: String?
     public let e2eeKeyB64: String?
     public let e2eeRequiredHosts: [String]
+    public let cfAccessOrigin: String?
+    public let cfAccessClientId: String?
+    public let cfAccessClientSecret: String?
     public let preferClaude: Bool
     public let selectedBucketRaw: String?
     public let paceCursorEnabled: Bool
@@ -732,6 +735,9 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
         deviceID: String? = nil,
         e2eeKeyB64: String? = nil,
         e2eeRequiredHosts: [String] = [],
+        cfAccessOrigin: String? = nil,
+        cfAccessClientId: String? = nil,
+        cfAccessClientSecret: String? = nil,
         preferClaude: Bool,
         selectedBucketRaw: String? = nil,
         paceCursorEnabled: Bool = true,
@@ -745,6 +751,9 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
         self.deviceID = deviceID
         self.e2eeKeyB64 = e2eeKeyB64
         self.e2eeRequiredHosts = e2eeRequiredHosts
+        self.cfAccessOrigin = cfAccessOrigin
+        self.cfAccessClientId = cfAccessClientId
+        self.cfAccessClientSecret = cfAccessClientSecret
         self.preferClaude = preferClaude
         self.selectedBucketRaw = selectedBucketRaw
         self.paceCursorEnabled = paceCursorEnabled
@@ -755,7 +764,9 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case candidateBaseURLs, deviceToken, deviceID, e2eeKeyB64, e2eeRequiredHosts, preferClaude
+        case candidateBaseURLs, deviceToken, deviceID, e2eeKeyB64, e2eeRequiredHosts
+        case cfAccessOrigin, cfAccessClientId, cfAccessClientSecret
+        case preferClaude
         case selectedBucketRaw, paceCursorEnabled, isEmailMasked
         case isDemoMode, isPaired, updatedAt
     }
@@ -767,6 +778,9 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
         deviceID = try c.decodeIfPresent(String.self, forKey: .deviceID)
         e2eeKeyB64 = try c.decodeIfPresent(String.self, forKey: .e2eeKeyB64)
         e2eeRequiredHosts = try c.decodeIfPresent([String].self, forKey: .e2eeRequiredHosts) ?? []
+        cfAccessOrigin = try c.decodeIfPresent(String.self, forKey: .cfAccessOrigin)
+        cfAccessClientId = try c.decodeIfPresent(String.self, forKey: .cfAccessClientId)
+        cfAccessClientSecret = try c.decodeIfPresent(String.self, forKey: .cfAccessClientSecret)
         preferClaude = try c.decodeIfPresent(Bool.self, forKey: .preferClaude) ?? false
         selectedBucketRaw = try c.decodeIfPresent(String.self, forKey: .selectedBucketRaw)
         paceCursorEnabled = try c.decodeIfPresent(Bool.self, forKey: .paceCursorEnabled) ?? true
@@ -1359,6 +1373,20 @@ nonisolated public final class QuotaWidgetStore: Sendable {
               (scheme == "https" || (scheme == "http" && isPrivateHost)) else {
             return nil
         }
+        let cfAccessPair: (clientId: String, clientSecret: String)? = {
+            guard scheme == "https", !isPrivateHost,
+                  let allowedOrigin = config.cfAccessOrigin?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !allowedOrigin.isEmpty,
+                  let cid = config.cfAccessClientId?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !cid.isEmpty,
+                  let csec = config.cfAccessClientSecret?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !csec.isEmpty else {
+                return nil
+            }
+            let currentOrigin = "https://\(host):\(baseURL.port ?? 443)"
+            return currentOrigin == allowedOrigin ? (cid, csec) : nil
+        }()
+
         let hasE2EE: (deviceID: String, key: Data)? = {
             guard let devID = config.deviceID?.trimmingCharacters(in: .whitespacesAndNewlines), !devID.isEmpty,
                   let keyB64 = config.e2eeKeyB64,
@@ -1414,6 +1442,10 @@ nonisolated public final class QuotaWidgetStore: Sendable {
             req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             req.setValue(deviceID, forHTTPHeaderField: "X-Mgy-E2EE-Device")
             req.setValue("bin2,flate", forHTTPHeaderField: "X-Mgy-E2EE-Enc")
+            if let cf = cfAccessPair {
+                req.setValue(cf.clientId, forHTTPHeaderField: "CF-Access-Client-Id")
+                req.setValue(cf.clientSecret, forHTTPHeaderField: "CF-Access-Client-Secret")
+            }
             req.httpBody = combined
 
             guard let (encResp, resp) = try? await session.data(for: req),
@@ -1481,6 +1513,10 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         req.timeoutInterval = 2.8
         for (k, v) in headers {
             req.setValue(v, forHTTPHeaderField: k)
+        }
+        if let cf = cfAccessPair {
+            req.setValue(cf.clientId, forHTTPHeaderField: "CF-Access-Client-Id")
+            req.setValue(cf.clientSecret, forHTTPHeaderField: "CF-Access-Client-Secret")
         }
         req.httpBody = body
 

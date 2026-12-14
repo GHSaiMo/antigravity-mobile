@@ -1,13 +1,90 @@
 package auth
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 
 	"antigravity-mobile/internal/e2ee"
 )
+
+var (
+	trustedProxyMu    sync.RWMutex
+	trustedProxyCIDRs []*net.IPNet
+)
+
+// ParseTrustedProxyCIDRs parses a comma- or whitespace-separated list of IP addresses
+// and CIDR ranges (e.g. "192.168.50.10, 10.0.0.0/24, fd00::1"). Bare IPv4/IPv6 addresses
+// are normalized to /32 and /128 masks respectively.
+func ParseTrustedProxyCIDRs(raw string) ([]*net.IPNet, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	tokens := strings.FieldsFunc(trimmed, func(r rune) bool {
+		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	})
+	cidrs := make([]*net.IPNet, 0, len(tokens))
+	for _, tok := range tokens {
+		entry := strings.Trim(strings.TrimSpace(tok), "[]")
+		if entry == "" {
+			continue
+		}
+		if strings.Contains(entry, "/") {
+			_, network, err := net.ParseCIDR(entry)
+			if err != nil {
+				return nil, fmt.Errorf("invalid trusted proxy CIDR %q: %w", tok, err)
+			}
+			cidrs = append(cidrs, network)
+			continue
+		}
+		ip := net.ParseIP(entry)
+		if ip == nil {
+			return nil, fmt.Errorf("invalid trusted proxy IP %q", tok)
+		}
+		if ip4 := ip.To4(); ip4 != nil {
+			cidrs = append(cidrs, &net.IPNet{IP: ip4, Mask: net.CIDRMask(32, 32)})
+		} else {
+			cidrs = append(cidrs, &net.IPNet{IP: ip.To16(), Mask: net.CIDRMask(128, 128)})
+		}
+	}
+	return cidrs, nil
+}
+
+// SetTrustedProxyCIDRs installs the list of proxy/connector CIDRs trusted to supply
+// forwarded client IP headers (CF-Connecting-IP/CF-Ray, X-Forwarded-For, X-Real-IP).
+func SetTrustedProxyCIDRs(cidrs []*net.IPNet) {
+	cp := make([]*net.IPNet, 0, len(cidrs))
+	for _, c := range cidrs {
+		if c != nil {
+			cp = append(cp, c)
+		}
+	}
+	trustedProxyMu.Lock()
+	trustedProxyCIDRs = cp
+	trustedProxyMu.Unlock()
+}
+
+// IsTrustedProxyAddr reports whether remoteAddr (host:port or bare IP) matches any
+// configured MGY_TRUSTED_PROXY_CIDRS entry.
+func IsTrustedProxyAddr(remoteAddr string) bool {
+	ip := net.ParseIP(CleanIP(remoteAddr))
+	if ip == nil {
+		return false
+	}
+	trustedProxyMu.RLock()
+	cidrs := trustedProxyCIDRs
+	trustedProxyMu.RUnlock()
+	for _, cidr := range cidrs {
+		if cidr != nil && cidr.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
 
 // NetworkAddresses holds detected network IPs suitable for pairing.
 type NetworkAddresses struct {
@@ -272,52 +349,64 @@ func IsListenAddrLoopback(host string) bool {
 // ExtractClientIP resolves the real client IP address from an incoming HTTP request.
 // It prioritizes CleanIP(r.RemoteAddr) (which carries the true client IP
 // when using AdaptiveListener with PROXY protocol or direct socket connections).
-// If r.RemoteAddr is a loopback address or the request arrived over the in-process
-// relay_v1 transport, it honors trusted proxy headers (CF-Connecting-IP with CF-Ray,
-// rightmost X-Forwarded-For, and X-Real-IP on loopback).
+// If r.RemoteAddr is a loopback address, matches MGY_TRUSTED_PROXY_CIDRS, or the request arrived
+// over an authenticated in-process relay_v1 transport, it honors trusted proxy headers
+// (CF-Connecting-IP with CF-Ray, rightmost untrusted X-Forwarded-For, and X-Real-IP).
 func ExtractClientIP(r *http.Request) string {
 	if r == nil {
 		return ""
 	}
 	ip := CleanIP(r.RemoteAddr)
-	isRelay := e2ee.IsRelayTransport(r.Context())
+	isGenuineRelay := e2ee.IsRelayTransport(r.Context()) && !e2ee.IsForcedE2EEExternalTransport(r.Context())
+	isTrustedProxy := IsTrustedProxyAddr(ip)
 
 	// Forwarded-for headers are client-controlled unless a trusted hop wrote them, so they are only
-	// honoured when the socket peer is loopback (our own tunnel connector / local proxy) or arrived
-	// over the authenticated relay_v1 transport.
-	isTrustedHop := IsLoopbackAddr(ip) || ip == "localhost" || ip == "" || isRelay
+	// honoured when the socket peer is loopback, an explicitly configured trusted proxy/connector
+	// CIDR (MGY_TRUSTED_PROXY_CIDRS), or arrived over an authenticated in-process relay_v1 stream.
+	isTrustedHop := IsLoopbackAddr(ip) || ip == "localhost" || ip == "" || isGenuineRelay || isTrustedProxy
 	if isTrustedHop {
 		cfIP := CleanIP(strings.TrimSpace(r.Header.Get("CF-Connecting-IP")))
 		hasCFRay := strings.TrimSpace(r.Header.Get("CF-Ray")) != ""
 		fwd := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
 		realIP := strings.TrimSpace(r.Header.Get("X-Real-IP"))
 
-		// Authoritative Cloudflare Tunnel / CF-fronted relay requests carry CF-Ray (or on loopback have no competing XFF/X-Real-IP).
+		// Authoritative Cloudflare Tunnel / CF-fronted relay requests carry CF-Ray (or on loopback/trusted proxy have no competing XFF/X-Real-IP).
 		// Behind a non-CF local reverse proxy or direct VPS relay (which appends X-Forwarded-For without CF-Ray), ignore client-forged CF-Connecting-IP.
 		if hasCFRay {
 			if cfIP != "" && net.ParseIP(cfIP) != nil {
 				return cfIP
 			}
-			if !isRelay {
+			if !isGenuineRelay {
 				return ip
 			}
 		}
-		if !isRelay && cfIP != "" && net.ParseIP(cfIP) != nil && fwd == "" && realIP == "" {
+		if !isGenuineRelay && cfIP != "" && net.ParseIP(cfIP) != nil && fwd == "" && realIP == "" {
 			return cfIP
 		}
 
-		// Prefer the rightmost X-Forwarded-For entry (appended by our nearest trusted reverse proxy / relay)
-		// before X-Real-IP (which proxies such as Caddy/Traefik pass through untouched from clients).
+		// Walk X-Forwarded-For right-to-left: skip intermediate hops that are themselves trusted
+		// proxies/loopback (chained reverse proxies), returning the first untrusted client IP.
+		// Fall back to the rightmost valid IP if all entries are trusted hops.
 		if fwd != "" {
 			parts := strings.Split(fwd, ",")
+			rightmostValid := ""
 			for i := len(parts) - 1; i >= 0; i-- {
 				candidate := CleanIP(strings.TrimSpace(parts[i]))
-				if candidate != "" && net.ParseIP(candidate) != nil {
+				if candidate == "" || net.ParseIP(candidate) == nil {
+					continue
+				}
+				if rightmostValid == "" {
+					rightmostValid = candidate
+				}
+				if !IsLoopbackAddr(candidate) && !IsTrustedProxyAddr(candidate) {
 					return candidate
 				}
 			}
+			if rightmostValid != "" {
+				return rightmostValid
+			}
 		}
-		if !isRelay && realIP != "" {
+		if !isGenuineRelay && realIP != "" {
 			c := CleanIP(realIP)
 			if net.ParseIP(c) != nil {
 				return c

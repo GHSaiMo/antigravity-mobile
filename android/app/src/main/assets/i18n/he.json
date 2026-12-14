@@ -3258,5 +3258,20 @@
   "确认更新并重启「%s」的 Antigravity？": "לעדכן ולהפעיל מחדש את Antigravity ב-\"%s\"?",
   "确认更新并重启「%s」的 mgy 网关？": "לעדכן ולהפעיל מחדש את שער mgy ב-\"%s\"?",
   "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": "\"%s\" יוריד, יאמת ויפעיל מחדש את mgy Gateway. החיבור בנייד יתנתק לרגע ויתחדש אוטומטית.",
-  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity ב-\"%s\" יופעל מחדש לרגע במהלך העדכון, והשער הנייד יתחבר מחדש אוטומטית לאחר מכן."
+  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity ב-\"%s\" יופעל מחדש לרגע במהלך העדכון, והשער הנייד יתחבר מחדש אוטומטית לאחר מכן.",
+  "可选": "אופציונלי",
+  "已填写": "הוזן",
+  "保存凭据": "שמור פרטי אימות",
+  "清除凭据": "נקה פרטי אימות",
+  "已保存 Cloudflare Access 凭据": "פרטי האימות של Cloudflare Access נשמרו",
+  "已清除 Cloudflare Access 凭据": "פרטי האימות של Cloudflare Access נוקו",
+  "仅向 %s 携带 · 加密存储": "נשלח רק אל %s · נשמר בצורה מוצפנת",
+  "请同时填写 CF-Access-Client-Id 和 CF-Access-Client-Secret，或全部留空": "הזן גם CF-Access-Client-Id וגם CF-Access-Client-Secret, או השאר את שניהם ריקים",
+  "Cloudflare Access 鉴权失败": "אימות Cloudflare Access נכשל",
+  "Cloudflare Access 鉴权未通过": "אימות Cloudflare Access נכשל",
+  "自定义域名已启用 Cloudflare Access 保护，本次请求被边缘层拦截（非 Multigravity 设备配对失效）。": "הדומיין המותאם אישית שלך מוגן על ידי Cloudflare Access והבקשה נחסמה בקצה הרשת (צימוד המכשיר ב-Multigravity עדיין תקף).",
+  "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret": "עבור אל הגדרות ← רשת ← מותאם אישית ← Cloudflare Access כדי לבדוק או לעדכן את CF-Access-Client-Id ו-Client-Secret",
+  "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）": "ודא שמדיניות Cloudflare Zero Trust Access מתירה את ה-Service Token הזה (טוקן שפג תוקפו ודחיית מדיניות עשויים להיראות זהים)",
+  "若与电脑在同一局域网，可先切回局域网直连或点击重试": "אם אתה באותה רשת מקומית כמו המחשב, חזור לחיבור LAN מקומי או הקש על נסה שוב",
+  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "אימות Cloudflare Access נכשל (HTTP %d). בדוק ש-CF-Access-Client-Id ו-Client-Secret נכונים ולא פג תוקפם, וודא ש-Access Policy מתיר את ה-Service Token הזה."
 }

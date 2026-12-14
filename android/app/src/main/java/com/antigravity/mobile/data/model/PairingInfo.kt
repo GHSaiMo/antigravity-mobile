@@ -17,8 +17,26 @@ data class PairingInfo(
     val relayHost: String? = null,
     val os: String? = null,
     val platform: String? = null,
-    val e2eePubKey: String? = null
+    val e2eePubKey: String? = null,
+    val cfAccessClientId: String? = null,
+    val cfAccessClientSecret: String? = null
 ) {
+    val cfAccessOrigin: String?
+        get() {
+            val cid = com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId)
+            val csec = com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret)
+            if (cid == null || csec == null) return null
+            return com.antigravity.mobile.data.service.CloudflareAccessAuth.normalizedCustomOrigin(serverBaseUrl)
+        }
+
+    fun withCloudflareAccessCredentials(clientId: String?, clientSecret: String?): PairingInfo {
+        val cid = com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(clientId)
+        val csec = com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(clientSecret)
+        return copy(
+            cfAccessClientId = if (cid != null && csec != null) cid else null,
+            cfAccessClientSecret = if (cid != null && csec != null) csec else null
+        )
+    }
     val serverBaseUrl: String
         get() = formatUrl(host, port, ssl)
 
@@ -312,7 +330,9 @@ data class PairingInfo(
             rawHost: String,
             rawPort: Int,
             rawCode: String,
-            ssl: Boolean
+            ssl: Boolean,
+            cfAccessClientId: String? = null,
+            cfAccessClientSecret: String? = null
         ): PairingInfo {
             var working = rawHost.trim()
             var effectivePort = rawPort
@@ -384,11 +404,15 @@ data class PairingInfo(
                 effectiveSsl = true
             }
 
+            val cleanCfId = com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId)
+            val cleanCfSecret = com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret)
             return PairingInfo(
                 host = working,
                 port = effectivePort,
                 code = rawCode.trim(),
-                ssl = effectiveSsl
+                ssl = effectiveSsl,
+                cfAccessClientId = if (cleanCfId != null && cleanCfSecret != null) cleanCfId else null,
+                cfAccessClientSecret = if (cleanCfId != null && cleanCfSecret != null) cleanCfSecret else null
             )
         }
     }

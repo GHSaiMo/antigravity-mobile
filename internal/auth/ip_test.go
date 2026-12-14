@@ -202,6 +202,82 @@ func TestExtractClientIP_RelayTransport(t *testing.T) {
 	}
 }
 
+func TestExtractClientIP_TrustedProxyCIDRsAndForceE2EE(t *testing.T) {
+	t.Cleanup(func() { SetTrustedProxyCIDRs(nil) })
+
+	if _, err := ParseTrustedProxyCIDRs("192.168.50.10, not-an-ip"); err == nil {
+		t.Fatalf("expected error for invalid trusted proxy entry")
+	}
+
+	cidrs, err := ParseTrustedProxyCIDRs("192.168.50.10, 10.20.0.0/24, fd00::10")
+	if err != nil {
+		t.Fatalf("ParseTrustedProxyCIDRs failed: %v", err)
+	}
+	SetTrustedProxyCIDRs(cidrs)
+
+	mk := func(remote string, h map[string]string, forcedE2EE bool) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/pair", nil)
+		r.RemoteAddr = remote
+		for k, v := range h {
+			r.Header.Set(k, v)
+		}
+		if forcedE2EE {
+			ctx := e2ee.WithRelayTransport(r.Context())
+			ctx = e2ee.WithForcedE2EEExternalTransport(ctx)
+			r = r.WithContext(ctx)
+		}
+		return r
+	}
+
+	// Split-host LAN cloudflared connector listed in MGY_TRUSTED_PROXY_CIDRS honors CF-Connecting-IP + CF-Ray.
+	reqCF := mk("192.168.50.10:51234", map[string]string{
+		"CF-Connecting-IP": "203.0.113.88",
+		"CF-Ray":           "8abc1234-LAX",
+		"X-Forwarded-For":  "1.2.3.4, 203.0.113.88",
+	}, false)
+	if !IsProxiedRequest(reqCF) {
+		t.Fatalf("expected IsProxiedRequest=true for split-host cloudflared request")
+	}
+	if got := ExtractClientIP(reqCF); got != "203.0.113.88" {
+		t.Fatalf("expected real client IP 203.0.113.88 from trusted split-host cloudflared, got %s", got)
+	}
+
+	// Chained trusted proxies in X-Forwarded-For skip trusted intermediate hop and return first untrusted client IP.
+	reqChain := mk("10.20.0.5:44321", map[string]string{
+		"X-Forwarded-For": "198.51.100.7, 192.168.50.10",
+	}, false)
+	if got := ExtractClientIP(reqChain); got != "198.51.100.7" {
+		t.Fatalf("expected chained XFF to skip trusted hop 192.168.50.10 and return 198.51.100.7, got %s", got)
+	}
+
+	// Trusted IPv6 proxy honors X-Real-IP when no CF-Ray / XFF is present.
+	reqV6 := mk("[fd00::10]:54321", map[string]string{
+		"X-Real-IP": "203.0.113.42",
+	}, false)
+	if got := ExtractClientIP(reqV6); got != "203.0.113.42" {
+		t.Fatalf("expected IPv6 trusted proxy to extract X-Real-IP 203.0.113.42, got %s", got)
+	}
+
+	// Untrusted LAN peer spoofing CF-Ray/CF-Connecting-IP under MGY_FORCE_E2EE=1 must NOT be trusted for IP extraction.
+	reqSpoof := mk("192.168.50.99:55555", map[string]string{
+		"CF-Connecting-IP": "203.0.113.99",
+		"CF-Ray":           "forged-ray",
+		"X-Forwarded-For":  "203.0.113.99",
+	}, true)
+	if got := ExtractClientIP(reqSpoof); got != "192.168.50.99" {
+		t.Fatalf("untrusted LAN peer under MGY_FORCE_E2EE=1 must ignore forged headers, got %s", got)
+	}
+
+	// Trusted split-host connector under MGY_FORCE_E2EE=1 still honors CF-Connecting-IP.
+	reqTrustedForce := mk("192.168.50.10:51235", map[string]string{
+		"CF-Connecting-IP": "203.0.113.77",
+		"CF-Ray":           "8def5678-SJC",
+	}, true)
+	if got := ExtractClientIP(reqTrustedForce); got != "203.0.113.77" {
+		t.Fatalf("trusted proxy under MGY_FORCE_E2EE=1 expected 203.0.113.77, got %s", got)
+	}
+}
+
 func TestIsVirtualNetworkInterface(t *testing.T) {
 	tests := []struct {
 		name string

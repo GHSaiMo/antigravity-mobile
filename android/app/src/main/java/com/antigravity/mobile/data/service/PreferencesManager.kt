@@ -103,6 +103,10 @@ class PreferencesManager internal constructor(
     private var memDeviceIdCache: CachedSecret? = null
     @Volatile
     private var memE2eeKeyCache: CachedSecret? = null
+    @Volatile
+    private var memCfAccessClientIdCache: CachedSecret? = null
+    @Volatile
+    private var memCfAccessClientSecretCache: CachedSecret? = null
     private val memProfileCredentials = java.util.concurrent.ConcurrentHashMap<String, CachedSecret>()
     private val pendingSecurePrefsClears = java.util.concurrent.atomic.AtomicInteger(0)
     private val securePrefsClearGeneration = java.util.concurrent.atomic.AtomicLong(0L)
@@ -198,6 +202,8 @@ class PreferencesManager internal constructor(
             memDeviceTokenCache = null
             memDeviceIdCache = null
             memE2eeKeyCache = null
+            memCfAccessClientIdCache = null
+            memCfAccessClientSecretCache = null
         }
         memDeletedConversations = null
         memMcpServers = null
@@ -271,10 +277,15 @@ class PreferencesManager internal constructor(
         memDeviceTokenCache = CachedSecret(null)
         memDeviceIdCache = CachedSecret(null)
         memE2eeKeyCache = CachedSecret(null)
+        memCfAccessClientIdCache = CachedSecret(null)
+        memCfAccessClientSecretCache = CachedSecret(null)
+        CloudflareAccessAuth.syncActive(null, null, null)
         enqueueSecurePrefsEdit { editor ->
             editor.remove(KEY_DEVICE_TOKEN)
             editor.remove(KEY_DEVICE_ID)
             editor.remove(KEY_E2EE_KEY_B64)
+            editor.remove(KEY_CF_ACCESS_CLIENT_ID)
+            editor.remove(KEY_CF_ACCESS_CLIENT_SECRET)
         }
     }
 
@@ -300,6 +311,37 @@ class PreferencesManager internal constructor(
 
     fun readProfileE2eeKeyB64(profileId: String): String? =
         readProfileSecret(profileId, KEY_E2EE_KEY_B64)
+
+    fun readProfileCfAccessClientId(profileId: String): String? =
+        readProfileSecret(profileId, KEY_CF_ACCESS_CLIENT_ID)
+
+    fun readProfileCfAccessClientSecret(profileId: String): String? =
+        readProfileSecret(profileId, KEY_CF_ACCESS_CLIENT_SECRET)
+
+    fun writeProfileCfAccessCredentials(
+        profileId: String,
+        clientId: String?,
+        clientSecret: String?
+    ) {
+        if (securePrefs == null) return
+        val cleanId = CloudflareAccessAuth.sanitizeHeaderValue(clientId)
+        val cleanSecret = CloudflareAccessAuth.sanitizeHeaderValue(clientSecret)
+        if (cleanId != null && cleanSecret != null) {
+            memProfileCredentials["p_${profileId}_$KEY_CF_ACCESS_CLIENT_ID"] = CachedSecret(cleanId)
+            memProfileCredentials["p_${profileId}_$KEY_CF_ACCESS_CLIENT_SECRET"] = CachedSecret(cleanSecret)
+            enqueueSecurePrefsEdit { editor ->
+                editor.putString("p_${profileId}_$KEY_CF_ACCESS_CLIENT_ID", cleanId)
+                editor.putString("p_${profileId}_$KEY_CF_ACCESS_CLIENT_SECRET", cleanSecret)
+            }
+        } else {
+            memProfileCredentials["p_${profileId}_$KEY_CF_ACCESS_CLIENT_ID"] = CachedSecret(null)
+            memProfileCredentials["p_${profileId}_$KEY_CF_ACCESS_CLIENT_SECRET"] = CachedSecret(null)
+            enqueueSecurePrefsEdit { editor ->
+                editor.remove("p_${profileId}_$KEY_CF_ACCESS_CLIENT_ID")
+                editor.remove("p_${profileId}_$KEY_CF_ACCESS_CLIENT_SECRET")
+            }
+        }
+    }
 
     fun writeProfileCredentials(
         profileId: String,
@@ -329,10 +371,15 @@ class PreferencesManager internal constructor(
         memProfileCredentials["p_${profileId}_$KEY_DEVICE_TOKEN"] = CachedSecret(null)
         memProfileCredentials["p_${profileId}_$KEY_DEVICE_ID"] = CachedSecret(null)
         memProfileCredentials["p_${profileId}_$KEY_E2EE_KEY_B64"] = CachedSecret(null)
+        memProfileCredentials["p_${profileId}_$KEY_CF_ACCESS_CLIENT_ID"] = CachedSecret(null)
+        memProfileCredentials["p_${profileId}_$KEY_CF_ACCESS_CLIENT_SECRET"] = CachedSecret(null)
+        CloudflareAccessAuth.clearProfile(profileId)
         enqueueSecurePrefsEdit { editor ->
             editor.remove("p_${profileId}_$KEY_DEVICE_TOKEN")
             editor.remove("p_${profileId}_$KEY_DEVICE_ID")
             editor.remove("p_${profileId}_$KEY_E2EE_KEY_B64")
+            editor.remove("p_${profileId}_$KEY_CF_ACCESS_CLIENT_ID")
+            editor.remove("p_${profileId}_$KEY_CF_ACCESS_CLIENT_SECRET")
         }
     }
 
@@ -356,7 +403,9 @@ class PreferencesManager internal constructor(
         profile: com.antigravity.mobile.data.model.GatewayProfile,
         profileDeviceToken: String?,
         profileDeviceId: String?,
-        profileE2eeKeyB64: String?
+        profileE2eeKeyB64: String?,
+        profileCfAccessClientId: String? = readProfileCfAccessClientId(profile.id),
+        profileCfAccessClientSecret: String? = readProfileCfAccessClientSecret(profile.id)
     ) {
         isApplyingGatewayProfile = true
         try {
@@ -365,18 +414,29 @@ class PreferencesManager internal constructor(
                 _isDemoModeFlow.value = false
                 DemoGateway.isEnabled = false
             }
+            val cleanCfId = CloudflareAccessAuth.sanitizeHeaderValue(profileCfAccessClientId)
+            val cleanCfSecret = CloudflareAccessAuth.sanitizeHeaderValue(profileCfAccessClientSecret)
+            val effectiveCfId = if (cleanCfId != null && cleanCfSecret != null) cleanCfId else null
+            val effectiveCfSecret = if (cleanCfId != null && cleanCfSecret != null) cleanCfSecret else null
             if (securePrefs != null) {
                 memDeviceTokenCache = CachedSecret(profileDeviceToken)
                 memDeviceIdCache = CachedSecret(profileDeviceId)
                 memE2eeKeyCache = CachedSecret(profileE2eeKeyB64)
+                memCfAccessClientIdCache = CachedSecret(effectiveCfId)
+                memCfAccessClientSecretCache = CachedSecret(effectiveCfSecret)
                 enqueueSecurePrefsEdit { secEditor ->
                     if (profileDeviceToken != null) secEditor.putString(KEY_DEVICE_TOKEN, profileDeviceToken) else secEditor.remove(KEY_DEVICE_TOKEN)
                     if (profileDeviceId != null) secEditor.putString(KEY_DEVICE_ID, profileDeviceId) else secEditor.remove(KEY_DEVICE_ID)
                     if (profileE2eeKeyB64 != null) secEditor.putString(KEY_E2EE_KEY_B64, profileE2eeKeyB64) else secEditor.remove(KEY_E2EE_KEY_B64)
+                    if (effectiveCfId != null) secEditor.putString(KEY_CF_ACCESS_CLIENT_ID, effectiveCfId) else secEditor.remove(KEY_CF_ACCESS_CLIENT_ID)
+                    if (effectiveCfSecret != null) secEditor.putString(KEY_CF_ACCESS_CLIENT_SECRET, effectiveCfSecret) else secEditor.remove(KEY_CF_ACCESS_CLIENT_SECRET)
                 }
             } else {
                 Log.e("PreferencesManager", "Cannot store profile credentials: EncryptedSharedPreferences unavailable.")
             }
+            val cfOrigin = CloudflareAccessAuth.eligibleCustomOrigin(profile)
+            CloudflareAccessAuth.syncProfile(profile.id, cfOrigin, effectiveCfId, effectiveCfSecret)
+            CloudflareAccessAuth.syncActive(cfOrigin, effectiveCfId, effectiveCfSecret)
 
             val editor = prefs.edit()
             fun putOrRemove(key: String, v: String?) {
@@ -1562,14 +1622,112 @@ class PreferencesManager internal constructor(
             notifyActiveProfileMutatedIfNeeded()
         }
 
+    var cfAccessClientId: String?
+        get() {
+            if (isDemoMode) return null
+            val sp = securePrefs ?: return null
+            memCfAccessClientIdCache?.let { return CloudflareAccessAuth.sanitizeHeaderValue(it.value) }
+            val genBefore = securePrefsClearGeneration.get()
+            if (pendingSecurePrefsClears.get() > 0) return null
+            val loaded = sp.getString(KEY_CF_ACCESS_CLIENT_ID, null)
+            if (securePrefsClearGeneration.get() != genBefore || pendingSecurePrefsClears.get() > 0) {
+                return CloudflareAccessAuth.sanitizeHeaderValue(memCfAccessClientIdCache?.value)
+            }
+            memCfAccessClientIdCache = CachedSecret(loaded)
+            return CloudflareAccessAuth.sanitizeHeaderValue(loaded)
+        }
+        private set(value) {
+            if (securePrefs != null) {
+                val clean = CloudflareAccessAuth.sanitizeHeaderValue(value)
+                memCfAccessClientIdCache = CachedSecret(clean)
+                enqueueSecurePrefsEdit { editor ->
+                    if (clean != null) editor.putString(KEY_CF_ACCESS_CLIENT_ID, clean) else editor.remove(KEY_CF_ACCESS_CLIENT_ID)
+                }
+            } else {
+                Log.e("PreferencesManager", "Cannot store cfAccessClientId: EncryptedSharedPreferences unavailable.")
+            }
+        }
+
+    var cfAccessClientSecret: String?
+        get() {
+            if (isDemoMode) return null
+            val sp = securePrefs ?: return null
+            memCfAccessClientSecretCache?.let { return CloudflareAccessAuth.sanitizeHeaderValue(it.value) }
+            val genBefore = securePrefsClearGeneration.get()
+            if (pendingSecurePrefsClears.get() > 0) return null
+            val loaded = sp.getString(KEY_CF_ACCESS_CLIENT_SECRET, null)
+            if (securePrefsClearGeneration.get() != genBefore || pendingSecurePrefsClears.get() > 0) {
+                return CloudflareAccessAuth.sanitizeHeaderValue(memCfAccessClientSecretCache?.value)
+            }
+            memCfAccessClientSecretCache = CachedSecret(loaded)
+            return CloudflareAccessAuth.sanitizeHeaderValue(loaded)
+        }
+        private set(value) {
+            if (securePrefs != null) {
+                val clean = CloudflareAccessAuth.sanitizeHeaderValue(value)
+                memCfAccessClientSecretCache = CachedSecret(clean)
+                enqueueSecurePrefsEdit { editor ->
+                    if (clean != null) editor.putString(KEY_CF_ACCESS_CLIENT_SECRET, clean) else editor.remove(KEY_CF_ACCESS_CLIENT_SECRET)
+                }
+            } else {
+                Log.e("PreferencesManager", "Cannot store cfAccessClientSecret: EncryptedSharedPreferences unavailable.")
+            }
+        }
+
+    fun hasCloudflareAccessCredentials(): Boolean =
+        !isDemoMode && cfAccessClientId != null && cfAccessClientSecret != null
+
+    fun saveCloudflareAccessCredentials(clientId: String, clientSecret: String) {
+        if (isDemoMode) return
+        val cleanId = CloudflareAccessAuth.sanitizeHeaderValue(clientId) ?: return
+        val cleanSecret = CloudflareAccessAuth.sanitizeHeaderValue(clientSecret) ?: return
+        cfAccessClientId = cleanId
+        cfAccessClientSecret = cleanSecret
+        val activeId = com.antigravity.mobile.data.model.GatewayRuntimeState.activeProfileId
+        if (!activeId.isNullOrBlank()) {
+            writeProfileCfAccessCredentials(activeId, cleanId, cleanSecret)
+        }
+        syncActiveCloudflareAccessRuntime()
+    }
+
+    fun clearCloudflareAccessCredentials() {
+        if (isDemoMode) return
+        cfAccessClientId = null
+        cfAccessClientSecret = null
+        val activeId = com.antigravity.mobile.data.model.GatewayRuntimeState.activeProfileId
+        if (!activeId.isNullOrBlank()) {
+            writeProfileCfAccessCredentials(activeId, null, null)
+        }
+        syncActiveCloudflareAccessRuntime()
+    }
+
+    fun syncActiveCloudflareAccessRuntime() {
+        if (isDemoMode) {
+            CloudflareAccessAuth.syncActive(null, null, null)
+            return
+        }
+        val origin = CloudflareAccessAuth.normalizedCustomOrigin(customServerUrl)
+            ?: CloudflareAccessAuth.normalizedCustomOrigin(primaryCloudUrl)
+        val cid = cfAccessClientId
+        val csec = cfAccessClientSecret
+        CloudflareAccessAuth.syncActive(origin, cid, csec)
+        val activeId = com.antigravity.mobile.data.model.GatewayRuntimeState.activeProfileId
+        if (!activeId.isNullOrBlank()) {
+            CloudflareAccessAuth.syncProfile(activeId, origin, cid, csec)
+        }
+    }
+
     var customServerUrl: String?
         get() {
             val saved = prefs.getString(KEY_CUSTOM_URL, null)?.trim()?.trimEnd('/')
             if (saved.isNullOrBlank()) return null
             val lan = prefs.getString(KEY_LAN_URL, null)?.trim()?.trimEnd('/')
             val cloud = prefs.getString(KEY_PRIMARY_CLOUD_URL, null)?.trim()?.trimEnd('/')
+            val redundantCloud = !cloud.isNullOrBlank() &&
+                saved.equals(cloud, ignoreCase = true) &&
+                CloudflareAccessAuth.isOfficialOrQuickTunnelHost(saved)
             if (saved.equals(lan, ignoreCase = true) ||
-                (!cloud.isNullOrBlank() && saved.equals(cloud, ignoreCase = true)) ||
+                redundantCloud ||
                 saved.endsWith(".mgy.jiuge.space", ignoreCase = true)) {
                 prefs.edit().remove(KEY_CUSTOM_URL).apply()
                 return null
@@ -1580,12 +1738,16 @@ class PreferencesManager internal constructor(
             val clean = normalizeUrl(value)
             val lan = prefs.getString(KEY_LAN_URL, null)?.trim()?.trimEnd('/')
             val cloud = prefs.getString(KEY_PRIMARY_CLOUD_URL, null)?.trim()?.trimEnd('/')
-            if (clean.isNullOrBlank() || clean.equals(lan, ignoreCase = true) || clean.equals(cloud, ignoreCase = true)) {
+            val redundantCloud = !clean.isNullOrBlank() &&
+                clean.equals(cloud, ignoreCase = true) &&
+                CloudflareAccessAuth.isOfficialOrQuickTunnelHost(clean)
+            if (clean.isNullOrBlank() || clean.equals(lan, ignoreCase = true) || redundantCloud) {
                 prefs.edit().remove(KEY_CUSTOM_URL).apply()
             } else {
                 prefs.edit().putString(KEY_CUSTOM_URL, clean).apply()
             }
             notifyActiveProfileMutatedIfNeeded()
+            syncActiveCloudflareAccessRuntime()
         }
 
     private fun peekMigratedJsonCache(
@@ -2828,6 +2990,8 @@ class PreferencesManager internal constructor(
         private const val KEY_DEVICE_TOKEN = "device_token"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_E2EE_KEY_B64 = "e2ee_key_b64"
+        private const val KEY_CF_ACCESS_CLIENT_ID = "cf_access_client_id"
+        private const val KEY_CF_ACCESS_CLIENT_SECRET = "cf_access_client_secret"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_APP_LANGUAGE = "app_language"
         private const val KEY_SHARE_CARD_SKIN_ID = "share_card_skin_id"

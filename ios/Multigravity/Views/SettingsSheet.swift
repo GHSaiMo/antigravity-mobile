@@ -27,6 +27,12 @@ public struct SettingsSheet: View {
     @State private var customAddress: String = ""
     @State private var initialLanAddress: String = ""
     @State private var initialCustomAddress: String = ""
+    @State private var cfAccessExpanded: Bool = false
+    @State private var cfAccessClientId: String = ""
+    @State private var cfAccessClientSecret: String = ""
+    @State private var cfAccessSecretVisible: Bool = false
+    @State private var cfAccessHasSaved: Bool = false
+    @State private var cfAccessSavedFeedback: Bool = false
     @State private var openedProfileId: String? = nil
     @State private var modelCatalog = ModelCatalogStore.shared
     @State private var showMcpSkillsSheet: Bool = false
@@ -253,6 +259,142 @@ public struct SettingsSheet: View {
                             }
                     }
                     .padding(.vertical, 2)
+
+                    if let cfOrigin = cfAccessDisplayOrigin {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    cfAccessExpanded.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: cfAccessHasSaved ? "lock.shield.fill" : "lock.shield")
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundColor(cfAccessHasSaved ? .teal : .secondary)
+                                    Text("Cloudflare Access")
+                                        .font(.system(size: 15))
+                                        .foregroundColor(.primary)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 8)
+                                    Text(cfAccessHasSaved ? String(localized: "已配置") : String(localized: "可选"))
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundColor(cfAccessHasSaved ? .teal : .secondary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 2.5)
+                                        .background(
+                                            Capsule()
+                                                .fill(cfAccessHasSaved ? Color.teal.opacity(0.14) : Color.secondary.opacity(0.12))
+                                        )
+                                    AccordionChevronImage(isExpanded: cfAccessExpanded, size: 10, weight: .semibold)
+                                        .foregroundColor(.secondary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if cfAccessExpanded {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("CF-Access-Client-Id")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(.secondary)
+                                        TextField("xxxxxxxx.access", text: $cfAccessClientId)
+                                            .font(.system(size: 13, design: .monospaced))
+                                            .textInputAutocapitalization(.never)
+                                            .autocorrectionDisabled()
+                                            .environment(\.layoutDirection, .leftToRight)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 8)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                    .fill(Color(.tertiarySystemFill))
+                                            )
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("CF-Access-Client-Secret")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(.secondary)
+                                        HStack(spacing: 6) {
+                                            Group {
+                                                if cfAccessSecretVisible {
+                                                    TextField("••••••••••••••••", text: $cfAccessClientSecret)
+                                                } else {
+                                                    SecureField("••••••••••••••••", text: $cfAccessClientSecret)
+                                                }
+                                            }
+                                            .font(.system(size: 13, design: .monospaced))
+                                            .textInputAutocapitalization(.never)
+                                            .autocorrectionDisabled()
+                                            .environment(\.layoutDirection, .leftToRight)
+
+                                            Button {
+                                                cfAccessSecretVisible.toggle()
+                                            } label: {
+                                                Image(systemName: cfAccessSecretVisible ? "eye.slash" : "eye")
+                                                    .font(.system(size: 13))
+                                                    .foregroundColor(.secondary)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 8)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(Color(.tertiarySystemFill))
+                                        )
+                                    }
+
+                                    Text("仅向 \(cfOrigin) 携带 · 存入钥匙串")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+
+                                    HStack(spacing: 12) {
+                                        if cfAccessHasSaved || !cfAccessClientId.isEmpty || !cfAccessClientSecret.isEmpty {
+                                            Button(role: .destructive) {
+                                                clearCFAccessCredentials()
+                                            } label: {
+                                                Text("清除凭据")
+                                                    .font(.system(size: 12.5, weight: .medium))
+                                                    .foregroundColor(.red)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+
+                                        Spacer()
+
+                                        Button(action: saveCFAccessCredentials) {
+                                            if cfAccessSavedFeedback && !isCFAccessDirty {
+                                                HStack(spacing: 3) {
+                                                    Image(systemName: "checkmark")
+                                                        .font(.system(size: 10, weight: .bold))
+                                                    Text("已保存")
+                                                        .font(.system(size: 12, weight: .medium))
+                                                }
+                                                .foregroundColor(.teal)
+                                            } else {
+                                                Text("保存凭据")
+                                                    .font(.system(size: 12, weight: .semibold))
+                                                    .foregroundColor(cfAccessCanSave ? .white : .secondary)
+                                                    .padding(.horizontal, 12)
+                                                    .padding(.vertical, 5)
+                                                    .background(
+                                                        Capsule()
+                                                            .fill(cfAccessCanSave ? Color.teal : Color.secondary.opacity(0.16))
+                                                    )
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(!cfAccessCanSave)
+                                    }
+                                    .padding(.top, 2)
+                                }
+                                .padding(.top, 2)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
                 }
                 
                 // MARK: - 3. 模型
@@ -823,6 +965,7 @@ public struct SettingsSheet: View {
             customAddress = curCustom
             initialLanAddress = normalizeURLString(curLan)
             initialCustomAddress = normalizeURLString(curCustom)
+            reloadCFAccessFields()
             if !settings.isDemoMode {
                 Task { await tipJar.loadProductsIfNeeded() }
             }
@@ -1071,12 +1214,84 @@ public struct SettingsSheet: View {
         scheduleProbeEndpoints()
     }
 
+    private var cfAccessDisplayOrigin: String? {
+        let normalized = normalizeURLString(customAddress)
+        return CloudflareAccessAuth.displayOrigin(from: normalized)
+    }
+
+    private var cfAccessCanSave: Bool {
+        CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId) != nil
+            && CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret) != nil
+    }
+
+    private var isCFAccessDirty: Bool {
+        let curId = CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId) ?? ""
+        let curSecret = CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret) ?? ""
+        let savedId = settings.cfAccessClientId ?? ""
+        let savedSecret = settings.cfAccessClientSecret ?? ""
+        return curId != savedId || curSecret != savedSecret
+    }
+
+    private func reloadCFAccessFields() {
+        let savedId = settings.cfAccessClientId ?? ""
+        let savedSecret = settings.cfAccessClientSecret ?? ""
+        cfAccessClientId = savedId
+        cfAccessClientSecret = savedSecret
+        cfAccessHasSaved = !savedId.isEmpty && !savedSecret.isEmpty
+        cfAccessSavedFeedback = false
+    }
+
+    private func saveCFAccessCredentials() {
+        guard let cleanId = CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId),
+              let cleanSecret = CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret) else {
+            return
+        }
+        let normalized = normalizeURLString(customAddress)
+        if !normalized.isEmpty {
+            customAddress = normalized
+            initialCustomAddress = normalized
+            openedProfileId = GatewayProfileStore.shared.activeProfileId
+            if settings.customServerURL != normalized {
+                settings.customServerURL = normalized
+            }
+        }
+        cfAccessClientId = cleanId
+        cfAccessClientSecret = cleanSecret
+        settings.saveCloudflareAccessCredentials(clientId: cleanId, clientSecret: cleanSecret)
+        cfAccessHasSaved = settings.hasCloudflareAccessCredentials
+        cfAccessSavedFeedback = true
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        scheduleProbeEndpoints()
+    }
+
+    private func clearCFAccessCredentials() {
+        settings.clearCloudflareAccessCredentials()
+        cfAccessClientId = ""
+        cfAccessClientSecret = ""
+        cfAccessHasSaved = false
+        cfAccessSavedFeedback = false
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        scheduleProbeEndpoints()
+    }
+
     private func saveCustomAddress() {
         let normalized = normalizeURLString(customAddress)
         customAddress = normalized
         initialCustomAddress = normalized
         openedProfileId = GatewayProfileStore.shared.activeProfileId
         settings.customServerURL = normalized.isEmpty ? nil : normalized
+        if CloudflareAccessAuth.isEligibleCustomOrigin(from: normalized),
+           let cleanId = CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId),
+           let cleanSecret = CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret),
+           isCFAccessDirty {
+            cfAccessClientId = cleanId
+            cfAccessClientSecret = cleanSecret
+            settings.saveCloudflareAccessCredentials(clientId: cleanId, clientSecret: cleanSecret)
+            cfAccessHasSaved = settings.hasCloudflareAccessCredentials
+            cfAccessSavedFeedback = true
+        } else {
+            settings.syncWidgetConfiguration(reloadWidget: false)
+        }
         scheduleProbeEndpoints()
     }
 
@@ -1448,7 +1663,8 @@ private struct NetworkDiagnosticsSettingsView: View {
             }
             let detail: String
             let mismatchLabel = String(localized: "网关身份不匹配")
-            if let err = status.errorMessage, err.hasPrefix("HTTP ") || err == mismatchLabel {
+            let cfAccessLabel = String(localized: "Cloudflare Access 鉴权失败")
+            if let err = status.errorMessage, err.hasPrefix("HTTP ") || err == mismatchLabel || err == cfAccessLabel {
                 detail = err
             } else {
                 detail = String(localized: "不可达")

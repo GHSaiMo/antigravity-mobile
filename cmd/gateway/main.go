@@ -1472,6 +1472,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	relayDisableWeb := config.GetRelayDisableWeb()
 	forceE2EE := config.GetForceE2EE()
 	strictReplay := config.GetStrictE2EEReplay()
+	if rawTrustedProxies := config.GetTrustedProxyCIDRs(); rawTrustedProxies != "" {
+		cidrs, parseErr := auth.ParseTrustedProxyCIDRs(rawTrustedProxies)
+		if parseErr != nil {
+			slog.Warn("[Auth] Invalid MGY_TRUSTED_PROXY_CIDRS; ignoring trusted proxy list", "err", parseErr)
+		} else {
+			auth.SetTrustedProxyCIDRs(cidrs)
+			slog.Info("[Auth] Trusted proxy CIDRs enabled for client IP extraction", "count", len(cidrs), "cidrs", rawTrustedProxies)
+		}
+	}
 	authHandler.SetForceE2EE(forceE2EE)
 
 	if hubCfg.Mode == modeNode && os.Getenv("MGY_NODE_ENABLE_TUNNEL") != "1" {
@@ -6015,7 +6024,9 @@ func wrapForceE2EEHandler(router http.Handler, disableWeb bool) http.Handler {
 		requiresE2EE := auth.IsProxiedRequest(r) ||
 			(!auth.IsLoopbackAddr(r.RemoteAddr) && !auth.IsPrivateLANAddr(r.RemoteAddr) && !isTailscaleCGNATAddr(r.RemoteAddr))
 		if requiresE2EE {
-			r = r.WithContext(e2ee.WithRelayTransport(r.Context()))
+			ctx := e2ee.WithRelayTransport(r.Context())
+			ctx = e2ee.WithForcedE2EEExternalTransport(ctx)
+			r = r.WithContext(ctx)
 			guarded.ServeHTTP(w, r)
 			return
 		}

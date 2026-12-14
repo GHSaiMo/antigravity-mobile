@@ -46,7 +46,7 @@ extension APIClient {
         }
         guard (200...299).contains(http.statusCode) else {
             if http.statusCode == 401 {
-                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data, response: http)
             }
             let msg = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
             throw APIError.serverError(statusCode: http.statusCode, message: msg)
@@ -91,7 +91,7 @@ extension APIClient {
         }
         guard (200...299).contains(http.statusCode) else {
             if http.statusCode == 401 {
-                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data, response: http)
             }
             let msg = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
             throw APIError.serverError(statusCode: http.statusCode, message: msg)
@@ -131,7 +131,7 @@ extension APIClient {
         }
         guard (200...299).contains(http.statusCode) || http.statusCode == 409 else {
             if http.statusCode == 401 {
-                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data, response: http)
             }
             let msg = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
             throw APIError.serverError(statusCode: http.statusCode, message: msg)
@@ -198,7 +198,7 @@ extension APIClient {
         }
         guard (200...299).contains(http.statusCode) || http.statusCode == 409 else {
             if http.statusCode == 401 {
-                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data, response: http)
             }
             let msg = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
             throw APIError.serverError(statusCode: http.statusCode, message: msg)
@@ -263,7 +263,7 @@ extension APIClient {
         }
         guard (200...299).contains(http.statusCode) else {
             if http.statusCode == 401 {
-                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data, response: http)
             }
             let msg = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
             throw APIError.serverError(statusCode: http.statusCode, message: msg)

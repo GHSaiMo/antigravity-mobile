@@ -1498,6 +1498,12 @@ private fun MainSettingsContent(
     var customAddress by remember { mutableStateOf(prefs.customServerUrl ?: "") }
     var initialLanAddress by remember { mutableStateOf((prefs.lanServerUrl ?: "").trim().trimEnd('/')) }
     var initialCustomAddress by remember { mutableStateOf((prefs.customServerUrl ?: "").trim().trimEnd('/')) }
+    var cfAccessExpanded by remember { mutableStateOf(false) }
+    var cfAccessClientId by remember { mutableStateOf(prefs.cfAccessClientId ?: "") }
+    var cfAccessClientSecret by remember { mutableStateOf(prefs.cfAccessClientSecret ?: "") }
+    var cfAccessSecretVisible by remember { mutableStateOf(false) }
+    var cfAccessHasSaved by remember { mutableStateOf(prefs.hasCloudflareAccessCredentials()) }
+    var cfAccessSavedFeedback by remember { mutableStateOf(false) }
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
@@ -1511,6 +1517,10 @@ private fun MainSettingsContent(
             customAddress = latestCustom
             initialLanAddress = latestLan
             initialCustomAddress = latestCustom
+            cfAccessClientId = prefs.cfAccessClientId ?: ""
+            cfAccessClientSecret = prefs.cfAccessClientSecret ?: ""
+            cfAccessHasSaved = prefs.hasCloudflareAccessCredentials()
+            cfAccessSavedFeedback = false
         } else {
             if (lanAddress.trim().trimEnd('/') == initialLanAddress && latestLan != initialLanAddress) {
                 lanAddress = latestLan
@@ -1545,6 +1555,46 @@ private fun MainSettingsContent(
         }
     }
 
+    val saveCfAccessCredentials: () -> Unit = {
+        val cleanId = com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId)
+        val cleanSecret = com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret)
+        if (cleanId != null && cleanSecret != null) {
+            val cleanCustom = customAddress.trim().trimEnd('/')
+            if (cleanCustom.isNotBlank()) {
+                val normalized = PreferencesManager.normalizeUrl(cleanCustom) ?: cleanCustom
+                openedProfileId = gwStore?.activeProfileId
+                prefs.customServerUrl = normalized
+                customAddress = normalized
+                initialCustomAddress = normalized.trim().trimEnd('/')
+            }
+            cfAccessClientId = cleanId
+            cfAccessClientSecret = cleanSecret
+            prefs.saveCloudflareAccessCredentials(cleanId, cleanSecret)
+            cfAccessHasSaved = prefs.hasCloudflareAccessCredentials()
+            cfAccessSavedFeedback = true
+            Toast.makeText(localContext, "已保存 Cloudflare Access 凭据".loc, Toast.LENGTH_SHORT).show()
+            keyboardController?.hide()
+            focusManager.clearFocus()
+            coroutineScope.launch {
+                connectionManager.probeEndpoints(prefs, forceLanProbe = true)
+            }
+        }
+    }
+
+    val clearCfAccessCredentials: () -> Unit = {
+        prefs.clearCloudflareAccessCredentials()
+        cfAccessClientId = ""
+        cfAccessClientSecret = ""
+        cfAccessHasSaved = false
+        cfAccessSavedFeedback = false
+        Toast.makeText(localContext, "已清除 Cloudflare Access 凭据".loc, Toast.LENGTH_SHORT).show()
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        coroutineScope.launch {
+            connectionManager.probeEndpoints(prefs, forceLanProbe = true)
+        }
+    }
+
     val saveCustomAddress: () -> Unit = {
         val clean = customAddress.trim().trimEnd('/')
         openedProfileId = gwStore?.activeProfileId
@@ -1558,6 +1608,19 @@ private fun MainSettingsContent(
             prefs.customServerUrl = normalized
             customAddress = normalized
             initialCustomAddress = normalized.trim().trimEnd('/')
+            val pendingId = com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId)
+            val pendingSecret = com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret)
+            if (com.antigravity.mobile.data.service.CloudflareAccessAuth.isEligibleCustomOrigin(normalized) &&
+                pendingId != null &&
+                pendingSecret != null &&
+                (pendingId != (prefs.cfAccessClientId ?: "") || pendingSecret != (prefs.cfAccessClientSecret ?: ""))
+            ) {
+                cfAccessClientId = pendingId
+                cfAccessClientSecret = pendingSecret
+                prefs.saveCloudflareAccessCredentials(pendingId, pendingSecret)
+                cfAccessHasSaved = prefs.hasCloudflareAccessCredentials()
+                cfAccessSavedFeedback = true
+            }
             Toast.makeText(localContext, "已保存自定义网络地址".loc, Toast.LENGTH_SHORT).show()
         }
         keyboardController?.hide()
@@ -2163,6 +2226,239 @@ private fun MainSettingsContent(
                             innerTextField()
                         }
                     )
+                }
+
+                val cfDisplayOrigin = remember(customAddress) {
+                    val trimmed = customAddress.trim().trimEnd('/')
+                    val normalized = PreferencesManager.normalizeUrl(trimmed) ?: trimmed
+                    com.antigravity.mobile.data.service.CloudflareAccessAuth.displayOrigin(normalized)
+                }
+                if (cfDisplayOrigin != null) {
+                    val cfTeal = Color(0xFF14B8A6)
+                    val cfCanSave =
+                        com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId) != null &&
+                            com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret) != null
+                    val isCfDirty =
+                        (com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId) ?: "") != (prefs.cfAccessClientId ?: "") ||
+                            (com.antigravity.mobile.data.service.CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret) ?: "") != (prefs.cfAccessClientSecret ?: "")
+
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { cfAccessExpanded = !cfAccessExpanded },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Security,
+                                contentDescription = null,
+                                tint = if (cfAccessHasSaved) cfTeal else colors.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Cloudflare Access",
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (cfAccessHasSaved) cfTeal.copy(alpha = 0.14f) else colors.textSecondary.copy(alpha = 0.12f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = if (cfAccessHasSaved) "已配置".loc else "可选".loc,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (cfAccessHasSaved) cfTeal else colors.textSecondary
+                                )
+                            }
+                            Icon(
+                                imageVector = if (cfAccessExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        if (cfAccessExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "CF-Access-Client-Id",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.textSecondary
+                                    )
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        BasicTextField(
+                                            value = cfAccessClientId,
+                                            onValueChange = {
+                                                cfAccessClientId = it
+                                                cfAccessSavedFeedback = false
+                                            },
+                                            textStyle = TextStyle(
+                                                color = colors.textPrimary,
+                                                fontSize = 13.sp,
+                                                fontFamily = FontFamily.Monospace
+                                            ),
+                                            singleLine = true,
+                                            cursorBrush = SolidColor(cfTeal),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(colors.surfaceVariant)
+                                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                                            decorationBox = { inner ->
+                                                if (cfAccessClientId.isBlank()) {
+                                                    Text(
+                                                        text = "xxxxxxxx.access",
+                                                        color = colors.textMuted,
+                                                        fontSize = 13.sp,
+                                                        fontFamily = FontFamily.Monospace
+                                                    )
+                                                }
+                                                inner()
+                                            }
+                                        )
+                                    }
+                                }
+
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "CF-Access-Client-Secret",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.textSecondary
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(colors.surfaceVariant)
+                                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                            BasicTextField(
+                                                value = cfAccessClientSecret,
+                                                onValueChange = {
+                                                    cfAccessClientSecret = it
+                                                    cfAccessSavedFeedback = false
+                                                },
+                                                textStyle = TextStyle(
+                                                    color = colors.textPrimary,
+                                                    fontSize = 13.sp,
+                                                    fontFamily = FontFamily.Monospace
+                                                ),
+                                                singleLine = true,
+                                                visualTransformation = if (cfAccessSecretVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                                cursorBrush = SolidColor(cfTeal),
+                                                modifier = Modifier.weight(1f),
+                                                decorationBox = { inner ->
+                                                    if (cfAccessClientSecret.isBlank()) {
+                                                        Text(
+                                                            text = "••••••••••••••••",
+                                                            color = colors.textMuted,
+                                                            fontSize = 13.sp,
+                                                            fontFamily = FontFamily.Monospace
+                                                        )
+                                                    }
+                                                    inner()
+                                                }
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (cfAccessSecretVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = null,
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clickable { cfAccessSecretVisible = !cfAccessSecretVisible }
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = "仅向 %s 携带 · 加密存储".loc(cfDisplayOrigin),
+                                    fontSize = 11.5.sp,
+                                    color = colors.textSecondary,
+                                    lineHeight = 16.sp
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (cfAccessHasSaved || cfAccessClientId.isNotEmpty() || cfAccessClientSecret.isNotEmpty()) {
+                                        Text(
+                                            text = "清除凭据".loc,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.accentRed,
+                                            modifier = Modifier
+                                                .clickable { clearCfAccessCredentials() }
+                                                .padding(vertical = 4.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(
+                                                when {
+                                                    cfAccessSavedFeedback && !isCfDirty -> cfTeal.copy(alpha = 0.14f)
+                                                    cfCanSave -> cfTeal
+                                                    else -> colors.textSecondary.copy(alpha = 0.16f)
+                                                }
+                                            )
+                                            .clickable(enabled = cfCanSave) { saveCfAccessCredentials() }
+                                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                                    ) {
+                                        if (cfAccessSavedFeedback && !isCfDirty) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = cfTeal,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Text(
+                                                    text = "已保存".loc,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = cfTeal
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = "保存凭据".loc,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (cfCanSave) Color.White else colors.textSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -11345,8 +11641,9 @@ private fun NetworkDiagnosticsSubpageContent(
                                     }
                                 } else {
                                     val mismatchLabel = "网关身份不匹配".loc
+                                    val cfAccessLabel = "Cloudflare Access 鉴权失败".loc
                                     val detail = itemStatus.errorMessage?.takeIf {
-                                        it.startsWith("HTTP ") || it == mismatchLabel
+                                        it.startsWith("HTTP ") || it == mismatchLabel || it == cfAccessLabel
                                     } ?: "不可达".loc
                                     detail to (if (item.isActive) colors.accentRed else colors.accentOrange)
                                 }

@@ -389,6 +389,17 @@ class StreamWebSocketClient(
                         return
                     }
                 }
+                val isCfAccessBlocked = response != null && CloudflareAccessAuth.isCloudflareAccessRejection(response)
+                if (isCfAccessBlocked) {
+                    Log.w("StreamWS", "Cloudflare Access rejected WebSocket upgrade (http=$httpCode)")
+                    synchronized(stateLock) {
+                        if (gen != connectionGeneration) return
+                        openedAtMs = 0L
+                    }
+                    _connectionStatus.value = ConnectionStatus.FAILED
+                    scheduleReconnect()
+                    return
+                }
                 if (httpCode == 401 || httpCode == 403) {
                     synchronized(stateLock) {
                         if (gen != connectionGeneration) return

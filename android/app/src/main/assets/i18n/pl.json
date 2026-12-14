@@ -3258,5 +3258,20 @@
   "确认更新并重启「%s」的 Antigravity？": "Zaktualizować i zrestartować Antigravity na „%s”?",
   "确认更新并重启「%s」的 mgy 网关？": "Zaktualizować i zrestartować mgy Gateway na „%s”?",
   "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": "„%s” pobierze, zweryfikuje i zrestartuje mgy Gateway. Połączenie na telefonie zostanie na chwilę przerwane i samoczynnie wznowione.",
-  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity na \"%s\" uruchomi się krótko ponownie podczas aktualizacji, a brama mobilna połączy się ponownie automatycznie."
+  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity na \"%s\" uruchomi się krótko ponownie podczas aktualizacji, a brama mobilna połączy się ponownie automatycznie.",
+  "可选": "Opcjonalnie",
+  "已填写": "Wpisano",
+  "保存凭据": "Zapisz dane uwierzytelniające",
+  "清除凭据": "Wyczyść dane uwierzytelniające",
+  "已保存 Cloudflare Access 凭据": "Zapisano dane uwierzytelniające Cloudflare Access",
+  "已清除 Cloudflare Access 凭据": "Wyczyszczono dane uwierzytelniające Cloudflare Access",
+  "仅向 %s 携带 · 加密存储": "Wysyłane tylko do %s · Przechowywane zaszyfrowane",
+  "请同时填写 CF-Access-Client-Id 和 CF-Access-Client-Secret，或全部留空": "Wpisz zarówno CF-Access-Client-Id, jak i CF-Access-Client-Secret, albo pozostaw oba pola puste",
+  "Cloudflare Access 鉴权失败": "Błąd uwierzytelniania Cloudflare Access",
+  "Cloudflare Access 鉴权未通过": "Uwierzytelnianie Cloudflare Access nie powiodło się",
+  "自定义域名已启用 Cloudflare Access 保护，本次请求被边缘层拦截（非 Multigravity 设备配对失效）。": "Twoja domena niestandardowa jest chroniona przez Cloudflare Access i żądanie zostało zablokowane na brzegu sieci (parowanie urządzenia Multigravity jest nadal ważne).",
+  "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret": "Przejdź do Ustawienia → Sieć → Niestandardowe → Cloudflare Access, aby sprawdzić lub zaktualizować CF-Access-Client-Id i Client-Secret",
+  "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）": "Upewnij się, że polityka Cloudflare Zero Trust Access zezwala na ten Service Token (wygasły token i odrzucenie polityki mogą zwracać ten sam błąd)",
+  "若与电脑在同一局域网，可先切回局域网直连或点击重试": "Jeśli jesteś w tej samej sieci LAN co komputer, przełącz się na połączenie lokalne LAN lub stuknij Ponów",
+  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "Uwierzytelnianie Cloudflare Access nie powiodło się (HTTP %d). Sprawdź, czy CF-Access-Client-Id i Client-Secret są poprawne i ważne oraz czy Access Policy zezwala na ten Service Token."
 }

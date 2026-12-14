@@ -151,6 +151,7 @@ class GatewayProfileStore private constructor(
                     _profilesFlow.value = decoded
                     _activeProfileIdFlow.value = resolvedActive
                     GatewayRuntimeState.sync(resolvedActive, decoded)
+                    syncCloudflareAccessCacheLocked(decoded, resolvedActive)
                     return
                 }
             }
@@ -188,6 +189,11 @@ class GatewayProfileStore private constructor(
                     deviceId = legacyDevId,
                     e2eeKeyB64 = legacyE2ee
                 )
+                val legacyCfId = prefs.cfAccessClientId
+                val legacyCfSecret = prefs.cfAccessClientSecret
+                if (!legacyCfId.isNullOrBlank() && !legacyCfSecret.isNullOrBlank()) {
+                    prefs.writeProfileCfAccessCredentials(legacyId, legacyCfId, legacyCfSecret)
+                }
                 val list = listOf(migrated)
                 _profilesFlow.value = list
                 _activeProfileIdFlow.value = legacyId
@@ -196,6 +202,22 @@ class GatewayProfileStore private constructor(
                 _profilesFlow.value = emptyList()
                 _activeProfileIdFlow.value = null
                 GatewayRuntimeState.sync(null, emptyList())
+                CloudflareAccessAuth.clearAll()
+            }
+        }
+    }
+
+    private fun syncCloudflareAccessCacheLocked(list: List<GatewayProfile>, activeId: String?) {
+        CloudflareAccessAuth.clearAll()
+        for (p in list) {
+            val origin = CloudflareAccessAuth.eligibleCustomOrigin(p)
+            val cid = prefs.readProfileCfAccessClientId(p.id)
+                ?: if (p.id == activeId) prefs.cfAccessClientId else null
+            val csec = prefs.readProfileCfAccessClientSecret(p.id)
+                ?: if (p.id == activeId) prefs.cfAccessClientSecret else null
+            CloudflareAccessAuth.syncProfile(p.id, origin, cid, csec)
+            if (p.id == activeId) {
+                CloudflareAccessAuth.syncActive(origin, cid, csec)
             }
         }
     }
@@ -206,6 +228,7 @@ class GatewayProfileStore private constructor(
         }
         prefs.savedActiveProfileId = activeId
         GatewayRuntimeState.sync(activeId, list)
+        syncCloudflareAccessCacheLocked(list, activeId)
     }
 
     fun profile(id: String): GatewayProfile? = _profilesFlow.value.firstOrNull { it.id == id }
@@ -253,6 +276,15 @@ class GatewayProfileStore private constructor(
             if (h.startsWith("r-")) hosts.add(h)
         }
 
+        val cfOrigin = CloudflareAccessAuth.eligibleCustomOrigin(p)
+        val cfId = if (cfOrigin != null) {
+            prefs.readProfileCfAccessClientId(p.id) ?: if (p.id == activeProfileId) prefs.cfAccessClientId else null
+        } else null
+        val cfSecret = if (cfOrigin != null) {
+            prefs.readProfileCfAccessClientSecret(p.id) ?: if (p.id == activeProfileId) prefs.cfAccessClientSecret else null
+        } else null
+        val hasValidCf = cfOrigin != null && !cfId.isNullOrBlank() && !cfSecret.isNullOrBlank()
+
         return GatewayRequestContext(
             profileId = p.id,
             gatewayId = p.gatewayId,
@@ -264,7 +296,10 @@ class GatewayProfileStore private constructor(
             lanUrl = p.lanServerUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() },
             customUrl = p.customServerUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() },
             cloudUrl = (p.primaryCloudUrl ?: p.relayServerUrl)?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() },
-            activeUrl = p.gatewayBaseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            activeUrl = p.gatewayBaseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() },
+            cfAccessOrigin = if (hasValidCf) cfOrigin else null,
+            cfAccessClientId = if (hasValidCf) cfId else null,
+            cfAccessClientSecret = if (hasValidCf) cfSecret else null
         )
     }
 
@@ -281,8 +316,11 @@ class GatewayProfileStore private constructor(
         lanUrl: String?,
         relayUrl: String?,
         cloudUrl: String?,
+        customUrl: String? = null,
         activeUrl: String,
-        e2eeRequiredHosts: List<String>
+        e2eeRequiredHosts: List<String>,
+        cfAccessClientId: String? = null,
+        cfAccessClientSecret: String? = null
     ): Pair<GatewayProfile, Boolean> {
         synchronized(lock) {
             val validGwId = gatewayId?.trim()?.takeIf { it.isNotEmpty() }
@@ -290,7 +328,10 @@ class GatewayProfileStore private constructor(
             val cleanCloud = cloudUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
             val cleanLan = lanUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
             val cleanRelay = relayUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            val cleanCustom = customUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
             val cleanActive = activeUrl.trim().trimEnd('/')
+            val cleanCfId = CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId)
+            val cleanCfSecret = CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret)
             val current = _profilesFlow.value.toMutableList()
 
             val existingIdx = current.indexOfFirst { existing ->
@@ -331,12 +372,16 @@ class GatewayProfileStore private constructor(
                     lanServerUrl = cleanLan ?: existing.lanServerUrl,
                     relayServerUrl = cleanRelay ?: existing.relayServerUrl,
                     primaryCloudUrl = if (cleanCloud != null && !ConnectionManager.isLanHost(ConnectionManager.extractHost(cleanCloud))) cleanCloud else existing.primaryCloudUrl,
+                    customServerUrl = cleanCustom ?: existing.customServerUrl,
                     gatewayBaseUrl = cleanActive,
                     e2eeRequiredHosts = mergedHosts,
                     lastUsedAtMs = now
                 )
                 current[existingIdx] = updated
                 prefs.writeProfileCredentials(updated.id, deviceToken, deviceId, e2eeKeyB64)
+                if (cleanCfId != null && cleanCfSecret != null) {
+                    prefs.writeProfileCfAccessCredentials(updated.id, cleanCfId, cleanCfSecret)
+                }
                 _profilesFlow.value = current
                 persistLocked(current, _activeProfileIdFlow.value)
                 return updated to false
@@ -365,12 +410,15 @@ class GatewayProfileStore private constructor(
                 primaryCloudUrl = if (cleanCloud != null && !ConnectionManager.isLanHost(ConnectionManager.extractHost(cleanCloud))) cleanCloud else null,
                 lanServerUrl = cleanLan,
                 relayServerUrl = cleanRelay,
-                customServerUrl = null,
+                customServerUrl = cleanCustom,
                 e2eeRequiredHosts = e2eeRequiredHosts.map { ConnectionManager.extractHost(it) }.filter { it.isNotEmpty() }.distinct().sorted(),
                 createdAtMs = now,
                 lastUsedAtMs = now
             )
             prefs.writeProfileCredentials(created.id, deviceToken, deviceId, e2eeKeyB64)
+            if (cleanCfId != null && cleanCfSecret != null) {
+                prefs.writeProfileCfAccessCredentials(created.id, cleanCfId, cleanCfSecret)
+            }
             current.add(created)
             _profilesFlow.value = current
             persistLocked(current, _activeProfileIdFlow.value)

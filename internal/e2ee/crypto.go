@@ -81,6 +81,7 @@ func getE2EEBuf(minCap int) ([]byte, func()) {
 }
 
 type relayContextKey struct{}
+type forcedE2EEExternalContextKey struct{}
 type e2eeDecryptedContextKey struct{}
 
 // WithRelayTransport marks a request/connection context as having arrived through the untrusted relay transport.
@@ -94,6 +95,24 @@ func IsRelayTransport(ctx context.Context) bool {
 		return false
 	}
 	v, _ := ctx.Value(relayContextKey{}).(bool)
+	return v
+}
+
+// WithForcedE2EEExternalTransport marks a request that was tagged as RelayTransport solely by
+// MGY_FORCE_E2EE=1 (wrapForceE2EEHandler) on the main HTTP server rather than by an in-process
+// relay_v1 yamux stream. Security guards still treat it as untrusted external transport, while
+// ExtractClientIP requires loopback or explicit MGY_TRUSTED_PROXY_CIDRS before trusting proxy headers.
+func WithForcedE2EEExternalTransport(ctx context.Context) context.Context {
+	return context.WithValue(ctx, forcedE2EEExternalContextKey{}, true)
+}
+
+// IsForcedE2EEExternalTransport reports whether the request was tagged via MGY_FORCE_E2EE=1
+// rather than arriving over an authenticated in-process relay_v1 connection.
+func IsForcedE2EEExternalTransport(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(forcedE2EEExternalContextKey{}).(bool)
 	return v
 }
 

@@ -18,6 +18,8 @@ public nonisolated final class KeychainHelper: Sendable {
         case deviceToken = "antigravity.device_token"
         case deviceID = "antigravity.device_id"
         case e2eeKey = "antigravity.e2ee_key"
+        case cfAccessClientId = "antigravity.cf_access_client_id"
+        case cfAccessClientSecret = "antigravity.cf_access_client_secret"
     }
 
     public func setActiveProfileId(_ profileId: String?) {
@@ -113,6 +115,8 @@ public nonisolated final class KeychainHelper: Sendable {
         _ = delete(key: .deviceToken, profileId: profileId)
         _ = delete(key: .deviceID, profileId: profileId)
         _ = delete(key: .e2eeKey, profileId: profileId)
+        _ = delete(key: .cfAccessClientId, profileId: profileId)
+        _ = delete(key: .cfAccessClientSecret, profileId: profileId)
     }
 
     /// Deletes legacy unscoped credentials.
@@ -120,6 +124,8 @@ public nonisolated final class KeychainHelper: Sendable {
         _ = deleteRaw(account: Key.deviceToken.rawValue)
         _ = deleteRaw(account: Key.deviceID.rawValue)
         _ = deleteRaw(account: Key.e2eeKey.rawValue)
+        _ = deleteRaw(account: Key.cfAccessClientId.rawValue)
+        _ = deleteRaw(account: Key.cfAccessClientSecret.rawValue)
     }
     
     /// Deletes all credentials associated with the active profile.
@@ -127,6 +133,8 @@ public nonisolated final class KeychainHelper: Sendable {
         delete(key: .deviceToken)
         delete(key: .deviceID)
         delete(key: .e2eeKey)
+        delete(key: .cfAccessClientId)
+        delete(key: .cfAccessClientSecret)
     }
 
     private func saveRaw(account: String, value: String) -> Bool {

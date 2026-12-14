@@ -8,6 +8,290 @@ extension Notification.Name {
     public nonisolated static let deviceTokenRevoked = Notification.Name("antigravity.device_token_revoked")
 }
 
+/// Strictly origin-scoped Cloudflare Access Service Token (`CF-Access-Client-Id` / `CF-Access-Client-Secret`)
+/// helper for self-hosted custom HTTPS reverse proxies and Cloudflare Tunnels.
+/// Guarantees headers are ONLY attached to the exact configured non-LAN, non-official `https://` origin
+/// and NEVER leaked on cross-origin redirects, LAN/Tailscale fallbacks, official relay hops, or inner E2EE frames.
+public nonisolated enum CloudflareAccessAuth {
+    public static let clientIdHeader = "CF-Access-Client-Id"
+    public static let clientSecretHeader = "CF-Access-Client-Secret"
+    public static let errorCode = "cf_access_rejected"
+
+    public struct Credentials: Equatable, Sendable {
+        public let clientId: String
+        public let clientSecret: String
+
+        public init(clientId: String, clientSecret: String) {
+            self.clientId = clientId
+            self.clientSecret = clientSecret
+        }
+    }
+
+    public static func sanitizeHeaderValue(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let stripped = String(raw.unicodeScalars.filter { scalar in
+            scalar.value >= 0x20 && scalar.value != 0x7F
+        }).trimmingCharacters(in: .whitespacesAndNewlines)
+        return stripped.isEmpty ? nil : stripped
+    }
+
+    /// Normalizes an `https://` or `wss://` URL to `"https://<host>:<port>"` ONLY when it is
+    /// an eligible user-controlled public custom HTTPS origin (excluding LAN, Tailscale,
+    /// `trycloudflare.com` quick tunnels, and official Multigravity managed relays).
+    public static func normalizedCustomOrigin(url: URL?) -> String? {
+        guard let url,
+              url.user == nil,
+              url.password == nil,
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "https" || scheme == "wss"),
+              let rawHost = url.host else {
+            return nil
+        }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        guard !host.isEmpty,
+              !NetworkTransport.isLocalOrPrivateHost(host),
+              !NetworkTransport.isOfficialOrQuickTunnelHost(host) else {
+            return nil
+        }
+        let port = url.port ?? 443
+        return "https://\(host):\(port)"
+    }
+
+    public static func normalizedCustomOrigin(from raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        guard let url = URL(string: trimmed) else { return nil }
+        return normalizedCustomOrigin(url: url)
+    }
+
+    /// Human-readable origin label (`https://host` or `https://host:port`) for UI scoping hints.
+    public static func displayOrigin(from raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              normalizedCustomOrigin(url: url) != nil,
+              let rawHost = url.host else {
+            return nil
+        }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        let port = url.port ?? 443
+        return port == 443 ? "https://\(host)" : "https://\(host):\(port)"
+    }
+
+    public static func isEligibleCustomOrigin(from raw: String?) -> Bool {
+        normalizedCustomOrigin(from: raw) != nil
+    }
+
+    public static func eligibleCustomOrigin(for profile: GatewayProfile) -> String? {
+        if let custom = normalizedCustomOrigin(from: profile.customServerURL) {
+            return custom
+        }
+        if let primary = normalizedCustomOrigin(from: profile.primaryCloudURL) {
+            return primary
+        }
+        return nil
+    }
+
+    public static func activeProfileOriginAndCredentials() -> (origin: String, credentials: Credentials)? {
+        let origin: String?
+        if let active = GatewayRuntimeState.shared.activeProfileSnapshot() {
+            origin = eligibleCustomOrigin(for: active)
+        } else {
+            let defaults = UserDefaults.standard
+            origin = normalizedCustomOrigin(from: defaults.string(forKey: "antigravity.custom_server_url"))
+                ?? normalizedCustomOrigin(from: defaults.string(forKey: "antigravity.primary_cloud_url"))
+        }
+        guard let origin,
+              let clientId = sanitizeHeaderValue(KeychainHelper.shared.read(key: .cfAccessClientId)),
+              let clientSecret = sanitizeHeaderValue(KeychainHelper.shared.read(key: .cfAccessClientSecret)) else {
+            return nil
+        }
+        return (origin, Credentials(clientId: clientId, clientSecret: clientSecret))
+    }
+
+    public static func stripHeaders(from request: inout URLRequest) {
+        request.setValue(nil, forHTTPHeaderField: clientIdHeader)
+        request.setValue(nil, forHTTPHeaderField: clientSecretHeader)
+    }
+
+    public static func hasCredentialsHeader(in request: URLRequest) -> Bool {
+        if let id = request.value(forHTTPHeaderField: clientIdHeader), !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return true
+        }
+        if let secret = request.value(forHTTPHeaderField: clientSecretHeader), !secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return true
+        }
+        return false
+    }
+
+    /// Applies CF Access Service Token headers to `request` strictly when `request.url` matches
+    /// `origin` (exact scheme/host/port). Otherwise leaves headers absent (or strips stale ones).
+    public static func applyHeaders(
+        to request: inout URLRequest,
+        origin: String?,
+        clientId: String?,
+        clientSecret: String?
+    ) {
+        guard let targetOrigin = normalizedCustomOrigin(url: request.url),
+              let allowedOrigin = origin,
+              targetOrigin == allowedOrigin,
+              let cleanId = sanitizeHeaderValue(clientId),
+              let cleanSecret = sanitizeHeaderValue(clientSecret) else {
+            stripHeaders(from: &request)
+            return
+        }
+        request.setValue(cleanId, forHTTPHeaderField: clientIdHeader)
+        request.setValue(cleanSecret, forHTTPHeaderField: clientSecretHeader)
+    }
+
+    /// Applies per-profile CF Access Service Token headers for either an explicit `GatewayRequestContext`
+    /// or the currently active gateway profile. Preserves already-attached ephemeral pairing headers
+    /// ONLY if the target URL is an eligible public custom HTTPS origin.
+    public static func applyHeaders(to request: inout URLRequest, context: GatewayRequestContext? = nil) {
+        if let context {
+            applyHeaders(
+                to: &request,
+                origin: context.cfAccessOrigin,
+                clientId: context.cfAccessClientId,
+                clientSecret: context.cfAccessClientSecret
+            )
+            return
+        }
+        // Preserve explicit per-request headers (e.g. during manual pairing before a profile exists)
+        // strictly if the destination is an eligible public custom HTTPS origin.
+        if let existingId = sanitizeHeaderValue(request.value(forHTTPHeaderField: clientIdHeader)),
+           let existingSecret = sanitizeHeaderValue(request.value(forHTTPHeaderField: clientSecretHeader)) {
+            if normalizedCustomOrigin(url: request.url) != nil {
+                request.setValue(existingId, forHTTPHeaderField: clientIdHeader)
+                request.setValue(existingSecret, forHTTPHeaderField: clientSecretHeader)
+                return
+            }
+            stripHeaders(from: &request)
+            return
+        }
+        guard let active = activeProfileOriginAndCredentials() else {
+            stripHeaders(from: &request)
+            return
+        }
+        applyHeaders(
+            to: &request,
+            origin: active.origin,
+            clientId: active.credentials.clientId,
+            clientSecret: active.credentials.clientSecret
+        )
+    }
+
+    public static func isCloudflareAccessRedirectLocation(_ location: String?) -> Bool {
+        guard let raw = location?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return false
+        }
+        let lower = raw.lowercased()
+        if lower.contains("/cdn-cgi/access/login") || lower.contains("/cdn-cgi/access/") {
+            return true
+        }
+        if let url = URL(string: raw),
+           let host = url.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased() {
+            if host == "cloudflareaccess.com" || host.hasSuffix(".cloudflareaccess.com") {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func headerValue(_ headers: [AnyHashable: Any], named name: String) -> String? {
+        headers.first { key, _ in
+            String(describing: key).caseInsensitiveCompare(name) == .orderedSame
+        }.map { String(describing: $0.value).trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    private static func hasHeaderPrefix(_ headers: [AnyHashable: Any], prefix: String) -> Bool {
+        let lowerPrefix = prefix.lowercased()
+        return headers.keys.contains { key in
+            String(describing: key).lowercased().hasPrefix(lowerPrefix)
+        }
+    }
+
+    /// True when `data` looks like a genuine MGY JSON error response (`{"error":...}` or `{"code":...}`).
+    public static func isMgyJSONErrorBody(_ data: Data?) -> Bool {
+        guard let data, !data.isEmpty,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return false
+        }
+        if let err = obj["error"] as? String, !err.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return true
+        }
+        if let code = obj["code"] as? String, !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return true
+        }
+        return false
+    }
+
+    public static func isCloudflareAccessRejectionBody(_ data: Data?) -> Bool {
+        guard let data, !data.isEmpty else { return false }
+        if isMgyJSONErrorBody(data) {
+            return false
+        }
+        let snippet = String(data: data.prefix(2048), encoding: .utf8)?.lowercased() ?? ""
+        if snippet.isEmpty { return false }
+        if snippet.contains("cloudflareaccess.com")
+            || snippet.contains("/cdn-cgi/access/")
+            || snippet.contains("cloudflare access")
+            || snippet.contains("access.denied")
+            || snippet.contains("cf-access") {
+            return true
+        }
+        if (snippet.contains("<!doctype html") || snippet.contains("<html"))
+            && (snippet.contains("cloudflare") || snippet.contains("forbidden") || snippet.contains("access denied") || snippet.contains("sign in")) {
+            return true
+        }
+        return false
+    }
+
+    /// Distinguishes Cloudflare Access edge rejections (302 login redirect, 403/401 HTML/edge block)
+    /// from genuine MGY gateway 401/403 JSON responses so MGY device tokens are NEVER revoked on CF Access errors.
+    public static func isCloudflareAccessRejection(response: HTTPURLResponse, data: Data?) -> Bool {
+        let headers = response.allHeaderFields
+        if let mgyErr = headerValue(headers, named: "X-Mgy-Error"), !mgyErr.isEmpty {
+            return mgyErr.lowercased() == errorCode
+        }
+        let status = response.statusCode
+        if (300...399).contains(status) {
+            if isCloudflareAccessRedirectLocation(headerValue(headers, named: "Location")) {
+                return true
+            }
+        }
+        if status == 401 || status == 403 {
+            if isMgyJSONErrorBody(data) {
+                return false
+            }
+            if isCloudflareAccessRedirectLocation(headerValue(headers, named: "Location")) {
+                return true
+            }
+            if isCloudflareAccessRejectionBody(data) {
+                return true
+            }
+            let contentType = headerValue(headers, named: "Content-Type")?.lowercased() ?? ""
+            let isHTML = contentType.contains("text/html")
+            let isJSON = contentType.contains("application/json")
+            let hasCFAccessHeader = hasHeaderPrefix(headers, prefix: "cf-access-")
+            let isCloudflareServer = (headerValue(headers, named: "Server")?.lowercased().contains("cloudflare") == true)
+                || (headerValue(headers, named: "CF-Ray")?.isEmpty == false)
+            if hasCFAccessHeader && !isJSON {
+                return true
+            }
+            if isHTML && isCloudflareServer {
+                return true
+            }
+            // WebSocket upgrade failure without body: 403 with HTML content-type from Cloudflare edge.
+            if data == nil && status == 403 && isHTML {
+                return true
+            }
+        }
+        return false
+    }
+}
+
 public enum NetworkTransportError: Error, LocalizedError, Sendable {
     case requestAlreadyDispatched(any Error)
     
@@ -143,6 +427,8 @@ public nonisolated final class NetworkTransport: Sendable {
         sanitized.setValue(nil, forHTTPHeaderField: "Authorization")
         sanitized.setValue(nil, forHTTPHeaderField: "X-Antigravity-Token")
         sanitized.setValue(nil, forHTTPHeaderField: E2EECrypto.deviceHeader)
+        sanitized.setValue(nil, forHTTPHeaderField: CloudflareAccessAuth.clientIdHeader)
+        sanitized.setValue(nil, forHTTPHeaderField: CloudflareAccessAuth.clientSecretHeader)
         sanitized.setValue(nil, forHTTPHeaderField: "Cookie")
         return sanitized
     }
@@ -172,6 +458,9 @@ public nonisolated final class NetworkTransport: Sendable {
            !token.isEmpty {
             return true
         }
+        if CloudflareAccessAuth.hasCredentialsHeader(in: request) {
+            return true
+        }
         return false
     }
 
@@ -179,6 +468,7 @@ public nonisolated final class NetworkTransport: Sendable {
     private func decorateResponse(
         _ response: URLResponse,
         url: URL?,
+        data: Data? = nil,
         forcedCellular: Bool = false,
         trustedByE2EE: Bool = false,
         authenticatedRequest: Bool = false,
@@ -269,6 +559,9 @@ public nonisolated final class NetworkTransport: Sendable {
         // If low-level NWConnection pinned cellular was used, or phone is on cellular network without Wi-Fi
         let usedCellular = forcedCellular || (isCellular && !isWifi)
         fields["X-Antigravity-Interface"] = usedCellular ? "cellular" : "wifi"
+        if !trustedByE2EE && CloudflareAccessAuth.isCloudflareAccessRejection(response: http, data: data) {
+            fields["X-Mgy-Error"] = CloudflareAccessAuth.errorCode
+        }
         return HTTPURLResponse(
             url: targetURL,
             statusCode: http.statusCode,
@@ -610,6 +903,10 @@ public nonisolated final class NetworkTransport: Sendable {
         return isOfficialManagedHost(clean)
     }
 
+    nonisolated internal static func isOfficialOrQuickTunnelHost(_ host: String) -> Bool {
+        isSharedMultiTenantHost(host)
+    }
+
     nonisolated public static func isValidAdvertisedCloudURL(_ raw: String, trustedByE2EE: Bool = false) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed),
@@ -843,6 +1140,9 @@ public nonisolated final class NetworkTransport: Sendable {
         comps.port = base.port
         guard let newURL = comps.url else { return nil }
         var copy = req
+        if !Self.isSameOrigin(orig, newURL) {
+            CloudflareAccessAuth.stripHeaders(from: &copy)
+        }
         copy.url = newURL
         return copy
     }
@@ -868,9 +1168,11 @@ public nonisolated final class NetworkTransport: Sendable {
             throw CancellationError()
         }
         let wrapped = try E2EECrypto.shared.wrapHTTPRequestDetailed(req, forceLegacyJSON: forceLegacyJSON)
-        let (outerData, outerResp, usedCellular) = try await sendRaw(wrapped.outerRequest, preferCellular: preferCellular)
+        var outerReq = wrapped.outerRequest
+        CloudflareAccessAuth.applyHeaders(to: &outerReq)
+        let (outerData, outerResp, usedCellular) = try await sendRaw(outerReq, preferCellular: preferCellular)
         guard let outerHTTP = outerResp as? HTTPURLResponse else {
-            return (outerData, decorateResponse(outerResp, url: originalURL, forcedCellular: usedCellular, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), nil)
+            return (outerData, decorateResponse(outerResp, url: originalURL, data: outerData, forcedCellular: usedCellular, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), nil)
         }
         if outerHTTP.statusCode != 200 {
             if !retriedClockSkew,
@@ -897,7 +1199,7 @@ public nonisolated final class NetworkTransport: Sendable {
                     retriedClockSkew: retriedClockSkew
                 )
             }
-            return (outerData, decorateResponse(outerHTTP, url: originalURL, forcedCellular: usedCellular, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), outerHTTP.statusCode)
+            return (outerData, decorateResponse(outerHTTP, url: originalURL, data: outerData, forcedCellular: usedCellular, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), outerHTTP.statusCode)
         }
         if GatewayRuntimeState.shared.epoch == reqEpoch {
             E2EECrypto.shared.observeServerCapabilities(from: outerHTTP, url: originalURL)
@@ -1090,12 +1392,14 @@ public nonisolated final class NetworkTransport: Sendable {
         defer { try? FileManager.default.removeItem(at: wrapped.tempFileURL) }
 
         func attempt(_ outerReq: URLRequest) async throws -> (data: Data, response: URLResponse, outerStatus: Int?) {
-            let (outerData, outerResp) = try await streamUpload(outerReq, wrapped.tempFileURL, onProgress)
+            var preparedOuter = outerReq
+            CloudflareAccessAuth.applyHeaders(to: &preparedOuter)
+            let (outerData, outerResp) = try await streamUpload(preparedOuter, wrapped.tempFileURL, onProgress)
             guard let outerHTTP = outerResp as? HTTPURLResponse else {
-                return (outerData, decorateResponse(outerResp, url: originalURL, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), nil)
+                return (outerData, decorateResponse(outerResp, url: originalURL, data: outerData, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), nil)
             }
             if outerHTTP.statusCode != 200 {
-                return (outerData, decorateResponse(outerHTTP, url: originalURL, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), outerHTTP.statusCode)
+                return (outerData, decorateResponse(outerHTTP, url: originalURL, data: outerData, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), outerHTTP.statusCode)
             }
             if GatewayRuntimeState.shared.epoch == reqEpoch {
                 E2EECrypto.shared.observeServerCapabilities(from: outerHTTP, url: outerReq.url ?? originalURL)
@@ -1316,6 +1620,7 @@ public nonisolated final class NetworkTransport: Sendable {
 
         let (data, response, usedCellular): (Data, URLResponse, Bool)
         do {
+            CloudflareAccessAuth.applyHeaders(to: &req)
             (data, response, usedCellular) = try await sendRaw(req, preferCellular: preferCellular)
         } catch {
             if (error as? URLError)?.code == .timedOut {
@@ -1375,7 +1680,7 @@ public nonisolated final class NetworkTransport: Sendable {
                 return (mData, decorateResponse(mResp, url: migratedReq.url, forcedCellular: mCell, authenticatedRequest: Self.hasAuthCredentials(migratedReq), requestEpoch: reqEpoch))
             }
         }
-        return (data, decorateResponse(response, url: req.url, forcedCellular: usedCellular, authenticatedRequest: Self.hasAuthCredentials(req), requestEpoch: reqEpoch))
+        return (data, decorateResponse(response, url: req.url, data: data, forcedCellular: usedCellular, authenticatedRequest: Self.hasAuthCredentials(req), requestEpoch: reqEpoch))
     }
 
     /// Sends a side-effect-free request using an explicit `GatewayRequestContext` (for background multi-gateway
@@ -1412,7 +1717,9 @@ public nonisolated final class NetworkTransport: Sendable {
                 context: context,
                 forceLegacyJSON: forceLegacyJSON
             )
-            let (outerData, outerResp, _) = try await sendRaw(wrapped.outerRequest, preferCellular: preferCellular)
+            var outerReq = wrapped.outerRequest
+            CloudflareAccessAuth.applyHeaders(to: &outerReq, context: context)
+            let (outerData, outerResp, _) = try await sendRaw(outerReq, preferCellular: preferCellular)
             guard let outerHTTP = outerResp as? HTTPURLResponse else {
                 return (outerData, outerResp)
             }
@@ -1466,6 +1773,7 @@ public nonisolated final class NetworkTransport: Sendable {
             return try await sendContextE2EEOnce(forceLegacyJSON: false)
         }
 
+        CloudflareAccessAuth.applyHeaders(to: &req, context: context)
         let (data, response, _) = try await sendRaw(req, preferCellular: preferCellular)
         if let http = response as? HTTPURLResponse {
             if http.statusCode == 426,
@@ -1545,6 +1853,7 @@ public nonisolated final class NetworkTransport: Sendable {
             return try await downloadCleartextHTTP(request: req, reqEpoch: reqEpoch, onProgress: onProgress)
         }
 
+        CloudflareAccessAuth.applyHeaders(to: &req)
         let (tempURL, httpResp) = try await downloadViaURLSession(req, onProgress: onProgress)
         // Auto-recover if a custom relay domain enforces E2EE with HTTP 426 Upgrade Required
         if useE2EE,
@@ -1558,7 +1867,8 @@ public nonisolated final class NetworkTransport: Sendable {
             E2EECrypto.shared.markHostRequiresE2EE(host)
             return try await downloadOverE2EE(req, reqEpoch: reqEpoch, onProgress: onProgress)
         }
-        let decorated = (decorateResponse(httpResp, url: req.url, authenticatedRequest: Self.hasAuthCredentials(req), requestEpoch: reqEpoch) as? HTTPURLResponse) ?? httpResp
+        let errPreview: Data? = (200...299).contains(httpResp.statusCode) ? nil : (try? Data(contentsOf: tempURL).prefix(2048))
+        let decorated = (decorateResponse(httpResp, url: req.url, data: errPreview, authenticatedRequest: Self.hasAuthCredentials(req), requestEpoch: reqEpoch) as? HTTPURLResponse) ?? httpResp
         return (tempURL, decorated)
     }
 
@@ -1575,17 +1885,20 @@ public nonisolated final class NetworkTransport: Sendable {
         guard GatewayRuntimeState.shared.epoch == reqEpoch else {
             throw CancellationError()
         }
-        let (outerReq, deviceID, key) = try E2EECrypto.shared.wrapHTTPRequest(req)
+        let (rawOuterReq, deviceID, key) = try E2EECrypto.shared.wrapHTTPRequest(req)
+        var outerReq = rawOuterReq
+        CloudflareAccessAuth.applyHeaders(to: &outerReq)
         let (tempEncURL, outerHTTP) = try await downloadViaURLSession(outerReq, onProgress: onProgress)
         if outerHTTP.statusCode != 200 {
+            let errPreview = try? Data(contentsOf: tempEncURL).prefix(2048)
             if outerHTTP.statusCode == 401 && !retriedClockSkew && GatewayRuntimeState.shared.epoch == reqEpoch,
-               let errData = try? Data(contentsOf: tempEncURL),
+               let errData = errPreview,
                let serverTs = E2EECrypto.parseClockSkewServerTimestamp(statusCode: 401, data: errData) {
                 try? FileManager.default.removeItem(at: tempEncURL)
                 E2EECrypto.shared.recordClockSkew(host: originalURL.host ?? "", serverTsMs: serverTs)
                 return try await downloadOverE2EEOnce(req, reqEpoch: reqEpoch, onProgress: onProgress, retriedClockSkew: true)
             }
-            let decorated = (decorateResponse(outerHTTP, url: originalURL, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch) as? HTTPURLResponse) ?? outerHTTP
+            let decorated = (decorateResponse(outerHTTP, url: originalURL, data: errPreview, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch) as? HTTPURLResponse) ?? outerHTTP
             return (tempEncURL, decorated, outerHTTP.statusCode)
         }
         if GatewayRuntimeState.shared.epoch == reqEpoch {
@@ -2756,7 +3069,8 @@ private nonisolated final class FileDownloadTaskHandler: @unchecked Sendable {
     func handleDidComplete(task: URLSessionTask, error: Error?) {
         if let error = error {
             finish(with: .failure(error))
-        } else if let httpResp = task.response as? HTTPURLResponse, httpResp.statusCode == 304 {
+        } else if let httpResp = task.response as? HTTPURLResponse,
+                  httpResp.statusCode == 304 || (300...399).contains(httpResp.statusCode) {
             let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             FileManager.default.createFile(atPath: tempFile.path, contents: nil)
             if !finish(with: .success((tempFile, httpResp))) {

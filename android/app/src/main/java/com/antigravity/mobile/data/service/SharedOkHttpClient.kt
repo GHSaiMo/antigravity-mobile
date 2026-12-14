@@ -32,6 +32,9 @@ object SharedOkHttpClient {
             // Enforce LAN/Tailscale-only cleartext policy on EVERY network hop (including 3xx redirects
             // and clients built directly from SharedOkHttpClient like AppUpdateInstaller / AgentEmbedView).
             .addNetworkInterceptor(LanCleartextSecurityInterceptor())
+            // Strictly scope optional Cloudflare Access Service Token headers to the configured custom
+            // HTTPS origin and block cross-origin redirects before OkHttp can follow them.
+            .addNetworkInterceptor(CloudflareAccessNetworkInterceptor())
             .build()
     }
 

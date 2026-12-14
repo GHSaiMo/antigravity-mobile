@@ -3258,5 +3258,20 @@
   "确认更新并重启「%s」的 Antigravity？": "تحديث وإعادة تشغيل Antigravity على \"%s\"؟",
   "确认更新并重启「%s」的 mgy 网关？": "تحديث وإعادة تشغيل بوابة mgy على \"%s\"؟",
   "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": "سيقوم \"%s\" بتنزيل أحدث بوابة mgy والتحقق منها وإعادة تشغيلها. سيعاود الهاتف الاتصال تلقائيًا بعد انقطاع وجيز.",
-  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "سيُعاد تشغيل Antigravity على \"%s\" لفترة وجيزة أثناء التحديث، وستعيد البوابة الاتصال تلقائيًا بعد ذلك."
+  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "سيُعاد تشغيل Antigravity على \"%s\" لفترة وجيزة أثناء التحديث، وستعيد البوابة الاتصال تلقائيًا بعد ذلك.",
+  "可选": "اختياري",
+  "已填写": "تم الإدخال",
+  "保存凭据": "حفظ بيانات الاعتماد",
+  "清除凭据": "مسح بيانات الاعتماد",
+  "已保存 Cloudflare Access 凭据": "تم حفظ بيانات اعتماد Cloudflare Access",
+  "已清除 Cloudflare Access 凭据": "تم مسح بيانات اعتماد Cloudflare Access",
+  "仅向 %s 携带 · 加密存储": "يُرسل فقط إلى %s · محفوظ بشكل مشفّر",
+  "请同时填写 CF-Access-Client-Id 和 CF-Access-Client-Secret，或全部留空": "أدخل كلاً من CF-Access-Client-Id وCF-Access-Client-Secret، أو اتركهما فارغين",
+  "Cloudflare Access 鉴权失败": "فشل مصادقة Cloudflare Access",
+  "Cloudflare Access 鉴权未通过": "فشلت مصادقة Cloudflare Access",
+  "自定义域名已启用 Cloudflare Access 保护，本次请求被边缘层拦截（非 Multigravity 设备配对失效）。": "نطاقك المخصص محمي بواسطة Cloudflare Access وتم رفض الطلب عند الحافة (اقتران جهاز Multigravity لا يزال صالحًا).",
+  "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret": "انتقل إلى الإعدادات ← الشبكة ← مخصص ← Cloudflare Access للتحقق من CF-Access-Client-Id وClient-Secret أو تحديثهما",
+  "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）": "تأكد من أن سياسة Cloudflare Zero Trust Access تسمح برمز Service Token هذا (قد يظهر الرمز المنتهي ورفض السياسة بنفس الخطأ)",
+  "若与电脑在同一局域网，可先切回局域网直连或点击重试": "إذا كنت على نفس الشبكة المحلية مع جهاز الكمبيوتر، فارجع إلى الاتصال المحلي LAN أو اضغط على إعادة المحاولة",
+  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "فشلت مصادقة Cloudflare Access (HTTP %d). يرجى التحقق من صحة وصلاحية CF-Access-Client-Id وClient-Secret، وتأكيد سماح Access Policy برمز Service Token هذا."
 }

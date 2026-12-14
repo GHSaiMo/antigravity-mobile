@@ -185,7 +185,7 @@ extension APIClient {
         }
         guard (200...299).contains(httpResp.statusCode) else {
             if httpResp.statusCode == 401 {
-                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data, response: httpResp)
             }
             let msg = Self.formattedServerErrorMessage(data: data, headers: httpResp.allHeaderFields, statusCode: httpResp.statusCode)
             DiagnosticLogStore.shared.record(
@@ -392,7 +392,7 @@ extension APIClient {
             let errData = (try? Data(contentsOf: tempDownloadedURL)) ?? Data()
             try? FileManager.default.removeItem(at: tempDownloadedURL)
             if httpResp.statusCode == 401 {
-                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: errData)
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: errData, response: httpResp)
             }
             let msg = Self.formattedServerErrorMessage(data: errData, headers: httpResp.allHeaderFields, statusCode: httpResp.statusCode)
             let ms = Int((CFAbsoluteTimeGetCurrent() - dlStartedAt) * 1000)
@@ -487,7 +487,7 @@ extension APIClient {
         }
         guard (200...299).contains(httpResp.statusCode) else {
             if httpResp.statusCode == 401 {
-                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data, response: httpResp)
             }
             let msg = Self.formattedServerErrorMessage(data: data, headers: httpResp.allHeaderFields, statusCode: httpResp.statusCode)
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
@@ -542,7 +542,7 @@ extension APIClient {
         }
         guard (200...299).contains(httpResp.statusCode) else {
             if httpResp.statusCode == 401 {
-                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data, response: httpResp)
             }
             let msg = Self.formattedServerErrorMessage(data: data, headers: httpResp.allHeaderFields, statusCode: httpResp.statusCode)
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)

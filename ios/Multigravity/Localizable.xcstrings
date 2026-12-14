@@ -422803,6 +422803,1494 @@
           }
         }
       }
+    },
+    "已填写": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم الإدخال"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgefüllt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entered"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renseigné"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הוזן"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terisi"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserito"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力済み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "입력됨"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diisi"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wpisano"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preenchido"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введено"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กรอกแล้ว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Girildi"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введено"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã nhập"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已填写"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已填寫"
+          }
+        }
+      }
+    },
+    "保存凭据": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حفظ بيانات الاعتماد"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zugangsdaten speichern"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save Credentials"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar credenciales"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer les identifiants"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שמור פרטי אימות"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simpan Kredensial"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva credenziali"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "認証情報を保存"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자격 증명 저장"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simpan Kelayakan"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zapisz dane uwierzytelniające"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar credenciais"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить учётные данные"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "บันทึกข้อมูลรับรอง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kimlik Bilgilerini Kaydet"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зберегти облікові дані"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu thông tin xác thực"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存凭据"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存憑證"
+          }
+        }
+      }
+    },
+    "清除凭据": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مسح بيانات الاعتماد"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zugangsdaten löschen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Credentials"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrar credenciales"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer les identifiants"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נקה פרטי אימות"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hapus Kredensial"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancella credenziali"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "認証情報を削除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자격 증명 지우기"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padam Kelayakan"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wyczyść dane uwierzytelniające"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar credenciais"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить учётные данные"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ล้างข้อมูลรับรอง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kimlik Bilgilerini Temizle"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистити облікові дані"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa thông tin xác thực"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除凭据"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除憑證"
+          }
+        }
+      }
+    },
+    "仅向 %@ 携带 · 存入钥匙串": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يُرسل فقط إلى %@ · محفوظ في سلسلة المفاتيح"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird nur an %@ gesendet · Im Schlüsselbund gespeichert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent only to %@ · Stored in Keychain"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo se envía a %@ · Guardado en Keychain"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyé uniquement à %@ · Stocké dans le trousseau"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נשלח רק אל %@ · נשמר ב-Keychain"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hanya dikirim ke %@ · Disimpan di Keychain"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inviato solo a %@ · Salvato nel Portachiavi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ のみに送信 · キーチェーンに保存"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@에만 전송 · 키체인에 저장"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hanya dihantar ke %@ · Disimpan dalam Keychain"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wysyłane tylko do %@ · Zapisywane w pęku kluczy"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviado apenas para %@ · Salvo no Keychain"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправляется только на %@ · Хранится в Keychain"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ส่งเฉพาะไปยัง %@ · เก็บไว้ใน Keychain"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca %@ adresine gönderilir · Anahtar Zincirinde saklanır"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Надсилається лише на %@ · Зберігається в Keychain"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ gửi tới %@ · Lưu trong Keychain"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅向 %@ 携带 · 存入钥匙串"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅向 %@ 攜帶 · 存入鑰匙圈"
+          }
+        }
+      }
+    },
+    "请同时填写 CF-Access-Client-Id 和 CF-Access-Client-Secret，或全部留空": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أدخل كلاً من CF-Access-Client-Id وCF-Access-Client-Secret، أو اتركهما فارغين"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib sowohl CF-Access-Client-Id als auch CF-Access-Client-Secret ein oder lass beide leer"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter both CF-Access-Client-Id and CF-Access-Client-Secret, or leave both blank"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduce tanto CF-Access-Client-Id como CF-Access-Client-Secret, o deja ambos vacíos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez CF-Access-Client-Id et CF-Access-Client-Secret, ou laissez les deux vides"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הזן גם CF-Access-Client-Id וגם CF-Access-Client-Secret, או השאר את שניהם ריקים"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isi CF-Access-Client-Id dan CF-Access-Client-Secret, atau biarkan keduanya kosong"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci sia CF-Access-Client-Id sia CF-Access-Client-Secret, oppure lasciali entrambi vuoti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CF-Access-Client-Id と CF-Access-Client-Secret の両方を入力するか、両方とも空欄にしてください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CF-Access-Client-Id와 CF-Access-Client-Secret을 모두 입력하거나 모두 비워 두세요"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isi kedua-dua CF-Access-Client-Id dan CF-Access-Client-Secret, atau biarkan kedua-duanya kosong"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wpisz zarówno CF-Access-Client-Id, jak i CF-Access-Client-Secret, albo pozostaw oba pola puste"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preencha CF-Access-Client-Id e CF-Access-Client-Secret, ou deixe ambos em branco"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заполните оба поля CF-Access-Client-Id и CF-Access-Client-Secret или оставьте оба пустыми"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กรุณากรอกทั้ง CF-Access-Client-Id และ CF-Access-Client-Secret หรือเว้นว่างไว้ทั้งคู่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hem CF-Access-Client-Id hem de CF-Access-Client-Secret alanını doldurun veya ikisini de boş bırakın"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заповніть обидва поля CF-Access-Client-Id і CF-Access-Client-Secret або залиште обидва порожніми"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vui lòng nhập cả CF-Access-Client-Id và CF-Access-Client-Secret, hoặc để trống cả hai"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请同时填写 CF-Access-Client-Id 和 CF-Access-Client-Secret，或全部留空"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請同時填寫 CF-Access-Client-Id 和 CF-Access-Client-Secret，或全部留空"
+          }
+        }
+      }
+    },
+    "Cloudflare Access 鉴权失败": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فشل مصادقة Cloudflare Access"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access-Auth fehlgeschlagen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access Auth Failed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fallo de auth de Cloudflare Access"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec d'auth Cloudflare Access"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אימות Cloudflare Access נכשל"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autentikasi Cloudflare Access gagal"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autenticazione Cloudflare Access non riuscita"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access 認証失敗"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access 인증 실패"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengesahan Cloudflare Access gagal"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Błąd uwierzytelniania Cloudflare Access"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falha de auth Cloudflare Access"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ошибка авторизации Cloudflare Access"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การยืนยันตัวตน Cloudflare Access ล้มเหลว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access Kimlik Doğrulama Hatası"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Помилка автентифікації Cloudflare Access"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xác thực Cloudflare Access thất bại"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access 鉴权失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access 驗證失敗"
+          }
+        }
+      }
+    },
+    "Cloudflare Access 鉴权未通过": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فشلت مصادقة Cloudflare Access"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access-Authentifizierung fehlgeschlagen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access Authentication Failed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error de autenticación de Cloudflare Access"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de l'authentification Cloudflare Access"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אימות Cloudflare Access נכשל"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autentikasi Cloudflare Access Tidak Lolos"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autenticazione Cloudflare Access non riuscita"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access の認証に失敗しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access 인증에 실패했습니다"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengesahan Cloudflare Access Gagal"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uwierzytelnianie Cloudflare Access nie powiodło się"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falha na autenticação do Cloudflare Access"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Авторизация Cloudflare Access не пройдена"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การยืนยันตัวตน Cloudflare Access ไม่ผ่าน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access Kimlik Doğrulaması Başarısız"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автентифікація Cloudflare Access не пройдена"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xác thực Cloudflare Access không thành công"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access 鉴权未通过"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access 驗證未通過"
+          }
+        }
+      }
+    },
+    "自定义域名已启用 Cloudflare Access 保护，本次请求被边缘层拦截（非 Multigravity 设备配对失效）。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نطاقك المخصص محمي بواسطة Cloudflare Access وتم رفض الطلب عند الحافة (اقتران جهاز Multigravity لا يزال صالحًا)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine benutzerdefinierte Domain ist durch Cloudflare Access geschützt und die Anfrage wurde am Edge blockiert (die Multigravity-Gerätekopplung ist weiterhin gültig)."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your custom domain is protected by Cloudflare Access and the request was blocked at the edge (your Multigravity device pairing is still valid)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu dominio personalizado está protegido por Cloudflare Access y la solicitud fue bloqueada en el borde (el emparejamiento de Multigravity sigue activo)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre domaine personnalisé est protégé par Cloudflare Access et la requête a été bloquée en périphérie (l'appairage Multigravity reste valide)."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הדומיין המותאם אישית שלך מוגן על ידי Cloudflare Access והבקשה נחסמה בקצה הרשת (צימוד המכשיר ב-Multigravity עדיין תקף)."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domain kustom Anda dilindungi oleh Cloudflare Access dan permintaan diblokir di tepi jaringan (bukan karena pasangan perangkat Multigravity kedaluwarsa)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il dominio personalizzato è protetto da Cloudflare Access e la richiesta è stata bloccata sull'edge (l'abbinamento del dispositivo Multigravity è ancora valido)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カスタムドメインは Cloudflare Access で保護されており、リクエストがエッジ層で拒否されました（Multigravity のデバイスペアリングは無効になっていません）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용자 지정 도메인이 Cloudflare Access로 보호되어 요청이 엣지에서 차단되었습니다(Multigravity 기기 페어링 만료가 아닙니다)."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domain tersuai anda dilindungi oleh Cloudflare Access dan permintaan telah disekat di lapisan tepi (gandingan peranti Multigravity masih sah)."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Twoja domena niestandardowa jest chroniona przez Cloudflare Access i żądanie zostało zablokowane na brzegu sieci (parowanie urządzenia Multigravity jest nadal ważne)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu domínio personalizado está protegido pelo Cloudflare Access e a solicitação foi bloqueada na borda (o pareamento do Multigravity continua válido)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пользовательский домен защищён Cloudflare Access, и запрос был отклонён на границе сети (сопряжение устройства Multigravity не сброшено)."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โดเมนกำหนดเองของคุณได้รับการป้องกันด้วย Cloudflare Access และคำขอถูกบล็อกที่ขอบเครือข่าย (ไม่ใช่การจับคู่อุปกรณ์ Multigravity หมดอายุ)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Özel alan adınız Cloudflare Access ile korunuyor ve istek uç katmanda engellendi (Multigravity cihaz eşleşmesi geçerliliğini koruyor)."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш власний домен захищено Cloudflare Access, і запит було заблоковано на межі мережі (сполучення пристрою Multigravity залишається дійсним)."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tên miền tùy chỉnh được bảo vệ bởi Cloudflare Access và yêu cầu đã bị chặn ở lớp biên (không phải lỗi mất ghép nối thiết bị Multigravity)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义域名已启用 Cloudflare Access 保护，本次请求被边缘层拦截（非 Multigravity 设备配对失效）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自訂網域已啟用 Cloudflare Access 保護，本次請求被邊緣層攔截（非 Multigravity 裝置配對失效）。"
+          }
+        }
+      }
+    },
+    "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انتقل إلى الإعدادات ← الشبكة ← مخصص ← Cloudflare Access للتحقق من CF-Access-Client-Id وClient-Secret أو تحديثهما"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gehe zu Einstellungen → Netzwerk → Benutzerdefiniert → Cloudflare Access, um CF-Access-Client-Id und Client-Secret zu prüfen oder zu aktualisieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to Settings → Network → Custom → Cloudflare Access to verify or update CF-Access-Client-Id and Client-Secret"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ve a Ajustes → Red → Personalizado → Cloudflare Access para verificar o actualizar CF-Access-Client-Id y Client-Secret"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allez dans Réglages → Réseau → Personnalisé → Cloudflare Access pour vérifier ou mettre à jour CF-Access-Client-Id et Client-Secret"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עבור אל הגדרות ← רשת ← מותאם אישית ← Cloudflare Access כדי לבדוק או לעדכן את CF-Access-Client-Id ו-Client-Secret"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Pengaturan → Jaringan → Kustom → Cloudflare Access untuk memeriksa atau memperbarui CF-Access-Client-Id dan Client-Secret"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai su Impostazioni → Rete → Personalizzato → Cloudflare Access per verificare o aggiornare CF-Access-Client-Id e Client-Secret"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「設定 → ネットワーク → カスタム → Cloudflare Access」で CF-Access-Client-Id と Client-Secret を確認または更新してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정 → 네트워크 → 사용자 지정 → Cloudflare Access에서 CF-Access-Client-Id와 Client-Secret을 확인하거나 업데이트하세요"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pergi ke Tetapan → Rangkaian → Tersuai → Cloudflare Access untuk menyemak atau mengemas kini CF-Access-Client-Id dan Client-Secret"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przejdź do Ustawienia → Sieć → Niestandardowe → Cloudflare Access, aby sprawdzić lub zaktualizować CF-Access-Client-Id i Client-Secret"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acesse Ajustes → Rede → Personalizado → Cloudflare Access para verificar ou atualizar CF-Access-Client-Id e Client-Secret"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте «Настройки → Сеть → Пользовательский → Cloudflare Access», чтобы проверить или обновить CF-Access-Client-Id и Client-Secret"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไปที่ การตั้งค่า → เครือข่าย → กำหนดเอง → Cloudflare Access เพื่อตรวจสอบหรืออัปเดต CF-Access-Client-Id และ Client-Secret"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CF-Access-Client-Id ve Client-Secret bilgilerini doğrulamak veya güncellemek için Ayarlar → Ağ → Özel → Cloudflare Access bölümüne gidin"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перейдіть до Налаштування → Мережа → Власний → Cloudflare Access, щоб перевірити або оновити CF-Access-Client-Id і Client-Secret"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vào Cài đặt → Mạng → Tùy chỉnh → Cloudflare Access để kiểm tra hoặc cập nhật CF-Access-Client-Id và Client-Secret"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往「設定 → 網路 → 自訂 → Cloudflare Access」核對或更新 CF-Access-Client-Id 與 Client-Secret"
+          }
+        }
+      }
+    },
+    "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تأكد من أن سياسة Cloudflare Zero Trust Access تسمح برمز Service Token هذا (قد يظهر الرمز المنتهي ورفض السياسة بنفس الخطأ)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bestätige, dass die Cloudflare Zero Trust Access Policy dieses Service Token zulässt (abgelaufene Tokens und Richtlinien-Ablehnungen können identisch aussehen)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm your Cloudflare Zero Trust Access Policy allows this Service Token (expired tokens and policy denials may look identical)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirma que la Access Policy de Cloudflare Zero Trust permite este Service Token (un token caducado y un bloqueo de política pueden mostrar el mismo error)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez que votre politique Cloudflare Zero Trust Access autorise ce Service Token (un jeton expiré et un refus de politique peuvent renvoyer la même erreur)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ודא שמדיניות Cloudflare Zero Trust Access מתירה את ה-Service Token הזה (טוקן שפג תוקפו ודחיית מדיניות עשויים להיראות זהים)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pastikan Access Policy Cloudflare Zero Trust mengizinkan Service Token ini (token kedaluwarsa dan penolakan kebijakan dapat menampilkan kesalahan yang sama)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferma che la Access Policy di Cloudflare Zero Trust consenta questo Service Token (token scaduti e rifiuti di policy possono produrre lo stesso errore)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Zero Trust の Access Policy でこの Service Token が許可されているか確認してください（期限切れとポリシー拒否は同じエラーになる場合があります）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Zero Trust Access Policy에서 이 Service Token이 허용되어 있는지 확인하세요(만료와 정책 거부가 동일한 오류로 표시될 수 있습니다)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pastikan Access Policy Cloudflare Zero Trust membenarkan Service Token ini (token tamat tempoh dan penolakan dasar mungkin menunjukkan ralat yang sama)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upewnij się, że polityka Cloudflare Zero Trust Access zezwala na ten Service Token (wygasły token i odrzucenie polityki mogą zwracać ten sam błąd)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirme que a Access Policy do Cloudflare Zero Trust permite este Service Token (tokens expirados e bloqueios de política podem gerar o mesmo erro)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Убедитесь, что политика доступа Cloudflare Zero Trust разрешает этот Service Token (истёкший токен и отказ политики могут выглядеть одинаково)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตรวจสอบว่า Access Policy ของ Cloudflare Zero Trust อนุญาต Service Token นี้แล้ว (โทเค็นหมดอายุและการปฏิเสธจากนโยบายอาจแสดงข้อผิดพลาดเหมือนกัน)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Zero Trust Access Policy ayarlarının bu Service Token'a izin verdiğini doğrulayın (süresi dolmuş belirteç ve politika reddi aynı hatayı verebilir)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переконайтеся, що політика доступу Cloudflare Zero Trust дозволяє цей Service Token (прострочений токен і відмова політики можуть виглядати однаково)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xác nhận Access Policy trên Cloudflare Zero Trust cho phép Service Token này (token hết hạn và từ chối chính sách có thể trả về cùng một lỗi)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認 Cloudflare Zero Trust 的 Access Policy 已放行該 Service Token（失效或策略拒絕可能表現為相同報錯）"
+          }
+        }
+      }
+    },
+    "若与电脑在同一局域网，可先切回局域网直连或点击重试": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إذا كنت على نفس الشبكة المحلية مع جهاز الكمبيوتر، فارجع إلى الاتصال المحلي LAN أو اضغط على إعادة المحاولة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn du im selben LAN wie dein Computer bist, wechsle auf lokale LAN-Verbindung oder tippe auf Erneut versuchen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If you are on the same LAN as your computer, switch back to local LAN or tap Retry"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si estás en la misma red LAN que tu ordenador, cambia a conexión LAN local o pulsa Reintentar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si vous êtes sur le même réseau local que votre ordinateur, revenez à la connexion LAN locale ou appuyez sur Réessayer"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אם אתה באותה רשת מקומית כמו המחשב, חזור לחיבור LAN מקומי או הקש על נסה שוב"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika berada di jaringan LAN yang sama dengan komputer, beralihlah ke koneksi LAN lokal atau ketuk Coba lagi"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se sei sulla stessa rete LAN del computer, torna alla connessione LAN locale o tocca Riprova"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パソコンと同じ LAN 内にいる場合は、LAN 直結に切り替えるか「再試行」をタップしてください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터와 같은 LAN에 있다면 로컬 LAN 연결로 전환하거나 다시 시도하세요"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika anda berada dalam rangkaian LAN yang sama dengan komputer, tukar kembali ke sambungan LAN tempatan atau ketik Cuba semula"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeśli jesteś w tej samej sieci LAN co komputer, przełącz się na połączenie lokalne LAN lub stuknij Ponów"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se estiver na mesma rede LAN que o computador, volte para a conexão LAN local ou toque em Tentar novamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если вы в одной локальной сети с компьютером, переключитесь на прямое LAN-подключение или нажмите «Повторить»"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หากอยู่ในเครือข่าย LAN เดียวกับคอมพิวเตอร์ ให้สลับกลับไปเชื่อมต่อ LAN โดยตรงหรือแตะลองใหม่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarınızla aynı yerel ağdaysanız yerel LAN bağlantısına dönün veya Yeniden Dene'ye dokunun"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Якщо ви в одній локальній мережі з комп'ютером, перемкніться на локальне LAN-з'єднання або натисніть Повторити"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nếu đang ở cùng mạng LAN với máy tính, hãy chuyển lại kết nối LAN trực tiếp hoặc nhấn Thử lại"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若与电脑在同一局域网，可先切回局域网直连或点击重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若與電腦在同一區域網路，可先切回區域網路直連或點擊重試"
+          }
+        }
+      }
+    },
+    "Cloudflare Access 鉴权未通过（HTTP %lld）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فشلت مصادقة Cloudflare Access (HTTP %lld). يرجى التحقق من صحة وصلاحية CF-Access-Client-Id وClient-Secret، وتأكيد سماح Access Policy برمز Service Token هذا."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access-Authentifizierung fehlgeschlagen (HTTP %lld). Prüfe, ob CF-Access-Client-Id und Client-Secret korrekt und nicht abgelaufen sind und ob deine Access Policy dieses Service Token zulässt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access authentication failed (HTTP %lld). Please check that CF-Access-Client-Id and Client-Secret are correct and not expired, and confirm your Access Policy allows this Service Token."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error de autenticación de Cloudflare Access (HTTP %lld). Verifica que CF-Access-Client-Id y Client-Secret sean correctos y estén vigentes, y confirma que la Access Policy permita este Service Token."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de l'authentification Cloudflare Access (HTTP %lld). Vérifiez que CF-Access-Client-Id et Client-Secret sont corrects et valides, et que votre Access Policy autorise ce Service Token."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אימות Cloudflare Access נכשל (HTTP %lld). בדוק ש-CF-Access-Client-Id ו-Client-Secret נכונים ולא פג תוקפם, וודא ש-Access Policy מתיר את ה-Service Token הזה."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autentikasi Cloudflare Access gagal (HTTP %lld). Periksa apakah CF-Access-Client-Id dan Client-Secret sudah benar dan belum kedaluwarsa, serta pastikan Access Policy mengizinkan Service Token ini."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autenticazione Cloudflare Access non riuscita (HTTP %lld). Verifica che CF-Access-Client-Id e Client-Secret siano corretti e non scaduti e che la Access Policy consenta questo Service Token."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access の認証に失敗しました（HTTP %lld）。CF-Access-Client-Id と Client-Secret が正しく有効期限内であること、および Access Policy でこの Service Token が許可されていることを確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access 인증에 실패했습니다(HTTP %lld). CF-Access-Client-Id와 Client-Secret이 올바르고 만료되지 않았는지, Access Policy에서 이 Service Token을 허용하는지 확인하세요."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengesahan Cloudflare Access gagal (HTTP %lld). Sila semak sama ada CF-Access-Client-Id dan Client-Secret adalah betul dan belum tamat tempoh, serta pastikan Access Policy membenarkan Service Token ini."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uwierzytelnianie Cloudflare Access nie powiodło się (HTTP %lld). Sprawdź, czy CF-Access-Client-Id i Client-Secret są poprawne i ważne oraz czy Access Policy zezwala na ten Service Token."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falha na autenticação do Cloudflare Access (HTTP %lld). Verifique se CF-Access-Client-Id e Client-Secret estão corretos e válidos, e confirme que a Access Policy permite este Service Token."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ошибка авторизации Cloudflare Access (HTTP %lld). Проверьте правильность и срок действия CF-Access-Client-Id и Client-Secret и убедитесь, что Access Policy разрешает этот Service Token."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การยืนยันตัวตน Cloudflare Access ไม่ผ่าน (HTTP %lld) โปรดตรวจสอบว่า CF-Access-Client-Id และ Client-Secret ถูกต้องและยังไม่หมดอายุ รวมถึงตรวจสอบว่า Access Policy อนุญาต Service Token นี้แล้ว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access kimlik doğrulaması başarısız oldu (HTTP %lld). CF-Access-Client-Id ve Client-Secret değerlerinin doğru ve geçerli olduğunu, Access Policy'nin bu Service Token'a izin verdiğini kontrol edin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Помилка автентифікації Cloudflare Access (HTTP %lld). Перевірте правильність і термін дії CF-Access-Client-Id та Client-Secret і переконайтеся, що Access Policy дозволяє цей Service Token."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xác thực Cloudflare Access thất bại (HTTP %lld). Vui lòng kiểm tra CF-Access-Client-Id và Client-Secret có đúng và còn hạn không, đồng thời xác nhận Access Policy cho phép Service Token này."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access 鉴权未通过（HTTP %lld）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access 驗證未通過（HTTP %lld）。請檢查 CF-Access-Client-Id 與 Client-Secret 是否正確、未過期，並確認 Access Policy 已放行該 Service Token。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -11,6 +11,10 @@ public struct ManualPairingSheet: View {
     @State private var port: String = "58900"
     @State private var code: String = ""
     @State private var ssl: Bool = false
+    @State private var cfAccessExpanded: Bool = false
+    @State private var cfAccessClientId: String = ""
+    @State private var cfAccessClientSecret: String = ""
+    @State private var cfAccessSecretVisible: Bool = false
     @State private var parsedPairingInfo: PairingInfo? = nil
     @State private var parsedSnapshot: (host: String, port: String, code: String, ssl: Bool)? = nil
     @State private var errorMessage: String? = nil
@@ -208,6 +212,110 @@ public struct ManualPairingSheet: View {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .stroke(Color.primary.opacity(0.08), lineWidth: 1)
                     )
+
+                    if let cfOrigin = effectiveManualCFOrigin {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    cfAccessExpanded.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: hasFilledCFAccess ? "lock.shield.fill" : "lock.shield")
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundColor(hasFilledCFAccess ? .teal : .secondary)
+                                    Text("Cloudflare Access")
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundColor(.primary)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 8)
+                                    Text(hasFilledCFAccess ? String(localized: "已填写") : String(localized: "可选"))
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundColor(hasFilledCFAccess ? .teal : .secondary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 2.5)
+                                        .background(
+                                            Capsule()
+                                                .fill(hasFilledCFAccess ? Color.teal.opacity(0.14) : Color.secondary.opacity(0.12))
+                                        )
+                                    AccordionChevronImage(isExpanded: cfAccessExpanded, size: 10, weight: .semibold)
+                                        .foregroundColor(.secondary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if cfAccessExpanded {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("CF-Access-Client-Id")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(.secondary)
+                                        TextField("xxxxxxxx.access", text: $cfAccessClientId)
+                                            .font(.system(size: 13.5, design: .monospaced))
+                                            .textInputAutocapitalization(.never)
+                                            .autocorrectionDisabled()
+                                            .environment(\.layoutDirection, .leftToRight)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 9)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                    .fill(Color.primary.opacity(0.06))
+                                            )
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("CF-Access-Client-Secret")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(.secondary)
+                                        HStack(spacing: 6) {
+                                            Group {
+                                                if cfAccessSecretVisible {
+                                                    TextField("••••••••••••••••", text: $cfAccessClientSecret)
+                                                } else {
+                                                    SecureField("••••••••••••••••", text: $cfAccessClientSecret)
+                                                }
+                                            }
+                                            .font(.system(size: 13.5, design: .monospaced))
+                                            .textInputAutocapitalization(.never)
+                                            .autocorrectionDisabled()
+                                            .environment(\.layoutDirection, .leftToRight)
+
+                                            Button {
+                                                cfAccessSecretVisible.toggle()
+                                            } label: {
+                                                Image(systemName: cfAccessSecretVisible ? "eye.slash" : "eye")
+                                                    .font(.system(size: 13))
+                                                    .foregroundColor(.secondary)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 9)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(Color.primary.opacity(0.06))
+                                        )
+                                    }
+
+                                    Text("仅向 \(cfOrigin) 携带 · 存入钥匙串")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(.ultraThinMaterial)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(hasFilledCFAccess ? Color.teal.opacity(0.35) : Color.primary.opacity(0.08), lineWidth: 1)
+                        )
+                    }
                     
                     // Submit button
                     Button(action: submitManualPairing) {
@@ -266,6 +374,24 @@ public struct ManualPairingSheet: View {
         !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var effectiveManualCFOrigin: String? {
+        let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedHost.isEmpty else { return nil }
+        let parsedPort = Int(port.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 58900
+        let preview = PairingInfo.fromManualInput(
+            rawHost: trimmedHost,
+            rawPort: parsedPort,
+            rawCode: "0",
+            ssl: ssl
+        )
+        return CloudflareAccessAuth.displayOrigin(from: preview.serverBaseURL)
+    }
+
+    private var hasFilledCFAccess: Bool {
+        CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId) != nil
+            && CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret) != nil
+    }
+
     private func handlePastedPayloads(_ strings: [String]) {
         let combined = strings.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !combined.isEmpty,
@@ -318,6 +444,13 @@ public struct ManualPairingSheet: View {
             return
         }
         
+        let cleanCfId = effectiveManualCFOrigin != nil ? CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId) : nil
+        let cleanCfSecret = effectiveManualCFOrigin != nil ? CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret) : nil
+        if (cleanCfId == nil) != (cleanCfSecret == nil) {
+            errorMessage = String(localized: "请同时填写 CF-Access-Client-Id 和 CF-Access-Client-Secret，或全部留空")
+            return
+        }
+        
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
 
         // Preserve full parsed PairingInfo (including E2EE public key `pk` and LAN/relay endpoints)
@@ -328,8 +461,11 @@ public struct ManualPairingSheet: View {
            String(parsedPort) == snap.port,
            trimmedCode == snap.code,
            ssl == snap.ssl {
+            let finalInfo = (cleanCfId != nil && cleanCfSecret != nil)
+                ? parsed.withCloudflareAccessCredentials(clientId: cleanCfId, clientSecret: cleanCfSecret)
+                : parsed
             dismiss()
-            onPair(parsed)
+            onPair(finalInfo)
             return
         }
         
@@ -337,7 +473,9 @@ public struct ManualPairingSheet: View {
             rawHost: trimmedHost,
             rawPort: parsedPort,
             rawCode: trimmedCode,
-            ssl: ssl
+            ssl: ssl,
+            cfAccessClientId: cleanCfId,
+            cfAccessClientSecret: cleanCfSecret
         )
         
         dismiss()

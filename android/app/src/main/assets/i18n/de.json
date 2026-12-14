@@ -3258,5 +3258,20 @@
   "确认更新并重启「%s」的 Antigravity？": "Antigravity auf „%s“ aktualisieren und neu starten?",
   "确认更新并重启「%s」的 mgy 网关？": "mgy-Gateway auf „%s“ aktualisieren und neu starten?",
   "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": "„%s“ lädt das neueste mgy-Gateway, prüft es und startet neu. Die Verbindung auf dem iPhone wird kurz unterbrochen und automatisch wiederhergestellt.",
-  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity auf \"%s\" wird während des Updates kurz neu gestartet; das mobile Gateway verbindet sich danach automatisch wieder."
+  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity auf \"%s\" wird während des Updates kurz neu gestartet; das mobile Gateway verbindet sich danach automatisch wieder.",
+  "可选": "Optional",
+  "已填写": "Ausgefüllt",
+  "保存凭据": "Zugangsdaten speichern",
+  "清除凭据": "Zugangsdaten löschen",
+  "已保存 Cloudflare Access 凭据": "Cloudflare Access-Zugangsdaten gespeichert",
+  "已清除 Cloudflare Access 凭据": "Cloudflare Access-Zugangsdaten gelöscht",
+  "仅向 %s 携带 · 加密存储": "Wird nur an %s gesendet · Verschlüsselt gespeichert",
+  "请同时填写 CF-Access-Client-Id 和 CF-Access-Client-Secret，或全部留空": "Gib sowohl CF-Access-Client-Id als auch CF-Access-Client-Secret ein oder lass beide leer",
+  "Cloudflare Access 鉴权失败": "Cloudflare Access-Auth fehlgeschlagen",
+  "Cloudflare Access 鉴权未通过": "Cloudflare Access-Authentifizierung fehlgeschlagen",
+  "自定义域名已启用 Cloudflare Access 保护，本次请求被边缘层拦截（非 Multigravity 设备配对失效）。": "Deine benutzerdefinierte Domain ist durch Cloudflare Access geschützt und die Anfrage wurde am Edge blockiert (die Multigravity-Gerätekopplung ist weiterhin gültig).",
+  "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret": "Gehe zu Einstellungen → Netzwerk → Benutzerdefiniert → Cloudflare Access, um CF-Access-Client-Id und Client-Secret zu prüfen oder zu aktualisieren",
+  "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）": "Bestätige, dass die Cloudflare Zero Trust Access Policy dieses Service Token zulässt (abgelaufene Tokens und Richtlinien-Ablehnungen können identisch aussehen)",
+  "若与电脑在同一局域网，可先切回局域网直连或点击重试": "Wenn du im selben LAN wie dein Computer bist, wechsle auf lokale LAN-Verbindung oder tippe auf Erneut versuchen",
+  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "Cloudflare Access-Authentifizierung fehlgeschlagen (HTTP %d). Prüfe, ob CF-Access-Client-Id und Client-Secret korrekt und nicht abgelaufen sind und ob deine Access Policy dieses Service Token zulässt."
 }

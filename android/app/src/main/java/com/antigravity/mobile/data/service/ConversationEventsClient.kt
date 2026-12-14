@@ -522,6 +522,14 @@ class ConversationEventsClient(
                         return
                     }
                 }
+                val isCfAccessBlocked = response != null && CloudflareAccessAuth.isCloudflareAccessRejection(response)
+                if (isCfAccessBlocked) {
+                    Log.w("ConvEvents", "Cloudflare Access rejected events WebSocket upgrade (http=$httpCode)")
+                    attemptNotifiedRouteProbe.set(true)
+                    onRelayUnavailable?.invoke()
+                    done.complete(SessionOutcome.FAILED_OR_PREMATURE)
+                    return
+                }
                 if (httpCode == 401 || httpCode == 403) {
                     done.complete(SessionOutcome.AUTH_REJECTED)
                     return

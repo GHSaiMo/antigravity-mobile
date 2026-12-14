@@ -51,7 +51,7 @@ extension APIClient {
         }
         guard (200...299).contains(http.statusCode) else {
             if http.statusCode == 401 {
-                postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data)
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data, response: http)
             }
             if let upstreamErr = APIError.upstreamUnavailableIfMatched(statusCode: http.statusCode, headers: http.allHeaderFields, data: data) {
                 throw upstreamErr
@@ -101,7 +101,7 @@ extension APIClient {
         }
         guard (200...299).contains(http.statusCode) else {
             if http.statusCode == 401 {
-                postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data)
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data, response: http)
             }
             if let upstreamErr = APIError.upstreamUnavailableIfMatched(statusCode: http.statusCode, headers: http.allHeaderFields, data: data) {
                 throw upstreamErr

@@ -3258,5 +3258,20 @@
   "确认更新并重启「%s」的 Antigravity？": "Update and restart Antigravity on \"%s\"?",
   "确认更新并重启「%s」的 mgy 网关？": "Update and restart mgy Gateway on \"%s\"?",
   "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。": "\"%s\" will download, verify, and restart mgy Gateway. Mobile connection will briefly reconnect automatically.",
-  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity on \"%s\" will briefly restart during the update, and the mobile gateway will reconnect automatically."
+  "更新期间「%s」上的 Antigravity 将短暂重启，移动端网关会在重启完成后自动重连。": "Antigravity on \"%s\" will briefly restart during the update, and the mobile gateway will reconnect automatically.",
+  "可选": "Optional",
+  "已填写": "Entered",
+  "保存凭据": "Save Credentials",
+  "清除凭据": "Clear Credentials",
+  "已保存 Cloudflare Access 凭据": "Cloudflare Access credentials saved",
+  "已清除 Cloudflare Access 凭据": "Cloudflare Access credentials cleared",
+  "仅向 %s 携带 · 加密存储": "Sent only to %s · Stored encrypted",
+  "请同时填写 CF-Access-Client-Id 和 CF-Access-Client-Secret，或全部留空": "Enter both CF-Access-Client-Id and CF-Access-Client-Secret, or leave both blank",
+  "Cloudflare Access 鉴权失败": "Cloudflare Access Auth Failed",
+  "Cloudflare Access 鉴权未通过": "Cloudflare Access Authentication Failed",
+  "自定义域名已启用 Cloudflare Access 保护，本次请求被边缘层拦截（非 Multigravity 设备配对失效）。": "Your custom domain is protected by Cloudflare Access and the request was blocked at the edge (your Multigravity device pairing is still valid).",
+  "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret": "Go to Settings → Network → Custom → Cloudflare Access to verify or update CF-Access-Client-Id and Client-Secret",
+  "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）": "Confirm your Cloudflare Zero Trust Access Policy allows this Service Token (expired tokens and policy denials may look identical)",
+  "若与电脑在同一局域网，可先切回局域网直连或点击重试": "If you are on the same LAN as your computer, switch back to local LAN or tap Retry",
+  "Cloudflare Access 鉴权未通过（HTTP %d）。请检查 CF-Access-Client-Id 与 Client-Secret 是否正确、未过期，并确认 Access Policy 已放行该 Service Token。": "Cloudflare Access authentication failed (HTTP %d). Please check that CF-Access-Client-Id and Client-Secret are correct and not expired, and confirm your Access Policy allows this Service Token."
 }

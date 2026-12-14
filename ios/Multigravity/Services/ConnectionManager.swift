@@ -1059,12 +1059,15 @@ public final class ConnectionManager {
                     gatewayId: gatewayId
                 )
             } else {
+                let errMsg = CloudflareAccessAuth.isCloudflareAccessRejection(response: httpResponse, data: data)
+                    ? String(localized: "Cloudflare Access 鉴权失败")
+                    : "HTTP \(httpResponse.statusCode)"
                 return EndpointHealthStatus(
                     id: urlString,
                     urlString: urlString,
                     isReachable: false,
                     latencyMs: elapsedMs,
-                    errorMessage: "HTTP \(httpResponse.statusCode)"
+                    errorMessage: errMsg
                 )
             }
         } catch {

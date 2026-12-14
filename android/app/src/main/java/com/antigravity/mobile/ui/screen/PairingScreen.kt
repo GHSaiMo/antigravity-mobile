@@ -18,10 +18,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowCircleDown
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,14 +38,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.antigravity.mobile.R
 import com.antigravity.mobile.data.model.PairingInfo
+import com.antigravity.mobile.data.service.CloudflareAccessAuth
 import com.antigravity.mobile.data.service.QrBitmapDecoder
 import com.antigravity.mobile.data.service.QrImageDecodeOutcome
 import kotlinx.coroutines.Dispatchers
@@ -256,6 +266,10 @@ fun ManualPairingBottomSheet(
     var parsedPortSnapshot by remember { mutableStateOf("") }
     var parsedCodeSnapshot by remember { mutableStateOf("") }
     var parsedSslSnapshot by remember { mutableStateOf(false) }
+    var cfAccessExpanded by remember { mutableStateOf(false) }
+    var cfAccessClientId by remember { mutableStateOf("") }
+    var cfAccessClientSecret by remember { mutableStateOf("") }
+    var cfAccessSecretVisible by remember { mutableStateOf(false) }
 
     fun tryPopulateFromUri(raw: String): Boolean {
         if (PairingInfo.extractPairingUri(raw) == null) return false
@@ -557,11 +571,170 @@ fun ManualPairingBottomSheet(
                     )
                 }
 
+                val effectiveManualCfOrigin = remember(host, port, ssl) {
+                    val trimmedHost = host.trim()
+                    if (trimmedHost.isEmpty()) {
+                        null
+                    } else {
+                        val parsedPort = port.trim().toIntOrNull() ?: 58900
+                        val preview = PairingInfo.fromManualInput(
+                            rawHost = trimmedHost,
+                            rawPort = parsedPort,
+                            rawCode = "0",
+                            ssl = ssl
+                        )
+                        CloudflareAccessAuth.displayOrigin(preview.serverBaseUrl)
+                    }
+                }
+                val hasFilledCfAccess =
+                    CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId) != null &&
+                        CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret) != null
+
+                if (effectiveManualCfOrigin != null) {
+                    val cfTeal = Color(0xFF14B8A6)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceVariant)
+                            .border(
+                                width = 1.dp,
+                                color = if (hasFilledCfAccess) cfTeal.copy(alpha = 0.4f) else colors.border,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { cfAccessExpanded = !cfAccessExpanded },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Security,
+                                contentDescription = null,
+                                tint = if (hasFilledCfAccess) cfTeal else colors.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Cloudflare Access",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (hasFilledCfAccess) cfTeal.copy(alpha = 0.14f) else colors.textSecondary.copy(alpha = 0.12f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = if (hasFilledCfAccess) "已填写".loc else "可选".loc,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (hasFilledCfAccess) cfTeal else colors.textSecondary
+                                )
+                            }
+                            Icon(
+                                imageVector = if (cfAccessExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        if (cfAccessExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                                    OutlinedTextField(
+                                        value = cfAccessClientId,
+                                        onValueChange = {
+                                            cfAccessClientId = it
+                                            pasteError = null
+                                        },
+                                        label = { Text("CF-Access-Client-Id", color = colors.textSecondary) },
+                                        placeholder = { Text("xxxxxxxx.access", color = colors.textMuted) },
+                                        singleLine = true,
+                                        textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = colors.surface,
+                                            unfocusedContainerColor = colors.surface,
+                                            focusedBorderColor = cfTeal,
+                                            unfocusedBorderColor = colors.border,
+                                            focusedTextColor = colors.textPrimary,
+                                            unfocusedTextColor = colors.textPrimary
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+
+                                CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                                    OutlinedTextField(
+                                        value = cfAccessClientSecret,
+                                        onValueChange = {
+                                            cfAccessClientSecret = it
+                                            pasteError = null
+                                        },
+                                        label = { Text("CF-Access-Client-Secret", color = colors.textSecondary) },
+                                        placeholder = { Text("••••••••••••••••", color = colors.textMuted) },
+                                        singleLine = true,
+                                        visualTransformation = if (cfAccessSecretVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                        trailingIcon = {
+                                            IconButton(onClick = { cfAccessSecretVisible = !cfAccessSecretVisible }) {
+                                                Icon(
+                                                    imageVector = if (cfAccessSecretVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                                    contentDescription = null,
+                                                    tint = colors.textSecondary
+                                                )
+                                            }
+                                        },
+                                        textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = colors.surface,
+                                            unfocusedContainerColor = colors.surface,
+                                            focusedBorderColor = cfTeal,
+                                            unfocusedBorderColor = colors.border,
+                                            focusedTextColor = colors.textPrimary,
+                                            unfocusedTextColor = colors.textPrimary
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+
+                                Text(
+                                    text = "仅向 %s 携带 · 加密存储".loc(effectiveManualCfOrigin),
+                                    fontSize = 11.5.sp,
+                                    color = colors.textSecondary,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Button(
                     onClick = {
                         val trimmedHost = host.trim()
                         val trimmedCode = code.trim()
                         val parsedPort = port.trim().toIntOrNull() ?: 58900
+                        val cleanCfId = if (effectiveManualCfOrigin != null) {
+                            CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientId)
+                        } else null
+                        val cleanCfSecret = if (effectiveManualCfOrigin != null) {
+                            CloudflareAccessAuth.sanitizeHeaderValue(cfAccessClientSecret)
+                        } else null
+                        if ((cleanCfId == null) != (cleanCfSecret == null)) {
+                            haptic.light()
+                            pasteError = "请同时填写 CF-Access-Client-Id 和 CF-Access-Client-Secret，或全部留空".loc
+                            return@Button
+                        }
                         val fullInfo = parsedInfo
                         if (fullInfo != null &&
                             trimmedHost == parsedHostSnapshot &&
@@ -569,7 +742,23 @@ fun ManualPairingBottomSheet(
                             trimmedCode == parsedCodeSnapshot &&
                             ssl == parsedSslSnapshot
                         ) {
-                            onPairInfo(fullInfo)
+                            val finalInfo = if (cleanCfId != null && cleanCfSecret != null) {
+                                fullInfo.withCloudflareAccessCredentials(cleanCfId, cleanCfSecret)
+                            } else {
+                                fullInfo
+                            }
+                            onPairInfo(finalInfo)
+                        } else if (cleanCfId != null && cleanCfSecret != null) {
+                            onPairInfo(
+                                PairingInfo.fromManualInput(
+                                    rawHost = trimmedHost,
+                                    rawPort = parsedPort,
+                                    rawCode = trimmedCode,
+                                    ssl = ssl,
+                                    cfAccessClientId = cleanCfId,
+                                    cfAccessClientSecret = cleanCfSecret
+                                )
+                            )
                         } else {
                             onPairHostAndCode(trimmedHost, parsedPort, trimmedCode, ssl)
                         }

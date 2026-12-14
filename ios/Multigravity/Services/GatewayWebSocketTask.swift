@@ -117,6 +117,12 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                     innerPath += "?\(q)"
                 }
                 var innerHeaders = request.allHTTPHeaderFields ?? [:]
+                for key in Array(innerHeaders.keys) {
+                    let lower = key.lowercased()
+                    if lower == "cf-access-client-id" || lower == "cf-access-client-secret" {
+                        innerHeaders.removeValue(forKey: key)
+                    }
+                }
                 if innerHeaders["Authorization"] == nil && innerHeaders["authorization"] == nil,
                    let tok = KeychainHelper.shared.read(key: .deviceToken), !tok.isEmpty {
                     innerHeaders["Authorization"] = "Bearer \(tok)"
@@ -239,6 +245,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             // Preserve per-task request timeout on the shared URLSession so callers keep their
             // 15s/20s handshake deadlines while reusing TLS session tickets and connections.
             effectiveRequest.timeoutInterval = requestTimeout
+            CloudflareAccessAuth.applyHeaders(to: &effectiveRequest)
             let hub = waitsForConnectivity ? SharedWebSocketSession.waiting : SharedWebSocketSession.immediate
             let task = hub.makeWebSocketTask(with: effectiveRequest)
             self.engine = .urlSession(hub: hub, task: task)
@@ -631,7 +638,17 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
         onAuthRejected?()
     }
 
-    fileprivate func handleHTTPUpgradeStatus(_ statusCode: Int) {
+    fileprivate func handleHTTPUpgradeResponse(_ httpResp: HTTPURLResponse) {
+        let statusCode = httpResp.statusCode
+        if CloudflareAccessAuth.isCloudflareAccessRejection(response: httpResp, data: nil) {
+            DiagnosticLogStore.shared.record(
+                tag: "WS",
+                message: "Cloudflare Access rejected WebSocket upgrade (HTTP \(statusCode)) on \(originalHost ?? "?")",
+                level: "WARN"
+            )
+            onRelayUnavailable?()
+            return
+        }
         if statusCode == 401 || statusCode == 403 {
             onAuthRejected?()
         } else if statusCode == 426, let host = originalHost, !host.isEmpty, E2EECrypto.shared.isReady {
@@ -746,8 +763,8 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
             let owner = removeOwner(for: task)
-            if let httpCode = (task.response as? HTTPURLResponse)?.statusCode {
-                owner?.handleHTTPUpgradeStatus(httpCode)
+            if let httpResp = task.response as? HTTPURLResponse {
+                owner?.handleHTTPUpgradeResponse(httpResp)
             }
             if let error {
                 owner?.notifySessionFailed(error)

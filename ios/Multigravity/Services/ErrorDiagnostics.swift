@@ -12,6 +12,7 @@ public nonisolated struct FriendlyErrorGuide: Identifiable, Sendable, Equatable 
         case protocolMismatch = "protocol_mismatch"
         case policyBlocked = "policy_blocked"
         case fileAccessRestricted = "file_access_restricted"
+        case cfAccessRejected = "cf_access_rejected"
         case authExpired = "auth_expired"
         case notFound = "not_found"
         case payloadTooLarge = "payload_too_large"
@@ -199,6 +200,7 @@ public nonisolated enum ErrorDiagnostics {
         "relay_response_too_large",
         "preview_limit_exceeded",
         "download_limit_exceeded",
+        "cf_access_rejected",
         "cloudflare_1033",
         "unknown_host"
     ]
@@ -767,6 +769,29 @@ public nonisolated enum ErrorDiagnostics {
                 secondaryAction: .retry,
                 technicalDetail: techDetail,
                 showsLinkDiagnostics: false
+            )
+        }
+
+        // 7d. Cloudflare Access Service Token rejected / redirected (HTTP 302 / 403 / edge 401) — classify BEFORE authExpired
+        if code == "cf_access_rejected" ||
+            lower.contains("cf_access_rejected") ||
+            lower.contains("cloudflareaccess.com") ||
+            lower.contains("/cdn-cgi/access/") ||
+            lower.contains("cloudflare access") {
+            return FriendlyErrorGuide(
+                category: .cfAccessRejected,
+                severity: .critical,
+                title: String(localized: "Cloudflare Access 鉴权未通过"),
+                summary: String(localized: "自定义域名已启用 Cloudflare Access 保护，本次请求被边缘层拦截（非 Multigravity 设备配对失效）。"),
+                checks: [
+                    String(localized: "前往「设置 → 网络 → 自定义 → Cloudflare Access」核对或更新 CF-Access-Client-Id 与 Client-Secret"),
+                    String(localized: "确认 Cloudflare Zero Trust 的 Access Policy 已放行该 Service Token（失效或策略拒绝可能表现为相同报错）"),
+                    String(localized: "若与电脑在同一局域网，可先切回局域网直连或点击重试")
+                ],
+                primaryAction: .openSettings,
+                secondaryAction: .retry,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: true
             )
         }
 
@@ -1709,6 +1734,11 @@ public enum LinkDiagnosticRunner {
                     "Verify gateway connectivity with `mgy service status`, `curl -s http://127.0.0.1:58900/healthz`, and `mgy service logs` (for headless CLI mode, run `mgy -cli`)."
                 ]
             }
+        case .cfAccessRejected:
+            return [
+                "The user's custom HTTPS domain is fronted by Cloudflare Access and rejected the edge request (NOT a revoked MGY device token — do NOT run `mgy clear` or re-pair).",
+                "Ask the user to verify or rotate `CF-Access-Client-Id` / `CF-Access-Client-Secret` in Settings -> Network -> Custom -> Cloudflare Access, and confirm their Cloudflare Zero Trust Service Auth policy allows this Service Token."
+            ]
         case .authExpired, .protocolMismatch:
             return [
                 "Check `mgy version` (update via `mgy update` if outdated) and `mgy list` to inspect paired devices and E2EE status.",
@@ -1757,7 +1787,7 @@ public enum LinkDiagnosticRunner {
         var out = input
         let patterns: [(String, String)] = [
             ("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]+", "$1[REDACTED]"),
-            ("(?i)((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device)\\s*:\\s*)[^\\r\\n]+", "$1[REDACTED]"),
+            ("(?i)((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device|CF-Access-Client-Id|CF-Access-Client-Secret)\\s*:\\s*)[^\\r\\n]+", "$1[REDACTED]"),
             ("(?i)([?&]|\\b)(token|t|pk|secret|key|auth|csrf|password|authorization)=([^&\\s,;]+)", "$1$2=[REDACTED]"),
             ("(?i)\\br-[a-f0-9]{6,}\\.", "r-[REDACTED].")
         ]

@@ -692,6 +692,8 @@ class E2eeTransportInterceptor(
         for (i in 0 until original.headers.size) {
             val name = original.headers.name(i)
             if (name.equals("Accept-Encoding", ignoreCase = true)) continue
+            if (name.equals(CloudflareAccessAuth.HEADER_CLIENT_ID, ignoreCase = true)) continue
+            if (name.equals(CloudflareAccessAuth.HEADER_CLIENT_SECRET, ignoreCase = true)) continue
             if (name.equals("Authorization", ignoreCase = true)) hasAuth = true
             headersJson.put(name, original.headers.value(i))
         }
@@ -842,12 +844,15 @@ class E2eeTransportInterceptor(
             .encodedPath("/api/v1/e2ee/rpc")
             .query(null)
             .build()
-        val outerReq = Request.Builder()
+        val outerReqBuilder = Request.Builder()
             .url(outerUrl)
             .header(E2eeCrypto.HEADER_DEVICE_ID, deviceId)
             .header(E2eeCrypto.HEADER_ACCEPT_ENC, E2eeCrypto.SUPPORTED_ENC)
             .post(outerBody)
-            .build()
+        original.tag(E2eeContextTag::class.java)?.let { ctxTag ->
+            outerReqBuilder.tag(E2eeContextTag::class.java, ctxTag)
+        }
+        val outerReq = outerReqBuilder.build()
 
         val outerResp = try {
             chain.proceed(outerReq)
@@ -1349,6 +1354,8 @@ object E2eeWebSocketHelper {
         var hasAuth = false
         for (i in 0 until request.headers.size) {
             val k = request.headers.name(i)
+            if (k.equals(CloudflareAccessAuth.HEADER_CLIENT_ID, ignoreCase = true)) continue
+            if (k.equals(CloudflareAccessAuth.HEADER_CLIENT_SECRET, ignoreCase = true)) continue
             if (k.equals("Authorization", ignoreCase = true)) hasAuth = true
             innerHeaders.put(k, request.headers.value(i))
         }

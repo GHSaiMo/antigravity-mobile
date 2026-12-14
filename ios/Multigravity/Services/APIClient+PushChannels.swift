@@ -163,7 +163,7 @@ public final class ExternalPushChannelsStore {
                 return
             }
             if http.statusCode == 401 {
-                APIClient.shared.postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data)
+                APIClient.shared.postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data, response: http)
             }
             guard (200...299).contains(http.statusCode) else {
                 lastError = extractErrorMessage(from: data, statusCode: http.statusCode, fallback: String(localized: "推送渠道同步失败"))
@@ -325,7 +325,7 @@ public final class ExternalPushChannelsStore {
             let (data, response) = try await NetworkTransport.shared.send(request: request)
             guard let http = response as? HTTPURLResponse else { return .failure(.message(fallbackError)) }
             if http.statusCode == 401 {
-                APIClient.shared.postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data)
+                APIClient.shared.postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data, response: http)
             }
             guard (200...299).contains(http.statusCode) else {
                 return .failure(.message(extractErrorMessage(from: data, statusCode: http.statusCode, fallback: fallbackError)))
