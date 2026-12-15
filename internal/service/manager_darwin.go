@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/securefile"
 )
 
 type darwinManager struct {
@@ -81,12 +82,7 @@ func (m *darwinManager) Install(ctx context.Context, cfg InstallConfig) (Install
 	// Unload any previously bootstrapped agent cleanly before rewriting the plist.
 	m.bootoutBestEffort(ctx)
 
-	tmpPath := m.plistPath + ".tmp"
-	if err := os.WriteFile(tmpPath, []byte(plistContent), 0600); err != nil {
-		return InstallResult{}, fmt.Errorf("write LaunchAgent plist: %w", err)
-	}
-	if err := os.Rename(tmpPath, m.plistPath); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := securefile.WriteFileAtomic(m.plistPath, []byte(plistContent)); err != nil {
 		return InstallResult{}, fmt.Errorf("install LaunchAgent plist: %w", err)
 	}
 

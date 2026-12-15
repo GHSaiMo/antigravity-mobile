@@ -6094,6 +6094,9 @@ func buildRouterWithOptions(
 		},
 		LookupAEAD: authStore.GetDeviceE2EEAEAD,
 		ValidateToken: func(rawToken string) (string, bool) {
+			if adminTok := strings.TrimSpace(auth.GetAdminToken()); adminTok != "" && auth.ConstantTimeTokenEquals(rawToken, adminTok) {
+				return "admin-local", true
+			}
 			dev, ok := authStore.ValidateToken(rawToken)
 			if !ok || dev == nil {
 				return "", false

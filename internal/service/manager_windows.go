@@ -746,9 +746,9 @@ func queryTaskStateByName(ctx context.Context, taskName string) string {
 	}
 
 	// Fallback to the ScheduledTasks cmdlet if COM activation fails in an unusual host environment.
-	escaped := strings.ReplaceAll(name, "'", "''")
+	escaped := escapePowerShellSingleQuoteContent(name)
 	script := fmt.Sprintf("$ProgressPreference = 'SilentlyContinue'; (Get-ScheduledTask -TaskName '%s' -ErrorAction Stop).State.ToString()", escaped)
-	out, err := runHiddenStdout(ctx, 8*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
+	out, err := runHiddenStdout(ctx, 8*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", EncodePowerShellCommand(script))
 	if err != nil {
 		return ""
 	}

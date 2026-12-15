@@ -421,14 +421,24 @@ func EncodePowerShellCommand(script string) string {
 	return base64.StdEncoding.EncodeToString(raw)
 }
 
+// escapePowerShellSingleQuoteContent doubles both ASCII and Unicode single-quote delimiters
+// (U+2018, U+2019, U+201A, U+201B) that Windows PowerShell 5.1 / 7 treat identically to `'`.
+func escapePowerShellSingleQuoteContent(raw string) string {
+	s := strings.TrimSpace(raw)
+	for _, q := range []string{"'", "\u2018", "\u2019", "\u201a", "\u201b"} {
+		s = strings.ReplaceAll(s, q, q+q)
+	}
+	return s
+}
+
 // BuildWindowsTaskGrantUserExecuteACLScript builds a PowerShell script that grants only
 // Read & Execute (0x1200A9 = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, no Write/Modify) on
 // the registered scheduled task to userID's exact Windows SID. This allows a non-elevated
 // LeastPrivilege mgy.exe service process to query and restart its own Admin-registered task
 // during remote self-update without relaxing RunLevel=LeastPrivilege.
 func BuildWindowsTaskGrantUserExecuteACLScript(taskName, userID string) string {
-	escTask := strings.ReplaceAll(strings.TrimSpace(taskName), "'", "''")
-	escUser := strings.ReplaceAll(strings.TrimSpace(userID), "'", "''")
+	escTask := escapePowerShellSingleQuoteContent(taskName)
+	escUser := escapePowerShellSingleQuoteContent(userID)
 	return fmt.Sprintf(
 		"$ProgressPreference = 'SilentlyContinue'\n"+
 			"$ErrorActionPreference = 'Stop'\n"+
@@ -453,7 +463,7 @@ func BuildWindowsTaskGrantUserExecuteACLScript(taskName, userID string) string {
 // "ACCESS_DENIED" on E_ACCESSDENIED (0x80070005), or "NOT_FOUND" when the task is absent
 // so callers can avoid slow fallback retries for genuinely missing tasks.
 func BuildWindowsTaskStateCOMScript(taskName string) string {
-	escaped := strings.ReplaceAll(strings.TrimSpace(taskName), "'", "''")
+	escaped := escapePowerShellSingleQuoteContent(taskName)
 	return fmt.Sprintf(
 		"$ProgressPreference = 'SilentlyContinue'\n"+
 			"$svc = New-Object -ComObject Schedule.Service\n"+

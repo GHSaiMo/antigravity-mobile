@@ -42,13 +42,14 @@ func normalizeRateLimitIP(raw string) string {
 }
 
 // isTrustedOuterProxyHop reports whether the outer HTTP request arrived over a trusted
-// hop (loopback local proxy/cloudflared or authenticated relay_v1 transport) whose
-// forwarding headers may be honored. Direct LAN/private peers are NOT trusted.
+// hop (loopback local proxy/cloudflared or genuine authenticated relay_v1 transport) whose
+// forwarding headers may be honored. Direct LAN/private/external peers (including direct
+// requests wrapped by MGY_FORCE_E2EE=1) are NOT trusted.
 func isTrustedOuterProxyHop(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
-	if IsRelayTransport(r.Context()) {
+	if IsRelayTransport(r.Context()) && !IsForcedE2EEExternalTransport(r.Context()) {
 		return true
 	}
 	peer := outerPeerIP(r.RemoteAddr)
@@ -74,7 +75,7 @@ func extractClientIP(r *http.Request) string {
 		return ""
 	}
 	peer := outerPeerIP(r.RemoteAddr)
-	isRelay := IsRelayTransport(r.Context())
+	isRelay := IsRelayTransport(r.Context()) && !IsForcedE2EEExternalTransport(r.Context())
 
 	if isTrustedOuterProxyHop(r) {
 		cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))

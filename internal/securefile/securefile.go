@@ -89,6 +89,9 @@ func Restrict(path string) error {
 	if fi.IsDir() {
 		return fmt.Errorf("securefile: refusing to restrict directory: %s", cleanPath)
 	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("securefile: refusing to restrict non-regular file: %s", cleanPath)
+	}
 	return restrictExistingFile(cleanPath)
 }
 

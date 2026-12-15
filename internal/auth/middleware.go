@@ -69,10 +69,8 @@ func ExtractTokenWithSource(r *http.Request) (string, TokenSource) {
 		return "", TokenSourceNone
 	}
 
-	isWS := strings.Contains(strings.ToLower(r.Header.Get("Upgrade")), "websocket") ||
-		isWebSocketPath(r.URL.Path)
-	isRawFile := e2ee.IsCanonicalCleanPath(r.URL.Path) &&
-		(strings.HasPrefix(r.URL.Path, "/api/v1/files/raw") || strings.HasPrefix(r.URL.Path, "/api/v1/files/zip-entry"))
+	isWS := isWebSocketQueryAuthAllowed(r)
+	isRawFile := isRawFileQueryAuthAllowed(r)
 	if isWS || isRawFile {
 		token := strings.TrimSpace(r.URL.Query().Get("auth_token"))
 		if token == "" {
@@ -385,12 +383,15 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 		// S9: Support short-lived one-time ticket for WebSocket and raw file requests
 		// to avoid putting long-lived device tokens into URLs/query strings.
 		isCanonicalPath := e2ee.IsCanonicalCleanPath(r.URL.Path)
-		isWS := strings.Contains(strings.ToLower(r.Header.Get("Upgrade")), "websocket") ||
-			isWebSocketPath(r.URL.Path)
-		isRawFile := isCanonicalPath && (strings.HasPrefix(r.URL.Path, "/api/v1/files/raw") || strings.HasPrefix(r.URL.Path, "/api/v1/files/zip-entry"))
+		// Broad signal used ONLY for restrictive WebSocket CSWSH Origin checks on cookies.
+		isWSSignal := isWebSocketSignal(r)
+		// Strict canonical/method/path allowlists for permissive query-credential (?ticket=) auth.
+		isWSQueryAuth := isWebSocketQueryAuthAllowed(r)
+		isRawFileQueryAuth := isRawFileQueryAuthAllowed(r)
 		isSidecarUI := isCanonicalPath && strings.HasPrefix(r.URL.Path, "/gateway/sidecar-ui/")
+		isSidecarTicketAllowed := isSidecarUI && (r.Method == http.MethodGet || r.Method == http.MethodHead)
 
-		if (isWS || isRawFile || isSidecarUI) && r.URL.Query().Get("ticket") != "" {
+		if (isWSQueryAuth || isRawFileQueryAuth || isSidecarTicketAllowed) && r.URL.Query().Get("ticket") != "" {
 			ticket := strings.TrimSpace(r.URL.Query().Get("ticket"))
 			if e2eeDevID != "" {
 				// Inside E2EE RPC, verify ticket ownership BEFORE consuming it so Device A
@@ -429,7 +430,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 		if (!ok || device == nil) && isSidecarUI {
 			if c, err := r.Cookie(SidecarSessionCookieName); err == nil {
 				if sessTok := strings.TrimSpace(c.Value); sessTok != "" {
-					if !CookieWriteCSRFOK(r) || (isWS && !CookieWSOriginOK(r)) {
+					if !CookieWriteCSRFOK(r) || (isWSSignal && !CookieWSOriginOK(r)) {
 						auditWarn("CSRF_REJECTED", "ip", ExtractClientIP(r), "path", r.URL.Path, "origin", r.Header.Get("Origin"))
 						w.Header().Set("Content-Type", "application/json")
 						w.WriteHeader(http.StatusForbidden)
@@ -459,7 +460,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 			// the session cookie, enforce same-origin checks on WebSocket upgrades AND state-changing
 			// HTTP methods — even if a dummy ?token= query parameter is also attached.
 			if source == TokenSourceCookie {
-				if isWS && !CookieWSOriginOK(r) {
+				if isWSSignal && !CookieWSOriginOK(r) {
 					auditWarn("CSRF_REJECTED", "ip", ExtractClientIP(r), "path", r.URL.Path, "origin", r.Header.Get("Origin"))
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusForbidden)
@@ -468,7 +469,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 					})
 					return
 				}
-				if !isWS && !CookieWriteCSRFOK(r) {
+				if !isWSSignal && !CookieWriteCSRFOK(r) {
 					auditWarn("CSRF_REJECTED", "ip", ExtractClientIP(r), "path", r.URL.Path, "origin", r.Header.Get("Origin"))
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusForbidden)
@@ -545,9 +546,10 @@ const (
 	DesktopWorkbenchCSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.gstatic.com https://fonts.googleapis.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https: http:; media-src 'self' data: blob:; connect-src 'self' https: wss: http: ws:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 
 	// EmbedSandboxCSP locks /js/embed_sandbox.html into an opaque sandboxed origin with no
-	// network egress, enabling interactive <agent-embed> and HTML artifact previews inside an
-	// isolated iframe without weakening the parent PWA's strict script-src 'self' policy.
-	EmbedSandboxCSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+	// network egress, enabling interactive <agent-embed> and HTML artifact previews (including
+	// Wasm-backed MCP Apps via 'wasm-unsafe-eval', without enabling JS eval) inside an isolated
+	// iframe without weakening the parent PWA's strict script-src 'self' policy.
+	EmbedSandboxCSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 
 	defaultHSTSValue = "max-age=31536000; includeSubDomains"
 
@@ -707,6 +709,50 @@ func MaxBytesMiddlewareFunc(limitForRequest func(*http.Request) int64, next http
 	})
 }
 
+// isWebSocketSignal reports whether r looks like a WebSocket upgrade request or targets a
+// gateway WebSocket route. Used ONLY for restrictive CSWSH Origin checks on cookie auth.
+func isWebSocketSignal(r *http.Request) bool {
+	if r == nil || r.URL == nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(r.Header.Get("Upgrade")), "websocket") ||
+		isWebSocketPath(r.URL.Path)
+}
+
+// isWebSocketQueryAuthAllowed reports whether r is a canonical GET WebSocket handshake on a
+// known WebSocket route (or sidecar UI sub-route with Upgrade: websocket) where query credentials
+// (?ticket= or deprecated ?token=/?auth_token=) are permitted.
+func isWebSocketQueryAuthAllowed(r *http.Request) bool {
+	if r == nil || r.URL == nil || r.Method != http.MethodGet {
+		return false
+	}
+	path := r.URL.Path
+	if !e2ee.IsCanonicalCleanPath(path) {
+		return false
+	}
+	if isWebSocketPath(path) {
+		return true
+	}
+	return strings.HasPrefix(path, "/gateway/sidecar-ui/") &&
+		strings.Contains(strings.ToLower(r.Header.Get("Upgrade")), "websocket")
+}
+
+// isRawFileQueryAuthAllowed reports whether r is a canonical GET/HEAD request to the raw file or
+// zip-entry download endpoints where browsers cannot attach custom Authorization headers.
+func isRawFileQueryAuthAllowed(r *http.Request) bool {
+	if r == nil || r.URL == nil {
+		return false
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	path := r.URL.Path
+	if !e2ee.IsCanonicalCleanPath(path) {
+		return false
+	}
+	return path == "/api/v1/files/raw" || path == "/api/v1/files/zip-entry"
+}
+
 // isWebSocketPath reports whether path is a gateway WebSocket endpoint that may authenticate with a
 // one-time ticket or query token (browsers cannot set headers on WebSocket connections).
 func isWebSocketPath(path string) bool {
@@ -719,5 +765,6 @@ func isWebSocketPath(path string) bool {
 		path == "/gateway/rpc-mux" ||
 		path == "/gateway/terminal/stream" ||
 		path == "/gateway/audio/dictate" ||
-		strings.HasPrefix(path, "/gateway/cascade/stream")
+		path == "/gateway/cascade/stream" ||
+		strings.HasPrefix(path, "/gateway/cascade/stream/")
 }

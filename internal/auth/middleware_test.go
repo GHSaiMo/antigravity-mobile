@@ -106,13 +106,25 @@ func TestAuthMiddleware_And_Handler(t *testing.T) {
 		t.Fatalf("expected 401 for query token on standard HTTP endpoint, got %d", rr3.Code)
 	}
 
-	// 5b. Access with Query Param on WebSocket Upgrade -> 200 OK (permitted for browser WS)
-	reqWS := httptest.NewRequest(http.MethodGet, "/codeium.cascade.test?auth_token="+pairResp.DeviceToken, nil)
+	// 5b. Spoofed Upgrade: websocket header on non-WS endpoint must be rejected (401),
+	// while genuine WebSocket routes (/gateway/events, /gateway/sidecar-ui/* with Upgrade) succeed.
+	reqSpoofWS := httptest.NewRequest(http.MethodGet, "/codeium.cascade.test?auth_token="+pairResp.DeviceToken, nil)
+	reqSpoofWS.Header.Set("Upgrade", "websocket")
+	rrSpoofWS := httptest.NewRecorder()
+	wrappedRouter.ServeHTTP(rrSpoofWS, reqSpoofWS)
+	if rrSpoofWS.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for query token with spoofed Upgrade header on non-WS route, got %d", rrSpoofWS.Code)
+	}
+
+	mux.HandleFunc("/gateway/events", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	reqWS := httptest.NewRequest(http.MethodGet, "/gateway/events?auth_token="+pairResp.DeviceToken, nil)
 	reqWS.Header.Set("Upgrade", "websocket")
 	rrWS := httptest.NewRecorder()
 	wrappedRouter.ServeHTTP(rrWS, reqWS)
 	if rrWS.Code != http.StatusOK {
-		t.Fatalf("expected 200 for query token on WebSocket upgrade, got %d", rrWS.Code)
+		t.Fatalf("expected 200 for query token on genuine WebSocket route, got %d", rrWS.Code)
 	}
 
 	// 5c. Access with Query Param on /connect-websocket -> 200 OK
@@ -1348,6 +1360,13 @@ func TestSecurityHeadersMiddleware_RouteScopedCSP(t *testing.T) {
 		}
 		if !strings.Contains(csp, "sandbox allow-scripts;") || !strings.Contains(csp, "connect-src 'none'") || !strings.Contains(csp, "frame-ancestors 'self'") {
 			t.Errorf("unexpected embed sandbox CSP: %q", csp)
+		}
+		scriptSrc := extractCSPDirective(csp, "script-src")
+		if !strings.Contains(scriptSrc, "'wasm-unsafe-eval'") {
+			t.Errorf("EmbedSandboxCSP script-src must allow 'wasm-unsafe-eval' for Wasm MCP Apps: %q", scriptSrc)
+		}
+		if strings.Contains(scriptSrc, "'unsafe-eval'") {
+			t.Errorf("EmbedSandboxCSP script-src must NOT enable JS 'unsafe-eval': %q", scriptSrc)
 		}
 	})
 

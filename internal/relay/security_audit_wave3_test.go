@@ -232,3 +232,108 @@ func TestPoolProvider_MultiConnRapidPostUpgradeDisconnectsFailOver(t *testing.T)
 		t.Fatalf("multi-conn runNodeEpoch failed to trigger failover on rapid post-upgrade disconnects (upgrades=%d)", badUpgrades.Load())
 	}
 }
+
+func TestRelayServer_DisconnectClearsStaleConnSliceTail(t *testing.T) {
+	secret := "wave4-clear-tail-secret-0123456789"
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:     secret,
+		ControlHosts:      []string{"ctl.relay.example"},
+		AllowedSuffixes:   []string{".relay.example"},
+		MaxConnsPerTunnel: 3,
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	t.Cleanup(srv.Close)
+
+	relayHTTP := httptest.NewServer(srv)
+	t.Cleanup(relayHTTP.Close)
+
+	domain := "r-cafe1234.relay.example"
+	tok, err := SignToken(secret, TokenClaims{
+		ShortID:   "cafe1234",
+		OwnerHash: "dddddddddddddddddddddddddddddddd",
+		Domain:    domain,
+		Region:    "ap",
+	})
+	if err != nil {
+		t.Fatalf("SignToken: %v", err)
+	}
+
+	wsEndpoint := "ws" + strings.TrimPrefix(relayHTTP.URL, "http") + TunnelUpgradePath
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Connect two independent tunnel slots under the same domain.
+	c1, err := NewClient(ClientConfig{
+		RelayEndpoint: wsEndpoint + "?conn=0&gen=epoch1",
+		Token:         tok,
+		LocalAddr:     "127.0.0.1:1",
+		PublicURL:     "https://" + domain,
+		Subdomain:     domain,
+	})
+	if err != nil {
+		t.Fatalf("NewClient 1: %v", err)
+	}
+	c2, err := NewClient(ClientConfig{
+		RelayEndpoint: wsEndpoint + "?conn=1&gen=epoch1",
+		Token:         tok,
+		LocalAddr:     "127.0.0.1:1",
+		PublicURL:     "https://" + domain,
+		Subdomain:     domain,
+	})
+	if err != nil {
+		t.Fatalf("NewClient 2: %v", err)
+	}
+
+	if err := c1.Start(ctx); err != nil {
+		t.Fatalf("c1.Start: %v", err)
+	}
+	defer c1.Stop()
+	if err := c2.Start(ctx); err != nil {
+		t.Fatalf("c2.Start: %v", err)
+	}
+	defer c2.Stop()
+
+	deadline := time.Now().Add(4 * time.Second)
+	for srv.ActiveConns() < 2 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if srv.ActiveConns() != 2 {
+		t.Fatalf("ActiveConns = %d, want 2", srv.ActiveConns())
+	}
+
+	srv.mu.RLock()
+	grp := srv.tunnels[domain]
+	srv.mu.RUnlock()
+	if grp == nil {
+		t.Fatal("expected tunnel group to remain active")
+	}
+
+	// Stop slot-a cleanly and wait until the server goroutine finishes compacting grp.conns
+	// (ActiveConns skips IsClosed sessions immediately, slightly before compaction runs).
+	c1.Stop()
+
+	deadline = time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		grp.mu.RLock()
+		n := len(grp.conns)
+		grp.mu.RUnlock()
+		if n == 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	grp.mu.RLock()
+	defer grp.mu.RUnlock()
+	if len(grp.conns) != 1 {
+		t.Fatalf("len(grp.conns) = %d, want 1", len(grp.conns))
+	}
+	full := grp.conns[:cap(grp.conns)]
+	for i := len(grp.conns); i < len(full); i++ {
+		if full[i] != nil {
+			t.Fatalf("stale *tunnelConn pointer retained at backing slice index %d", i)
+		}
+	}
+}

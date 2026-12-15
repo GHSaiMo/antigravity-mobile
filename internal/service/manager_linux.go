@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/securefile"
 )
 
 type linuxManager struct {
@@ -74,12 +75,7 @@ func (m *linuxManager) Install(ctx context.Context, cfg InstallConfig) (InstallR
 		return InstallResult{}, fmt.Errorf("create log directory: %w", err)
 	}
 
-	tmpPath := m.unitPath + ".tmp"
-	if err := os.WriteFile(tmpPath, []byte(unitContent), 0600); err != nil {
-		return InstallResult{}, fmt.Errorf("write systemd unit: %w", err)
-	}
-	if err := os.Rename(tmpPath, m.unitPath); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := securefile.WriteFileAtomic(m.unitPath, []byte(unitContent)); err != nil {
 		return InstallResult{}, fmt.Errorf("install systemd unit: %w", err)
 	}
 

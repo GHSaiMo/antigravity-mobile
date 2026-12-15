@@ -47,6 +47,9 @@ var hubWSUpgrader = websocket.Upgrader{
 }
 
 func isWebSocketUpgrade(r *http.Request) bool {
+	if r == nil || r.Method != http.MethodGet {
+		return false
+	}
 	return strings.Contains(strings.ToLower(r.Header.Get("Upgrade")), "websocket")
 }
 

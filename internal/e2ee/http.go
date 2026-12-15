@@ -1130,10 +1130,14 @@ func (h *Handler) HandleEncryptedPair(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusOK
 	}
 
-	wrappedResp, _ := json.Marshal(map[string]any{
+	wrappedResp, err := json.Marshal(map[string]any{
 		"status": status,
 		"body":   json.RawMessage(respPlain),
 	})
+	if err != nil {
+		writeE2EEError(w, http.StatusInternalServerError, "pair_encode_failed")
+		return
+	}
 	respEnc, err := Encrypt(pairKey, wrappedResp, PairFrameAAD(clientPub, "s2c"))
 	if err != nil {
 		writeE2EEError(w, http.StatusInternalServerError, "pair_encrypt_failed")

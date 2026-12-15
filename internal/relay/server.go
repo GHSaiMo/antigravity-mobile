@@ -1423,6 +1423,7 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 				filtered = append(filtered, c)
 			}
 		}
+		clear(g.conns[len(filtered):])
 		g.conns = filtered
 		remainingConns = len(g.conns)
 		g.mu.Unlock()

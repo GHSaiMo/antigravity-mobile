@@ -73,3 +73,24 @@ func TestIsWindowsTaskAccessDenied(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsPowerShellScripts_EscapeUnicodeSingleQuotes(t *testing.T) {
+	// PowerShell 5.1/7 lex Unicode single-quote variants (U+2018..U+201B) identically to ASCII `'`.
+	injectedTask := "Mgy'a\u2018b\u2019c\u201ad\u201be;whoami"
+	injectedUser := `DOMAIN\O'Neil` + "\u2019;calc.exe"
+
+	aclScript := BuildWindowsTaskGrantUserExecuteACLScript(injectedTask, injectedUser)
+	wantEscTask := "Mgy''a\u2018\u2018b\u2019\u2019c\u201a\u201ad\u201b\u201be;whoami"
+	wantEscUser := `DOMAIN\O''Neil` + "\u2019\u2019;calc.exe"
+	if !strings.Contains(aclScript, "GetTask('"+wantEscTask+"')") {
+		t.Fatalf("ACL script failed to double ASCII/Unicode single quotes in taskName:\n%s", aclScript)
+	}
+	if !strings.Contains(aclScript, "NTAccount('"+wantEscUser+"')") {
+		t.Fatalf("ACL script failed to double ASCII/Unicode single quotes in userID:\n%s", aclScript)
+	}
+
+	comScript := BuildWindowsTaskStateCOMScript(injectedTask)
+	if !strings.Contains(comScript, "GetTask('"+wantEscTask+"')") {
+		t.Fatalf("COM state script failed to double ASCII/Unicode single quotes in taskName:\n%s", comScript)
+	}
+}

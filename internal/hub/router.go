@@ -2936,9 +2936,11 @@ func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *ht
 	sortByCreated := sortMode == "created" || sortMode == "createdtime" || sortMode == "created_at"
 
 	// Request enough top entries from each node to satisfy merged pagination [offset:offset+limit].
-	perNodeLimit := offset + limit
-	if perNodeLimit > 2000 {
-		perNodeLimit = 2000
+	// Guard against signed integer overflow when offset is near math.MaxInt.
+	const maxPerNodeArchivedLimit = 2000
+	perNodeLimit := maxPerNodeArchivedLimit
+	if offset < maxPerNodeArchivedLimit-limit {
+		perNodeLimit = offset + limit
 	}
 	rawWSFilter := strings.TrimSpace(q.Get("workspace"))
 	targetNodeFilter := ""
