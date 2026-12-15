@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=123" />
+  <link rel="stylesheet" href="/style.css?v=124" />
   <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" data-mgy-katex-css="1" />
 </head>
 <body>
@@ -651,6 +651,10 @@
               <span class="cell-label">进程 PID</span>
               <span id="settings-upstream-pid" class="cell-value monospaced">-</span>
             </div>
+            <button id="btn-launch-upstream-settings" class="ios-cell-button hidden" type="button">
+              <span>启动电脑端 Antigravity</span>
+            </button>
+            <div id="settings-launch-feedback" class="settings-launch-feedback hidden" role="alert"></div>
             <button id="btn-rescan-gateway" class="ios-cell-button">
               <span>重新嗅探 Antigravity 实例</span>
             </button>
@@ -2208,9 +2212,9 @@
   <script defer src="/js/shared/ui_prefs_sync.js?v=13"></script>
   <script defer src="/js/shared/drafts_sync.js?v=7"></script>
   <script defer src="/js/e2ee.js?v=15"></script>
-  <script defer src="/js/error_diagnostics.js?v=13"></script>
-  <script defer src="/js/core.js?v=71"></script>
-  <script defer src="/js/nav.js?v=89"></script>
+  <script defer src="/js/error_diagnostics.js?v=14"></script>
+  <script defer src="/js/core.js?v=72"></script>
+  <script defer src="/js/nav.js?v=90"></script>
   <script defer src="/js/wechat_archive.js?v=4"></script>
   <script defer src="/js/chat.js?v=85"></script>
   <script defer src="/js/actions.js?v=71"></script>
@@ -2226,6 +2230,6 @@
   <script defer src="/js/v233.js?v=29"></script>
   <script defer src="/js/push_channels.js?v=8"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=97"></script>
+  <script defer src="/js/init.js?v=98"></script>
 </body>
 </html>

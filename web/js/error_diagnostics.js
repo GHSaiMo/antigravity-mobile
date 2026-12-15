@@ -1460,38 +1460,130 @@
     `;
   }
 
+  async function probeUpstreamLaunchCapability() {
+    try {
+      const resp = await fetch("/gateway/status", { cache: "no-store", _mgySkipGlobal401: true });
+      if (!resp.ok) {
+        return { canLaunch: false, target: "", alreadyConnected: false, reason: "" };
+      }
+      const data = await resp.json();
+      if (data?.status === "connected" || data?.upstream?.is_healthy) {
+        return { canLaunch: false, target: "", alreadyConnected: true, reason: "" };
+      }
+      const reason = String(data?.upstream_reason || "").trim().toLowerCase();
+      const canLaunch = Boolean(data?.can_launch_upstream) && (!reason || reason === "antigravity_not_running");
+      const target = String(data?.launch_target || "").trim().toLowerCase();
+      return { canLaunch, target, alreadyConnected: false, reason };
+    } catch (_) {
+      return { canLaunch: false, target: "", alreadyConnected: false, reason: "" };
+    }
+  }
+
+  async function launchUpstreamAndWait(opts = {}) {
+    const target = String(opts?.targetHint || "").trim().toLowerCase();
+    const onStatus = typeof opts?.onStatus === "function" ? opts.onStatus : () => {};
+    const isCancelled = typeof opts?.isCancelled === "function" ? opts.isCancelled : () => false;
+
+    onStatus(target === "cli" ? tr("正在唤醒电脑端 Antigravity CLI...") : tr("正在启动电脑端 Antigravity..."));
+
+    try {
+      const resp = await fetch("/gateway/upstream/launch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        _mgySkipGlobal401: true
+      });
+      if (isCancelled()) return { ok: false, cancelled: true };
+      const data = await resp.json().catch(() => ({}));
+      const ok = typeof data?.ok === "boolean" ? data.ok : resp.ok;
+      if (!ok) {
+        return {
+          ok: false,
+          message: data?.message || tr("启动电脑端 Antigravity 失败，请检查电脑状态后重试")
+        };
+      }
+      if (data?.status === "already_running") {
+        return { ok: true, status: "already_running" };
+      }
+      if (data?.status === "already_starting") {
+        onStatus(tr("已启动，等待服务就绪..."));
+      }
+    } catch (e) {
+      if (isCancelled()) return { ok: false, cancelled: true };
+      return {
+        ok: false,
+        message: e?.message || tr("启动电脑端 Antigravity 失败，请检查电脑状态后重试")
+      };
+    }
+
+    const deadline = Date.now() + 25000;
+    let lastReason = "";
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 1500));
+      if (isCancelled()) return { ok: false, cancelled: true };
+      try {
+        const stResp = await fetch("/gateway/status", { cache: "no-store", _mgySkipGlobal401: true });
+        if (!stResp.ok) continue;
+        const st = await stResp.json();
+        if (isCancelled()) return { ok: false, cancelled: true };
+        if (st?.status === "connected" || st?.upstream?.is_healthy) {
+          return { ok: true, status: "connected" };
+        }
+        const reason = String(st?.upstream_reason || "").trim().toLowerCase();
+        if (reason) lastReason = reason;
+        if (reason === "ls_not_ready") {
+          onStatus(tr("已启动，等待服务就绪..."));
+        } else if (reason === "ls_access_denied") {
+          return {
+            ok: false,
+            message: tr("检测到电脑端 Antigravity 权限隔离（如管理员权限启动），请以相同权限运行 mgy 或用普通权限重启 Antigravity 后重试")
+          };
+        } else if (reason === "cli_missing_csrf") {
+          return {
+            ok: false,
+            message: tr("检测到手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1")
+          };
+        }
+      } catch (_) {}
+    }
+
+    if (isCancelled()) return { ok: false, cancelled: true };
+    return {
+      ok: false,
+      timedOut: true,
+      message: lastReason === "ls_not_ready"
+        ? tr("电脑端可能停留在登录页或弹窗确认，请在电脑确认后点击重试")
+        : tr("等待电脑端启动超时，请确认电脑端已打开 Antigravity 后点击重试")
+    };
+  }
+
   async function probeAndUpgradeLaunchButton(uid) {
     const entry = _stateStore.get(uid);
     const actionsEl = document.getElementById(`${uid}-actions`);
     if (!entry || !actionsEl || !actionsEl.isConnected) return;
     if (document.getElementById(`${uid}-launch`)) return;
-    try {
-      const resp = await fetch("/gateway/status", { cache: "no-store", _mgySkipGlobal401: true });
-      if (!resp.ok) return;
-      const data = await resp.json();
-      if (!actionsEl.isConnected) return;
-      if (data?.status === "connected" || data?.upstream?.is_healthy) {
-        const retryBtn = document.getElementById(`${uid}-retry`);
-        if (retryBtn) retryBtn.click();
-        return;
-      }
-      const reason = String(data?.upstream_reason || "").toLowerCase();
-      if (!data?.can_launch_upstream || (reason && reason !== "antigravity_not_running")) return;
-      const target = String(data?.launch_target || "").toLowerCase();
-      entry.guide = { ...entry.guide, canLaunchUpstream: true, launchTarget: target };
+    const cap = await probeUpstreamLaunchCapability();
+    if (!actionsEl.isConnected) return;
+    if (cap.alreadyConnected) {
       const retryBtn = document.getElementById(`${uid}-retry`);
-      if (retryBtn) {
-        retryBtn.classList.remove("primary");
-        retryBtn.classList.add("secondary");
-      }
-      const launchBtn = document.createElement("button");
-      launchBtn.type = "button";
-      launchBtn.id = `${uid}-launch`;
-      launchBtn.className = "err-diag-btn primary";
-      launchBtn.textContent = launchLabelForTarget(target);
-      launchBtn.addEventListener("click", () => launchUpstreamFromState(uid, launchBtn));
-      actionsEl.insertBefore(launchBtn, actionsEl.firstChild);
-    } catch (_) {}
+      if (retryBtn) retryBtn.click();
+      return;
+    }
+    if (!cap.canLaunch) return;
+    const target = cap.target;
+    entry.guide = { ...entry.guide, canLaunchUpstream: true, launchTarget: target };
+    const retryBtn = document.getElementById(`${uid}-retry`);
+    if (retryBtn) {
+      retryBtn.classList.remove("primary");
+      retryBtn.classList.add("secondary");
+    }
+    const launchBtn = document.createElement("button");
+    launchBtn.type = "button";
+    launchBtn.id = `${uid}-launch`;
+    launchBtn.className = "err-diag-btn primary";
+    launchBtn.textContent = launchLabelForTarget(target);
+    launchBtn.addEventListener("click", () => launchUpstreamFromState(uid, launchBtn));
+    actionsEl.insertBefore(launchBtn, actionsEl.firstChild);
   }
 
   async function launchUpstreamFromState(uid, btnEl) {
@@ -1516,7 +1608,6 @@
     btnEl.disabled = true;
     if (retryBtn) retryBtn.disabled = true;
     setFeedback("");
-    btnEl.textContent = target === "cli" ? tr("正在唤醒电脑端 Antigravity CLI...") : tr("正在启动电脑端 Antigravity...");
 
     const triggerRecoveredRetry = () => {
       if (retryBtn) {
@@ -1529,80 +1620,27 @@
       }
     };
 
-    try {
-      const resp = await fetch("/gateway/upstream/launch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-        _mgySkipGlobal401: true
-      });
-      const data = await resp.json().catch(() => ({}));
-      const ok = typeof data?.ok === "boolean" ? data.ok : resp.ok;
-      if (!ok) {
-        setFeedback(data?.message || tr("启动电脑端 Antigravity 失败，请检查电脑状态后重试"));
-        btnEl.disabled = false;
-        if (retryBtn) retryBtn.disabled = false;
-        btnEl.textContent = origLabel;
-        return;
+    const result = await launchUpstreamAndWait({
+      targetHint: target,
+      onStatus: (msg) => {
+        if (btnEl.isConnected) btnEl.textContent = msg;
+      },
+      isCancelled: () => {
+        if (!btnEl.isConnected) return true;
+        if (entry.isDialog) {
+          const dlg = document.getElementById("dialog-error-troubleshoot");
+          if (!dlg || !dlg.open) return true;
+        }
+        return false;
       }
-      if (data?.status === "already_running") {
-        triggerRecoveredRetry();
-        return;
-      }
-      if (data?.status === "already_starting") {
-        btnEl.textContent = tr("已启动，等待服务就绪...");
-      }
-    } catch (e) {
-      setFeedback(e?.message || tr("启动电脑端 Antigravity 失败，请检查电脑状态后重试"));
-      btnEl.disabled = false;
-      if (retryBtn) retryBtn.disabled = false;
-      btnEl.textContent = origLabel;
+    });
+
+    if (result.cancelled || !btnEl.isConnected) return;
+    if (result.ok) {
+      triggerRecoveredRetry();
       return;
     }
-
-    const deadline = Date.now() + 25000;
-    let lastReason = "";
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 1500));
-      if (!btnEl.isConnected) return;
-      if (entry.isDialog) {
-        const dlg = document.getElementById("dialog-error-troubleshoot");
-        if (!dlg || !dlg.open) return;
-      }
-      try {
-        const stResp = await fetch("/gateway/status", { cache: "no-store", _mgySkipGlobal401: true });
-        if (!stResp.ok) continue;
-        const st = await stResp.json();
-        if (st?.status === "connected" || st?.upstream?.is_healthy) {
-          triggerRecoveredRetry();
-          return;
-        }
-        const reason = String(st?.upstream_reason || "").toLowerCase();
-        if (reason) lastReason = reason;
-        if (reason === "ls_not_ready") {
-          btnEl.textContent = tr("已启动，等待服务就绪...");
-        } else if (reason === "ls_access_denied") {
-          setFeedback(tr("检测到电脑端 Antigravity 权限隔离（如管理员权限启动），请以相同权限运行 mgy 或用普通权限重启 Antigravity 后重试"));
-          btnEl.disabled = false;
-          if (retryBtn) retryBtn.disabled = false;
-          btnEl.textContent = origLabel;
-          return;
-        } else if (reason === "cli_missing_csrf") {
-          setFeedback(tr("检测到手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1"));
-          btnEl.disabled = false;
-          if (retryBtn) retryBtn.disabled = false;
-          btnEl.textContent = origLabel;
-          return;
-        }
-      } catch (_) {}
-    }
-
-    if (!btnEl.isConnected) return;
-    setFeedback(
-      lastReason === "ls_not_ready"
-        ? tr("电脑端可能停留在登录页或弹窗确认，请在电脑确认后点击重试")
-        : tr("等待电脑端启动超时，请确认电脑端已打开 Antigravity 后点击重试")
-    );
+    setFeedback(result.message || tr("启动电脑端 Antigravity 失败，请检查电脑状态后重试"));
     btnEl.disabled = false;
     if (retryBtn) retryBtn.disabled = false;
     btnEl.textContent = origLabel;
@@ -1868,6 +1906,9 @@
     openTroubleshootDialog,
     runStateProbe,
     launchUpstreamFromState,
+    probeUpstreamLaunchCapability,
+    launchUpstreamAndWait,
+    launchLabelForTarget,
     toggleTech,
     copyStateReport,
     copyRaw

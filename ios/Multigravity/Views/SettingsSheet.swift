@@ -53,15 +53,18 @@ public struct SettingsSheet: View {
     public let linkMonitor: ConversationEventsClient?
     public let initialDestination: SettingsInitialDestination?
     public let onAddGateway: (() -> Void)?
+    public let onUpstreamLaunched: (() -> Void)?
     
     public init(
         linkMonitor: ConversationEventsClient? = nil,
         initialDestination: SettingsInitialDestination? = nil,
-        onAddGateway: (() -> Void)? = nil
+        onAddGateway: (() -> Void)? = nil,
+        onUpstreamLaunched: (() -> Void)? = nil
     ) {
         self.linkMonitor = linkMonitor
         self.initialDestination = initialDestination
         self.onAddGateway = onAddGateway
+        self.onUpstreamLaunched = onUpstreamLaunched
     }
     
     public var body: some View {
@@ -167,7 +170,10 @@ public struct SettingsSheet: View {
                     footer: Text("配置局域网或自定义节点直连地址（如 Tailscale/VPN/DDNS）。点击「保存」即可保存并立即测速探活。")
                 ) {
                     NavigationLink {
-                        NetworkDiagnosticsSettingsView(linkMonitor: linkMonitor)
+                        NetworkDiagnosticsSettingsView(
+                            linkMonitor: linkMonitor,
+                            onUpstreamLaunched: onUpstreamLaunched
+                        )
                     } label: {
                         NetworkStatusEntryRow(
                             settings: settings,
@@ -1545,6 +1551,7 @@ private struct NetworkDiagnosticsSettingsView: View {
     @State private var settings = AppSettings.shared
     @State private var connectionManager = ConnectionManager.shared
     let linkMonitor: ConversationEventsClient?
+    var onUpstreamLaunched: (() -> Void)? = nil
 
     @State private var isReconnecting = false
     @State private var isRunningDiagnostic = false
@@ -1553,6 +1560,13 @@ private struct NetworkDiagnosticsSettingsView: View {
     @State private var copiedDiagnostic = false
     @State private var copiedFixedWebURL = false
     @State private var fixedWebCopyTask: Task<Void, Never>?
+    @State private var canLaunchUpstream = false
+    @State private var launchTarget: String? = nil
+    @State private var isLaunchingUpstream = false
+    @State private var launchStatusText: String? = nil
+    @State private var launchErrorText: String? = nil
+    @State private var launchTask: Task<Void, Never>?
+    @State private var launchProbeTick = 0
     @State private var nowDate = Date()
 
     private static func normalizedKey(_ raw: String?) -> String? {
@@ -1825,6 +1839,57 @@ private struct NetworkDiagnosticsSettingsView: View {
                         }
                     }
 
+                    if linkMonitor?.desktopState != "ok" && (canLaunchUpstream || isLaunchingUpstream) {
+                        let launchLabel: String = {
+                            if isLaunchingUpstream {
+                                return launchStatusText
+                                    ?? (launchTarget == "cli"
+                                        ? String(localized: "正在唤醒电脑端 Antigravity CLI...")
+                                        : String(localized: "正在启动电脑端 Antigravity..."))
+                            }
+                            return launchTarget == "cli"
+                                ? String(localized: "启动电脑端 Antigravity CLI")
+                                : String(localized: "启动电脑端 Antigravity")
+                        }()
+                        Button {
+                            triggerLaunchUpstream()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Spacer()
+                                if isLaunchingUpstream {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                    Text(launchLabel)
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                } else {
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text(launchLabel)
+                                        .fontWeight(.semibold)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                            }
+                            .foregroundColor(.indigo)
+                        }
+                        .disabled(isLaunchingUpstream)
+
+                        if let err = launchErrorText, !err.isEmpty {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(.orange)
+                                    .padding(.top, 2)
+                                Text(err)
+                                    .font(.system(size: 12.5))
+                                    .foregroundColor(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+
                     Button {
                         triggerReconnectAndProbe()
                     } label: {
@@ -2041,6 +2106,39 @@ private struct NetworkDiagnosticsSettingsView: View {
         .onDisappear {
             fixedWebCopyTask?.cancel()
             fixedWebCopyTask = nil
+            launchTask?.cancel()
+            launchTask = nil
+        }
+        .task(id: "\(settings.isPaired)|\(settings.isDemoMode)|\(settings.serverURL?.absoluteString ?? "")|\(linkMonitor?.desktopState ?? "")|\(launchProbeTick)") {
+            guard settings.isPaired, !settings.isDemoMode else {
+                canLaunchUpstream = false
+                launchTarget = nil
+                return
+            }
+            if linkMonitor?.desktopState == "ok" {
+                let wasLaunching = isLaunchingUpstream
+                launchTask?.cancel()
+                launchTask = nil
+                isLaunchingUpstream = false
+                launchStatusText = nil
+                canLaunchUpstream = false
+                launchTarget = nil
+                launchErrorText = nil
+                if wasLaunching {
+                    onUpstreamLaunched?()
+                }
+                return
+            }
+            let cap = await UpstreamLaunchRunner.probeCapability()
+            guard !Task.isCancelled else { return }
+            if cap.alreadyConnected {
+                canLaunchUpstream = false
+                launchTarget = nil
+                launchErrorText = nil
+            } else {
+                canLaunchUpstream = cap.canLaunch
+                launchTarget = cap.target
+            }
         }
         .task {
             while !Task.isCancelled {
@@ -2074,6 +2172,36 @@ private struct NetworkDiagnosticsSettingsView: View {
         }
     }
 
+    private func triggerLaunchUpstream() {
+        guard !isLaunchingUpstream else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        isLaunchingUpstream = true
+        launchStatusText = nil
+        launchErrorText = nil
+        let targetHint = launchTarget
+        launchTask?.cancel()
+        launchTask = Task { @MainActor in
+            let outcome = await UpstreamLaunchRunner.launchAndWait(targetHint: targetHint) { msg in
+                launchStatusText = msg
+            }
+            guard !Task.isCancelled else { return }
+            isLaunchingUpstream = false
+            launchStatusText = nil
+            switch outcome {
+            case .connected:
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                canLaunchUpstream = false
+                launchErrorText = nil
+                linkMonitor?.reconnect()
+                onUpstreamLaunched?()
+            case .failed(let msg), .timedOut(let msg):
+                launchErrorText = msg
+            case .cancelled:
+                break
+            }
+        }
+    }
+
     private func triggerReconnectAndProbe() {
         guard !isReconnecting else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -2081,6 +2209,7 @@ private struct NetworkDiagnosticsSettingsView: View {
         Task {
             _ = await connectionManager.probeEndpoints(forceLanProbe: true)
             linkMonitor?.reconnect()
+            launchProbeTick += 1
             isReconnecting = false
         }
     }
@@ -2091,6 +2220,7 @@ private struct NetworkDiagnosticsSettingsView: View {
         isRunningDiagnostic = true
         Task {
             diagnosticHops = await LinkDiagnosticRunner.runFullProbe()
+            launchProbeTick += 1
             isRunningDiagnostic = false
         }
     }
@@ -4398,7 +4528,10 @@ extension SettingsSheet {
                         }
                     case "network":
                         NavigationLink(item.title) {
-                            NetworkDiagnosticsSettingsView(linkMonitor: linkMonitor)
+                            NetworkDiagnosticsSettingsView(
+                                linkMonitor: linkMonitor,
+                                onUpstreamLaunched: onUpstreamLaunched
+                            )
                         }
                     case "files":
                         NavigationLink(item.title) {

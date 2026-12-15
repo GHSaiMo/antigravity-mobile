@@ -404,6 +404,9 @@ public struct ConversationListView: View {
                 initialDestination: settingsInitialDestination,
                 onAddGateway: {
                     pendingAddGatewayAfterSettings = true
+                },
+                onUpstreamLaunched: {
+                    Task { await viewModel.fetchConversations(isBackgroundPoll: false) }
                 }
             )
             .presentationDragIndicator(.visible)
@@ -2491,41 +2494,114 @@ public struct ConversationListView: View {
                 }
 
                 if let syncWarn = viewModel.syncWarningMessage, !syncWarn.isEmpty {
-                    HStack(spacing: 8) {
-                        Image(systemName: "icloud.and.arrow.down")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                        Text(syncWarn)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(2)
-                        Spacer(minLength: 4)
-                        Button {
-                            guard !viewModel.isRetryingSync else { return }
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            Task { await viewModel.retrySync() }
-                        } label: {
-                            HStack(spacing: 4) {
-                                if viewModel.isRetryingSync {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                }
-                                Text(viewModel.isRetryingSync ? String(localized: "更新中…") : String(localized: "刷新"))
-                            }
-                            .font(.system(size: 12, weight: .semibold))
+                    let showSyncLaunch = viewModel.syncWarningCanLaunchUpstream || viewModel.isLaunchingUpstreamFromSyncWarning
+                    let launchTitle: String = {
+                        if viewModel.isLaunchingUpstreamFromSyncWarning {
+                            return viewModel.syncWarningLaunchStatusText
+                                ?? (viewModel.syncWarningLaunchTarget == "cli"
+                                    ? String(localized: "正在唤醒电脑端 Antigravity CLI...")
+                                    : String(localized: "正在启动电脑端 Antigravity..."))
                         }
-                        .disabled(viewModel.isRetryingSync)
-                        .buttonStyle(.borderless)
-                        Button {
-                            withAnimation(.snappy(duration: 0.2)) {
-                                viewModel.syncWarningMessage = nil
-                            }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 11, weight: .semibold))
+                        return viewModel.syncWarningLaunchTarget == "cli"
+                            ? String(localized: "启动电脑端 Antigravity CLI")
+                            : String(localized: "启动电脑端 Antigravity")
+                    }()
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "icloud.and.arrow.down")
+                                .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.secondary)
+                            Text(syncWarn)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                            Spacer(minLength: 4)
+                            if !showSyncLaunch {
+                                Button {
+                                    guard !viewModel.isRetryingSync else { return }
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    Task { await viewModel.retrySync() }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        if viewModel.isRetryingSync {
+                                            ProgressView()
+                                                .controlSize(.mini)
+                                        }
+                                        Text(viewModel.isRetryingSync ? String(localized: "更新中…") : String(localized: "刷新"))
+                                    }
+                                    .font(.system(size: 12, weight: .semibold))
+                                }
+                                .disabled(viewModel.isRetryingSync)
+                                .buttonStyle(.borderless)
+                            }
+                            Button {
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    viewModel.clearSyncWarning()
+                                }
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
+
+                        if showSyncLaunch {
+                            HStack(spacing: 8) {
+                                Button {
+                                    guard !viewModel.isLaunchingUpstreamFromSyncWarning else { return }
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    viewModel.launchUpstreamFromSyncWarning()
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        if viewModel.isLaunchingUpstreamFromSyncWarning {
+                                            ProgressView()
+                                                .controlSize(.mini)
+                                                .tint(.white)
+                                        } else {
+                                            Image(systemName: "play.fill")
+                                                .font(.system(size: 10.5, weight: .semibold))
+                                        }
+                                        Text(launchTitle)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(Color.indigo.opacity(viewModel.isLaunchingUpstreamFromSyncWarning ? 0.72 : 1.0))
+                                    )
+                                }
+                                .disabled(viewModel.isLaunchingUpstreamFromSyncWarning)
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    guard !viewModel.isRetryingSync, !viewModel.isLaunchingUpstreamFromSyncWarning else { return }
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    Task { await viewModel.retrySync() }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        if viewModel.isRetryingSync {
+                                            ProgressView()
+                                                .controlSize(.mini)
+                                        }
+                                        Text(viewModel.isRetryingSync ? String(localized: "更新中…") : String(localized: "刷新"))
+                                    }
+                                    .font(.system(size: 12, weight: .semibold))
+                                }
+                                .disabled(viewModel.isRetryingSync || viewModel.isLaunchingUpstreamFromSyncWarning)
+                                .buttonStyle(.borderless)
+                            }
+
+                            if let launchErr = viewModel.syncWarningLaunchError, !launchErr.isEmpty {
+                                Text(launchErr)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.orange)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)

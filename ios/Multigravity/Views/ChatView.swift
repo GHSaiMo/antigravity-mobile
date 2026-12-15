@@ -1518,9 +1518,16 @@ public struct ChatView: View {
                     NotificationCenter.default.post(name: .requestAddGatewayFromSettings, object: nil)
                 }
             }) {
-                SettingsSheet(linkMonitor: linkMonitor, onAddGateway: {
-                    pendingAddGatewayAfterSettings = true
-                })
+                SettingsSheet(
+                    linkMonitor: linkMonitor,
+                    onAddGateway: {
+                        pendingAddGatewayAfterSettings = true
+                    },
+                    onUpstreamLaunched: {
+                        viewModel.errorMessage = nil
+                        Task { await viewModel.loadMessages() }
+                    }
+                )
             }
             .sheet(isPresented: $showMcpSkillsSheet, onDismiss: {
                 mcpSkillsInitialTabOverride = nil

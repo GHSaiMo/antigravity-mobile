@@ -2252,9 +2252,59 @@ function scheduleWebActiveTasksPrefetch(trajectories) {
 
 let listSyncState = "live"; // "live" | "syncing" | "error" | "retrying"
 let listJustSyncedTimer = null;
-function setListSyncPillState(state, errMsg = "") {
+let listSyncPillGen = 0;
+
+function bindListSyncLaunchButton(pill, launchBtn, retryBtn, targetHint, gen) {
+  if (!launchBtn) return;
+  const _t = (s) => (typeof t === "function" ? t(s) : s);
+  const origLabel = targetHint === "cli" ? _t("启动电脑端 Antigravity CLI") : _t("启动电脑端 Antigravity");
+  launchBtn.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (launchBtn.disabled) return;
+    launchBtn.disabled = true;
+    if (retryBtn) retryBtn.disabled = true;
+    let errEl = pill.querySelector(".mgy-sync-launch-error");
+    if (errEl) errEl.remove();
+
+    const runner = window.ErrorDiagnostics?.launchUpstreamAndWait;
+    const result = typeof runner === "function"
+      ? await runner({
+          targetHint,
+          onStatus: (msg) => {
+            if (gen === listSyncPillGen && launchBtn.isConnected) {
+              launchBtn.textContent = msg;
+            }
+          },
+          isCancelled: () => gen !== listSyncPillGen || !launchBtn.isConnected
+        })
+      : { ok: false, message: _t("启动电脑端 Antigravity 失败，请检查电脑状态后重试") };
+
+    if (result?.cancelled || gen !== listSyncPillGen || !launchBtn.isConnected) return;
+    if (result?.ok) {
+      setListSyncPillState("retrying");
+      if (typeof checkGatewayStatus === "function") checkGatewayStatus();
+      loadConversations(false);
+      return;
+    }
+    launchBtn.disabled = false;
+    if (retryBtn) retryBtn.disabled = false;
+    launchBtn.textContent = origLabel;
+    const msg = result?.message || _t("启动电脑端 Antigravity 失败，请检查电脑状态后重试");
+    if (typeof showToast === "function") {
+      showToast(msg, 3500);
+    } else {
+      errEl = document.createElement("span");
+      errEl.className = "mgy-sync-launch-error";
+      errEl.textContent = msg;
+      pill.appendChild(errEl);
+    }
+  });
+}
+
+function setListSyncPillState(state, errOrMsg = "") {
   const prevState = listSyncState;
   listSyncState = state;
+  const gen = ++listSyncPillGen;
   const pill = document.getElementById("list-sync-pill");
   if (!pill) return;
   if (listJustSyncedTimer) {
@@ -2301,12 +2351,53 @@ function setListSyncPillState(state, errMsg = "") {
   } else if (state === "error") {
     pill.classList.remove("is-icon-only");
     pill.classList.add("is-error");
-    pill.innerHTML = `<span>${escapeHtml(_t("已显示缓存"))}</span><button type="button" class="mgy-sync-retry-btn" data-list-sync-retry="1">${escapeHtml(_t("刷新"))}</button>`;
-    pill.querySelector("[data-list-sync-retry]")?.addEventListener("click", (e) => {
+
+    const errObj = errOrMsg && typeof errOrMsg === "object" ? errOrMsg : null;
+    const guide = window.ErrorDiagnostics?.diagnoseError
+      ? window.ErrorDiagnostics.diagnoseError(errObj || String(errOrMsg || ""), { action: "fetchConversations" })
+      : null;
+    const upstreamReason = String(errObj?.upstreamReason || guide?.upstreamReason || "").trim().toLowerCase();
+    const isLaunchableReason = (
+      (errObj?.mgyError === "upstream_not_connected" || guide?.category === "upstream_not_connected") &&
+      (!upstreamReason || upstreamReason === "antigravity_not_running")
+    );
+    const immediateCanLaunch = Boolean(isLaunchableReason && (errObj?.canLaunchUpstream || guide?.canLaunchUpstream));
+    const immediateTarget = String(errObj?.launchTarget || guide?.launchTarget || "").trim().toLowerCase();
+
+    const launchBtnHtml = immediateCanLaunch
+      ? `<button type="button" class="mgy-sync-launch-btn" data-list-sync-launch="1">${escapeHtml(immediateTarget === "cli" ? _t("启动电脑端 Antigravity CLI") : _t("启动电脑端 Antigravity"))}</button>`
+      : "";
+    pill.innerHTML = `<span>${escapeHtml(_t("已显示缓存"))}</span>${launchBtnHtml}<button type="button" class="mgy-sync-retry-btn" data-list-sync-retry="1">${escapeHtml(_t("刷新"))}</button>`;
+    const retryBtn = pill.querySelector("[data-list-sync-retry]");
+    retryBtn?.addEventListener("click", (e) => {
       e.stopPropagation();
       setListSyncPillState("retrying");
       loadConversations(false);
     });
+    if (immediateCanLaunch) {
+      bindListSyncLaunchButton(pill, pill.querySelector("[data-list-sync-launch]"), retryBtn, immediateTarget, gen);
+    } else if (isLaunchableReason && typeof window.ErrorDiagnostics?.probeUpstreamLaunchCapability === "function") {
+      window.ErrorDiagnostics.probeUpstreamLaunchCapability().then((cap) => {
+        if (gen !== listSyncPillGen || listSyncState !== "error" || !pill.isConnected) return;
+        if (cap.alreadyConnected) {
+          setListSyncPillState("retrying");
+          loadConversations(false);
+          return;
+        }
+        if (!cap.canLaunch || pill.querySelector("[data-list-sync-launch]")) return;
+        const launchBtn = document.createElement("button");
+        launchBtn.type = "button";
+        launchBtn.className = "mgy-sync-launch-btn";
+        launchBtn.dataset.listSyncLaunch = "1";
+        launchBtn.textContent = cap.target === "cli" ? _t("启动电脑端 Antigravity CLI") : _t("启动电脑端 Antigravity");
+        if (retryBtn && retryBtn.parentNode === pill) {
+          pill.insertBefore(launchBtn, retryBtn);
+        } else {
+          pill.appendChild(launchBtn);
+        }
+        bindListSyncLaunchButton(pill, launchBtn, retryBtn, cap.target, gen);
+      }).catch(() => {});
+    }
   }
 }
 
@@ -2399,7 +2490,7 @@ async function loadConversations(quiet = false) {
         return;
       }
       if (hasExistingList) {
-        setListSyncPillState("error", err?.message || "");
+        setListSyncPillState("error", err);
         return;
       }
       setListSyncPillState("live");

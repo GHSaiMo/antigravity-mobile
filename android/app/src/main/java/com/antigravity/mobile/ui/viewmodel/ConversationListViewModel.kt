@@ -603,14 +603,139 @@ class ConversationListViewModel(
     private val _expandedOverflowFolderKeys = MutableStateFlow<Set<String>>(emptySet())
     val expandedOverflowFolderKeys: StateFlow<Set<String>> = _expandedOverflowFolderKeys.asStateFlow()
 
+    data class SyncWarningLaunchState(
+        val canLaunch: Boolean = false,
+        val target: String? = null,
+        val isLaunching: Boolean = false,
+        val statusText: String? = null,
+        val errorText: String? = null
+    )
+
     private val _syncWarningMessage = MutableStateFlow<String?>(null)
     val syncWarningMessage: StateFlow<String?> = _syncWarningMessage.asStateFlow()
 
     /** Optional hook invoked immediately when a conversation is deleted from the list (e.g. to clear split detail). */
     var onConversationDeletedFromList: ((String) -> Unit)? = null
 
-    fun dismissSyncWarning() {
+    private val _syncWarningLaunchState = MutableStateFlow(SyncWarningLaunchState())
+    val syncWarningLaunchState: StateFlow<SyncWarningLaunchState> = _syncWarningLaunchState.asStateFlow()
+
+    private var syncWarningLaunchProbeJob: kotlinx.coroutines.Job? = null
+    private var syncWarningLaunchJob: kotlinx.coroutines.Job? = null
+
+    private fun clearSyncWarningState() {
+        syncWarningLaunchProbeJob?.cancel()
+        syncWarningLaunchProbeJob = null
+        syncWarningLaunchJob?.cancel()
+        syncWarningLaunchJob = null
         _syncWarningMessage.value = null
+        _syncWarningLaunchState.value = SyncWarningLaunchState()
+    }
+
+    private fun setSyncFailureWarning(rawError: String?, startEpoch: Long) {
+        val raw = rawError.orEmpty()
+        _syncWarningMessage.value = "列表同步失败，当前显示本地缓存：%s".loc(raw.ifBlank { "网络异常".loc })
+        if (prefs.isDemoMode || !prefs.isPaired()) {
+            syncWarningLaunchProbeJob?.cancel()
+            syncWarningLaunchProbeJob = null
+            if (!_syncWarningLaunchState.value.isLaunching) {
+                _syncWarningLaunchState.value = SyncWarningLaunchState()
+            }
+            return
+        }
+        val guide = com.antigravity.mobile.data.service.ErrorDiagnostics.diagnose(
+            message = raw,
+            action = "fetchConversations"
+        )
+        val isLaunchableReason =
+            guide.category == com.antigravity.mobile.data.service.ErrorCategory.UPSTREAM_NOT_CONNECTED &&
+                (guide.upstreamReason == null || guide.upstreamReason == "antigravity_not_running")
+        if (!isLaunchableReason) {
+            syncWarningLaunchProbeJob?.cancel()
+            syncWarningLaunchProbeJob = null
+            if (!_syncWarningLaunchState.value.isLaunching) {
+                _syncWarningLaunchState.value = SyncWarningLaunchState()
+            }
+            return
+        }
+        if (guide.canLaunchUpstream) {
+            syncWarningLaunchProbeJob?.cancel()
+            syncWarningLaunchProbeJob = null
+            val current = _syncWarningLaunchState.value
+            _syncWarningLaunchState.value = current.copy(
+                canLaunch = true,
+                target = guide.launchTarget ?: current.target
+            )
+            return
+        }
+        if (_syncWarningLaunchState.value.isLaunching) return
+        syncWarningLaunchProbeJob?.cancel()
+        syncWarningLaunchProbeJob = viewModelScope.launch {
+            val cap = apiClient.probeUpstreamLaunchCapability()
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+            if (_syncWarningMessage.value == null) return@launch
+            if (cap.alreadyConnected) {
+                clearSyncWarningState()
+                loadConversations(force = true)
+            } else if (cap.canLaunch) {
+                val cur = _syncWarningLaunchState.value
+                _syncWarningLaunchState.value = cur.copy(
+                    canLaunch = true,
+                    target = cap.target ?: cur.target
+                )
+            } else if (!_syncWarningLaunchState.value.isLaunching) {
+                _syncWarningLaunchState.value = SyncWarningLaunchState()
+            }
+        }
+    }
+
+    fun dismissSyncWarning() {
+        clearSyncWarningState()
+    }
+
+    fun launchUpstreamFromSyncWarning() {
+        val current = _syncWarningLaunchState.value
+        if (current.isLaunching) return
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        val targetHint = current.target
+        syncWarningLaunchProbeJob?.cancel()
+        syncWarningLaunchProbeJob = null
+        _syncWarningLaunchState.value = current.copy(
+            canLaunch = true,
+            isLaunching = true,
+            statusText = null,
+            errorText = null
+        )
+        syncWarningLaunchJob?.cancel()
+        syncWarningLaunchJob = viewModelScope.launch {
+            val outcome = apiClient.launchUpstreamAndWait(targetHint) { msg ->
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                    _syncWarningLaunchState.value = _syncWarningLaunchState.value.copy(statusText = msg)
+                }
+            }
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+            when (outcome) {
+                is com.antigravity.mobile.data.service.UpstreamLaunchOutcome.Connected -> {
+                    clearSyncWarningState()
+                    reconnectEvents()
+                    loadConversations(force = true)
+                }
+                is com.antigravity.mobile.data.service.UpstreamLaunchOutcome.Failed -> {
+                    _syncWarningLaunchState.value = _syncWarningLaunchState.value.copy(
+                        isLaunching = false,
+                        statusText = null,
+                        errorText = outcome.message
+                    )
+                }
+                is com.antigravity.mobile.data.service.UpstreamLaunchOutcome.TimedOut -> {
+                    _syncWarningLaunchState.value = _syncWarningLaunchState.value.copy(
+                        isLaunching = false,
+                        statusText = null,
+                        errorText = outcome.message
+                    )
+                }
+            }
+        }
     }
 
     private val _workspaceFilterOptions = MutableStateFlow<List<WorkspaceFilterOption>>(emptyList())
@@ -1756,7 +1881,7 @@ class ConversationListViewModel(
                 _usesServerArchivedPagination.value = true
                 _archivedCount.value = it
             }
-            _syncWarningMessage.value = null
+            clearSyncWarningState()
             return
         }
         conversationsListETag = res.etag
@@ -1771,10 +1896,15 @@ class ConversationListViewModel(
             _archivedHasMore.value = false
             _archivedCompletedQuery.value = ""
         }
-        _syncWarningMessage.value = if (res.partialNodes.isNotEmpty()) {
-            "部分节点响应超时（%s），列表可能不完整".loc(res.partialNodes.joinToString(", "))
+        if (res.partialNodes.isNotEmpty()) {
+            syncWarningLaunchProbeJob?.cancel()
+            syncWarningLaunchProbeJob = null
+            syncWarningLaunchJob?.cancel()
+            syncWarningLaunchJob = null
+            _syncWarningLaunchState.value = SyncWarningLaunchState()
+            _syncWarningMessage.value = "部分节点响应超时（%s），列表可能不完整".loc(res.partialNodes.joinToString(", "))
         } else {
-            null
+            clearSyncWarningState()
         }
         rawConversations = mergeWithLocalConversations(res.items, forceReorder = forceReorder)
         persistConversationsToCache(rawConversations)
@@ -2128,7 +2258,7 @@ class ConversationListViewModel(
         deletedCascadeIds.clear()
         rawConversations = emptyList()
         conversationsListETag = null
-        _syncWarningMessage.value = null
+        clearSyncWarningState()
         _searchQuery.value = ""
         _contentResults.value = emptyList()
         _isSearchingContent.value = false
@@ -2436,6 +2566,7 @@ class ConversationListViewModel(
     suspend fun loadInitialData(): Boolean {
         if (!prefs.isPaired()) return false
         var success = false
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
         try {
             val convResult = apiClient.fetchConversationsConditional(ifNoneMatch = null)
             convResult.onSuccess { res ->
@@ -2443,7 +2574,7 @@ class ConversationListViewModel(
                 success = true
             }.onFailure { err ->
                 if (rawConversations.isNotEmpty()) {
-                    _syncWarningMessage.value = "列表同步失败，当前显示本地缓存：%s".loc(err.message ?: "网络异常".loc)
+                    setSyncFailureWarning(err.message, startEpoch)
                     applyFilter()
                     success = true
                 } else {
@@ -2534,7 +2665,7 @@ class ConversationListViewModel(
                     if (rawConversations.isEmpty()) {
                         _uiState.value = ConversationListUiState.Error(err.message ?: "无法获取会话列表".loc)
                     } else {
-                        _syncWarningMessage.value = "列表同步失败，当前显示本地缓存：%s".loc(err.message ?: "网络异常".loc)
+                        setSyncFailureWarning(err.message, startEpoch)
                     }
                 }
 
@@ -2629,7 +2760,7 @@ class ConversationListViewModel(
                 if (rawConversations.isEmpty()) {
                     _uiState.value = ConversationListUiState.Error(err.message ?: "无法获取会话列表".loc)
                 } else {
-                    _syncWarningMessage.value = "列表同步失败，当前显示本地缓存：%s".loc(err.message ?: "网络异常".loc)
+                    setSyncFailureWarning(err.message, startEpoch)
                 }
             }
         }
@@ -4073,7 +4204,7 @@ class ConversationListViewModel(
             _uiState.value = ConversationListUiState.Success(emptyList())
             rawConversations = emptyList()
             conversationsListETag = null
-            _syncWarningMessage.value = null
+            clearSyncWarningState()
             _selectedStatusFilter.value = StatusQuickFilter.ALL
             _statusFilterCounts.value = StatusFilterCounts()
             _isGroupedByWorkspace.value = false
@@ -4132,7 +4263,7 @@ class ConversationListViewModel(
             _uiState.value = ConversationListUiState.Success(emptyList())
             rawConversations = emptyList()
             conversationsListETag = null
-            _syncWarningMessage.value = null
+            clearSyncWarningState()
             _selectedStatusFilter.value = StatusQuickFilter.ALL
             _statusFilterCounts.value = StatusFilterCounts()
             _isGroupedByWorkspace.value = false
@@ -4192,7 +4323,7 @@ class ConversationListViewModel(
         _uiState.value = ConversationListUiState.Success(emptyList())
         rawConversations = emptyList()
         conversationsListETag = null
-        _syncWarningMessage.value = null
+        clearSyncWarningState()
         _selectedStatusFilter.value = StatusQuickFilter.ALL
         _statusFilterCounts.value = StatusFilterCounts()
         _isGroupedByWorkspace.value = false

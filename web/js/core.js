@@ -1707,13 +1707,114 @@ async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
   return parsed;
 }
 
+let settingsUpstreamLaunching = false;
+
+function updateSettingsUpstreamLaunchUI(data) {
+  const launchBtn = document.getElementById("btn-launch-upstream-settings");
+  const feedbackEl = document.getElementById("settings-launch-feedback");
+  if (!launchBtn) return;
+  const _t = (s) => (typeof t === "function" ? t(s) : s);
+
+  if (data && (data.status === "connected" || data.upstream?.is_healthy)) {
+    launchBtn.classList.add("hidden");
+    launchBtn.disabled = false;
+    launchBtn.dataset.launchTarget = "";
+    if (feedbackEl) {
+      feedbackEl.textContent = "";
+      feedbackEl.classList.add("hidden");
+    }
+    return;
+  }
+
+  const reason = String(data?.upstream_reason || "").trim().toLowerCase();
+  const canLaunch = Boolean(data?.can_launch_upstream) && (!reason || reason === "antigravity_not_running");
+  const target = String(data?.launch_target || "").trim().toLowerCase();
+  if (canLaunch || settingsUpstreamLaunching) {
+    launchBtn.classList.remove("hidden");
+    if (target) launchBtn.dataset.launchTarget = target;
+    if (!settingsUpstreamLaunching) {
+      const label = target === "cli"
+        ? _t("启动电脑端 Antigravity CLI")
+        : _t("启动电脑端 Antigravity");
+      const span = launchBtn.querySelector("span");
+      if (span) span.textContent = label;
+      else launchBtn.textContent = label;
+    }
+  } else {
+    launchBtn.classList.add("hidden");
+    launchBtn.dataset.launchTarget = "";
+    if (feedbackEl) {
+      feedbackEl.textContent = "";
+      feedbackEl.classList.add("hidden");
+    }
+  }
+}
+
+async function launchUpstreamFromSettings() {
+  const launchBtn = document.getElementById("btn-launch-upstream-settings");
+  const feedbackEl = document.getElementById("settings-launch-feedback");
+  if (!launchBtn || settingsUpstreamLaunching || launchBtn.disabled) return;
+  const _t = (s) => (typeof t === "function" ? t(s) : s);
+  const target = String(launchBtn.dataset.launchTarget || "").trim().toLowerCase();
+  const setLabel = (msg) => {
+    const span = launchBtn.querySelector("span");
+    if (span) span.textContent = msg;
+    else launchBtn.textContent = msg;
+  };
+  const origLabel = target === "cli" ? _t("启动电脑端 Antigravity CLI") : _t("启动电脑端 Antigravity");
+
+  settingsUpstreamLaunching = true;
+  launchBtn.disabled = true;
+  if (feedbackEl) {
+    feedbackEl.textContent = "";
+    feedbackEl.classList.add("hidden");
+  }
+
+  try {
+    const runner = window.ErrorDiagnostics?.launchUpstreamAndWait;
+    const result = typeof runner === "function"
+      ? await runner({
+          targetHint: target,
+          onStatus: (msg) => setLabel(msg)
+        })
+      : { ok: false, message: _t("启动电脑端 Antigravity 失败，请检查电脑状态后重试") };
+
+    settingsUpstreamLaunching = false;
+    launchBtn.disabled = false;
+
+    if (result?.ok) {
+      launchBtn.classList.add("hidden");
+      if (feedbackEl) {
+        feedbackEl.textContent = "";
+        feedbackEl.classList.add("hidden");
+      }
+      await checkGatewayStatus();
+      if (typeof loadConversations === "function") loadConversations(false);
+      return;
+    }
+    setLabel(origLabel);
+    if (feedbackEl && !result?.cancelled) {
+      feedbackEl.textContent = result?.message || _t("启动电脑端 Antigravity 失败，请检查电脑状态后重试");
+      feedbackEl.classList.remove("hidden");
+    }
+  } catch (err) {
+    settingsUpstreamLaunching = false;
+    launchBtn.disabled = false;
+    setLabel(origLabel);
+    if (feedbackEl) {
+      feedbackEl.textContent = err?.message || _t("启动电脑端 Antigravity 失败，请检查电脑状态后重试");
+      feedbackEl.classList.remove("hidden");
+    }
+  }
+}
+
 async function checkGatewayStatus() {
   const statusPill = document.getElementById("settings-status-pill");
   const portEl = document.getElementById("settings-upstream-port");
   const pidEl = document.getElementById("settings-upstream-pid");
 
   try {
-    const resp = await fetch("/gateway/status");
+    const resp = await fetch("/gateway/status", { cache: "no-store" });
     if (resp.status === 401) {
       throw new Error("unauthorized");
     }
@@ -1731,12 +1832,16 @@ async function checkGatewayStatus() {
         statusPill.className = "status-badge disconnected";
         statusPill.textContent = "未连接";
       }
+      if (portEl) portEl.textContent = "-";
+      if (pidEl) pidEl.textContent = "-";
     }
+    updateSettingsUpstreamLaunchUI(data);
   } catch (err) {
     if (statusPill) {
       statusPill.className = "status-badge disconnected";
       statusPill.textContent = "未连接";
     }
+    updateSettingsUpstreamLaunchUI(null);
   }
 
   const versionEl = document.getElementById("settings-app-version");

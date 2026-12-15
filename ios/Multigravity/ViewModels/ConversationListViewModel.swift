@@ -248,6 +248,114 @@ public final class ConversationListViewModel {
     /// Non-blocking calm notice shown when a refresh could not complete or Hub reports slow nodes
     /// while cached conversations are already on screen.
     public var syncWarningMessage: String? = nil
+    public var syncWarningCanLaunchUpstream: Bool = false
+    public var syncWarningLaunchTarget: String? = nil
+    public var isLaunchingUpstreamFromSyncWarning: Bool = false
+    public var syncWarningLaunchStatusText: String? = nil
+    public var syncWarningLaunchError: String? = nil
+    @ObservationIgnored private var syncWarningLaunchProbeTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var syncWarningLaunchTask: Task<Void, Never>? = nil
+
+    @MainActor
+    public func clearSyncWarning() {
+        syncWarningLaunchProbeTask?.cancel()
+        syncWarningLaunchProbeTask = nil
+        syncWarningLaunchTask?.cancel()
+        syncWarningLaunchTask = nil
+        syncWarningMessage = nil
+        syncWarningCanLaunchUpstream = false
+        syncWarningLaunchTarget = nil
+        isLaunchingUpstreamFromSyncWarning = false
+        syncWarningLaunchStatusText = nil
+        syncWarningLaunchError = nil
+    }
+
+    @MainActor
+    private func resetSyncWarningLaunchOnly() {
+        syncWarningLaunchProbeTask?.cancel()
+        syncWarningLaunchProbeTask = nil
+        if !isLaunchingUpstreamFromSyncWarning {
+            syncWarningCanLaunchUpstream = false
+            syncWarningLaunchTarget = nil
+            syncWarningLaunchStatusText = nil
+            syncWarningLaunchError = nil
+        }
+    }
+
+    @MainActor
+    private func handleCachedSyncFailure(error: Error, startEpoch: UInt64) {
+        self.syncWarningMessage = String(localized: "已显示缓存")
+        guard settings.isPaired, !settings.isDemoMode else {
+            resetSyncWarningLaunchOnly()
+            return
+        }
+        let guide = ErrorDiagnostics.diagnose(message: error.localizedDescription, action: "fetchConversations")
+        let reason = (guide.upstreamReason ?? "").lowercased()
+        let isLaunchableReason = guide.category == .upstreamNotConnected && (reason.isEmpty || reason == "antigravity_not_running")
+        guard isLaunchableReason else {
+            resetSyncWarningLaunchOnly()
+            return
+        }
+        if guide.canLaunchUpstream {
+            syncWarningLaunchProbeTask?.cancel()
+            syncWarningLaunchProbeTask = nil
+            self.syncWarningCanLaunchUpstream = true
+            self.syncWarningLaunchTarget = guide.launchTarget ?? self.syncWarningLaunchTarget
+            return
+        }
+        guard !isLaunchingUpstreamFromSyncWarning else { return }
+        syncWarningLaunchProbeTask?.cancel()
+        syncWarningLaunchProbeTask = Task { @MainActor [weak self] in
+            let cap = await UpstreamLaunchRunner.probeCapability()
+            guard !Task.isCancelled, let self else { return }
+            guard GatewayRuntimeState.shared.epoch == startEpoch, self.syncWarningMessage != nil else { return }
+            if cap.alreadyConnected {
+                self.clearSyncWarning()
+                await self.fetchConversations(isBackgroundPoll: false)
+            } else if cap.canLaunch {
+                self.syncWarningCanLaunchUpstream = true
+                self.syncWarningLaunchTarget = cap.target ?? self.syncWarningLaunchTarget
+            } else {
+                self.resetSyncWarningLaunchOnly()
+            }
+        }
+    }
+
+    @MainActor
+    public func launchUpstreamFromSyncWarning() {
+        guard !isLaunchingUpstreamFromSyncWarning else { return }
+        let startEpoch = GatewayRuntimeState.shared.epoch
+        let targetHint = syncWarningLaunchTarget
+        syncWarningLaunchProbeTask?.cancel()
+        syncWarningLaunchProbeTask = nil
+        syncWarningCanLaunchUpstream = true
+        isLaunchingUpstreamFromSyncWarning = true
+        syncWarningLaunchStatusText = nil
+        syncWarningLaunchError = nil
+        syncWarningLaunchTask?.cancel()
+        syncWarningLaunchTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let outcome = await UpstreamLaunchRunner.launchAndWait(targetHint: targetHint) { [weak self] msg in
+                guard let self, GatewayRuntimeState.shared.epoch == startEpoch else { return }
+                self.syncWarningLaunchStatusText = msg
+            }
+            guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch else { return }
+            switch outcome {
+            case .connected:
+                self.clearSyncWarning()
+                self.eventsClient.reconnect(onlyIfStarted: true)
+                self.conversationsListETag = nil
+                await self.fetchConversations(isBackgroundPoll: false)
+            case .failed(let msg), .timedOut(let msg):
+                self.isLaunchingUpstreamFromSyncWarning = false
+                self.syncWarningLaunchStatusText = nil
+                self.syncWarningLaunchError = msg
+            case .cancelled:
+                self.isLaunchingUpstreamFromSyncWarning = false
+                self.syncWarningLaunchStatusText = nil
+            }
+        }
+    }
 
     private func triggerJustSyncedPillIfNeeded(wasVisible: Bool) {
         guard wasVisible, !conversations.isEmpty else { return }
@@ -3106,7 +3214,7 @@ public final class ConversationListViewModel {
         }
         guard mutated else { return }
         conversationsListETag = nil
-        if syncWarningMessage != nil { syncWarningMessage = nil; didMutateAuxiliaryState = true }
+        if syncWarningMessage != nil { clearSyncWarning(); didMutateAuxiliaryState = true }
         if errorMessage != nil { errorMessage = nil; didMutateAuxiliaryState = true }
         if isSyncingLive { isSyncingLive = false; didMutateAuxiliaryState = true }
         if isRetryingSync { isRetryingSync = false; didMutateAuxiliaryState = true }
@@ -3381,7 +3489,7 @@ public final class ConversationListViewModel {
         archivedSearchDebounceTask?.cancel()
         archivedSearchDebounceTask = nil
         lastAuxPrefsSyncAt = .distantPast
-        syncWarningMessage = nil
+        clearSyncWarning()
         searchQuery = ""
         contentHits = []
         isSearchingContent = false
@@ -3533,7 +3641,7 @@ public final class ConversationListViewModel {
             case .notModified(let etag, let archivedCount):
                 if let etag { conversationsListETag = etag }
                 if let archivedCount, self.serverArchivedCount != archivedCount { self.serverArchivedCount = archivedCount }
-                if self.syncWarningMessage != nil { self.syncWarningMessage = nil }
+                if self.syncWarningMessage != nil { self.clearSyncWarning() }
                 if self.errorMessage != nil { self.errorMessage = nil }
                 if self.isLoading { self.isLoading = false }
                 self.triggerJustSyncedPillIfNeeded(wasVisible: wasSyncVisible)
@@ -3558,9 +3666,10 @@ public final class ConversationListViewModel {
                 items = loadedItems
                 if !partialNodes.isEmpty {
                     let msg = String(localized: "部分节点响应较慢（\(partialNodes.joined(separator: ", "))），列表可能不完整")
+                    self.resetSyncWarningLaunchOnly()
                     if self.syncWarningMessage != msg { self.syncWarningMessage = msg; didMutateAuxiliaryState = true }
                 } else {
-                    if self.syncWarningMessage != nil { self.syncWarningMessage = nil; didMutateAuxiliaryState = true }
+                    if self.syncWarningMessage != nil { self.clearSyncWarning(); didMutateAuxiliaryState = true }
                     if wasSyncVisible { didMutateAuxiliaryState = true }
                     self.triggerJustSyncedPillIfNeeded(wasVisible: wasSyncVisible)
                 }
@@ -3703,9 +3812,10 @@ public final class ConversationListViewModel {
                     self.isRetryingSync = false
                     self.errorMessage = nil
                     if !retryPartialNodes.isEmpty {
+                        self.resetSyncWarningLaunchOnly()
                         self.syncWarningMessage = String(localized: "部分节点响应较慢（\(retryPartialNodes.joined(separator: ", "))），列表可能不完整")
                     } else {
-                        self.syncWarningMessage = nil
+                        self.clearSyncWarning()
                         self.triggerJustSyncedPillIfNeeded(wasVisible: wasRetryVisible)
                     }
                     self.lastNotifiedRouteURL = self.normalizedCurrentRouteURL()
@@ -3726,7 +3836,7 @@ public final class ConversationListViewModel {
             if conversations.isEmpty {
                 self.errorMessage = error.localizedDescription
             } else {
-                self.syncWarningMessage = String(localized: "已显示缓存")
+                self.handleCachedSyncFailure(error: error, startEpoch: startEpoch)
             }
             self.isLoading = false
             self.isSyncingLive = false

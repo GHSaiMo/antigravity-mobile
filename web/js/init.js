@@ -851,6 +851,7 @@ function initApp() {
     triggerHaptic("light");
     closeSettingsSheet();
   });
+  document.getElementById("btn-launch-upstream-settings")?.addEventListener("click", launchUpstreamFromSettings);
   document.getElementById("btn-rescan-gateway")?.addEventListener("click", rescanGateway);
   document.getElementById("btn-export-diag-logs")?.addEventListener("click", () => {
     triggerHaptic("light");

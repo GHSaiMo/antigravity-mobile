@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SwapVert
@@ -72,6 +73,7 @@ import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.viewmodel.BranchGroup
+import com.antigravity.mobile.ui.viewmodel.ConversationListViewModel
 import com.antigravity.mobile.ui.viewmodel.StatusFilterCounts
 import com.antigravity.mobile.ui.viewmodel.StatusQuickFilter
 import com.antigravity.mobile.ui.viewmodel.WorkspaceSection
@@ -85,57 +87,144 @@ fun SyncWarningBanner(
     message: String,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
+    launchState: ConversationListViewModel.SyncWarningLaunchState = ConversationListViewModel.SyncWarningLaunchState(),
+    onLaunchUpstream: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
-    Row(
+    val showLaunchAction = onLaunchUpstream != null && (launchState.canLaunch || launchState.isLaunching)
+    val launchLabel = when {
+        launchState.isLaunching -> launchState.statusText
+            ?: if (launchState.target == "cli") "正在唤醒电脑端 Antigravity CLI...".loc else "正在启动电脑端 Antigravity...".loc
+        launchState.target == "cli" -> "启动电脑端 Antigravity CLI".loc
+        else -> "启动电脑端 Antigravity".loc
+    }
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(colors.accentOrange.copy(alpha = if (colors.isDark) 0.16f else 0.12f))
             .border(0.8.dp, colors.accentOrange.copy(alpha = 0.30f), RoundedCornerShape(10.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(
-            imageVector = Icons.Default.Warning,
-            contentDescription = null,
-            tint = colors.accentOrange,
-            modifier = Modifier.size(15.dp)
-        )
-        Text(
-            text = message,
-            color = colors.textPrimary,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-            lineHeight = 16.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = "重试".loc,
-            color = colors.accentIndigo,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(onClick = onRetry)
-                .padding(horizontal = 6.dp, vertical = 3.dp)
-        )
-        Icon(
-            imageVector = Icons.Default.Close,
-            contentDescription = "关闭".loc,
-            tint = colors.textSecondary,
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onDismiss)
-                .padding(3.dp)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Warning,
+                contentDescription = null,
+                tint = colors.accentOrange,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = message,
+                color = colors.textPrimary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 16.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (!showLaunchAction) {
+                Text(
+                    text = "重试".loc,
+                    color = colors.accentIndigo,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onRetry)
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "关闭".loc,
+                tint = colors.textSecondary,
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDismiss)
+                    .padding(3.dp)
+            )
+        }
+
+        if (showLaunchAction) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            colors.accentIndigo.copy(
+                                alpha = if (launchState.isLaunching) 0.72f else 1f
+                            )
+                        )
+                        .clickable(enabled = !launchState.isLaunching) {
+                            onLaunchUpstream?.invoke()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (launchState.isLaunching) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 1.8.dp,
+                            color = Color.White
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Text(
+                        text = launchLabel,
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "重试".loc,
+                    color = if (launchState.isLaunching) colors.textMuted else colors.accentIndigo,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(enabled = !launchState.isLaunching, onClick = onRetry)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+            }
+
+            if (!launchState.errorText.isNullOrBlank()) {
+                Text(
+                    text = launchState.errorText,
+                    color = colors.accentOrange,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 

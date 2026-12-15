@@ -349,3 +349,90 @@ test("429 tunnel_quota_exceeded returns dedicated 24h public relay traffic cap g
     assert.notEqual(busyGuide.title, "公网中继 24 小时流量已达上限");
   }
 });
+
+test("Issue #173: probeUpstreamLaunchCapability and launchUpstreamAndWait handle connected, desktop/cli launch, and failure reasons", async () => {
+  const fetchCalls = [];
+  let mockFetchImpl = async () => ({ ok: false, status: 500, json: async () => ({}) });
+
+  const sandbox = {
+    window: { location: { href: "https://example.test/" } },
+    document: {
+      addEventListener() {},
+      getElementById() { return null; }
+    },
+    navigator: { onLine: true },
+    fetch: (url, init) => {
+      fetchCalls.push({ url, method: init?.method || "GET" });
+      return mockFetchImpl(url, init);
+    },
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout() {},
+    Date,
+    console,
+    URL,
+    Promise,
+  };
+  sandbox.window.document = sandbox.document;
+  sandbox.t = (s) => s;
+  vm.createContext(sandbox);
+  vm.runInContext(diagSource, sandbox, { filename: "web/js/error_diagnostics.js" });
+  const ED = sandbox.window.ErrorDiagnostics;
+
+  // 1. Connected -> alreadyConnected=true, canLaunch=false
+  mockFetchImpl = async () => ({
+    ok: true,
+    json: async () => ({ status: "connected", upstream: { is_healthy: true, port: 54321 }, can_launch_upstream: true }),
+  });
+  let cap = await ED.probeUpstreamLaunchCapability();
+  assert.deepEqual({ ...cap }, { canLaunch: false, target: "", alreadyConnected: true, reason: "" });
+
+  // 2. Disconnected + antigravity_not_running + can_launch_upstream -> canLaunch=true, target=cli
+  mockFetchImpl = async () => ({
+    ok: true,
+    json: async () => ({ status: "disconnected", upstream_reason: "antigravity_not_running", can_launch_upstream: true, launch_target: "cli" }),
+  });
+  cap = await ED.probeUpstreamLaunchCapability();
+  assert.deepEqual({ ...cap }, { canLaunch: true, target: "cli", alreadyConnected: false, reason: "antigravity_not_running" });
+
+  // 3. Disconnected + ls_access_denied -> never offers launch
+  mockFetchImpl = async () => ({
+    ok: true,
+    json: async () => ({ status: "disconnected", upstream_reason: "ls_access_denied", can_launch_upstream: true, launch_target: "desktop" }),
+  });
+  cap = await ED.probeUpstreamLaunchCapability();
+  assert.equal(cap.canLaunch, false);
+  assert.equal(cap.reason, "ls_access_denied");
+
+  // 4. launchUpstreamAndWait: launching -> ls_not_ready -> connected
+  const statuses = [];
+  let statusPollCount = 0;
+  mockFetchImpl = async (url, init) => {
+    if (url === "/gateway/upstream/launch" && init?.method === "POST") {
+      return { ok: true, json: async () => ({ ok: true, status: "launching", target: "desktop" }) };
+    }
+    statusPollCount += 1;
+    if (statusPollCount === 1) {
+      return { ok: true, json: async () => ({ status: "disconnected", upstream_reason: "ls_not_ready" }) };
+    }
+    return { ok: true, json: async () => ({ status: "connected", upstream: { is_healthy: true } }) };
+  };
+  const resOk = await ED.launchUpstreamAndWait({
+    targetHint: "desktop",
+    onStatus: (s) => statuses.push(s),
+  });
+  assert.equal(resOk.ok, true);
+  assert.equal(resOk.status, "connected");
+  assert.equal(statuses[0], "正在启动电脑端 Antigravity...");
+  assert.equal(statuses[1], "已启动，等待服务就绪...");
+
+  // 5. launchUpstreamAndWait: permission isolation detected during poll aborts promptly
+  mockFetchImpl = async (url, init) => {
+    if (url === "/gateway/upstream/launch" && init?.method === "POST") {
+      return { ok: true, json: async () => ({ ok: true, status: "launching", target: "desktop" }) };
+    }
+    return { ok: true, json: async () => ({ status: "disconnected", upstream_reason: "ls_access_denied" }) };
+  };
+  const resDenied = await ED.launchUpstreamAndWait({ targetHint: "desktop" });
+  assert.equal(resDenied.ok, false);
+  assert.match(resDenied.message, /权限隔离/);
+});

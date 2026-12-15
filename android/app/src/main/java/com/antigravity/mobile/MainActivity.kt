@@ -92,6 +92,7 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import com.antigravity.mobile.ui.viewmodel.prepareSession
 import com.antigravity.mobile.ui.viewmodel.refresh
+import com.antigravity.mobile.ui.viewmodel.retryLoadMessages
 import com.antigravity.mobile.ui.viewmodel.switchDraftProject
 import com.antigravity.mobile.ui.viewmodel.addAttachmentsFromUris
 import com.antigravity.mobile.data.service.ShareInbox
@@ -1249,6 +1250,14 @@ class MainActivity : ComponentActivity() {
                             linkSnapshot = chatLinkSnapshot,
                             onReconnectEvents = { conversationListViewModel.reconnectEvents() },
                             onRunLinkProbe = { conversationListViewModel.runLinkProbe() },
+                            onProbeUpstreamLaunch = { conversationListViewModel.probeUpstreamLaunchCapability() },
+                            onLaunchUpstream = { targetHint, onStatus ->
+                                conversationListViewModel.launchUpstreamAndWait(targetHint, onStatus)
+                            },
+                            onUpstreamLaunched = {
+                                conversationListViewModel.loadConversations(force = true)
+                                chatViewModel.retryLoadMessages()
+                            },
                             onThemeModeChange = { prefs.themeMode = it },
                             openHostUpdatesDirectly = globalSettingsOpenHostUpdates,
                             initialHostUpdatesProfileId = globalSettingsHostUpdatesProfileId,

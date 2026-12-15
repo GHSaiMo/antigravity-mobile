@@ -8574,6 +8574,9 @@ html[data-unavail~="models"] [data-feature="models"] {
 }
 .mgy-sync-pill.hidden { display: none; }
 .mgy-sync-pill.is-error {
+  flex-wrap: wrap;
+  max-width: calc(100% - 24px);
+  border-radius: 14px;
   background: var(--bg-secondary, rgba(128, 128, 128, 0.14));
   color: var(--text-primary, var(--ios-label));
   border-color: var(--border-color, rgba(128, 128, 128, 0.28));
@@ -9047,6 +9050,35 @@ html[data-unavail~="models"] [data-feature="models"] {
   cursor: pointer;
 }
 .mgy-sync-retry-btn:disabled { opacity: 0.6; cursor: default; }
+.mgy-sync-launch-btn {
+  border: none;
+  background: var(--accent-indigo, #5856d6);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.mgy-sync-launch-btn:disabled { opacity: 0.72; cursor: default; }
+.mgy-sync-launch-error {
+  flex-basis: 100%;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ios-orange, #f59e0b);
+  text-align: center;
+}
+.settings-launch-feedback {
+  padding: 9px 16px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ios-orange, #f59e0b);
+  background: rgba(245, 158, 11, 0.10);
+  border-bottom: 0.5px solid var(--ios-separator);
+}
+.settings-launch-feedback.hidden { display: none; }
 
 /* Staged chat entry progress indicator */
 .chat-load-progress {

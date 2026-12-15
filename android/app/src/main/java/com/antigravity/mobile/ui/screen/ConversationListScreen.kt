@@ -182,6 +182,7 @@ fun ConversationListScreen(
     val workspaceSections by viewModel.workspaceSections.collectAsStateWithLifecycle()
     val allWorkspaceSections by viewModel.allWorkspaceSections.collectAsStateWithLifecycle()
     val syncWarningMessage by viewModel.syncWarningMessage.collectAsStateWithLifecycle()
+    val syncWarningLaunchState by viewModel.syncWarningLaunchState.collectAsStateWithLifecycle()
     val textToolbar = LocalTextToolbar.current
     val screenContext = LocalContext.current
     LaunchedEffect(Unit) {
@@ -887,7 +888,9 @@ fun ConversationListScreen(
                                 viewModel.toggleFolderOverflow(folderId)
                             },
                             syncWarningMessage = syncWarningMessage,
+                            syncWarningLaunchState = syncWarningLaunchState,
                             onRetrySyncWarning = { viewModel.loadConversations(force = true) },
+                            onLaunchUpstreamFromSyncWarning = { viewModel.launchUpstreamFromSyncWarning() },
                             onDismissSyncWarning = { viewModel.dismissSyncWarning() },
                             onFirstCardWorkspaceIconBoundsChanged = { rect ->
                                 if (rect.width > 0f && (kotlin.math.abs(firstCardWorkspaceIconBoundsInRoot.top - rect.top) > 1f || kotlin.math.abs(firstCardWorkspaceIconBoundsInRoot.left - rect.left) > 1f)) {
@@ -1540,6 +1543,11 @@ fun ConversationListScreen(
                     linkSnapshot = linkSnapshot,
                     onReconnectEvents = { viewModel.reconnectEvents() },
                     onRunLinkProbe = { viewModel.runLinkProbe() },
+                    onProbeUpstreamLaunch = { viewModel.probeUpstreamLaunchCapability() },
+                    onLaunchUpstream = { targetHint, onStatus ->
+                        viewModel.launchUpstreamAndWait(targetHint, onStatus)
+                    },
+                    onUpstreamLaunched = { viewModel.loadConversations(force = true) },
                     onThemeModeChange = { viewModel.prefs.themeMode = it },
                     openHostUpdatesDirectly = openSettingsHostUpdates,
                     initialHostUpdatesProfileId = openSettingsHostUpdatesProfileId,
@@ -2803,7 +2811,9 @@ private fun ConversationListContent(
     onNewConversationInFolder: (WorkspaceSection) -> Unit = {},
     onToggleFolderOverflow: (String) -> Unit = {},
     syncWarningMessage: String? = null,
+    syncWarningLaunchState: ConversationListViewModel.SyncWarningLaunchState = ConversationListViewModel.SyncWarningLaunchState(),
     onRetrySyncWarning: () -> Unit = {},
+    onLaunchUpstreamFromSyncWarning: () -> Unit = {},
     onDismissSyncWarning: () -> Unit = {},
     onFirstCardWorkspaceIconBoundsChanged: (Rect) -> Unit = {},
     contentResults: List<com.antigravity.mobile.data.model.ConversationSearchResult>,
@@ -3073,6 +3083,8 @@ private fun ConversationListContent(
                     message = syncWarningMessage.orEmpty(),
                     onRetry = onRetrySyncWarning,
                     onDismiss = onDismissSyncWarning,
+                    launchState = syncWarningLaunchState,
+                    onLaunchUpstream = onLaunchUpstreamFromSyncWarning,
                     modifier = Modifier.padding(top = 6.dp)
                 )
             }

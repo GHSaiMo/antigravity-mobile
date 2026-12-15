@@ -104,6 +104,8 @@ import com.antigravity.mobile.data.service.NotificationChannelManager
 import com.antigravity.mobile.data.service.NotificationSoundOption
 import com.antigravity.mobile.data.service.NotificationSoundPlayer
 import com.antigravity.mobile.data.service.PreferencesManager
+import com.antigravity.mobile.data.service.UpstreamLaunchCapability
+import com.antigravity.mobile.data.service.UpstreamLaunchOutcome
 import com.antigravity.mobile.data.service.clearAIAssistLogs
 import com.antigravity.mobile.data.service.fetchAIAssistLogs
 import com.antigravity.mobile.data.service.fetchDesktopUpdateStatus
@@ -191,6 +193,9 @@ fun SettingsSheet(
     linkSnapshot: LinkSnapshot? = null,
     onReconnectEvents: (() -> Unit)? = null,
     onRunLinkProbe: (suspend () -> List<DiagnosticHopResult>)? = null,
+    onProbeUpstreamLaunch: (suspend () -> UpstreamLaunchCapability)? = null,
+    onLaunchUpstream: (suspend (targetHint: String?, onStatusUpdate: (String) -> Unit) -> UpstreamLaunchOutcome)? = null,
+    onUpstreamLaunched: (() -> Unit)? = null,
     onCreateAutomationWithPrompt: (() -> Unit)? = null,
     onHandoffGatewayUpgradeToAgent: ((String) -> Unit)? = null,
     openHostUpdatesDirectly: Boolean = false,
@@ -918,7 +923,10 @@ fun SettingsSheet(
                                             connectionManager = resolvedConnectionManager,
                                             linkSnapshot = linkSnapshot,
                                             onReconnectEvents = onReconnectEvents,
-                                            onRunLinkProbe = onRunLinkProbe
+                                            onRunLinkProbe = onRunLinkProbe,
+                                            onProbeUpstreamLaunch = onProbeUpstreamLaunch,
+                                            onLaunchUpstream = onLaunchUpstream,
+                                            onUpstreamLaunched = onUpstreamLaunched
                                         )
                                         SettingsSubpage.HOME_LIST -> HomeListSubpageContent(
                                             prefs = prefs
@@ -11312,7 +11320,10 @@ private fun NetworkDiagnosticsSubpageContent(
     connectionManager: ConnectionManager,
     linkSnapshot: LinkSnapshot?,
     onReconnectEvents: (() -> Unit)?,
-    onRunLinkProbe: (suspend () -> List<DiagnosticHopResult>)?
+    onRunLinkProbe: (suspend () -> List<DiagnosticHopResult>)?,
+    onProbeUpstreamLaunch: (suspend () -> UpstreamLaunchCapability)? = null,
+    onLaunchUpstream: (suspend (targetHint: String?, onStatusUpdate: (String) -> Unit) -> UpstreamLaunchOutcome)? = null,
+    onUpstreamLaunched: (() -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val context = LocalContext.current
@@ -11320,6 +11331,7 @@ private fun NetworkDiagnosticsSubpageContent(
     val scope = rememberCoroutineScope()
 
     val isPaired = prefs.isPaired()
+    val isDemoMode by prefs.isDemoModeFlow.collectAsState()
     val endpointStatuses by connectionManager.endpointStatuses.collectAsState()
     val isProbing by connectionManager.isProbing.collectAsState()
     val lastProbeTime by connectionManager.lastProbeTime.collectAsState()
@@ -11331,6 +11343,13 @@ private fun NetworkDiagnosticsSubpageContent(
     var isCopyingDiagnostic by remember { mutableStateOf(false) }
     var copiedDiagnostic by remember { mutableStateOf(false) }
     var copiedFixedWebUrl by remember { mutableStateOf(false) }
+    var canLaunchUpstream by remember { mutableStateOf(false) }
+    var launchTarget by remember { mutableStateOf<String?>(null) }
+    var isLaunchingUpstream by remember { mutableStateOf(false) }
+    var launchStatusText by remember { mutableStateOf<String?>(null) }
+    var launchFeedbackError by remember { mutableStateOf<String?>(null) }
+    var launchJob by remember { mutableStateOf<Job?>(null) }
+    var launchProbeTrigger by remember { mutableIntStateOf(0) }
 
     val nowMs by produceState(System.currentTimeMillis()) {
         while (true) {
@@ -11350,6 +11369,45 @@ private fun NetworkDiagnosticsSubpageContent(
             if (vpnChanged || stale) {
                 connectionManager.probeEndpoints(prefs)
             }
+        }
+    }
+
+    LaunchedEffect(isPaired, isDemoMode, activeGatewayBaseUrl, linkSnapshot?.desktop, launchProbeTrigger) {
+        if (!isPaired || isDemoMode || linkSnapshot?.desktop == "ok") {
+            val wasLaunching = isLaunchingUpstream && linkSnapshot?.desktop == "ok"
+            if (wasLaunching) {
+                launchJob?.cancel()
+                launchJob = null
+                isLaunchingUpstream = false
+                launchStatusText = null
+            }
+            canLaunchUpstream = false
+            launchTarget = null
+            if (!isLaunchingUpstream) {
+                launchFeedbackError = null
+            }
+            if (wasLaunching) {
+                onUpstreamLaunched?.invoke()
+            }
+            return@LaunchedEffect
+        }
+        val cap = onProbeUpstreamLaunch?.invoke()
+            ?: ApiClient.defaultInstance?.probeUpstreamLaunchCapability()
+            ?: UpstreamLaunchCapability(canLaunch = false)
+        if (cap.alreadyConnected) {
+            canLaunchUpstream = false
+            launchTarget = null
+            launchFeedbackError = null
+        } else {
+            canLaunchUpstream = cap.canLaunch
+            launchTarget = cap.target
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            launchJob?.cancel()
+            launchJob = null
         }
     }
 
@@ -11617,6 +11675,115 @@ private fun NetworkDiagnosticsSubpageContent(
                     )
                 }
 
+                if (!isDemoMode && linkSnapshot?.desktop != "ok" && (canLaunchUpstream || isLaunchingUpstream)) {
+                    val launchLabel = when {
+                        isLaunchingUpstream -> launchStatusText
+                            ?: if (launchTarget == "cli") "正在唤醒电脑端 Antigravity CLI...".loc else "正在启动电脑端 Antigravity...".loc
+                        launchTarget == "cli" -> "启动电脑端 Antigravity CLI".loc
+                        else -> "启动电脑端 Antigravity".loc
+                    }
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !isLaunchingUpstream) {
+                                haptic.light()
+                                isLaunchingUpstream = true
+                                launchFeedbackError = null
+                                launchStatusText = null
+                                launchJob?.cancel()
+                                launchJob = scope.launch {
+                                    val outcome = if (onLaunchUpstream != null) {
+                                        onLaunchUpstream(launchTarget) { msg ->
+                                            launchStatusText = msg
+                                        }
+                                    } else {
+                                        ApiClient.defaultInstance?.launchUpstreamAndWait(launchTarget) { msg ->
+                                            launchStatusText = msg
+                                        } ?: UpstreamLaunchOutcome.Failed("启动电脑端 Antigravity 失败，请检查电脑状态后重试".loc)
+                                    }
+                                    isLaunchingUpstream = false
+                                    launchStatusText = null
+                                    when (outcome) {
+                                        is UpstreamLaunchOutcome.Connected -> {
+                                            canLaunchUpstream = false
+                                            launchFeedbackError = null
+                                            onReconnectEvents?.invoke()
+                                            onUpstreamLaunched?.invoke()
+                                        }
+                                        is UpstreamLaunchOutcome.Failed -> {
+                                            launchFeedbackError = outcome.message
+                                        }
+                                        is UpstreamLaunchOutcome.TimedOut -> {
+                                            launchFeedbackError = outcome.message
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        if (isLaunchingUpstream) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(15.dp),
+                                strokeWidth = 2.dp,
+                                color = colors.accentIndigo
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = launchLabel,
+                                color = colors.textSecondary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = colors.accentIndigo,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = launchLabel,
+                                color = colors.accentIndigo,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (!launchFeedbackError.isNullOrBlank()) {
+                        HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(colors.accentOrange.copy(alpha = if (colors.isDark) 0.14f else 0.10f))
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = colors.accentOrange,
+                                modifier = Modifier.size(15.dp).padding(top = 1.dp)
+                            )
+                            Text(
+                                text = launchFeedbackError.orEmpty(),
+                                color = colors.textPrimary,
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp
+                            )
+                        }
+                    }
+                }
+
                 HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
                 Row(
                     modifier = Modifier
@@ -11628,6 +11795,7 @@ private fun NetworkDiagnosticsSubpageContent(
                                 try {
                                     connectionManager.probeEndpoints(prefs, forceLanProbe = true)
                                     onReconnectEvents?.invoke()
+                                    launchProbeTrigger++
                                 } finally {
                                     isReconnecting = false
                                 }
@@ -11940,6 +12108,7 @@ private fun NetworkDiagnosticsSubpageContent(
                                     diagnosticHops = onRunLinkProbe?.invoke()
                                         ?: ApiClient.defaultInstance?.runLinkDiagnosticProbe()
                                         ?: emptyList()
+                                    launchProbeTrigger++
                                 } finally {
                                     isRunningDiagnostic = false
                                 }
