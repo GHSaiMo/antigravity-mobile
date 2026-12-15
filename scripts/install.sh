@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 # ==============================================================================
 # Multigravity (mgy) Cross-Platform One-Line Installer (zh / en / ja)
@@ -667,7 +668,7 @@ if [ "${DOWNLOAD_SUCCESS}" = "true" ]; then
                 "❌ アーカイブ内に有効な mgy 実行ファイルが見つかりませんでした。"
             exit 1
         fi
-        tar -xOzf "${PKG_FILE}" "${TAR_MEMBER}" > "${STAGED_BIN}"
+        tar -xOzf "${PKG_FILE}" -- "${TAR_MEMBER}" > "${STAGED_BIN}"
     fi
 
     if [ ! -s "${STAGED_BIN}" ]; then
@@ -966,7 +967,7 @@ else
                             rm -f "${TMP_CF}" 2>/dev/null || true
                             continue
                         fi
-                        tar -xOzf "${TMP_CF}" "${CF_MEMBER}" > "${CF_TARGET}.bin"
+                        tar -xOzf "${TMP_CF}" -- "${CF_MEMBER}" > "${CF_TARGET}.bin"
                         rm -f "${TMP_CF}" 2>/dev/null || true
                         mv -f "${CF_TARGET}.bin" "${CF_TARGET}"
                     else
@@ -1107,6 +1108,7 @@ if [ "${LAN_PREF_CONFIGURED}" = "false" ] || [ "${FORCE_CONFIG:-0}" = "1" ]; the
                 sed -i.bak '/^MULTIGRAVITY_TRUST_LAN=/d' "${CONF_DIR}/.env" 2>/dev/null || true
                 rm -f "${CONF_DIR}/.env.bak" 2>/dev/null || true
                 echo "MULTIGRAVITY_TRUST_LAN=1" >> "${CONF_DIR}/.env"
+                chmod 600 "${CONF_DIR}/.env" 2>/dev/null || true
                 msg \
                     "✅ 已启用局域网信任免配对直连模式 (MULTIGRAVITY_TRUST_LAN=1)" \
                     "✅ Enabled trusted LAN direct mode (MULTIGRAVITY_TRUST_LAN=1)" \
@@ -1116,6 +1118,7 @@ if [ "${LAN_PREF_CONFIGURED}" = "false" ] || [ "${FORCE_CONFIG:-0}" = "1" ]; the
                 sed -i.bak '/^MULTIGRAVITY_TRUST_LAN=/d' "${CONF_DIR}/.env" 2>/dev/null || true
                 rm -f "${CONF_DIR}/.env.bak" 2>/dev/null || true
                 echo "MULTIGRAVITY_TRUST_LAN=0" >> "${CONF_DIR}/.env"
+                chmod 600 "${CONF_DIR}/.env" 2>/dev/null || true
                 msg \
                     "✅ 已保持标准安全配对模式 (MULTIGRAVITY_TRUST_LAN=0)" \
                     "✅ Kept standard LAN pairing verification (MULTIGRAVITY_TRUST_LAN=0)" \
@@ -1130,6 +1133,7 @@ if [ "${LAN_PREF_CONFIGURED}" = "false" ] || [ "${FORCE_CONFIG:-0}" = "1" ]; the
         # 非交互环境保持默认安全策略
         if ! grep -q "^MULTIGRAVITY_TRUST_LAN=" "${CONF_DIR}/.env" 2>/dev/null; then
             echo "MULTIGRAVITY_TRUST_LAN=0" >> "${CONF_DIR}/.env"
+            chmod 600 "${CONF_DIR}/.env" 2>/dev/null || true
         fi
     fi
 fi

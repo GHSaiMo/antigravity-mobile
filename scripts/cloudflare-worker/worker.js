@@ -752,9 +752,18 @@ async function handleTunnelRegister(request, env, ctx) {
       `https://api.cloudflare.com/client/v4/accounts/${cfg.accountId}/cfd_tunnel?name=${encodeURIComponent(tunnelName)}&is_deleted=false`,
       { headers: cfg.headers }
     );
-    const searchData = await searchRes.json();
+    let searchData = null;
+    try {
+      searchData = await searchRes.json();
+    } catch (_) {}
+    if (!searchRes.ok || !searchData || searchData.success !== true || !Array.isArray(searchData.result)) {
+      return jsonResponse({
+        error: "Failed to query existing Cloudflare Tunnel",
+        details: (searchData && searchData.errors) || undefined,
+      }, 502);
+    }
 
-    if (searchData.success && Array.isArray(searchData.result) && searchData.result.length > 0) {
+    if (searchData.result.length > 0) {
       const existingTunnel = searchData.result[0];
       const tunnelId = existingTunnel.id;
       const existingMeta = (existingTunnel && typeof existingTunnel.metadata === "object" && existingTunnel.metadata)
@@ -815,21 +824,24 @@ async function handleTunnelRegister(request, env, ctx) {
       }
 
       const token = await fetchTunnelToken(cfg.accountId, tunnelId, cfg.headers);
-      if (token) {
+      if (!token) {
         return jsonResponse({
-          success: true,
-          reused: true,
-          mode: "cloudflare",
-          region,
-          relay_endpoint: "",
-          zone_domain: winZone.baseDomain,
-          tunnel_id: tunnelId,
-          tunnel_name: tunnelName,
-          subdomain,
-          url: `https://${subdomain}`,
-          token,
-        });
+          error: "Existing tunnel found but failed to retrieve run token",
+        }, 502);
       }
+      return jsonResponse({
+        success: true,
+        reused: true,
+        mode: "cloudflare",
+        region,
+        relay_endpoint: "",
+        zone_domain: winZone.baseDomain,
+        tunnel_id: tunnelId,
+        tunnel_name: tunnelName,
+        subdomain,
+        url: `https://${subdomain}`,
+        token,
+      });
     }
 
     // 2. Create new Tunnel with cryptographic owner_hash + initial zone metadata
@@ -873,10 +885,13 @@ async function handleTunnelRegister(request, env, ctx) {
         }),
       }
     );
-    const createData = await createRes.json();
-    if (!createData.success || !createData.result) {
+    let createData = null;
+    try {
+      createData = await createRes.json();
+    } catch (_) {}
+    if (!createRes.ok || !createData || createData.success !== true || !createData.result) {
       if (cfg.relayPolicy === "spillover" && capabilities.has("relay_v1") && canDispatchRelay(cfg, region)) {
-        const ownerCheck = await verifyAndBindRelayOwner(env, shortId, ownerHash);
+        const ownerCheck = await verifyAndBindRelayOwner(env, shortId, ownerHash, { cfg, checkExistingCF: true });
         if (!ownerCheck.ok) {
           return jsonResponse({ error: ownerCheck.error }, ownerCheck.status);
         }
@@ -885,7 +900,7 @@ async function handleTunnelRegister(request, env, ctx) {
       }
       return jsonResponse({
         error: "Failed to create Cloudflare Tunnel",
-        details: createData.errors,
+        details: (createData && createData.errors) || undefined,
       }, 502);
     }
     const tunnelId = createData.result.id;
@@ -1138,9 +1153,20 @@ async function syncTunnelDns(zoneId, tunnelId, subdomain, headers) {
       `https://api.cloudflare.com/client/v4/zones/${zoneId}/dns_records?name=${encodeURIComponent(subdomain)}`,
       { headers }
     );
-    const dnsSearchData = await dnsSearchRes.json();
+    let dnsSearchData = null;
+    try {
+      dnsSearchData = await dnsSearchRes.json();
+    } catch (_) {}
+    if (!dnsSearchRes.ok || !dnsSearchData || dnsSearchData.success !== true || !Array.isArray(dnsSearchData.result)) {
+      return parseDnsMutationResult({
+        success: false,
+        errors: (dnsSearchData && Array.isArray(dnsSearchData.errors) && dnsSearchData.errors.length > 0)
+          ? dnsSearchData.errors
+          : [{ message: `DNS lookup HTTP ${dnsSearchRes.status}` }],
+      });
+    }
 
-    if (dnsSearchData.success && Array.isArray(dnsSearchData.result) && dnsSearchData.result.length > 0) {
+    if (dnsSearchData.result.length > 0) {
       const existing = dnsSearchData.result[0];
       if (existing.type === "CNAME" && existing.content === dnsTarget && existing.proxied) {
         return { ok: true };
@@ -1244,8 +1270,11 @@ async function cleanupStaleTunnels(env) {
       `https://api.cloudflare.com/client/v4/accounts/${cfg.accountId}/cfd_tunnel?is_deleted=false&per_page=100&page=${page}`,
       { headers: cfg.headers }
     );
-    const data = await res.json();
-    if (!data.success || !Array.isArray(data.result)) {
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (_) {}
+    if (!res.ok || !data || data.success !== true || !Array.isArray(data.result)) {
       break;
     }
     allTunnels.push(...data.result);
@@ -1389,8 +1418,11 @@ async function fetchTunnelToken(accountId, tunnelId, headers) {
     `https://api.cloudflare.com/client/v4/accounts/${accountId}/cfd_tunnel/${tunnelId}/token`,
     { headers }
   );
-  const tokenData = await tokenRes.json();
-  if (tokenData.success && tokenData.result) {
+  let tokenData = null;
+  try {
+    tokenData = await tokenRes.json();
+  } catch (_) {}
+  if (tokenRes.ok && tokenData && tokenData.success === true && tokenData.result) {
     return tokenData.result;
   }
   return null;

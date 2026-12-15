@@ -442,3 +442,157 @@ test("relay_v1 registration cross-checks existing CF Tunnel metadata.owner_hash 
     globalThis.fetch = origFetch;
   }
 });
+
+test("handleTunnelRegister fails closed with 502 on Cloudflare tunnel search errors without claiming RELAY_OWNERS or returning false 410", async () => {
+  const kvStore = new Map();
+  const mockKV = {
+    async get(k) { return kvStore.has(k) ? kvStore.get(k) : null; },
+    async put(k, v) { kvStore.set(k, v); },
+  };
+  const env = {
+    CF_ACCOUNT_ID: "acct-fail-closed",
+    CF_API_TOKEN: "token-fail-closed",
+    CF_ZONES: JSON.stringify([{ zone_id: "zone-fail-closed", base_domain: "test.multigravity.app" }]),
+    CF_ALLOW_NEW_TUNNELS: "false",
+    RELAY_POLICY: "spillover",
+    RELAY_SIGNING_SECRET: "0123456789abcdef0123456789abcdef",
+    RELAY_POOL: JSON.stringify([
+      { id: "tw2-direct", region: "ap", priority: 4, endpoint: "wss://ctl.tw2.multigravity.app/_mgy_tunnel", host_template: "r-{sid}.tw2.multigravity.app" },
+    ]),
+    RELAY_OWNERS: mockKV,
+  };
+
+  const cases = [
+    {
+      name: "HTTP 503 JSON error",
+      makeResp: () => new Response(JSON.stringify({ success: false, errors: [{ message: "upstream unavailable" }] }), { status: 503 }),
+    },
+    {
+      name: "HTTP 502 non-JSON HTML error",
+      makeResp: () => new Response("<html>Bad Gateway</html>", { status: 502, headers: { "Content-Type": "text/html" } }),
+    },
+    {
+      name: "HTTP 200 success=false",
+      makeResp: () => new Response(JSON.stringify({ success: false, errors: [{ message: "api error" }] }), { status: 200 }),
+    },
+  ];
+
+  const origFetch = globalThis.fetch;
+  try {
+    let ipSuffix = 210;
+    for (const tc of cases) {
+      let createCalled = false;
+      globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        const method = (init.method || "GET").toUpperCase();
+        if (u.includes("/cfd_tunnel?name=") && method === "GET") {
+          return tc.makeResp();
+        }
+        if (u.endsWith("/cfd_tunnel") && method === "POST") {
+          createCalled = true;
+        }
+        return new Response(JSON.stringify({ success: true, result: [] }), { status: 200 });
+      };
+
+      // Dual-capability client must NOT fall through to !allowNewCFTunnels relay_v1 bind.
+      const dualRes = await worker.fetch(new Request("https://dispatcher.multigravity.app/api/tunnel/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": `198.51.100.${ipSuffix++}` },
+        body: JSON.stringify({
+          machine_id: "machine-search-fail-dual-0123456789ab",
+          capabilities: ["cloudflare", "relay_v1"],
+        }),
+      }), env, {});
+      assert.equal(dualRes.status, 502, `${tc.name} (dual): expected 502`);
+      assert.equal(kvStore.size, 0, `${tc.name} (dual): must NOT write RELAY_OWNERS KV`);
+      assert.equal(createCalled, false, `${tc.name} (dual): must NOT attempt tunnel creation`);
+
+      // Legacy CF-only client must NOT receive false HTTP 410 cloudflare_tunnel_deprecated.
+      const legacyRes = await worker.fetch(new Request("https://dispatcher.multigravity.app/api/tunnel/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": `198.51.100.${ipSuffix++}` },
+        body: JSON.stringify({
+          machine_id: "machine-search-fail-legacy-0123456789",
+          capabilities: ["cloudflare"],
+        }),
+      }), env, {});
+      assert.equal(legacyRes.status, 502, `${tc.name} (legacy): expected 502 instead of false 410`);
+      const legacyBody = await legacyRes.json();
+      assert.notEqual(legacyBody.error, "cloudflare_tunnel_deprecated");
+      assert.equal(kvStore.size, 0, `${tc.name} (legacy): must NOT write RELAY_OWNERS KV`);
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("handleTunnelRegister fails closed with 502 when existing CF tunnel token retrieval fails", async () => {
+  const kvStore = new Map();
+  const mockKV = {
+    async get(k) { return kvStore.has(k) ? kvStore.get(k) : null; },
+    async put(k, v) { kvStore.set(k, v); },
+  };
+  const env = {
+    CF_ACCOUNT_ID: "acct-token-fail",
+    CF_API_TOKEN: "token-token-fail",
+    CF_ZONES: JSON.stringify([{ zone_id: "zone-token-fail", base_domain: "test.multigravity.app" }]),
+    CF_ALLOW_NEW_TUNNELS: "false",
+    RELAY_POLICY: "spillover",
+    RELAY_SIGNING_SECRET: "0123456789abcdef0123456789abcdef",
+    RELAY_POOL: JSON.stringify([
+      { id: "tw2-direct", region: "ap", priority: 4, endpoint: "wss://ctl.tw2.multigravity.app/_mgy_tunnel", host_template: "r-{sid}.tw2.multigravity.app" },
+    ]),
+    RELAY_OWNERS: mockKV,
+  };
+
+  const origFetch = globalThis.fetch;
+  let createCalled = false;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const method = (init.method || "GET").toUpperCase();
+    if (u.includes("/cfd_tunnel?name=") && method === "GET") {
+      return new Response(JSON.stringify({
+        success: true,
+        result: [{
+          id: "tun-existing-1",
+          metadata: { zone_id: "zone-token-fail", zone_domain: "test.multigravity.app" },
+        }],
+      }), { status: 200 });
+    }
+    if (u.includes("/dns_records?name=") && method === "GET") {
+      return new Response(JSON.stringify({
+        success: true,
+        result: [{ id: "rec-1", type: "CNAME", content: "tun-existing-1.cfargotunnel.com", proxied: true }],
+      }), { status: 200 });
+    }
+    if (u.includes("/cfd_tunnel/tun-existing-1/configurations") && method === "PUT") {
+      return new Response(JSON.stringify({ success: true, result: {} }), { status: 200 });
+    }
+    if (u.endsWith("/cfd_tunnel/tun-existing-1") && method === "PATCH") {
+      return new Response(JSON.stringify({ success: true, result: {} }), { status: 200 });
+    }
+    if (u.endsWith("/cfd_tunnel/tun-existing-1/token") && method === "GET") {
+      return new Response(JSON.stringify({ success: false, errors: [{ message: "transient token error" }] }), { status: 503 });
+    }
+    if (u.endsWith("/cfd_tunnel") && method === "POST") {
+      createCalled = true;
+    }
+    return new Response(JSON.stringify({ success: false }), { status: 500 });
+  };
+
+  try {
+    const res = await worker.fetch(new Request("https://dispatcher.multigravity.app/api/tunnel/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.220" },
+      body: JSON.stringify({
+        machine_id: "machine-existing-token-fail-012345678",
+        capabilities: ["cloudflare", "relay_v1"],
+      }),
+    }), env, {});
+    assert.equal(res.status, 502);
+    assert.equal(kvStore.size, 0, "failed token lookup must NOT fall through to RELAY_OWNERS KV bind");
+    assert.equal(createCalled, false, "failed token lookup must NOT attempt tunnel creation");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
