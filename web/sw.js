@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v197";
+const CACHE_NAME = "antigravity-mobile-v198";
 const ASSETS = [
   "/index.html",
   "/style.css?v=123",
@@ -13,9 +13,9 @@ const ASSETS = [
   "/js/vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
-  "/js/boot.js?v=19",
+  "/js/boot.js?v=20",
   "/js/embed_sandbox.html?v=3",
-  "/js/i18n.js?v=60",
+  "/js/i18n.js?v=61",
   "/js/shared/mgy_dialog.js?v=5",
   "/js/shared/text_interactions.js?v=3",
   "/js/shared/browser_alerts.js?v=5",
@@ -29,7 +29,7 @@ const ASSETS = [
   "/js/shared/hub_devices.js?v=6",
   "/js/shared/ui_prefs_sync.js?v=13",
   "/js/shared/drafts_sync.js?v=7",
-  "/js/e2ee.js?v=14",
+  "/js/e2ee.js?v=15",
   "/js/error_diagnostics.js?v=13",
   "/js/core.js?v=71",
   "/js/nav.js?v=89",
@@ -493,7 +493,7 @@ function isCacheableStaticResponse(request, response) {
 
 function isStaticAssetPathname(pathname) {
   const p = String(pathname || "");
-  if (/^\/(?:js|i18n|icons|symbols-icons)\//.test(p) || /^\/manifest(?:-[a-z0-9-]+)?\.json$/i.test(p)) {
+  if (/^\/(?:js|mgy-i18n|icons|symbols-icons)\//.test(p) || /^\/manifest(?:-[a-z0-9-]+)?\.json$/i.test(p)) {
     return true;
   }
   return /\.(?:css|js|mjs|json|png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf|otf|wasm)$/i.test(p);
@@ -534,6 +534,7 @@ self.addEventListener("fetch", (event) => {
     url.pathname === "/connect-websocket" ||
     url.pathname === "/voice/ws" ||
     url.pathname === "/main.js" ||
+    url.pathname.startsWith("/i18n/") ||
     event.request.method !== "GET"
   ) {
     return;

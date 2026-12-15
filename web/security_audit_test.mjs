@@ -146,7 +146,7 @@ test("e2ee.js fails closed on relay origins for missing pubkey pairing and unaut
           headers: { "Content-Type": "application/json" },
         });
       }
-      if (urlStr.startsWith("/i18n/")) {
+      if (urlStr.startsWith("/i18n/") || urlStr.startsWith("/mgy-i18n/")) {
         return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
       }
       return new Response("unexpected", { status: 500 });
@@ -174,10 +174,12 @@ test("e2ee.js fails closed on relay origins for missing pubkey pairing and unaut
   assert.equal(apiResp.headers.get("X-Mgy-Error"), "e2ee_unauthenticated");
   assert.equal(relay.nativeFetchCalls.length, beforeCount, "unauthenticated relay API fetch must fail closed locally");
 
-  // 3. Bypass paths (/i18n/*, /healthz) still work on relay origin without creds
+  // 3. Bypass paths (/mgy-i18n/*, /i18n/*, /healthz) still work on relay origin without creds
+  const pwaStaticResp = await relay.sandbox.window.fetch("/mgy-i18n/en.json?v=22");
+  assert.equal(pwaStaticResp.status, 200);
   const staticResp = await relay.sandbox.window.fetch("/i18n/en.json?v=16");
   assert.equal(staticResp.status, 200);
-  assert.equal(relay.nativeFetchCalls.length, beforeCount + 1);
+  assert.equal(relay.nativeFetchCalls.length, beforeCount + 2);
 
   // 4. Relay origin without creds: WebSocket returns fail-closed socket (code 4401) and never creates NativeWebSocket
   const ws = new relay.sandbox.window.WebSocket("wss://r-deadbeef.tw2.multigravity.app/gateway/events");

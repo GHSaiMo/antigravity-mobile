@@ -77,11 +77,13 @@ test("first-party web/js/**/*.js and web/sw.js contain zero host-DOM inline on*=
 
   assert.deepEqual(violations, [], `CSP violations in first-party Web JS:\n${violations.join("\n")}`);
 
-  // Verify sw.js precaches boot.js and embed_sandbox.html without eagerly caching /i18n/ packs.
+  // Verify sw.js precaches boot.js and embed_sandbox.html without eagerly caching /mgy-i18n/ or /i18n/ packs.
   const swSrc = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
-  assert.match(swSrc, /"\/js\/boot\.js\?v=\d+"/);
-  assert.match(swSrc, /"\/js\/embed_sandbox\.html\?v=\d+"/);
-  assert.equal(swSrc.includes('"/i18n/'), false);
+  const swAssetsBlock = (swSrc.match(/const ASSETS = \[[\s\S]*?\];/) || [""])[0];
+  assert.match(swAssetsBlock, /"\/js\/boot\.js\?v=\d+"/);
+  assert.match(swAssetsBlock, /"\/js\/embed_sandbox\.html\?v=\d+"/);
+  assert.equal(swAssetsBlock.includes('"/i18n/'), false);
+  assert.equal(swAssetsBlock.includes('"/mgy-i18n/'), false);
 });
 
 test("web/js/boot.js initializes theme, language, manifest href, and i18n preload cleanly", () => {
@@ -128,10 +130,10 @@ test("web/js/boot.js initializes theme, language, manifest href, and i18n preloa
   assert.equal(rootAttrs.get("data-lang"), "ja");
   assert.equal(manifestAttrs.get("href"), "/manifest-ja.json");
   assert.equal(fetched.length, 1);
-  assert.match(fetched[0], /^\/i18n\/ja\.json\?v=\d+$/);
+  assert.match(fetched[0], /^\/mgy-i18n\/ja\.json\?v=\d+$/);
   assert.ok(ctx.__mgyI18nPreload && ctx.__mgyI18nPreload.ja);
 
-  // Arabic sets dir="rtl", lang="ar", manifest-ar.json, and preloads ONLY /i18n/ar.json
+  // Arabic sets dir="rtl", lang="ar", manifest-ar.json, and preloads ONLY /mgy-i18n/ar.json
   const arRootAttrs = new Map();
   const arManifestAttrs = new Map();
   const arFetched = [];
@@ -163,14 +165,14 @@ test("web/js/boot.js initializes theme, language, manifest href, and i18n preloa
   assert.equal(arRootAttrs.get("data-lang"), "ar");
   assert.equal(arManifestAttrs.get("href"), "/manifest-ar.json");
   assert.equal(arFetched.length, 1);
-  assert.match(arFetched[0], /^\/i18n\/ar\.json\?v=\d+$/);
+  assert.match(arFetched[0], /^\/mgy-i18n\/ar\.json\?v=\d+$/);
 
   // Hebrew (including legacy iw-IL browser tag), Ukrainian, and Malay boot.js initialization
   for (const tc of [
-    { saved: "he", nav: ["en-US"], lang: "he", dir: "rtl", manifest: "/manifest-he.json", packRe: /^\/i18n\/he\.json\?v=\d+$/ },
-    { saved: null, nav: ["iw-IL"], lang: "he", dir: "rtl", manifest: "/manifest-he.json", packRe: /^\/i18n\/he\.json\?v=\d+$/ },
-    { saved: "uk", nav: ["en-US"], lang: "uk", dir: "ltr", manifest: "/manifest-uk.json", packRe: /^\/i18n\/uk\.json\?v=\d+$/ },
-    { saved: "ms", nav: ["en-US"], lang: "ms", dir: "ltr", manifest: "/manifest-ms.json", packRe: /^\/i18n\/ms\.json\?v=\d+$/ },
+    { saved: "he", nav: ["en-US"], lang: "he", dir: "rtl", manifest: "/manifest-he.json", packRe: /^\/mgy-i18n\/he\.json\?v=\d+$/ },
+    { saved: null, nav: ["iw-IL"], lang: "he", dir: "rtl", manifest: "/manifest-he.json", packRe: /^\/mgy-i18n\/he\.json\?v=\d+$/ },
+    { saved: "uk", nav: ["en-US"], lang: "uk", dir: "ltr", manifest: "/manifest-uk.json", packRe: /^\/mgy-i18n\/uk\.json\?v=\d+$/ },
+    { saved: "ms", nav: ["en-US"], lang: "ms", dir: "ltr", manifest: "/manifest-ms.json", packRe: /^\/mgy-i18n\/ms\.json\?v=\d+$/ },
   ]) {
     const rAttrs = new Map();
     const mAttrs = new Map();

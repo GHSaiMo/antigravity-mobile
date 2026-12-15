@@ -1254,6 +1254,7 @@
       pathname === "/icon.png" ||
       pathname === "/gateway/desktop-bundle.js" ||
       pathname.startsWith("/js/") ||
+      pathname.startsWith("/mgy-i18n/") ||
       pathname.startsWith("/i18n/") ||
       pathname.startsWith("/icons/") ||
       pathname.startsWith("/symbols-icons/") ||

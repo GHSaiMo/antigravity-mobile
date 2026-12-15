@@ -717,7 +717,7 @@ func isRelayStaticWebPath(method, p string) bool {
 		if IsSafeDesktopSPARoutePath(p) {
 			return true
 		}
-		if strings.HasPrefix(p, "/js/") || strings.HasPrefix(p, "/i18n/") || strings.HasPrefix(p, "/icons/") || strings.HasPrefix(p, "/symbols-icons/") {
+		if strings.HasPrefix(p, "/js/") || strings.HasPrefix(p, "/mgy-i18n/") || strings.HasPrefix(p, "/i18n/") || strings.HasPrefix(p, "/icons/") || strings.HasPrefix(p, "/symbols-icons/") {
 			return true
 		}
 	}

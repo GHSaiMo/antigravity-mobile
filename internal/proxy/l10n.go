@@ -2,7 +2,11 @@ package proxy
 
 import (
 	"bytes"
+	"encoding/json"
 	"regexp"
+	"strconv"
+	"strings"
+	"sync"
 
 	"antigravity-mobile/internal/i18n"
 )
@@ -528,4 +532,226 @@ func translateStringLiteralsWithMapsInto(data, dst []byte, anywhere, uiProp, hea
 // LocalizeMainJS performs zero-runtime-overhead static Chinese localization on main.js.
 func LocalizeMainJS(data []byte) []byte {
 	return LocalizeMainJSForLang(data, i18n.LangZh)
+}
+
+var (
+	desktopI18nDictMu    sync.RWMutex
+	desktopI18nDictCache = make(map[string]map[string]string)
+
+	reChromeI18nPlaceholder = regexp.MustCompile(`\$(?:[A-Za-z0-9_@]+\$|\d+)`)
+)
+
+func unescapeJSLiteral(s string) string {
+	if !strings.ContainsRune(s, '\\') {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 >= len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		switch s[i+1] {
+		case 'n':
+			b.WriteByte('\n')
+			i++
+		case 'r':
+			b.WriteByte('\r')
+			i++
+		case 't':
+			b.WriteByte('\t')
+			i++
+		case '"':
+			b.WriteByte('"')
+			i++
+		case '\'':
+			b.WriteByte('\'')
+			i++
+		case '\\':
+			b.WriteByte('\\')
+			i++
+		case '/':
+			b.WriteByte('/')
+			i++
+		case 'u':
+			if i+5 < len(s) {
+				if v, err := strconv.ParseUint(s[i+2:i+6], 16, 32); err == nil {
+					b.WriteRune(rune(v))
+					i += 5
+					continue
+				}
+			}
+			b.WriteByte(s[i])
+		default:
+			b.WriteByte(s[i])
+		}
+	}
+	return b.String()
+}
+
+func mergeL10nMapIntoCatalogDict(dst, src map[string]string) {
+	for k, v := range src {
+		uk := unescapeJSLiteral(k)
+		uv := unescapeJSLiteral(v)
+		if uk != "" && uv != "" {
+			dst[uk] = uv
+		}
+	}
+}
+
+func desktopI18nDictForLang(norm string) map[string]string {
+	if norm == "" || norm == i18n.LangEn {
+		return nil
+	}
+	desktopI18nDictMu.RLock()
+	cached, ok := desktopI18nDictCache[norm]
+	desktopI18nDictMu.RUnlock()
+	if ok {
+		return cached
+	}
+
+	var dict map[string]string
+	if norm == i18n.LangZh {
+		dict = make(map[string]string, len(l10nSafe)+len(l10nTern)+len(l10nStrict)+len(l10nHeaderProp)+len(l10nUIProp)+len(l10nAnywhere))
+		mergeL10nMapIntoCatalogDict(dict, l10nSafe)
+		mergeL10nMapIntoCatalogDict(dict, l10nTern)
+		mergeL10nMapIntoCatalogDict(dict, l10nStrict)
+		mergeL10nMapIntoCatalogDict(dict, l10nHeaderProp)
+		mergeL10nMapIntoCatalogDict(dict, l10nUIProp)
+		mergeL10nMapIntoCatalogDict(dict, l10nAnywhere)
+	} else if bundle, exists := l10nLangBundles[norm]; exists {
+		dict = make(map[string]string, len(bundle.safe)+len(bundle.headerProp)+len(bundle.uiProp)+len(bundle.anywhere))
+		mergeL10nMapIntoCatalogDict(dict, bundle.safe)
+		mergeL10nMapIntoCatalogDict(dict, bundle.headerProp)
+		mergeL10nMapIntoCatalogDict(dict, bundle.uiProp)
+		mergeL10nMapIntoCatalogDict(dict, bundle.anywhere)
+	}
+
+	desktopI18nDictMu.Lock()
+	if existing, exists := desktopI18nDictCache[norm]; exists {
+		desktopI18nDictMu.Unlock()
+		return existing
+	}
+	desktopI18nDictCache[norm] = dict
+	desktopI18nDictMu.Unlock()
+	return dict
+}
+
+func lookupDesktopCatalogMessage(dict map[string]string, msg string) (string, bool) {
+	if tr, ok := dict[msg]; ok {
+		return tr, true
+	}
+	if strings.HasSuffix(msg, "…") {
+		if tr, ok := dict[strings.TrimSuffix(msg, "…")+"..."]; ok {
+			return tr, true
+		}
+	} else if strings.HasSuffix(msg, "...") {
+		if tr, ok := dict[strings.TrimSuffix(msg, "...")+"…"]; ok {
+			return tr, true
+		}
+	}
+	return "", false
+}
+
+func preservesChromeI18nPlaceholders(src, dst string) bool {
+	srcTokens := reChromeI18nPlaceholder.FindAllString(src, -1)
+	if len(srcTokens) == 0 {
+		return true
+	}
+	dstTokens := reChromeI18nPlaceholder.FindAllString(dst, -1)
+	if len(dstTokens) != len(srcTokens) {
+		return false
+	}
+	counts := make(map[string]int, len(srcTokens))
+	for _, tok := range srcTokens {
+		counts[tok]++
+	}
+	for _, tok := range dstTokens {
+		counts[tok]--
+		if counts[tok] < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func marshalJSONNoHTMLEscape(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
+// LocalizeDesktopI18nCatalogForLang translates the "message" values inside an upstream
+// Antigravity 2.41.1+ chrome.i18n JSON catalog (`{"<id>": {"message": "..."}, ...}`)
+// using Multigravity's existing Desktop Workbench localization dictionaries.
+// Unknown entries, non-object entries, extra metadata (e.g. "placeholders"), and English ("en")
+// are preserved verbatim; malformed JSON fails open and returns data unchanged.
+func LocalizeDesktopI18nCatalogForLang(data []byte, lang string) []byte {
+	if len(data) == 0 || l10nDisabled("bundle") {
+		return data
+	}
+	norm := i18n.NormalizeLang(lang)
+	dict := desktopI18nDictForLang(norm)
+	if len(dict) == 0 {
+		return data
+	}
+
+	var catalog map[string]json.RawMessage
+	if err := json.Unmarshal(data, &catalog); err != nil || len(catalog) == 0 {
+		return data
+	}
+
+	changed := false
+	for id, rawEntry := range catalog {
+		trimmed := bytes.TrimSpace(rawEntry)
+		if len(trimmed) == 0 || trimmed[0] != '{' {
+			continue
+		}
+		var entry map[string]json.RawMessage
+		if err := json.Unmarshal(trimmed, &entry); err != nil {
+			continue
+		}
+		msgRaw, hasMsg := entry["message"]
+		if !hasMsg {
+			continue
+		}
+		var msg string
+		if err := json.Unmarshal(msgRaw, &msg); err != nil || msg == "" {
+			continue
+		}
+		tr, hit := lookupDesktopCatalogMessage(dict, msg)
+		if !hit || tr == "" || tr == msg {
+			continue
+		}
+		if _, hasPlaceholders := entry["placeholders"]; hasPlaceholders && strings.ContainsRune(msg, '$') {
+			if !preservesChromeI18nPlaceholders(msg, tr) {
+				continue
+			}
+		}
+		encodedMsg, err := marshalJSONNoHTMLEscape(tr)
+		if err != nil {
+			continue
+		}
+		entry["message"] = json.RawMessage(encodedMsg)
+		encodedEntry, err := marshalJSONNoHTMLEscape(entry)
+		if err != nil {
+			continue
+		}
+		catalog[id] = json.RawMessage(encodedEntry)
+		changed = true
+	}
+
+	if !changed {
+		return data
+	}
+	out, err := marshalJSONNoHTMLEscape(catalog)
+	if err != nil {
+		return data
+	}
+	return out
 }

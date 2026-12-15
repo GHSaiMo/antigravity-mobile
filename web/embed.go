@@ -484,6 +484,15 @@ func Handler() http.Handler {
 		if path == "" {
 			path = "index.html"
 		}
+		// Keep `/i18n/*` reserved exclusively for upstream Antigravity Desktop Web catalogs;
+		// serve Multigravity PWA translation packs from `/mgy-i18n/<lang>.json` backed by embedded `i18n/*.json.gz`.
+		if strings.HasPrefix(path, "i18n/") {
+			http.NotFound(w, r)
+			return
+		}
+		if rest, ok := strings.CutPrefix(path, "mgy-i18n/"); ok {
+			path = "i18n/" + rest
+		}
 
 		if a, ok := loadAsset(path); ok {
 			setCacheHeaders(w, r, path)

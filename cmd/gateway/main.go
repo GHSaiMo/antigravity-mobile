@@ -6778,6 +6778,7 @@ func buildRouterWithOptions(
 	rootMux.HandleFunc("GET /audio_processor.js", p.HandleDesktopStatic)
 	rootMux.HandleFunc("GET /icon.png", p.HandleDesktopStatic)
 	rootMux.Handle("/symbols-icons/", http.HandlerFunc(p.HandleDesktopStatic))
+	rootMux.Handle("/i18n/", http.HandlerFunc(p.HandleDesktopStatic))
 
 	// Dedicated direct endpoints for Desktop and PWA
 	desktopIndexGzipHandler := web.GzipHandler(http.HandlerFunc(p.HandleDesktopIndex))
@@ -6818,7 +6819,7 @@ func buildRouterWithOptions(
 		}
 
 		// Embedded web files for mobile PWA
-		if path == "/style.css" || strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/i18n/") || path == "/mermaid.min.js" ||
+		if path == "/style.css" || strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/mgy-i18n/") || path == "/mermaid.min.js" ||
 			path == "/manifest.json" || path == "/manifest-en.json" || path == "/manifest-ja.json" || path == "/manifest-zh-hant.json" || path == "/manifest-tr.json" || path == "/manifest-vi.json" || path == "/manifest-ko.json" || path == "/manifest-pt-br.json" || path == "/manifest-ru.json" || path == "/manifest-es.json" || path == "/manifest-de.json" || path == "/manifest-fr.json" || path == "/manifest-id.json" || path == "/manifest-th.json" || path == "/manifest-it.json" || path == "/manifest-pl.json" || path == "/manifest-ar.json" || path == "/manifest-uk.json" || path == "/manifest-he.json" || path == "/manifest-ms.json" || path == "/sw.js" || path == "/favicon.ico" || strings.HasPrefix(path, "/icons/") {
 			webHandler.ServeHTTP(w, r)
 			return

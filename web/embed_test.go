@@ -71,9 +71,15 @@ func TestHandlerFallbackAnd404(t *testing.T) {
 	if rec := get(t, h, "/", nil); rec.Header().Get("Cache-Control") != "no-cache, must-revalidate" {
 		t.Fatalf("index cache-control: %q", rec.Header().Get("Cache-Control"))
 	}
-	for _, p := range []string{"/js/boot.js", "/js/embed_sandbox.html", "/manifest.json", "/manifest-zh-hant.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/manifest-ru.json", "/manifest-es.json", "/manifest-de.json", "/manifest-fr.json", "/manifest-id.json", "/manifest-th.json", "/manifest-it.json", "/manifest-pl.json", "/manifest-ar.json", "/manifest-uk.json", "/manifest-he.json", "/manifest-ms.json", "/js/i18n.js", "/i18n/en.json", "/i18n/ja.json", "/i18n/zh-Hant.json", "/i18n/tr.json", "/i18n/vi.json", "/i18n/ko.json", "/i18n/pt-BR.json", "/i18n/ru.json", "/i18n/es.json", "/i18n/de.json", "/i18n/fr.json", "/i18n/id.json", "/i18n/th.json", "/i18n/it.json", "/i18n/pl.json", "/i18n/ar.json", "/i18n/uk.json", "/i18n/he.json", "/i18n/ms.json"} {
+	for _, p := range []string{"/js/boot.js", "/js/embed_sandbox.html", "/manifest.json", "/manifest-zh-hant.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/manifest-ru.json", "/manifest-es.json", "/manifest-de.json", "/manifest-fr.json", "/manifest-id.json", "/manifest-th.json", "/manifest-it.json", "/manifest-pl.json", "/manifest-ar.json", "/manifest-uk.json", "/manifest-he.json", "/manifest-ms.json", "/js/i18n.js", "/mgy-i18n/en.json", "/mgy-i18n/ja.json", "/mgy-i18n/zh-Hant.json", "/mgy-i18n/tr.json", "/mgy-i18n/vi.json", "/mgy-i18n/ko.json", "/mgy-i18n/pt-BR.json", "/mgy-i18n/ru.json", "/mgy-i18n/es.json", "/mgy-i18n/de.json", "/mgy-i18n/fr.json", "/mgy-i18n/id.json", "/mgy-i18n/th.json", "/mgy-i18n/it.json", "/mgy-i18n/pl.json", "/mgy-i18n/ar.json", "/mgy-i18n/uk.json", "/mgy-i18n/he.json", "/mgy-i18n/ms.json"} {
 		if rec := get(t, h, p, nil); rec.Code != http.StatusOK {
 			t.Fatalf("expected 200 for %s, got %d", p, rec.Code)
+		}
+	}
+	// `/i18n/*` must never be served by the PWA embedded handler (reserved for upstream Antigravity Desktop catalogs).
+	for _, reserved := range []string{"/i18n/en.json", "/i18n/ja.json", "/i18n/zh-Hant.json"} {
+		if rec := get(t, h, reserved, nil); rec.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for upstream-reserved %s on web.Handler, got %d", reserved, rec.Code)
 		}
 	}
 
@@ -108,7 +114,7 @@ func TestPrecompressedWebI18nPacksMatchSources(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", srcPath, err)
 		}
-		urlPath := "/" + filepath.ToSlash(srcPath)
+		urlPath := "/mgy-" + filepath.ToSlash(srcPath)
 
 		// 1. Gzip clients get the pre-compressed embedded payload directly with JSON content type.
 		gzRec := get(t, h, urlPath+"?v=1", map[string]string{"Accept-Encoding": "gzip"})

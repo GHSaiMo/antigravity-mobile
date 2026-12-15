@@ -36,7 +36,7 @@ function loadI18nInBrowserSandbox({ navigatorLanguages = ["en-US"], savedLang = 
   const fetchedUrls = [];
   const fetchMock = async (url) => {
     fetchedUrls.push(String(url));
-    const m = String(url).match(/^\/i18n\/([^/?]+)\.json/);
+    const m = String(url).match(/^\/mgy-i18n\/([^/?]+)\.json/);
     if (!m) return { ok: false, status: 404 };
     const code = decodeURIComponent(m[1]);
     const fp = path.join(i18nDir, `${code}.json`);
@@ -173,7 +173,7 @@ test("lazy loading fetches ONLY the active locale pack and translates dynamic ru
   const { I18n } = env;
   await I18n.ready();
 
-  assert.deepEqual(env.fetchedUrls, [`/i18n/tr.json?v=${I18n.PACK_VERSION}`]);
+  assert.deepEqual(env.fetchedUrls, [`/mgy-i18n/tr.json?v=${I18n.PACK_VERSION}`]);
   assert.equal(I18n.isPackLoaded("tr"), true);
   assert.equal(I18n.isPackLoaded("ja"), false);
   assert.equal(I18n.isPackLoaded("zh-Hant"), false);
@@ -228,7 +228,7 @@ test("lazy loading fetches ONLY the active locale pack and translates dynamic ru
   ]) {
     const lenv = loadI18nInBrowserSandbox({ navigatorLanguages: tc.nav });
     await lenv.I18n.ready();
-    assert.deepEqual(lenv.fetchedUrls, [`/i18n/${tc.lang}.json?v=${lenv.I18n.PACK_VERSION}`]);
+    assert.deepEqual(lenv.fetchedUrls, [`/mgy-i18n/${tc.lang}.json?v=${lenv.I18n.PACK_VERSION}`]);
     assert.equal(lenv.I18n.getLanguage(), tc.lang);
     assert.equal(lenv.I18n[tc.flag](), true);
     assert.equal(lenv.sandbox[tc.flag](), true);
@@ -360,7 +360,7 @@ test("head preload promise is consumed without duplicate fetch, and setLanguage 
   assert.equal(env.I18n.t("安全确认"), "Safety Confirmation");
 
   await env.I18n.setLanguage("tr");
-  assert.deepEqual(env.fetchedUrls, [`/i18n/tr.json?v=${env.I18n.PACK_VERSION}`]);
+  assert.deepEqual(env.fetchedUrls, [`/mgy-i18n/tr.json?v=${env.I18n.PACK_VERSION}`]);
   assert.equal(env.I18n.getLanguage(), "tr");
   assert.equal(env.I18n.getPreference(), "tr");
   assert.equal(env.getDocLang(), "tr");
@@ -414,11 +414,14 @@ test("manifests (tr/vi/ko/pt-BR/ru/es/de/fr/id/th/it/pl/ar/uk/he/ms) are valid J
   assert.match(html, /<option value="uk" data-i18n-skip="1">Українська<\/option>/);
   assert.match(html, /<option value="he" data-i18n-skip="1">עברית<\/option>/);
   assert.match(html, /<option value="ms" data-i18n-skip="1">Bahasa Melayu<\/option>/);
-  // sw.js must NOT eagerly precache duplicate "/" or all 17 locale manifests / /i18n/ packs
-  // (active manifest lazy-caches via SWR on first fetch; /i18n/ packs lazy-cache via ?v=...)
-  assert.equal(sw.includes('  "/",\n'), false, 'sw.js ASSETS must not duplicate "/" alongside "/index.html"');
-  assert.equal(sw.includes('"/manifest-'), false, "sw.js ASSETS must not eagerly precache non-active manifest-*.json files");
-  assert.equal(sw.includes('"/i18n/'), false, "sw.js ASSETS must not eagerly precache all /i18n/ packs");
+  // sw.js must NOT eagerly precache duplicate "/" or all 19 locale manifests / /mgy-i18n/ packs
+  // (active manifest lazy-caches via SWR on first fetch; /mgy-i18n/ packs lazy-cache via ?v=...; upstream /i18n/ stays network-only)
+  const swAssetsBlock = (sw.match(/const ASSETS = \[[\s\S]*?\];/) || [""])[0];
+  assert.equal(swAssetsBlock.includes('  "/",\n'), false, 'sw.js ASSETS must not duplicate "/" alongside "/index.html"');
+  assert.equal(swAssetsBlock.includes('"/manifest-'), false, "sw.js ASSETS must not eagerly precache non-active manifest-*.json files");
+  assert.equal(swAssetsBlock.includes('"/i18n/'), false, "sw.js ASSETS must not eagerly precache /i18n/ packs");
+  assert.equal(swAssetsBlock.includes('"/mgy-i18n/'), false, "sw.js ASSETS must not eagerly precache all /mgy-i18n/ packs");
+  assert.equal(sw.includes('url.pathname.startsWith("/i18n/")'), true, "sw.js must keep upstream Desktop /i18n/ network-only");
 
   const htmlAssets = [...html.matchAll(/(?:href|src)="(\/(?:style\.css|js\/[^"]+)\?v=\d+)"/g)].map((m) => m[1]);
   assert.ok(htmlAssets.length > 20, "expected versioned CSS/JS assets in index.html");

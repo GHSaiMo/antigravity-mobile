@@ -1739,3 +1739,77 @@ func TestBuildRouterWithOptions_TypedNilCLIInspectorDoesNotPanic(t *testing.T) {
 		}
 	})
 }
+
+func TestI18nRouteSeparationDesktopAndPWA(t *testing.T) {
+	proxy.ClearDesktopStaticCache()
+	t.Cleanup(proxy.ClearDesktopStaticCache)
+
+	mockLS := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/i18n/en.json" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"1006144710795670375":{"message":"Add MCP Servers"},"1081293549197705125":{"message":"Skill"}}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mockLS.Close()
+
+	lsPort := mockLS.Listener.Addr().(*net.TCPAddr).Port
+	tmpDir := t.TempDir()
+	authStore, err := auth.NewAuthStore(filepath.Join(tmpDir, "auth.json"))
+	if err != nil {
+		t.Fatalf("new auth store: %v", err)
+	}
+	t.Cleanup(authStore.Close)
+	pm := auth.NewPairingManager()
+	authHandler := auth.NewAuthHandler(authStore, pm, "127.0.0.1", 58900, false)
+	t.Cleanup(authHandler.Close)
+
+	disc := &stubMatrixDiscoverer{}
+	p := proxy.NewProxy(disc)
+	t.Cleanup(p.Shutdown)
+	disc.emit(inspector.InstanceInfo{
+		PID: 9201, Port: lsPort, CSRFToken: "tok-241", IsHealthy: true,
+		Version: "2.41.1", AppDataDir: filepath.Join(tmpDir, ".gemini", "antigravity"),
+	})
+	router := buildRouter(authStore, authHandler, p, disc, time.Now(), web.Handler(), auth.AuthPolicy{TrustLAN: true})
+
+	// 1. Upstream Desktop Web `/i18n/en.json?v=hash` MUST reach upstream Antigravity catalog, never mgy PWA {"dict":...}.
+	reqDesk := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:58900/i18n/en.json?v=a1b2c3&lang=en&_mgy_i18n=1", nil)
+	reqDesk.RemoteAddr = "127.0.0.1:51001"
+	rrDesk := httptest.NewRecorder()
+	router.ServeHTTP(rrDesk, reqDesk)
+	if rrDesk.Code != http.StatusOK {
+		t.Fatalf("GET /i18n/en.json status=%d body=%s", rrDesk.Code, rrDesk.Body.String())
+	}
+	if !strings.Contains(rrDesk.Body.String(), `"1006144710795670375"`) || strings.Contains(rrDesk.Body.String(), `"dict"`) {
+		t.Fatalf("GET /i18n/en.json served wrong payload (collided with PWA dict?): %s", rrDesk.Body.String())
+	}
+
+	// 2. Upstream `/i18n/en.json` over unauthenticated Relay transport (static asset bypass) MUST also reach upstream.
+	reqRelay := httptest.NewRequest(http.MethodGet, "https://r-0353c891.hk1.multigravity.app/i18n/en.json?v=a1b2c3&lang=zh&_mgy_i18n=1", nil)
+	reqRelay = reqRelay.WithContext(e2ee.WithRelayTransport(reqRelay.Context()))
+	rrRelay := httptest.NewRecorder()
+	router.ServeHTTP(rrRelay, reqRelay)
+	if rrRelay.Code != http.StatusOK {
+		t.Fatalf("Relay GET /i18n/en.json status=%d body=%s", rrRelay.Code, rrRelay.Body.String())
+	}
+	if !strings.Contains(rrRelay.Body.String(), `"添加 MCP 服务"`) || strings.Contains(rrRelay.Body.String(), `"dict"`) {
+		t.Fatalf("Relay GET /i18n/en.json unexpected payload: %s", rrRelay.Body.String())
+	}
+
+	// 3. Multigravity PWA `/mgy-i18n/en.json?v=22` MUST serve embedded PWA pack (`{"dict":...,"rules":...}`).
+	reqPWA := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:58900/mgy-i18n/en.json?v=22", nil)
+	reqPWA.RemoteAddr = "127.0.0.1:51002"
+	rrPWA := httptest.NewRecorder()
+	router.ServeHTTP(rrPWA, reqPWA)
+	if rrPWA.Code != http.StatusOK {
+		t.Fatalf("GET /mgy-i18n/en.json status=%d body=%s", rrPWA.Code, rrPWA.Body.String())
+	}
+	if !strings.Contains(rrPWA.Body.String(), `"dict"`) || !strings.Contains(rrPWA.Body.String(), `"rules"`) {
+		t.Fatalf("GET /mgy-i18n/en.json missing PWA dict/rules: %s", rrPWA.Body.String()[:min(200, rrPWA.Body.Len())])
+	}
+	if cc := rrPWA.Header().Get("Cache-Control"); cc != "public, max-age=31536000, immutable" {
+		t.Errorf("GET /mgy-i18n/en.json?v=22 Cache-Control=%q, want immutable", cc)
+	}
+}

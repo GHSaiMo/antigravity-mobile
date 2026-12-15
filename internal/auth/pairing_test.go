@@ -232,6 +232,9 @@ func TestFormatPairingQRCode(t *testing.T) {
 	if !IsWhitelistedPath("/manifest-tr.json") {
 		t.Errorf("expected /manifest-tr.json to be whitelisted")
 	}
+	if !IsWhitelistedPath("/mgy-i18n/tr.json") {
+		t.Errorf("expected /mgy-i18n/tr.json to be whitelisted")
+	}
 	if !IsWhitelistedPath("/i18n/tr.json") {
 		t.Errorf("expected /i18n/tr.json to be whitelisted")
 	}

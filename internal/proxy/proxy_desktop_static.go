@@ -32,7 +32,16 @@ func IsDesktopStaticPath(path string) bool {
 		path == "/diff_worker.js" ||
 		path == "/audio_processor.js" ||
 		path == "/icon.png" ||
-		strings.HasPrefix(path, "/symbols-icons/")
+		strings.HasPrefix(path, "/symbols-icons/") ||
+		strings.HasPrefix(path, "/i18n/")
+}
+
+func isDesktopEnglishI18nPath(p string) bool {
+	if !strings.HasPrefix(p, "/i18n/") {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimPrefix(p, "/i18n/"))
+	return lower == "en.json" || lower == "en-us.json" || lower == "en_us.json"
 }
 
 type desktopStaticCacheItem struct {
@@ -47,6 +56,7 @@ type desktopStaticCacheItem struct {
 const (
 	maxDesktopStaticCacheEntries   = 256
 	maxDesktopMainJSVariants       = 2
+	maxDesktopI18nVariants         = 4
 	desktopStaticGzipOnlyThreshold = 256 * 1024
 )
 
@@ -215,6 +225,30 @@ func putDesktopStaticCacheIfGen(key string, item *desktopStaticCacheItem, expect
 			delete(desktopStaticCache, oldestKey)
 		}
 	}
+	if strings.HasPrefix(key, "/i18n/") && strings.Contains(key, ":") {
+		// Cap distinct localized /i18n/ catalog variants so language switching stays bounded in RAM.
+		for {
+			i18nCount := 0
+			oldestKey := ""
+			var oldestAt time.Time
+			for k, v := range desktopStaticCache {
+				if k == key || !strings.HasPrefix(k, "/i18n/") || !strings.Contains(k, ":") {
+					continue
+				}
+				i18nCount++
+				if oldestKey == "" || (v != nil && v.cachedAt.Before(oldestAt)) {
+					oldestKey = k
+					if v != nil {
+						oldestAt = v.cachedAt
+					}
+				}
+			}
+			if i18nCount < maxDesktopI18nVariants || oldestKey == "" {
+				break
+			}
+			delete(desktopStaticCache, oldestKey)
+		}
+	}
 	if len(desktopStaticCache) >= maxDesktopStaticCacheEntries {
 		for k := range desktopStaticCache {
 			if !strings.HasPrefix(k, "/main.js") {
@@ -256,6 +290,13 @@ func buildMainJSVariant(rawUpstream []byte, lang string) *desktopStaticCacheItem
 	h := sha256.Sum256(localized)
 	etag := fmt.Sprintf(`W/"%x-%s"`, h[:8], lang)
 	return newDesktopStaticCacheItem("application/javascript; charset=utf-8", etag, localized, gzip.BestSpeed)
+}
+
+func buildDesktopI18nVariant(rawUpstream []byte, lang string) *desktopStaticCacheItem {
+	localized := LocalizeDesktopI18nCatalogForLang(rawUpstream, lang)
+	h := sha256.Sum256(localized)
+	etag := fmt.Sprintf(`W/"%x-%s"`, h[:8], lang)
+	return newDesktopStaticCacheItem("application/json; charset=utf-8", etag, localized, gzip.BestSpeed)
 }
 
 // WarmupDesktopStatic proactively caches upstream main.js in memory and pre-builds the
@@ -390,10 +431,10 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 	})
 }
 
-// desktopStaticCacheControl lets browsers keep static assets for a day, except main.js: its
-// content changes whenever the localization dictionaries or selected language change.
+// desktopStaticCacheControl lets browsers keep static assets for a day, except main.js and
+// localized upstream English /i18n/ catalogs whose content changes with selected language or dictionaries.
 func desktopStaticCacheControl(path string) string {
-	if path == "/main.js" {
+	if path == "/main.js" || isDesktopEnglishI18nPath(path) {
 		return "no-cache"
 	}
 	return "public, max-age=86400, stale-while-revalidate=604800"
@@ -401,6 +442,7 @@ func desktopStaticCacheControl(path string) string {
 
 const (
 	maxSymbolsIconBytes   = 2 << 20  // 2 MiB
+	maxDesktopI18nBytes   = 4 << 20  // 4 MiB
 	maxDesktopStaticBytes = 32 << 20 // 32 MiB
 	maxStaticErrBodyBytes = 64 << 10 // 64 KiB
 )
@@ -458,12 +500,66 @@ func isValidSymbolsIconPath(rawPath, decodedPath string) bool {
 	}
 }
 
+func isValidDesktopI18nPath(rawPath, decodedPath string) bool {
+	candidates := []string{decodedPath}
+	if rawPath != "" {
+		candidates = append(candidates, rawPath)
+	}
+	for _, p := range candidates {
+		if !strings.HasPrefix(p, "/i18n/") || len(p) <= len("/i18n/") || len(p) > 128 {
+			return false
+		}
+		if strings.HasSuffix(p, "/") {
+			return false
+		}
+		if strings.Contains(p, "..") || strings.ContainsAny(p, "%\\?#") {
+			return false
+		}
+		for i := 0; i < len(p); i++ {
+			c := p[i]
+			if c < 0x20 || c == 0x7f {
+				return false
+			}
+		}
+		if path.Clean(p) != p {
+			return false
+		}
+	}
+	if rawPath != "" && rawPath != decodedPath {
+		return false
+	}
+	rel := strings.TrimPrefix(decodedPath, "/i18n/")
+	segs := strings.Split(rel, "/")
+	if len(segs) > 2 {
+		return false
+	}
+	for _, seg := range segs {
+		if seg == "" || seg == "." || seg == ".." || strings.HasPrefix(seg, ".") {
+			return false
+		}
+		for i := 0; i < len(seg); i++ {
+			c := seg[i]
+			isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+			if !isAlphaNum && c != '.' && c != '_' && c != '-' {
+				return false
+			}
+		}
+	}
+	return strings.ToLower(path.Ext(rel)) == ".json"
+}
+
 func validateDesktopStaticRequestPath(u *url.URL) (cleanPath string, status int, ok bool) {
 	if u == nil {
 		return "", http.StatusBadRequest, false
 	}
 	if strings.HasPrefix(u.Path, "/symbols-icons/") || strings.HasPrefix(u.RawPath, "/symbols-icons/") {
 		if !isValidSymbolsIconPath(u.RawPath, u.Path) {
+			return "", http.StatusBadRequest, false
+		}
+		return u.Path, http.StatusOK, true
+	}
+	if strings.HasPrefix(u.Path, "/i18n/") || strings.HasPrefix(u.RawPath, "/i18n/") {
+		if !isValidDesktopI18nPath(u.RawPath, u.Path) {
 			return "", http.StatusBadRequest, false
 		}
 		return u.Path, http.StatusOK, true
@@ -479,6 +575,9 @@ func validateDesktopStaticRequestPath(u *url.URL) (cleanPath string, status int,
 
 func desktopStaticContentTypeForPath(cleanPath, upstreamCT string) string {
 	ext := strings.ToLower(path.Ext(cleanPath))
+	if strings.HasPrefix(cleanPath, "/i18n/") {
+		return "application/json; charset=utf-8"
+	}
 	if strings.HasPrefix(cleanPath, "/symbols-icons/") {
 		switch ext {
 		case ".svg":
@@ -564,9 +663,11 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 
 	lang := ""
 	cacheKey := reqPath
-	if reqPath == "/main.js" {
+	isEnglishI18n := isDesktopEnglishI18nPath(reqPath)
+	varyByLang := reqPath == "/main.js" || isEnglishI18n
+	if varyByLang {
 		lang = ResolveDesktopLang(r)
-		cacheKey = "/main.js:" + lang
+		cacheKey = reqPath + ":" + lang
 	}
 
 	desktopStaticCacheMu.RLock()
@@ -630,6 +731,8 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 				maxBodyBytes := int64(maxDesktopStaticBytes)
 				if strings.HasPrefix(reqPath, "/symbols-icons/") {
 					maxBodyBytes = maxSymbolsIconBytes
+				} else if strings.HasPrefix(reqPath, "/i18n/") {
+					maxBodyBytes = maxDesktopI18nBytes
 				}
 				rawBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
 				if readErr != nil {
@@ -645,6 +748,13 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 
 				if reqPath == "/main.js" {
 					built := buildMainJSVariant(rawBytes, lang)
+					putDesktopStaticCacheIfGen(cacheKey, built, startGen)
+					fl.item = built
+					fl.status = http.StatusOK
+					return
+				}
+				if isEnglishI18n {
+					built := buildDesktopI18nVariant(rawBytes, lang)
 					putDesktopStaticCacheIfGen(cacheKey, built, startGen)
 					fl.item = built
 					fl.status = http.StatusOK
@@ -703,7 +813,7 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 	if match := r.Header.Get("If-None-Match"); match != "" && (match == item.etag || match == "*") {
 		w.Header().Set("ETag", item.etag)
 		w.Header().Set("Cache-Control", desktopStaticCacheControl(reqPath))
-		if reqPath == "/main.js" {
+		if varyByLang {
 			w.Header().Set("Vary", "Accept-Encoding, Cookie, Accept-Language")
 		}
 		w.WriteHeader(http.StatusNotModified)
@@ -713,7 +823,7 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", item.contentType)
 	w.Header().Set("ETag", item.etag)
 	w.Header().Set("Cache-Control", desktopStaticCacheControl(reqPath))
-	if reqPath == "/main.js" {
+	if varyByLang {
 		w.Header().Set("Vary", "Accept-Encoding, Cookie, Accept-Language")
 	} else {
 		w.Header().Set("Vary", "Accept-Encoding")
@@ -3250,6 +3360,25 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
           const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
           if (blocked.some(b => url.includes(b))) {
             return Promise.resolve(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+          }
+          // Append resolved Desktop language + cache-buster on upstream /i18n/*.json fetches so
+          // browsers that previously cached legacy mgy /i18n/ packs as immutable self-heal immediately
+          // and E2EE-bypassed relay requests stay aligned with window.__MGY_DESKTOP_LANG__.
+          if (url) {
+            try {
+              const parsed = new URL(url, location.origin);
+              if (parsed.origin === location.origin && parsed.pathname.startsWith('/i18n/') && parsed.pathname.endsWith('.json')) {
+                parsed.searchParams.set('lang', window.__MGY_DESKTOP_LANG__ || 'en');
+                parsed.searchParams.set('_mgy_i18n', '1');
+                const busted = parsed.pathname + parsed.search;
+                if (typeof input === 'string' || (typeof URL !== 'undefined' && input instanceof URL)) {
+                  return origFetch.call(this, busted, init);
+                }
+                if (typeof Request !== 'undefined' && input instanceof Request) {
+                  return origFetch.call(this, new Request(busted, input), init);
+                }
+              }
+            } catch (_) {}
           }
           return origFetch.apply(this, arguments);
         };

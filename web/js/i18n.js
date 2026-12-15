@@ -1,6 +1,6 @@
 // Antigravity Mobile PWA - Native Internationalization (i18n) Engine
 // Follows Browser Language automatically: zh-Hant/TW/HK/MO -> zh-Hant, other zh* -> zh-CN, ja* -> ja, tr* -> tr, vi* -> vi, ko* -> ko, pt* -> pt-BR, ru* -> ru, es* -> es, de* -> de, fr* -> fr, id*/in* -> id, th* -> th, it* -> it, pl* -> pl, ar* -> ar, uk* -> uk, he*/iw* -> he, ms* -> ms, all others -> en.
-// Locale dictionaries & dynamic regex rules are split into lazy-loaded JSON packs under /i18n/<lang>.json
+// Locale dictionaries & dynamic regex rules are split into lazy-loaded JSON packs under /mgy-i18n/<lang>.json
 // (embedded pre-compressed as .json.gz in Go) so browsers only download the active language pack.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
@@ -193,7 +193,7 @@
   }
 
   function packUrlForLang(lang) {
-    return `/i18n/${encodeURIComponent(lang)}.json?v=${PACK_VERSION}`;
+    return `/mgy-i18n/${encodeURIComponent(lang)}.json?v=${PACK_VERSION}`;
   }
 
   function compileRules(rawRules) {

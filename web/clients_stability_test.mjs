@@ -2190,8 +2190,9 @@ test("#11.2 & #11.14 sw.js preserves mgy-media-cache-v1 on activate, copies unch
   assert.ok(cacheStore.has("mgy-media-cache-v1"), "activate must NEVER delete user mgy-media-cache-v1");
 });
 
-test("#11.14 e2ee.js bypasses /i18n/ static packs, uses zero-copy subarray(1), and drops post-close WS frames", async () => {
+test("#11.14 e2ee.js bypasses /mgy-i18n/ and /i18n/ static packs, uses zero-copy subarray(1), and drops post-close WS frames", async () => {
   const e2eeSource = fs.readFileSync(path.join(__dirname, "js", "e2ee.js"), "utf8");
+  assert.match(e2eeSource, /pathname\.startsWith\("\/mgy-i18n\/"\)/);
   assert.match(e2eeSource, /pathname\.startsWith\("\/i18n\/"\)/);
   assert.match(e2eeSource, /const rawPayload = plain\.subarray\(1\);/);
 
@@ -2268,11 +2269,14 @@ test("#11.14 e2ee.js bypasses /i18n/ static packs, uses zero-copy subarray(1), a
   vm.createContext(sandbox);
   vm.runInContext(e2eeSource, sandbox, { filename: "web/js/e2ee.js#phase1" });
 
-  // 1. /i18n/en.json must bypass /api/v1/e2ee/rpc completely
-  const i18nResp = await sandbox.window.fetch("/i18n/en.json?v=8");
-  assert.equal(i18nResp.status, 200);
-  assert.equal(nativeFetchCalls.length, 1);
-  assert.equal(nativeFetchCalls[0], "/i18n/en.json?v=8", "/i18n/ fetch must hit direct nativeFetch, never /api/v1/e2ee/rpc");
+  // 1. Both /mgy-i18n/en.json (PWA) and /i18n/en.json (upstream Desktop) must bypass /api/v1/e2ee/rpc completely
+  const pwaI18nResp = await sandbox.window.fetch("/mgy-i18n/en.json?v=22");
+  assert.equal(pwaI18nResp.status, 200);
+  const desktopI18nResp = await sandbox.window.fetch("/i18n/en.json?v=8");
+  assert.equal(desktopI18nResp.status, 200);
+  assert.equal(nativeFetchCalls.length, 2);
+  assert.equal(nativeFetchCalls[0], "/mgy-i18n/en.json?v=22", "/mgy-i18n/ fetch must hit direct nativeFetch, never /api/v1/e2ee/rpc");
+  assert.equal(nativeFetchCalls[1], "/i18n/en.json?v=8", "/i18n/ fetch must hit direct nativeFetch, never /api/v1/e2ee/rpc");
 
   // 2. E2EEWebSocket must drop queued/incoming encrypted frames after close()
   const ws = new sandbox.window.WebSocket("wss://r-deadbeef.tw2.multigravity.app/gateway/stream");
