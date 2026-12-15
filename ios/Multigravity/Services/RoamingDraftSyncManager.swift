@@ -2303,16 +2303,37 @@ public final class RoamingDraftSyncManager: ObservableObject {
         return data
     }
 
+    private func safeThumbnailURL(for attachmentId: String) -> URL? {
+        let trimmed = attachmentId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 128 else { return nil }
+        guard trimmed.unicodeScalars.allSatisfy({
+            ($0.value >= 48 && $0.value <= 57) ||  // 0-9
+            ($0.value >= 65 && $0.value <= 90) ||  // A-Z
+            ($0.value >= 97 && $0.value <= 122) || // a-z
+            $0 == "-" || $0 == "_"
+        }) else {
+            return nil
+        }
+        let dir = thumbDir(forNamespace: storageNamespace).standardizedFileURL
+        let candidate = dir.appendingPathComponent("\(trimmed).jpg").standardizedFileURL
+        let dirPrefix = dir.path.hasSuffix("/") ? dir.path : dir.path + "/"
+        guard candidate.path.hasPrefix(dirPrefix) else { return nil }
+        return candidate
+    }
+
     private func loadCachedThumbnail(attachmentId: String) -> Data? {
-        let fileURL = thumbDir(forNamespace: storageNamespace).appendingPathComponent("\(attachmentId).jpg")
-        guard let data = try? Data(contentsOf: fileURL), !data.isEmpty else { return nil }
+        guard let fileURL = safeThumbnailURL(for: attachmentId),
+              let data = try? Data(contentsOf: fileURL),
+              !data.isEmpty else {
+            return nil
+        }
         return data
     }
 
     private func saveCachedThumbnail(attachmentId: String, data: Data) {
-        let fileURL = thumbDir(forNamespace: storageNamespace).appendingPathComponent("\(attachmentId).jpg")
+        guard let fileURL = safeThumbnailURL(for: attachmentId) else { return }
         Task.detached(priority: .utility) {
-            try? data.write(to: fileURL, options: .atomic)
+            try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
     }
 

@@ -40,6 +40,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
     @ObservationIgnored private var audioRecorder: AVAudioRecorder?
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var currentFileURL: URL?
+    @ObservationIgnored private var currentActionToken: String?
     @ObservationIgnored private var isStartingRecording: Bool = false
     @ObservationIgnored private var startGeneration: UInt64 = 0
     @ObservationIgnored nonisolated private let audioSessionQueue = DispatchQueue(
@@ -167,7 +168,9 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
                     }
                     let activeRecorder = transfer.recorder
                     activeRecorder.delegate = self
+                    let sessionToken = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
                     self.currentFileURL = fileURL
+                    self.currentActionToken = sessionToken
                     self.audioRecorder = activeRecorder
                     self.isStartingRecording = false
                     self.isRecording = true
@@ -180,7 +183,8 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
                     ActivityManager.shared.startRecordingActivity(
                         cascadeId: self.currentCascadeId,
                         title: self.currentConversationTitle,
-                        startDate: self.recordingStartDate ?? Date()
+                        startDate: self.recordingStartDate ?? Date(),
+                        actionToken: sessionToken
                     )
 
                     NotificationCenter.default.post(name: .conversationDraftChanged, object: self.currentCascadeId)
@@ -246,6 +250,9 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
     
     public func stopRecording() -> URL? {
         let finishedCascadeId = self.currentCascadeId
+        let finishedFileURL = self.currentFileURL
+        self.currentFileURL = nil
+        self.currentActionToken = nil
         startGeneration &+= 1
         isStartingRecording = false
         timer?.invalidate()
@@ -259,7 +266,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
         NotificationCenter.default.post(name: .conversationDraftChanged, object: finishedCascadeId)
-        return currentFileURL
+        return finishedFileURL
     }
     
     public func cancelRecording() {
@@ -272,6 +279,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
         audioRecorder = nil
         let oldFileURL = currentFileURL
         currentFileURL = nil
+        currentActionToken = nil
         isRecording = false
         isPaused = false
         ActivityManager.shared.endRecordingActivity()
@@ -286,8 +294,33 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
         NotificationCenter.default.post(name: .conversationDraftChanged, object: canceledCascadeId)
     }
     
-    public func finishRecordingFromLiveActivity(sendImmediately: Bool, targetCascadeId: String) -> URL? {
+    private static func constantTimeEquals(_ lhs: String, _ rhs: String) -> Bool {
+        let a = Array(lhs.utf8)
+        let b = Array(rhs.utf8)
+        guard a.count == b.count else { return false }
+        var diff: UInt8 = 0
+        for i in 0..<a.count {
+            diff |= a[i] ^ b[i]
+        }
+        return diff == 0
+    }
+
+    public func finishRecordingFromLiveActivity(
+        sendImmediately: Bool,
+        targetCascadeId: String,
+        actionToken: String? = nil
+    ) -> URL? {
         guard isRecording else { return nil }
+        guard let expectedToken = currentActionToken,
+              !expectedToken.isEmpty,
+              let providedToken = actionToken,
+              !providedToken.isEmpty,
+              Self.constantTimeEquals(expectedToken, providedToken) else {
+            return nil
+        }
+        if !self.currentCascadeId.isEmpty && !targetCascadeId.isEmpty && targetCascadeId != self.currentCascadeId {
+            return nil
+        }
         let cascadeId = !targetCascadeId.isEmpty ? targetCascadeId : self.currentCascadeId
         guard let fileURL = stopRecording() else { return nil }
         

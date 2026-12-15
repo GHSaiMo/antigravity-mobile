@@ -497,7 +497,7 @@ public final class ChatViewModel {
     }
     
     public func removeDraftImage(at index: Int) {
-        guard index < selectedImageData.count else { return }
+        guard index >= 0, index < selectedImageData.count else { return }
         markDraftMutated()
         selectedImageData.remove(at: index)
         if var updated = draftSession {
@@ -1943,19 +1943,26 @@ public final class ChatViewModel {
         errorMessage = nil
         syncFailureWhileCached = false
         
+        let startEpoch = GatewayRuntimeState.shared.epoch
+        let targetCascadeId = self.cascadeId
         do {
             // Incremental tail catch-up: when full history prefix is already cached locally with a valid
             // historyEpoch, request only the delta after our known message count to save bandwidth.
             let nonOptimisticCount = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }.count
             let useIncremental = !self.hasMore && nonOptimisticCount > 0 && self.historyEpoch != nil && self.pendingOptimisticMessageId == nil
             let result = try await apiClient.fetchMessages(
-                cascadeId: cascadeId,
+                cascadeId: targetCascadeId,
                 limit: 15,
                 offset: nil,
                 afterOffset: useIncremental ? nonOptimisticCount : nil,
                 knownEpoch: useIncremental ? self.historyEpoch : nil,
                 baseURL: url
             )
+            guard GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
+                self.isLoading = false
+                self.isSyncingLive = false
+                return
+            }
             if let ep = result.historyEpoch, !ep.isEmpty {
                 self.historyEpoch = ep
             }
@@ -2306,6 +2313,11 @@ public final class ChatViewModel {
                 }
             }
         } catch {
+            guard GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
+                self.isLoading = false
+                self.isSyncingLive = false
+                return
+            }
             self.isSyncingLive = false
             self.isRetryingSync = false
             // 返回主页再快速重进对话时，旧请求被取消绝不应闪现缓存/重试提示
@@ -2343,14 +2355,20 @@ public final class ChatViewModel {
             self.nextOffset = 0
             return
         }
+        let startEpoch = GatewayRuntimeState.shared.epoch
+        let targetCascadeId = self.cascadeId
         isLoadingOlder = true
         do {
             let result = try await apiClient.fetchMessages(
-                cascadeId: cascadeId,
+                cascadeId: targetCascadeId,
                 limit: 15,
                 offset: nextOffset,
                 baseURL: url
             )
+            guard GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
+                self.isLoadingOlder = false
+                return
+            }
             if let configRaw = result.cascadeConfigRaw, !configRaw.isEmpty {
                 self.cascadeConfigRaw = configRaw
             }
@@ -2451,23 +2469,31 @@ public final class ChatViewModel {
         let rawTarget = max(0, targetOffset ?? 0)
         let desiredStart = rawTarget <= 15 ? 0 : rawTarget
 
+        let startEpoch = GatewayRuntimeState.shared.epoch
+        let targetCascadeId = self.cascadeId
         isLoadingOlder = true
         defer { isLoadingOlder = false }
 
         var lastResult: FetchMessagesResult? = nil
         do {
             for _ in 0..<12 {
+                guard GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
+                    return false
+                }
                 guard hasMore else { break }
                 if messages.contains(where: { $0.id == targetMessageId }) { break }
                 let effectiveFrom = (nextOffset <= desiredStart) ? 0 : desiredStart
 
                 let result = try await apiClient.fetchMessages(
-                    cascadeId: cascadeId,
+                    cascadeId: targetCascadeId,
                     limit: 50,
                     offset: nextOffset,
                     fromOffset: effectiveFrom,
                     baseURL: url
                 )
+                guard GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
+                    return false
+                }
                 lastResult = result
 
                 if let configRaw = result.cascadeConfigRaw, !configRaw.isEmpty {

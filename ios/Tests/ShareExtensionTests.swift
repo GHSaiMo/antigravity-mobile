@@ -763,6 +763,54 @@ struct ShareExtensionTestRunner {
             )
         }
 
+        // 23. Security: direct regular file inside forbidden directory is blocked (cannot bypass symlink check)
+        await runTest("23. Direct regular file inside forbidden directory is blocked") {
+            let env = try makeTempSandbox()
+            defer { try? FileManager.default.removeItem(at: env.root) }
+
+            let secretFile = env.forbiddenDir.appendingPathComponent("quota_widget_config.json")
+            try Data("{\"deviceToken\":\"secret\"}".utf8).write(to: secretFile)
+
+            let provider = NSItemProvider(item: secretFile as NSURL, typeIdentifier: UTType.fileURL.identifier)
+            var idx = 0
+            let result = await SharePayloadExtractor.extractProvider(
+                provider,
+                filesDir: env.filesDir,
+                fileIndex: &idx,
+                canAddFile: true,
+                config: makeConfig(forbiddenDir: env.forbiddenDir)
+            )
+            expect(result == .none, "direct forbidden regular file must be blocked, got \(result)")
+            let writtenFiles = (try? FileManager.default.contentsOfDirectory(atPath: env.filesDir.path)) ?? []
+            expect(writtenFiles.isEmpty, "no secret file copied to handoff dir")
+        }
+
+        // 24. Security: parent-directory symlink pointing into forbidden directory is blocked
+        await runTest("24. Parent-directory symlink pointing into forbidden directory is blocked") {
+            let env = try makeTempSandbox()
+            defer { try? FileManager.default.removeItem(at: env.root) }
+
+            let secretFile = env.forbiddenDir.appendingPathComponent("credentials.json")
+            try Data("{\"e2eeKeyB64\":\"topsecret\"}".utf8).write(to: secretFile)
+
+            let parentLink = env.stagingDir.appendingPathComponent("linked_dir")
+            try FileManager.default.createSymbolicLink(at: parentLink, withDestinationURL: env.forbiddenDir)
+            let nestedRegularFile = parentLink.appendingPathComponent("credentials.json")
+
+            let provider = NSItemProvider(item: nestedRegularFile as NSURL, typeIdentifier: UTType.fileURL.identifier)
+            var idx = 0
+            let result = await SharePayloadExtractor.extractProvider(
+                provider,
+                filesDir: env.filesDir,
+                fileIndex: &idx,
+                canAddFile: true,
+                config: makeConfig(forbiddenDir: env.forbiddenDir)
+            )
+            expect(result == .none, "parent-directory symlink into forbidden dir must be blocked, got \(result)")
+            let writtenFiles = (try? FileManager.default.contentsOfDirectory(atPath: env.filesDir.path)) ?? []
+            expect(writtenFiles.isEmpty, "no secret file copied via parent symlink")
+        }
+
         print("\nSummary: \(passedTests) passed, \(failedTests) failed")
         if failedTests > 0 {
             exit(1)

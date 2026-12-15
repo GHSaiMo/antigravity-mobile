@@ -771,9 +771,20 @@ public final class PairingService: Sendable {
             if let gwPub = decoded.e2ee_gateway_pub, !gwPub.isEmpty,
                let saltB64 = decoded.e2ee_salt, !saltB64.isEmpty,
                let shared = try? E2EECrypto.sharedSecret(privateKey: activePairPriv, peerPubB64: gwPub),
-               let salt = E2EECrypto.decodeBase64Flexible(saltB64) {
+               let salt = E2EECrypto.decodeBase64Flexible(saltB64), !salt.isEmpty {
+                if useEncryptedPair,
+                   let pinnedPub = info.e2eePubKey?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !pinnedPub.isEmpty,
+                   let pinnedBytes = E2EECrypto.decodeBase64Flexible(pinnedPub),
+                   let respBytes = E2EECrypto.decodeBase64Flexible(gwPub),
+                   pinnedBytes != respBytes {
+                    throw PairingError.serverRejected("E2EE gateway public key mismatch")
+                }
                 let devKey = E2EECrypto.deriveDeviceKey(sharedSecret: shared, salt: salt, deviceID: decoded.device_id)
                 derivedE2EEKeyB64 = E2EECrypto.base64URLEncode(devKey)
+            }
+            if useEncryptedPair && derivedE2EEKeyB64 == nil {
+                throw PairingError.serverRejected("E2EE key derivation failed")
             }
 
             let resolvedGatewayId = decoded.gateway_id?.trimmingCharacters(in: .whitespacesAndNewlines)

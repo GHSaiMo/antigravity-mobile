@@ -43,11 +43,11 @@ public final class ConversationEventsClient {
     /// trigger endpoint probing (e.g. fast-switching back to LAN or a healthy relay node).
     public var onNeedRouteProbe: (() -> Void)?
 
-    private var runTask: Task<Void, Never>?
-    private var connectionWatchdogTask: Task<Void, Never>?
-    private var heartbeatWatchdogTask: Task<Void, Never>?
-    private var pingTask: Task<Void, Never>?
-    private var pingTimeoutTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var runTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var connectionWatchdogTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var heartbeatWatchdogTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var pingTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var pingTimeoutTask: Task<Void, Never>?
     private var attempt = 0
     private var generation = 0
     private var activePingSeq: UInt64 = 0
@@ -65,8 +65,10 @@ public final class ConversationEventsClient {
     private var lastDraftsRev: Int64?
     private var lastAccountEpoch: Int64?
     /// Resolves the in-flight `connectOnce` continuation; lets `stop()` end it without polling.
-    private var finishCurrent: (@MainActor () -> Void)?
-    private var currentTask: GatewayWebSocketTask?
+    @ObservationIgnored private var finishCurrent: (@MainActor () -> Void)?
+    @ObservationIgnored nonisolated(unsafe) private var currentTask: GatewayWebSocketTask?
+    /// Nonisolated cleanup hook so `deinit` can safely resume any suspended `connectOnce` continuation.
+    @ObservationIgnored nonisolated private let pendingContinuationCleanup = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
 
     private static let initialHelloTimeout: TimeInterval = 12.0
     private static let heartbeatSilenceTimeout: TimeInterval = 35.0
@@ -74,6 +76,21 @@ public final class ConversationEventsClient {
     private static let pingTimeout: TimeInterval = 10.0
 
     public init() {}
+
+    deinit {
+        let cleanup = pendingContinuationCleanup.withLock { fn -> (@Sendable () -> Void)? in
+            let prev = fn
+            fn = nil
+            return prev
+        }
+        runTask?.cancel()
+        connectionWatchdogTask?.cancel()
+        heartbeatWatchdogTask?.cancel()
+        pingTask?.cancel()
+        pingTimeoutTask?.cancel()
+        currentTask?.cancel()
+        cleanup?()
+    }
 
     /// Drops the current socket (if any) and reconnects immediately, e.g. from the indicator's "reconnect" button
     /// or after the active gateway route switches.
@@ -259,6 +276,21 @@ public final class ConversationEventsClient {
                 var opened = false
                 var finished = false
                 let attemptAuthRejected = OSAllocatedUnfairLock(initialState: false)
+                let continuationBox = OSAllocatedUnfairLock<CheckedContinuation<Bool, Never>?>(initialState: continuation)
+                let resumeOnce: @Sendable (Bool) -> Void = { value in
+                    let pending = continuationBox.withLock { slot -> CheckedContinuation<Bool, Never>? in
+                        let current = slot
+                        slot = nil
+                        return current
+                    }
+                    pending?.resume(returning: value)
+                }
+                let previousCleanup = self.pendingContinuationCleanup.withLock { slot -> (@Sendable () -> Void)? in
+                    let prev = slot
+                    slot = { resumeOnce(false) }
+                    return prev
+                }
+                previousCleanup?()
 
                 let finish: @MainActor () -> Void = { [weak self] in
                     guard !finished else { return }
@@ -269,10 +301,11 @@ public final class ConversationEventsClient {
                             self.currentAuthRejected = true
                         }
                         self.finishCurrent = nil
+                        self.pendingContinuationCleanup.withLock { $0 = nil }
                         self.tearDown()
                         self.setConnected(false)
                     }
-                    continuation.resume(returning: opened)
+                    resumeOnce(opened)
                 }
                 self.finishCurrent = finish
 

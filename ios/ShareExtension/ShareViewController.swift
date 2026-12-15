@@ -365,8 +365,22 @@ final class ShareViewController: UIViewController {
                         defaultStem: "image",
                         fallbackExtension: concreteExt
                     )
+                    let byteCount = Int64(data.count)
+                    if byteCount > ShareExtensionHandoff.maxCopyBytes {
+                        continuation.resume(returning: ShareExtensionHandoff.FileEntry(
+                            storedName: "",
+                            originalName: displayName,
+                            isImage: true,
+                            oversizedBytes: byteCount
+                        ))
+                        return
+                    }
                     let storedName = "\(index)-\(displayName)"
                     let targetURL = destDir.appendingPathComponent(storedName)
+                    guard ShareExtensionHandoff.isPathContained(targetURL, inside: destDir, resolveSymlinks: false) else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
                     if (try? data.write(to: targetURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil {
                         continuation.resume(returning: ShareExtensionHandoff.FileEntry(
                             storedName: storedName,

@@ -1226,11 +1226,28 @@ public final class PushNotificationManager: NSObject {
             return .quota(gatewayId: gwId)
         }
         if let urlStr = userInfo["url"] as? String,
-           let url = URL(string: urlStr.trimmingCharacters(in: .whitespacesAndNewlines)) {
-            if url.host?.lowercased() == "quota" {
+           let url = URL(string: urlStr.trimmingCharacters(in: .whitespacesAndNewlines)),
+           let scheme = url.scheme?.lowercased(),
+           scheme == "antigravity" || scheme == "agy" || scheme == "multigravity" {
+            let host = url.host?.lowercased() ?? ""
+            if host == "quota" {
                 return .quota(gatewayId: gwId)
             }
-            return .deepLink(url)
+            // Only allow safe navigation deep links from remote push payloads; never allow
+            // push notifications to trigger pairing, share handoffs, recording stop/send, or quick actions.
+            if host == "cascade" {
+                let cid = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                if CacheManager.isValidCascadeId(cid) {
+                    return .cascade(cascadeId: cid, gatewayId: gwId)
+                }
+                return nil
+            }
+            if host == "conversations" || host == "home" {
+                return .deepLink(url)
+            }
+            if let rawHost = url.host, CacheManager.isValidCascadeId(rawHost) {
+                return .cascade(cascadeId: rawHost, gatewayId: gwId)
+            }
         }
         return nil
     }

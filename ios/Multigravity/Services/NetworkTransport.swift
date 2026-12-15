@@ -1867,9 +1867,18 @@ public nonisolated final class NetworkTransport: Sendable {
             E2EECrypto.shared.markHostRequiresE2EE(host)
             return try await downloadOverE2EE(req, reqEpoch: reqEpoch, onProgress: onProgress)
         }
-        let errPreview: Data? = (200...299).contains(httpResp.statusCode) ? nil : (try? Data(contentsOf: tempURL).prefix(2048))
+        let errPreview: Data? = (200...299).contains(httpResp.statusCode) ? nil : Self.readBoundedFilePrefix(at: tempURL, maxBytes: 2048)
         let decorated = (decorateResponse(httpResp, url: req.url, data: errPreview, authenticatedRequest: Self.hasAuthCredentials(req), requestEpoch: reqEpoch) as? HTTPURLResponse) ?? httpResp
         return (tempURL, decorated)
+    }
+
+    /// Reads at most `maxBytes` from a temporary file without loading large error responses into memory.
+    public static func readBoundedFilePrefix(at url: URL, maxBytes: Int = 4096) -> Data? {
+        guard maxBytes > 0, let handle = try? FileHandle(forReadingFrom: url) else {
+            return nil
+        }
+        defer { try? handle.close() }
+        return try? handle.read(upToCount: maxBytes)
     }
 
     @concurrent
@@ -1890,7 +1899,7 @@ public nonisolated final class NetworkTransport: Sendable {
         CloudflareAccessAuth.applyHeaders(to: &outerReq)
         let (tempEncURL, outerHTTP) = try await downloadViaURLSession(outerReq, onProgress: onProgress)
         if outerHTTP.statusCode != 200 {
-            let errPreview = try? Data(contentsOf: tempEncURL).prefix(2048)
+            let errPreview = Self.readBoundedFilePrefix(at: tempEncURL, maxBytes: 2048)
             if outerHTTP.statusCode == 401 && !retriedClockSkew && GatewayRuntimeState.shared.epoch == reqEpoch,
                let errData = errPreview,
                let serverTs = E2EECrypto.parseClockSkewServerTimestamp(statusCode: 401, data: errData) {
@@ -1936,25 +1945,35 @@ public nonisolated final class NetworkTransport: Sendable {
             throw URLError(.badURL)
         }
         var latest = try await downloadOverE2EEOnce(req, reqEpoch: reqEpoch, onProgress: onProgress)
+        var transferredFile = false
+        defer {
+            if !transferredFile {
+                try? FileManager.default.removeItem(at: latest.fileURL)
+            }
+        }
         guard latest.outerStatus != 200 else {
+            transferredFile = true
             return (latest.fileURL, latest.response)
         }
 
-        let errSnippet = (try? Data(contentsOf: latest.fileURL)) ?? Data()
+        let errSnippet = Self.readBoundedFilePrefix(at: latest.fileURL, maxBytes: 4096) ?? Data()
         let classification = Self.isOuterRelayRetryableStatus(latest.outerStatus, data: errSnippet)
         guard classification.retryable, !Task.isCancelled, GatewayRuntimeState.shared.epoch == reqEpoch else {
+            transferredFile = true
             return (latest.fileURL, latest.response)
         }
 
         if latest.outerStatus != 503 && latest.outerStatus != 530 {
             try await Task.sleep(nanoseconds: 250_000_000)
             guard GatewayRuntimeState.shared.epoch == reqEpoch else {
+                transferredFile = true
                 return (latest.fileURL, latest.response)
             }
             if let attempt = try? await downloadOverE2EEOnce(req, reqEpoch: reqEpoch, onProgress: onProgress) {
                 try? FileManager.default.removeItem(at: latest.fileURL)
                 latest = attempt
                 if latest.outerStatus == 200 {
+                    transferredFile = true
                     return (latest.fileURL, latest.response)
                 }
             }
@@ -1977,6 +1996,7 @@ public nonisolated final class NetworkTransport: Sendable {
             }
         }
 
+        transferredFile = true
         return (latest.fileURL, latest.response)
     }
 
@@ -2436,26 +2456,40 @@ public nonisolated final class NetworkTransport: Sendable {
         let headerTerminator = Data("\r\n\r\n".utf8)
         let chunkIdleTimeout: TimeInterval = req.timeoutInterval > 0 ? min(max(req.timeoutInterval, 15), 60) : 30
         var headerBuffer = Data()
-        let headerEnd: Range<Data.Index>
+        let parsedHeader: HTTP11Codec.ParsedResponseHeader
+        let initialBody: Data
+        var interimHeaderCount = 0
         while true {
-            try Task.checkCancellation()
-            let chunk = try await Self.receiveChunk(connection, timeout: chunkIdleTimeout)
-            if chunk.isEmpty {
-                throw URLError(.networkConnectionLost)
+            let headerEnd: Range<Data.Index>
+            while true {
+                if let found = headerBuffer.range(of: headerTerminator) {
+                    headerEnd = found
+                    break
+                }
+                if headerBuffer.count > 65_536 {
+                    throw URLError(.cannotParseResponse)
+                }
+                try Task.checkCancellation()
+                let chunk = try await Self.receiveChunk(connection, timeout: chunkIdleTimeout)
+                if chunk.isEmpty {
+                    throw URLError(.networkConnectionLost)
+                }
+                headerBuffer.append(chunk)
             }
-            let searchStart = max(0, headerBuffer.count - 3)
-            headerBuffer.append(chunk)
-            if let found = headerBuffer.range(of: headerTerminator, in: searchStart..<headerBuffer.count) {
-                headerEnd = found
-                break
+            let candidateHeader = try HTTP11Codec.parseResponseHeader(headerBuffer.subdata(in: 0..<headerEnd.lowerBound))
+            let remainder = Data(headerBuffer[headerEnd.upperBound...])
+            if (100...199).contains(candidateHeader.statusCode) && candidateHeader.statusCode != 101 {
+                interimHeaderCount += 1
+                guard interimHeaderCount <= 4 else {
+                    throw URLError(.cannotParseResponse)
+                }
+                headerBuffer = remainder
+                continue
             }
-            if headerBuffer.count > 65_536 {
-                throw URLError(.cannotParseResponse)
-            }
+            parsedHeader = candidateHeader
+            initialBody = remainder
+            break
         }
-
-        let parsedHeader = try HTTP11Codec.parseResponseHeader(headerBuffer.subdata(in: 0..<headerEnd.lowerBound))
-        let initialBody = Data(headerBuffer[headerEnd.upperBound...])
 
         let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         guard FileManager.default.createFile(
@@ -2739,16 +2773,56 @@ public nonisolated final class NetworkTransport: Sendable {
         }
     }
     
-    private static func sendAll(_ connection: NWConnection, _ data: Data) async throws {
+    private static func sendAll(_ connection: NWConnection, _ data: Data, timeout: TimeInterval = 30) async throws {
+        try Task.checkCancellation()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                let gate = OSAllocatedUnfairLock(initialState: TimerGateState())
+                @Sendable func complete(_ result: Result<Void, Error>) {
+                    let (go, workItem) = gate.withLock { st -> (Bool, DispatchWorkItem?) in
+                        if st.finished { return (false, nil) }
+                        st.finished = true
+                        let item = st.timeoutWorkItem
+                        st.timeoutWorkItem = nil
+                        st.onTimeout = nil
+                        return (true, item)
+                    }
+                    guard go else { return }
+                    workItem?.cancel()
+                    cont.resume(with: result)
+                }
+
                 connection.send(content: data, completion: .contentProcessed { error in
                     if let error {
-                        cont.resume(throwing: error)
+                        complete(.failure(error))
                     } else {
-                        cont.resume()
+                        complete(.success(()))
                     }
                 })
+
+                let workItem = DispatchWorkItem {
+                    let action = gate.withLock { st -> (() -> Void)? in
+                        if st.finished { return nil }
+                        st.finished = true
+                        st.timeoutWorkItem = nil
+                        let cb = st.onTimeout
+                        st.onTimeout = nil
+                        return cb
+                    }
+                    action?()
+                }
+                let shouldSchedule = gate.withLock { st -> Bool in
+                    if st.finished { return false }
+                    st.timeoutWorkItem = workItem
+                    st.onTimeout = {
+                        connection.cancel()
+                        cont.resume(throwing: URLError(.timedOut))
+                    }
+                    return true
+                }
+                if shouldSchedule {
+                    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + max(5, timeout), execute: workItem)
+                }
             }
         } onCancel: {
             connection.cancel()

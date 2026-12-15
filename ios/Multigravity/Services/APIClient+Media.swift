@@ -389,7 +389,7 @@ extension APIClient {
         }
         
         guard (200...299).contains(httpResp.statusCode) else {
-            let errData = (try? Data(contentsOf: tempDownloadedURL)) ?? Data()
+            let errData = NetworkTransport.readBoundedFilePrefix(at: tempDownloadedURL, maxBytes: 8192) ?? Data()
             try? FileManager.default.removeItem(at: tempDownloadedURL)
             if httpResp.statusCode == 401 {
                 postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: errData, response: httpResp)

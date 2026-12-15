@@ -1179,7 +1179,9 @@ struct BigBangCollectionViewRepresentable: UIViewRepresentable {
         }
 
         private func tokenIndex(at pointInContent: CGPoint, in cv: UICollectionView) -> Int? {
-            if let ip = cv.indexPathForItem(at: pointInContent) {
+            if let ip = cv.indexPathForItem(at: pointInContent),
+               ip.section < parent.document.sections.count,
+               ip.item < parent.document.sections[ip.section].tokens.count {
                 return parent.document.sections[ip.section].tokens[ip.item].globalIndex
             }
             // Forgiving hit target when dragging across gaps between words or near line ends

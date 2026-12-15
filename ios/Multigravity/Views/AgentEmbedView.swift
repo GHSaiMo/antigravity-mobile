@@ -707,6 +707,9 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                         self.parent.onTitleDetected?(title)
                     }
                 } else if message.name == "agentEmbedQuote", let body = message.body as? [String: Any] {
+                    guard MGYWebViewClipboardBridge.hasRecentUserTouch(on: self.webView) else {
+                        return
+                    }
                     if let raw = body["text"] as? String {
                         let cleaned = raw
                             .replacingOccurrences(of: "\r\n", with: "\n")

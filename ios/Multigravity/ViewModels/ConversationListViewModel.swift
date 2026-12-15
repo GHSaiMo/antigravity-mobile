@@ -3947,6 +3947,7 @@ public final class ConversationListViewModel {
         guard settings.isPaired else { return }
         guard !isLoadingTokenHistory else { return }
         guard let url = settings.serverURL else { return }
+        let startEpoch = GatewayRuntimeState.shared.epoch
         let sessionKey = settings.isDemoMode ? "demo" : (settings.deviceToken ?? "")
         let now = Date()
 
@@ -3975,9 +3976,11 @@ public final class ConversationListViewModel {
         if didHydrateFromCache {
             // Allow SwiftUI to commit the hydrated baseline frame before applying fresh values so odometer rolls cleanly.
             try? await Task.sleep(nanoseconds: 60_000_000)
+            guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
         }
         do {
             let fetched = try await apiClient.fetchTokenHistory(baseURL: url, force: force)
+            guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
             self.tokenHistory = fetched
             TokenHistoryCache.shared.update(fetched, sessionKey: url.absoluteString)
             if !settings.isDemoMode {
@@ -4026,10 +4029,12 @@ public final class ConversationListViewModel {
     @MainActor
     public func refreshCockpitQuotas(lazy: Bool = false) async throws {
         guard let url = settings.serverURL else { return }
+        let startEpoch = GatewayRuntimeState.shared.epoch
         let initialUpdatedAt = self.quotaResponse?.updatedAt ?? 0
         
         // 1. Trigger backup refresh on gateway (lazy respects 10-min cooldown; manual runs immediately)
         let directRes = try? await apiClient.refreshCockpitQuotas(baseURL: url, lazy: lazy)
+        guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
         if let direct = directRes {
             self.quotaResponse = direct
             self.lastQuotaFetchTime = Date()
@@ -4051,7 +4056,9 @@ public final class ConversationListViewModel {
         let maxPollSec: TimeInterval = lazy ? 35 : 90
         while Date().timeIntervalSince(startTime) < maxPollSec {
             try await Task.sleep(nanoseconds: 1_500_000_000)
+            guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
             if let res = try? await apiClient.fetchCockpitQuotas(baseURL: url) {
+                guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
                 if res.updatedAt > initialUpdatedAt {
                     self.quotaResponse = res
                     self.lastQuotaFetchTime = Date()
@@ -4062,7 +4069,9 @@ public final class ConversationListViewModel {
         }
         
         // Final fallback fetch
+        guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
         if let res = try? await apiClient.fetchCockpitQuotas(baseURL: url) {
+            guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
             self.quotaResponse = res
             self.lastQuotaFetchTime = Date()
             publishQuotaToWidget()
@@ -4298,13 +4307,16 @@ public final class ConversationListViewModel {
             pendingMuteStates.removeValue(forKey: item.id)
             return
         }
+        let startEpoch = GatewayRuntimeState.shared.epoch
         Task {
             do {
                 try await apiClient.setConversationMuted(cascadeId: item.id, muted: newMuted, baseURL: url)
+                guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
                 if self.pendingMuteStates[item.id]?.token == token {
                     self.pendingMuteStates[item.id] = (muted: newMuted, token: token, expiresAt: Date().addingTimeInterval(2.0))
                 }
             } catch {
+                guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
                 if self.pendingMuteStates[item.id]?.token == token {
                     self.pendingMuteStates.removeValue(forKey: item.id)
                     if let idx = self.conversations.firstIndex(where: { $0.id == item.id }) {
@@ -4498,15 +4510,18 @@ public final class ConversationListViewModel {
             pendingArchiveStates.removeValue(forKey: item.id)
             return
         }
+        let startEpoch = GatewayRuntimeState.shared.epoch
         Task {
             do {
                 try await apiClient.setConversationArchived(cascadeId: item.id, archived: willArchive, baseURL: url)
+                guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
                 if self.pendingArchiveStates[item.id]?.token == token {
                     self.pendingArchiveStates.removeValue(forKey: item.id)
                     self.recentlyArchivedStates[item.id] = (archived: willArchive, settledAt: Date())
                 }
             } catch {
-                // Revert optimistic state if remote update fails
+                // Revert optimistic state if remote update fails (only if still on the same gateway)
+                guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
                 if self.pendingArchiveStates[item.id]?.token == token {
                     self.pendingArchiveStates.removeValue(forKey: item.id)
                     self.recentlyArchivedStates.removeValue(forKey: item.id)
@@ -4555,8 +4570,10 @@ public final class ConversationListViewModel {
                 self.serverArchivedCount = max(0, cnt - 1)
             }
         }
+        let startEpoch = GatewayRuntimeState.shared.epoch
         do {
             try await apiClient.deleteConversation(cascadeId: item.id, baseURL: url)
+            guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
             // Succeeded: commit local tombstone/cache cleanup only after remote deletion succeeds
             // so failed deletes don't hide the conversation for deletedTombstoneTTL or wipe local draft/pin.
             self.pendingDeleteCascadeIDs.remove(item.id)
@@ -4568,6 +4585,7 @@ public final class ConversationListViewModel {
                 RoamingDraftSyncManager.shared.deleteRemoteDraft(localKey: item.id, reason: "deleted")
             }
         } catch {
+            guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
             // Revert on failure
             self.pendingDeleteCascadeIDs.remove(item.id)
             self.recentlyDeletedIDs.removeValue(forKey: item.id)
@@ -4600,9 +4618,11 @@ public final class ConversationListViewModel {
         self.cacheManager.updateConversationTitle(cascadeId: item.id, newTitle: trimmed)
         ActivityManager.shared.updateTitle(cascadeId: item.id, newTitle: trimmed)
         
+        let startEpoch = GatewayRuntimeState.shared.epoch
         do {
             try await apiClient.renameConversation(cascadeId: item.id, newTitle: trimmed, baseURL: url)
         } catch {
+            guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
             // Revert on failure
             ActivityManager.shared.updateTitle(cascadeId: item.id, newTitle: originalTitle)
             if let idx = self.conversations.firstIndex(where: { $0.id == item.id }) {

@@ -932,28 +932,65 @@ extension ChatViewModel {
         }
     }
     
+    /// Validates that a local path refers to an existing regular file strictly contained within
+    /// app-owned preview/staging directories (`antigravity_documents`, `pending_share`, `draft_files`,
+    /// or `tmp`). Prevents untrusted Markdown links from previewing arbitrary sandbox or system files.
+    private static func validatedSafeLocalPreviewURL(for rawPath: String) -> URL? {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.hasPrefix("/") else { return nil }
+        let fm = FileManager.default
+        let candidate = URL(fileURLWithPath: trimmed).resolvingSymlinksInPath().standardizedFileURL
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: candidate.path, isDirectory: &isDir), !isDir.boolValue else {
+            return nil
+        }
+        guard (try? candidate.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+            return nil
+        }
+
+        var allowedRoots: [URL] = [fm.temporaryDirectory]
+        if let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            allowedRoots.append(caches.appendingPathComponent("antigravity_documents", isDirectory: true))
+            allowedRoots.append(caches.appendingPathComponent("pending_share", isDirectory: true))
+        }
+        if let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            allowedRoots.append(appSupport.appendingPathComponent("draft_files", isDirectory: true))
+        }
+
+        let candidatePath = candidate.path
+        for root in allowedRoots {
+            let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL.path
+            let prefix = resolvedRoot.hasSuffix("/") ? resolvedRoot : resolvedRoot + "/"
+            if candidatePath.hasPrefix(prefix) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
     @MainActor
     public func downloadAndPreviewDocument(uri: String, fileName: String, isHTML: Bool) {
         documentDownloadTask?.cancel()
         documentDownloadTask = nil
         activeDocumentDownloadID = nil
         
-        // 0. Fast-path: If uri is already a local file path
+        // 0. Fast-path: Only open a local file directly if it is a regular file strictly contained
+        // inside trusted app-owned preview/staging directories (prevents untrusted chat links from
+        // reading arbitrary local sandbox/system files or intercepting remote host paths like /etc/...).
         let localPath: String = {
             if uri.hasPrefix("file://") {
                 return (URL(string: uri)?.path ?? String(uri.dropFirst(7)))
             }
             return uri
         }()
-        if FileManager.default.fileExists(atPath: localPath) {
+        if let safeLocalURL = Self.validatedSafeLocalPreviewURL(for: localPath) {
             self.isDownloadingDocument = false
-            let localURL = URL(fileURLWithPath: localPath)
             if isHTML {
                 self.htmlPreviewTitle = fileName
-                self.htmlPreviewURL = localURL
+                self.htmlPreviewURL = safeLocalURL
             } else {
                 self.quickLookTitle = fileName
-                self.quickLookURL = localURL
+                self.quickLookURL = safeLocalURL
             }
             return
         }

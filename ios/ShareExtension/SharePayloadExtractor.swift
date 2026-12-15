@@ -967,18 +967,22 @@ nonisolated enum SharePayloadExtractor {
             return nil
         }
 
+        // Always validate the resolved source path before opening — guards direct reads of forbidden
+        // files (e.g., App Group credentials or /etc) and parent-directory symlink traversal, not just
+        // final-component symlinks.
+        let resolvedSource = sourceURL.resolvingSymlinksInPath().standardizedFileURL
+        guard isSafeSymlinkTarget(resolvedSource, forbiddenPrefixes: config.forbiddenSymlinkPrefixes) else {
+            logger.warning("Blocked unsafe source path in ShareExtension")
+            diagnostics?.record("stream.blocked_source")
+            return nil
+        }
+
         let lstatAttrs = try? fm.attributesOfItem(atPath: sourceURL.path)
         let readFD: Int32
         if let fileType = lstatAttrs?[.type] as? FileAttributeType {
             if fileType == .typeSymbolicLink {
-                let resolved = sourceURL.resolvingSymlinksInPath().standardizedFileURL
-                guard isSafeSymlinkTarget(resolved, forbiddenPrefixes: config.forbiddenSymlinkPrefixes) else {
-                    logger.warning("Blocked unsafe symlink target in ShareExtension")
-                    diagnostics?.record("stream.blocked_symlink")
-                    return nil
-                }
                 let fd = open(sourceURL.path, O_RDONLY)
-                readFD = fd >= 0 ? fd : open(resolved.path, O_RDONLY)
+                readFD = fd >= 0 ? fd : open(resolvedSource.path, O_RDONLY)
             } else if fileType != .typeRegular {
                 logger.warning("Rejected non-regular shared item type=\(fileType.rawValue, privacy: .public)")
                 diagnostics?.record("stream.non_regular(\(fileType.rawValue))")
@@ -987,13 +991,7 @@ nonisolated enum SharePayloadExtractor {
                 readFD = open(sourceURL.path, O_RDONLY | O_NOFOLLOW)
             }
         } else {
-            // `lstat` can fail on some coordinated/security-scoped paths before open(); still guard resolved target.
-            let resolved = sourceURL.resolvingSymlinksInPath().standardizedFileURL
-            guard isSafeSymlinkTarget(resolved, forbiddenPrefixes: config.forbiddenSymlinkPrefixes) else {
-                logger.warning("Blocked unsafe resolved path in ShareExtension")
-                diagnostics?.record("stream.blocked_resolved")
-                return nil
-            }
+            // `lstat` can fail on some coordinated/security-scoped paths before open().
             readFD = open(sourceURL.path, O_RDONLY)
         }
         guard readFD >= 0 else {
@@ -1003,6 +1001,20 @@ nonisolated enum SharePayloadExtractor {
             return nil
         }
         defer { close(readFD) }
+
+        // Post-open verification on the actual opened file descriptor eliminates TOCTOU symlink swaps
+        // and any intermediate directory symlink resolution discrepancies.
+        var realPathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard fcntl(readFD, F_GETPATH, &realPathBuf) == 0 else {
+            diagnostics?.record("stream.getpath_err=\(errno)")
+            return nil
+        }
+        let openedRealPath = String(cString: realPathBuf)
+        guard isSafeSymlinkTarget(URL(fileURLWithPath: openedRealPath), forbiddenPrefixes: config.forbiddenSymlinkPrefixes) else {
+            logger.warning("Blocked unsafe opened descriptor path in ShareExtension")
+            diagnostics?.record("stream.blocked_fd_path")
+            return nil
+        }
 
         var st = stat()
         guard fstat(readFD, &st) == 0 else {

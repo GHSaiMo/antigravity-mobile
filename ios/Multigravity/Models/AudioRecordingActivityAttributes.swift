@@ -8,19 +8,22 @@ nonisolated public struct AudioRecordingActivityAttributes: ActivityAttributes, 
         public var pausedDuration: TimeInterval
         public var conversationTitle: String
         public var cascadeId: String
+        public var actionToken: String?
         
         public init(
             recordingStartDate: Date = Date(),
             isPaused: Bool = false,
             pausedDuration: TimeInterval = 0,
             conversationTitle: String = "",
-            cascadeId: String = ""
+            cascadeId: String = "",
+            actionToken: String? = nil
         ) {
             self.recordingStartDate = recordingStartDate
             self.isPaused = isPaused
             self.pausedDuration = pausedDuration
             self.conversationTitle = conversationTitle
             self.cascadeId = cascadeId
+            self.actionToken = actionToken
         }
     }
     

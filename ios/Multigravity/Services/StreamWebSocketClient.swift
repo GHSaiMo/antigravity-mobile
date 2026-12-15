@@ -334,7 +334,7 @@ public final class StreamWebSocketClient {
                     guard let self, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }
                     let errDesc = error.localizedDescription
                     print("[StreamWS] Connection failed: \(errDesc)")
-                    if rejected || errDesc.contains(" 401") || errDesc.contains(" 403") || errDesc.contains("4001") || errDesc.contains("4003") {
+                    if rejected {
                         self.handleAuthRejection()
                         return
                     }

@@ -3521,12 +3521,16 @@ public struct ConversationListView: View {
             let action = urlComponents?.queryItems?.first(where: { $0.name == "action" })?.value ?? "stop"
             let rawCid = urlComponents?.queryItems?.first(where: { $0.name == "cascadeId" })?.value ?? ""
             let cascadeId = CacheManager.isValidCascadeId(rawCid) ? rawCid : ""
+            let actionToken = urlComponents?.queryItems?.first(where: { $0.name == "token" })?.value
             let sendImmediately = (action == "send")
             
-            _ = AudioRecorderManager.shared.finishRecordingFromLiveActivity(
+            guard AudioRecorderManager.shared.finishRecordingFromLiveActivity(
                 sendImmediately: sendImmediately,
-                targetCascadeId: cascadeId
-            )
+                targetCascadeId: cascadeId,
+                actionToken: actionToken
+            ) != nil else {
+                return
+            }
             
             if !cascadeId.isEmpty {
                 switchGatewayIfNeeded(gatewayId: gwParam, fallbackCascadeId: cascadeId)

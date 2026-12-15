@@ -710,12 +710,13 @@ nonisolated enum HTTP11Codec {
             return expectedSize == 0 ? Data() : nil
         }
 
-        var dummySrc = UInt8(0)
-        var dummyDst = UInt8(0)
+        let dummy = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+        dummy.initialize(to: 0)
+        defer { dummy.deallocate() }
         var stream = compression_stream(
-            dst_ptr: &dummyDst,
+            dst_ptr: dummy,
             dst_size: 0,
-            src_ptr: &dummySrc,
+            src_ptr: UnsafePointer(dummy),
             src_size: 0,
             state: nil
         )

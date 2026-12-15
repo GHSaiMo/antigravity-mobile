@@ -177,7 +177,12 @@ public enum VideoAttachmentProcessor {
             throw ProcessorError.unreadableVideo
         }
         let fileType: AVFileType = session.supportedFileTypes.contains(.mp4) ? .mp4 : .mov
-        try await runExportSession(session, outputURL: target, fileType: fileType, onProgress: onProgress)
+        do {
+            try await runExportSession(session, outputURL: target, fileType: fileType, onProgress: onProgress)
+        } catch {
+            try? FileManager.default.removeItem(at: target)
+            throw error
+        }
         let size = ((try? FileManager.default.attributesOfItem(atPath: target.path))?[.size] as? NSNumber)?.int64Value ?? 0
         return (target, resolvedName, size)
     }
@@ -278,16 +283,21 @@ public enum VideoAttachmentProcessor {
             let ratio = max(0.25, min(0.80, Double(maxAllowedBytes) * 0.82 / Double(firstSizeBytes)))
             let secondBitrate = max(minVideoBps, min(maxVideoBps, Int(Double(firstBitrate) * ratio)))
             let secondSize = targetDimensions(naturalSize: naturalSize, maxShortSide: 480)
-            try await transcodeWithReaderWriter(
-                asset: asset,
-                videoTrack: videoTrack,
-                preferredTransform: preferredTransform,
-                durationSec: durationSec,
-                outputURL: outputURL,
-                targetSize: secondSize,
-                targetVideoBps: secondBitrate,
-                onProgress: onProgress
-            )
+            do {
+                try await transcodeWithReaderWriter(
+                    asset: asset,
+                    videoTrack: videoTrack,
+                    preferredTransform: preferredTransform,
+                    durationSec: durationSec,
+                    outputURL: outputURL,
+                    targetSize: secondSize,
+                    targetVideoBps: secondBitrate,
+                    onProgress: onProgress
+                )
+            } catch {
+                try? FileManager.default.removeItem(at: outputURL)
+                throw error
+            }
             let secondSizeBytes = fileSize(at: outputURL)
             if secondSizeBytes > 0 && secondSizeBytes <= maxAllowedBytes {
                 return secondSizeBytes
@@ -586,8 +596,13 @@ public enum VideoAttachmentProcessor {
         }
         defer { progressTask.cancel() }
 
+        try Task.checkCancellation()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled {
+                    cont.resume(throwing: CancellationError())
+                    return
+                }
                 box.value.exportAsynchronously {
                     let s = box.value
                     switch s.status {

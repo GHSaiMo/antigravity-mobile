@@ -1341,7 +1341,8 @@ private actor ActivityKitBridge {
                     isPaused: current.isPaused,
                     pausedDuration: current.pausedDuration,
                     conversationTitle: current.conversationTitle,
-                    cascadeId: current.cascadeId
+                    cascadeId: current.cascadeId,
+                    actionToken: current.actionToken
                 )
                 return (UncheckedActivityBox(activity: rec), refreshed)
             }
@@ -2603,7 +2604,8 @@ public final class ActivityManager {
     public func startRecordingActivity(
         cascadeId: String,
         title: String,
-        startDate: Date = Date()
+        startDate: Date = Date(),
+        actionToken: String? = nil
     ) {
         guard isLiveActivityEnabled else { return }
 
@@ -2616,7 +2618,8 @@ public final class ActivityManager {
             isPaused: false,
             pausedDuration: 0,
             conversationTitle: title,
-            cascadeId: cascadeId
+            cascadeId: cascadeId,
+            actionToken: actionToken
         )
 
         recordingSnapshot = RecordingActivitySnapshot(
@@ -2655,7 +2658,8 @@ public final class ActivityManager {
             isPaused: isPaused,
             pausedDuration: pausedDuration,
             conversationTitle: resolvedTitle,
-            cascadeId: snapshot.cascadeId
+            cascadeId: snapshot.cascadeId,
+            actionToken: snapshot.contentState.actionToken
         )
 
         recordingSnapshot = snapshot.updatingContentState(updatedState)

@@ -114,8 +114,10 @@ extension APIClient {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
+                var fallbackRequest = request
+                CloudflareAccessAuth.applyHeaders(to: &fallbackRequest)
                 (data, response) = try await Self.uploadViaStreamedURLSession(
-                    request: request,
+                    request: fallbackRequest,
                     fileURL: fileURL,
                     onProgress: onProgress
                 )

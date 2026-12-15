@@ -1918,6 +1918,7 @@ public enum UpstreamLaunchRunner {
         guard let activeURL = AppSettings.shared.serverURL else {
             return .failed(String(localized: "尚未配置有效的网关地址，请先扫码配对或在设置中填写"))
         }
+        let startEpoch = GatewayRuntimeState.shared.epoch
 
         let initialMsg = (targetHint == "cli")
             ? String(localized: "正在唤醒电脑端 Antigravity CLI...")
@@ -1926,7 +1927,7 @@ public enum UpstreamLaunchRunner {
 
         do {
             let resp = try await APIClient.shared.launchUpstream(baseURL: activeURL)
-            if Task.isCancelled { return .cancelled }
+            if Task.isCancelled || GatewayRuntimeState.shared.epoch != startEpoch { return .cancelled }
             if !resp.ok {
                 let msg = (resp.message?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
                     ? resp.message!
@@ -1940,18 +1941,19 @@ public enum UpstreamLaunchRunner {
                 onStatusUpdate(String(localized: "已启动，等待服务就绪..."))
             }
         } catch {
-            if Task.isCancelled { return .cancelled }
+            if Task.isCancelled || GatewayRuntimeState.shared.epoch != startEpoch { return .cancelled }
             return .failed(error.localizedDescription)
         }
 
         let deadline = Date().addingTimeInterval(25.0)
         var lastReason = ""
         while Date() < deadline {
-            if Task.isCancelled { return .cancelled }
+            if Task.isCancelled || GatewayRuntimeState.shared.epoch != startEpoch { return .cancelled }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            if Task.isCancelled { return .cancelled }
+            if Task.isCancelled || GatewayRuntimeState.shared.epoch != startEpoch { return .cancelled }
 
             if let st = try? await APIClient.shared.testConnection(baseURL: activeURL) {
+                if Task.isCancelled || GatewayRuntimeState.shared.epoch != startEpoch { return .cancelled }
                 if st.status == "connected" || st.upstream?.is_healthy == true {
                     return .connected
                 }

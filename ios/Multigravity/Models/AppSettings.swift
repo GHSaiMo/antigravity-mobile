@@ -1497,7 +1497,14 @@ public final class AppSettings {
             scheme = allowsCleartextHTTP(clean) ? "http://" : "https://"
         }
         
-        return URL(string: scheme + clean)
+        guard let url = URL(string: scheme + clean),
+              url.user == nil,
+              url.password == nil,
+              let host = url.host,
+              !host.isEmpty else {
+            return nil
+        }
+        return url
     }
     
     public var serverURL: URL? {
@@ -1805,6 +1812,7 @@ public final class AppSettings {
         VideoThumbnailCache.shared.clearAll()
         DraftVideoThumbnailCache.shared.clearAll()
         AgentEmbedCache.shared.removeAll()
+        URLCache.shared.removeAllCachedResponses()
         if includeSessions {
             CacheManager.shared.handleMemoryWarning()
             WeChatArchiveCacheManager.shared.handleMemoryWarning()
