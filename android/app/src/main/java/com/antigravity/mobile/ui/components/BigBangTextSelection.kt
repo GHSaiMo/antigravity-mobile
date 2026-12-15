@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -48,6 +49,25 @@ import com.antigravity.mobile.ui.theme.AntigravityTheme
 import kotlinx.coroutines.delay
 import java.text.BreakIterator
 import java.util.Locale
+
+internal object BigBangPalette {
+    val LightCanvas = Color(0xFFF2F3F7)
+    val LightHintStrip = Color(0xFFF9FAFC)
+    val LightAccent = Color(0xFF4F46E5)
+    val LightWordBg = Color(0xFFFFFFFF)
+    val LightWordBorder = Color(0x180F172A)
+    val LightWordText = Color(0xFF18181B)
+    val LightPunctBg = Color(0x9EFFFFFF)
+    val LightPunctBorder = Color(0x0F0F172A)
+    val LightPunctText = Color(0xFF71717A)
+    val LightCodeBg = Color(0xFFF9FBFE)
+    val LightCodeBorder = Color(0xFFD5DCE6)
+    val LightCodeText = Color(0xFF1E293B)
+    val LightNeutralBtnBg = Color(0xFFF2F2F7)
+    val LightDisabledQuoteBg = Color(0x1C4F46E5)
+    val LightDisabledQuoteFg = Color(0x944F46E5)
+    val LightActiveSideBtnBg = Color(0x214F46E5)
+}
 
 @Immutable
 data class BigBangToken(
@@ -550,6 +570,7 @@ fun BigBangTokenGrid(
                             BigBangTokenChip(
                                 token = token,
                                 isSelected = isSelected,
+                                isDark = colors.isDark,
                                 fontSize = codeFontSize,
                                 accentColor = colors.accentIndigo,
                                 textPrimary = colors.textPrimary,
@@ -579,6 +600,7 @@ fun BigBangTokenGrid(
                             BigBangTokenChip(
                                 token = token,
                                 isSelected = isSelected,
+                                isDark = colors.isDark,
                                 fontSize = if (token.isHeading) headingFontSize else proseFontSize,
                                 accentColor = colors.accentIndigo,
                                 textPrimary = colors.textPrimary,
@@ -624,6 +646,7 @@ private fun handleTokenTap(
 private fun BigBangTokenChip(
     token: BigBangToken,
     isSelected: Boolean,
+    isDark: Boolean,
     fontSize: androidx.compose.ui.unit.TextUnit,
     accentColor: Color,
     textPrimary: Color,
@@ -639,17 +662,70 @@ private fun BigBangTokenChip(
 
     val corner = if (token.isCodeLine) 6.dp else 7.dp
     val shape = RoundedCornerShape(corner)
-    val bgColor = when {
-        isSelected -> accentColor.copy(alpha = 0.22f)
-        token.isCodeLine -> surfaceFill.copy(alpha = 0.78f)
-        token.isPunctuation -> surfaceFill.copy(alpha = 0.36f)
-        else -> surfaceFill.copy(alpha = 0.62f)
+    val bgColor: Color
+    val textColor: Color
+    val strokeModifier: Modifier
+    val shadowModifier: Modifier
+
+    if (isDark) {
+        bgColor = when {
+            isSelected -> accentColor.copy(alpha = 0.22f)
+            token.isCodeLine -> surfaceFill.copy(alpha = 0.78f)
+            token.isPunctuation -> surfaceFill.copy(alpha = 0.36f)
+            else -> surfaceFill.copy(alpha = 0.62f)
+        }
+        textColor = textPrimary
+        strokeModifier = when {
+            isSelected -> Modifier.border(1.2.dp, accentColor.copy(alpha = 0.78f), shape)
+            token.isCodeLine -> Modifier.border(0.5.dp, borderColor.copy(alpha = 0.4f), shape)
+            else -> Modifier
+        }
+        shadowModifier = Modifier
+    } else {
+        // Light Mode: Tactile White Keycap (Scheme B, aligned 1:1 with iOS)
+        when {
+            isSelected -> {
+                bgColor = BigBangPalette.LightAccent
+                textColor = Color.White
+                strokeModifier = Modifier.border(0.5.dp, BigBangPalette.LightAccent, shape)
+                shadowModifier = Modifier.shadow(
+                    elevation = 3.dp,
+                    shape = shape,
+                    ambientColor = BigBangPalette.LightAccent,
+                    spotColor = BigBangPalette.LightAccent
+                )
+            }
+            token.isCodeLine -> {
+                bgColor = BigBangPalette.LightCodeBg
+                textColor = BigBangPalette.LightCodeText
+                strokeModifier = Modifier.border(0.7.dp, BigBangPalette.LightCodeBorder, shape)
+                shadowModifier = Modifier.shadow(
+                    elevation = 1.dp,
+                    shape = shape,
+                    ambientColor = Color(0x140F172A),
+                    spotColor = Color(0x140F172A)
+                )
+            }
+            token.isPunctuation -> {
+                bgColor = BigBangPalette.LightPunctBg
+                textColor = BigBangPalette.LightPunctText
+                strokeModifier = Modifier.border(0.5.dp, BigBangPalette.LightPunctBorder, shape)
+                shadowModifier = Modifier
+            }
+            else -> {
+                bgColor = BigBangPalette.LightWordBg
+                textColor = BigBangPalette.LightWordText
+                strokeModifier = Modifier.border(0.6.dp, BigBangPalette.LightWordBorder, shape)
+                shadowModifier = Modifier.shadow(
+                    elevation = 1.5.dp,
+                    shape = shape,
+                    ambientColor = Color(0x1A0F172A),
+                    spotColor = Color(0x1A0F172A)
+                )
+            }
+        }
     }
-    val strokeModifier = when {
-        isSelected -> Modifier.border(1.2.dp, accentColor.copy(alpha = 0.78f), shape)
-        token.isCodeLine -> Modifier.border(0.5.dp, borderColor.copy(alpha = 0.4f), shape)
-        else -> Modifier
-    }
+
     val padH = when {
         token.isCodeLine -> 10.dp
         token.isPunctuation -> 5.dp
@@ -662,6 +738,7 @@ private fun BigBangTokenChip(
             .onGloballyPositioned { coords ->
                 tokenBoundsInRoot[token.globalIndex] = coords.boundsInRoot()
             }
+            .then(shadowModifier)
             .clip(shape)
             .background(bgColor)
             .then(strokeModifier)
@@ -670,7 +747,7 @@ private fun BigBangTokenChip(
     ) {
         Text(
             text = token.displayText,
-            color = textPrimary,
+            color = textColor,
             fontSize = fontSize,
             fontWeight = if (token.isHeading) FontWeight.SemiBold else FontWeight.Normal,
             fontFamily = if (token.isCodeLine) FontFamily.Monospace else FontFamily.Default,

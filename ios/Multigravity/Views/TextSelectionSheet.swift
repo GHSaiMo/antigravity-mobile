@@ -86,7 +86,7 @@ public struct TextSelectionSheet: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
-                .background(Color(uiColor: .tertiarySystemBackground).opacity(0.65))
+                .background(BigBangPalette.hintStripBackground)
 
                 Divider()
 
@@ -98,7 +98,7 @@ public struct TextSelectionSheet: View {
                         fontSize: effectiveFontSize,
                         selectedRange: $tokenSelectionRange
                     )
-                    .background(Color(uiColor: .systemBackground))
+                    .background(BigBangPalette.canvasBackground)
                 } else {
                     SelectableTextViewRepresentable(
                         text: content,
@@ -136,7 +136,7 @@ public struct TextSelectionSheet: View {
                             tokenSelectionRange = nil
                         }
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Color.indigo)
+                        .foregroundStyle(BigBangPalette.accentIndigo)
                     } else {
                         Button(String(localized: "关闭")) {
                             dismiss()
@@ -173,7 +173,7 @@ public struct TextSelectionSheet: View {
                 HStack(spacing: 8) {
                     Text(String(localized: "已选 \(count) 字"))
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.indigo)
+                        .foregroundColor(BigBangPalette.accentIndigo)
                     Text(
                         selected
                             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
@@ -230,8 +230,8 @@ public struct TextSelectionSheet: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(hasSelection ? Color.indigo : Color.indigo.opacity(0.22))
-                        .foregroundColor(hasSelection ? .white : .indigo.opacity(0.55))
+                        .background(hasSelection ? BigBangPalette.accentIndigo : BigBangPalette.disabledQuoteBg)
+                        .foregroundColor(hasSelection ? .white : BigBangPalette.disabledQuoteFg)
                         .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                     }
                     .buttonStyle(.plain)
@@ -253,11 +253,11 @@ public struct TextSelectionSheet: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(hasSelection ? Color.indigo.opacity(0.14) : Color(uiColor: .secondarySystemBackground).opacity(0.6))
-                        .foregroundColor(hasSelection ? .indigo : .secondary.opacity(0.55))
+                        .background(hasSelection ? BigBangPalette.activeSideQuestionBg : Color(uiColor: .secondarySystemBackground).opacity(0.6))
+                        .foregroundColor(hasSelection ? BigBangPalette.accentIndigo : .secondary.opacity(0.55))
                         .overlay(
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .stroke(hasSelection ? Color.indigo.opacity(0.32) : Color.clear, lineWidth: 0.8)
+                                .stroke(hasSelection ? BigBangPalette.accentIndigo.opacity(0.32) : Color.clear, lineWidth: 0.8)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                     }

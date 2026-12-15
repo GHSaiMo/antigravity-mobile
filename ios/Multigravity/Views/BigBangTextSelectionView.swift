@@ -453,6 +453,61 @@ private final class BigBangFlowLayout: UICollectionViewLayout {
     }
 }
 
+// MARK: - Big Bang Adaptive Palette (Light: Tactile White Keycap / Dark: Native Deep Fill)
+
+enum BigBangPalette {
+    static let lightCanvasUI = UIColor(red: 0.949, green: 0.953, blue: 0.969, alpha: 1.0) // #F2F3F7
+    static let lightAccentUI = UIColor(red: 0.310, green: 0.275, blue: 0.898, alpha: 1.0) // #4F46E5
+    static let lightWordBgUI = UIColor.white
+    static let lightWordBorderUI = UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 0.095)
+    static let lightWordTextUI = UIColor(red: 0.094, green: 0.094, blue: 0.106, alpha: 1.0) // #18181B
+    static let lightPunctBgUI = UIColor.white.withAlphaComponent(0.62)
+    static let lightPunctBorderUI = UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 0.06)
+    static let lightPunctTextUI = UIColor(red: 0.443, green: 0.443, blue: 0.478, alpha: 1.0) // #71717A
+    static let lightCodeBgUI = UIColor(red: 0.976, green: 0.984, blue: 0.996, alpha: 1.0) // #F9FBFE
+    static let lightCodeBorderUI = UIColor(red: 0.835, green: 0.863, blue: 0.902, alpha: 1.0) // #D5DCE6
+    static let lightCodeTextUI = UIColor(red: 0.118, green: 0.161, blue: 0.231, alpha: 1.0) // #1E293B
+
+    static let canvasBackgroundUI = UIColor { traits in
+        traits.userInterfaceStyle == .dark ? .systemBackground : lightCanvasUI
+    }
+
+    static let hintStripBackgroundUI = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.tertiarySystemBackground.withAlphaComponent(0.65)
+            : UIColor(red: 0.976, green: 0.980, blue: 0.988, alpha: 1.0) // #F9FAFC
+    }
+
+    static let accentIndigoUI = UIColor { traits in
+        traits.userInterfaceStyle == .dark ? .systemIndigo : lightAccentUI
+    }
+
+    static let disabledQuoteBgUI = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.systemIndigo.withAlphaComponent(0.22)
+            : lightAccentUI.withAlphaComponent(0.11)
+    }
+
+    static let disabledQuoteFgUI = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.systemIndigo.withAlphaComponent(0.55)
+            : lightAccentUI.withAlphaComponent(0.58)
+    }
+
+    static let activeSideQuestionBgUI = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.systemIndigo.withAlphaComponent(0.14)
+            : lightAccentUI.withAlphaComponent(0.13)
+    }
+
+    static var canvasBackground: Color { Color(uiColor: canvasBackgroundUI) }
+    static var hintStripBackground: Color { Color(uiColor: hintStripBackgroundUI) }
+    static var accentIndigo: Color { Color(uiColor: accentIndigoUI) }
+    static var disabledQuoteBg: Color { Color(uiColor: disabledQuoteBgUI) }
+    static var disabledQuoteFg: Color { Color(uiColor: disabledQuoteFgUI) }
+    static var activeSideQuestionBg: Color { Color(uiColor: activeSideQuestionBgUI) }
+}
+
 // MARK: - Token Cell
 
 private final class BigBangTokenCell: UICollectionViewCell {
@@ -461,9 +516,14 @@ private final class BigBangTokenCell: UICollectionViewCell {
     private let label = UILabel()
     private var leadingConstraint: NSLayoutConstraint!
     private var trailingConstraint: NSLayoutConstraint!
+    private var currentToken: BigBangToken?
+    private var currentIsSelected = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        clipsToBounds = false
+        contentView.clipsToBounds = false
+        contentView.layer.masksToBounds = false
         contentView.layer.cornerCurve = .continuous
         label.numberOfLines = 0
         label.lineBreakMode = .byCharWrapping
@@ -478,13 +538,31 @@ private final class BigBangTokenCell: UICollectionViewCell {
             label.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
             label.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4)
         ])
+
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: BigBangTokenCell, _) in
+            self.applyVisualStyle()
+        }
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if contentView.layer.shadowOpacity > 0 {
+            contentView.layer.shadowPath = UIBezierPath(
+                roundedRect: contentView.bounds,
+                cornerRadius: contentView.layer.cornerRadius
+            ).cgPath
+        } else {
+            contentView.layer.shadowPath = nil
+        }
+    }
+
     func configure(token: BigBangToken, fontSize: CGFloat, isSelected: Bool) {
+        currentToken = token
+        currentIsSelected = isSelected
         label.text = token.displayText
         if token.isCodeLine {
             label.font = .monospacedSystemFont(ofSize: max(12.5, fontSize - 2), weight: .regular)
@@ -500,24 +578,82 @@ private final class BigBangTokenCell: UICollectionViewCell {
             trailingConstraint.constant = -padH
             contentView.layer.cornerRadius = 7
         }
+        applyVisualStyle()
+    }
 
+    private func applyVisualStyle() {
+        guard let token = currentToken else { return }
+        let isSelected = currentIsSelected
+        let isDark = traitCollection.userInterfaceStyle == .dark
+
+        contentView.layer.shadowOpacity = 0
+        contentView.layer.shadowRadius = 0
+        contentView.layer.shadowOffset = .zero
+        contentView.layer.shadowPath = nil
+
+        if isDark {
+            if isSelected {
+                contentView.backgroundColor = UIColor.systemIndigo.withAlphaComponent(0.22)
+                contentView.layer.borderColor = UIColor.systemIndigo.withAlphaComponent(0.75).resolvedColor(with: traitCollection).cgColor
+                contentView.layer.borderWidth = 1.2
+                label.textColor = .label
+            } else if token.isCodeLine {
+                contentView.backgroundColor = UIColor.tertiarySystemFill.withAlphaComponent(0.72)
+                contentView.layer.borderColor = UIColor.separator.withAlphaComponent(0.28).resolvedColor(with: traitCollection).cgColor
+                contentView.layer.borderWidth = 0.5
+                label.textColor = .label
+            } else {
+                contentView.backgroundColor = token.isPunctuation
+                    ? UIColor.secondarySystemFill.withAlphaComponent(0.28)
+                    : UIColor.secondarySystemFill.withAlphaComponent(0.52)
+                contentView.layer.borderWidth = 0
+                contentView.layer.borderColor = nil
+                label.textColor = .label
+            }
+            return
+        }
+
+        // Light Mode: Tactile White Keycap (Scheme B)
         if isSelected {
-            contentView.backgroundColor = UIColor.systemIndigo.withAlphaComponent(0.22)
-            contentView.layer.borderColor = UIColor.systemIndigo.withAlphaComponent(0.75).cgColor
-            contentView.layer.borderWidth = 1.2
-            label.textColor = .label
-        } else if token.isCodeLine {
-            contentView.backgroundColor = UIColor.tertiarySystemFill.withAlphaComponent(0.72)
-            contentView.layer.borderColor = UIColor.separator.withAlphaComponent(0.28).cgColor
+            let indigo = BigBangPalette.lightAccentUI
+            contentView.backgroundColor = indigo
+            contentView.layer.borderColor = indigo.cgColor
             contentView.layer.borderWidth = 0.5
-            label.textColor = .label
+            contentView.layer.shadowColor = indigo.cgColor
+            contentView.layer.shadowOpacity = 0.24
+            contentView.layer.shadowOffset = CGSize(width: 0, height: 1.5)
+            contentView.layer.shadowRadius = 2.5
+            label.textColor = .white
+        } else if token.isCodeLine {
+            contentView.backgroundColor = BigBangPalette.lightCodeBgUI
+            contentView.layer.borderColor = BigBangPalette.lightCodeBorderUI.cgColor
+            contentView.layer.borderWidth = 0.7
+            contentView.layer.shadowColor = UIColor.black.cgColor
+            contentView.layer.shadowOpacity = 0.04
+            contentView.layer.shadowOffset = CGSize(width: 0, height: 1)
+            contentView.layer.shadowRadius = 1.2
+            label.textColor = BigBangPalette.lightCodeTextUI
+        } else if token.isPunctuation {
+            contentView.backgroundColor = BigBangPalette.lightPunctBgUI
+            contentView.layer.borderColor = BigBangPalette.lightPunctBorderUI.cgColor
+            contentView.layer.borderWidth = 0.5
+            label.textColor = BigBangPalette.lightPunctTextUI
         } else {
-            contentView.backgroundColor = token.isPunctuation
-                ? UIColor.secondarySystemFill.withAlphaComponent(0.28)
-                : UIColor.secondarySystemFill.withAlphaComponent(0.52)
-            contentView.layer.borderWidth = 0
-            contentView.layer.borderColor = nil
-            label.textColor = .label
+            contentView.backgroundColor = BigBangPalette.lightWordBgUI
+            contentView.layer.borderColor = BigBangPalette.lightWordBorderUI.cgColor
+            contentView.layer.borderWidth = 0.6
+            contentView.layer.shadowColor = UIColor.black.cgColor
+            contentView.layer.shadowOpacity = 0.055
+            contentView.layer.shadowOffset = CGSize(width: 0, height: 1)
+            contentView.layer.shadowRadius = 1.4
+            label.textColor = BigBangPalette.lightWordTextUI
+        }
+
+        if contentView.layer.shadowOpacity > 0 && !contentView.bounds.isEmpty {
+            contentView.layer.shadowPath = UIBezierPath(
+                roundedRect: contentView.bounds,
+                cornerRadius: contentView.layer.cornerRadius
+            ).cgPath
         }
     }
 }
@@ -539,7 +675,7 @@ struct BigBangCollectionViewRepresentable: UIViewRepresentable {
         layout.fontSize = fontSize
 
         let cv = UICollectionView(frame: .zero, collectionViewLayout: layout)
-        cv.backgroundColor = .systemBackground
+        cv.backgroundColor = BigBangPalette.canvasBackgroundUI
         cv.alwaysBounceVertical = true
         cv.showsVerticalScrollIndicator = true
         cv.register(BigBangTokenCell.self, forCellWithReuseIdentifier: BigBangTokenCell.reuseId)

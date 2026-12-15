@@ -22,7 +22,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -66,6 +65,8 @@ fun TextSelectionSheet(
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
+    val isDark = colors.isDark
+    val sheetAccent = if (isDark) colors.accentIndigo else BigBangPalette.LightAccent
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
     var copiedHintVisible by remember { mutableStateOf(false) }
@@ -93,7 +94,7 @@ fun TextSelectionSheet(
     ) {
         Surface(
             modifier = modifier.fillMaxSize(),
-            color = colors.background
+            color = if (isDark) colors.background else colors.surface
         ) {
             Column(
                 modifier = Modifier
@@ -109,7 +110,7 @@ fun TextSelectionSheet(
                 val showDeselect = mode == TextSelectionMode.BIG_BANG && selectedRange != null
                 Text(
                     text = if (showDeselect) "取消选择".loc else "关闭".loc,
-                    color = if (showDeselect) colors.accentIndigo else colors.textSecondary,
+                    color = if (showDeselect) sheetAccent else colors.textSecondary,
                     fontSize = 15.sp,
                     fontWeight = if (showDeselect) FontWeight.Medium else FontWeight.Normal,
                     modifier = Modifier
@@ -131,14 +132,14 @@ fun TextSelectionSheet(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .clip(RoundedCornerShape(9.dp))
-                        .background(colors.surfaceVariant)
+                        .background(if (isDark) colors.surfaceVariant else Color(0xFFEEEEF2))
                         .padding(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ModeSegmentButton(
                         label = "分词".loc,
                         selected = mode == TextSelectionMode.BIG_BANG,
-                        accentColor = colors.accentIndigo,
+                        accentColor = sheetAccent,
                         textPrimary = colors.textPrimary,
                         textSecondary = colors.textSecondary,
                         surfaceColor = colors.surface,
@@ -147,7 +148,7 @@ fun TextSelectionSheet(
                     ModeSegmentButton(
                         label = "自由".loc,
                         selected = mode == TextSelectionMode.FREE,
-                        accentColor = colors.accentIndigo,
+                        accentColor = sheetAccent,
                         textPrimary = colors.textPrimary,
                         textSecondary = colors.textSecondary,
                         surfaceColor = colors.surface,
@@ -171,12 +172,12 @@ fun TextSelectionSheet(
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
                         contentDescription = "全部复制".loc,
-                        tint = colors.accentIndigo,
+                        tint = sheetAccent,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = "全部复制".loc,
-                        color = colors.accentIndigo,
+                        color = sheetAccent,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -187,7 +188,7 @@ fun TextSelectionSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.surfaceVariant.copy(alpha = 0.6f))
+                    .background(if (isDark) colors.surfaceVariant.copy(alpha = 0.6f) else BigBangPalette.LightHintStrip)
                     .padding(horizontal = 16.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -213,7 +214,7 @@ fun TextSelectionSheet(
                 if (mode == TextSelectionMode.BIG_BANG && selectedText.isNotEmpty()) {
                     Text(
                         text = "已选 %d 字".loc(selectedText.length),
-                        color = colors.accentIndigo,
+                        color = sheetAccent,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -227,11 +228,16 @@ fun TextSelectionSheet(
 
             // Main content area
             val bodyScale = LocalMarkdownBodyScale.current
+            val contentBg = when {
+                isDark -> colors.background
+                mode == TextSelectionMode.BIG_BANG -> BigBangPalette.LightCanvas
+                else -> colors.surface
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .background(colors.background)
+                    .background(contentBg)
             ) {
                 if (mode == TextSelectionMode.BIG_BANG) {
                     val doc = document
@@ -292,8 +298,9 @@ fun TextSelectionSheet(
                         label = "复制".loc,
                         icon = Icons.Default.ContentCopy,
                         enabled = hasSelection,
-                        emphasized = false,
-                        accentColor = colors.accentIndigo,
+                        style = BigBangActionStyle.NEUTRAL,
+                        isDark = isDark,
+                        accentColor = sheetAccent,
                         textPrimary = colors.textPrimary,
                         surfaceFill = colors.surfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -311,8 +318,9 @@ fun TextSelectionSheet(
                             label = "引用".loc,
                             icon = Icons.Default.FormatQuote,
                             enabled = hasSelection,
-                            emphasized = true,
-                            accentColor = colors.accentIndigo,
+                            style = BigBangActionStyle.PRIMARY,
+                            isDark = isDark,
+                            accentColor = sheetAccent,
                             textPrimary = colors.textPrimary,
                             surfaceFill = colors.surfaceVariant,
                             modifier = Modifier.weight(1f),
@@ -332,8 +340,9 @@ fun TextSelectionSheet(
                             label = "旁路提问".loc,
                             icon = Icons.AutoMirrored.Outlined.LiveHelp,
                             enabled = hasSelection,
-                            emphasized = false,
-                            accentColor = colors.accentIndigo,
+                            style = BigBangActionStyle.TINTED,
+                            isDark = isDark,
+                            accentColor = sheetAccent,
                             textPrimary = colors.textPrimary,
                             surfaceFill = colors.surfaceVariant,
                             modifier = Modifier.weight(1f),
@@ -389,42 +398,72 @@ private fun ModeSegmentButton(
     }
 }
 
+private enum class BigBangActionStyle {
+    NEUTRAL,
+    PRIMARY,
+    TINTED
+}
+
 @Composable
 private fun BigBangActionButton(
     label: String,
     icon: ImageVector,
     enabled: Boolean,
-    emphasized: Boolean,
+    style: BigBangActionStyle,
+    isDark: Boolean,
     accentColor: Color,
     textPrimary: Color,
     surfaceFill: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg = when {
-        emphasized && enabled -> accentColor
-        emphasized -> accentColor.copy(alpha = 0.25f)
-        else -> surfaceFill
+    val shape = RoundedCornerShape(11.dp)
+    val bg: Color
+    val fg: Color
+    val borderMod: Modifier
+
+    when (style) {
+        BigBangActionStyle.PRIMARY -> {
+            bg = when {
+                enabled -> accentColor
+                isDark -> accentColor.copy(alpha = 0.22f)
+                else -> BigBangPalette.LightDisabledQuoteBg
+            }
+            fg = when {
+                enabled -> Color.White
+                isDark -> accentColor.copy(alpha = 0.55f)
+                else -> BigBangPalette.LightDisabledQuoteFg
+            }
+            borderMod = Modifier
+        }
+        BigBangActionStyle.TINTED -> {
+            bg = when {
+                enabled && isDark -> accentColor.copy(alpha = 0.14f)
+                enabled -> BigBangPalette.LightActiveSideBtnBg
+                isDark -> surfaceFill.copy(alpha = 0.6f)
+                else -> BigBangPalette.LightNeutralBtnBg.copy(alpha = 0.68f)
+            }
+            fg = if (enabled) accentColor else textPrimary.copy(alpha = 0.38f)
+            borderMod = if (enabled) {
+                Modifier.border(0.8.dp, accentColor.copy(alpha = 0.32f), shape)
+            } else {
+                Modifier
+            }
+        }
+        BigBangActionStyle.NEUTRAL -> {
+            bg = if (isDark) surfaceFill else BigBangPalette.LightNeutralBtnBg
+            fg = if (enabled) textPrimary else textPrimary.copy(alpha = 0.38f)
+            borderMod = Modifier
+        }
     }
-    val fg = when {
-        emphasized -> Color.White
-        enabled -> textPrimary
-        else -> textPrimary.copy(alpha = 0.45f)
-    }
+
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(11.dp))
+            .clip(shape)
             .background(bg)
-            .then(
-                if (!emphasized && enabled) {
-                    Modifier.border(0.6.dp, accentColor.copy(alpha = 0.22f), RoundedCornerShape(11.dp))
-                } else {
-                    Modifier
-                }
-            )
+            .then(borderMod)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp)
-            .alpha(if (enabled) 1f else 0.55f),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
