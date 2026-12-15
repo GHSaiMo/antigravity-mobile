@@ -2712,7 +2712,7 @@ private fun MainSettingsContent(
                         val swarmOn = aiAssistStatus.prefs.swarmTranslateEnabled
                         val voiceSummaryOn = aiAssistStatus.prefs.voiceSummaryTranslateEnabled
                         val enabledCount = listOf(titleOn, chapterOn, liveStatusOn, detailOn, swarmOn, voiceSummaryOn).count { it }
-                        when {
+                        val baseLabel = when {
                             enabledCount >= 2 -> enabledCountLabel(enabledCount)
                             titleOn -> when (L10n.currentLang) {
                                 L10n.AppLang.EN -> "Title Translation"
@@ -2848,6 +2848,12 @@ private fun MainSettingsContent(
                             }
                             !aiAssistStatus.prefs.translateFollowsPrimary && aiAssistStatus.effectiveTranslateUsingCustomEngine -> customApiShortLabel()
                             else -> "已关闭".loc
+                        }
+                        val machineName = com.antigravity.mobile.data.service.AIAssistCache.activeMachineProviderName(aiAssistStatus)
+                        if (machineName != null) {
+                            if (enabledCount > 0) "$machineName · $baseLabel" else machineName
+                        } else {
+                            baseLabel
                         }
                     }
                     Row(
@@ -9028,6 +9034,12 @@ private fun SmartTranslationSubpageContent(
                     L10n.AppLang.ZH_HANT -> "目前跟隨「智慧輔助」主引擎，但主引擎尚未設定；請點進上方前往設定主引擎，或直接選擇獨立翻譯通道。"
                     L10n.AppLang.ZH -> "当前跟随「智能辅助」主引擎，但主引擎尚未配置；请点进上方前往配置主引擎，或直接选择独立翻译通道。"
                 }
+                com.antigravity.mobile.data.service.AIAssistCache.activeMachineProviderName(status) != null -> {
+                    val activeName = com.antigravity.mobile.data.service.AIAssistCache.activeMachineProviderName(status).orEmpty()
+                    val trMode = prefs.translateEngineMode.trim().lowercase(java.util.Locale.ROOT)
+                    val notice = status.providers.firstOrNull { it.id.equals(trMode, ignoreCase = true) }?.notice?.trim().orEmpty()
+                    if (notice.isNotEmpty()) "$activeName · $notice" else activeName
+                }
                 !status.effectiveTranslateAvailable -> when (L10n.currentLang) {
                     L10n.AppLang.EN -> "Dedicated translation channel has no API key configured. Tap above to add credentials or follow AI Assist."
                     L10n.AppLang.JA -> "専用の翻訳チャネルに API キーが未設定です。上から設定するかメインエンジン追従に戻してください。"
@@ -9129,7 +9141,7 @@ private fun SmartTranslationSubpageContent(
                     ) {
                         Text(
                             text = com.antigravity.mobile.data.service.AIAssistCache.translateEngineSummaryLabel(status),
-                            color = if (!prefs.translateFollowsPrimary && status.effectiveTranslateUsingCustomEngine) colors.accentIndigo else colors.textSecondary,
+                            color = if (!prefs.translateFollowsPrimary && (status.effectiveTranslateUsingCustomEngine || com.antigravity.mobile.data.service.AIAssistCache.activeMachineProviderName(status) != null)) colors.accentIndigo else colors.textSecondary,
                             fontSize = 13.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -9252,8 +9264,8 @@ private fun AIAssistEngineSubpageContent(
         L10n.AppLang.ZH -> zh
     }
 
-    val baseProviders = remember(status.providers, L10n.currentLang) {
-        com.antigravity.mobile.data.service.AIAssistCache.availableProviders(status)
+    val baseProviders = remember(status.providers, isTranslationTarget, L10n.currentLang) {
+        com.antigravity.mobile.data.service.AIAssistCache.availableProviders(status, isTranslationTarget = isTranslationTarget)
     }
     val providers = remember(baseProviders, isTranslationTarget, L10n.currentLang) {
         if (isTranslationTarget) {
@@ -9261,7 +9273,10 @@ private fun AIAssistEngineSubpageContent(
                 com.antigravity.mobile.data.service.AIAssistProviderSpec(
                     id = "inherit",
                     name = t20("跟随智能辅助引擎", "跟隨智慧輔助引擎", "Follow AI Assist Engine", "AI アシストエンジンに追従", "AI Yardım Motorunu İzle", "Theo động cơ Trợ lý AI", "AI 어시스트 엔진 따르기", "Seguir Motor do Assistente de IA", "Как у ИИ-ассистента", "Seguir motor del asistente IA", "KI-Assistent-Engine übernehmen", "Suivre le moteur de l'assistant IA", "Ikuti Mesin Asisten AI", "ใช้ตามเอนจินผู้ช่วย AI", "Segui motore Assistente AI", "Jak silnik Asystenta AI", "متابعة محرك مساعد AI", "Як у ШІ-помічника", "עקוב אחר מנוע עוזר AI", "Ikut Enjin Pembantu AI"),
-                    requiresApiKey = false
+                    requiresApiKey = false,
+                    usesModel = false,
+                    usesBaseUrl = false,
+                    acceptsApiKey = false
                 )
             ) + baseProviders
         } else {
@@ -9317,8 +9332,14 @@ private fun AIAssistEngineSubpageContent(
             ?: providers.firstOrNull()
             ?: com.antigravity.mobile.data.service.AIAssistProviderSpec(id = "openai", name = "OpenAI-Compatible API", requiresApiKey = true)
     }
-    val currentSlotKey = remember(draftMode, draftBaseUrl, providers) {
-        com.antigravity.mobile.data.service.AIAssistCache.originSlotKey(draftMode, draftBaseUrl, providers)
+    val usesBaseUrl = currentProvider.effectiveUsesBaseUrl
+    val usesModel = currentProvider.effectiveUsesModel
+    val acceptsApiKey = currentProvider.effectiveAcceptsApiKey
+    val requiresApiKey = currentProvider.effectiveRequiresApiKey
+    val hasFormFields = usesBaseUrl || usesModel || acceptsApiKey
+
+    val currentSlotKey = remember(draftMode, draftBaseUrl, providers, status.savedKeySlots) {
+        com.antigravity.mobile.data.service.AIAssistCache.originSlotKey(draftMode, draftBaseUrl, providers, status.savedKeySlots)
     }
     val slotSavedMasked = remember(status, draftMode, draftBaseUrl, isTranslationTarget) {
         com.antigravity.mobile.data.service.AIAssistCache.savedMaskedKey(status, draftMode, draftBaseUrl, isTranslationTarget)
@@ -9351,13 +9372,98 @@ private fun AIAssistEngineSubpageContent(
         } else {
             val spec = providers.firstOrNull { it.id == newMode }
             val saved = com.antigravity.mobile.data.service.AIAssistCache.savedProfile(status, newMode, isTranslationTarget)
-            draftBaseUrl = saved?.baseUrl?.trim()?.ifEmpty { null } ?: spec?.defaultBaseUrl.orEmpty()
-            draftModel = saved?.model?.trim()?.ifEmpty { null } ?: spec?.defaultModel.orEmpty()
+            draftBaseUrl = if (spec?.effectiveUsesBaseUrl == true) {
+                saved?.baseUrl?.trim()?.ifEmpty { null }
+                    ?: if (newMode == "deepl") "" else spec.defaultBaseUrl
+            } else {
+                ""
+            }
+            draftModel = if (spec?.effectiveUsesModel == true) {
+                saved?.model?.trim()?.ifEmpty { null } ?: spec.defaultModel
+            } else {
+                ""
+            }
         }
     }
 
-    fun submitEnginePatch(patch: kotlinx.serialization.json.JsonObject, isTest: Boolean) {
+    fun buildEnginePatch(isTest: Boolean, overrideApiKey: String? = null): kotlinx.serialization.json.JsonObject {
+        val trimmedUrl = draftBaseUrl.trim()
+        val isClearingKey = overrideApiKey != null && overrideApiKey.isEmpty()
+        var effectiveUrl = trimmedUrl
+        if (isTranslationTarget && draftMode == "deepl" && isClearingKey && effectiveUrl.isEmpty()) {
+            val activeUrl = if (!status.prefs.translateFollowsPrimary &&
+                status.prefs.translateEngineMode.trim().equals("deepl", ignoreCase = true)
+            ) {
+                status.prefs.translateCustomBaseUrl.trim()
+            } else {
+                ""
+            }
+            effectiveUrl = activeUrl.ifEmpty {
+                val slot = com.antigravity.mobile.data.service.AIAssistCache.clearKeySlotKey(status, "deepl", "")
+                slot.substringAfter("|", "https://api.deepl.com").ifBlank { "https://api.deepl.com" }
+            }
+        }
+        return buildJsonObject {
+            if (isTranslationTarget) {
+                put("translateEngineMode", if (draftMode == "inherit") "" else draftMode)
+                if (usesBaseUrl) put("translateCustomBaseUrl", effectiveUrl)
+                if (usesModel) put("translateCustomModel", draftModel.trim())
+                if (acceptsApiKey) {
+                    if (overrideApiKey != null) {
+                        put("translateCustomApiKey", overrideApiKey)
+                    } else {
+                        val k = draftApiKey.trim()
+                        if (k.isNotEmpty()) put("translateCustomApiKey", k)
+                    }
+                }
+                if (isTest) {
+                    put("testConnection", true)
+                    put("testTarget", "translate")
+                }
+            } else {
+                put("engineMode", draftMode)
+                put("customBaseUrl", trimmedUrl)
+                put("customModel", draftModel.trim())
+                if (overrideApiKey != null) {
+                    put("customApiKey", overrideApiKey)
+                } else {
+                    val k = draftApiKey.trim()
+                    if (k.isNotEmpty()) put("customApiKey", k)
+                }
+                if (isTest) {
+                    put("testConnection", true)
+                    put("testTarget", "assist")
+                }
+            }
+        }
+    }
+
+    fun submitEnginePatch(
+        patch: kotlinx.serialization.json.JsonObject,
+        isTest: Boolean,
+        isClearingKey: Boolean = false
+    ) {
         if (!isPaired || isBusy) return
+        if (isTranslationTarget && currentProvider.isTranslationOnly && !isClearingKey) {
+            val missingUrl = usesBaseUrl && currentProvider.defaultBaseUrl.isBlank() && draftBaseUrl.trim().isEmpty()
+            val hasKeyInput = draftApiKey.trim().isNotEmpty()
+            val missingKey = requiresApiKey && !hasKeyInput &&
+                com.antigravity.mobile.data.service.AIAssistCache.savedMaskedKey(
+                    status,
+                    draftMode,
+                    draftBaseUrl,
+                    isTranslationTarget,
+                    useActiveFallback = false
+                ) == null
+            if (missingUrl || missingKey) {
+                feedbackOk = false
+                feedbackLatencyMs = 0L
+                val providerLabel = currentProvider.name.ifBlank { currentProvider.id }
+                val fieldLabel = if (missingUrl) "Base URL" else "API Key"
+                feedbackMsg = "$providerLabel · $fieldLabel · ${"必填".loc}"
+                return
+            }
+        }
         if (isTranslationTarget && status.engineSchemaVersion < 2 && draftMode != "inherit") {
             feedbackOk = false
             feedbackLatencyMs = 0L
@@ -9426,7 +9532,7 @@ private fun AIAssistEngineSubpageContent(
     }
 
     fun triggerFetchRemoteModels(openPickerOnSuccess: Boolean) {
-        if (!isPaired || draftMode == "builtin" || draftMode == "inherit") return
+        if (!isPaired || draftMode == "builtin" || draftMode == "inherit" || !usesModel || !currentProvider.supportsModelFetch) return
         val targetSlot = currentSlotKey
         fetchModelsJob?.cancel()
         isFetchingModels = true
@@ -9440,7 +9546,7 @@ private fun AIAssistEngineSubpageContent(
                 customBaseUrl = urlSnap,
                 customApiKey = keyInput
             )
-            if (modeSnap != draftMode || targetSlot != com.antigravity.mobile.data.service.AIAssistCache.originSlotKey(draftMode, draftBaseUrl, providers)) {
+            if (modeSnap != draftMode || targetSlot != com.antigravity.mobile.data.service.AIAssistCache.originSlotKey(draftMode, draftBaseUrl, providers, status.savedKeySlots)) {
                 return@launch
             }
             isFetchingModels = false
@@ -9529,8 +9635,15 @@ private fun AIAssistEngineSubpageContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        val baseProviderName = com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(spec)
+                        val providerLabel = if (spec.isTranslationOnly) {
+                            val tag = if (spec.effectiveAcceptsApiKey) "机器翻译".loc else "免费免密钥".loc
+                            "$baseProviderName · $tag"
+                        } else {
+                            baseProviderName
+                        }
                         Text(
-                            text = com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(spec),
+                            text = providerLabel,
                             color = colors.textPrimary,
                             fontSize = 14.5.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -9707,9 +9820,9 @@ private fun AIAssistEngineSubpageContent(
             }
         }
 
-        // Amber notice explaining GetModelResponse RPC & minor quota usage when Antigravity Built-in is selected
-        if (draftMode == "builtin") {
-            val builtinNotice = currentProvider.notice.trim().ifBlank {
+        // Provider notice / DeepL Free-vs-Pro hint banner (built-in quota warning, free MT disclaimer, DeepL hint)
+        val providerNoticeText = when {
+            draftMode == "builtin" -> currentProvider.notice.trim().ifBlank {
                 t20(
                     "说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。",
                     "說明：Antigravity 內建引擎透過本機 language_server 的 GetModelResponse RPC 呼叫輕量模型執行翻譯／推論，會消耗少量 Antigravity 訂閱額度。如果您擔心額度或帳號風控風險，建議改選 OpenAI 相容、Gemini 或 Anthropic 等自訂推論／翻譯引擎。",
@@ -9733,12 +9846,29 @@ private fun AIAssistEngineSubpageContent(
                     "Nota: Enjin Terbina Dalam Antigravity memanggil model ringan melalui RPC GetModelResponse tempatan pada language_server dan menggunakan sedikit kuota langganan Antigravity anda. Jika anda mahu mengelakkan penggunaan kuota, pilih enjin tersuai serasi OpenAI, Gemini atau Anthropic."
                 )
             }
+            draftMode != "inherit" -> {
+                val serverNotice = currentProvider.notice.trim()
+                val deeplHint = if (draftMode == "deepl") {
+                    "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。".loc
+                } else {
+                    ""
+                }
+                listOf(serverNotice, deeplHint).filter { it.isNotEmpty() }.joinToString(" ")
+            }
+            else -> ""
+        }
+        if (providerNoticeText.isNotEmpty()) {
+            val noticeTint = if (draftMode == "builtin" || currentProvider.notice.isNotBlank()) {
+                colors.accentOrange
+            } else {
+                colors.accentIndigo
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(colors.accentOrange.copy(alpha = if (colors.isDark) 0.14f else 0.10f))
-                    .border(0.7.dp, colors.accentOrange.copy(alpha = 0.38f), RoundedCornerShape(10.dp))
+                    .background(noticeTint.copy(alpha = if (colors.isDark) 0.14f else 0.10f))
+                    .border(0.7.dp, noticeTint.copy(alpha = 0.38f), RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -9746,11 +9876,11 @@ private fun AIAssistEngineSubpageContent(
                 Icon(
                     imageVector = Icons.Default.Info,
                     contentDescription = null,
-                    tint = colors.accentOrange,
+                    tint = noticeTint,
                     modifier = Modifier.padding(top = 1.dp).size(16.dp)
                 )
                 Text(
-                    text = builtinNotice,
+                    text = providerNoticeText,
                     color = colors.textPrimary,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -9808,9 +9938,9 @@ private fun AIAssistEngineSubpageContent(
             }
         }
 
-        // Section 2: Custom Engine Configuration
+        // Section 2: Custom / Machine Engine Configuration
         if (draftMode != "builtin" && draftMode != "inherit") {
-            if (currentProvider.endpointPresets.isNotEmpty()) {
+            if (usesBaseUrl && currentProvider.endpointPresets.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = t20("常用接口预设", "常用端點預設", "Endpoint Presets", "エンドポイントプリセット", "Uç Nokta Ön Ayarları", "Mẫu điểm cuối", "엔드포인트 프리셋", "Predefinições de Endpoint", "Пресеты эндпоинтов", "Preajustes de endpoint", "Endpoint-Vorlagen", "Préréglages d'endpoint", "Preset Endpoint", "พรีเซ็ตปลายทาง", "Preset endpoint", "Presety endpointów", "إعدادات نقاط النهاية الجاهزة", "Пресети ендпойнтів", "תבניות נקודות קצה", "Pratetap Titik Akhir"),
@@ -9871,9 +10001,10 @@ private fun AIAssistEngineSubpageContent(
                 }
             }
 
+            if (hasFormFields) {
             SettingsSection(
                 title = t20("凭据与接口", "憑證與端點", "Credentials & Endpoint", "認証情報とエンドポイント", "Kimlik Bilgileri ve Uç Nokta", "Thông tin xác thực & Điểm cuối", "자격 증명 및 엔드포인트", "Credenciais e Endpoint", "Учётные данные и эндпоинт", "Credenciales y endpoint", "Zugangsdaten & Endpoint", "Identifiants et endpoint", "Kredensial & Endpoint", "ข้อมูลยืนยันและปลายทาง", "Credenziali ed endpoint", "Dane dostępowe i endpoint", "بيانات الاعتماد ونقطة النهاية", "Облікові дані та ендпойнт", "אישורים ונקודת קצה", "Kelayakan & Titik Akhir"),
-                footer = t20(
+                footer = if (acceptsApiKey) t20(
                     "API Key 仅保存在本机网关配置文件（~/.multigravity/ai_assist_prefs.json，权限 0600），按服务商与域名隔离存储且不回传明文；切换服务商或地址后需重新配置对应凭据。",
                     "API Key 僅儲存在本機閘道設定檔（~/.multigravity/ai_assist_prefs.json，權限 0600），依服務商與網域隔離儲存且不回傳明文；切換服務商或位址後需重新設定對應憑證。",
                     "API keys are stored only in your local gateway file (~/.multigravity/ai_assist_prefs.json, chmod 0600), isolated per provider & host, and never echoed in cleartext.",
@@ -9894,7 +10025,7 @@ private fun AIAssistEngineSubpageContent(
                     "API-ключі зберігаються лише локально на шлюзі (~/.multigravity/ai_assist_prefs.json, права 0600), ізольовано за провайдером і хостом, і ніколи не повертаються у відкритому вигляді.",
                     "מפתחות API נשמרים רק בקובץ ה-Gateway המקומי (~/.multigravity/ai_assist_prefs.json, הרשאות 0600), מבודדים לפי ספק ומארח, ואינם מוחזרים לעולם כטקסט גלוי.",
                     "Kunci API hanya disimpan dalam fail get laluan tempatan (~/.multigravity/ai_assist_prefs.json, chmod 0600), diasingkan mengikut pembekal & hos, dan tidak pernah dipulangkan sebagai teks biasa."
-                )
+                ) else null
             ) {
                 Column(
                     modifier = Modifier
@@ -9906,6 +10037,7 @@ private fun AIAssistEngineSubpageContent(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     // API Key field + per-origin status badge
+                    if (acceptsApiKey) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -9913,7 +10045,11 @@ private fun AIAssistEngineSubpageContent(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "API Key",
+                                text = if (currentProvider.isTranslationOnly) {
+                                    "API Key · ${if (requiresApiKey) "必填".loc else "选填".loc}"
+                                } else {
+                                    "API Key"
+                                },
                                 color = colors.textPrimary,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Medium,
@@ -9948,30 +10084,19 @@ private fun AIAssistEngineSubpageContent(
                                             .clickable(enabled = isPaired && !isBusy) {
                                                 haptic.light()
                                                 submitEnginePatch(
-                                                    buildJsonObject {
-                                                        if (isTranslationTarget) {
-                                                            put("translateEngineMode", draftMode)
-                                                            put("translateCustomBaseUrl", draftBaseUrl.trim())
-                                                            put("translateCustomModel", draftModel.trim())
-                                                            put("translateCustomApiKey", "")
-                                                        } else {
-                                                            put("engineMode", draftMode)
-                                                            put("customBaseUrl", draftBaseUrl.trim())
-                                                            put("customModel", draftModel.trim())
-                                                            put("customApiKey", "")
-                                                        }
-                                                    },
-                                                    isTest = false
+                                                    buildEnginePatch(isTest = false, overrideApiKey = ""),
+                                                    isTest = false,
+                                                    isClearingKey = true
                                                 )
                                             }
                                             .padding(horizontal = 4.dp, vertical = 2.dp)
                                     )
                                 } else {
                                     Text(
-                                        text = if (currentProvider.requiresApiKey) {
+                                        text = if (requiresApiKey) {
                                             t20("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存", "Bu sunucu için kayıtlı değil", "Chưa lưu cho máy chủ này", "이 호스트에 미저장", "Não salva para este host", "Не сохранён для хоста", "No guardada para este host", "Für Host nicht gespeichert", "Non enregistrée pour cet hôte", "Belum tersimpan di host ini", "ยังไม่บันทึกสำหรับโฮสต์นี้", "Non salvata per l'host", "Nie zapisano dla hosta", "غير محفوظ لهذا المضيف", "Не збережено для хоста", "לא נשמר למארח זה", "Tidak disimpan untuk hos ini")
                                         } else {
-                                            t20("可选", "選填", "Optional", "任意", "İsteğe bağlı", "Tùy chọn", "선택 사항", "Opcional", "Необязат.", "Opcional", "Optional", "Optionnel", "Opsional", "ไม่บังคับ", "Opzionale", "Opcjonalne", "اختياري", "Необов’язково", "אופציונלי", "Pilihan")
+                                            "选填".loc
                                         },
                                         color = colors.textMuted,
                                         fontSize = 11.5.sp,
@@ -10016,28 +10141,30 @@ private fun AIAssistEngineSubpageContent(
                                             "נשמר מקומית; השאר ריק עבור אותו מארח",
                                             "Disimpan secara tempatan; biarkan kosong untuk hos yang sama"
                                         )
-                                        !currentProvider.requiresApiKey -> t20(
-                                            "可选（本地服务通常无需 Key）",
-                                            "選填（本機服務通常無需 Key）",
-                                            "Optional for local endpoints",
-                                            "任意（ローカルサービスでは通常不要）",
-                                            "Yerel uç noktalar için isteğe bağlı",
-                                            "Tùy chọn cho điểm cuối cục bộ",
-                                            "로컬 엔드포인트에서는 선택 사항",
-                                            "Opcional para endpoints locais",
-                                            "Необязательно для локальных серверов",
-                                            "Opcional para endpoints locales",
-                                            "Optional für lokale Endpoints",
-                                            "Optionnel pour les endpoints locaux",
-                                            "Opsional untuk endpoint lokal",
-                                            "ไม่บังคับสำหรับปลายทางในเครื่อง",
-                                            "Opzionale per endpoint locali",
-                                            "Opcjonalne dla lokalnych endpointów",
-                                            "اختياري لنقاط النهاية المحلية",
-                                            "Необов’язково для локальних ендпойнтів",
-                                            "אופציונלי לנקודות קצה מקומיות",
-                                            "Pilihan untuk titik akhir tempatan"
-                                        )
+                                        !requiresApiKey -> currentProvider.keyPlaceholder.ifBlank {
+                                            t20(
+                                                "可选（本地服务通常无需 Key）",
+                                                "選填（本機服務通常無需 Key）",
+                                                "Optional for local endpoints",
+                                                "任意（ローカルサービスでは通常不要）",
+                                                "Yerel uç noktalar için isteğe bağlı",
+                                                "Tùy chọn cho điểm cuối cục bộ",
+                                                "로컬 엔드포인트에서는 선택 사항",
+                                                "Opcional para endpoints locais",
+                                                "Необязательно для локальных серверов",
+                                                "Opcional para endpoints locales",
+                                                "Optional für lokale Endpoints",
+                                                "Optionnel pour les endpoints locaux",
+                                                "Opsional untuk endpoint lokal",
+                                                "ไม่บังคับสำหรับปลายทางในเครื่อง",
+                                                "Opzionale per endpoint locali",
+                                                "Opcjonalne dla lokalnych endpointów",
+                                                "اختياري لنقاط النهاية المحلية",
+                                                "Необов’язково для локальних ендпойнтів",
+                                                "אופציונלי לנקודות קצה מקומיות",
+                                                "Pilihan untuk titik akhir tempatan"
+                                            )
+                                        }
                                         else -> currentProvider.keyPlaceholder.ifBlank { "sk-..." }
                                     }
                                     Text(
@@ -10086,11 +10213,13 @@ private fun AIAssistEngineSubpageContent(
                             )
                         }
                     }
+                    }
 
                     // Base URL field
+                    if (usesBaseUrl) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Base URL",
+                            text = if (draftMode == "deeplx") "Base URL · ${"必填".loc}" else "Base URL",
                             color = colors.textPrimary,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium
@@ -10106,7 +10235,7 @@ private fun AIAssistEngineSubpageContent(
                             ) {
                                 if (draftBaseUrl.isEmpty()) {
                                     Text(
-                                        text = currentProvider.defaultBaseUrl.ifBlank { "https://..." },
+                                        text = if (draftMode == "deepl") "Free / Pro" else currentProvider.defaultBaseUrl.ifBlank { "https://..." },
                                         color = colors.textMuted,
                                         fontSize = 13.sp,
                                         maxLines = 1,
@@ -10136,8 +10265,10 @@ private fun AIAssistEngineSubpageContent(
                             }
                         }
                     }
+                    }
 
                     // Model ID field + Remote /models picker + Recommended pills
+                    if (usesModel) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -10302,7 +10433,9 @@ private fun AIAssistEngineSubpageContent(
                             }
                         }
                     }
+                    }
                 }
+            }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -10408,22 +10541,7 @@ private fun AIAssistEngineSubpageContent(
                     OutlinedButton(
                         onClick = {
                             haptic.light()
-                            val patch = buildJsonObject {
-                                if (isTranslationTarget) {
-                                    put("translateEngineMode", if (draftMode == "inherit") "" else draftMode)
-                                    put("translateCustomBaseUrl", draftBaseUrl.trim())
-                                    put("translateCustomModel", draftModel.trim())
-                                    val k = draftApiKey.trim()
-                                    if (k.isNotEmpty()) put("translateCustomApiKey", k)
-                                } else {
-                                    put("engineMode", draftMode)
-                                    put("customBaseUrl", draftBaseUrl.trim())
-                                    put("customModel", draftModel.trim())
-                                    val k = draftApiKey.trim()
-                                    if (k.isNotEmpty()) put("customApiKey", k)
-                                }
-                            }
-                            submitEnginePatch(patch, isTest = false)
+                            submitEnginePatch(buildEnginePatch(isTest = false), isTest = false)
                         },
                         enabled = isPaired && !isBusy,
                         shape = RoundedCornerShape(12.dp),
@@ -10445,26 +10563,7 @@ private fun AIAssistEngineSubpageContent(
                     Button(
                         onClick = {
                             haptic.light()
-                            val patch = buildJsonObject {
-                                if (isTranslationTarget) {
-                                    put("translateEngineMode", if (draftMode == "inherit") "" else draftMode)
-                                    put("translateCustomBaseUrl", draftBaseUrl.trim())
-                                    put("translateCustomModel", draftModel.trim())
-                                    val k = draftApiKey.trim()
-                                    if (k.isNotEmpty()) put("translateCustomApiKey", k)
-                                    put("testConnection", true)
-                                    put("testTarget", "translate")
-                                } else {
-                                    put("engineMode", draftMode)
-                                    put("customBaseUrl", draftBaseUrl.trim())
-                                    put("customModel", draftModel.trim())
-                                    val k = draftApiKey.trim()
-                                    if (k.isNotEmpty()) put("customApiKey", k)
-                                    put("testConnection", true)
-                                    put("testTarget", "assist")
-                                }
-                            }
-                            submitEnginePatch(patch, isTest = true)
+                            submitEnginePatch(buildEnginePatch(isTest = true), isTest = true)
                         },
                         enabled = isPaired && !isBusy,
                         colors = ButtonDefaults.buttonColors(
@@ -10857,8 +10956,15 @@ private fun AIAssistLogsSubpageContent(
                                     fontFamily = FontFamily.Monospace
                                 )
                             }
+                            val logProvider = entry.provider.ifBlank { entry.engineMode }.trim()
+                            val logModel = entry.model.trim()
+                            val logEngine = if (logProvider.equals(logModel, ignoreCase = true)) {
+                                logProvider
+                            } else {
+                                listOf(logProvider, logModel).filter { it.isNotEmpty() }.joinToString(" / ")
+                            }
                             Text(
-                                text = "${entry.provider.ifBlank { entry.engineMode }} / ${entry.model} · ${entry.translated}/${entry.requested} (cache ${entry.cacheHits})",
+                                text = "${if (logEngine.isNotEmpty()) "$logEngine · " else ""}${entry.translated}/${entry.requested} (cache ${entry.cacheHits})",
                                 color = colors.textSecondary,
                                 fontSize = 11.5.sp,
                                 fontFamily = FontFamily.Monospace

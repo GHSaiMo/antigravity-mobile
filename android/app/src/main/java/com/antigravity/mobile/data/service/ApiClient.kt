@@ -3473,7 +3473,11 @@ class ApiClient(
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/gateway/ai-assist/prefs"
         try {
-            val req = buildAuthorizedRequest(url).get().build()
+            val req = buildAuthorizedRequest(url)
+                .header("X-MGY-AI-Assist-Capabilities", "translation-providers-v1")
+                .header("Accept-Language", DeviceTitleTargetLanguage.current().bcp47Tag)
+                .get()
+                .build()
             client.newCall(req).await().use { response ->
                 val bodyStr = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
@@ -3507,6 +3511,8 @@ class ApiClient(
         val url = "$baseUrl/gateway/ai-assist/prefs"
         try {
             val req = buildAuthorizedRequest(url)
+                .header("X-MGY-AI-Assist-Capabilities", "translation-providers-v1")
+                .header("Accept-Language", DeviceTitleTargetLanguage.current().bcp47Tag)
                 .post(patch.toString().toRequestBody(jsonMediaType))
                 .build()
             val isTest = patch["testConnection"]?.toString() == "true"
@@ -3543,6 +3549,8 @@ class ApiClient(
                 }
             }
             val req = buildAuthorizedRequest(url)
+                .header("X-MGY-AI-Assist-Capabilities", "translation-providers-v1")
+                .header("Accept-Language", DeviceTitleTargetLanguage.current().bcp47Tag)
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             val callClient = read22sClient

@@ -3293,5 +3293,9 @@
   "插件已安装并就绪。": "Plugin installed and ready.",
   "插件已安装但已禁用，请前往插件管理启用。": "Plugin is installed but disabled. Enable it in Plugins Manager.",
   "未获取到授权链接，请前往插件管理或电脑端完成登录。": "Authorization link unavailable. Please sign in via Plugins Manager or on desktop.",
-  "该插件已被组织策略禁用。": "This plugin is disabled by your organization's policy."
+  "该插件已被组织策略禁用。": "This plugin is disabled by your organization's policy.",
+  "机器翻译": "Machine translation",
+  "免费免密钥": "Free, no key",
+  "选填": "Optional",
+  "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Leave Base URL blank to use Free for keys ending in :fx and Pro otherwise."
 }

@@ -3293,5 +3293,9 @@
   "插件已安装并就绪。": "Plugin đã được cài đặt và sẵn sàng.",
   "插件已安装但已禁用，请前往插件管理启用。": "Plugin đã cài nhưng đang tắt. Hãy bật trong Quản lý plugin.",
   "未获取到授权链接，请前往插件管理或电脑端完成登录。": "Không lấy được liên kết ủy quyền. Vui lòng đăng nhập qua Quản lý plugin hoặc trên máy tính.",
-  "该插件已被组织策略禁用。": "Plugin này bị tắt theo chính sách của tổ chức bạn."
+  "该插件已被组织策略禁用。": "Plugin này bị tắt theo chính sách của tổ chức bạn.",
+  "机器翻译": "Dịch máy",
+  "免费免密钥": "Miễn phí, không cần khóa",
+  "选填": "Tùy chọn",
+  "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Nếu để trống Base URL, khóa kết thúc bằng :fx dùng Free, các khóa khác dùng Pro."
 }

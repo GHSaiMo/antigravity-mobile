@@ -3293,5 +3293,9 @@
   "插件已安装并就绪。": "Pemalam dipasang dan sedia digunakan.",
   "插件已安装但已禁用，请前往插件管理启用。": "Pemalam dipasang tetapi dilumpuhkan. Dayakannya dalam Pengurus Pemalam.",
   "未获取到授权链接，请前往插件管理或电脑端完成登录。": "Pautan pengesahan tidak tersedia. Sila log masuk melalui Pengurus Pemalam atau di desktop.",
-  "该插件已被组织策略禁用。": "Pemalam ini dilumpuhkan oleh dasar organisasi anda."
+  "该插件已被组织策略禁用。": "Pemalam ini dilumpuhkan oleh dasar organisasi anda.",
+  "机器翻译": "Terjemahan mesin",
+  "免费免密钥": "Percuma, tanpa kunci",
+  "选填": "Pilihan",
+  "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Jika Base URL kosong, kunci berakhir dengan :fx menggunakan Free, yang lain menggunakan Pro."
 }

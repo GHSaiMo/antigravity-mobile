@@ -3293,5 +3293,9 @@
   "插件已安装并就绪。": "Wtyczka zainstalowana i gotowa.",
   "插件已安装但已禁用，请前往插件管理启用。": "Wtyczka jest zainstalowana, ale wyłączona. Włącz ją w menedżerze wtyczek.",
   "未获取到授权链接，请前往插件管理或电脑端完成登录。": "Link autoryzacji niedostępny. Zaloguj się w menedżerze wtyczek lub na komputerze.",
-  "该插件已被组织策略禁用。": "Ta wtyczka jest wyłączona przez zasady Twojej organizacji."
+  "该插件已被组织策略禁用。": "Ta wtyczka jest wyłączona przez zasady Twojej organizacji.",
+  "机器翻译": "Tłumaczenie maszynowe",
+  "免费免密钥": "Bezpłatnie, bez klucza",
+  "选填": "Opcjonalne",
+  "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Gdy pole Base URL jest puste, klucze z końcówką :fx używają Free, pozostałe Pro."
 }

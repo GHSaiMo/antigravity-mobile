@@ -3293,5 +3293,9 @@
   "插件已安装并就绪。": "Extension installée et prête.",
   "插件已安装但已禁用，请前往插件管理启用。": "L'extension est installée mais désactivée. Activez-la dans le gestionnaire d'extensions.",
   "未获取到授权链接，请前往插件管理或电脑端完成登录。": "Lien d'autorisation indisponible. Connectez-vous via le gestionnaire d'extensions ou sur ordinateur.",
-  "该插件已被组织策略禁用。": "Cette extension est désactivée par la stratégie de votre organisation."
+  "该插件已被组织策略禁用。": "Cette extension est désactivée par la stratégie de votre organisation.",
+  "机器翻译": "Traduction automatique",
+  "免费免密钥": "Gratuit, sans clé",
+  "选填": "Facultatif",
+  "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Si Base URL est vide, les clés finissant par :fx utilisent Free, les autres Pro."
 }
