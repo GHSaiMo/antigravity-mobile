@@ -323,13 +323,21 @@ func (p *Proxy) HandleProjectArchive(w http.ResponseWriter, r *http.Request) {
 }
 
 // friendlyDictationError maps Antigravity 2.40.0+ StreamAudioTranscription error payloads
-// (daily limit, busy/concurrent session, auth expired) into localized user-facing messages.
+// (daily limit, transient rate limit, busy/concurrent session, auth expired) into localized user-facing messages.
 func friendlyDictationError(uiLang, raw string) string {
+	msg, _ := classifyDictationError(uiLang, raw)
+	return msg
+}
+
+// classifyDictationError maps upstream StreamAudioTranscription errors into both a localized user-facing
+// message and a stable machine-readable code so clients never misclassify localized messages as generic errors
+// or confuse transient RESOURCE_EXHAUSTED bursts with daily quota exhaustion.
+func classifyDictationError(uiLang, raw string) (string, string) {
 	lower := strings.ToLower(strings.TrimSpace(raw))
 	switch {
-	case strings.Contains(lower, "resource_exhausted"),
-		strings.Contains(lower, "daily voice dictation limit"),
-		strings.Contains(lower, "dictation limit"):
+	case strings.Contains(lower, "daily voice dictation limit"),
+		strings.Contains(lower, "dictation limit"),
+		(strings.Contains(lower, "resource_exhausted") && (strings.Contains(lower, "daily") || strings.Contains(lower, "today"))):
 		return i18n.T20For(uiLang,
 			"今日语音听写额度已达上限，请稍后再试。",
 			"今日語音聽寫額度已達上限，請稍後再試。",
@@ -351,7 +359,32 @@ func friendlyDictationError(uiLang, raw string) string {
 			"Досягнуто денного ліміту голосового введення. Спробуйте пізніше.",
 			"הגעת למגבלת ההכתבה הקולית היומית. נסה שוב מאוחר יותר.",
 			"Had harian imlak suara telah dicapai. Cuba lagi kemudian.",
-		)
+		), "dictation_daily_limit"
+	case strings.Contains(lower, "resource_exhausted"),
+		strings.Contains(lower, "rate limit"),
+		strings.Contains(lower, "too many requests"):
+		return i18n.T20For(uiLang,
+			"语音听写触发频率限制或服务暂时繁忙，请稍候几秒重试。",
+			"語音聽寫觸發頻率限制或服務暫時忙碌，請稍候幾秒重試。",
+			"Voice dictation is temporarily rate-limited or busy. Wait a few seconds and try again.",
+			"音声入力が一時的にレート制限または混雑しています。数秒待ってから再試行してください。",
+			"Sesli dikte geçici olarak hız sınırına takıldı veya meşgul. Birkaç saniye bekleyip tekrar deneyin.",
+			"Nhập liệu bằng giọng nói tạm thời bị giới hạn tần suất hoặc đang bận. Hãy đợi vài giây rồi thử lại.",
+			"음성 받아쓰기가 일시적으로 요청 제한되었거나 혼잡합니다. 몇 초 후 다시 시도해 주세요.",
+			"O ditado por voz está temporariamente limitado ou ocupado. Aguarde alguns segundos e tente novamente.",
+			"Голосовой ввод временно ограничен или занят. Подождите несколько секунд и повторите попытку.",
+			"El dictado por voz está temporalmente limitado u ocupado. Espera unos segundos e inténtalo de nuevo.",
+			"Die Spracheingabe ist vorübergehend begrenzt oder ausgelastet. Bitte ein paar Sekunden warten und erneut versuchen.",
+			"La dictée vocale est temporairement limitée ou occupée. Patientez quelques secondes puis réessayez.",
+			"Dikte suara sementara dibatasi atau sedang sibuk. Tunggu beberapa detik lalu coba lagi.",
+			"การป้อนข้อความด้วยเสียงถูกจำกัดชั่วคราวหรือกำลังไม่ว่าง โปรดรอสักครู่แล้วลองใหม่",
+			"La dettatura vocale è temporaneamente limitata o occupata. Attendi qualche secondo e riprova.",
+			"Dyktowanie głosowe jest chwilowo ograniczone lub zajęte. Poczekaj kilka sekund i spróbuj ponownie.",
+			"الإملاء الصوتي محدود مؤقتًا أو مشغول حاليًا. انتظر بضع ثوانٍ ثم أعد المحاولة.",
+			"Голосове введення тимчасово обмежено або зайнято. Зачекайте кілька секунд і спробуйте знову.",
+			"ההכתבה הקולית מוגבלת זמנית או עמוסה. המתן מספר שניות ונסה שוב.",
+			"Imlak suara dihadkan sementara atau sibuk. Tunggu beberapa saat dan cuba lagi.",
+		), "dictation_rate_limited"
 	case strings.Contains(lower, "unauthenticated"),
 		strings.Contains(lower, "session expired"):
 		return i18n.T20For(uiLang,
@@ -375,7 +408,7 @@ func friendlyDictationError(uiLang, raw string) string {
 			"Сеанс входу завершено. Увійдіть знову, щоб користуватися голосовим введенням.",
 			"פג תוקף ההתחברות. התחבר מחדש כדי להשתמש בהכתבה קולית.",
 			"Sesi log masuk anda tamat tempoh. Log masuk semula untuk guna imlak suara.",
-		)
+		), "dictation_unauthenticated"
 	case strings.Contains(lower, "already_exists"),
 		strings.Contains(lower, "another session is active"):
 		return i18n.T20For(uiLang,
@@ -399,9 +432,9 @@ func friendlyDictationError(uiLang, raw string) string {
 			"Голосове введення зайняте або активний інший сеанс. Закрийте його та спробуйте знову.",
 			"ההכתבה הקולית עמוסה או שיש הפעלה אחרת פעילה. סגור אותה ונסה שוב.",
 			"Imlak suara sedang sibuk atau sesi lain aktif. Tutup dan cuba lagi.",
-		)
+		), "dictation_busy"
 	default:
-		return raw
+		return raw, ""
 	}
 }
 

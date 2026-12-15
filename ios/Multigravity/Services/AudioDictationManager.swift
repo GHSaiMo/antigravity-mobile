@@ -18,6 +18,7 @@ private nonisolated final class DictationPCMGate: @unchecked Sendable {
         var isOpen = false
         var pendingChunks: [Data] = []
         var lastMeterUptime: TimeInterval = 0
+        var pendingMeterLevel: CGFloat = 0
     }
 
     private let lock = OSAllocatedUnfairLock(initialState: State())
@@ -29,14 +30,23 @@ private nonisolated final class DictationPCMGate: @unchecked Sendable {
             st.isOpen = false
             st.pendingChunks.removeAll(keepingCapacity: true)
             st.lastMeterUptime = 0
+            st.pendingMeterLevel = 0
         }
     }
 
-    func shouldEmitMeter(now: TimeInterval, minInterval: TimeInterval = 0.055) -> Bool {
+    /// Accumulates peak waveform levels across all CoreAudio tap buffers and emits the
+    /// highest level since the previous tick once `minInterval` elapses, preventing short
+    /// syllables from being skipped between display updates.
+    func recordAndConsumeMeter(_ level: CGFloat, now: TimeInterval, minInterval: TimeInterval = 0.055) -> CGFloat? {
         lock.withLock { st in
-            guard now - st.lastMeterUptime >= minInterval else { return false }
+            if level > st.pendingMeterLevel {
+                st.pendingMeterLevel = level
+            }
+            guard now - st.lastMeterUptime >= minInterval else { return nil }
             st.lastMeterUptime = now
-            return true
+            let emitted = st.pendingMeterLevel
+            st.pendingMeterLevel = 0
+            return emitted
         }
     }
 
@@ -106,7 +116,7 @@ public final class AudioDictationManager {
     public var isCancellingHold = false
 
     private nonisolated static let waveformBarCount = 16
-    private nonisolated static let idleSoundLevel: CGFloat = 0.14
+    private nonisolated static let idleSoundLevel: CGFloat = 0.0
     private static let maxReconnectAttempts = 2
 
     @ObservationIgnored private nonisolated(unsafe) var audioEngine: AVAudioEngine?
@@ -267,14 +277,19 @@ public final class AudioDictationManager {
             let data = Data(bytes: ch, count: byteCount)
             gate.enqueueOrSend(data)
 
-            if gate.shouldEmitMeter(now: ProcessInfo.processInfo.systemUptime) {
-                var sumSquares: Float = 0
-                for i in 0..<frameCount {
-                    let sample = Float(ch[i]) / 32768.0
-                    sumSquares += sample * sample
+            var sumSquares: Float = 0
+            var peakAbs: Float = 0
+            for i in 0..<frameCount {
+                let sample = Float(ch[i]) / 32768.0
+                let absSample = abs(sample)
+                if absSample > peakAbs {
+                    peakAbs = absSample
                 }
-                let rms = sqrt(sumSquares / Float(max(1, frameCount)))
-                let level = min(1.0, max(Self.idleSoundLevel, CGFloat(rms * 5.2)))
+                sumSquares += sample * sample
+            }
+            let rms = sqrt(sumSquares / Float(max(1, frameCount)))
+            let sampleLevel = Self.normalizedMeterLevel(rms: rms, peak: peakAbs)
+            if let level = gate.recordAndConsumeMeter(sampleLevel, now: ProcessInfo.processInfo.systemUptime) {
                 Task { @MainActor [weak self] in
                     self?.pushSoundLevel(level, expectedGeneration: activeGen)
                 }
@@ -508,6 +523,21 @@ public final class AudioDictationManager {
         }
     }
 
+    /// Converts raw Int16 PCM RMS + peak into a perceptual 0...1 waveform level via dBFS,
+    /// keeping quiet ambient noise calm at zero while giving normal `.measurement` speech
+    /// clear, dynamic vertical movement without modifying the PCM audio sent upstream.
+    private nonisolated static func normalizedMeterLevel(rms: Float, peak: Float) -> CGFloat {
+        let energy = max(rms, peak * 0.45)
+        guard energy > 1e-6 else { return 0 }
+        let db = 20.0 * log10(Double(energy))
+        let minDb = -52.0
+        let maxDb = -14.0
+        let clamped = max(minDb, min(maxDb, db))
+        let normalized = (clamped - minDb) / (maxDb - minDb)
+        let shaped = pow(normalized, 1.15)
+        return CGFloat(min(1.0, max(0.0, shaped)))
+    }
+
     private func pushSoundLevel(_ level: CGFloat, expectedGeneration: UInt64) {
         guard isDictating, expectedGeneration == sessionGeneration else { return }
         var next = soundLevels
@@ -592,6 +622,16 @@ public final class AudioDictationManager {
               let data = raw.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         if let err = obj["error"] as? String, !err.isEmpty {
+            let errCode = (obj["code"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let errCode, !errCode.isEmpty {
+                ErrorDiagnostics.recordStructuredContext(
+                    StructuredErrorContext(
+                        mgyError: errCode,
+                        rawDetail: err
+                    ),
+                    forDescription: err
+                )
+            }
             receivedServerError = true
             onError?(err)
             cleanupWebSocket(expectedGeneration: gen)

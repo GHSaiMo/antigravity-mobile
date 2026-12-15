@@ -651,7 +651,12 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		msg := extractConnectErrorMessage(errBody, fmt.Sprintf("upstream HTTP %d", resp.StatusCode))
 		log.Printf("[Dictate] ❌ 上游 StreamAudioTranscription 返回 HTTP %d: %s", resp.StatusCode, msg)
-		_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": friendlyDictationError(uiLang, msg)})
+		friendlyMsg, errCode := classifyDictationError(uiLang, msg)
+		payload := map[string]interface{}{"type": "error", "error": friendlyMsg}
+		if errCode != "" {
+			payload["code"] = errCode
+		}
+		_ = writeJSONMsg(payload)
 		return
 	}
 
@@ -689,8 +694,22 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 					} `json:"error"`
 				}
 				if json.Unmarshal(body, &endStream) == nil && endStream.Error != nil && (endStream.Error.Code != "" || endStream.Error.Message != "") {
-					rawErr := strings.TrimSpace(endStream.Error.Code + ": " + endStream.Error.Message)
-					_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": friendlyDictationError(uiLang, rawErr)})
+					var rawErr string
+					switch {
+					case endStream.Error.Code != "" && endStream.Error.Message != "":
+						rawErr = strings.TrimSpace(endStream.Error.Code + ": " + endStream.Error.Message)
+					case endStream.Error.Message != "":
+						rawErr = strings.TrimSpace(endStream.Error.Message)
+					default:
+						rawErr = strings.TrimSpace(endStream.Error.Code)
+					}
+					log.Printf("[Dictate] ❌ 上游听写流返回错误 (sessionReady=%v): %s", sentSession, rawErr)
+					friendlyMsg, errCode := classifyDictationError(uiLang, rawErr)
+					payload := map[string]interface{}{"type": "error", "error": friendlyMsg}
+					if errCode != "" {
+						payload["code"] = errCode
+					}
+					_ = writeJSONMsg(payload)
 				} else {
 					_ = writeJSONMsg(map[string]interface{}{"type": "complete"})
 				}

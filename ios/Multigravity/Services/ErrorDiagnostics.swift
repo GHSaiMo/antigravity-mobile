@@ -1001,9 +1001,13 @@ public nonisolated enum ErrorDiagnostics {
         }
 
         // 10d. Daily voice dictation limit (Antigravity 2.40.0)
-        if lower.contains("daily voice dictation limit") ||
+        if code == "dictation_daily_limit" ||
+            lower.contains("daily voice dictation limit") ||
             lower.contains("voice dictation limit") ||
-            lower.contains("dictation limit reached") {
+            lower.contains("dictation limit reached") ||
+            lower.contains("今日语音听写额度已达上限") ||
+            lower.contains("今日語音聽寫額度已達上限") ||
+            lower.contains("本日の音声入力の上限") {
             return FriendlyErrorGuide(
                 category: .rateLimited,
                 severity: .warning,
@@ -1012,6 +1016,31 @@ public nonisolated enum ErrorDiagnostics {
                 checks: [
                     String(localized: "可先改用系统键盘语音听写或文字输入继续对话"),
                     String(localized: "等待次日额度自动重置后再试")
+                ],
+                primaryAction: .dismiss,
+                secondaryAction: nil,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: false
+            )
+        }
+
+        // 10e. Transient voice dictation rate limit or concurrent-session busy state
+        if code == "dictation_rate_limited" ||
+            code == "dictation_busy" ||
+            lower.contains("voice dictation is temporarily rate-limited") ||
+            lower.contains("voice dictation is busy or another session is active") ||
+            lower.contains("语音听写触发频率限制") ||
+            lower.contains("語音聽寫觸發頻率限制") ||
+            lower.contains("语音听写暂时繁忙") ||
+            lower.contains("語音聽寫暫時忙碌") {
+            return FriendlyErrorGuide(
+                category: .rateLimited,
+                severity: .warning,
+                title: localizedDictationRateLimitedTitle(),
+                summary: cleanRaw.isEmpty ? localizedDictationRateLimitedTitle() : cleanRaw,
+                checks: [
+                    String(localized: "等待 3~5 秒后点击重试即可恢复"),
+                    String(localized: "可先改用系统键盘语音听写或文字输入继续对话")
                 ],
                 primaryAction: .dismiss,
                 secondaryAction: nil,
@@ -1473,6 +1502,31 @@ public nonisolated enum ErrorDiagnostics {
             s = String(s.prefix(260)) + "…"
         }
         return s
+    }
+
+    private static func localizedDictationRateLimitedTitle() -> String {
+        switch AppUILanguage.current {
+        case .zhHans: return "语音听写触发频率限制或繁忙"
+        case .zhHant: return "語音聽寫觸發頻率限制或忙碌"
+        case .ja: return "音声入力が一時的に制限または混雑しています"
+        case .tr: return "Sesli dikte geçici olarak sınırlandı veya meşgul"
+        case .vi: return "Nhập liệu giọng nói tạm thời bị giới hạn hoặc bận"
+        case .ko: return "음성 받아쓰기가 일시적으로 제한되거나 혼잡합니다"
+        case .ptBR: return "Ditado por voz temporariamente limitado ou ocupado"
+        case .ru: return "Голосовой ввод временно ограничен или занят"
+        case .es: return "Dictado por voz limitado o ocupado temporalmente"
+        case .de: return "Spracheingabe vorübergehend begrenzt oder ausgelastet"
+        case .fr: return "Dictée vocale temporairement limitée ou occupée"
+        case .id: return "Dikte suara sementara dibatasi atau sedang sibuk"
+        case .th: return "การป้อนด้วยเสียงถูกจำกัดชั่วคราวหรือกำลังไม่ว่าง"
+        case .it: return "Dettatura vocale temporaneamente limitata o occupata"
+        case .pl: return "Dyktowanie głosowe chwilowo ograniczone lub zajęte"
+        case .ar: return "الإملاء الصوتي محدود مؤقتًا أو مشغول"
+        case .uk: return "Голосове введення тимчасово обмежено або зайнято"
+        case .he: return "ההכתבה הקולית מוגבלת זמנית או עמוסה"
+        case .ms: return "Imlak suara dihadkan sementara atau sibuk"
+        case .en: return "Voice dictation temporarily rate-limited or busy"
+        }
     }
 
     private static func buildTechnicalDetail(statusCode: Int?, code: String, action: String?, raw: String) -> String {

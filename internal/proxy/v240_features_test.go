@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,9 +12,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/testutil"
+
+	"github.com/gorilla/websocket"
 )
 
 type v240TestDiscoverer struct {
@@ -390,5 +394,129 @@ func TestV240ProjectArchiveAndFilter(t *testing.T) {
 	_ = json.Unmarshal(recAfter.Body.Bytes(), &afterList)
 	if len(afterList) != 1 || afterList[0].Archived {
 		t.Fatalf("expected 1 active project after unarchive, got %+v", afterList)
+	}
+}
+
+func TestClassifyDictationErrorDistinguishesDailyAndTransientRateLimit(t *testing.T) {
+	cases := []struct {
+		name         string
+		lang         string
+		raw          string
+		wantCode     string
+		wantContains string
+		notContains  string
+	}{
+		{
+			name:         "explicit daily dictation limit",
+			lang:         "zh-Hans",
+			raw:          "resource_exhausted: daily voice dictation limit reached",
+			wantCode:     "dictation_daily_limit",
+			wantContains: "今日语音听写额度已达上限",
+		},
+		{
+			name:         "resource_exhausted with today wording",
+			lang:         "en",
+			raw:          "resource_exhausted: quota exceeded for today",
+			wantCode:     "dictation_daily_limit",
+			wantContains: "Daily voice dictation limit",
+		},
+		{
+			name:         "generic resource_exhausted is transient rate limit",
+			lang:         "zh-Hans",
+			raw:          "resource_exhausted: too many concurrent streams",
+			wantCode:     "dictation_rate_limited",
+			wantContains: "频率限制",
+			notContains:  "今日语音听写额度已达上限",
+		},
+		{
+			name:         "bare resource_exhausted code in English",
+			lang:         "en",
+			raw:          "resource_exhausted",
+			wantCode:     "dictation_rate_limited",
+			wantContains: "temporarily rate-limited",
+			notContains:  "Daily voice dictation limit",
+		},
+		{
+			name:         "unauthenticated",
+			lang:         "zh-Hans",
+			raw:          "unauthenticated: session expired",
+			wantCode:     "dictation_unauthenticated",
+			wantContains: "登录会话已过期",
+		},
+		{
+			name:         "already exists concurrent session",
+			lang:         "en",
+			raw:          "already_exists: another session is active",
+			wantCode:     "dictation_busy",
+			wantContains: "another session is active",
+		},
+		{
+			name:         "unknown error passes through",
+			lang:         "zh-Hans",
+			raw:          "internal: backend crashed",
+			wantCode:     "",
+			wantContains: "internal: backend crashed",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotMsg, gotCode := classifyDictationError(tc.lang, tc.raw)
+			if gotCode != tc.wantCode {
+				t.Fatalf("code = %q, want %q (msg=%q)", gotCode, tc.wantCode, gotMsg)
+			}
+			if !strings.Contains(gotMsg, tc.wantContains) {
+				t.Fatalf("msg = %q, want substring %q", gotMsg, tc.wantContains)
+			}
+			if tc.notContains != "" && strings.Contains(gotMsg, tc.notContains) {
+				t.Fatalf("msg = %q, must not contain %q", gotMsg, tc.notContains)
+			}
+		})
+	}
+}
+
+func TestHandleAudioDictateConnectEndStreamErrorIncludesCode(t *testing.T) {
+	setupIsolatedProxyHome(t)
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/connect+json")
+		w.WriteHeader(http.StatusOK)
+		payload := []byte(`{"error":{"code":"resource_exhausted","message":"too many concurrent streams"}}`)
+		var hdr [5]byte
+		hdr[0] = 2 // Connect end-of-stream frame
+		binary.BigEndian.PutUint32(hdr[1:], uint32(len(payload)))
+		_, _ = w.Write(hdr[:])
+		_, _ = w.Write(payload)
+	})
+	gwSrv := httptest.NewServer(http.HandlerFunc(p.HandleAudioDictate))
+	defer gwSrv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(gwSrv.URL, "http") + "/gateway/audio/dictate"
+	hdr := http.Header{}
+	hdr.Set("Accept-Language", "zh-CN")
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, hdr)
+	if err != nil {
+		t.Fatalf("dial dictate ws: %v", err)
+	}
+	defer conn.Close()
+
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	_, msg, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("expected error frame from dictate WS, got err=%v", err)
+	}
+	var frame struct {
+		Type  string `json:"type"`
+		Code  string `json:"code"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(msg, &frame); err != nil {
+		t.Fatalf("decode ws frame %q: %v", string(msg), err)
+	}
+	if frame.Type != "error" || frame.Code != "dictation_rate_limited" {
+		t.Fatalf("unexpected frame: %+v (raw=%s)", frame, string(msg))
+	}
+	if !strings.Contains(frame.Error, "频率限制") || strings.Contains(frame.Error, "今日语音听写额度已达上限") {
+		t.Fatalf("unexpected error text: %q", frame.Error)
 	}
 }

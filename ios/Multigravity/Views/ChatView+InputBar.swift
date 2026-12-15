@@ -3163,7 +3163,7 @@ struct DictationActiveBar: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             } else if isHold {
-                waveformBars(levels: Array(levels.suffix(10)), barWidth: 2.5, spacing: 2, maxHeight: 17)
+                waveformBars(levels: Array(levels.suffix(10)), barWidth: 2.5, spacing: 2, maxHeight: 18)
                 Text(String(localized: "正在转文字，松手完成 · 上滑取消"))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.primary)
@@ -3209,13 +3209,15 @@ struct DictationActiveBar: View {
         spacing: CGFloat,
         maxHeight: CGFloat
     ) -> some View {
-        HStack(spacing: spacing) {
+        let minHeight: CGFloat = 3.5
+        return HStack(spacing: spacing) {
             ForEach(0..<levels.count, id: \.self) { index in
-                let level = levels[index]
+                let level = min(1.0, max(0.0, levels[index]))
+                let barHeight = minHeight + level * (maxHeight - minHeight)
                 RoundedRectangle(cornerRadius: barWidth / 2, style: .continuous)
                     .fill(Color.indigo)
-                    .frame(width: barWidth, height: max(3.5, level * maxHeight))
-                    .animation(.easeOut(duration: 0.08), value: level)
+                    .frame(width: barWidth, height: barHeight)
+                    .animation(.easeOut(duration: 0.065), value: level)
             }
         }
         .frame(height: maxHeight)
