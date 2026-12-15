@@ -3481,3 +3481,54 @@ func TestAIAssistTranslate_VoiceSummaryGateAndPerClientLocale(t *testing.T) {
 		t.Fatalf("expected both skipped and ok voice_summary logs, got %+v", entries)
 	}
 }
+
+func TestOpenAIRecommendedModelsAndRanking(t *testing.T) {
+	specs := defaultAIAssistProviderSpecsForLang("en")
+	var openaiSpec *AIAssistProviderSpec
+	for i := range specs {
+		if specs[i].ID == AIAssistEngineOpenAI {
+			openaiSpec = &specs[i]
+			break
+		}
+	}
+	if openaiSpec == nil {
+		t.Fatalf("expected openai provider spec")
+	}
+	if openaiSpec.DefaultModel != "gpt-6-luna" {
+		t.Fatalf("expected default model gpt-6-luna, got %q", openaiSpec.DefaultModel)
+	}
+	wantPrefix := []string{"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol"}
+	if len(openaiSpec.RecommendedModels) < len(wantPrefix) {
+		t.Fatalf("expected at least %d recommended models, got %v", len(wantPrefix), openaiSpec.RecommendedModels)
+	}
+	for i, want := range wantPrefix {
+		if openaiSpec.RecommendedModels[i] != want {
+			t.Fatalf("recommendedModels[%d] = %q, want %q (all=%v)", i, openaiSpec.RecommendedModels[i], want, openaiSpec.RecommendedModels)
+		}
+	}
+
+	sorted := sortRemoteModels([]AIAssistRemoteModelItem{
+		{ID: "text-embedding-3-small"},
+		{ID: "davinci-002"},
+		{ID: "gpt-6.3-astra"},
+		{ID: "gpt-6.2-sol"},
+		{ID: "gpt-6.1-terra"},
+		{ID: "gpt-6-luna"},
+	})
+	wantOrder := []string{
+		"gpt-6-luna",
+		"gpt-6.1-terra",
+		"gpt-6.2-sol",
+		"gpt-6.3-astra",
+		"davinci-002",
+		"text-embedding-3-small",
+	}
+	if len(sorted) != len(wantOrder) {
+		t.Fatalf("unexpected sorted length: %+v", sorted)
+	}
+	for i, want := range wantOrder {
+		if sorted[i].ID != want {
+			t.Fatalf("sorted[%d] = %q, want %q (all=%+v)", i, sorted[i].ID, want, sorted)
+		}
+	}
+}

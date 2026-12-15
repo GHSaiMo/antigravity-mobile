@@ -50,6 +50,8 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 			KeyPlaceholder: "sk-...",
 			RecommendedModels: []string{
 				"gpt-6-luna",
+				"gpt-6.1-terra",
+				"gpt-6.2-sol",
 				"deepseek-flash",
 				"qwen3.8-flash",
 				"google/gemini-flash-lite-latest",
@@ -375,9 +377,16 @@ func lightweightModelRank(id string) int {
 			return 0
 		}
 	}
-	for _, fast := range []string{"flash", "luna", "mini", "lite", "turbo", "deepseek-chat", "nano"} {
+	for _, fast := range []string{
+		"flash", "luna", "gpt-6.1-terra", "gpt-6.2-sol", "mini", "lite", "turbo", "deepseek-chat", "nano",
+	} {
 		if strings.Contains(lower, fast) {
 			return 1
+		}
+	}
+	for _, flagship := range []string{"gpt-6.3-astra", "gpt-6.2-astra", "gpt-6-sol", "gpt-6.1-sol"} {
+		if strings.Contains(lower, flagship) {
+			return 2
 		}
 	}
 	return 10
