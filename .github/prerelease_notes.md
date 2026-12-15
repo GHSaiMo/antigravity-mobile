@@ -1,72 +1,104 @@
-> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.5-beta.4`**
+> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.6-beta.1`**
 >
 > - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（仅面向尝鲜与验证用户，**不会推送给正式版用户**；`mgy update`、正式版 Android 应用内检查更新、Homebrew 与 WinGet 均自动跳过测试版）。
-> - **桌面网关更新至 `v1.3.5-beta.4`（新增模型不可用优雅降级、云端会话韧性加固与 Antigravity 2.40.0 全端适配）**：
->   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.5` 正式版后运行 `mgy update` 即可无缝升回正式版）
+> - **桌面网关更新至 `v1.3.6-beta.1`**：
+>   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.6` 正式版后运行 `mgy update` 即可无缝升回正式版）
 >   - 首次一键安装（macOS / Linux）：`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.5-beta.4.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=82`；新增桌面图标长按快捷入口、相册扫配对二维码、单岛实况胶囊与品牌 M 图标、超长消息流式渲染与无主线程 DiskRead 冷启动；自动追踪滚动 Beta 并在正式版发布后平滑回流）。
-> - **iOS 测试与自签安装**（`1.3.5 Build 95`）：
->   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（`1.3.5 Build 95` 已同步推送 TestFlight 公测并换绑提交 App Store `1.3.5` 审核，`releaseType: MANUAL`）；
->   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.5-beta.4-unsigned.ipa`（`1.3.5 Build 95`，含 iPhone Duo 返回 100% CPU 卡死根治、iOS 27.2.0 残余 `Date.>=` 彻底清零、超长消息低内存优化与相册扫码配对；自签包不含官方远程 APNs 推送）。
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.6-beta.1.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=84`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
+> - **iOS 测试与自签安装**（`1.3.6 Build 97`，**最低支持系统降至 iOS 17.0+**）：
+>   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（`1.3.6 Build 97` 已同步推送 TestFlight 公测，带完整 APNs 与灵动岛）；
+>   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.6-beta.1-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
 
 ---
 
-## 🇨🇳 简体中文更新说明（较 `v1.3.4` 正式版新增，突出 `beta.4` 最新优化）
+## 🇨🇳 简体中文更新说明（较 `v1.3.5` 正式版新增）
 
-### 🚀 `beta.4` 最新重点修复与体验升级（较 `beta.3` 新增）
+### 🎙️ 微信风格语音听写、大爆炸分词引用与真实 Slash 图标
 
-- **🧊 iOS 根治 iPhone Duo 返回卡死、发送排版与残余 `Date.>=` 崩溃**：
-  - 针对 iPhone Duo（`iPhone19,4`）及 iOS 27.1+ 竖屏窄窗场景引入 `NavigationPopWorkaround`，绕过 UIKit `_UINavigationParallaxTransition` 布局死循环根治 100% CPU 卡死 / SIGKILL，并延后返回后的列表刷新避免动画期抖动；
-  - 彻底清理 `ChatScrollPreferenceKeys` 中残余的 `Date.>=` / `Date.<` 比较（杜绝 iOS 27.2.0 弱链接崩溃），加固发消息时的输入框重排、滚动贴底合并与 `isSending` 及时释放；
-- **⚡ 双端超长消息低内存防掉帧 & Android 冷启动零主线程读盘**：
-  - iOS 对超长静态消息（`>=28KB` / `>=24` 块）启用块级惰性渲染、大代码块异步高亮、超长表格列宽采样，并收紧 KaTeX 批渲染与内联缓存预算，解绑/切换网关自动回收缓存；
-  - Android 将 `>=8KB` Markdown 解析迁至后台线程、超长消息逐帧挂载、缓存按字符预算限流，冷启动列表 JSON 改为零主线程磁盘读取（彻底消除 `StrictMode DiskReadViolation`）；
-- **📷 双端新增「从相册导入二维码」配对（全 20 语种）**：iOS 与 Android 扫码配对页均支持直接从系统相册选取配对二维码图片，远程发图配对无需第二块屏幕；
-- **🤖 Android 实况胶囊打磨、快捷入口与界面细节**：
-  - 桌面图标长按新增 **Home Screen Quick Actions** 动态快捷入口；
-  - Android 16 实况胶囊统一为单会话独占「上岛」（支持审批抢占与先降级再升级，防多岛重叠）、换装单色双峰 M 品牌状态栏图标与完整 DayNight 深浅色主题，并完成推送与实况活动偏好解耦；
-  - 修复会话列表偶发泄露原始 `IDLE` 标签与中性徽章对比度偏暗问题；对齐 iOS 移除设置内独立语言菜单，全自动严格跟随系统语言（20 语精准匹配，其余回落英文）；
-- **🛰️ 网关模型不可用优雅降级、云端会话韧性与并发竞态修复**：发送消息、新建会话、`/btw` 与队列调度前自动校验目标模型在当前桌面端与账号的可用性，缺失时按「同家族 → 同供应商 → 默认模型」优雅降级；断线重连、Hub 聚合与弹窗刷新时保持云端会话可用态稳定；修复 burst 提交后解锁并发遍历 `staging` map 的竞态崩溃（#154）。
+- **微信风格按住语音听写 & 动态实时声波条（#168）**：全端（iOS / Android / Web）新增输入框未聚焦时按住说话与内联麦克风入口；iOS 升级为基于峰值保持 dBFS 对数刻度的动态实时声波条，并精准区分上游瞬时限流与每日语音听写额度；
+- **全屏大爆炸（Big Bang）分词选中 & 桌面原生引用（Quote）**：全端支持将消息拆分为独立词块自由圈选/一键取消选中，并以桌面原生 `textBlock` 结构引用回复；同步精简 Agent 菜单并修复 iOS 引用输入框排版；
+- **真实 Slash 命令图标 & 输入体验打磨**：全端斜杠命令与工作流列表统一采用真实图标（含 `/swarm` 蜜蜂图标）；工作流编辑器新增快捷 `/` 补全并统一 `/btw` 解析，修复 `/btw` 旁路结论插入主会话 1600 字截断及升格独立会话后残留「插入主对话」按钮问题；输入框 3 行起触发展开按钮并消除 iOS 全屏展开卡顿。
 
-### 🛰️ Antigravity 2.40.0 全端适配 & 3D 囤积额度金库（`v1.3.5` 核心）
+### 🍎 iOS 兼容降至 iOS 17.0、iPad 快捷键与 iPhone Duo 深度加固
 
-- **Native Memory 原生记忆与项目管理全对齐**：全端（网关 / Web / iOS / Android）接入 Antigravity 2.40.0 原生记忆、项目归档、移至项目、聊天一键回顶、2.40.0 桌面与诊断对齐及精简 3 档权限菜单；
-- **3D 囤积额度金库与重置额度兑换（`ClaimBankedQuotaReset`）**：三端复刻 Antigravity 2.40.0 交互式 3D 开门囤积额度金库，支持一键兑换重置额度（幂等请求、即时刷新、`>=20%` 防误触弹窗与离线演示模拟）。
+- **最低系统版本降至 iOS 17.0（#148）**：在保留 `@Observable` 架构的前提下完成全量兼容适配，更多旧款 iPhone / iPad 设备可直接安装使用；
+- **iPad 硬件键盘快捷键升级（#168）**：新增 **`Cmd+B` 切换侧栏**、**`Cmd+F` 快速搜索会话**，并将 `Cmd+,` 与 `Cmd+N` 提升至根视图以便侧栏收起时依然可用；
+- **iPhone Duo（`iPhone19,4`）返回卡死彻底根治 & 分享扩展加固**：
+  - 引入作用域隔离的 UIKit 视差转场守卫与 GPU 快照边缘左滑返回手势，根治 iPhone Duo 与 iOS 27.1+ 窄窗返回/左滑卡死；
+  - 修复聊天顶部标题栏被 UIKit 未限制重测撑爆问题；
+  - 彻底修复微信分享 ZIP 压缩包至 ShareExtension 回归问题，规范化 Darwin `/private` 路径包含校验并补齐安全解压测试。
 
-### 🌍 20 门完整原生语言、Smart Translation、语音与安全加固（累计自 `v1.3.4`）
+### 🔄 桌面双向已读同步、顶部任务角标、灵动岛子菜单与 Cloudflare Access
 
-- **扩展至 20 门完整原生语言（较 `v1.3.4` 新增 6 语）**：意大利语（`it`）、波兰语（`pl`）、阿拉伯语（`ar` RTL）、乌克兰语（`uk`）、希伯来语（`he` RTL）、马来语（`ms`）全端覆盖 App、小组件、APNs/FCM、灵动岛与演示模式；
-- **Smart Translation 顶级设置、流式语音听写与 `/btw`**：Smart Translation 独立顶级设置项（v2 主引擎架构）、语音通话摘要展开按需懒翻译、iOS 实时流式语音听写与选项卡键盘防遮挡、`/voice/chats` 可折叠转录气泡、`/btw` 升格独立会话；
-- **稳定性与全栈安全**：全端零闪烁 KaTeX 渲染、iOS 27 ActivityKit 移出 `@MainActor` 根治 `0x8BADF00D` 死锁（#147）、iOS 27.2.0 首页秒退双端保护、`.xlsx` 多模态附件白名单修复、Android 切会话断连修复（#149）与切号 ANR 修复、双端快捷修图浅色适配、插件 `InstallCustomization` RPC（#150）、Windows 火绒重启助手握手（#151）、外部删除会话幽灵角标清理及 Wave 4 五域全栈安全加固。
+- **与桌面端双向同步已读/未读状态（Fixes #169）**：网关、Web、iOS、Android 全端与 Antigravity 桌面端实时双向同步会话已读/未读状态；
+- **顶部实时任务角标、3 档任务辅助模式 & 灵动岛子菜单**：iOS 与 Android 新增顶部实时任务状态角标及 3 档任务辅助模式，灵动岛配置收纳至独立子菜单并支持独立开关「停止」与「审批」快捷按钮，同步完成灵动岛工具/思考状态多语种本地化（#167）；
+- **Cloudflare Access Service Token & 反向代理信任网段（#153）**：
+  - Go 网关新增 `MGY_TRUSTED_PROXY_CIDRS` / `MULTIGRAVITY_TRUSTED_PROXY_CIDRS`，支持跨机局域网 `cloudflared` / 反向代理可信链路与从右向左遍历 `X-Forwarded-For`；
+  - iOS（含小组件）与 Android 新增按服务器独立配置 `CF-Access-Client-Id` / `CF-Access-Client-Secret`（Keychain / EncryptedSharedPreferences 加密隔离，严格锁定目标自定义 HTTPS 源并阻断跨源重定向泄漏，清晰区分 CF Access 拦截与设备 401 吊销）。
+
+### 🌐 Smart Translation 独立机器翻译后端与网关全栈性能/稳定性飞跃
+
+- **Smart Translation 接入独立机器翻译引擎（PR #155 / #158）**：网关与 Web / Desktop 新增机器翻译后端配置与界面，支持更低延迟、低成本翻译，并加固路径词防误伤、冷却重置与分块容错；
+- **网关 I/O、缓存与内存全链路优化（PR #159 ~ #166）**：覆盖守护进程发现缓存、路径缓存与 Watcher 归档去重、Gemini 项目配置与工作区指纹缓存、Windows 进程命令行缓存与创建时间 PID 绑定、增量轨迹解码与零分配流式 JSON 跳过，以及 `main.js` 本地化零分配乒乓缓冲；
+- **关键稳定性修复**：
+  - **多网关更新防串台（#170）**：iOS 与 Android 锁定当前目标网关并校验网关身份，防止多主机环境下远程更新发错节点；
+  - **预发布版本守卫与渠道切换修复（#163）**：消除裸版本号客户端连接最新同核 Beta 网关时的误报，修复切换 Stable/Beta 通道竞态；
+  - **内联 MCP App 卡片上下文隔离（#156）**：跨会话、跨轮次严格隔离 `<agent-embed>` 内容与 WebView 缓存；
+  - **云端会话与环境隔离加固**：冷启动 `failed_precondition` 期间持续指数退避探测云端后端、支持经上游 `ReadFile` 读取云端会话文件、保留云端项目元数据与统计；屏蔽宿主机无前缀 `BARK_URL` 等环境变量防误推（统一支持 `MGY_*` 前缀）；Android 消除 `SlashUsageLocalStore` 与 `DiscoveryTooltipManager` 主线程磁盘读取（零 `StrictMode` 违规）。
+
+### 📦 全端版本对照
+
+- **桌面/服务端网关 `mgy`**：`1.3.6-beta.1`
+- **Android**：`1.3.6-beta.1`（`versionCode 84`）
+- **iOS**：`1.3.6`（Build `97`，`MGYReleaseVersion = 1.3.6-beta.1`，最低支持 iOS 17.0）
+- **Web / PWA**：Service Worker `v196`
 
 ---
 
-## 🇺🇸 English Release Notes (New Since `v1.3.4` Stable, Highlighting `beta.4`)
+## 🇺🇸 English Release Notes (New Since `v1.3.5` Stable)
 
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and stable in-app updaters).
-> - **Gateway CLI**: run `mgy update --beta` (run `mgy update` once `v1.3.5` Stable ships to return seamlessly to Stable).
-> - **Android**: install `Multigravity-v1.3.5-beta.4.apk` below (same private release signing key, `versionCode=82`; beta builds auto-track rolling betas in-app and return to Stable automatically).
-> - **iOS (`1.3.5 Build 95`)**: published to **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** and submitted for App Store `1.3.5` review (`MANUAL` release), or sideload `Multigravity-v1.3.5-beta.4-unsigned.ipa` below.
+> - **Gateway CLI**: run `mgy update --beta` (run `mgy update` once `v1.3.6` Stable ships to return seamlessly to Stable).
+> - **Android**: install `Multigravity-v1.3.6-beta.1.apk` below (same private release signing key, `versionCode=84`; beta builds auto-track rolling betas in-app and return to Stable automatically).
+> - **iOS (`1.3.6 Build 97`, now supporting iOS 17.0+)**: published to **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.6-beta.1-unsigned.ipa` below.
 
-### 🚀 New in `beta.4` (Since `beta.3`)
+### 🎙️ WeChat-Style Hold-to-Dictate, Big Bang Quote & Real Slash Icons
 
-- **🧊 iOS iPhone Duo Pop Hang Root Fix, Send-Message Polish & Remaining `Date.>=` Guard**:
-  - Added `NavigationPopWorkaround` for compact programmatic pops on iPhone Duo (`iPhone19,4`) and iOS 27.1+ portrait vertical-bar windows to bypass UIKit's `_UINavigationParallaxTransition` 100% CPU hang / SIGKILL loop, and deferred post-pop list refreshes past the settle window.
-  - Replaced remaining `Date.>=` / `Date.<` calls in `ChatScrollPreferenceKeys` with `timeIntervalSinceReferenceDate` (eliminating iOS 27.2.0 weak-linked crash), hardened composer relayout, coalesced scroll pinning, and released `isSending` immediately after send RPC completes.
-- **⚡ Large-Message Memory/Jank Optimization & Zero-DiskRead Android Cold Start**:
-  - iOS: block-level lazy rendering for oversized static messages (`>=28KB` / `>=24` blocks), background syntax highlighting for large code blocks, sampled wide-table layout, tighter KaTeX/inline cache budgets, and cache purges on unpair/gateway switch.
-  - Android: background Markdown parsing (`>=8KB`), progressive frame-paced mounting for large messages, char-budgeted caches, and zero main-thread disk I/O on cold-start conversation list hydration (eliminating `StrictMode DiskReadViolation`).
-- **📷 Pair via QR Code from Photo Library (iOS & Android, 20 Locales)**: Scan pairing QR screenshots directly from the system photo library on both mobile apps.
-- **🤖 Android Live Updates Refinement, Quick Actions & UI Fixes**:
-  - Added **Home Screen Quick Actions** with dynamic shortcuts.
-  - Enforced a single active Android 16 promoted Live Updates island (with approval preemption & demote-before-promote), monochrome dual-peak M status icon, DayNight theme split, and decoupled push vs Live Activity preferences.
-  - Fixed raw `IDLE` status badge leakage, improved neutral/queue badge contrast, and aligned Android with iOS by following the device system locale across all 20 languages.
-- **🛰️ Unavailable Model Graceful Downgrade, Cloud Conversation Resilience & Stream Race Fix**: Validates requested models against live `GetAvailableModels` before sending/queuing and degrades gracefully (same family → same provider → default) when unavailable on older servers/accounts; keeps cloud conversation availability resilient across disconnects and Hub aggregation; fixes concurrent map iteration on `staging` after burst commit (#154).
+- **Unfocused Hold-to-Dictate & Live Dynamic Waveform (#168)**: Added WeChat-style hold-to-dictate and inline mic trigger across iOS, Android, and Web; upgraded iOS dictation bar to peak-held logarithmic dBFS waveform metering and clearly separated transient rate limits from daily dictation quota limits.
+- **Fullscreen Big Bang Word-Block Selection & Native Desktop Quote**: Split messages into selectable word blocks (with one-tap Deselect) and reply using Antigravity's native desktop `textBlock` quote format across Go, iOS, Android, and Web; tidied the agent menu and fixed iOS quote composer layout.
+- **Real Slash Command Icons & Composer Polish**: Adopted authentic slash command icons (including the `/swarm` bee) across iOS, Android, and Web; added a quick-slash picker to the workflow editor, unified `/btw` parsing, preserved full side-branch conclusions without 1,600-char truncation, cleared stale "Insert into Main Chat" buttons on promoted `/btw` chats, required 3 lines before showing the expand button, and eliminated iOS fullscreen composer expand jank.
 
-### 🛰️ Antigravity 2.40.0 Parity, 20 Languages & Full-Stack Hardening (Cumulative Since `v1.3.4`)
+### 🍎 iOS 17.0 Support, iPad Keyboard Shortcuts & iPhone Duo Hardening
 
-- **Antigravity 2.40.0 & 3D Banked Resets Vault**: Native Memory, interactive 3D swinging-door Banked Resets Vault & quota reset redemption (`ClaimBankedQuotaReset`), project archive, move-to-project, jump-to-top, and consolidated 3-tier chat permission menus across Web, iOS, and Android.
-- **20 Full Native Languages (+6 Since `v1.3.4`)**: Added Italian, Polish, Arabic (RTL), Ukrainian, Hebrew (RTL), and Malay across Go, Web, Android, iOS, widgets, push alerts, Live Activities, and Demo Mode.
-- **Smart Translation, Streaming Voice & `/btw`**: Top-level Smart Translation settings (engine schema v2), lazy on-expand voice summary translation, iOS streaming voice dictation & keyboard clipping fix, collapsible `/voice/chats` transcripts, and `/btw` promotion to standalone chats.
-- **Stability & Wave 4 Security**: Zero-flash KaTeX math rendering, off-MainActor ActivityKit bridge fixing iOS 27 `0x8BADF00D` deadlocks (#147), iOS 27.2.0 crash shield, `.xlsx` attachment allowlist, Android chat disconnect (#149) & host-switch ANR fixes, Light Mode image editor, `InstallCustomization` plugin RPC (#150), Windows restart helper handshake (#151), stale ghost badge cleanup, and 5-surface Wave 4 security hardening.
+- **Lowered Minimum Deployment Target to iOS 17.0 (#148)**: Expanded compatibility back to iOS 17.0 while preserving `@Observable`.
+- **iPad Hardware Keyboard Shortcuts (#168)**: Added **`Cmd+B`** to toggle the split sidebar and **`Cmd+F`** to focus conversation search, and lifted `Cmd+,` and `Cmd+N` to root layout so they work even when the sidebar is collapsed.
+- **iPhone Duo Pop/Swipe-Back Root Fix & ShareExtension Hardening**:
+  - Installed a scoped UIKit parallax guard with a GPU-snapshot edge-pan recognizer on iPhone Duo (`iPhone19,4`) and iOS 27.1+ portrait vertical-bar windows to eliminate back-navigation / swipe-back hangs.
+  - Clamped chat toolbar principal title width against unclamped UIKit re-measurement.
+  - Fixed WeChat zip sharing in ShareExtension, hardened extraction with regression tests, and normalized Darwin `/private` prefix containment checks.
+
+### 🔄 Bidirectional Read/Unread Sync, Top-Bar Task Badge, Live Activity Submenu & Cloudflare Access
+
+- **Bidirectional Read/Unread Sync with Desktop (Fixes #169)**: Syncs conversation read/unread state both ways across Gateway, Web, iOS, Android, and Antigravity Desktop.
+- **Top-Bar Live Task Badge, 3-Option Task Assist & Live Activity Submenu**: Added a top-bar live task badge and 3-option task assist mode on iOS & Android; moved Live Activity settings into a dedicated submenu with independent Stop and Approval button toggles, and localized Live Activity tool/thinking status strings (#167).
+- **Cloudflare Access Service Token & Trusted Proxy CIDRs (#153)**:
+  - Go gateway adds `MGY_TRUSTED_PROXY_CIDRS` / `MULTIGRAVITY_TRUSTED_PROXY_CIDRS` for split-host LAN `cloudflared`/reverse proxies with right-to-left `X-Forwarded-For` walking.
+  - iOS (app + widgets) and Android add per-server `CF-Access-Client-Id` / `CF-Access-Client-Secret` stored securely in Keychain / EncryptedSharedPreferences, strictly scoped to the configured custom HTTPS origin with cross-origin redirect protection and distinct CF Access rejection diagnostics.
+
+### 🌐 Smart Translation Machine Backends, Gateway Performance & Key Fixes
+
+- **Machine Translation Backends for Smart Translation (PR #155 / #158)**: Added dedicated machine translation backends and Web/Desktop settings UI with path-token protection, cooldown reset, and chunk resilience.
+- **Gateway I/O, Cache & Allocation Overhaul (PR #159 – #166)**: Cached daemon discovery files, deduplicated path/watcher archive checks, unified Gemini project/workspace fingerprint caches, cached Windows process cmdlines keyed by creation time, implemented incremental trajectory decoding with zero-alloc streaming JSON skip, and reused ping-pong buffers for `main.js` l10n patches.
+- **Key Stability Fixes**:
+  - **Multi-Gateway Update Pinning (#170)**: Pins remote update routing and verifies target gateway identity on iOS & Android.
+  - **Prerelease Version Guard & Channel Switch Race (#163)**: Suppresses false "gateway behind" alerts against same-core latest betas and fixes Stable/Beta tab switch races.
+  - **Inline MCP App Card Isolation (#156)**: Scopes `<agent-embed>` contexts and WebView caches per conversation and turn.
+  - **Cloud Resilience & Clean Host Env Isolation**: Keeps probing cloud backends across cold-start `failed_precondition` warmups, supports reading cloud conversation files via upstream `ReadFile`, preserves cloud project metadata/stats, ignores ambient unprefixed host push env vars (e.g. `BARK_URL`) in favor of `MGY_*` prefixes, and eliminates remaining Android main-thread StrictMode `DiskRead` calls in `SlashUsageLocalStore` and `DiscoveryTooltipManager`.
+
+### 📦 Version Alignment
+
+- **Gateway `mgy`**: `1.3.6-beta.1`
+- **Android**: `1.3.6-beta.1` (`versionCode 84`)
+- **iOS**: `1.3.6` (Build `97`, `MGYReleaseVersion = 1.3.6-beta.1`, iOS 17.0+)
+- **Web / PWA**: Service Worker `v196`
