@@ -106,6 +106,48 @@ func TestComputeCanonicalSummaryState_PriorityAndBuckets(t *testing.T) {
 	if !stArch.IsArchived || stArch.ActiveTier != -1 {
 		t.Fatalf("archived must be excluded from activeTier: %+v", stArch)
 	}
+
+	// 9. Explicit hasRunningTasks=false (after full TrajectoryDetails inspection found only daemons/idle)
+	// must override stale upstream backgroundTaskCount/notFullyIdle, whereas uninspected summaries without
+	// hasRunningTasks still treat backgroundTaskCount/notFullyIdle as working.
+	stUninspectedBg := ComputeCanonicalSummaryState(map[string]interface{}{
+		"status":              "CASCADE_RUN_STATUS_IDLE",
+		"backgroundTaskCount": 1,
+		"notFullyIdle":        true,
+		"stepCount":           10,
+		"lastModifiedTime":    recent,
+	}, 0, now)
+	if !stUninspectedBg.IsWorking || stUninspectedBg.ResolvedStatus != ResolvedStatusRunning {
+		t.Fatalf("uninspected backgroundTaskCount/notFullyIdle must remain RUNNING: %+v", stUninspectedBg)
+	}
+
+	stInspectedDaemonOnly := ComputeCanonicalSummaryState(map[string]interface{}{
+		"status":              "CASCADE_RUN_STATUS_IDLE",
+		"hasRunningTasks":     false,
+		"backgroundTaskCount": 1,
+		"notFullyIdle":        true,
+		"stepCount":           10,
+		"lastModifiedTime":    recent,
+	}, 0, now)
+	if stInspectedDaemonOnly.IsWorking || stInspectedDaemonOnly.ResolvedStatus != ResolvedStatusIdle {
+		t.Fatalf("explicit hasRunningTasks=false must keep daemon-only/idle conversation IDLE: %+v", stInspectedDaemonOnly)
+	}
+}
+
+func TestIsSubagentBusyFresh_RejectsStaleIdleSubagent(t *testing.T) {
+	now := time.Date(2026, 12, 15, 22, 0, 0, 0, time.UTC)
+	if !isSubagentBusyFresh("CASCADE_RUN_STATUS_RUNNING", now.Add(-48*time.Hour), now) {
+		t.Fatal("actively RUNNING subagent must always be considered fresh")
+	}
+	if !isSubagentBusyFresh("CASCADE_RUN_STATUS_IDLE", now.Add(-2*time.Hour), now) {
+		t.Fatal("recent IDLE busy subagent within 6h must remain active")
+	}
+	if isSubagentBusyFresh("CASCADE_RUN_STATUS_IDLE", now.Add(-24*time.Hour), now) {
+		t.Fatal("stale >6h IDLE subagent must not resurrect completed parent")
+	}
+	if !isSubagentBusyFresh("CASCADE_RUN_STATUS_IDLE", time.Time{}, now) {
+		t.Fatal("zero modTime fallback must preserve backwards compatibility")
+	}
 }
 
 func TestShouldStripSummaryIsUnreadForClient(t *testing.T) {

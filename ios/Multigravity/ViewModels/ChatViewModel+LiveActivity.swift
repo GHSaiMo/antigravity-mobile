@@ -89,6 +89,16 @@ extension ChatViewModel {
                     pendingActionKind: pendingActionKind
                 )
             } else {
+                let knownMod = activityManager.knownLastModified(for: cascadeId)
+                let dismissedAtState = !self.isAwaitingResponse
+                    && activityManager.isDismissedForCurrentState(
+                        cascadeId: cascadeId,
+                        stepCount: self.stepCount,
+                        lastModified: knownMod
+                    )
+                let isStalePassiveAction = !isAgentBusy && !hasRunningTasks
+                    && (knownMod.map { Date().timeIntervalSince($0) > ActivityManager.autoStartNeedsActionMaxAge } ?? false)
+                guard !dismissedAtState, !isStalePassiveAction else { return }
                 activityManager.startActivity(
                     title: currentTitle,
                     cascadeId: cascadeId,

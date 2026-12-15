@@ -227,9 +227,13 @@ func ComputeCanonicalSummaryState(s map[string]interface{}, queuedCount int, now
 	interDismissed := summaryBool(s, "interactionDismissed")
 	procDismissed := summaryBool(s, "proceedDismissed")
 
-	hasRunningTasks := summaryBool(s, "hasRunningTasks") ||
-		summaryInt(s, "backgroundTaskCount") > 0 ||
-		summaryBool(s, "notFullyIdle")
+	hasRunningTasks := false
+	if explicitHasRunningTasks, ok := s["hasRunningTasks"].(bool); ok {
+		hasRunningTasks = explicitHasRunningTasks
+	} else {
+		hasRunningTasks = summaryInt(s, "backgroundTaskCount") > 0 ||
+			summaryBool(s, "notFullyIdle")
+	}
 	hasRunningSubagents := summaryBool(s, "hasRunningSubagents")
 	swarmWorkingCount := summaryInt(s, "swarmWorkingCount")
 

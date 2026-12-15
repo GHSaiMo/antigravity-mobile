@@ -528,6 +528,9 @@ extension ChatViewModel {
         // Acquire `isSending` BEFORE awaiting attachment resolution so rapid double-taps during
         // in-flight upload wait cannot trigger a duplicate concurrent send!
         isSending = true
+        if !cascadeId.isEmpty {
+            activityManager.clearDismissedActivityWatermark(for: cascadeId)
+        }
         if !isPostSendStopGuarded {
             armPostSendStopGuard(duration: 0.65)
         }

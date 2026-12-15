@@ -2546,6 +2546,18 @@ func summaryFieldInt(s map[string]interface{}, key string) int {
 	}
 }
 
+const staleSubagentBusyMaxAge = 6 * time.Hour
+
+func isSubagentBusyFresh(status string, modTime, now time.Time) bool {
+	if status == "CASCADE_RUN_STATUS_RUNNING" {
+		return true
+	}
+	if modTime.IsZero() || now.IsZero() {
+		return true
+	}
+	return now.Sub(modTime) <= staleSubagentBusyMaxAge
+}
+
 func summaryHasPendingAsyncWork(s map[string]interface{}) bool {
 	if s == nil {
 		return false
@@ -2682,11 +2694,12 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		if st, _ := s["status"].(string); st != "" {
 			rawStatuses[id] = st
 		}
+		mt := parseSummaryModTime(s)
+		if !mt.IsZero() {
+			rawModTimes[id] = mt
+		}
 		if waitingSteps, _ := s["waitingSteps"].([]interface{}); len(waitingSteps) > 0 || summaryHasPendingAsyncWork(s) {
 			rawBusy[id] = true
-		}
-		if mt := parseSummaryModTime(s); !mt.IsZero() {
-			rawModTimes[id] = mt
 		}
 		if isSubagentTrajectoryMap(s, id) {
 			subagentIDs[id] = true
@@ -2752,7 +2765,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 			ancestor := resolveVisibleAncestor(id)
 			if ancestor != "" {
 				subagentAncestors[id] = ancestor
-				if rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" || rawBusy[id] {
+				if rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" || (rawBusy[id] && isSubagentBusyFresh(rawStatuses[id], rawModTimes[id], now)) {
 					activeSubagentsByAncestor[ancestor] = append(activeSubagentsByAncestor[ancestor], id)
 				} else {
 					idleSubagentsByAncestor[ancestor] = append(idleSubagentsByAncestor[ancestor], id)

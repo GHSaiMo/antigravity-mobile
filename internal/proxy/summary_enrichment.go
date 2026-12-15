@@ -602,7 +602,11 @@ func ApplySummaryEnrichmentToMap(s map[string]interface{}, entry SummaryEnrichme
 		if entry.HasRunningTasks {
 			s["hasRunningTasks"] = true
 			s["status"] = "CASCADE_RUN_STATUS_RUNNING"
+		} else if entry.DerivedStatus != "CASCADE_RUN_STATUS_RUNNING" {
+			s["hasRunningTasks"] = false
 		}
+	} else if entry.DerivedStatus != "CASCADE_RUN_STATUS_RUNNING" {
+		s["hasRunningTasks"] = false
 	}
 	if entry.HasRunningSubagents {
 		s["hasRunningSubagents"] = true

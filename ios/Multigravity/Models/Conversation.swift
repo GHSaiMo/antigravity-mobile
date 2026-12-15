@@ -909,9 +909,12 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         let untitledLocalized = String(localized: "未命名会话")
         self.title = (resolvedTitle.isEmpty || resolvedTitle == untitledLocalized) ? untitledLocalized : resolvedTitle
         
-        self.hasRunningTasks = summary.hasRunningTasks == true ||
-            (summary.backgroundTaskCount ?? 0) > 0 ||
-            summary.notFullyIdle == true
+        if let explicitHasRunning = summary.hasRunningTasks {
+            self.hasRunningTasks = explicitHasRunning
+        } else {
+            self.hasRunningTasks = (summary.backgroundTaskCount ?? 0) > 0 ||
+                summary.notFullyIdle == true
+        }
         self.hasRunningSubagents = summary.hasRunningSubagents == true
         self.hasSwarm = summary.hasSwarm == true
         self.isCloud = summary.cloud == true

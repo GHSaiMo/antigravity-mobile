@@ -215,6 +215,25 @@ nonisolated private func isActivityStateAlive(_ state: ActivityState) -> Bool {
     state == .active || state == .stale
 }
 
+nonisolated private func isTerminalActivityStatus(_ status: String) -> Bool {
+    let up = status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    return up == "COMPLETED" || up == "FAILED" || up == "CANCELLED"
+}
+
+nonisolated private func isZombieActivity(
+    state: ActivityState,
+    contentState: AgentActivityAttributes.ContentState,
+    now: Date = Date()
+) -> Bool {
+    if state == .stale {
+        return true
+    }
+    if isTerminalActivityStatus(contentState.status) {
+        return now.timeIntervalSince(contentState.lastUpdated) > 60
+    }
+    return false
+}
+
 nonisolated private func encodePushTokenHex(_ data: Data?) -> String? {
     guard let data, !data.isEmpty else { return nil }
     return data.map { String(format: "%02x", $0) }.joined()
@@ -581,10 +600,16 @@ private actor ActivityKitBridge {
             let activity = box.activity
             let state = activity.activityState
             let cid = activity.attributes.cascadeId
-            if isActivityStateAlive(state) {
+            let now = Date()
+            if isActivityStateAlive(state) && !isZombieActivity(state: state, contentState: activity.content.state, now: now) {
+                var duplicates: [UncheckedActivityBox<AgentActivityAttributes>] = []
                 let matching = Activity<AgentActivityAttributes>.activities.compactMap { candidate -> AgentScanRecord? in
                     let candidateState = candidate.activityState
                     guard isActivityStateAlive(candidateState), candidate.attributes.cascadeId == cid else { return nil }
+                    if isZombieActivity(state: candidateState, contentState: candidate.content.state, now: now) {
+                        duplicates.append(UncheckedActivityBox(activity: candidate))
+                        return nil
+                    }
                     let snap = makeAgentSnapshot(from: candidate, state: candidateState)
                     return AgentScanRecord(
                         box: UncheckedActivityBox(activity: candidate),
@@ -594,7 +619,8 @@ private actor ActivityKitBridge {
                 }
                 let sorted = matching.sorted { AgentActivitySnapshot.rank($0.snapshot, $1.snapshot) }
                 if let winner = sorted.first {
-                    return .alive(winner: winner, duplicates: sorted.dropFirst().map(\.box))
+                    duplicates.append(contentsOf: sorted.dropFirst().map(\.box))
+                    return .alive(winner: winner, duplicates: duplicates)
                 }
                 let fallbackSnap = makeAgentSnapshot(from: activity, state: state)
                 let fallback = AgentScanRecord(
@@ -602,11 +628,17 @@ private actor ActivityKitBridge {
                     snapshot: fallbackSnap,
                     tokenHex: encodePushTokenHex(activity.pushToken)
                 )
-                return .alive(winner: fallback, duplicates: [])
+                return .alive(winner: fallback, duplicates: duplicates)
             } else {
+                if isActivityStateAlive(state) {
+                    Task.detached(priority: .utility) {
+                        await box.activity.end(nil, dismissalPolicy: .immediate)
+                    }
+                }
                 let replacement = Activity<AgentActivityAttributes>.activities.compactMap { candidate -> AgentScanRecord? in
                     let candidateState = candidate.activityState
                     guard isActivityStateAlive(candidateState),
+                          !isZombieActivity(state: candidateState, contentState: candidate.content.state, now: now),
                           candidate.attributes.cascadeId == cid,
                           candidate.id != activity.id else { return nil }
                     let snap = makeAgentSnapshot(from: candidate, state: candidateState)
@@ -837,13 +869,19 @@ private actor ActivityKitBridge {
         let scan: FullReconcileScanOutcome = await syncRunner.run {
             let isAuthorized = ActivityAuthorizationInfo().areActivitiesEnabled
             let allActivities = Activity<AgentActivityAttributes>.activities
+            let now = Date()
             var aliveRecords: [AgentScanRecord] = []
             var aliveAgentIds = Set<String>()
+            var zombies: [UncheckedActivityBox<AgentActivityAttributes>] = []
             for activity in allActivities {
                 let state = activity.activityState
                 guard isActivityStateAlive(state) else { continue }
                 aliveAgentIds.insert(activity.id)
                 if let targetCascadeId, activity.attributes.cascadeId != targetCascadeId {
+                    continue
+                }
+                if isZombieActivity(state: state, contentState: activity.content.state, now: now) {
+                    zombies.append(UncheckedActivityBox(activity: activity))
                     continue
                 }
                 let snap = makeAgentSnapshot(from: activity, state: state)
@@ -858,7 +896,7 @@ private actor ActivityKitBridge {
 
             let grouped = Dictionary(grouping: aliveRecords, by: { $0.snapshot.cascadeId })
             var winners: [AgentScanRecord] = []
-            var duplicates: [UncheckedActivityBox<AgentActivityAttributes>] = []
+            var duplicates: [UncheckedActivityBox<AgentActivityAttributes>] = zombies
             for (_, group) in grouped {
                 let sorted = group.sorted { AgentActivitySnapshot.rank($0.snapshot, $1.snapshot) }
                 guard let primary = sorted.first else { continue }
@@ -990,10 +1028,17 @@ private actor ActivityKitBridge {
                 guard ActivityAuthorizationInfo().areActivitiesEnabled else {
                     return .disabled
                 }
-                // Guard against cold-start races (e.g. an existing Push-to-Start Live Activity already exists).
+                // Guard against cold-start races (e.g. an existing Push-to-Start Live Activity already exists),
+                // while discarding any .stale or expired-terminal zombie activities instead of reusing them.
+                let now = Date()
+                var zombies: [UncheckedActivityBox<AgentActivityAttributes>] = []
                 let existing = Activity<AgentActivityAttributes>.activities.compactMap { candidate -> AgentScanRecord? in
                     let state = candidate.activityState
                     guard isActivityStateAlive(state), candidate.attributes.cascadeId == cascadeId else { return nil }
+                    if isZombieActivity(state: state, contentState: candidate.content.state, now: now) {
+                        zombies.append(UncheckedActivityBox(activity: candidate))
+                        return nil
+                    }
                     let snap = makeAgentSnapshot(from: candidate, state: state)
                     return AgentScanRecord(
                         box: UncheckedActivityBox(activity: candidate),
@@ -1003,7 +1048,12 @@ private actor ActivityKitBridge {
                 }.sorted { AgentActivitySnapshot.rank($0.snapshot, $1.snapshot) }
 
                 if let winner = existing.first {
-                    return .reused(winner: winner, duplicates: existing.dropFirst().map(\.box))
+                    return .reused(winner: winner, duplicates: zombies + existing.dropFirst().map(\.box))
+                }
+                for zombie in zombies {
+                    Task.detached(priority: .utility) {
+                        await zombie.activity.end(nil, dismissalPolicy: .immediate)
+                    }
                 }
 
                 let activity = try Activity.request(
@@ -1260,7 +1310,10 @@ private actor ActivityKitBridge {
     private func performRefreshDisplayPreferences() async {
         let scan: DisplayPreferenceScanOutcome = await syncRunner.run {
             let agents = Activity<AgentActivityAttributes>.activities.compactMap { activity -> (UncheckedActivityBox<AgentActivityAttributes>, AgentActivityAttributes.ContentState)? in
-                guard isActivityStateAlive(activity.activityState) else { return nil }
+                // Never update .stale or terminal Live Activities here — updating with staleDate: nil
+                // would revive expired/completed cards back onto the Lock Screen and Dynamic Island.
+                guard activity.activityState == .active,
+                      !isTerminalActivityStatus(activity.content.state.status) else { return nil }
                 let current = activity.content.state
                 let refreshed = AgentActivityAttributes.ContentState(
                     conversationTitle: current.conversationTitle,
@@ -1502,12 +1555,96 @@ public final class ActivityManager {
         (UserDefaults.standard.dictionary(forKey: "mgy.dismissedProceedSteps.v1") as? [String: Int]) ?? [:]
     }()
 
+    private struct DismissedActivityWatermark: Codable, Sendable {
+        let stepCount: Int
+        let lastModifiedEpoch: Double
+        let dismissedAtEpoch: Double
+    }
+
+    private static let dismissedActivityWatermarksKey = "mgy.dismissedLiveActivityWatermarks.v1"
+    private static let maxDismissedActivityWatermarks = 200
+    /// Auto-starting a brand-new Live Activity from the conversation list is restricted to recent sessions
+    /// so abandoned historical plans/questions or stale upstream flags never pop back onto Dynamic Island.
+    static let autoStartNeedsActionMaxAge: TimeInterval = 6 * 3600
+    static let autoStartWorkingMaxAge: TimeInterval = 12 * 3600
+
+    private var dismissedActivityWatermarks: [String: DismissedActivityWatermark] = {
+        guard let data = UserDefaults.standard.data(forKey: "mgy.dismissedLiveActivityWatermarks.v1"),
+              let decoded = try? JSONDecoder().decode([String: DismissedActivityWatermark].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }()
+    private var knownConversationMetaByCascade: [String: (stepCount: Int, lastModifiedEpoch: Double)] = [:]
+
+    private func persistDismissedActivityWatermarks() {
+        if dismissedActivityWatermarks.count > Self.maxDismissedActivityWatermarks {
+            let keepKeys = dismissedActivityWatermarks
+                .sorted { $0.value.dismissedAtEpoch > $1.value.dismissedAtEpoch }
+                .prefix(Self.maxDismissedActivityWatermarks)
+                .map(\.key)
+            let keepSet = Set(keepKeys)
+            dismissedActivityWatermarks = dismissedActivityWatermarks.filter { keepSet.contains($0.key) }
+        }
+        if let data = try? JSONEncoder().encode(dismissedActivityWatermarks) {
+            UserDefaults.standard.set(data, forKey: Self.dismissedActivityWatermarksKey)
+        }
+    }
+
+    public func recordDismissedActivityWatermark(cascadeId: String, stepCount: Int, lastModified: Date?) {
+        let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cid.isEmpty else { return }
+        let known = knownConversationMetaByCascade[cid]
+        let effectiveSteps = max(0, max(stepCount, known?.stepCount ?? 0))
+        let modEpoch = max(lastModified?.timeIntervalSince1970 ?? 0, known?.lastModifiedEpoch ?? 0)
+        dismissedActivityWatermarks[cid] = DismissedActivityWatermark(
+            stepCount: effectiveSteps,
+            lastModifiedEpoch: modEpoch,
+            dismissedAtEpoch: Date().timeIntervalSince1970
+        )
+        locallyDismissedCascadeIds.insert(cid)
+        persistDismissedActivityWatermarks()
+    }
+
+    public func clearDismissedActivityWatermark(for cascadeId: String) {
+        let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cid.isEmpty else { return }
+        locallyDismissedCascadeIds.remove(cid)
+        if dismissedActivityWatermarks.removeValue(forKey: cid) != nil {
+            persistDismissedActivityWatermarks()
+        }
+    }
+
+    public func isDismissedForCurrentState(cascadeId: String, stepCount: Int, lastModified: Date?) -> Bool {
+        let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cid.isEmpty else { return false }
+        if let wm = dismissedActivityWatermarks[cid] {
+            let progressedBySteps = stepCount > wm.stepCount
+            let modEpoch = lastModified?.timeIntervalSince1970 ?? 0
+            let progressedByTime = wm.lastModifiedEpoch > 0 && modEpoch > wm.lastModifiedEpoch + 2.0
+            if progressedBySteps || progressedByTime {
+                dismissedActivityWatermarks.removeValue(forKey: cid)
+                locallyDismissedCascadeIds.remove(cid)
+                persistDismissedActivityWatermarks()
+                return false
+            }
+            return true
+        }
+        return locallyDismissedCascadeIds.contains(cid)
+    }
+
+    public func knownLastModified(for cascadeId: String) -> Date? {
+        let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let epoch = knownConversationMetaByCascade[cid]?.lastModifiedEpoch, epoch > 0 else { return nil }
+        return Date(timeIntervalSince1970: epoch)
+    }
+
     public func markProceedDismissed(cascadeId: String, stepCount: Int) {
         let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cid.isEmpty else { return }
         dismissedProceedSteps[cid] = max(0, stepCount)
-        locallyDismissedCascadeIds.insert(cid)
         UserDefaults.standard.set(dismissedProceedSteps, forKey: Self.dismissedProceedStepsKey)
+        recordDismissedActivityWatermark(cascadeId: cid, stepCount: stepCount, lastModified: knownLastModified(for: cid))
     }
 
     public func clearProceedDismissed(cascadeId: String) {
@@ -1516,7 +1653,7 @@ public final class ActivityManager {
         if dismissedProceedSteps.removeValue(forKey: cid) != nil {
             UserDefaults.standard.set(dismissedProceedSteps, forKey: Self.dismissedProceedStepsKey)
         }
-        locallyDismissedCascadeIds.remove(cid)
+        clearDismissedActivityWatermark(for: cid)
     }
 
     public func isProceedDismissed(cascadeId: String, stepCount: Int) -> Bool {
@@ -1856,15 +1993,18 @@ public final class ActivityManager {
             return
         }
 
-        activeSnapshotsByCascade.removeValue(forKey: cascadeId)
+        let endedSnapshot = activeSnapshotsByCascade.removeValue(forKey: cascadeId)
         activityStartDates.removeValue(forKey: cascadeId)
         pendingThrottledUpdateTasks.removeValue(forKey: cascadeId)?.cancel()
         pendingThrottledStates.removeValue(forKey: cascadeId)
         lastPushedSignatureByCascade.removeValue(forKey: cascadeId)
         lastPushDateByCascade.removeValue(forKey: cascadeId)
-        PushNotificationManager.shared.dropCachedLiveActivityToken(cascadeId: cascadeId)
         if wasDismissed {
-            locallyDismissedCascadeIds.insert(cascadeId)
+            let steps = endedSnapshot?.contentState.stepCount ?? 0
+            recordDismissedActivityWatermark(cascadeId: cascadeId, stepCount: steps, lastModified: knownLastModified(for: cascadeId))
+            PushNotificationManager.shared.clearLiveActivityToken(cascadeId: cascadeId, gatewayId: endedSnapshot?.gatewayId)
+        } else {
+            PushNotificationManager.shared.dropCachedLiveActivityToken(cascadeId: cascadeId)
         }
     }
 
@@ -2242,14 +2382,19 @@ public final class ActivityManager {
 
         let generation = nextCascadeGeneration(for: targetCascadeId)
         startingCascadeIds.remove(targetCascadeId)
-        activeSnapshotsByCascade.removeValue(forKey: targetCascadeId)
+        let endedSnapshot = activeSnapshotsByCascade.removeValue(forKey: targetCascadeId)
         activityStartDates.removeValue(forKey: targetCascadeId)
         pendingThrottledUpdateTasks.removeValue(forKey: targetCascadeId)?.cancel()
         pendingThrottledStates.removeValue(forKey: targetCascadeId)
         lastPushedSignatureByCascade.removeValue(forKey: targetCascadeId)
         lastPushDateByCascade.removeValue(forKey: targetCascadeId)
         if suppressAutoRestart {
-            locallyDismissedCascadeIds.insert(targetCascadeId)
+            let steps = endedSnapshot?.contentState.stepCount ?? 0
+            recordDismissedActivityWatermark(
+                cascadeId: targetCascadeId,
+                stepCount: steps,
+                lastModified: knownLastModified(for: targetCascadeId)
+            )
         } else {
             locallyDismissedCascadeIds.remove(targetCascadeId)
         }
@@ -2315,6 +2460,12 @@ public final class ActivityManager {
 
         let convById = Dictionary(conversations.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
         let now = Date()
+        for item in conversations where !item.isDraft && !item.isSubagent {
+            knownConversationMetaByCascade[item.id] = (
+                stepCount: max(0, item.stepCount),
+                lastModifiedEpoch: item.lastModified?.timeIntervalSince1970 ?? 0
+            )
+        }
 
         let activeProf = GatewayProfileStore.shared.activeProfile
         let activeGwIds: Set<String> = {
@@ -2375,6 +2526,15 @@ public final class ActivityManager {
         }
 
         // 2. Rank working sessions (needs-action first, then most recent) and keep only the top N cards
+        func isFreshForAutoStart(_ item: ConversationItem) -> Bool {
+            guard let mod = item.lastModified else { return true }
+            let age = now.timeIntervalSince(mod)
+            if item.isWorking {
+                return age <= Self.autoStartWorkingMaxAge
+            }
+            return age <= Self.autoStartNeedsActionMaxAge
+        }
+
         var working: [ConversationItem] = []
         for item in conversations {
             guard !item.isSubagent, !item.isDraft, !item.isArchived else { continue }
@@ -2386,11 +2546,15 @@ public final class ActivityManager {
                 }
                 continue
             }
+            if !hasActiveActivity(for: item.id) {
+                guard isFreshForAutoStart(item) else { continue }
+                guard !isDismissedForCurrentState(cascadeId: item.id, stepCount: item.stepCount, lastModified: item.lastModified) else { continue }
+            }
             working.append(item)
         }
         working.sort {
             if $0.status.needsAction != $1.status.needsAction { return $0.status.needsAction }
-            return ($0.lastModified ?? .distantPast) > ($1.lastModified ?? .distantPast)
+            return ($0.lastModified?.timeIntervalSinceReferenceDate ?? -.greatestFiniteMagnitude) > ($1.lastModified?.timeIntervalSinceReferenceDate ?? -.greatestFiniteMagnitude)
         }
         let allowed = Set(working.prefix(Self.maxConcurrentCards).map { $0.id })
         if !conversations.isEmpty {
@@ -2415,7 +2579,8 @@ public final class ActivityManager {
         // 3. Ensure the allowed working sessions have 1 dedicated Live Activity when app is in foreground
         for item in working.prefix(Self.maxConcurrentCards) {
             guard UIApplication.shared.applicationState == .active else { continue }
-            guard !locallyDismissedCascadeIds.contains(item.id) else { continue }
+            guard !isDismissedForCurrentState(cascadeId: item.id, stepCount: item.stepCount, lastModified: item.lastModified) else { continue }
+            guard isFreshForAutoStart(item) else { continue }
             if !hasActiveActivity(for: item.id) {
                 let status = item.status.needsAction ? "WAITING_APPROVAL" : "RUNNING"
                 let actionText = item.status.needsAction

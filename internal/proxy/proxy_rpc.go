@@ -2600,7 +2600,11 @@ func applyTrajectoryDetailsToSummary(s map[string]interface{}, cid string, detai
 		if HasActiveNonDaemonTasks(details.RunningTasks) {
 			s["hasRunningTasks"] = true
 			s["status"] = "CASCADE_RUN_STATUS_RUNNING"
+		} else if details.Status != "CASCADE_RUN_STATUS_RUNNING" {
+			s["hasRunningTasks"] = false
 		}
+	} else if details.Status != "CASCADE_RUN_STATUS_RUNNING" {
+		s["hasRunningTasks"] = false
 	}
 	if details.HasRunningSubagents {
 		s["hasRunningSubagents"] = true

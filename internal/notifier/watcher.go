@@ -21,6 +21,7 @@ const (
 	defaultCacheGuardInterval     = 15 * time.Second
 	defaultSwarmIdleGrace         = 8 * time.Second
 	swarmRecentActivityWindow     = 15 * time.Minute
+	defaultSoftBgHoldTTL          = 10 * time.Minute
 )
 
 type sessionTrackingState struct {
@@ -28,6 +29,7 @@ type sessionTrackingState struct {
 	lastSteps             int
 	title                 string
 	waitingForBackground  bool
+	waitingBgSince        time.Time
 	wasWaitingSwarm       bool
 	swarmIdleSince        time.Time
 	swarmLastModNano      int64
@@ -57,6 +59,7 @@ type Watcher struct {
 	stallThreshold     time.Duration
 	stallBgThreshold   time.Duration
 	swarmIdleGrace     time.Duration
+	softBgHoldTTL      time.Duration
 	nowFunc            func() time.Time
 }
 
@@ -79,6 +82,42 @@ func (w *Watcher) effectiveSwarmIdleGrace() time.Duration {
 		return w.swarmIdleGrace
 	}
 	return defaultSwarmIdleGrace
+}
+
+func (w *Watcher) effectiveSoftBgHoldTTL() time.Duration {
+	if w != nil && w.softBgHoldTTL > 0 {
+		return w.softBgHoldTTL
+	}
+	return defaultSoftBgHoldTTL
+}
+
+// hasHardLiveProgressSignals reports whether a non-RUNNING session has concrete live runtime work
+// (active non-daemon commands, running/pending steps, active subagents, or actively working Swarm workers),
+// as opposed to soft heuristic completion holds (transitional sentences / stale summary flags).
+func hasHardLiveProgressSignals(details *proxy.TrajectoryDetails, sig CascadeProgressSignals) bool {
+	if sig.HasRunningSubagents {
+		return true
+	}
+	if sig.SwarmState != nil && sig.SwarmState.IsActivelyWorking() {
+		return true
+	}
+	if details == nil {
+		return false
+	}
+	if proxy.HasActiveNonDaemonTasks(details.RunningTasks) {
+		return true
+	}
+	for _, s := range details.Steps {
+		switch s.Status {
+		case "CORTEX_STEP_STATUS_RUNNING":
+			if !proxy.IsDaemonStep(s) {
+				return true
+			}
+		case "CORTEX_STEP_STATUS_PENDING", "CORTEX_STEP_STATUS_WAITING", "CORTEX_STEP_STATUS_GENERATING":
+			return true
+		}
+	}
+	return false
 }
 
 func (w *Watcher) effectiveStallThreshold() time.Duration {
@@ -390,6 +429,7 @@ type watcherDetailJob struct {
 	prevStatus               string
 	prevSteps                int
 	wasWaitingBg             bool
+	prevWaitingBgSince       time.Time
 	wasWaitingSwarm          bool
 	prevSwarmIdleSince       time.Time
 	prevSwarmLastModNano     int64
@@ -485,6 +525,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 				}
 				if status != "CASCADE_RUN_STATUS_RUNNING" && hasActiveChild {
 					stEntry.waitingForBackground = true
+					stEntry.waitingBgSince = now
 					stEntry.wasWaitingSwarm = sw != nil && sw.HasSwarm && sw.LiveWorkerCount > 0
 					stEntry.swarmLastModNano = swarmStateModNano(sw)
 				}
@@ -515,11 +556,13 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 							details, err := w.proxy.FetchTrajectoryDetails(cid, 250*time.Millisecond)
 							if err == nil && details != nil {
 								if hasActiveInteraction(details) || hasActiveProceed(details) {
-									la.SyncFromDetails(context.Background(), details)
+									// Startup reconciliation must only update an existing Live Activity token,
+									// never fire Push-to-Start for a historical waiting session across restarts.
+									la.SyncExistingFromDetails(context.Background(), details)
 									return
 								}
-								if inProg, _ := IsCascadeInProgressWithSignals(details, initSig); inProg {
-									la.SyncFromDetails(context.Background(), details)
+								if inProg, _ := IsCascadeInProgressWithSignals(details, initSig); inProg && hasHardLiveProgressSignals(details, initSig) {
+									la.SyncExistingFromDetails(context.Background(), details)
 									return
 								}
 								finalStatus := "COMPLETED"
@@ -626,6 +669,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		prevStatus := prev.lastStatus
 		prevSteps := prev.lastSteps
 		wasWaitingBg := prev.waitingForBackground
+		prevWaitingBgSince := prev.waitingBgSince
 		wasWaitingSwarm := prev.wasWaitingSwarm
 		prevSwarmIdleSince := prev.swarmIdleSince
 		prevSwarmLastModNano := prev.swarmLastModNano
@@ -688,6 +732,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			prevStatus:               prevStatus,
 			prevSteps:                prevSteps,
 			wasWaitingBg:             wasWaitingBg,
+			prevWaitingBgSince:       prevWaitingBgSince,
 			wasWaitingSwarm:          wasWaitingSwarm,
 			prevSwarmIdleSince:       prevSwarmIdleSince,
 			prevSwarmLastModNano:     prevSwarmLastModNano,
@@ -804,6 +849,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						st.pendingApprovalKey = ""
 						st.pendingApprovalSince = time.Time{}
 						st.waitingForBackground = false
+						st.waitingBgSince = time.Time{}
 						st.wasWaitingSwarm = false
 						st.swarmIdleSince = time.Time{}
 						st.fetchRetryCount = 0
@@ -864,6 +910,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			}
 			if !stillWaitingBg {
 				st.waitingForBackground = false
+				st.waitingBgSince = time.Time{}
 				st.wasWaitingSwarm = false
 				st.swarmIdleSince = time.Time{}
 			}
@@ -941,6 +988,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		fetchErr := results[idx].err
 
 		nextWaitingBg := job.wasWaitingBg
+		nextWaitingBgSince := job.prevWaitingBgSince
 		nextWasWaitingSwarm := job.wasWaitingSwarm
 		nextSwarmIdleSince := job.prevSwarmIdleSince
 		nextSwarmLastModNano := job.prevSwarmLastModNano
@@ -958,6 +1006,20 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		}
 		evalCompletionHold := func(d *proxy.TrajectoryDetails) (bool, string) {
 			if inProg, reason := IsCascadeInProgressWithSignals(d, progressSignals); inProg {
+				// Bound soft heuristic holds (e.g. transitional sentence or stale summary notFullyIdle
+				// without real active commands/steps/subagents/Swarm workers) so a finished session
+				// cannot spin in waitingForBackground indefinitely.
+				if !hasHardLiveProgressSignals(d, progressSignals) {
+					if steps != job.prevSteps || nextWaitingBgSince.IsZero() {
+						nextWaitingBgSince = now
+					} else if ttl := w.effectiveSoftBgHoldTTL(); ttl > 0 && now.Sub(nextWaitingBgSince) >= ttl {
+						nextSwarmIdleSince = time.Time{}
+						nextWasWaitingSwarm = false
+						return false, ""
+					}
+				} else {
+					nextWaitingBgSince = now
+				}
 				nextSwarmIdleSince = time.Time{}
 				nextSwarmLastModNano = swarmStateModNano(job.swarmState)
 				if (job.swarmState != nil && job.swarmState.HasSwarm && job.swarmState.LiveWorkerCount > 0) || strings.Contains(reason, "swarm") {
@@ -995,6 +1057,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		if status == "CASCADE_RUN_STATUS_RUNNING" {
 			runningCount++
 			nextWaitingBg = false
+			nextWaitingBgSince = time.Time{}
 			nextRetries = 0
 			nextSwarmIdleSince = time.Time{}
 			nextSwarmLastModNano = swarmStateModNano(job.swarmState)
@@ -1493,6 +1556,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		} else if job.hasSubagent {
 			// Parent/coordinator is IDLE while a Swarm worker or subagent woke up and is actively running.
 			nextWaitingBg = true
+			nextWaitingBgSince = now
 			if job.swarmState != nil && job.swarmState.HasSwarm && job.swarmState.LiveWorkerCount > 0 {
 				nextWasWaitingSwarm = true
 				nextSwarmIdleSince = time.Time{}
@@ -1501,7 +1565,13 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			runningCount++
 			if fetchErr == nil && details != nil {
 				if hasLive {
-					w.dispatchLiveUpdate(details)
+					if !details.HasRunningSubagents {
+						liveSnap := *details
+						liveSnap.HasRunningSubagents = true
+						w.dispatchLiveUpdate(&liveSnap)
+					} else {
+						w.dispatchLiveUpdate(details)
+					}
 				}
 				curPendingKey := approvalKeyForDetails(details)
 				if curPendingKey != "" && curPendingKey != job.prevPendingApprovalKey {
@@ -1544,6 +1614,11 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			prev.lastUpdated = now
 		}
 		prev.waitingForBackground = nextWaitingBg
+		if nextWaitingBg {
+			prev.waitingBgSince = nextWaitingBgSince
+		} else {
+			prev.waitingBgSince = time.Time{}
+		}
 		prev.wasWaitingSwarm = nextWasWaitingSwarm
 		prev.swarmIdleSince = nextSwarmIdleSince
 		prev.swarmLastModNano = nextSwarmLastModNano
