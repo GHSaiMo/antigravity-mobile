@@ -162,6 +162,7 @@ struct EquatableMarkdownParagraphView: View, Equatable {
                             MathAwareInlineTextView(text: trimmed, size: size, colorScheme: colorScheme, isStreaming: isStreaming)
                                 .font(.system(size: size))
                                 .lineSpacing(3)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     case .planButton(_, let title, let uri):
                         PlanButtonView(title: title, uri: uri)

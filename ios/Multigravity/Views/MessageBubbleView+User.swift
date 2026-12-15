@@ -102,6 +102,7 @@ extension MessageBubbleView {
                         .font(.system(size: 15.5 * scale))
                         .foregroundColor(.white)
                         .tint(.white)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(.horizontal, 14)
@@ -1357,6 +1358,7 @@ struct ScheduledTaskUserBubble: View {
                         .tint(.white)
                         .lineSpacing(3 * scale)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }

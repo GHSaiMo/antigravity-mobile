@@ -64,6 +64,7 @@ extension MessageBubbleView {
                         .font(.system(size: 13, design: .monospaced))
                         .foregroundColor(.primary.opacity(0.9))
                         .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                         .environment(\.layoutDirection, .leftToRight)
                 }

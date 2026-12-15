@@ -20,6 +20,7 @@ extension MarkdownContentView {
         MathAwareInlineTextView(text: text, size: size, weight: .bold, colorScheme: colorScheme, isStreaming: isStreaming)
             .font(.system(size: size, weight: .bold))
             .foregroundColor(.primary)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.top, level <= 2 ? 6 : 2)
             .padding(.bottom, 2)
     }

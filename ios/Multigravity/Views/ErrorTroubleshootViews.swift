@@ -728,9 +728,11 @@ public struct GuidedBubbleErrorCard: View {
                     Text(guide.title)
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(accentColor)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(guide.summary)
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -799,6 +801,7 @@ public struct GuidedBubbleErrorCard: View {
                     .font(.system(size: 11.5, design: .monospaced))
                     .foregroundColor(.secondary)
                     .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -900,14 +900,15 @@ extension ChatView {
         return shouldAutoFocus && viewModel.messages.isEmpty
     }
     
-    /// 消息极少且内容轻量时用普通 VStack（不挂 scrollTargetLayout，避免流式增长时与底部贴合争抢锚点）；
+    /// 消息极少且内容轻量时用确定性无压缩纵向布局（不挂 scrollTargetLayout，避免流式增长时与底部贴合争抢锚点，
+    /// 也避免 SwiftUI `VStack` 在有限放置高度下用 `remaining / k` 挤压含弹性文本的长气泡并把余量留成底部大白区）；
     /// 超长会话使用带 `.scrollTargetLayout()` 锚点保护的 LazyVStack，
     /// 使上方未渲染超长气泡在向上回滚实例化时保持当前阅读行视觉位置稳定不乱跳。
     /// 通过锁存的 `useLazyMessagesStack` 控制容器身份，绝不在流式输出跨过阈值瞬间切换容器。
     @ViewBuilder
     func messagesStack<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         if !useLazyMessagesStack {
-            VStack(spacing: 8) { content() }
+            UnboundedVerticalStackLayout(spacing: 8) { content() }
         } else {
             // 运行流式期间关闭 scrollTargetLayout，避免顶部锚点锁定与平滑跟底争抢方向盘；
             // 静态超长历史回看时启用锚点保护（不切换容器身份，绝不销毁子树）。
@@ -2244,6 +2245,93 @@ private struct ChatScrollPhaseCompatModifier: ViewModifier {
             }
         } else {
             content
+        }
+    }
+}
+
+/// Unbounded vertical stack for non-lazy ScrollView message lists.
+/// Unlike SwiftUI's `VStack`, which splits finite placed bounds height via `remaining / k`
+/// across vertically flexible rows (truncating tall bubbles with `...` and leaving the
+/// unallocated budget as phantom white space below `BOTTOM_ANCHOR`), every subview is
+/// measured and placed with `height: nil` so total stack height always equals the exact sum
+/// of its placed rows.
+private struct UnboundedVerticalStackLayout: Layout {
+    let spacing: CGFloat
+
+    struct Cache {
+        var measuredWidth: CGFloat? = nil
+        var isValid: Bool = false
+        var heights: [CGFloat] = []
+        var maxWidth: CGFloat = 0
+        var totalHeight: CGFloat = 0
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache()
+    }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache.isValid = false
+    }
+
+    private func ensureMeasured(width: CGFloat?, subviews: Subviews, cache: inout Cache) {
+        if cache.isValid && cache.heights.count == subviews.count {
+            let sameWidth: Bool = {
+                switch (cache.measuredWidth, width) {
+                case (nil, nil): return true
+                case let (a?, b?): return abs(a - b) < 0.25
+                default: return false
+                }
+            }()
+            if sameWidth { return }
+        }
+        var heights: [CGFloat] = []
+        heights.reserveCapacity(subviews.count)
+        var maxW: CGFloat = 0
+        var totalH: CGFloat = 0
+        let childProposal = ProposedViewSize(width: width, height: nil)
+        for (idx, subview) in subviews.enumerated() {
+            let size = subview.sizeThatFits(childProposal)
+            let h = size.height.isFinite ? max(0, size.height) : 0
+            let w = size.width.isFinite ? max(0, size.width) : 0
+            heights.append(h)
+            if w > maxW { maxW = w }
+            totalH += h
+            if idx > 0 {
+                totalH += spacing
+            }
+        }
+        cache.measuredWidth = width
+        cache.isValid = true
+        cache.heights = heights
+        cache.maxWidth = maxW
+        cache.totalHeight = totalH
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let width: CGFloat? = {
+            if let w = proposal.width, w.isFinite, w > 0 { return w }
+            return nil
+        }()
+        ensureMeasured(width: width, subviews: subviews, cache: &cache)
+        return CGSize(width: width ?? cache.maxWidth, height: cache.totalHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        guard !subviews.isEmpty else { return }
+        let width: CGFloat? = bounds.width.isFinite && bounds.width > 0 ? bounds.width : nil
+        ensureMeasured(width: width, subviews: subviews, cache: &cache)
+        var y = bounds.minY
+        let centerX = bounds.midX
+        for (idx, subview) in subviews.enumerated() {
+            let h = idx < cache.heights.count ? cache.heights[idx] : 0
+            subview.place(
+                at: CGPoint(x: centerX, y: y),
+                anchor: .top,
+                proposal: ProposedViewSize(width: width, height: nil)
+            )
+            y += h + spacing
         }
     }
 }

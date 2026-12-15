@@ -410,15 +410,27 @@ public struct ChatView: View {
             Color.clear
                 .allowsHitTesting(false)
                 .ignoresSafeArea(.keyboard)
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.safeAreaInsets.bottom.rounded()
-                } action: { newInset in
+                .onGeometryChange(for: ChatOuterSafeAreaGeometry.self) { proxy in
+                    ChatOuterSafeAreaGeometry(
+                        width: proxy.size.width.rounded(),
+                        height: proxy.size.height.rounded(),
+                        proxyBottomSafeArea: proxy.safeAreaInsets.bottom.rounded()
+                    )
+                } action: { geo in
                     guard !isPoppingBack else { return }
-                    if abs(outerBottomSafeArea - newInset) > 0.5 {
+                    let resolved = ChatBottomBarLayout.resolvedOuterBottomSafeArea(
+                        proxyBottomSafeArea: geo.proxyBottomSafeArea,
+                        windowBottomSafeArea: ChatBottomBarLayout.initialWindowBottomSafeArea()
+                    )
+                    if abs(outerBottomSafeArea - resolved) > 0.5 {
                         DispatchQueue.main.async {
                             guard !isPoppingBack else { return }
-                            if abs(outerBottomSafeArea - newInset) > 0.5 {
-                                outerBottomSafeArea = newInset
+                            let liveResolved = ChatBottomBarLayout.resolvedOuterBottomSafeArea(
+                                proxyBottomSafeArea: geo.proxyBottomSafeArea,
+                                windowBottomSafeArea: ChatBottomBarLayout.initialWindowBottomSafeArea()
+                            )
+                            if abs(outerBottomSafeArea - liveResolved) > 0.5 {
+                                outerBottomSafeArea = liveResolved
                             }
                         }
                     }
@@ -2416,6 +2428,12 @@ extension View {
     }
 }
 
+private nonisolated struct ChatOuterSafeAreaGeometry: Equatable, Sendable {
+    let width: CGFloat
+    let height: CGFloat
+    let proxyBottomSafeArea: CGFloat
+}
+
 /// Shared bottom bar spacing rules aligned with native iOS 27 Messages (~22pt on curved/home-indicator
 /// edges when resting, tightening to 12pt above a docked keyboard or on flat zero-safe-area windows).
 enum ChatBottomBarLayout {
@@ -2429,6 +2447,20 @@ enum ChatBottomBarLayout {
             .flatMap(\.windows)
         let keyWindow = windows.first(where: \.isKeyWindow) ?? windows.first
         return (keyWindow?.safeAreaInsets.bottom ?? 0).rounded()
+    }
+
+    /// `Color.clear` inside a safe-area-bounded `ZStack` reports `proxy.safeAreaInsets.bottom == 0`
+    /// even on Face ID iPhones because it does not overlap the bottom container safe area.
+    /// Fall back to the active window's hardware bottom safe area inset so the resting bottom bar
+    /// padding stays at `restingSafeAreaPadding` (22pt) instead of dropping to `compactPadding` (12pt).
+    static func resolvedOuterBottomSafeArea(
+        proxyBottomSafeArea: CGFloat,
+        windowBottomSafeArea: CGFloat
+    ) -> CGFloat {
+        if proxyBottomSafeArea > 0 {
+            return proxyBottomSafeArea
+        }
+        return max(0, windowBottomSafeArea)
     }
 
     static func bottomPadding(outerBottomSafeArea: CGFloat, isDockedKeyboardVisible: Bool) -> CGFloat {
