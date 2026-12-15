@@ -3297,5 +3297,7 @@
   "机器翻译": "Machine translation",
   "免费免密钥": "Free, no key",
   "选填": "Optional",
-  "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Leave Base URL blank to use Free for keys ending in :fx and Pro otherwise."
+  "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Leave Base URL blank to use Free for keys ending in :fx and Pro otherwise.",
+  "当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。": "Your host gateway is outdated and doesn't support switching this setting. Run mgy update on your computer first.",
+  "同步失败，请检查网关连接": "Sync failed. Check gateway connection."
 }

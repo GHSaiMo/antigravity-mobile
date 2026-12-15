@@ -7027,6 +7027,7 @@ private fun ChatInterfaceSubpageContent(prefs: PreferencesManager) {
 @Composable
 private fun InputInteractionSubpageContent(prefs: PreferencesManager) {
     val colors = AntigravityTheme.colors
+    val context = LocalContext.current
     val haptic = rememberHaptic()
     val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
     val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
@@ -7036,11 +7037,15 @@ private fun InputInteractionSubpageContent(prefs: PreferencesManager) {
     val messageDeliveryStrategy by prefs.messageDeliveryStrategyFlow.collectAsState()
     val confirmBeforeStop by prefs.confirmBeforeStopFlow.collectAsState()
     var isSyncingDeliveryStrategy by remember { mutableStateOf(false) }
+    var gatewaySupportsDeliveryStrategy by remember { mutableStateOf<Boolean?>(null) }
+    var deliveryStrategyNotice by remember { mutableStateOf<String?>(null) }
+    var deliveryStrategyNoticeIsWarning by remember { mutableStateOf(false) }
     val queueScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         if (prefs.isPaired() && !prefs.isDemoMode) {
             ApiClient.defaultInstance?.fetchQueueModeState()?.onSuccess { qState ->
+                gatewaySupportsDeliveryStrategy = qState.supportsDeliveryStrategy
                 prefs.messageDeliveryStrategy = qState.deliveryStrategy
                 prefs.managedQueueMergeEnabled = qState.enabled
             }
@@ -7177,17 +7182,41 @@ private fun InputInteractionSubpageContent(prefs: PreferencesManager) {
                                         if (value == messageDeliveryStrategy) return@clickable
                                         haptic.light()
                                         val previous = messageDeliveryStrategy
+                                        deliveryStrategyNotice = null
                                         prefs.messageDeliveryStrategy = value
                                         if (prefs.isPaired() && !prefs.isDemoMode) {
                                             isSyncingDeliveryStrategy = true
                                             queueScope.launch {
                                                 try {
                                                     val res = ApiClient.defaultInstance?.setMessageDeliveryStrategy(value)
-                                                    res?.onSuccess { confirmed ->
-                                                        prefs.messageDeliveryStrategy = confirmed.deliveryStrategy
-                                                        prefs.managedQueueMergeEnabled = confirmed.enabled
-                                                    }?.onFailure {
+                                                    if (res == null) {
                                                         prefs.messageDeliveryStrategy = previous
+                                                        deliveryStrategyNoticeIsWarning = false
+                                                        val msg = "同步失败，请检查网关连接".loc
+                                                        deliveryStrategyNotice = msg
+                                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                    } else {
+                                                        res.onSuccess { confirmed ->
+                                                            gatewaySupportsDeliveryStrategy = confirmed.supportsDeliveryStrategy
+                                                            deliveryStrategyNotice = null
+                                                            prefs.messageDeliveryStrategy = confirmed.deliveryStrategy
+                                                            prefs.managedQueueMergeEnabled = confirmed.enabled
+                                                        }.onFailure { err ->
+                                                            prefs.messageDeliveryStrategy = previous
+                                                            val isUnsupported = err is ApiClient.DeliveryStrategyUnsupportedException ||
+                                                                gatewaySupportsDeliveryStrategy == false
+                                                            if (isUnsupported) {
+                                                                gatewaySupportsDeliveryStrategy = false
+                                                            }
+                                                            deliveryStrategyNoticeIsWarning = isUnsupported
+                                                            val msg = if (isUnsupported) {
+                                                                "当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。".loc
+                                                            } else {
+                                                                "同步失败，请检查网关连接".loc
+                                                            }
+                                                            deliveryStrategyNotice = msg
+                                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                        }
                                                     }
                                                 } finally {
                                                     isSyncingDeliveryStrategy = false
@@ -7207,6 +7236,27 @@ private fun InputInteractionSubpageContent(prefs: PreferencesManager) {
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                        }
+                    }
+                    if (!deliveryStrategyNotice.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = if (deliveryStrategyNoticeIsWarning) colors.accentOrange else colors.accentRed,
+                                modifier = Modifier.padding(top = 1.dp).size(14.dp)
+                            )
+                            Text(
+                                text = deliveryStrategyNotice.orEmpty(),
+                                color = if (deliveryStrategyNoticeIsWarning) colors.accentOrange else colors.accentRed,
+                                fontSize = 12.sp,
+                                lineHeight = 16.5.sp,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }

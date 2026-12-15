@@ -427524,6 +427524,130 @@
           }
         }
       }
+    },
+    "当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إصدار بوابة الكمبيوتر قديم ولا يدعم تبديل هذا الخيار. شغّل mgy update على جهازك لتحديث البوابة أولاً."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Host-Gateway ist veraltet und unterstützt diesen Wechsel noch nicht. Führe zuerst mgy update auf deinem Computer aus."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your host gateway is outdated and doesn't support switching this setting. Run mgy update on your computer first."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El gateway de tu computadora está desactualizado y no permite cambiar esta opción. Ejecuta mgy update en tu computadora primero."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre Gateway hôte est trop ancien pour changer ce mode. Exécutez d'abord mgy update sur votre ordinateur."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ה-Gateway במחשב ישן ואינו תומך בהחלפת הגדרה זו. הריצו תחילה mgy update במחשב כדי לעדכן."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway di komputer Anda versi lama dan belum mendukung pengalihan opsi ini. Jalankan mgy update di komputer terlebih dahulu."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il Gateway sul computer è obsoleto e non supporta il cambio di questa opzione. Esegui prima mgy update sul computer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホストのゲートウェイが旧バージョンのため、この設定を切り替えられません。先に PC で mgy update を実行して更新してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터의 게이트웨이 버전이 낮아 이 설정을 전환할 수 없어요. 먼저 컴퓨터에서 mgy update를 실행해 업데이트해 주세요."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway pada komputer anda versi lama dan belum menyokong pertukaran pilihan ini. Jalankan mgy update pada komputer dahulu."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway na komputerze jest nieaktualny i nie obsługuje zmiany tej opcji. Najpierw uruchom mgy update na komputerze."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O gateway no seu computador está desatualizado e não suporta trocar esta opção. Execute mgy update no computador primeiro."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шлюз на компьютере устарел и не поддерживает переключение этого режима. Сначала выполните mgy update на компьютере."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เกตเวย์บนคอมพิวเตอร์เป็นเวอร์ชันเก่า ยังไม่รองรับการสลับโหมดนี้ โปรดรัน mgy update บนคอมพิวเตอร์เพื่ออัปเดตก่อน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarınızdaki ağ geçidi eski sürümde ve bu ayarı değiştirmeyi desteklemiyor. Önce bilgisayarınızda mgy update çalıştırarak güncelleyin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шлюз на комп'ютері застарів і не підтримує перемикання цього режиму. Спочатку виконайте mgy update на комп'ютері."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway trên máy tính đã cũ và chưa hỗ trợ chuyển chế độ này. Hãy chạy mgy update trên máy tính để cập nhật trước."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前電腦閘道版本較舊，不支援切換「執行中傳送訊息」，請先執行 mgy update 升級閘道。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

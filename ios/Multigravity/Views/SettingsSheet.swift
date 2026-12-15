@@ -3091,6 +3091,9 @@ private struct InputInteractionSettingsView: View {
     @State private var settings = AppSettings.shared
     @State private var isSyncingQueueMerge = false
     @State private var isSyncingDeliveryStrategy = false
+    @State private var gatewaySupportsDeliveryStrategy: Bool? = nil
+    @State private var deliveryStrategyNotice: String? = nil
+    @State private var deliveryStrategyNoticeIsWarning: Bool = false
 
     private var messageDeliveryStrategyBinding: Binding<String> {
         Binding(
@@ -3100,6 +3103,7 @@ private struct InputInteractionSettingsView: View {
                 let previous = settings.messageDeliveryStrategy
                 guard normalized != previous else { return }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                deliveryStrategyNotice = nil
                 withAnimation(.easeInOut(duration: 0.2)) {
                     settings.messageDeliveryStrategy = normalized
                 }
@@ -3112,15 +3116,32 @@ private struct InputInteractionSettingsView: View {
                     do {
                         let confirmed = try await APIClient.shared.setMessageDeliveryStrategy(normalized, baseURL: gwUrl)
                         await MainActor.run {
+                            gatewaySupportsDeliveryStrategy = confirmed.supportsDeliveryStrategy
                             withAnimation(.easeInOut(duration: 0.2)) {
+                                deliveryStrategyNotice = nil
                                 settings.messageDeliveryStrategy = confirmed.deliveryStrategy
                                 settings.managedQueueMergeEnabled = confirmed.enabled
                             }
                         }
                     } catch {
+                        let isUnsupported: Bool = {
+                            if case let APIError.serverError(code, msg) = error,
+                               code == 501 || msg == "deliveryStrategy_unsupported" {
+                                return true
+                            }
+                            return gatewaySupportsDeliveryStrategy == false
+                        }()
                         await MainActor.run {
+                            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                            if isUnsupported {
+                                gatewaySupportsDeliveryStrategy = false
+                            }
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 settings.messageDeliveryStrategy = previous
+                                deliveryStrategyNoticeIsWarning = isUnsupported
+                                deliveryStrategyNotice = isUnsupported
+                                    ? String(localized: "当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。")
+                                    : String(localized: "同步失败，请检查网关连接")
                             }
                         }
                     }
@@ -3213,6 +3234,21 @@ private struct InputInteractionSettingsView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .disabled(isSyncingDeliveryStrategy)
+
+                    if let notice = deliveryStrategyNotice, !notice.isEmpty {
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(deliveryStrategyNoticeIsWarning ? .orange : .red)
+                                .padding(.top, 1)
+                            Text(notice)
+                                .font(.caption)
+                                .foregroundColor(deliveryStrategyNoticeIsWarning ? .orange : .red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.top, 2)
+                        .transition(.opacity)
+                    }
                 }
                 .padding(.vertical, 2)
 
@@ -3237,6 +3273,7 @@ private struct InputInteractionSettingsView: View {
         .task {
             guard settings.isPaired, !settings.isDemoMode, let gwUrl = settings.gatewayURL else { return }
             if let qState = try? await APIClient.shared.fetchQueueModeState(baseURL: gwUrl) {
+                gatewaySupportsDeliveryStrategy = qState.supportsDeliveryStrategy
                 if settings.messageDeliveryStrategy != qState.deliveryStrategy {
                     settings.messageDeliveryStrategy = qState.deliveryStrategy
                 }

@@ -136,6 +136,26 @@ extension APIClient {
     public nonisolated struct QueueModeState: Sendable, Equatable {
         public let deliveryStrategy: String
         public let enabled: Bool
+        public let supportsDeliveryStrategy: Bool
+
+        public init(deliveryStrategy: String, enabled: Bool, supportsDeliveryStrategy: Bool = true) {
+            self.deliveryStrategy = deliveryStrategy
+            self.enabled = enabled
+            self.supportsDeliveryStrategy = supportsDeliveryStrategy
+        }
+    }
+
+    public nonisolated static func isLegacyDeliveryStrategyUnsupportedError(statusCode: Int, responseBody: String) -> Bool {
+        if statusCode == 404 || statusCode == 405 || statusCode == 501 {
+            return true
+        }
+        if statusCode == 400 {
+            let lower = responseBody.lowercased()
+            if lower.contains("cascadeid") || lower.contains("invalid mode") || lower.contains("invalid queue mode") {
+                return true
+            }
+        }
+        return false
     }
 
     public func fetchQueueModeState(baseURL: URL) async throws -> QueueModeState {
@@ -152,10 +172,12 @@ extension APIClient {
             throw APIError.serverError(statusCode: (response as? HTTPURLResponse)?.statusCode ?? 500, message: "Failed to fetch queue mode state")
         }
         if let decoded = try? JSONDecoder().decode(QueueModeStatusResponse.self, from: data) {
-            let strategy = (decoded.deliveryStrategy == "immediate") ? "immediate" : "queue"
-            return QueueModeState(deliveryStrategy: strategy, enabled: decoded.enabled ?? false)
+            let raw = (decoded.deliveryStrategy ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let supported = !raw.isEmpty
+            let strategy = (raw == "immediate") ? "immediate" : "queue"
+            return QueueModeState(deliveryStrategy: strategy, enabled: decoded.enabled ?? false, supportsDeliveryStrategy: supported)
         }
-        return QueueModeState(deliveryStrategy: "queue", enabled: false)
+        return QueueModeState(deliveryStrategy: "queue", enabled: false, supportsDeliveryStrategy: false)
     }
 
     public func setMessageDeliveryStrategy(_ strategy: String, baseURL: URL) async throws -> QueueModeState {
@@ -174,14 +196,29 @@ extension APIClient {
         request.httpBody = try Self.sharedEncoder.encode(DeliveryStrategyRequest(deliveryStrategy: normalized))
         request.timeoutInterval = 12.0
         let (data, response) = try await transport.send(request: request)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            throw APIError.serverError(statusCode: (response as? HTTPURLResponse)?.statusCode ?? 500, message: "Failed to update message delivery strategy")
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError.serverError(statusCode: 500, message: "Failed to update message delivery strategy")
+        }
+        guard (200...299).contains(http.statusCode) else {
+            let bodyText = String(data: data, encoding: .utf8) ?? ""
+            if Self.isLegacyDeliveryStrategyUnsupportedError(statusCode: http.statusCode, responseBody: bodyText) {
+                throw APIError.serverError(statusCode: 501, message: "deliveryStrategy_unsupported")
+            }
+            let detail = bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw APIError.serverError(
+                statusCode: http.statusCode,
+                message: detail.isEmpty ? "Failed to update message delivery strategy" : detail
+            )
         }
         if let decoded = try? JSONDecoder().decode(DeliveryStrategyResponse.self, from: data) {
-            let confirmedStrategy = (decoded.deliveryStrategy == "immediate") ? "immediate" : (decoded.deliveryStrategy == "queue" ? "queue" : normalized)
-            return QueueModeState(deliveryStrategy: confirmedStrategy, enabled: decoded.enabled ?? false)
+            let raw = (decoded.deliveryStrategy ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if raw.isEmpty {
+                throw APIError.serverError(statusCode: 501, message: "deliveryStrategy_unsupported")
+            }
+            let confirmedStrategy = (raw == "immediate") ? "immediate" : (raw == "queue" ? "queue" : normalized)
+            return QueueModeState(deliveryStrategy: confirmedStrategy, enabled: decoded.enabled ?? false, supportsDeliveryStrategy: true)
         }
-        return QueueModeState(deliveryStrategy: normalized, enabled: false)
+        throw APIError.serverError(statusCode: 501, message: "deliveryStrategy_unsupported")
     }
 
     public func fetchManagedQueueEnabled(baseURL: URL) async throws -> Bool {

@@ -3297,5 +3297,7 @@
   "机器翻译": "Tradução automática",
   "免费免密钥": "Grátis, sem chave",
   "选填": "Opcional",
-  "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Com Base URL em branco, chaves terminadas em :fx usam Free e as demais usam Pro."
+  "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Com Base URL em branco, chaves terminadas em :fx usam Free e as demais usam Pro.",
+  "当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。": "O gateway no seu computador está desatualizado e não suporta trocar esta opção. Execute mgy update no computador primeiro.",
+  "同步失败，请检查网关连接": "Falha na sincronização. Verifique a conexão com o gateway."
 }

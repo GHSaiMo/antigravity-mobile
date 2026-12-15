@@ -3297,5 +3297,7 @@
   "机器翻译": "Dịch máy",
   "免费免密钥": "Miễn phí, không cần khóa",
   "选填": "Tùy chọn",
-  "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Nếu để trống Base URL, khóa kết thúc bằng :fx dùng Free, các khóa khác dùng Pro."
+  "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Nếu để trống Base URL, khóa kết thúc bằng :fx dùng Free, các khóa khác dùng Pro.",
+  "当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。": "Gateway trên máy tính đã cũ và chưa hỗ trợ chuyển chế độ này. Hãy chạy mgy update trên máy tính để cập nhật trước.",
+  "同步失败，请检查网关连接": "Đồng bộ thất bại. Hãy kiểm tra kết nối Gateway."
 }

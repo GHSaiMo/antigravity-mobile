@@ -109,6 +109,17 @@ class ApiClient(
             }
         }
 
+        internal fun isLegacyDeliveryStrategyUnsupportedError(statusCode: Int, responseBody: String): Boolean {
+            if (statusCode == 404 || statusCode == 405 || statusCode == 501) return true
+            if (statusCode == 400) {
+                val lower = responseBody.lowercase()
+                if (lower.contains("cascadeid") || lower.contains("invalid mode") || lower.contains("invalid queue mode")) {
+                    return true
+                }
+            }
+            return false
+        }
+
         /**
          * Appends or replaces `?preview=<mode>` on gateway `/api/v1/files/raw` URLs.
          * Non-gateway / external / static URLs are returned unchanged.
@@ -2217,8 +2228,12 @@ class ApiClient(
 
     data class QueueModeState(
         val deliveryStrategy: String,
-        val enabled: Boolean
+        val enabled: Boolean,
+        val supportsDeliveryStrategy: Boolean = true
     )
+
+    class DeliveryStrategyUnsupportedException(message: String = "deliveryStrategy_unsupported") :
+        UnsupportedOperationException(message)
 
     suspend fun fetchQueueModeState(): Result<QueueModeState> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
@@ -2229,10 +2244,17 @@ class ApiClient(
                 if (response.isSuccessful) {
                     val bodyStr = response.body?.string().orEmpty()
                     val obj = runCatching { json.parseToJsonElement(bodyStr).jsonObject }.getOrNull()
-                    val rawStrategy = obj?.get("deliveryStrategy")?.jsonPrimitive?.contentOrNull
+                    val rawStrategy = obj?.get("deliveryStrategy")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    val supported = rawStrategy.isNotEmpty()
                     val strategy = if (rawStrategy == "immediate") "immediate" else "queue"
                     val enabled = obj?.get("enabled")?.jsonPrimitive?.booleanOrNull ?: false
-                    Result.success(QueueModeState(deliveryStrategy = strategy, enabled = enabled))
+                    Result.success(
+                        QueueModeState(
+                            deliveryStrategy = strategy,
+                            enabled = enabled,
+                            supportsDeliveryStrategy = supported
+                        )
+                    )
                 } else {
                     Result.failure(RuntimeException("HTTP ${response.code}"))
                 }
@@ -2256,19 +2278,32 @@ class ApiClient(
                 .put(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).await().use { response ->
+                val bodyStr = response.body?.string().orEmpty()
                 if (response.isSuccessful) {
-                    val bodyStr = response.body?.string().orEmpty()
                     val obj = runCatching { json.parseToJsonElement(bodyStr).jsonObject }.getOrNull()
-                    val rawStrategy = obj?.get("deliveryStrategy")?.jsonPrimitive?.contentOrNull
+                    val rawStrategy = obj?.get("deliveryStrategy")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    if (rawStrategy.isEmpty()) {
+                        return@withContext Result.failure(DeliveryStrategyUnsupportedException())
+                    }
                     val confirmedStrategy = when (rawStrategy) {
                         "immediate" -> "immediate"
                         "queue" -> "queue"
                         else -> normalized
                     }
                     val enabled = obj?.get("enabled")?.jsonPrimitive?.booleanOrNull ?: false
-                    Result.success(QueueModeState(deliveryStrategy = confirmedStrategy, enabled = enabled))
+                    Result.success(
+                        QueueModeState(
+                            deliveryStrategy = confirmedStrategy,
+                            enabled = enabled,
+                            supportsDeliveryStrategy = true
+                        )
+                    )
                 } else {
-                    Result.failure(RuntimeException("HTTP ${response.code}"))
+                    if (isLegacyDeliveryStrategyUnsupportedError(response.code, bodyStr)) {
+                        Result.failure(DeliveryStrategyUnsupportedException("HTTP ${response.code}"))
+                    } else {
+                        Result.failure(RuntimeException("HTTP ${response.code}"))
+                    }
                 }
             }
         } catch (e: CancellationException) {

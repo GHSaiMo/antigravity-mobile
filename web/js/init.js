@@ -1525,11 +1525,13 @@ function initApp() {
     LocalQueueManager.setManagedQueueEnabled?.(window.CompactModePrefs.isManagedQueueEnabled());
     LocalQueueManager.setDeliveryStrategy?.(window.CompactModePrefs.getMessageDeliveryStrategy());
   }
+  let gatewaySupportsDeliveryStrategy = null;
   window.refreshQueueModeFromGateway = () => {
     fetch("/gateway/queue-mode", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d) return;
+        gatewaySupportsDeliveryStrategy = typeof d.deliveryStrategy === "string" && d.deliveryStrategy.trim().length > 0;
         let changed = false;
         if (typeof d.deliveryStrategy === "string" && d.deliveryStrategy) {
           window.CompactModePrefs.setMessageDeliveryStrategyLocal(d.deliveryStrategy);
@@ -1562,8 +1564,30 @@ function initApp() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ deliveryStrategy: next }),
     })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
+      .then(async (r) => {
+        const bodyText = await r.text().catch(() => "");
+        if (!r.ok) {
+          const lower = bodyText.toLowerCase();
+          const legacyUnsupported =
+            r.status === 404 ||
+            r.status === 405 ||
+            r.status === 501 ||
+            (r.status === 400 && (lower.includes("cascadeid") || lower.includes("invalid mode") || lower.includes("invalid queue mode")));
+          const err = new Error("HTTP " + r.status);
+          err.legacyUnsupported = legacyUnsupported;
+          throw err;
+        }
+        let parsed = null;
+        try { parsed = bodyText ? JSON.parse(bodyText) : null; } catch (_) {}
+        if (!parsed || typeof parsed.deliveryStrategy !== "string" || !parsed.deliveryStrategy.trim()) {
+          const err = new Error("deliveryStrategy_unsupported");
+          err.legacyUnsupported = true;
+          throw err;
+        }
+        return parsed;
+      })
       .then((d) => {
+        gatewaySupportsDeliveryStrategy = true;
         if (d && typeof d.deliveryStrategy === "string" && d.deliveryStrategy) {
           window.CompactModePrefs.setMessageDeliveryStrategyLocal(d.deliveryStrategy);
         }
@@ -1573,8 +1597,16 @@ function initApp() {
           syncCompactUI();
         }
       })
-      .catch(() => {
+      .catch((err) => {
         window.CompactModePrefs.setMessageDeliveryStrategyLocal(previous);
+        const isUnsupported = Boolean(err?.legacyUnsupported) || gatewaySupportsDeliveryStrategy === false;
+        if (isUnsupported) gatewaySupportsDeliveryStrategy = false;
+        const msg = isUnsupported
+          ? (typeof t === "function" ? t("当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。") : "当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。")
+          : (typeof t === "function" ? t("同步失败，请检查网关连接") : "同步失败，请检查网关连接");
+        if (typeof showToast === "function") {
+          showToast(msg, 4500);
+        }
       });
   });
 
