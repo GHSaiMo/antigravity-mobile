@@ -90,7 +90,7 @@ public struct ChatView: View {
     @State var swarmBannerHeight: CGFloat = 0
     @State var inputBarRowWidth: CGFloat = 0
     @State var toolbarContainerWidth: CGFloat = 0
-    @State var outerBottomSafeArea: CGFloat = 0
+    @State var outerBottomSafeArea: CGFloat = ChatBottomBarLayout.initialWindowBottomSafeArea()
     @State var isDockedKeyboardVisible: Bool = false
     let shouldAutoFocus: Bool
     let initialConversation: ConversationItem?
@@ -185,7 +185,11 @@ public struct ChatView: View {
             _entryBookmark = State(initialValue: restoredBookmark)
             _initialKeyboardLatch = State(initialValue: false)
             let freshHUD = ChatScrollHUDState()
-            freshHUD.prepareForFreshVisit(bookmark: restoredBookmark, preferUnreadReplyStart: false)
+            freshHUD.prepareForFreshVisit(
+                bookmark: restoredBookmark,
+                preferUnreadReplyStart: false,
+                hasInitialMessages: !retained.viewModel.messages.isEmpty
+            )
             _hasMountedScrollSession = State(initialValue: true)
             _viewModel = State(initialValue: retained.viewModel)
             _scrollHUD = State(initialValue: freshHUD)
@@ -234,6 +238,9 @@ public struct ChatView: View {
                 )
                 _viewModel = State(initialValue: vm)
                 _useLazyMessagesStack = State(initialValue: Self.shouldUseLazyStack(for: vm.messages))
+                if resolvedBookmark == nil && !resolvedIsUnread && !vm.messages.isEmpty {
+                    initialHUD.entryPhase = .settlingBottom
+                }
             }
         } else {
             let isNewOrEmpty = isNewConversation || (conversation.stepCount == 0 && !conversation.isCloud)
@@ -261,6 +268,9 @@ public struct ChatView: View {
             )
             _viewModel = State(initialValue: vm)
             _useLazyMessagesStack = State(initialValue: Self.shouldUseLazyStack(for: vm.messages))
+            if resolvedBookmark == nil && !resolvedIsUnread && !vm.messages.isEmpty {
+                initialHUD.entryPhase = .settlingBottom
+            }
         }
     }
 
@@ -309,7 +319,11 @@ public struct ChatView: View {
             _entryBookmark = State(initialValue: restoredBookmark)
             _initialKeyboardLatch = State(initialValue: false)
             let freshHUD = ChatScrollHUDState()
-            freshHUD.prepareForFreshVisit(bookmark: restoredBookmark, preferUnreadReplyStart: false)
+            freshHUD.prepareForFreshVisit(
+                bookmark: restoredBookmark,
+                preferUnreadReplyStart: false,
+                hasInitialMessages: !retained.viewModel.messages.isEmpty
+            )
             _hasMountedScrollSession = State(initialValue: true)
             _viewModel = State(initialValue: retained.viewModel)
             _scrollHUD = State(initialValue: freshHUD)
@@ -895,11 +909,21 @@ public struct ChatView: View {
     }
 
     func ensureFreshVisitPrepared() {
-        guard !hasMountedScrollSession else { return }
-        hasMountedScrollSession = true
-        scrollHUD.prepareForFreshVisit(bookmark: entryBookmark, preferUnreadReplyStart: entryIsUnread)
-        if entryBookmark == nil && !entryIsUnread && !viewModel.messages.isEmpty {
-            scrollHUD.beginBottomEntrySettle(maxDuration: 0.45)
+        if !hasMountedScrollSession {
+            hasMountedScrollSession = true
+            scrollHUD.prepareForFreshVisit(
+                bookmark: entryBookmark,
+                preferUnreadReplyStart: entryIsUnread,
+                hasInitialMessages: !viewModel.messages.isEmpty
+            )
+        }
+        if entryBookmark == nil
+            && !entryIsUnread
+            && !viewModel.messages.isEmpty
+            && !scrollHUD.hasUserManuallyScrolledThisVisit
+            && scrollHUD.mode == .followingBottom
+            && (scrollHUD.entryPhase == .waitingData || (scrollHUD.entryPhase == .settlingBottom && scrollHUD.entrySettleTask == nil)) {
+            scrollHUD.beginBottomEntrySettle(maxDuration: 0.65)
         }
     }
 
@@ -2397,6 +2421,15 @@ extension View {
 enum ChatBottomBarLayout {
     static let restingSafeAreaPadding: CGFloat = 22
     static let compactPadding: CGFloat = 12
+
+    @MainActor
+    static func initialWindowBottomSafeArea() -> CGFloat {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+        let keyWindow = windows.first(where: \.isKeyWindow) ?? windows.first
+        return (keyWindow?.safeAreaInsets.bottom ?? 0).rounded()
+    }
 
     static func bottomPadding(outerBottomSafeArea: CGFloat, isDockedKeyboardVisible: Bool) -> CGFloat {
         if isDockedKeyboardVisible {

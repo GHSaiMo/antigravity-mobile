@@ -267,7 +267,11 @@ final class ChatScrollHUDState {
     }
 
     /// 每次真正全新挂载一个 ChatView 时调用一次（严禁在 `ChatView.init` 中调用）。
-    func prepareForFreshVisit(bookmark: ChatScrollBookmark?, preferUnreadReplyStart: Bool = false) {
+    func prepareForFreshVisit(
+        bookmark: ChatScrollBookmark?,
+        preferUnreadReplyStart: Bool = false,
+        hasInitialMessages: Bool = false
+    ) {
         bottomPinner?.stopAllAnimations()
         cancelEntryPhaseTask()
         cancelScrollHealAndJumpTasks()
@@ -311,7 +315,7 @@ final class ChatScrollHUDState {
             isNearBottom = false
         } else {
             mode = .followingBottom
-            entryPhase = .waitingData
+            entryPhase = hasInitialMessages ? .settlingBottom : .waitingData
             pendingAnchor = nil
             isNearBottom = true
         }
@@ -358,6 +362,27 @@ final class ChatScrollHUDState {
         }
         entryPhase = .settlingBottom
         pendingAnchor = nil
+        entrySettleTask?.cancel()
+        let delayNs = UInt64(max(0.1, maxDuration) * 1_000_000_000)
+        entrySettleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !Task.isCancelled, let self else { return }
+            if self.entryPhase == .settlingBottom {
+                self.entryPhase = .settled
+            }
+            self.entrySettleTask = nil
+        }
+    }
+
+    /// 仅在用户本次进场从未触屏且处于自动跟底态时，为首包实时同步回包后的布局重排续期原子贴底窗口，
+    /// 避免实时数据抵达时 `entryPhase` 已过时或被提前清零而退化为可见的动画滚屏与越界回弹。
+    func rearmBottomEntrySettleIfUntouched(maxDuration: TimeInterval = 0.45) {
+        guard !hasUserManuallyScrolledThisVisit,
+              mode == .followingBottom,
+              pendingAnchor == nil else {
+            return
+        }
+        entryPhase = .settlingBottom
         entrySettleTask?.cancel()
         let delayNs = UInt64(max(0.1, maxDuration) * 1_000_000_000)
         entrySettleTask = Task { @MainActor [weak self] in
@@ -566,7 +591,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         coord.onScrollMetricsChange = onScrollMetricsChange
         coord.onLegacyScrollIdle = onLegacyScrollIdle
         if coord.scrollView == nil {
-            uiView.attachIfNeeded()
+            uiView.attachIfNeeded(allowImmediateSnap: false)
         }
         if preserveScrollOnReturn {
             coord.stopAllAnimations()
@@ -589,20 +614,30 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
 
         override func didMoveToSuperview() {
             super.didMoveToSuperview()
-            attachIfNeeded()
+            attachIfNeeded(allowImmediateSnap: false)
         }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            attachIfNeeded()
+            attachIfNeeded(allowImmediateSnap: true)
         }
 
-        func attachIfNeeded() {
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            coordinator?.handleSafeAreaOrLayoutSettling()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            coordinator?.handleSafeAreaOrLayoutSettling()
+        }
+
+        func attachIfNeeded(allowImmediateSnap: Bool = false) {
             guard window != nil else { return }
             var cursor = superview
             while let current = cursor {
                 if let sv = current as? UIScrollView {
-                    coordinator?.attach(to: sv, anchorView: self)
+                    coordinator?.attach(to: sv, anchorView: self, allowImmediateSnap: allowImmediateSnap)
                     return
                 }
                 cursor = current.superview
@@ -644,6 +679,8 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         private var isEntryPinScheduled: Bool = false
         private var isAnchorApplyScheduled: Bool = false
         private var isLazyPrependReconcileScheduled: Bool = false
+        private var isOverscrollClampScheduled: Bool = false
+        private var lastObservedAdjustedInsets: UIEdgeInsets = .zero
 
         var isAnimatingFollow: Bool {
             displayLink != nil
@@ -683,7 +720,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             self.onLegacyScrollIdle = onLegacyScrollIdle
         }
 
-        func attach(to sv: UIScrollView, anchorView: UIView) {
+        func attach(to sv: UIScrollView, anchorView: UIView, allowImmediateSnap: Bool = false) {
             if scrollView === sv {
                 self.anchorView = anchorView
                 return
@@ -691,6 +728,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             detach()
             scrollView = sv
             self.anchorView = anchorView
+            lastObservedAdjustedInsets = sv.adjustedContentInset
             scrollHUD.underlyingScrollView = sv
             scrollHUD.bottomPinner = self
             onAttachScrollView()
@@ -733,12 +771,35 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 self.emitScrollMetricsIfChanged(for: sv)
             }
 
-            // 首帧挂接：按当前唯一进场状态单次原子落位（锚点优先；无锚点则贴底）。
-            // 统一延后一拍到下一主循环，避免在 updateUIView / didMoveToWindow 活跃布局事务内改写 contentOffset
-            // 触发 SwiftUI `<OnScrollGeometryChange Modifier> tried to update multiple times per frame`。
+            // 首帧挂接：didMoveToWindow 阶段若尺寸已就绪则同帧无动画归位，减少推入首帧错位闪现，
+            // 并补一次下一主循环复核，吸收首帧安全区与行高最终收敛。
             if scrollHUD.entryPhase == .anchoringTarget {
+                if allowImmediateSnap {
+                    _ = applyPendingAnchorIfReady()
+                }
                 schedulePendingAnchorApply()
             } else {
+                if allowImmediateSnap {
+                    snapBottomDuringInitialSettleIfNeeded()
+                }
+                scheduleEntryBottomPin()
+            }
+        }
+
+        func handleSafeAreaOrLayoutSettling() {
+            guard let sv = scrollView, !isApplyingOffset, !preserveScrollOnReturn else { return }
+            let insets = sv.adjustedContentInset
+            let insetChanged = abs(insets.top - lastObservedAdjustedInsets.top) > 0.5
+                || abs(insets.bottom - lastObservedAdjustedInsets.bottom) > 0.5
+            guard insetChanged else { return }
+            lastObservedAdjustedInsets = insets
+            emitScrollMetricsIfChanged(for: sv)
+            if scrollHUD.entryPhase == .anchoringTarget {
+                schedulePendingAnchorApply()
+            } else if scrollHUD.isAutoFollowing
+                && scrollHUD.pendingAnchor == nil
+                && (scrollHUD.entryPhase == .waitingData || scrollHUD.entryPhase == .settlingBottom)
+                && !scrollHUD.hasUserManuallyScrolledThisVisit {
                 scheduleEntryBottomPin()
             }
         }
@@ -884,7 +945,9 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             }
             let minY = -sv.adjustedContentInset.top
             let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
-            if maxY > minY + 1 && abs(sv.contentOffset.y - maxY) >= 0.5 {
+            let needsSnap = (maxY > minY + 1 && abs(sv.contentOffset.y - maxY) >= 0.5)
+                || (maxY <= minY + 1 && sv.contentOffset.y > minY + 0.5)
+            if needsSnap {
                 stopAllAnimations()
                 applyOffsetY(maxY, on: sv)
             }
@@ -924,6 +987,8 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             isEntryPinScheduled = false
             isAnchorApplyScheduled = false
             isLazyPrependReconcileScheduled = false
+            isOverscrollClampScheduled = false
+            lastObservedAdjustedInsets = .zero
             lastEmittedScrollMetrics = nil
             contentOffsetObservation?.invalidate()
             contentOffsetObservation = nil
@@ -1434,10 +1499,37 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 return
             }
 
-            // 3. 内容净收缩（如步骤卡片从清单折叠成胶囊、运行态提示行收起）：
-            //    逐字播放期间严格不回拉；非播放期间仅当偏移已越过底部边界形成空白时延后一拍平滑收拢，避免 KVO 内同步写 offset。
+            // 3. 内容净收缩（如步骤卡片从清单折叠成胶囊、LazyVStack 估算修正、运行态提示行收起）：
+            //    逐字播放期间严格不回拉；非播放期间若偏移已越过底部边界形成空白，延后一拍无动画原子钳回，
+            //    彻底杜绝「末条消息弹至屏幕中部留出大片白区再慢速弹回」的跳动。
             if !scrollHUD.isPacingActive && currentY > newMaxY + 4 {
-                scheduleCoalescedBoundsPin(on: scrollView, allowDecrease: true)
+                scheduleOverscrollClamp()
+            }
+        }
+
+        private func scheduleOverscrollClamp() {
+            guard !isOverscrollClampScheduled else { return }
+            isOverscrollClampScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.isOverscrollClampScheduled = false
+                guard let sv = self.scrollView,
+                      !self.isApplyingOffset,
+                      !self.preserveScrollOnReturn,
+                      !self.scrollHUD.isUserDragging,
+                      !sv.isTracking,
+                      !sv.isDragging,
+                      !sv.isDecelerating,
+                      sv.bounds.height > 1,
+                      sv.contentSize.height > 0 else {
+                    return
+                }
+                let minY = -sv.adjustedContentInset.top
+                let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+                if sv.contentOffset.y > maxY + 0.5 {
+                    self.stopAllAnimations()
+                    self.applyOffsetY(maxY, on: sv)
+                }
             }
         }
 

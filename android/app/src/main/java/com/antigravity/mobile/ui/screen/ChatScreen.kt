@@ -2113,7 +2113,7 @@ fun ChatScreen(
                     }
                     hasUserInteracted = false
                     if (defaultBottomIndex >= 0) {
-                        if (!isPostNetworkRefresh || listState.canScrollForward || !isNearBottom) {
+                        if (!isPostNetworkRefresh || needsBottomAnchor()) {
                             listState.scrollToItem(defaultBottomIndex, 0)
                         }
                     }
@@ -2206,17 +2206,29 @@ fun ChatScreen(
         }
     }
 
-    // Phase 2b: 后台同步完成（缓存 -> 实时）后自动平滑置底（仅在用户未手动滚动且无书签时）
+    // Phase 2b: 后台同步完成（缓存 -> 实时）后统一走单次无动画进场收口（严禁绕过未读/书签锚点或启动动画扫屏）
     var wasSyncingLive by remember(cascadeId) { mutableStateOf(false) }
     LaunchedEffect(uiState.isSyncingLive, uiState.syncFailureWhileCached, uiState.messages.size, isSessionMismatched) {
         if (isSessionMismatched) return@LaunchedEffect
         val nowSyncing = uiState.isSyncingLive
-        if (wasSyncingLive && !nowSyncing && uiState.syncFailureWhileCached == null && uiState.messages.isNotEmpty()) {
-            if (!hasUserInteracted && !hasUserManuallyScrolledThisVisit && entryBookmark == null && !preserveScrollOnReturn) {
-                val total = listState.layoutInfo.totalItemsCount
-                if (total > 0) {
-                    programmaticScrollGuard.run(settleDelayMs = 60L) {
-                        listState.animateScrollToItem(total - 1)
+        if (shouldReconcileEntryAfterLiveSync(
+                wasSyncingLive = wasSyncingLive,
+                nowSyncingLive = nowSyncing,
+                hasSyncFailure = uiState.syncFailureWhileCached != null,
+                hasMessages = uiState.messages.isNotEmpty(),
+                hasUserManuallyScrolledThisVisit = hasUserManuallyScrolledThisVisit,
+                preserveScrollOnReturn = preserveScrollOnReturn
+            )
+        ) {
+            performInitialAlignment(isPostNetworkRefresh = true)
+            if (!latestIsSessionMismatched && !hasAppliedEntryBookmark && !hasUserManuallyScrolledThisVisit && !hasUserInteracted && needsBottomAnchor()) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (!latestIsSessionMismatched && !hasUserManuallyScrolledThisVisit && !hasUserInteracted && needsBottomAnchor()) {
+                    val total = listState.layoutInfo.totalItemsCount
+                    if (total > 0) {
+                        programmaticScrollGuard.run(settleDelayMs = 50L) {
+                            listState.scrollToItem(total - 1, 0)
+                        }
                     }
                 }
             }

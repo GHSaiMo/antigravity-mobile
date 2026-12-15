@@ -83,19 +83,32 @@ public struct MarkdownContentView: View {
             : MarkdownBlockCache.shared.blocks(for: content, cacheExactResult: true)
     }
     
-    private var isOversizedStaticMessage: Bool {
-        !isShareExport && !isStreaming && (blocks.count >= 24 || content.utf16.count >= 28_000)
+    static func shouldUseLazyBlockStack(
+        blockCount: Int,
+        utf16Count: Int,
+        isShareExport: Bool,
+        isStreaming: Bool,
+        allowLazyBlockStack: Bool
+    ) -> Bool {
+        if isShareExport || isStreaming { return false }
+        if allowLazyBlockStack && (blockCount > 12 || utf16Count > 16_000) {
+            return true
+        }
+        // Keep ordinary structured chat replies (even 24-60 block reports / daily digests) in a
+        // deterministic VStack so outer ScrollView height estimation never lands mid-bubble or
+        // overshoots on entry. Reserve nested LazyVStack strictly for extreme torture payloads
+        // (e.g. 80KB-110KB dumps) where Retina backing-store memory becomes the primary risk.
+        return utf16Count >= 80_000 || (utf16Count >= 48_000 && blockCount >= 64)
     }
 
     private var shouldUseLazyBlockStack: Bool {
-        if isShareExport || isStreaming { return false }
-        if markdownAllowLazyBlockStack && (blocks.count > 12 || content.utf16.count > 16_000) {
-            return true
-        }
-        // Oversized static bubbles (e.g. 110KB torture payloads with dozens of code blocks / tables /
-        // formulas) must virtualize offscreen blocks to avoid materializing hundreds of MB of Retina
-        // backing stores at once; omit nested scrollTargetLayout so the outer chat anchor remains authoritative.
-        return isOversizedStaticMessage
+        Self.shouldUseLazyBlockStack(
+            blockCount: blocks.count,
+            utf16Count: content.utf16.count,
+            isShareExport: isShareExport,
+            isStreaming: isStreaming,
+            allowLazyBlockStack: markdownAllowLazyBlockStack
+        )
     }
 
     private var mayContainMath: Bool {

@@ -399,3 +399,25 @@ internal fun shouldTriggerResumedSessionRecovery(
     if (isSessionEntryInFlight) return false
     return true
 }
+
+/**
+ * Determines whether completing a cached->live background sync should run post-network entry
+ * alignment through `performInitialAlignment(isPostNetworkRefresh = true)`.
+ *
+ * Ensures live-sync completion never overrides genuine user scrolling or subpage return
+ * preservation, and always routes through the single deterministic non-animated alignment path
+ * (respecting unread replies, bookmarks, and already-at-bottom no-ops).
+ */
+internal fun shouldReconcileEntryAfterLiveSync(
+    wasSyncingLive: Boolean,
+    nowSyncingLive: Boolean,
+    hasSyncFailure: Boolean,
+    hasMessages: Boolean,
+    hasUserManuallyScrolledThisVisit: Boolean,
+    preserveScrollOnReturn: Boolean
+): Boolean {
+    if (!wasSyncingLive || nowSyncingLive) return false
+    if (hasSyncFailure || !hasMessages) return false
+    if (hasUserManuallyScrolledThisVisit || preserveScrollOnReturn) return false
+    return true
+}

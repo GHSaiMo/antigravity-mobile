@@ -177,6 +177,17 @@ extension ChatView {
             return
         }
 
+        // 进场若需从 VStack 升级为 LazyVStack，先完成容器切换再执行落位，
+        // 杜绝 onAppear 与 isLoading / messages.last?.id 并发竞态导致先在 VStack 标定 hasInitiallyAligned 再切容器重跳。
+        if !hasInitiallyAligned && !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages) {
+            useLazyMessagesStack = true
+            sessionStore.updateUseLazyMessagesStack(true, for: sessionKey)
+            DispatchQueue.main.async {
+                commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: isPostNetworkRefresh)
+            }
+            return
+        }
+
         let target = resolveEntryScrollTarget()
 
         if isPostNetworkRefresh {
@@ -255,12 +266,23 @@ extension ChatView {
         case .bottom:
             scrollHUD.mode = .followingBottom
             scrollHUD.pendingAnchor = nil
-            scrollHUD.entryPhase = .waitingData
             scrollHUD.isNearBottom = true
             hasInitiallyAligned = true
-            scrollHUD.beginBottomEntrySettle(maxDuration: 0.65)
+            if isPostNetworkRefresh {
+                scrollHUD.rearmBottomEntrySettleIfUntouched(maxDuration: 0.45)
+            } else {
+                scrollHUD.entryPhase = .waitingData
+                scrollHUD.beginBottomEntrySettle(maxDuration: 0.65)
+            }
             hideStepperImmediately()
-            scrollToBottom(proxy: proxy, animated: false)
+            let isBottomReady = scrollHUD.isBottomAnchorMaterialized
+                || scrollHUD.isLastRowMaterialized(
+                    lastMessageId: viewModel.messages.last?.id,
+                    useLazyStack: useLazyMessagesStack
+                )
+            if !isPostNetworkRefresh || !isBottomReady || liveDistanceFromBottom() > 1 {
+                scrollToBottom(proxy: proxy, animated: false)
+            }
             if useLazyMessagesStack {
                 scheduleLazyBottomEntryVerify(proxy: proxy)
             }

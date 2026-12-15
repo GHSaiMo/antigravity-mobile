@@ -2471,13 +2471,20 @@ function setChatSyncPillState(state) {
   }
   if (state === "live" && (prevState === "syncing" || prevState === "retrying") && streamEl && streamEl.querySelector(".message-row")) {
     const ctx = chatEntryScrollContext;
-    if (!ctx?.hasUserManuallyScrolled && !ctx?.bookmark) {
-      autoFollowStream = true;
-      userIsNearBottom = true;
+    const isAnchoredEntry = Boolean(ctx?.bookmark || ctx?.hasAppliedAnchor || ctx?.isUnreadOnEntry);
+    if (!ctx?.hasUserManuallyScrolled && !isAnchoredEntry && autoFollowStream) {
       requestAnimationFrame(() => {
-        if (!chatEntryScrollContext?.hasUserManuallyScrolled) {
-          markProgrammaticStreamScroll(220);
-          streamEl.scrollTop = streamEl.scrollHeight;
+        const liveCtx = chatEntryScrollContext;
+        const stillAnchored = Boolean(liveCtx?.bookmark || liveCtx?.hasAppliedAnchor || liveCtx?.isUnreadOnEntry);
+        if (!liveCtx?.hasUserManuallyScrolled && !stillAnchored && autoFollowStream) {
+          const maxScrollTop = Math.max(0, streamEl.scrollHeight - streamEl.clientHeight);
+          if (maxScrollTop - streamEl.scrollTop > 1) {
+            markProgrammaticStreamScroll(220);
+            streamEl.scrollTop = streamEl.scrollHeight;
+            pjsLastScrollTop = streamEl.scrollTop;
+            pjsLastScrollHeight = streamEl.scrollHeight;
+          }
+          userIsNearBottom = true;
         }
       });
     }

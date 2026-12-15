@@ -20,11 +20,36 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val CODE_LANG_WHITESPACE_REGEX = Regex("\\s+")
-private const val ASYNC_PARSE_CHAR_THRESHOLD = 8_000
+private const val ASYNC_PARSE_CHAR_THRESHOLD = 24_000
 private const val ASYNC_PREVIEW_CHAR_LIMIT = 1_800
-private const val PROGRESSIVE_MOUNT_BLOCK_THRESHOLD = 16
-private const val PROGRESSIVE_INITIAL_BLOCKS = 10
-private const val PROGRESSIVE_STEP_BLOCKS = 6
+private const val PROGRESSIVE_MOUNT_BLOCK_THRESHOLD = 64
+private const val PROGRESSIVE_MOUNT_MIN_CHARS = 32_000
+private const val PROGRESSIVE_MOUNT_FORCE_CHARS = 48_000
+private const val PROGRESSIVE_INITIAL_BLOCKS = 24
+private const val PROGRESSIVE_STEP_BLOCKS = 12
+
+internal fun shouldParseMarkdownAsync(
+    contentLength: Int,
+    isExport: Boolean,
+    isStreaming: Boolean
+): Boolean {
+    if (isExport || isStreaming) return false
+    return contentLength >= ASYNC_PARSE_CHAR_THRESHOLD
+}
+
+internal fun shouldProgressivelyMountMarkdownBlocks(
+    blockCount: Int,
+    contentLength: Int,
+    isExport: Boolean,
+    isStreaming: Boolean
+): Boolean {
+    if (isExport || isStreaming) return false
+    // Keep ordinary structured chat reports (even 20-64 blocks) deterministic on frame 0 so
+    // LazyColumn initial bottom alignment never lands on a truncated bubble and jumps later.
+    // Reserve progressive frame-by-frame mounting strictly for extreme torture payloads.
+    return contentLength >= PROGRESSIVE_MOUNT_FORCE_CHARS ||
+        (blockCount > PROGRESSIVE_MOUNT_BLOCK_THRESHOLD && contentLength >= PROGRESSIVE_MOUNT_MIN_CHARS)
+}
 
 private fun quickPreviewMarkdownPrefix(content: String): String {
     if (content.length <= ASYNC_PREVIEW_CHAR_LIMIT) return content
@@ -53,7 +78,7 @@ fun MarkdownContentView(
 
     val syncBlocks = remember(content, isStreaming, isExport) {
         when {
-            isExport || isStreaming || content.length < ASYNC_PARSE_CHAR_THRESHOLD ->
+            !shouldParseMarkdownAsync(content.length, isExport = isExport, isStreaming = isStreaming) ->
                 MarkdownParser.parse(content, cacheResult = !isStreaming)
             else -> MarkdownParser.cachedParse(content)
         }
@@ -70,7 +95,12 @@ fun MarkdownContentView(
         MarkdownParser.parse(quickPreviewMarkdownPrefix(content), cacheResult = false)
     }
 
-    val useProgressiveMount = !isExport && !isStreaming && blocks.size > PROGRESSIVE_MOUNT_BLOCK_THRESHOLD
+    val useProgressiveMount = shouldProgressivelyMountMarkdownBlocks(
+        blockCount = blocks.size,
+        contentLength = content.length,
+        isExport = isExport,
+        isStreaming = isStreaming
+    )
     var mountedBlockCount by remember(blocks, useProgressiveMount) {
         mutableIntStateOf(if (useProgressiveMount) PROGRESSIVE_INITIAL_BLOCKS else blocks.size)
     }

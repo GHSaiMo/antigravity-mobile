@@ -684,58 +684,39 @@ extension ChatView {
         }
     }
 
+    private func markCurrentMessagesSettled() {
+        var next = settledMessageIds ?? Set<String>()
+        for msg in viewModel.messages {
+            next.insert(msg.id)
+            next.insert(msg.stableRenderId)
+        }
+        settledMessageIds = next
+    }
+
     private func applyScrollLoadingAndTriggerHandlers<Content: View>(_ content: Content, proxy: ScrollViewProxy) -> some View {
         content
             .onChange(of: hasInitiallyAligned) { _, aligned in
                 if aligned && settledMessageIds == nil {
-                    var seeded = Set<String>()
-                    for msg in viewModel.messages {
-                        seeded.insert(msg.id)
-                        seeded.insert(msg.stableRenderId)
-                    }
-                    settledMessageIds = seeded
+                    markCurrentMessagesSettled()
                 }
             }
             .onChange(of: viewModel.isLoadingOlder) { wasLoading, isLoading in
                 if wasLoading && !isLoading {
-                    var next = settledMessageIds ?? Set<String>()
-                    for msg in viewModel.messages {
-                        next.insert(msg.id)
-                        next.insert(msg.stableRenderId)
-                    }
-                    settledMessageIds = next
+                    markCurrentMessagesSettled()
                 }
             }
             .onChange(of: initialLoadCompletedTick) { _, _ in
                 guard !viewModel.messages.isEmpty else { return }
-                let needsLazy = !hasInitiallyAligned && !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages)
+                markCurrentMessagesSettled()
                 DispatchQueue.main.async {
-                    if needsLazy && !hasInitiallyAligned && !useLazyMessagesStack {
-                        useLazyMessagesStack = true
-                        sessionStore.updateUseLazyMessagesStack(true, for: sessionKey)
-                        DispatchQueue.main.async {
-                            commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: true)
-                        }
-                    } else {
-                        commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: true)
-                    }
+                    commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: true)
                 }
             }
             .onChange(of: viewModel.isLoading) { _, loading in
                 if !loading {
-                    let needsLazy = !hasInitiallyAligned && !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages)
-                    let hasMessages = !viewModel.messages.isEmpty
-                    if needsLazy || hasMessages {
+                    if !viewModel.messages.isEmpty {
                         DispatchQueue.main.async {
-                            if needsLazy && !hasInitiallyAligned && !useLazyMessagesStack {
-                                useLazyMessagesStack = true
-                                sessionStore.updateUseLazyMessagesStack(true, for: sessionKey)
-                                DispatchQueue.main.async {
-                                    commitEntryAlignmentIfNeeded(proxy: proxy)
-                                }
-                            } else if !viewModel.messages.isEmpty {
-                                commitEntryAlignmentIfNeeded(proxy: proxy)
-                            }
+                            commitEntryAlignmentIfNeeded(proxy: proxy)
                         }
                     }
                     if canScheduleAutoFocus {
@@ -752,33 +733,27 @@ extension ChatView {
                 }
             }
             .onChange(of: viewModel.isSyncingLive) { wasSyncing, isSyncing in
+                if !wasSyncing && isSyncing {
+                    // 缓存态发起实时同步期间延长原进场稳定窗上限，避免慢网/中继 RTT 超过 0.65s 提前过期为 .settled。
+                    if scrollHUD.entryPhase == .settlingBottom && !scrollHUD.hasUserManuallyScrolledThisVisit {
+                        scrollHUD.beginBottomEntrySettle(maxDuration: 1.8)
+                    }
+                    return
+                }
                 guard wasSyncing && !isSyncing,
                       !viewModel.syncFailureWhileCached,
                       !viewModel.messages.isEmpty else {
                     return
                 }
-                guard !scrollHUD.hasUserManuallyScrolledThisVisit,
-                      entryBookmark == nil,
-                      scrollHUD.pendingAnchor == nil,
-                      scrollHUD.entryPhase != .anchoringTarget,
-                      (!entryIsUnread || (hasInitiallyAligned && scrollHUD.isAutoFollowing)) else {
-                    return
+                markCurrentMessagesSettled()
+                // 同步续期原进场稳定窗（仅修改 @ObservationIgnored 字段，零重入开销），
+                // 确保同帧随后到达的 messages.last?.id 与 contentSize KVO 均走无动画原子贴底而非触发动画扫屏。
+                if entryBookmark == nil && (!entryIsUnread || (hasInitiallyAligned && scrollHUD.isAutoFollowing)) {
+                    scrollHUD.rearmBottomEntrySettleIfUntouched(maxDuration: 0.45)
                 }
-                scrollHUD.enterFollowingBottom(clearEntrySettle: true)
-                scrollHUD.isNearBottom = true
-                hideStepperImmediately()
-                scrollToBottom(proxy: proxy, animated: true)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                    guard !scrollHUD.hasUserManuallyScrolledThisVisit,
-                          !scrollHUD.isUserDragging,
-                          scrollHUD.isAutoFollowing else {
-                        return
-                    }
-                    if !useLazyMessagesStack, let pinner = scrollHUD.bottomPinner {
-                        pinner.nudgeToBottomSmoothly()
-                    } else {
-                        scrollToBottom(proxy: proxy, animated: false)
-                    }
+                // 统一收敛回单一进场对齐控制器（无动画原子贴底 + 续期稳定窗，绝不提前结束 settlingBottom 或启动多拍动画抢滚）。
+                DispatchQueue.main.async {
+                    commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: true)
                 }
             }
             .onChange(of: viewModel.scrollToBottomTrigger) { _, _ in
@@ -794,15 +769,8 @@ extension ChatView {
             .onChange(of: viewModel.messages.last?.id) { _, lastId in
                 guard lastId != nil else { return }
                 if !hasInitiallyAligned {
-                    let needsLazy = !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages)
                     DispatchQueue.main.async {
-                        if needsLazy && !hasInitiallyAligned && !useLazyMessagesStack {
-                            useLazyMessagesStack = true
-                            sessionStore.updateUseLazyMessagesStack(true, for: sessionKey)
-                            DispatchQueue.main.async {
-                                commitEntryAlignmentIfNeeded(proxy: proxy)
-                            }
-                        } else if !hasInitiallyAligned {
+                        if !hasInitiallyAligned {
                             commitEntryAlignmentIfNeeded(proxy: proxy)
                         }
                     }
@@ -811,7 +779,7 @@ extension ChatView {
                 guard scrollHUD.isAutoFollowing else { return }
                 // 入口稳定期内由 ChatScrollBottomPinner.contentSizeObservation 同帧原子锁底；
                 // 正常会话中新消息到达时，VStack 由唯一控制器 smooth 追底，LazyVStack 仅在未挂载时补锚点。
-                if scrollHUD.isSettlingInitialEntry {
+                if scrollHUD.isSettlingInitialEntry || viewModel.isSyncingLive {
                     if useLazyMessagesStack {
                         DispatchQueue.main.async {
                             scrollToBottom(proxy: proxy, animated: false)
@@ -1300,6 +1268,8 @@ extension ChatView {
         .modifier(LiveRowEntranceModifier(
             animate: !message.isUser
                 && hasInitiallyAligned
+                && scrollHUD.entryPhase == .settled
+                && !viewModel.isSyncingLive
                 && !scrollHUD.isPrependAnchorActive
                 && !viewModel.isLoadingOlder
                 && settledMessageIds != nil

@@ -1195,3 +1195,92 @@ test("BTW-PROMOTE v233.js renders Proposal A banner, gates while running, and pr
   assert.equal(bannerEl.classList.contains("is-side-question"), false);
   assert.equal(bannerEl.innerHTML.includes('data-btw-action="promote-standalone"'), false);
 });
+
+test("chat.js setChatSyncPillState never overrides unread/bookmark anchors or writes redundant scrollTop when already at bottom", () => {
+  const chatSrc = readWebFile("js/chat.js");
+  const startIdx = chatSrc.indexOf('let chatSyncState = "live";');
+  const endIdx = chatSrc.indexOf("\nfunction renderMessages(", startIdx);
+  const funcEnd = chatSrc.indexOf("\n}\n", startIdx + 200);
+  const sliceEnd = endIdx > startIdx && endIdx < funcEnd + 2000 ? endIdx : funcEnd + 3;
+  assert.ok(startIdx > 0 && sliceEnd > startIdx, "failed to slice setChatSyncPillState");
+  const snippet = chatSrc.slice(startIdx, sliceEnd);
+
+  let scrollWrites = 0;
+  let _scrollTop = 1000;
+  const rafQueue = [];
+  const streamEl = {
+    scrollHeight: 1600,
+    clientHeight: 600,
+    classList: makeClassList(),
+    querySelector: () => ({ id: "step-1" }),
+    get scrollTop() {
+      return _scrollTop;
+    },
+    set scrollTop(v) {
+      scrollWrites++;
+      _scrollTop = v;
+    },
+  };
+  const pillEl = { classList: makeClassList(["hidden"]), innerHTML: "", setAttribute() {} };
+  const ctx = {
+    window: {},
+    document: {
+      getElementById: (id) => ({ "messages-stream": streamEl, "chat-sync-pill": pillEl }[id] || null),
+    },
+    requestAnimationFrame: (cb) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    markProgrammaticStreamScroll() {},
+    activeCascadeId: "cid-1",
+    autoFollowStream: false,
+    userIsNearBottom: false,
+    pjsLastScrollTop: 1000,
+    pjsLastScrollHeight: 1600,
+    chatEntryScrollContext: {
+      cascadeId: "cid-1",
+      bookmark: null,
+      isUnreadOnEntry: true,
+      hasAppliedAnchor: true,
+      hasUserManuallyScrolled: false,
+    },
+    t: (s) => s,
+    Boolean,
+    Math,
+  };
+  vm.runInNewContext(snippet, ctx, { filename: "web/js/chat.js#setChatSyncPillState" });
+
+  // 1. Unread entry anchored mid-stream: syncing -> live must NOT slam to bottom or flip autoFollowStream
+  _scrollTop = 320;
+  ctx.setChatSyncPillState("syncing");
+  ctx.setChatSyncPillState("live");
+  while (rafQueue.length) rafQueue.shift()();
+  assert.equal(scrollWrites, 0, "unread anchored entry must not be slammed to bottom on live sync");
+  assert.equal(_scrollTop, 320);
+  assert.equal(ctx.autoFollowStream, false);
+
+  // 2. Normal auto-follow entry already flush at bottom: syncing -> live must be a zero-write no-op
+  ctx.chatEntryScrollContext = {
+    cascadeId: "cid-1",
+    bookmark: null,
+    isUnreadOnEntry: false,
+    hasAppliedAnchor: false,
+    hasUserManuallyScrolled: false,
+  };
+  ctx.autoFollowStream = true;
+  _scrollTop = 1000;
+  ctx.setChatSyncPillState("syncing");
+  ctx.setChatSyncPillState("live");
+  while (rafQueue.length) rafQueue.shift()();
+  assert.equal(scrollWrites, 0, "already-at-bottom auto-follow entry must not perform redundant scrollTop writes");
+
+  // 3. Normal auto-follow entry with newly appended live messages below viewport: snaps once cleanly
+  streamEl.scrollHeight = 1850;
+  ctx.setChatSyncPillState("syncing");
+  ctx.setChatSyncPillState("live");
+  while (rafQueue.length) rafQueue.shift()();
+  assert.equal(scrollWrites, 1, "unseen content below viewport in auto-follow entry should snap once");
+  assert.equal(_scrollTop, 1850);
+});

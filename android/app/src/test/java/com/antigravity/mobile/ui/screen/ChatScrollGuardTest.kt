@@ -3,6 +3,8 @@ package com.antigravity.mobile.ui.screen
 import com.antigravity.mobile.data.model.GatewayMessageItem
 import com.antigravity.mobile.data.model.SideQuestionOrigin
 import com.antigravity.mobile.data.model.SubagentItem
+import com.antigravity.mobile.ui.components.shouldParseMarkdownAsync
+import com.antigravity.mobile.ui.components.shouldProgressivelyMountMarkdownBlocks
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -604,6 +606,143 @@ class ChatScrollGuardTest {
                 effectiveCascadeId = "parent-1",
                 effectiveIsNewConversation = false,
                 isSessionEntryInFlight = false
+            )
+        )
+    }
+
+    @Test
+    fun liveSyncReconciliationRespectsUserScrollSubpageReturnAndFailures() {
+        // Genuine syncing -> live transition with untouched user should reconcile via unified non-animated path
+        assertTrue(
+            shouldReconcileEntryAfterLiveSync(
+                wasSyncingLive = true,
+                nowSyncingLive = false,
+                hasSyncFailure = false,
+                hasMessages = true,
+                hasUserManuallyScrolledThisVisit = false,
+                preserveScrollOnReturn = false
+            )
+        )
+        // Still syncing or was never syncing -> no-op
+        assertFalse(
+            shouldReconcileEntryAfterLiveSync(
+                wasSyncingLive = false,
+                nowSyncingLive = false,
+                hasSyncFailure = false,
+                hasMessages = true,
+                hasUserManuallyScrolledThisVisit = false,
+                preserveScrollOnReturn = false
+            )
+        )
+        assertFalse(
+            shouldReconcileEntryAfterLiveSync(
+                wasSyncingLive = true,
+                nowSyncingLive = true,
+                hasSyncFailure = false,
+                hasMessages = true,
+                hasUserManuallyScrolledThisVisit = false,
+                preserveScrollOnReturn = false
+            )
+        )
+        // User scrolled manually or returning from subpage -> must NOT jump
+        assertFalse(
+            shouldReconcileEntryAfterLiveSync(
+                wasSyncingLive = true,
+                nowSyncingLive = false,
+                hasSyncFailure = false,
+                hasMessages = true,
+                hasUserManuallyScrolledThisVisit = true,
+                preserveScrollOnReturn = false
+            )
+        )
+        assertFalse(
+            shouldReconcileEntryAfterLiveSync(
+                wasSyncingLive = true,
+                nowSyncingLive = false,
+                hasSyncFailure = false,
+                hasMessages = true,
+                hasUserManuallyScrolledThisVisit = false,
+                preserveScrollOnReturn = true
+            )
+        )
+        // Sync failure or empty list -> skip
+        assertFalse(
+            shouldReconcileEntryAfterLiveSync(
+                wasSyncingLive = true,
+                nowSyncingLive = false,
+                hasSyncFailure = true,
+                hasMessages = true,
+                hasUserManuallyScrolledThisVisit = false,
+                preserveScrollOnReturn = false
+            )
+        )
+        assertFalse(
+            shouldReconcileEntryAfterLiveSync(
+                wasSyncingLive = true,
+                nowSyncingLive = false,
+                hasSyncFailure = false,
+                hasMessages = false,
+                hasUserManuallyScrolledThisVisit = false,
+                preserveScrollOnReturn = false
+            )
+        )
+    }
+
+    @Test
+    fun markdownEntryThresholdsKeepNormalReportsDeterministicAndProtectTorturePayloads() {
+        // Ordinary structured daily reports (e.g. 28 blocks, 12KB) must render deterministically on frame 0
+        assertFalse(shouldParseMarkdownAsync(contentLength = 12_000, isExport = false, isStreaming = false))
+        assertFalse(
+            shouldProgressivelyMountMarkdownBlocks(
+                blockCount = 28,
+                contentLength = 12_000,
+                isExport = false,
+                isStreaming = false
+            )
+        )
+        assertFalse(
+            shouldProgressivelyMountMarkdownBlocks(
+                blockCount = 56,
+                contentLength = 22_000,
+                isExport = false,
+                isStreaming = false
+            )
+        )
+        // 110KB torture payloads still engage off-main parsing and progressive mounting
+        assertTrue(shouldParseMarkdownAsync(contentLength = 110_000, isExport = false, isStreaming = false))
+        assertTrue(
+            shouldProgressivelyMountMarkdownBlocks(
+                blockCount = 90,
+                contentLength = 110_000,
+                isExport = false,
+                isStreaming = false
+            )
+        )
+        assertTrue(
+            shouldProgressivelyMountMarkdownBlocks(
+                blockCount = 12,
+                contentLength = 52_000,
+                isExport = false,
+                isStreaming = false
+            )
+        )
+        // Streaming and share export are always synchronous & fully mounted
+        assertFalse(shouldParseMarkdownAsync(contentLength = 110_000, isExport = true, isStreaming = false))
+        assertFalse(shouldParseMarkdownAsync(contentLength = 110_000, isExport = false, isStreaming = true))
+        assertFalse(
+            shouldProgressivelyMountMarkdownBlocks(
+                blockCount = 120,
+                contentLength = 110_000,
+                isExport = true,
+                isStreaming = false
+            )
+        )
+        assertFalse(
+            shouldProgressivelyMountMarkdownBlocks(
+                blockCount = 120,
+                contentLength = 110_000,
+                isExport = false,
+                isStreaming = true
             )
         )
     }
