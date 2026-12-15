@@ -362,20 +362,239 @@ private struct EquatableMarkdownBlock<Content: View>: View, Equatable {
     }
 }
 
+enum PluginCardAuthTarget: Equatable, Sendable {
+    case pluginAuth(plugin: String, provider: String, label: String)
+    case mcpOAuth(serverName: String, label: String)
+}
+
+enum PluginCardResolvedState: Equatable, Sendable {
+    case notInstalled
+    case installedReady(displayName: String?)
+    case installedDisabled(displayName: String?, blockedByOrg: Bool)
+    case installedNeedsAuth(displayName: String?, action: PluginCardAuthTarget?, reason: String?)
+}
+
+@MainActor
+final class PluginCardCatalogCache {
+    static let shared = PluginCardCatalogCache()
+
+    private struct CacheEntry {
+        let baseURL: String
+        let fetchedAt: Date
+        let response: CascadePluginsResponse
+    }
+
+    private let ttl: TimeInterval = 20
+    private var cache: CacheEntry?
+    private var inFlightBaseURL: String?
+    private var inFlightTask: Task<CascadePluginsResponse, Error>?
+
+    func fetch(baseURL: URL, forceRefresh: Bool = false) async throws -> CascadePluginsResponse {
+        let key = baseURL.absoluteString
+        if !forceRefresh,
+           let entry = cache,
+           entry.baseURL == key,
+           Date().timeIntervalSince(entry.fetchedAt) < ttl {
+            return entry.response
+        }
+        if !forceRefresh,
+           let existing = inFlightTask,
+           inFlightBaseURL == key {
+            return try await existing.value
+        }
+        let task = Task<CascadePluginsResponse, Error> {
+            try await APIClient.shared.fetchPlugins(baseURL: baseURL)
+        }
+        inFlightBaseURL = key
+        inFlightTask = task
+        do {
+            let resp = try await task.value
+            if inFlightBaseURL == key {
+                cache = CacheEntry(baseURL: key, fetchedAt: Date(), response: resp)
+                inFlightTask = nil
+                inFlightBaseURL = nil
+            }
+            return resp
+        } catch {
+            if inFlightBaseURL == key {
+                inFlightTask = nil
+                inFlightBaseURL = nil
+            }
+            throw error
+        }
+    }
+
+    func invalidate() {
+        cache = nil
+        inFlightTask?.cancel()
+        inFlightTask = nil
+        inFlightBaseURL = nil
+    }
+
+    static func resolveState(catalogId: String, from response: CascadePluginsResponse) -> PluginCardResolvedState {
+        let normalizedTarget = catalogId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalizedTarget.isEmpty else { return .notInstalled }
+
+        let targetSlug = lastSegment(normalizedTarget)
+        let targetIsSkill = normalizedTarget.contains("/skill/")
+        let targetIsPlugin = normalizedTarget.contains("/plugin/")
+
+        // 1. Exact catalogId / id match first, then kind-aware slug match.
+        var matched: CascadePluginItem?
+        for item in response.plugins {
+            let itemCatalog = (item.catalogId ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let itemId = item.id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if (!itemCatalog.isEmpty && itemCatalog == normalizedTarget) || itemId == normalizedTarget {
+                matched = item
+                break
+            }
+        }
+        if matched == nil && !targetSlug.isEmpty {
+            for item in response.plugins {
+                let kindLower = (item.kind ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if targetIsSkill && kindLower != "skill" { continue }
+                if targetIsPlugin && kindLower == "skill" { continue }
+
+                let itemCatalogSlug = lastSegment((item.catalogId ?? "").lowercased())
+                let itemIdSlug = lastSegment(item.id.lowercased())
+                let itemNameLower = item.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if itemCatalogSlug == targetSlug || itemIdSlug == targetSlug || itemNameLower == targetSlug {
+                    matched = item
+                    break
+                }
+            }
+        }
+
+        guard let plugin = matched, plugin.installed else {
+            return .notInstalled
+        }
+
+        let displayName = plugin.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveDisplayName = displayName.isEmpty ? nil : displayName
+
+        if plugin.blockedByOrgPolicy {
+            return .installedDisabled(displayName: effectiveDisplayName, blockedByOrg: true)
+        }
+        if !plugin.enabled {
+            return .installedDisabled(displayName: effectiveDisplayName, blockedByOrg: false)
+        }
+
+        // 2. Check Gateway-enriched authStatus (covers both ListPluginAuthProviders and plugin MCP OAuth).
+        let authStatus = (plugin.authStatus ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if authStatus == "needs_auth" {
+            let label = effectiveDisplayName ?? (targetSlug.isEmpty ? catalogId : targetSlug)
+            let actionKind = (plugin.authAction ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let authTarget: PluginCardAuthTarget?
+            if actionKind == "mcp_oauth",
+               let srv = plugin.authMcpServer?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !srv.isEmpty {
+                authTarget = .mcpOAuth(serverName: srv, label: label)
+            } else if actionKind == "plugin_auth" {
+                let pKey = (plugin.authPlugin?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? plugin.id
+                let provKey = (plugin.authProvider?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? pKey
+                authTarget = .pluginAuth(plugin: pKey, provider: provKey, label: label)
+            } else {
+                authTarget = nil
+            }
+            let reason = plugin.authReason?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return .installedNeedsAuth(
+                displayName: effectiveDisplayName,
+                action: authTarget,
+                reason: (reason?.isEmpty == false) ? reason : nil
+            )
+        }
+
+        // 3. Backward-compatible fallback for older gateways (<= v1.3.5) that omit plugin.authStatus.
+        let pluginKeys: Set<String> = Set([
+            plugin.id.lowercased(),
+            lastSegment(plugin.id.lowercased()),
+            (plugin.catalogId ?? "").lowercased(),
+            lastSegment((plugin.catalogId ?? "").lowercased()),
+            plugin.name.lowercased(),
+            targetSlug,
+        ].filter { !$0.isEmpty })
+
+        for prov in response.providers {
+            let pvPlugin = prov.plugin.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let pvPrefix = prov.id.split(separator: ":").first.map(String.init)?.lowercased() ?? ""
+            let matches = (!pvPlugin.isEmpty && pluginKeys.contains(pvPlugin)) || (!pvPrefix.isEmpty && pluginKeys.contains(pvPrefix))
+            if matches && (prov.needsAuth || !prov.signedIn) {
+                let pKey = prov.plugin.isEmpty ? plugin.id : prov.plugin
+                let provKey = prov.provider.isEmpty ? prov.id : prov.provider
+                let label = prov.name.isEmpty ? (effectiveDisplayName ?? pKey) : prov.name
+                let reason = prov.needsAuthReason?.trimmingCharacters(in: .whitespacesAndNewlines)
+                return .installedNeedsAuth(
+                    displayName: effectiveDisplayName,
+                    action: .pluginAuth(plugin: pKey, provider: provKey, label: label),
+                    reason: (reason?.isEmpty == false) ? reason : nil
+                )
+            }
+        }
+
+        return .installedReady(displayName: effectiveDisplayName)
+    }
+
+    private static func lastSegment(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: "/\\ "))
+        guard !trimmed.isEmpty else { return "" }
+        if let idx = trimmed.lastIndex(where: { $0 == "/" || $0 == "\\" }) {
+            return String(trimmed[trimmed.index(after: idx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return trimmed
+    }
+}
+
+private struct PluginCardOAuthContext: Identifiable {
+    let id = UUID()
+    let title: String
+    let authUrl: String
+    let isLoopbackCallback: Bool
+    let mcpServerName: String?
+}
+
 private struct PluginCardBlockView: View {
     let catalogId: String
     let conversationId: String?
 
     @State private var isInstalling = false
-    @State private var isInstalled = false
+    @State private var isStartingAuth = false
+    @State private var resolvedState: PluginCardResolvedState = .notInstalled
     @State private var statusText: String? = nil
+    @State private var oauthContext: PluginCardOAuthContext? = nil
+
+    private var accentColor: Color {
+        switch resolvedState {
+        case .notInstalled: return .blue
+        case .installedReady: return .green
+        case .installedNeedsAuth: return .orange
+        case .installedDisabled(_, let blockedByOrg): return blockedByOrg ? .orange : .secondary
+        }
+    }
+
+    private var defaultSubtitle: String {
+        switch resolvedState {
+        case .notInstalled:
+            return String(localized: "来自插件市场，安装后自动续聊恢复任务。")
+        case .installedReady:
+            return String(localized: "插件已安装并就绪。")
+        case .installedDisabled(_, let blockedByOrg):
+            return blockedByOrg
+                ? String(localized: "该插件已被组织策略禁用。")
+                : String(localized: "插件已安装但已禁用，请前往插件管理启用。")
+        case .installedNeedsAuth(_, _, let reason):
+            if let reason, !reason.isEmpty {
+                return reason
+            }
+            return String(localized: "插件已安装，需完成账号授权后方可使用。")
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "puzzlepiece.extension.fill")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.blue)
+                    .foregroundColor(accentColor)
 
                 Text(catalogId)
                     .font(.system(size: 13.5, weight: .bold, design: .monospaced))
@@ -384,36 +603,146 @@ private struct PluginCardBlockView: View {
 
                 Spacer()
 
-                if isInstalled {
-                    Label("已安装", systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.green)
-                } else {
-                    Button(action: install) {
-                        if isInstalling {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Text("一键安装")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(isInstalling)
-                }
+                actionView
             }
 
-            Text(statusText ?? String(localized: "来自插件市场，安装后自动续聊恢复任务。"))
+            Text(statusText ?? defaultSubtitle)
                 .font(.system(size: 12))
                 .foregroundColor(.secondary)
         }
         .padding(12)
-        .background(Color.blue.opacity(0.08))
+        .background(accentColor.opacity(0.08))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.blue.opacity(0.25), lineWidth: 0.8)
+                .stroke(accentColor.opacity(0.28), lineWidth: 0.8)
         )
+        .task(id: catalogId) {
+            await refreshPluginStatus(forceRefresh: false)
+        }
+        .sheet(item: $oauthContext) { ctx in
+            OAuthHybridSheet(
+                title: ctx.title,
+                authUrl: ctx.authUrl,
+                isLoopbackCallback: ctx.isLoopbackCallback,
+                mcpServerName: ctx.mcpServerName,
+                onCompleted: {
+                    Task {
+                        statusText = nil
+                        PluginCardCatalogCache.shared.invalidate()
+                        await refreshPluginStatus(forceRefresh: true)
+                    }
+                }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var actionView: some View {
+        switch resolvedState {
+        case .installedReady:
+            Label("已安装", systemImage: "checkmark.circle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.green)
+
+        case .installedDisabled(_, let blockedByOrg):
+            Label(blockedByOrg ? "组织禁用" : "已禁用", systemImage: blockedByOrg ? "lock.fill" : "pause.circle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(blockedByOrg ? .orange : .secondary)
+
+        case .installedNeedsAuth(_, let action, _):
+            if let action {
+                Button(action: { startAuth(action) }) {
+                    if isStartingAuth {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text("去授权登录")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+                .controlSize(.small)
+                .disabled(isStartingAuth)
+            } else {
+                Label("待登录", systemImage: "person.badge.key.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.orange)
+            }
+
+        case .notInstalled:
+            Button(action: install) {
+                if isInstalling {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text("一键安装")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .disabled(isInstalling)
+        }
+    }
+
+    private func refreshPluginStatus(forceRefresh: Bool) async {
+        guard let baseURL = AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL else { return }
+        guard let resp = try? await PluginCardCatalogCache.shared.fetch(baseURL: baseURL, forceRefresh: forceRefresh) else {
+            return
+        }
+        let nextState = PluginCardCatalogCache.resolveState(catalogId: catalogId, from: resp)
+        resolvedState = nextState
+        if case .installedNeedsAuth = nextState {
+            statusText = nil
+        }
+    }
+
+    private func startAuth(_ target: PluginCardAuthTarget) {
+        guard let baseURL = AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL else {
+            statusText = String(localized: "未连接网关")
+            return
+        }
+        isStartingAuth = true
+        statusText = nil
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        Task {
+            defer { isStartingAuth = false }
+            do {
+                switch target {
+                case .pluginAuth(let plugin, let provider, let label):
+                    let resp = try await APIClient.shared.startPluginAuthSignIn(
+                        plugin: plugin,
+                        provider: provider,
+                        baseURL: baseURL
+                    )
+                    if let authUrl = resp.authUrl?.trimmingCharacters(in: .whitespacesAndNewlines), !authUrl.isEmpty {
+                        oauthContext = PluginCardOAuthContext(
+                            title: label,
+                            authUrl: authUrl,
+                            isLoopbackCallback: resp.isLoopbackCallback ?? false,
+                            mcpServerName: nil
+                        )
+                    } else {
+                        statusText = String(localized: "未获取到授权链接，请前往插件管理或电脑端完成登录。")
+                    }
+
+                case .mcpOAuth(let serverName, let label):
+                    let resp = try await APIClient.shared.startMcpOAuth(serverName: serverName, baseURL: baseURL)
+                    if let authUrl = resp.authUrl?.trimmingCharacters(in: .whitespacesAndNewlines), !authUrl.isEmpty {
+                        oauthContext = PluginCardOAuthContext(
+                            title: label,
+                            authUrl: authUrl,
+                            isLoopbackCallback: resp.isLoopbackCallback ?? false,
+                            mcpServerName: serverName
+                        )
+                    } else {
+                        statusText = String(localized: "未获取到授权链接，请前往插件管理或电脑端完成登录。")
+                    }
+                }
+            } catch {
+                statusText = error.localizedDescription
+            }
+        }
     }
 
     private func install() {
@@ -432,9 +761,11 @@ private struct PluginCardBlockView: View {
                     baseURL: baseURL
                 )
                 if resp.isSuccess {
-                    isInstalled = true
+                    PluginCardCatalogCache.shared.invalidate()
+                    resolvedState = .installedReady(displayName: nil)
                     statusText = resp.resumed == true ? String(localized: "插件已安装，已自动续接当前对话。") : String(localized: "插件安装成功。")
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    await refreshPluginStatus(forceRefresh: true)
                 } else {
                     let msg = resp.message?.trimmingCharacters(in: .whitespacesAndNewlines)
                     statusText = String(localized: "安装失败: \((msg?.isEmpty == false ? msg! : String(localized: "安装插件失败")))")

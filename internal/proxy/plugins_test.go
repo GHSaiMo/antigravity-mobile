@@ -472,3 +472,121 @@ func TestFetchInstalledPluginIDSetMatchesInstalledFrom(t *testing.T) {
 		t.Errorf("expected uninstalled item to remain installed=false, got %+v", got)
 	}
 }
+
+func TestHandleGetPluginsEnrichesAuthStatusFromProvidersAndMcpStates(t *testing.T) {
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllPlugins"):
+			_, _ = w.Write([]byte(`{
+				"plugins": [
+					{
+						"id": "cloudflare",
+						"name": "cloudflare",
+						"displayName": "Cloudflare",
+						"path": "/Users/test/.gemini/config/plugins/cloudflare",
+						"installedFrom": {"id": "antigravity-plugins-partners/plugin/cloudflare"}
+					},
+					{
+						"id": "gmail",
+						"name": "gmail",
+						"displayName": "Gmail",
+						"installedFrom": {"id": "antigravity-plugins-official/plugin/gmail"}
+					},
+					{
+						"id": "notion",
+						"name": "notion",
+						"displayName": "Notion",
+						"installedFrom": {"id": "antigravity-plugins-partners/plugin/notion"}
+					},
+					{
+						"id": "linear",
+						"name": "linear",
+						"displayName": "Linear",
+						"installedFrom": {"id": "antigravity-plugins-partners/plugin/linear"}
+					}
+				]
+			}`))
+		case strings.HasSuffix(r.URL.Path, "/GetSidecars"):
+			_, _ = w.Write([]byte(`{"sidecars":[]}`))
+		case strings.HasSuffix(r.URL.Path, "/ListPluginAuthProviders"):
+			_, _ = w.Write([]byte(`{
+				"providers": [
+					{
+						"plugin": "gmail",
+						"provider": "google",
+						"connected": false,
+						"needsAuth": true,
+						"needsAuthReason": "Sign in to Google to use Gmail tools"
+					},
+					{
+						"plugin": "notion",
+						"provider": "notion",
+						"connected": true,
+						"identity": "alice@example.com"
+					}
+				]
+			}`))
+		case strings.HasSuffix(r.URL.Path, "/GetMcpServerStates"):
+			_, _ = w.Write([]byte(`{
+				"states": [
+					{
+						"spec": {"serverName": "cloudflare_cloudflare", "pluginName": "cloudflare"},
+						"status": "MCP_SERVER_STATUS_NEEDS_AUTH",
+						"authUrl": "https://dash.cloudflare.com/oauth2/auth",
+						"error": "OAuth authentication required"
+					},
+					{
+						"spec": {"serverName": "linear_linear", "pluginName": "linear", "disabled": true},
+						"status": "MCP_SERVER_STATUS_DISABLED",
+						"authUrl": "https://linear.app/oauth/authorize"
+					}
+				]
+			}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/gateway/plugins", nil)
+	rec := httptest.NewRecorder()
+	p.HandleGetPlugins(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp PluginListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response failed: %v", err)
+	}
+	byID := make(map[string]PluginItem, len(resp.Plugins))
+	for _, pl := range resp.Plugins {
+		byID[pl.ID] = pl
+	}
+
+	cf := byID["cloudflare"]
+	if cf.AuthStatus != "needs_auth" || cf.AuthAction != "mcp_oauth" || cf.AuthMcpServer != "cloudflare_cloudflare" {
+		t.Errorf("cloudflare auth enrichment mismatch: %+v", cf)
+	}
+	if cf.CatalogID != "antigravity-plugins-partners/plugin/cloudflare" {
+		t.Errorf("cloudflare catalogId mismatch: %q", cf.CatalogID)
+	}
+
+	gm := byID["gmail"]
+	if gm.AuthStatus != "needs_auth" || gm.AuthAction != "plugin_auth" || gm.AuthPlugin != "gmail" || gm.AuthProvider != "google" {
+		t.Errorf("gmail auth enrichment mismatch: %+v", gm)
+	}
+	if gm.AuthReason != "Sign in to Google to use Gmail tools" {
+		t.Errorf("gmail authReason mismatch: %q", gm.AuthReason)
+	}
+
+	nt := byID["notion"]
+	if nt.AuthStatus != "signed_in" || nt.AuthAction != "" || len(nt.Accounts) != 1 || nt.Accounts[0] != "alice@example.com" {
+		t.Errorf("notion signed-in enrichment mismatch: %+v", nt)
+	}
+
+	ln := byID["linear"]
+	if ln.AuthStatus != "" || ln.AuthAction != "" {
+		t.Errorf("disabled MCP server must not mark linear as needs_auth: %+v", ln)
+	}
+}

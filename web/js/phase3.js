@@ -893,7 +893,11 @@
                   title: `MCP OAuth · ${serverName}`,
                   startResponse: d,
                   mcpServerName: serverName,
-                  onCompleted: () => this.renderToolsTab(true),
+                  onCompleted: () => {
+                    window.invalidatePluginCardCache?.();
+                    window.hydratePluginCards?.(true);
+                    this.renderToolsTab(true);
+                  },
                 });
               } else {
                 showToast?.(d.error || tr("服务器未返回授权链接，请稍后重试"), 2800);
@@ -1171,7 +1175,11 @@
                 window.Phase4?.openOAuthHybrid?.({
                   title: typeof t === "function" ? t(`${pv.name || provider} 登录`) : `${pv.name || provider} 登录`,
                   startResponse: d,
-                  onCompleted: () => this.renderToolsTab(false),
+                  onCompleted: () => {
+                    window.invalidatePluginCardCache?.();
+                    window.hydratePluginCards?.(true);
+                    this.renderToolsTab(false);
+                  },
                 });
               } else {
                 showToast?.(d.error || (typeof t === "function" ? t("服务器未返回授权链接，请稍后重试") : "服务器未返回授权链接，请稍后重试"), 2800);
@@ -1195,6 +1203,8 @@
                 return;
               }
               showToast?.(typeof t === "function" ? t("已退出登录") : "已退出登录");
+              window.invalidatePluginCardCache?.();
+              window.hydratePluginCards?.(true);
               this.renderToolsTab(false);
             });
           });
@@ -1230,6 +1240,8 @@
               });
               if (r.ok) {
                 showToast?.(typeof t === "function" ? t("插件已卸载") : "插件已卸载");
+                window.invalidatePluginCardCache?.();
+                window.hydratePluginCards?.(true);
                 this.renderToolsTab(false);
               } else {
                 showToast?.(typeof t === "function" ? t("卸载失败") : "卸载失败");

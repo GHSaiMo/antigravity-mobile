@@ -3241,7 +3241,15 @@
     "可按住 转文字": "Tahan untuk imlak",
     "正在转文字，松手完成 · 上滑取消": "Mengimlak · Lepas untuk selesai · Leret atas untuk batal",
     "松手取消本次语音": "Lepas untuk batal imlak",
-    "语音输入": "Input Suara"
+    "语音输入": "Input Suara",
+    "去授权登录": "Log masuk",
+    "已禁用": "Dilumpuhkan",
+    "组织禁用": "Disekat org",
+    "插件已安装，需完成账号授权后方可使用。": "Pemalam dipasang. Log masuk untuk membenarkan akaun anda sebelum digunakan.",
+    "插件已安装并就绪。": "Pemalam dipasang dan sedia digunakan.",
+    "插件已安装但已禁用，请前往插件管理启用。": "Pemalam dipasang tetapi dilumpuhkan. Dayakannya dalam Pengurus Pemalam.",
+    "未获取到授权链接，请前往插件管理或电脑端完成登录。": "Pautan pengesahan tidak tersedia. Sila log masuk melalui Pengurus Pemalam atau di desktop.",
+    "该插件已被组织策略禁用。": "Pemalam ini dilumpuhkan oleh dasar organisasi anda."
   },
   "rules": [
     [

@@ -25,6 +25,11 @@ type PluginItem struct {
 	Kind               string   `json:"kind,omitempty"`
 	Icon               string   `json:"icon,omitempty"`
 	AuthStatus         string   `json:"authStatus,omitempty"`
+	AuthAction         string   `json:"authAction,omitempty"`
+	AuthPlugin         string   `json:"authPlugin,omitempty"`
+	AuthProvider       string   `json:"authProvider,omitempty"`
+	AuthMcpServer      string   `json:"authMcpServer,omitempty"`
+	AuthReason         string   `json:"authReason,omitempty"`
 	Accounts           []string `json:"accounts,omitempty"`
 }
 
@@ -136,12 +141,12 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var (
-		scBody, allPluginsBody, authProvidersBody, grantsBody []byte
-		okSc, okAll, okAuth, okGrants                         bool
-		adminCtrl                                             AdminControlsSnapshot
-		wg                                                    sync.WaitGroup
+		scBody, allPluginsBody, authProvidersBody, grantsBody, mcpStatesBody []byte
+		okSc, okAll, okAuth, okGrants, okMcp                                 bool
+		adminCtrl                                                            AdminControlsSnapshot
+		wg                                                                   sync.WaitGroup
 	)
-	wg.Add(5)
+	wg.Add(6)
 	safeGo("plugins.getSidecars", func() {
 		defer wg.Done()
 		scBody, okSc = fetchUpstreamJSON("GetSidecars")
@@ -157,6 +162,10 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 	safeGo("plugins.listPermissionGrants", func() {
 		defer wg.Done()
 		grantsBody, okGrants = fetchUpstreamJSON("ListPluginPermissionGrants")
+	})
+	safeGo("plugins.getMcpServerStates", func() {
+		defer wg.Done()
+		mcpStatesBody, okMcp = fetchUpstreamJSON("GetMcpServerStates")
 	})
 	safeGo("plugins.fetchAdminControls", func() {
 		defer wg.Done()
@@ -196,6 +205,7 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Parse GetAllPlugins
+	var pluginExtraKeys []map[string]bool
 	if okAll {
 		body := allPluginsBody
 		var raw struct {
@@ -330,6 +340,7 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 					BlockedByOrgPolicy: blockedByOrg,
 					Kind:               kind,
 				})
+				pluginExtraKeys = append(pluginExtraKeys, buildPluginKeySet(pid, catalogID, pl.Name, displayName, pl.Path))
 			}
 		}
 	}
@@ -475,8 +486,194 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if len(resp.Plugins) > 0 {
+		enrichPluginAuthStatus(resp.Plugins, pluginExtraKeys, resp.Providers, mcpStatesBody, okMcp)
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func pluginBaseSegment(raw string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/\\")
+	if trimmed == "" {
+		return ""
+	}
+	if idx := strings.LastIndexAny(trimmed, "/\\"); idx >= 0 {
+		return strings.TrimSpace(trimmed[idx+1:])
+	}
+	return trimmed
+}
+
+func buildPluginKeySet(id, catalogID, rawName, displayName, pluginPath string) map[string]bool {
+	keys := make(map[string]bool, 8)
+	add := func(v string) {
+		if k := strings.ToLower(strings.TrimSpace(v)); k != "" {
+			keys[k] = true
+		}
+	}
+	add(id)
+	add(pluginBaseSegment(id))
+	add(catalogID)
+	add(pluginBaseSegment(catalogID))
+	add(rawName)
+	add(displayName)
+	add(pluginBaseSegment(pluginPath))
+	return keys
+}
+
+func appendUniqueString(dst []string, val string) []string {
+	val = strings.TrimSpace(val)
+	if val == "" {
+		return dst
+	}
+	for _, existing := range dst {
+		if strings.EqualFold(existing, val) {
+			return dst
+		}
+	}
+	return append(dst, val)
+}
+
+// enrichPluginAuthStatus aggregates plugin-level auth providers (ListPluginAuthProviders)
+// and plugin-managed MCP OAuth states (GetMcpServerStates, e.g. Cloudflare MCP) onto each
+// PluginItem so clients rendering <plugin-card> or plugin rows can distinguish installed+ready
+// plugins from installed plugins awaiting OAuth sign-in.
+func enrichPluginAuthStatus(plugins []PluginItem, keySets []map[string]bool, providers []PluginAuthProvider, mcpBody []byte, okMcp bool) {
+	if len(plugins) == 0 {
+		return
+	}
+	if len(keySets) != len(plugins) {
+		keySets = make([]map[string]bool, len(plugins))
+		for i, pl := range plugins {
+			keySets[i] = buildPluginKeySet(pl.ID, pl.CatalogID, pl.Name, pl.Name, "")
+		}
+	}
+
+	// 1. Fold ListPluginAuthProviders into matching plugins.
+	for _, pv := range providers {
+		pvPlugin := strings.ToLower(strings.TrimSpace(pv.Plugin))
+		if pvPlugin == "" {
+			if idx := strings.Index(pv.ID, ":"); idx > 0 {
+				pvPlugin = strings.ToLower(strings.TrimSpace(pv.ID[:idx]))
+			} else {
+				pvPlugin = strings.ToLower(strings.TrimSpace(pv.ID))
+			}
+		}
+		if pvPlugin == "" {
+			continue
+		}
+		for i := range plugins {
+			if !keySets[i][pvPlugin] {
+				continue
+			}
+			if pv.Identity != "" {
+				plugins[i].Accounts = appendUniqueString(plugins[i].Accounts, pv.Identity)
+			}
+			for _, acc := range pv.Accounts {
+				if acc.Identity != "" {
+					plugins[i].Accounts = appendUniqueString(plugins[i].Accounts, acc.Identity)
+				}
+			}
+			needsAuth := pv.NeedsAuth || !pv.SignedIn
+			if needsAuth {
+				plugins[i].AuthStatus = "needs_auth"
+				if plugins[i].AuthAction == "" {
+					plugins[i].AuthAction = "plugin_auth"
+					plugins[i].AuthPlugin = firstNonEmpty(strings.TrimSpace(pv.Plugin), plugins[i].ID)
+					plugins[i].AuthProvider = firstNonEmpty(strings.TrimSpace(pv.Provider), strings.TrimSpace(pv.ID))
+					plugins[i].AuthReason = firstNonEmpty(strings.TrimSpace(pv.NeedsAuthReason), strings.TrimSpace(pv.LastSignInError))
+				}
+			} else if plugins[i].AuthStatus == "" {
+				plugins[i].AuthStatus = "signed_in"
+			}
+		}
+	}
+
+	// 2. Fold GetMcpServerStates for plugin-bundled MCP servers (e.g. cloudflare_cloudflare).
+	if !okMcp || len(mcpBody) <= 2 {
+		return
+	}
+	var rawMcp struct {
+		States []struct {
+			Spec struct {
+				ServerName         string `json:"serverName"`
+				Disabled           bool   `json:"disabled"`
+				PluginName         string `json:"pluginName"`
+				PluginAuthProvider string `json:"pluginAuthProvider"`
+			} `json:"spec"`
+			Status            string `json:"status"`
+			Error             string `json:"error"`
+			AuthURL           string `json:"authUrl"`
+			HasAuthToken      bool   `json:"hasAuthToken"`
+			NeedsPluginSignIn bool   `json:"needsPluginSignIn"`
+		} `json:"states"`
+	}
+	if json.Unmarshal(mcpBody, &rawMcp) != nil {
+		return
+	}
+	for _, s := range rawMcp.States {
+		upperStatus := strings.ToUpper(strings.TrimSpace(s.Status))
+		if s.Spec.Disabled || upperStatus == "MCP_SERVER_STATUS_DISABLED" || strings.Contains(upperStatus, "DISABLED_BY_ADMIN") {
+			continue
+		}
+		pluginName := strings.ToLower(strings.TrimSpace(s.Spec.PluginName))
+		serverName := strings.TrimSpace(s.Spec.ServerName)
+		serverLower := strings.ToLower(serverName)
+		if pluginName == "" && serverLower == "" {
+			continue
+		}
+
+		matchedIdx := -1
+		for i := range plugins {
+			if pluginName != "" {
+				if keySets[i][pluginName] {
+					matchedIdx = i
+					break
+				}
+			} else {
+				for k := range keySets[i] {
+					if serverLower == k+"_"+k {
+						matchedIdx = i
+						break
+					}
+				}
+				if matchedIdx >= 0 {
+					break
+				}
+			}
+		}
+		if matchedIdx < 0 {
+			continue
+		}
+
+		mcpNeedsAuth := s.NeedsPluginSignIn || strings.TrimSpace(s.AuthURL) != "" || strings.Contains(upperStatus, "NEEDS_AUTH")
+		if mcpNeedsAuth {
+			plugins[matchedIdx].AuthStatus = "needs_auth"
+			if plugins[matchedIdx].AuthAction == "" {
+				if s.NeedsPluginSignIn {
+					if prov := strings.TrimSpace(s.Spec.PluginAuthProvider); prov != "" {
+						plugins[matchedIdx].AuthAction = "plugin_auth"
+						plugins[matchedIdx].AuthPlugin = firstNonEmpty(strings.TrimSpace(s.Spec.PluginName), plugins[matchedIdx].ID)
+						plugins[matchedIdx].AuthProvider = prov
+						plugins[matchedIdx].AuthReason = strings.TrimSpace(s.Error)
+					} else if strings.TrimSpace(s.AuthURL) != "" && serverName != "" {
+						plugins[matchedIdx].AuthAction = "mcp_oauth"
+						plugins[matchedIdx].AuthMcpServer = serverName
+						plugins[matchedIdx].AuthReason = strings.TrimSpace(s.Error)
+					} else if plugins[matchedIdx].AuthReason == "" {
+						plugins[matchedIdx].AuthReason = strings.TrimSpace(s.Error)
+					}
+				} else if serverName != "" {
+					plugins[matchedIdx].AuthAction = "mcp_oauth"
+					plugins[matchedIdx].AuthMcpServer = serverName
+					plugins[matchedIdx].AuthReason = strings.TrimSpace(s.Error)
+				}
+			}
+		} else if s.HasAuthToken && plugins[matchedIdx].AuthStatus == "" {
+			plugins[matchedIdx].AuthStatus = "signed_in"
+		}
+	}
 }
 
 type PayloadPluginsResp = PluginListResponse

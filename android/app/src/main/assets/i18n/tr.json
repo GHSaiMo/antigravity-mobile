@@ -3285,5 +3285,13 @@
   "可按住 转文字": "Dikte için basılı tutun",
   "正在转文字，松手完成 · 上滑取消": "Dikte ediliyor · Bırak bitir · İptal için yukarı kaydır",
   "松手取消本次语音": "İptal etmek için bırakın",
-  "语音输入": "Sesli Giriş"
+  "语音输入": "Sesli Giriş",
+  "去授权登录": "Giriş yap",
+  "已禁用": "Devre dışı",
+  "组织禁用": "Kuruluşça engelli",
+  "插件已安装，需完成账号授权后方可使用。": "Eklenti yüklendi. Kullanmadan önce hesabınızı yetkilendirmek için giriş yapın.",
+  "插件已安装并就绪。": "Eklenti yüklendi ve kullanıma hazır.",
+  "插件已安装但已禁用，请前往插件管理启用。": "Eklenti yüklü ancak devre dışı. Eklenti Yöneticisi'nden etkinleştirin.",
+  "未获取到授权链接，请前往插件管理或电脑端完成登录。": "Yetkilendirme bağlantısı alınamadı. Lütfen Eklenti Yöneticisi veya masaüstünden giriş yapın.",
+  "该插件已被组织策略禁用。": "Bu eklenti kuruluşunuzun politikası tarafından devre dışı bırakıldı."
 }

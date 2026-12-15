@@ -207,6 +207,7 @@ public struct McpSkillsSheet: View {
                     isLoopbackCallback: ctx.isLoopbackCallback,
                     mcpServerName: ctx.mcpServerName,
                     onCompleted: {
+                        PluginCardCatalogCache.shared.invalidate()
                         Task { await loadData() }
                     }
                 )
@@ -1304,6 +1305,7 @@ public struct McpSkillsSheet: View {
             defer { deletingPluginIds.remove(plugin.id) }
             do {
                 try await APIClient.shared.deletePlugin(pluginId: plugin.id, baseURL: url)
+                PluginCardCatalogCache.shared.invalidate()
                 plugins.removeAll { $0.id == plugin.id }
                 if hasLoadedMarketplace || !marketplaceItems.isEmpty {
                     await loadMarketplace(query: searchText)
@@ -1355,6 +1357,7 @@ public struct McpSkillsSheet: View {
             defer { busyAuthKeys.remove(provider.id) }
             do {
                 try await APIClient.shared.signOutPluginAuth(plugin: pluginKey, provider: providerKey, accountId: accountId, baseURL: url)
+                PluginCardCatalogCache.shared.invalidate()
                 await loadData()
                 showNoticeToast(String(localized: "已退出 \(provider.name)"))
             } catch {
@@ -1433,6 +1436,7 @@ public struct McpSkillsSheet: View {
                     return
                 }
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
+                PluginCardCatalogCache.shared.invalidate()
                 if let refreshed = try? await APIClient.shared.fetchPlugins(baseURL: url) {
                     self.plugins = refreshed.plugins
                     self.pluginProviders = refreshed.providers

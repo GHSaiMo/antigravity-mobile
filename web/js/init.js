@@ -72,6 +72,10 @@ function initApp() {
       if (pluginId && typeof window.installPluginFromCard === "function") {
         window.installPluginFromCard(pluginId);
       }
+    } else if (action === "auth-plugin-card") {
+      if (typeof window.authPluginFromCard === "function") {
+        window.authPluginFromCard(btn);
+      }
     } else if (action === "remove-pending-image") {
       if (btn.dataset.id && typeof removePendingImage === "function") {
         removePendingImage(btn.dataset.id);

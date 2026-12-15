@@ -860,7 +860,10 @@ fun McpSkillsSheet(
                                                     onClick = {
                                                         scope.launch {
                                                             apiClient.signOutPluginAuthProvider(prov.effectivePlugin, prov.effectiveProvider)
-                                                                .onSuccess { loadData() }
+                                                                .onSuccess {
+                                                                    PluginCardCatalogCache.invalidate()
+                                                                    loadData()
+                                                                }
                                                         }
                                                     },
                                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
@@ -1031,6 +1034,7 @@ fun McpSkillsSheet(
                                         scope.launch {
                                             installingPluginIds.add(pid)
                                             apiClient.installPlugin(pid, currentConversationId, autoResume = true)
+                                                .onSuccess { PluginCardCatalogCache.invalidate() }
                                                 .onFailure {
                                                     Toast.makeText(context, it.message ?: "安装插件失败".loc, Toast.LENGTH_SHORT).show()
                                                 }
@@ -1152,6 +1156,7 @@ fun McpSkillsSheet(
                                                     installingPluginIds.add(item.id)
                                                     val res = apiClient.installPlugin(item.id, null, autoResume = false)
                                                     res.onSuccess {
+                                                        PluginCardCatalogCache.invalidate()
                                                         Toast.makeText(context, "插件安装成功。".loc, Toast.LENGTH_SHORT).show()
                                                         apiClient.fetchPluginsCatalog().onSuccess {
                                                             plugins = it.plugins
@@ -2148,6 +2153,7 @@ fun McpSkillsSheet(
                         pendingUninstallPlugin = null
                         scope.launch {
                             apiClient.deletePlugin(pid).onSuccess {
+                                PluginCardCatalogCache.invalidate()
                                 Toast.makeText(context, "插件已卸载".loc, Toast.LENGTH_SHORT).show()
                                 loadData()
                                 val q = searchText.trim()
@@ -2180,7 +2186,10 @@ fun McpSkillsSheet(
                 oauthDialogResponse = null
                 oauthDialogMcpServer = null
             },
-            onCompleted = { loadData() }
+            onCompleted = {
+                PluginCardCatalogCache.invalidate()
+                loadData()
+            }
         )
     }
 }

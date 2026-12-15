@@ -33,9 +33,21 @@ import androidx.compose.material.icons.filled.Report
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.antigravity.mobile.data.model.CascadePluginItem
+import com.antigravity.mobile.data.model.CascadePluginsResponse
+import com.antigravity.mobile.data.model.OAuthStartResponse
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.PreferencesManager
+import com.antigravity.mobile.data.service.startMcpOAuthSignIn
+import com.antigravity.mobile.data.service.startPluginAuthSignIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -912,6 +924,182 @@ internal fun CarouselBlockView(
     }
 }
 
+internal sealed interface PluginCardAuthTarget {
+    val label: String
+
+    data class PluginAuth(
+        val plugin: String,
+        val provider: String,
+        override val label: String
+    ) : PluginCardAuthTarget
+
+    data class McpOAuth(
+        val serverName: String,
+        override val label: String
+    ) : PluginCardAuthTarget
+}
+
+internal sealed interface PluginCardResolvedState {
+    data object NotInstalled : PluginCardResolvedState
+    data class InstalledReady(val displayName: String?) : PluginCardResolvedState
+    data class InstalledDisabled(val displayName: String?, val blockedByOrg: Boolean) : PluginCardResolvedState
+    data class InstalledNeedsAuth(
+        val displayName: String?,
+        val action: PluginCardAuthTarget?,
+        val reason: String?
+    ) : PluginCardResolvedState
+}
+
+internal object PluginCardCatalogCache {
+    private const val TTL_MS = 20_000L
+
+    private data class Entry(
+        val baseUrl: String,
+        val fetchedAtMs: Long,
+        val response: CascadePluginsResponse
+    )
+
+    private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+    private var cached: Entry? = null
+    private var inFlightBaseUrl: String? = null
+    private var inFlight: Deferred<Result<CascadePluginsResponse>>? = null
+
+    suspend fun fetch(client: ApiClient, forceRefresh: Boolean = false): Result<CascadePluginsResponse> {
+        val baseKey = client.currentBaseUrl.orEmpty()
+        if (baseKey.isBlank()) {
+            return Result.failure(IllegalStateException("未配置网关地址"))
+        }
+        val now = System.currentTimeMillis()
+        val deferred: Deferred<Result<CascadePluginsResponse>> = mutex.withLock {
+            val cur = cached
+            if (!forceRefresh && cur != null && cur.baseUrl == baseKey && (now - cur.fetchedAtMs) < TTL_MS) {
+                return Result.success(cur.response)
+            }
+            val running = inFlight
+            if (!forceRefresh && running != null && running.isActive && inFlightBaseUrl == baseKey) {
+                running
+            } else {
+                val created = cacheScope.async { client.fetchPluginsCatalog() }
+                inFlightBaseUrl = baseKey
+                inFlight = created
+                created
+            }
+        }
+        val result = deferred.await()
+        mutex.withLock {
+            if (inFlight === deferred) {
+                inFlight = null
+                inFlightBaseUrl = null
+            }
+            result.onSuccess { resp ->
+                cached = Entry(baseKey, System.currentTimeMillis(), resp)
+            }
+        }
+        return result
+    }
+
+    fun invalidate() {
+        cached = null
+        inFlight = null
+        inFlightBaseUrl = null
+    }
+
+    fun resolveState(catalogId: String, response: CascadePluginsResponse): PluginCardResolvedState {
+        val normalizedTarget = catalogId.trim().lowercase()
+        if (normalizedTarget.isEmpty()) return PluginCardResolvedState.NotInstalled
+
+        val targetSlug = lastSegment(normalizedTarget)
+        val targetIsSkill = normalizedTarget.contains("/skill/")
+        val targetIsPlugin = normalizedTarget.contains("/plugin/")
+
+        var matched: CascadePluginItem? = response.plugins.firstOrNull { item ->
+            val itemCatalog = item.catalogId.orEmpty().trim().lowercase()
+            val itemId = item.id.trim().lowercase()
+            (itemCatalog.isNotEmpty() && itemCatalog == normalizedTarget) || itemId == normalizedTarget
+        }
+        if (matched == null && targetSlug.isNotEmpty()) {
+            matched = response.plugins.firstOrNull { item ->
+                val kindLower = item.kind.orEmpty().trim().lowercase()
+                if (targetIsSkill && kindLower != "skill") return@firstOrNull false
+                if (targetIsPlugin && kindLower == "skill") return@firstOrNull false
+                val itemCatalogSlug = lastSegment(item.catalogId.orEmpty().lowercase())
+                val itemIdSlug = lastSegment(item.id.lowercase())
+                val itemNameLower = item.name.trim().lowercase()
+                itemCatalogSlug == targetSlug || itemIdSlug == targetSlug || itemNameLower == targetSlug
+            }
+        }
+
+        val plugin = matched ?: return PluginCardResolvedState.NotInstalled
+        if (!plugin.installed) return PluginCardResolvedState.NotInstalled
+
+        val displayName = plugin.name.trim().takeIf { it.isNotEmpty() }
+        if (plugin.blockedByOrgPolicy) {
+            return PluginCardResolvedState.InstalledDisabled(displayName, blockedByOrg = true)
+        }
+        if (!plugin.enabled) {
+            return PluginCardResolvedState.InstalledDisabled(displayName, blockedByOrg = false)
+        }
+
+        val authStatus = plugin.authStatus.orEmpty().trim().lowercase()
+        if (authStatus == "needs_auth") {
+            val label = displayName ?: targetSlug.ifEmpty { catalogId }
+            val actionKind = plugin.authAction.orEmpty().trim().lowercase()
+            val action: PluginCardAuthTarget? = when (actionKind) {
+                "mcp_oauth" -> plugin.authMcpServer?.trim()?.takeIf { it.isNotEmpty() }?.let { srv ->
+                    PluginCardAuthTarget.McpOAuth(serverName = srv, label = label)
+                }
+                "plugin_auth" -> {
+                    val pKey = plugin.authPlugin?.trim()?.takeIf { it.isNotEmpty() } ?: plugin.effectiveId
+                    val provKey = plugin.authProvider?.trim()?.takeIf { it.isNotEmpty() } ?: pKey
+                    PluginCardAuthTarget.PluginAuth(plugin = pKey, provider = provKey, label = label)
+                }
+                else -> null
+            }
+            val reason = plugin.authReason?.trim()?.takeIf { it.isNotEmpty() }
+            return PluginCardResolvedState.InstalledNeedsAuth(displayName, action, reason)
+        }
+
+        // Backward-compatible fallback for older gateways (<= v1.3.5) without plugin.authStatus.
+        val pluginKeys = buildSet {
+            add(plugin.id.trim().lowercase())
+            add(lastSegment(plugin.id.lowercase()))
+            add(plugin.catalogId.orEmpty().trim().lowercase())
+            add(lastSegment(plugin.catalogId.orEmpty().lowercase()))
+            add(plugin.name.trim().lowercase())
+            add(targetSlug)
+        }.filter { it.isNotEmpty() }.toSet()
+
+        val unauthedProvider = response.providers.firstOrNull { prov ->
+            val pvPlugin = prov.plugin.trim().lowercase()
+            val pvPrefix = prov.id.substringBefore(':').trim().lowercase()
+            val matches = (pvPlugin.isNotEmpty() && pvPlugin in pluginKeys) ||
+                (pvPrefix.isNotEmpty() && pvPrefix in pluginKeys)
+            matches && (prov.needsAuth || !prov.signedIn)
+        }
+        if (unauthedProvider != null) {
+            val pKey = unauthedProvider.effectivePlugin.ifBlank { plugin.effectiveId }
+            val provKey = unauthedProvider.effectiveProvider.ifBlank { pKey }
+            val label = unauthedProvider.name.ifBlank { displayName ?: pKey }
+            val reason = unauthedProvider.needsAuthReason?.trim()?.takeIf { it.isNotEmpty() }
+            return PluginCardResolvedState.InstalledNeedsAuth(
+                displayName = displayName,
+                action = PluginCardAuthTarget.PluginAuth(pKey, provKey, label),
+                reason = reason
+            )
+        }
+
+        return PluginCardResolvedState.InstalledReady(displayName)
+    }
+
+    private fun lastSegment(raw: String): String {
+        val trimmed = raw.trim().trimEnd('/', '\\')
+        if (trimmed.isEmpty()) return ""
+        val idx = trimmed.lastIndexOfAny(charArrayOf('/', '\\'))
+        return if (idx >= 0) trimmed.substring(idx + 1).trim() else trimmed
+    }
+}
+
 @Composable
 internal fun PluginCardBlockView(
     pluginId: String,
@@ -924,16 +1112,56 @@ internal fun PluginCardBlockView(
     val haptic = com.antigravity.mobile.ui.util.rememberHaptic()
 
     var isInstalling by remember { mutableStateOf(false) }
-    var isInstalled by remember { mutableStateOf(false) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var isStartingAuth by remember { mutableStateOf(false) }
+    var resolvedState by remember(pluginId) { mutableStateOf<PluginCardResolvedState>(PluginCardResolvedState.NotInstalled) }
+    var errorMsg by remember(pluginId) { mutableStateOf<String?>(null) }
+    var oauthDialogTitle by remember(pluginId) { mutableStateOf("") }
+    var oauthDialogMcpServer by remember(pluginId) { mutableStateOf<String?>(null) }
+    var oauthDialogResponse by remember(pluginId) { mutableStateOf<OAuthStartResponse?>(null) }
+
+    fun getClient(): ApiClient =
+        ApiClient.defaultInstance ?: ApiClient(context.applicationContext, PreferencesManager.shared(context.applicationContext))
+
+    suspend fun refreshStatus(forceRefresh: Boolean) {
+        PluginCardCatalogCache.fetch(getClient(), forceRefresh = forceRefresh).onSuccess { resp ->
+            val next = PluginCardCatalogCache.resolveState(pluginId, resp)
+            resolvedState = next
+            if (next is PluginCardResolvedState.InstalledNeedsAuth) {
+                errorMsg = null
+            }
+        }
+    }
+
+    LaunchedEffect(pluginId) {
+        refreshStatus(forceRefresh = false)
+    }
+
+    val accentColor = when (val st = resolvedState) {
+        is PluginCardResolvedState.NotInstalled -> colors.accentIndigo
+        is PluginCardResolvedState.InstalledReady -> colors.accentGreen
+        is PluginCardResolvedState.InstalledNeedsAuth -> colors.accentOrange
+        is PluginCardResolvedState.InstalledDisabled -> if (st.blockedByOrg) colors.accentOrange else colors.textSecondary
+    }
+
+    val defaultSubtitle = when (val st = resolvedState) {
+        is PluginCardResolvedState.NotInstalled ->
+            "来自 Antigravity 插件市场。点击一键安装后将自动为您续接当前对话。".loc
+        is PluginCardResolvedState.InstalledReady ->
+            "插件已安装并就绪。".loc
+        is PluginCardResolvedState.InstalledDisabled ->
+            if (st.blockedByOrg) "该插件已被组织策略禁用。".loc
+            else "插件已安装但已禁用，请前往插件管理启用。".loc
+        is PluginCardResolvedState.InstalledNeedsAuth ->
+            st.reason ?: "插件已安装，需完成账号授权后方可使用。".loc
+    }
 
     DisableSelection {
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(colors.accentIndigo.copy(alpha = 0.08f))
-            .border(1.dp, colors.accentIndigo.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+            .background(accentColor.copy(alpha = 0.08f))
+            .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -950,7 +1178,7 @@ internal fun PluginCardBlockView(
                 Icon(
                     imageVector = Icons.Default.Extension,
                     contentDescription = null,
-                    tint = colors.accentIndigo,
+                    tint = accentColor,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
@@ -961,59 +1189,168 @@ internal fun PluginCardBlockView(
                 )
             }
 
-            if (isInstalled) {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.accentGreen.copy(alpha = 0.14f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "已安装".loc,
-                        color = colors.accentGreen,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+            when (val st = resolvedState) {
+                is PluginCardResolvedState.InstalledReady -> {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.accentGreen.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "已安装".loc,
+                            color = colors.accentGreen,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
-            } else {
-                Button(
-                    onClick = {
-                        if (isInstalling) return@Button
-                        haptic.medium()
-                        isInstalling = true
-                        errorMsg = null
-                        scope.launch {
-                            val client = ApiClient.defaultInstance
-                                ?: ApiClient(context.applicationContext, PreferencesManager.shared(context.applicationContext))
-                            val res = client.installPlugin(pluginId, cascadeId, autoResume = true)
-                            res.onSuccess { resp ->
-                                isInstalled = resp.installed || resp.success
-                                Toast.makeText(context, "插件已安装并续接对话".loc, Toast.LENGTH_SHORT).show()
-                            }.onFailure { err ->
-                                errorMsg = err.message ?: "安装失败".loc
+
+                is PluginCardResolvedState.InstalledDisabled -> {
+                    val badgeColor = if (st.blockedByOrg) colors.accentOrange else colors.textSecondary
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(badgeColor.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = if (st.blockedByOrg) "组织禁用".loc else "已禁用".loc,
+                            color = badgeColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                is PluginCardResolvedState.InstalledNeedsAuth -> {
+                    val action = st.action
+                    if (action != null) {
+                        Button(
+                            onClick = {
+                                if (isStartingAuth) return@Button
+                                haptic.medium()
+                                isStartingAuth = true
+                                errorMsg = null
+                                scope.launch {
+                                    val client = getClient()
+                                    val res = when (action) {
+                                        is PluginCardAuthTarget.PluginAuth ->
+                                            client.startPluginAuthSignIn(action.plugin, action.provider)
+                                        is PluginCardAuthTarget.McpOAuth ->
+                                            client.startMcpOAuthSignIn(action.serverName)
+                                    }
+                                    res.onSuccess { resp ->
+                                        if (!resp.authUrl.isNullOrBlank()) {
+                                            oauthDialogTitle = action.label
+                                            oauthDialogMcpServer = (action as? PluginCardAuthTarget.McpOAuth)?.serverName
+                                            oauthDialogResponse = resp
+                                        } else {
+                                            errorMsg = resp.error?.takeIf { it.isNotBlank() }
+                                                ?: "未获取到授权链接，请前往插件管理或电脑端完成登录。".loc
+                                        }
+                                    }.onFailure { err ->
+                                        errorMsg = err.message ?: "未获取到授权链接，请前往插件管理或电脑端完成登录。".loc
+                                    }
+                                    isStartingAuth = false
+                                }
+                            },
+                            enabled = !isStartingAuth,
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentOrange),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            if (isStartingAuth) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(13.dp),
+                                    strokeWidth = 1.6.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Text("去授权登录".loc, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                             }
-                            isInstalling = false
                         }
-                    },
-                    enabled = !isInstalling,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.height(30.dp)
-                ) {
-                    if (isInstalling) {
-                        CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.6.dp)
                     } else {
-                        Text("一键安装".loc, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.accentOrange.copy(alpha = 0.14f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "待登录".loc,
+                                color = colors.accentOrange,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                is PluginCardResolvedState.NotInstalled -> {
+                    Button(
+                        onClick = {
+                            if (isInstalling) return@Button
+                            haptic.medium()
+                            isInstalling = true
+                            errorMsg = null
+                            scope.launch {
+                                val client = getClient()
+                                val res = client.installPlugin(pluginId, cascadeId, autoResume = true)
+                                res.onSuccess { resp ->
+                                    if (resp.installed || resp.success) {
+                                        PluginCardCatalogCache.invalidate()
+                                        resolvedState = PluginCardResolvedState.InstalledReady(null)
+                                        Toast.makeText(context, "插件已安装并续接对话".loc, Toast.LENGTH_SHORT).show()
+                                        refreshStatus(forceRefresh = true)
+                                    } else {
+                                        errorMsg = resp.message ?: "安装失败".loc
+                                    }
+                                }.onFailure { err ->
+                                    errorMsg = err.message ?: "安装失败".loc
+                                }
+                                isInstalling = false
+                            }
+                        },
+                        enabled = !isInstalling,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        if (isInstalling) {
+                            CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.6.dp)
+                        } else {
+                            Text("一键安装".loc, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
         }
 
         Text(
-            text = errorMsg ?: "来自 Antigravity 插件市场。点击一键安装后将自动为您续接当前对话。".loc,
+            text = errorMsg ?: defaultSubtitle,
             color = if (errorMsg != null) Color(0xFFEF4444) else colors.textSecondary,
             fontSize = 11.5.sp
         )
     }
+    }
+
+    oauthDialogResponse?.let { startResp ->
+        OAuthHybridDialog(
+            title = oauthDialogTitle,
+            startResponse = startResp,
+            mcpServerName = oauthDialogMcpServer,
+            onDismiss = {
+                oauthDialogResponse = null
+                oauthDialogMcpServer = null
+            },
+            onCompleted = {
+                scope.launch {
+                    errorMsg = null
+                    PluginCardCatalogCache.invalidate()
+                    refreshStatus(forceRefresh = true)
+                }
+            }
+        )
     }
 }
 

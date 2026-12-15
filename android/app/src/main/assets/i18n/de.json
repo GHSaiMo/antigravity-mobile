@@ -3285,5 +3285,13 @@
   "可按住 转文字": "Zum Diktieren halten",
   "正在转文字，松手完成 · 上滑取消": "Diktat läuft · Loslassen fertig · Hochziehen Abbruch",
   "松手取消本次语音": "Zum Abbrechen loslassen",
-  "语音输入": "Spracheingabe"
+  "语音输入": "Spracheingabe",
+  "去授权登录": "Anmelden",
+  "已禁用": "Deaktiviert",
+  "组织禁用": "Von Org gesperrt",
+  "插件已安装，需完成账号授权后方可使用。": "Plugin installiert. Melde dich an, um dein Konto vor der Nutzung zu autorisieren.",
+  "插件已安装并就绪。": "Plugin installiert und einsatzbereit.",
+  "插件已安装但已禁用，请前往插件管理启用。": "Plugin ist installiert, aber deaktiviert. Aktiviere es in der Plugin-Verwaltung.",
+  "未获取到授权链接，请前往插件管理或电脑端完成登录。": "Autorisierungslink nicht verfügbar. Bitte melde dich in der Plugin-Verwaltung oder am Desktop an.",
+  "该插件已被组织策略禁用。": "Dieses Plugin ist durch die Richtlinie deiner Organisation deaktiviert."
 }

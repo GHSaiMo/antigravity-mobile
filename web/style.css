@@ -10314,10 +10314,24 @@ plugin-card, .plugin-card-view {
   padding: 12px 14px;
   margin: 10px 0;
 }
+.plugin-card-view.plugin-card-installed {
+  background: rgba(34, 197, 94, 0.08);
+  border-color: rgba(34, 197, 94, 0.28);
+}
+.plugin-card-view.plugin-card-needs-auth,
+.plugin-card-view.plugin-card-blocked {
+  background: rgba(245, 158, 11, 0.09);
+  border-color: rgba(245, 158, 11, 0.30);
+}
+.plugin-card-view.plugin-card-disabled {
+  background: rgba(148, 163, 184, 0.08);
+  border-color: rgba(148, 163, 184, 0.25);
+}
 .plugin-card-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   margin-bottom: 6px;
 }
 .plugin-card-title {
@@ -10327,8 +10341,15 @@ plugin-card, .plugin-card-view {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  word-break: break-word;
 }
-.plugin-card-install-btn {
+.plugin-card-installed .plugin-card-title { color: #22c55e; }
+.plugin-card-needs-auth .plugin-card-title,
+.plugin-card-blocked .plugin-card-title { color: #f59e0b; }
+.plugin-card-disabled .plugin-card-title { color: var(--text-secondary, #94a3b8); }
+.plugin-card-install-btn,
+.plugin-card-auth-btn {
   background: #3b82f6;
   color: #fff;
   border: none;
@@ -10337,9 +10358,44 @@ plugin-card, .plugin-card-view {
   font-weight: 600;
   padding: 5px 12px;
   cursor: pointer;
+  flex-shrink: 0;
 }
 .plugin-card-install-btn:hover {
   background: #2563eb;
+}
+.plugin-card-auth-btn {
+  background: #f59e0b;
+  color: #111827;
+}
+.plugin-card-auth-btn:hover {
+  background: #d97706;
+  color: #fff;
+}
+.plugin-card-auth-btn:disabled,
+.plugin-card-install-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.plugin-card-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  flex-shrink: 0;
+}
+.plugin-card-badge-ready {
+  background: rgba(34, 197, 94, 0.14);
+  color: #22c55e;
+}
+.plugin-card-badge-warn {
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+}
+.plugin-card-badge-muted {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-secondary, #94a3b8);
 }
 .plugin-card-desc {
   font-size: 12.5px;

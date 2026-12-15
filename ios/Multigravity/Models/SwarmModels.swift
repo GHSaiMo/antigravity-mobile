@@ -426,18 +426,26 @@ public struct SwarmNudgeRequest: Codable, Sendable {
 
 public struct CascadePluginItem: Codable, Sendable, Identifiable, Equatable {
     public let id: String
+    public let catalogId: String?
     public let name: String
     public let description: String
     public let version: String?
     public let enabled: Bool
     public let installed: Bool
+    public let blockedByOrgPolicy: Bool
     public let kind: String?
     public let icon: String?
     public let authStatus: String?
+    public let authAction: String?
+    public let authPlugin: String?
+    public let authProvider: String?
+    public let authMcpServer: String?
+    public let authReason: String?
     public let accounts: [String]
 
     enum CodingKeys: String, CodingKey {
-        case id, name, description, version, enabled, installed, kind, icon, authStatus, accounts
+        case id, catalogId, name, description, version, enabled, installed, blockedByOrgPolicy
+        case kind, icon, authStatus, authAction, authPlugin, authProvider, authMcpServer, authReason, accounts
     }
 
     public init(from decoder: Decoder) throws {
@@ -445,14 +453,21 @@ public struct CascadePluginItem: Codable, Sendable, Identifiable, Equatable {
         let rawId = (try c.decodeIfPresent(String.self, forKey: .id) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let rawName = (try c.decodeIfPresent(String.self, forKey: .name) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         self.id = !rawId.isEmpty ? rawId : (!rawName.isEmpty ? rawName : UUID().uuidString)
+        self.catalogId = try c.decodeIfPresent(String.self, forKey: .catalogId)
         self.name = !rawName.isEmpty ? rawName : self.id
         self.description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
         self.version = try c.decodeIfPresent(String.self, forKey: .version)
         self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
         self.installed = try c.decodeIfPresent(Bool.self, forKey: .installed) ?? false
+        self.blockedByOrgPolicy = try c.decodeIfPresent(Bool.self, forKey: .blockedByOrgPolicy) ?? false
         self.kind = try c.decodeIfPresent(String.self, forKey: .kind)
         self.icon = try c.decodeIfPresent(String.self, forKey: .icon)
         self.authStatus = try c.decodeIfPresent(String.self, forKey: .authStatus)
+        self.authAction = try c.decodeIfPresent(String.self, forKey: .authAction)
+        self.authPlugin = try c.decodeIfPresent(String.self, forKey: .authPlugin)
+        self.authProvider = try c.decodeIfPresent(String.self, forKey: .authProvider)
+        self.authMcpServer = try c.decodeIfPresent(String.self, forKey: .authMcpServer)
+        self.authReason = try c.decodeIfPresent(String.self, forKey: .authReason)
         self.accounts = try c.decodeIfPresent([String].self, forKey: .accounts) ?? []
     }
 }

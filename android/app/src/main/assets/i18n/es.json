@@ -3285,5 +3285,13 @@
   "可按住 转文字": "Mantén para dictar",
   "正在转文字，松手完成 · 上滑取消": "Dictando · Suelta para terminar · Desliza arriba para cancelar",
   "松手取消本次语音": "Suelta para cancelar el dictado",
-  "语音输入": "Entrada de voz"
+  "语音输入": "Entrada de voz",
+  "去授权登录": "Iniciar sesión",
+  "已禁用": "Desactivado",
+  "组织禁用": "Bloqueado por org",
+  "插件已安装，需完成账号授权后方可使用。": "Complemento instalado. Inicia sesión para autorizar tu cuenta antes de usarlo.",
+  "插件已安装并就绪。": "Complemento instalado y listo.",
+  "插件已安装但已禁用，请前往插件管理启用。": "El complemento está instalado pero desactivado. Actívalo en Gestión de complementos.",
+  "未获取到授权链接，请前往插件管理或电脑端完成登录。": "Enlace de autorización no disponible. Inicia sesión desde Gestión de complementos o en el escritorio.",
+  "该插件已被组织策略禁用。": "Este complemento está desactivado por la política de tu organización."
 }

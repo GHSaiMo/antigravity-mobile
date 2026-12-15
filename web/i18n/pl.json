@@ -3241,7 +3241,15 @@
     "可按住 转文字": "Przytrzymaj, by dyktować",
     "正在转文字，松手完成 · 上滑取消": "Dyktowanie · Puść, aby zakończyć · Przesuń w górę, aby anulować",
     "松手取消本次语音": "Puść, aby anulować dyktowanie",
-    "语音输入": "Wprowadzanie głosowe"
+    "语音输入": "Wprowadzanie głosowe",
+    "去授权登录": "Zaloguj się",
+    "已禁用": "Wyłączona",
+    "组织禁用": "Zablokowane",
+    "插件已安装，需完成账号授权后方可使用。": "Wtyczka zainstalowana. Zaloguj się, aby autoryzować konto przed użyciem.",
+    "插件已安装并就绪。": "Wtyczka zainstalowana i gotowa.",
+    "插件已安装但已禁用，请前往插件管理启用。": "Wtyczka jest zainstalowana, ale wyłączona. Włącz ją w menedżerze wtyczek.",
+    "未获取到授权链接，请前往插件管理或电脑端完成登录。": "Link autoryzacji niedostępny. Zaloguj się w menedżerze wtyczek lub na komputerze.",
+    "该插件已被组织策略禁用。": "Ta wtyczka jest wyłączona przez zasady Twojej organizacji."
   },
   "rules": [
     [

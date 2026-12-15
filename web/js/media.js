@@ -4366,6 +4366,9 @@ function renderMarkdown(md, options = {}) {
           <div class="plugin-card-desc">${escapeHtml(_mdT("来自 Antigravity 官方 / 社区插件市场。安装后自动为您续接对话。"))}</div>
         </div>
       `);
+      if (typeof scheduleHydratePluginCards === "function") {
+        scheduleHydratePluginCards();
+      }
       i++;
       continue;
     }
@@ -5680,8 +5683,12 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
     document.querySelectorAll(".image-thumb-error span").forEach((el) => { el.textContent = _mdT("无法加载图片"); });
     document.querySelectorAll(".image-thumb-badge").forEach((el) => { el.textContent = _mdT("长图"); });
     document.querySelectorAll(".image-thumb-zoom-pill span").forEach((el) => { el.textContent = _mdT("放大查看"); });
-    document.querySelectorAll(".plugin-card-install-btn").forEach((el) => { el.textContent = _mdT("一键安装"); });
-    document.querySelectorAll(".plugin-card-desc").forEach((el) => { el.textContent = _mdT("来自 Antigravity 官方 / 社区插件市场。安装后自动为您续接对话。"); });
+    if (typeof window.hydratePluginCards === "function") {
+      window.hydratePluginCards(false);
+    } else {
+      document.querySelectorAll(".plugin-card-install-btn").forEach((el) => { el.textContent = _mdT("一键安装"); });
+      document.querySelectorAll(".plugin-card-desc").forEach((el) => { el.textContent = _mdT("来自 Antigravity 官方 / 社区插件市场。安装后自动为您续接对话。"); });
+    }
     document.querySelectorAll(".carousel-title").forEach((el) => { el.textContent = _mdT("照片轮播"); });
     document.querySelectorAll(".carousel-nav-btn.btn-prev").forEach((btn) => {
       btn.setAttribute("aria-label", _mdT("上一张"));
@@ -6195,26 +6202,353 @@ const ImageViewerManager = {
   }
 };
 
-// --- Antigravity 2.31 Plugin Card & Jupyter Notebook Handlers ---
-window.installPluginFromCard = async function(pluginId) {
-  const cascadeId = (typeof activeCascadeId !== "undefined" && activeCascadeId) ||
-                    (typeof currentCascadeId !== "undefined" && currentCascadeId) || "";
-  try {
-    const res = await fetch("/gateway/plugins/install", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pluginId, cascadeId, autoResume: true })
-    });
-    if (res.ok) {
-      window.MgyDialog?.alert(typeof t === "function" ? t("插件已成功安装！已自动为您继续对话。") : "插件已成功安装！已自动为您继续对话。");
-    } else {
-      const err = await res.json().catch(() => ({}));
-      window.MgyDialog?.alert(typeof t === "function" ? t("安装失败: " + (err.error || t("未知错误"))) : "安装失败: " + (err.error || "未知错误"));
-    }
-  } catch (e) {
-    window.MgyDialog?.alert(typeof t === "function" ? t("请求出错: " + e.message) : "请求出错: " + e.message);
-  }
+// --- Antigravity 2.31+ Plugin Card Status Cache, Hydration & OAuth Handlers ---
+const _pluginCardCache = {
+  fetchedAt: 0,
+  ttlMs: 20000,
+  data: null,
+  inFlight: null,
+  hydrateScheduled: false,
 };
+
+function _pluginCardLastSegment(raw) {
+  const trimmed = String(raw || "").trim().replace(/[/\\]+$/, "");
+  if (!trimmed) return "";
+  const idx = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  return idx >= 0 ? trimmed.slice(idx + 1).trim() : trimmed;
+}
+
+function resolvePluginCardState(catalogId, data) {
+  const normalizedTarget = String(catalogId || "").trim().toLowerCase();
+  if (!normalizedTarget || !data || !Array.isArray(data.plugins)) {
+    return { kind: "not_installed" };
+  }
+  const targetSlug = _pluginCardLastSegment(normalizedTarget);
+  const targetIsSkill = normalizedTarget.includes("/skill/");
+  const targetIsPlugin = normalizedTarget.includes("/plugin/");
+
+  let matched = data.plugins.find((item) => {
+    const itemCatalog = String(item?.catalogId || "").trim().toLowerCase();
+    const itemId = String(item?.id || "").trim().toLowerCase();
+    return (itemCatalog && itemCatalog === normalizedTarget) || itemId === normalizedTarget;
+  });
+  if (!matched && targetSlug) {
+    matched = data.plugins.find((item) => {
+      const kindLower = String(item?.kind || "").trim().toLowerCase();
+      if (targetIsSkill && kindLower !== "skill") return false;
+      if (targetIsPlugin && kindLower === "skill") return false;
+      const itemCatalogSlug = _pluginCardLastSegment(String(item?.catalogId || "").toLowerCase());
+      const itemIdSlug = _pluginCardLastSegment(String(item?.id || "").toLowerCase());
+      const itemNameLower = String(item?.name || "").trim().toLowerCase();
+      return itemCatalogSlug === targetSlug || itemIdSlug === targetSlug || itemNameLower === targetSlug;
+    });
+  }
+  if (!matched || matched.installed === false) {
+    return { kind: "not_installed" };
+  }
+
+  const displayName = String(matched.name || "").trim() || targetSlug || catalogId;
+  if (matched.blockedByOrgPolicy) {
+    return { kind: "installed_disabled", blockedByOrg: true, displayName };
+  }
+  if (matched.enabled === false) {
+    return { kind: "installed_disabled", blockedByOrg: false, displayName };
+  }
+
+  const authStatus = String(matched.authStatus || "").trim().toLowerCase();
+  if (authStatus === "needs_auth") {
+    const authAction = String(matched.authAction || "").trim().toLowerCase();
+    let action = null;
+    if (authAction === "mcp_oauth" && String(matched.authMcpServer || "").trim()) {
+      action = {
+        type: "mcp_oauth",
+        serverName: String(matched.authMcpServer).trim(),
+        label: displayName,
+      };
+    } else if (authAction === "plugin_auth") {
+      const pKey = String(matched.authPlugin || matched.id || "").trim();
+      const provKey = String(matched.authProvider || pKey).trim();
+      if (pKey || provKey) {
+        action = {
+          type: "plugin_auth",
+          plugin: pKey,
+          provider: provKey,
+          label: displayName,
+        };
+      }
+    }
+    return {
+      kind: "installed_needs_auth",
+      displayName,
+      action,
+      reason: String(matched.authReason || "").trim(),
+    };
+  }
+
+  // Backward-compatible fallback for older gateways (<= v1.3.5) that omit plugin.authStatus.
+  const pluginKeys = new Set(
+    [
+      String(matched.id || "").trim().toLowerCase(),
+      _pluginCardLastSegment(String(matched.id || "").toLowerCase()),
+      String(matched.catalogId || "").trim().toLowerCase(),
+      _pluginCardLastSegment(String(matched.catalogId || "").toLowerCase()),
+      String(matched.name || "").trim().toLowerCase(),
+      targetSlug,
+    ].filter(Boolean)
+  );
+  const providers = Array.isArray(data.providers) ? data.providers : [];
+  const unauthed = providers.find((pv) => {
+    const pvPlugin = String(pv?.plugin || "").trim().toLowerCase();
+    const pvPrefix = String(pv?.id || "").split(":")[0].trim().toLowerCase();
+    const hit = (pvPlugin && pluginKeys.has(pvPlugin)) || (pvPrefix && pluginKeys.has(pvPrefix));
+    return hit && (pv.needsAuth || !pv.signedIn);
+  });
+  if (unauthed) {
+    const pKey = String(unauthed.plugin || matched.id || "").trim();
+    const provKey = String(unauthed.provider || (String(unauthed.id || "").includes(":") ? String(unauthed.id).split(":").slice(1).join(":") : unauthed.id || pKey)).trim();
+    return {
+      kind: "installed_needs_auth",
+      displayName,
+      action: {
+        type: "plugin_auth",
+        plugin: pKey,
+        provider: provKey,
+        label: String(unauthed.name || "").trim() || displayName,
+      },
+      reason: String(unauthed.needsAuthReason || unauthed.lastSignInError || "").trim(),
+    };
+  }
+
+  return { kind: "installed_ready", displayName };
+}
+
+function applyPluginCardStateToElement(card, state) {
+  if (!card || !state) return;
+  const pluginId = card.dataset.pluginId || "";
+  card.classList.remove("plugin-card-installed", "plugin-card-needs-auth", "plugin-card-disabled", "plugin-card-blocked");
+  const titleEl = card.querySelector(".plugin-card-title");
+  if (titleEl) {
+    titleEl.textContent = _mdT(`🧩 推荐插件：${pluginId}`);
+  }
+  const headerEl = card.querySelector(".plugin-card-header");
+  const descEl = card.querySelector(".plugin-card-desc");
+  const oldCtrl = headerEl?.querySelector(".plugin-card-install-btn, .plugin-card-auth-btn, .plugin-card-badge");
+
+  const setControl = (el) => {
+    if (!headerEl) return;
+    if (oldCtrl) {
+      oldCtrl.replaceWith(el);
+    } else {
+      headerEl.appendChild(el);
+    }
+  };
+
+  if (state.kind === "installed_ready") {
+    card.classList.add("plugin-card-installed");
+    const badge = document.createElement("span");
+    badge.className = "plugin-card-badge plugin-card-badge-ready";
+    badge.textContent = _mdT("已安装");
+    setControl(badge);
+    if (descEl) descEl.textContent = _mdT("插件已安装并就绪。");
+  } else if (state.kind === "installed_disabled") {
+    card.classList.add(state.blockedByOrg ? "plugin-card-blocked" : "plugin-card-disabled");
+    const badge = document.createElement("span");
+    badge.className = state.blockedByOrg ? "plugin-card-badge plugin-card-badge-warn" : "plugin-card-badge plugin-card-badge-muted";
+    badge.textContent = state.blockedByOrg ? _mdT("组织禁用") : _mdT("已禁用");
+    setControl(badge);
+    if (descEl) {
+      descEl.textContent = state.blockedByOrg
+        ? _mdT("该插件已被组织策略禁用。")
+        : _mdT("插件已安装但已禁用，请前往插件管理启用。");
+    }
+  } else if (state.kind === "installed_needs_auth") {
+    card.classList.add("plugin-card-needs-auth");
+    if (state.action) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "plugin-card-auth-btn";
+      btn.dataset.action = "auth-plugin-card";
+      btn.dataset.pluginId = pluginId;
+      btn.dataset.authAction = state.action.type;
+      btn.dataset.authLabel = state.action.label || pluginId;
+      if (state.action.type === "mcp_oauth") {
+        btn.dataset.authMcpServer = state.action.serverName || "";
+      } else {
+        btn.dataset.authPlugin = state.action.plugin || "";
+        btn.dataset.authProvider = state.action.provider || "";
+      }
+      btn.textContent = _mdT("去授权登录");
+      setControl(btn);
+    } else {
+      const badge = document.createElement("span");
+      badge.className = "plugin-card-badge plugin-card-badge-warn";
+      badge.textContent = _mdT("待登录");
+      setControl(badge);
+    }
+    if (descEl) {
+      descEl.textContent = state.reason || _mdT("插件已安装，需完成账号授权后方可使用。");
+    }
+  } else {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "plugin-card-install-btn";
+    btn.dataset.action = "install-plugin";
+    btn.dataset.pluginId = pluginId;
+    btn.textContent = _mdT("一键安装");
+    setControl(btn);
+    if (descEl) {
+      descEl.textContent = _mdT("来自 Antigravity 官方 / 社区插件市场。安装后自动为您续接对话。");
+    }
+  }
+}
+
+async function fetchPluginCardCatalog(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && _pluginCardCache.data && (now - _pluginCardCache.fetchedAt) < _pluginCardCache.ttlMs) {
+    return _pluginCardCache.data;
+  }
+  if (!forceRefresh && _pluginCardCache.inFlight) {
+    return _pluginCardCache.inFlight;
+  }
+  const req = fetch("/gateway/plugins")
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const json = await res.json().catch(() => null);
+      if (json && Array.isArray(json.plugins)) {
+        _pluginCardCache.data = json;
+        _pluginCardCache.fetchedAt = Date.now();
+        return json;
+      }
+      return null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (_pluginCardCache.inFlight === req) {
+        _pluginCardCache.inFlight = null;
+      }
+    });
+  _pluginCardCache.inFlight = req;
+  return req;
+}
+
+function scheduleHydratePluginCards() {
+  if (typeof document === "undefined" || typeof document.querySelectorAll !== "function" || typeof fetch !== "function") return;
+  if (_pluginCardCache.hydrateScheduled) return;
+  _pluginCardCache.hydrateScheduled = true;
+  const run = () => {
+    _pluginCardCache.hydrateScheduled = false;
+    if (typeof window !== "undefined" && typeof window.hydratePluginCards === "function") {
+      window.hydratePluginCards(false);
+    }
+  };
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(run);
+  } else {
+    setTimeout(run, 16);
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.invalidatePluginCardCache = function() {
+    _pluginCardCache.data = null;
+    _pluginCardCache.fetchedAt = 0;
+  };
+
+  window.hydratePluginCards = async function(forceRefresh = false) {
+    if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+    const cards = Array.from(document.querySelectorAll(".plugin-card-view"));
+    if (cards.length === 0) return;
+    const data = await fetchPluginCardCatalog(forceRefresh);
+    if (!data) return;
+    cards.forEach((card) => {
+      const pluginId = card.dataset.pluginId || "";
+      const state = resolvePluginCardState(pluginId, data);
+      applyPluginCardStateToElement(card, state);
+    });
+  };
+
+  window.authPluginFromCard = async function(btn) {
+    if (!btn || btn.disabled) return;
+    const actionType = btn.dataset.authAction || "";
+    const label = btn.dataset.authLabel || btn.dataset.pluginId || "";
+    const card = btn.closest(".plugin-card-view");
+    const descEl = card?.querySelector(".plugin-card-desc");
+    btn.disabled = true;
+    try {
+      let res;
+      let mcpServerName = "";
+      if (actionType === "mcp_oauth") {
+        mcpServerName = btn.dataset.authMcpServer || "";
+        res = await fetch("/gateway/mcp/oauth/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ serverName: mcpServerName }),
+        });
+      } else {
+        res = await fetch("/gateway/plugins/auth/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            plugin: btn.dataset.authPlugin || "",
+            provider: btn.dataset.authProvider || "",
+          }),
+        });
+      }
+      const d = await res.json().catch(() => ({}));
+      const hasValidUrl = typeof d.authUrl === "string" && /^https?:\/\//i.test(d.authUrl.trim());
+      if (res.ok && hasValidUrl) {
+        if (!window.Phase4?.openOAuthHybrid && typeof window.ensureLazyFeature === "function") {
+          await window.ensureLazyFeature("phase4");
+        }
+        if (window.Phase4?.openOAuthHybrid) {
+          window.Phase4.openOAuthHybrid({
+            title: label,
+            startResponse: d,
+            mcpServerName,
+            onCompleted: () => {
+              window.invalidatePluginCardCache?.();
+              window.hydratePluginCards?.(true);
+            },
+          });
+        } else {
+          window.open(d.authUrl.trim(), "_blank", "noopener,noreferrer");
+        }
+      } else {
+        const msg = d.error || _mdT("未获取到授权链接，请前往插件管理或电脑端完成登录。");
+        if (descEl) descEl.textContent = msg;
+        if (typeof showToast === "function") showToast(msg, 3000);
+      }
+    } catch (e) {
+      const msg = e?.message || _mdT("未获取到授权链接，请前往插件管理或电脑端完成登录。");
+      if (descEl) descEl.textContent = msg;
+      if (typeof showToast === "function") showToast(msg, 3000);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  window.installPluginFromCard = async function(pluginId) {
+    const cascadeId = (typeof activeCascadeId !== "undefined" && activeCascadeId) ||
+                      (typeof currentCascadeId !== "undefined" && currentCascadeId) || "";
+    try {
+      const res = await fetch("/gateway/plugins/install", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pluginId, cascadeId, autoResume: true })
+      });
+      if (res.ok) {
+        window.invalidatePluginCardCache?.();
+        await window.hydratePluginCards?.(true);
+        window.MgyDialog?.alert(typeof t === "function" ? t("插件已成功安装！已自动为您继续对话。") : "插件已成功安装！已自动为您继续对话。");
+      } else {
+        const err = await res.json().catch(() => ({}));
+        window.MgyDialog?.alert(typeof t === "function" ? t("安装失败: " + (err.error || t("未知错误"))) : "安装失败: " + (err.error || "未知错误"));
+      }
+    } catch (e) {
+      window.MgyDialog?.alert(typeof t === "function" ? t("请求出错: " + e.message) : "请求出错: " + e.message);
+    }
+  };
+}
 
 window.renderJupyterNotebook = function(jsonStr) {
   try {

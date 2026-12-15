@@ -1655,9 +1655,15 @@ data class CascadePluginItem(
     val version: String? = null,
     val enabled: Boolean = false,
     val installed: Boolean = false,
+    val blockedByOrgPolicy: Boolean = false,
     val kind: String? = null,
     val icon: String? = null,
     val authStatus: String? = null,
+    val authAction: String? = null,
+    val authPlugin: String? = null,
+    val authProvider: String? = null,
+    val authMcpServer: String? = null,
+    val authReason: String? = null,
     val accounts: List<String> = emptyList()
 ) {
     val effectiveId: String get() = id.ifBlank { name }
