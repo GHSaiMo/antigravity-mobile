@@ -325257,12 +325257,12 @@
         }
       }
     },
-    "请读取 https://multigravity.app/install.md，在这台电脑上安装并配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。": {
+    "请读取 https://multigravity.app/install.md 并在这台电脑上安装和配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read https://multigravity.app/install.md, install Multigravity (mgy) as a background service on this machine, and show me the pairing QR code or link."
+            "value": "Read https://multigravity.app/install.md and install Multigravity (mgy) as a background service on this machine, then show me the pairing QR code or link."
           }
         },
         "ja": {
@@ -325280,19 +325280,19 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请读取 https://multigravity.app/install.md，在这台电脑上安装并配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。"
+            "value": "请读取 https://multigravity.app/install.md 并在这台电脑上安装和配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "請讀取 https://multigravity.app/install.md，在這台電腦上安裝並設定 Multigravity (mgy) 為背景常駐服務，然後產生配對 QR Code 或連結讓我連接手機。"
+            "value": "請讀取 https://multigravity.app/install.md 並在這台電腦上安裝與設定 Multigravity (mgy) 為背景常駐服務，然後產生配對 QR Code 或連結讓我連接手機。"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hãy đọc https://multigravity.app/install.md, cài đặt Multigravity (mgy) làm dịch vụ chạy nền trên máy này, rồi hiển thị mã QR hoặc liên kết ghép nối cho tôi."
+            "value": "Hãy đọc https://multigravity.app/install.md rồi cài đặt Multigravity (mgy) làm dịch vụ chạy nền trên máy này và hiển thị mã QR hoặc liên kết ghép nối cho tôi."
           }
         },
         "ko": {
@@ -325304,37 +325304,37 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Leia https://multigravity.app/install.md, instale o Multigravity (mgy) como serviço em segundo plano nesta máquina e me mostre o QR code ou link de pareamento."
+            "value": "Leia https://multigravity.app/install.md e instale o Multigravity (mgy) como serviço em segundo plano nesta máquina, depois me mostre o QR code ou link de pareamento."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Прочитай https://multigravity.app/install.md, установи и настрой Multigravity (mgy) как фоновую службу на этом компьютере, затем покажи QR-код или ссылку для сопряжения с телефоном."
+            "value": "Прочитай https://multigravity.app/install.md и установи Multigravity (mgy) как фоновую службу на этом компьютере, затем покажи QR-код или ссылку для сопряжения с телефоном."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lee https://multigravity.app/install.md, instala Multigravity (mgy) como servicio en segundo plano en este equipo y muéstrame el código QR o enlace de vinculación."
+            "value": "Lee https://multigravity.app/install.md e instala Multigravity (mgy) como servicio en segundo plano en este equipo y muéstrame el código QR o enlace de vinculación."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lies https://multigravity.app/install.md, installiere Multigravity (mgy) als Hintergrunddienst auf diesem Computer und zeige mir den QR-Code oder Kopplungslink."
+            "value": "Lies https://multigravity.app/install.md und installiere Multigravity (mgy) als Hintergrunddienst auf diesem Computer, dann zeige mir den QR-Code oder Kopplungslink."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lisez https://multigravity.app/install.md, installez et configurez Multigravity (mgy) en tant que service d'arrière-plan sur cet ordinateur, puis affichez-moi le code QR ou le lien de jumelage."
+            "value": "Lisez https://multigravity.app/install.md puis installez et configurez Multigravity (mgy) en tant que service d'arrière-plan sur cet ordinateur, et affichez-moi le code QR ou le lien de jumelage."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Baca https://multigravity.app/install.md, pasang dan konfigurasikan Multigravity (mgy) sebagai layanan latar belakang di komputer ini, lalu tampilkan kode QR atau tautan penyandingan untuk ponsel saya."
+            "value": "Baca https://multigravity.app/install.md lalu pasang dan konfigurasikan Multigravity (mgy) sebagai layanan latar belakang di komputer ini, kemudian tampilkan kode QR atau tautan penyandingan untuk ponsel saya."
           }
         },
         "th": {
@@ -325346,37 +325346,37 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Leggi https://multigravity.app/install.md, installa e configura Multigravity (mgy) come servizio in background su questo computer e mostrami il codice QR o il link di abbinamento."
+            "value": "Leggi https://multigravity.app/install.md poi installa e configura Multigravity (mgy) come servizio in background su questo computer e mostrami il codice QR o il link di abbinamento."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Przeczytaj https://multigravity.app/install.md, zainstaluj Multigravity (mgy) jako usługę działającą w tle na tym komputerze i pokaż mi kod QR lub link parowania."
+            "value": "Przeczytaj https://multigravity.app/install.md i zainstaluj Multigravity (mgy) jako usługę działającą w tle na tym komputerze, a następnie pokaż mi kod QR lub link parowania."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اقرأ https://multigravity.app/install.md، وثبّت Multigravity (mgy) كخدمة خلفية على هذا الجهاز، ثم اعرض لي رمز QR أو رابط الإقران."
+            "value": "اقرأ https://multigravity.app/install.md وثبّت Multigravity (mgy) كخدمة خلفية على هذا الجهاز، ثم اعرض لي رمز QR أو رابط الإقران."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Прочитайте https://multigravity.app/install.md, встановіть Multigravity (mgy) як фонову службу на цьому комп’ютері та покажіть QR-код або посилання для сполучення."
+            "value": "Прочитайте https://multigravity.app/install.md та встановіть Multigravity (mgy) як фонову службу на цьому комп’ютері, а потім покажіть QR-код або посилання для сполучення."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "קרא את https://multigravity.app/install.md, התקן והגדר את Multigravity (mgy) כשירות רקע במחשב זה, והצג לי את קוד ה-QR או קישור הצימוד כדי לחבר את הטלפון."
+            "value": "קרא את https://multigravity.app/install.md והתקן והגדר את Multigravity (mgy) כשירות רקע במחשב זה, והצג לי את קוד ה-QR או קישור הצימוד כדי לחבר את הטלפון."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Baca https://multigravity.app/install.md, pasang Multigravity (mgy) sebagai perkhidmatan latar belakang pada komputer ini, dan tunjukkan kod QR atau pautan gandingan kepada saya."
+            "value": "Baca https://multigravity.app/install.md dan pasang Multigravity (mgy) sebagai perkhidmatan latar belakang pada komputer ini, kemudian tunjukkan kod QR atau pautan gandingan kepada saya."
           }
         }
       }

@@ -73,7 +73,7 @@ irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/in
 
 **ให้ AI Agent ช่วยติดตั้งให้คุณ (Antigravity / Claude Code / Cursor / Codex):**
 ```text
-Read https://multigravity.app/install.md, install Multigravity (mgy) as a background service on this machine, and show me the pairing QR code or link.
+Read https://multigravity.app/install.md and install Multigravity (mgy) as a background service on this machine, then show me the pairing QR code or link.
 ```
 <sub>หรือโหลด Agent Skill ที่มาพร้อมคลังโค้ดโดยตรง: [`skills/multigravity-setup/SKILL.md`](skills/multigravity-setup/SKILL.md)</sub>
 

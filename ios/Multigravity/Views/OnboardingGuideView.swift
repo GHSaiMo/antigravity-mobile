@@ -15,7 +15,7 @@ public struct OnboardingGuideView: View {
     }
 
     private var agentInstallPrompt: String {
-        String(localized: "请读取 https://multigravity.app/install.md，在这台电脑上安装并配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。")
+        String(localized: "请读取 https://multigravity.app/install.md 并在这台电脑上安装和配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。")
     }
     private var useChinaMirror: Bool {
         Locale.current.region?.identifier == "CN"

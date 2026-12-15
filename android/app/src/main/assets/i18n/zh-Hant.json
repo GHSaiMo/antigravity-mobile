@@ -1028,7 +1028,7 @@
   "若已安装网关，直接在终端执行": "若已安裝閘道，直接在終端機執行",
   "发给电脑上的 AI Agent": "傳送給電腦上的 AI Agent",
   "推荐": "推薦",
-  "请读取 https://multigravity.app/install.md，在这台电脑上安装并配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。": "請讀取 https://multigravity.app/install.md，在這台電腦上安裝並設定 Multigravity (mgy) 為背景常駐服務，然後產生配對 QR Code 或連結讓我連接手機。",
+  "请读取 https://multigravity.app/install.md 并在这台电脑上安装和配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。": "請讀取 https://multigravity.app/install.md 並在這台電腦上安裝與設定 Multigravity (mgy) 為背景常駐服務，然後產生配對 QR Code 或連結讓我連接手機。",
   "支持 macOS / Windows / Linux · 自动安装并后台常驻": "支援 macOS / Windows / Linux · 自動安裝並背景常駐",
   "手动终端安装命令": "手動終端機安裝指令",
   "若网关配置了 SSL 证书请开启": "若閘道設定了 SSL 憑證請開啟",

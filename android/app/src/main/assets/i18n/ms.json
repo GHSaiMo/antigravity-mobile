@@ -1028,7 +1028,7 @@
   "若已安装网关，直接在终端执行": "Sudah dipasang? Jalankan dalam terminal:",
   "发给电脑上的 AI Agent": "Hantar ke Ejen AI Desktop",
   "推荐": "Disyorkan",
-  "请读取 https://multigravity.app/install.md，在这台电脑上安装并配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。": "Baca https://multigravity.app/install.md, pasang Multigravity (mgy) sebagai perkhidmatan latar belakang pada mesin ini, dan tunjukkan kod QR atau pautan gandingan kepada saya.",
+  "请读取 https://multigravity.app/install.md 并在这台电脑上安装和配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。": "Baca https://multigravity.app/install.md dan pasang Multigravity (mgy) sebagai perkhidmatan latar belakang pada mesin ini, kemudian tunjukkan kod QR atau pautan gandingan kepada saya.",
   "支持 macOS / Windows / Linux · 自动安装并后台常驻": "macOS / Windows / Linux · Dipasang automatik & berjalan di latar belakang",
   "手动终端安装命令": "Perintah pemasangan terminal manual",
   "若网关配置了 SSL 证书请开启": "Dayakan jika get laluan anda menggunakan sijil SSL",

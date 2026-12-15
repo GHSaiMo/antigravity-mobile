@@ -1028,7 +1028,7 @@
   "若已安装网关，直接在终端执行": "Já instalou? Execute no terminal:",
   "发给电脑上的 AI Agent": "Enviar ao AI Agent no computador",
   "推荐": "Recomendado",
-  "请读取 https://multigravity.app/install.md，在这台电脑上安装并配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。": "Leia https://multigravity.app/install.md, instale o Multigravity (mgy) como serviço em segundo plano nesta máquina e me mostre o QR code ou link de pareamento.",
+  "请读取 https://multigravity.app/install.md 并在这台电脑上安装和配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。": "Leia https://multigravity.app/install.md e instale o Multigravity (mgy) como serviço em segundo plano nesta máquina, depois me mostre o QR code ou link de pareamento.",
   "支持 macOS / Windows / Linux · 自动安装并后台常驻": "macOS / Windows / Linux · Instalação automática e execução em segundo plano",
   "手动终端安装命令": "Comandos manuais de instalação no terminal",
   "若网关配置了 SSL 证书请开启": "Ative se o seu gateway usa certificado SSL",

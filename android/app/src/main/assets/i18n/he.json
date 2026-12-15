@@ -1028,7 +1028,7 @@
   "若已安装网关，直接在终端执行": "כבר מותקן? הרץ בטרמינל:",
   "发给电脑上的 AI Agent": "שלח לסוכן ה-AI במחשב",
   "推荐": "מומלץ",
-  "请读取 https://multigravity.app/install.md，在这台电脑上安装并配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。": "קרא את https://multigravity.app/install.md, התקן את Multigravity (mgy) כשירות רקע במחשב זה, והצג לי את קוד ה-QR או הקישור לצימוד.",
+  "请读取 https://multigravity.app/install.md 并在这台电脑上安装和配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。": "קרא את https://multigravity.app/install.md והתקן את Multigravity (mgy) כשירות רקע במחשב זה, והצג לי את קוד ה-QR או הקישור לצימוד.",
   "支持 macOS / Windows / Linux · 自动安装并后台常驻": "macOS / Windows / Linux · מתקין אוטומטית ופועל ברקע",
   "手动终端安装命令": "פקודות התקנה ידניות בטרמינל",
   "若网关配置了 SSL 证书请开启": "הפעל אם השער שלך משתמש בתעודת SSL",
