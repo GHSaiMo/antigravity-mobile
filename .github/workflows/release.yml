@@ -7,9 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release Version Tag (e.g. v1.3.3 for Stable, or v1.3.3-beta.1 for rolling Beta channel)'
-        required: false
-        default: 'v1.3.3-beta.1'
+        description: 'Release Version Tag (e.g. v1.3.6 for Stable, or v1.3.6-beta.2 for rolling Beta channel)'
+        required: true
       prerelease:
         description: 'Publish to rolling Beta Pre-release channel (auto-enabled when tag contains "-")'
         type: boolean
@@ -35,7 +34,8 @@ jobs:
   resolve-meta:
     name: Resolve Release Track
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      contents: read
     outputs:
       version_tag: ${{ steps.meta.outputs.version_tag }}
       version_num: ${{ steps.meta.outputs.version_num }}
@@ -45,6 +45,9 @@ jobs:
       make_latest: ${{ steps.meta.outputs.make_latest }}
       build_ios_ipa: ${{ steps.meta.outputs.build_ios_ipa }}
     steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
       - name: Determine Release Track & Build Flags
         id: meta
         env:
@@ -58,7 +61,7 @@ jobs:
           if [ "$REF_TYPE" = "tag" ] && [ -n "$REF_NAME" ]; then
             VERSION_TAG="$REF_NAME"
           else
-            VERSION_TAG="${INPUT_TAG:-v1.3.3-beta.1}"
+            VERSION_TAG="${INPUT_TAG:-}"
           fi
           if ! [[ "$VERSION_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "❌ Invalid VERSION_TAG: ${VERSION_TAG} (expected vX.Y.Z or vX.Y.Z-prerelease)" >&2
@@ -103,6 +106,44 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           echo "✅ Resolved release track: version_tag=${VERSION_TAG}, release_tag=${RELEASE_TAG}, is_prerelease=${IS_PRERELEASE}, make_latest=${MAKE_LATEST}, build_ios_ipa=${BUILD_IOS_IPA}"
+
+      - name: Verify Source Version Sync
+        env:
+          VERSION_NUM: ${{ steps.meta.outputs.version_num }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          GW_VER=$(sed -nE 's/^[[:space:]]*var[[:space:]]+Version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' cmd/gateway/main.go | head -n 1)
+          ANDROID_VER=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' android/app/build.gradle.kts | head -n 1)
+
+          if [ -z "$GW_VER" ]; then
+            echo "❌ Failed to parse default var Version from cmd/gateway/main.go" >&2
+            exit 1
+          fi
+          if [ -z "$ANDROID_VER" ]; then
+            echo "❌ Failed to parse versionName from android/app/build.gradle.kts" >&2
+            exit 1
+          fi
+
+          echo "🔍 Source versions: cmd/gateway/main.go=${GW_VER}, android/app/build.gradle.kts=${ANDROID_VER}, target=${VERSION_NUM} (prerelease=${IS_PRERELEASE})"
+
+          MISMATCH=0
+          if [ "$GW_VER" != "$VERSION_NUM" ]; then
+            echo "::warning file=cmd/gateway/main.go::cmd/gateway/main.go default Version (${GW_VER}) does not match release version (${VERSION_NUM})"
+            MISMATCH=1
+          fi
+          if [ "$ANDROID_VER" != "$VERSION_NUM" ]; then
+            echo "::warning file=android/app/build.gradle.kts::android/app/build.gradle.kts versionName (${ANDROID_VER}) does not match release version (${VERSION_NUM})"
+            MISMATCH=1
+          fi
+
+          if [ "$MISMATCH" = "1" ] && [ "$IS_PRERELEASE" != "true" ]; then
+            echo "❌ Stable release ${VERSION_NUM} requires cmd/gateway/main.go (got ${GW_VER}) and android/app/build.gradle.kts (got ${ANDROID_VER}) to match before tagging." >&2
+            exit 1
+          fi
+          if [ "$MISMATCH" = "0" ]; then
+            echo "✅ Source default versions match release version ${VERSION_NUM}."
+          fi
 
   # ============================================================================
   # 1. 构建 Android Direct Release APK (私有密钥库由 GitHub Secrets 注入，支持覆盖升级与应用内自更新)
