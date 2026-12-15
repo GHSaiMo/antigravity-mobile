@@ -48,6 +48,7 @@ public enum RunningTaskCommandSanitizer {
 public struct RunningTasksCardView: View {
     public let cascadeId: String
     public let items: [RunningTaskItem]
+    public let maxAvailableHeight: CGFloat?
     public let onStop: @MainActor @Sendable (RunningTaskItem) -> Void
     public let onSendToBackground: (@MainActor @Sendable (RunningTaskItem) -> Void)?
     public let onToggleExpand: (@MainActor @Sendable (Bool) -> Void)?
@@ -59,16 +60,20 @@ public struct RunningTasksCardView: View {
     @State private var showTerminalPanel: Bool = false
     @State private var pendingStopTask: RunningTaskItem? = nil
     @State private var translatedTaskTitles: [String: String] = [:]
+    @State private var headerHeight: CGFloat = 28
+    @State private var measuredContentHeight: CGFloat = 0
     
     public init(
         cascadeId: String = "",
         items: [RunningTaskItem],
+        maxAvailableHeight: CGFloat? = nil,
         onStop: @escaping @MainActor @Sendable (RunningTaskItem) -> Void,
         onSendToBackground: (@MainActor @Sendable (RunningTaskItem) -> Void)? = nil,
         onToggleExpand: (@MainActor @Sendable (Bool) -> Void)? = nil
     ) {
         self.cascadeId = cascadeId
         self.items = items
+        self.maxAvailableHeight = maxAvailableHeight
         self.onStop = onStop
         self.onSendToBackground = onSendToBackground
         self.onToggleExpand = onToggleExpand
@@ -76,7 +81,27 @@ public struct RunningTasksCardView: View {
     }
     
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let effectiveMaxCardHeight: CGFloat = {
+            if let maxAvailableHeight, maxAvailableHeight > 0 {
+                return maxAvailableHeight
+            }
+            return 300
+        }()
+        let isCompactHeight = effectiveMaxCardHeight < 150
+        let verticalPadding: CGFloat = isCompactHeight ? 9 : 12
+        let headerSpacing: CGFloat = isCompactHeight ? 6 : 8
+        let outerBottomPadding: CGFloat = 6
+        let fixedChromeHeight = max(headerHeight, 28) + (verticalPadding * 2) + headerSpacing + outerBottomPadding
+        let maxListHeight = max(44, effectiveMaxCardHeight - fixedChromeHeight)
+        let estimatedTotalContentHeight = CGFloat(max(1, items.count)) * 84 + (showTerminalPanel ? 230 : 0)
+        let estimatedFallback = min(maxListHeight, estimatedTotalContentHeight)
+        let resolvedListHeight: CGFloat = measuredContentHeight > 1
+            ? min(maxListHeight, measuredContentHeight)
+            : estimatedFallback
+        let needsScroll = measuredContentHeight > maxListHeight + 1
+            || (measuredContentHeight <= 1 && estimatedTotalContentHeight > maxListHeight)
+
+        VStack(alignment: .leading, spacing: headerSpacing) {
             // Header Row
             HStack(spacing: 8) {
                 ProgressView()
@@ -156,20 +181,55 @@ public struct RunningTasksCardView: View {
                 .help(isCardExpanded ? String(localized: "折叠任务") : String(localized: "展开任务"))
             }
             .zIndex(10)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height.rounded(.up)
+            } action: { h in
+                guard h > 1, abs(headerHeight - h) > 1 else { return }
+                DispatchQueue.main.async {
+                    if abs(headerHeight - h) > 1 {
+                        headerHeight = h
+                    }
+                }
+            }
             
             // Expandable Content
             if isCardExpanded {
-                VStack(spacing: 8) {
-                    ForEach(items) { item in
-                        taskRow(item: item)
-                        
-                        if item.id != items.last?.id {
-                            Divider().opacity(0.4)
+                ScrollViewReader { scrollProxy in
+                    ScrollView(.vertical, showsIndicators: needsScroll) {
+                        VStack(spacing: 8) {
+                            ForEach(items) { item in
+                                taskRow(item: item)
+                                
+                                if item.id != items.last?.id {
+                                    Divider().opacity(0.4)
+                                }
+                            }
+
+                            if showTerminalPanel {
+                                InteractiveTerminalPanelView(cascadeId: cascadeId)
+                                    .id("interactive_terminal_panel")
+                            }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height.rounded(.up)
+                        } action: { h in
+                            guard h > 1, abs(measuredContentHeight - h) > 1 else { return }
+                            DispatchQueue.main.async {
+                                if abs(measuredContentHeight - h) > 1 {
+                                    measuredContentHeight = h
+                                }
+                            }
                         }
                     }
-
-                    if showTerminalPanel {
-                        InteractiveTerminalPanelView(cascadeId: cascadeId)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: resolvedListHeight)
+                    .onChange(of: showTerminalPanel) { _, shown in
+                        guard shown else { return }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                scrollProxy.scrollTo("interactive_terminal_panel", anchor: .bottom)
+                            }
+                        }
                     }
                 }
                 .clipped()
@@ -185,7 +245,7 @@ public struct RunningTasksCardView: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .clipped()
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, verticalPadding)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
@@ -194,9 +254,15 @@ public struct RunningTasksCardView: View {
         )
         .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
         .padding(.horizontal, 12)
-        .padding(.bottom, 6)
+        .padding(.bottom, outerBottomPadding)
+        .onChange(of: isCardExpanded) { _, expanded in
+            if !expanded {
+                measuredContentHeight = 0
+            }
+        }
         .onChange(of: cascadeId) { _, _ in
             isCardExpanded = true
+            measuredContentHeight = 0
         }
         .task(id: "\(cascadeId)#\(AIAssistManager.shared.isLiveStatusTranslateActive)#\(items.compactMap(\.toolSummary).joined(separator: "|"))") {
             let assist = AIAssistManager.shared

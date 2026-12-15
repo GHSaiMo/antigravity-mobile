@@ -4,6 +4,87 @@ import UIKit
 import PhotosUI
 import AVFoundation
 
+private struct ChatFloatingCardsBudget {
+    let runningTasksMaxHeight: CGFloat
+    let subagentsMaxHeight: CGFloat
+    let queuedAvailableHeight: CGFloat
+    let interactionAvailableHeight: CGFloat?
+
+    static func compute(
+        chatAreaHeight: CGFloat,
+        topReserve: CGFloat,
+        bottomReserve: CGFloat,
+        isCompactContext: Bool,
+        showsRunningTasks: Bool,
+        showsSubagents: Bool,
+        showsQueuedMessages: Bool,
+        showsInteraction: Bool,
+        showsVoiceCall: Bool,
+        showsAudioRecording: Bool
+    ) -> ChatFloatingCardsBudget {
+        let hasMeasuredChatArea = chatAreaHeight > 0
+        let rawHeight = hasMeasuredChatArea ? chatAreaHeight : (isCompactContext ? 280 : 460)
+        let fixedReserve: CGFloat = topReserve + bottomReserve
+            + (showsVoiceCall ? 78 : 0)
+            + (showsAudioRecording ? 112 : 0)
+        let usableHeight = max(96, rawHeight - fixedReserve)
+        let compact = isCompactContext || usableHeight < 360
+        let taskCardCount = (showsRunningTasks ? 1 : 0) + (showsSubagents ? 1 : 0)
+
+        let perTaskCardBudget: CGFloat
+        if taskCardCount == 0 {
+            perTaskCardBudget = compact ? 150 : 280
+        } else if showsInteraction {
+            let combinedCap = min(
+                compact ? 112 : 220,
+                max(96, usableHeight * (taskCardCount == 1 ? 0.28 : 0.36))
+            )
+            perTaskCardBudget = max(92, (combinedCap / CGFloat(taskCardCount)).rounded(.down))
+        } else if showsQueuedMessages {
+            let fraction: CGFloat = taskCardCount == 1 ? (compact ? 0.34 : 0.32) : 0.46
+            let maxCap: CGFloat = taskCardCount == 1 ? (compact ? 150 : 220) : (compact ? 210 : 320)
+            let combinedCap = min(maxCap, max(96, usableHeight * fraction))
+            perTaskCardBudget = max(92, (combinedCap / CGFloat(taskCardCount)).rounded(.down))
+        } else if taskCardCount == 1 {
+            let preferred = compact
+                ? min(210, max(104, usableHeight * 0.46))
+                : min(320, max(132, usableHeight * 0.46))
+            perTaskCardBudget = min(preferred, max(92, usableHeight - 16)).rounded(.down)
+        } else {
+            let combinedPreferred = compact
+                ? min(260, usableHeight * 0.70)
+                : min(440, usableHeight * 0.68)
+            let combinedCap = min(combinedPreferred, max(184, usableHeight - 16))
+            perTaskCardBudget = max(92, (combinedCap / 2).rounded(.down))
+        }
+
+        let taskCardsReserved = CGFloat(taskCardCount) * perTaskCardBudget
+        let queuedAvail: CGFloat
+        if taskCardCount > 0 || showsInteraction {
+            let interactionReserveForQueue: CGFloat = showsInteraction ? min(200, usableHeight * 0.40) : 0
+            queuedAvail = max(160, (usableHeight - taskCardsReserved - interactionReserveForQueue).rounded(.down))
+        } else {
+            queuedAvail = hasMeasuredChatArea ? max(160, usableHeight) : 460
+        }
+
+        let interactionAvail: CGFloat?
+        if hasMeasuredChatArea {
+            let otherCardsReserve = taskCardsReserved + (showsQueuedMessages ? (compact ? 110 : 140) : 0)
+            let minInteractionFloor = min(usableHeight, max(120, usableHeight * 0.52))
+            interactionAvail = max(minInteractionFloor, (usableHeight - otherCardsReserve).rounded(.down))
+        } else {
+            interactionAvail = nil
+        }
+
+        return ChatFloatingCardsBudget(
+            runningTasksMaxHeight: perTaskCardBudget,
+            subagentsMaxHeight: perTaskCardBudget,
+            queuedAvailableHeight: queuedAvail,
+            interactionAvailableHeight: interactionAvail
+        )
+    }
+}
+
 extension ChatView {
     @ViewBuilder
     var floatingActivityHub: some View {
@@ -112,46 +193,65 @@ extension ChatView {
     @ViewBuilder
     var floatingCards: some View {
         let suppressAuxCardsForVoiceTip = showVoiceTroubleshootBubble && !voiceCall.isInCall
+        let runningSubagents = viewModel.subagents.filter(\.isRunning)
+        let showsRunningTasksCard = !AppSettings.shared.useFloatingOverviewHub && !viewModel.runningTasks.isEmpty && !suppressAuxCardsForVoiceTip
+        let showsSubagentsCard = !AppSettings.shared.useFloatingOverviewHub && !runningSubagents.isEmpty && !suppressAuxCardsForVoiceTip
+        let showsQueuedCard = !viewModel.queuedMessages.isEmpty && !suppressAuxCardsForVoiceTip
+        let showsVoiceCallCard = voiceCall.isInCall
+        let showsAudioRecordingCard = audioRecorder.isRecording && audioRecorder.currentCascadeId == viewModel.draftKey
+        let showsInteractionCard = viewModel.pendingInteraction != nil
+        let showsErrorBanner = viewModel.errorMessage != nil && (!viewModel.messages.isEmpty || viewModel.isNewConversation)
+        let cardBudget = ChatFloatingCardsBudget.compute(
+            chatAreaHeight: chatAreaHeight,
+            topReserve: floatingActivityHubTopInset + (showsErrorBanner ? 60 : 0),
+            bottomReserve: interactionEditingBottomPadding,
+            isCompactContext: isDockedKeyboardVisible || isInputFocused,
+            showsRunningTasks: showsRunningTasksCard,
+            showsSubagents: showsSubagentsCard,
+            showsQueuedMessages: showsQueuedCard,
+            showsInteraction: showsInteractionCard,
+            showsVoiceCall: showsVoiceCallCard,
+            showsAudioRecording: showsAudioRecordingCard
+        )
 
-        if !AppSettings.shared.useFloatingOverviewHub {
-            if !viewModel.runningTasks.isEmpty && !suppressAuxCardsForVoiceTip {
-                RunningTasksCardView(
-                    cascadeId: viewModel.cascadeId,
-                    items: viewModel.runningTasks,
-                    onStop: { task in
-                        Task {
-                            await viewModel.stopTask(task)
-                        }
-                    },
-                    onSendToBackground: { task in
-                        Task {
-                            await viewModel.sendTaskToBackground(stepIndices: [task.stepIndex])
-                        }
-                    },
-                    onToggleExpand: { isExpanded in
-                        handleFloatingCardToggle(isExpanded: isExpanded)
+        if showsRunningTasksCard {
+            RunningTasksCardView(
+                cascadeId: viewModel.cascadeId,
+                items: viewModel.runningTasks,
+                maxAvailableHeight: cardBudget.runningTasksMaxHeight,
+                onStop: { task in
+                    Task {
+                        await viewModel.stopTask(task)
                     }
-                )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-
-            // 底部只放仍在运行的子代理（方便随时关停）；已结束的留在消息流里的内联卡片中，不占底部位置
-            let runningSubagents = viewModel.subagents.filter(\.isRunning)
-            if !runningSubagents.isEmpty && !suppressAuxCardsForVoiceTip {
-                SubagentsCardView(
-                    items: runningSubagents,
-                    canStop: GatewayCompatStore.shared.isAvailable(GatewayFeature.subagents),
-                    onStop: { item in
-                        Task { await viewModel.stopSubagent(item) }
-                    },
-                    onToggleExpand: { isExpanded in
-                        handleFloatingCardToggle(isExpanded: isExpanded)
+                },
+                onSendToBackground: { task in
+                    Task {
+                        await viewModel.sendTaskToBackground(stepIndices: [task.stepIndex])
                     }
-                )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+                },
+                onToggleExpand: { isExpanded in
+                    handleFloatingCardToggle(isExpanded: isExpanded)
+                }
+            )
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
-        if !viewModel.queuedMessages.isEmpty && !suppressAuxCardsForVoiceTip {
+
+        // 底部只放仍在运行的子代理（方便随时关停）；已结束的留在消息流里的内联卡片中，不占底部位置
+        if showsSubagentsCard {
+            SubagentsCardView(
+                items: runningSubagents,
+                canStop: GatewayCompatStore.shared.isAvailable(GatewayFeature.subagents),
+                maxAvailableHeight: cardBudget.subagentsMaxHeight,
+                onStop: { item in
+                    Task { await viewModel.stopSubagent(item) }
+                },
+                onToggleExpand: { isExpanded in
+                    handleFloatingCardToggle(isExpanded: isExpanded)
+                }
+            )
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+        if showsQueuedCard {
             let activeSubagents = viewModel.subagents.filter { $0.isRunning }
             let blockingTasks = viewModel.runningTasks.filter { $0.isDaemon != true }
             let effectiveTasks = blockingTasks.isEmpty ? viewModel.runningTasks : blockingTasks
@@ -196,7 +296,7 @@ extension ChatView {
                 confirmingClientIds: viewModel.confirmingQueueClientIds,
                 queueMode: viewModel.queueDeliveryMode,
                 managedQueueEnabled: managedQueueOn,
-                maxAvailableHeight: chatAreaHeight > 0 ? chatAreaHeight : 460,
+                maxAvailableHeight: cardBudget.queuedAvailableHeight,
                 isInputFocused: isInputFocused,
                 onSelectQueueMode: managedQueueOn ? { mode in
                     viewModel.setQueueDeliveryMode(mode)
@@ -303,16 +403,11 @@ extension ChatView {
         }
         
         if let interaction = viewModel.pendingInteraction {
-            let bannerReserve: CGFloat = floatingActivityHubTopInset
-            let bottomReserve: CGFloat = interactionEditingBottomPadding
-            let availableInteractionHeight: CGFloat? = chatAreaHeight > 0
-                ? max(120, chatAreaHeight - bannerReserve - bottomReserve)
-                : nil
             InteractionCardView(
                 interaction: interaction,
                 cascadeId: viewModel.cascadeId,
                 isSubmitting: viewModel.isSubmittingInteraction,
-                maxAvailableHeight: availableInteractionHeight,
+                maxAvailableHeight: cardBudget.interactionAvailableHeight,
                 onSubmit: { optionId, writeInText, target, questionResponses in
                     Task {
                         await viewModel.submitInteraction(optionId: optionId, writeInText: writeInText, target: target, questionResponses: questionResponses)

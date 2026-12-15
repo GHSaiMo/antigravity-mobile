@@ -411,72 +411,79 @@ public struct ChatView: View {
                 }
 
             VStack(spacing: 0) {
-                ZStack(alignment: .bottom) {
-                    VStack(spacing: 0) {
-                        if let brief = viewModel.swarmBrief, brief.active {
-                            SwarmBannerView(brief: brief) {
-                                showSwarmSheet = true
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 6)
-                            .onGeometryChange(for: CGFloat.self) { proxy in
-                                proxy.size.height.rounded()
-                            } action: { newHeight in
-                                guard !isPoppingBack else { return }
-                                if newHeight > 0, abs(swarmBannerHeight - newHeight) > 0.5 {
-                                    DispatchQueue.main.async {
+                Color.clear
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .bottom) {
+                        ZStack(alignment: .bottom) {
+                            VStack(spacing: 0) {
+                                if let brief = viewModel.swarmBrief, brief.active {
+                                    SwarmBannerView(brief: brief) {
+                                        showSwarmSheet = true
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 6)
+                                    .onGeometryChange(for: CGFloat.self) { proxy in
+                                        proxy.size.height.rounded()
+                                    } action: { newHeight in
                                         guard !isPoppingBack else { return }
-                                        if abs(swarmBannerHeight - newHeight) > 0.5 {
-                                            swarmBannerHeight = newHeight
+                                        if newHeight > 0, abs(swarmBannerHeight - newHeight) > 0.5 {
+                                            DispatchQueue.main.async {
+                                                guard !isPoppingBack else { return }
+                                                if abs(swarmBannerHeight - newHeight) > 0.5 {
+                                                    swarmBannerHeight = newHeight
+                                                }
+                                            }
                                         }
                                     }
+                                    .zIndex(2)
+                                }
+                                contentArea
+                                    .environment(\.stepPlanCascadeId, viewModel.cascadeId)
+                                    .clipped()
+                                errorBanner
+                                floatingCards
+                                    .readableChatWidth(horizontalSizeClass == .regular)
+                                    .padding(.bottom, interactionEditingBottomPadding)
+                                    .layoutPriority((showVoiceTroubleshootBubble && !voiceCall.isInCall) || shouldHideInputBarForInteraction ? 1 : 0)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+
+                            floatingSlashCommandPopup
+                                .readableChatWidth(horizontalSizeClass == .regular)
+
+                            floatingMentionPopup
+                                .readableChatWidth(horizontalSizeClass == .regular)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if AppSettings.shared.useFloatingOverviewHub {
+                            ChatHideWhenComposerExpanded(expandedComposerState: expandedComposerState) {
+                                floatingActivityHub
+                                    .padding(.top, floatingActivityHubTopInset)
+                            }
+                            .zIndex(isOverviewHubExpanded ? 60 : 45)
+                        }
+                    }
+                    .clipped()
+                    .onChange(of: viewModel.swarmBrief?.active == true) { _, isActive in
+                        if !isActive && swarmBannerHeight != 0 {
+                            swarmBannerHeight = 0
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height.rounded()
+                    } action: { newHeight in
+                        guard !isPoppingBack else { return }
+                        if newHeight > 0, abs(chatAreaHeight - newHeight) > 1 {
+                            DispatchQueue.main.async {
+                                guard !isPoppingBack else { return }
+                                if abs(chatAreaHeight - newHeight) > 1 {
+                                    chatAreaHeight = newHeight
                                 }
                             }
-                            .zIndex(2)
-                        }
-                        contentArea
-                            .environment(\.stepPlanCascadeId, viewModel.cascadeId)
-                            .clipped()
-                        errorBanner
-                        floatingCards
-                            .readableChatWidth(horizontalSizeClass == .regular)
-                            .padding(.bottom, interactionEditingBottomPadding)
-                            .layoutPriority((showVoiceTroubleshootBubble && !voiceCall.isInCall) || shouldHideInputBarForInteraction ? 1 : 0)
-                    }
-                    
-                    floatingSlashCommandPopup
-                        .readableChatWidth(horizontalSizeClass == .regular)
-                    
-                    floatingMentionPopup
-                        .readableChatWidth(horizontalSizeClass == .regular)
-                }
-                .overlay(alignment: .topTrailing) {
-                    if AppSettings.shared.useFloatingOverviewHub {
-                        ChatHideWhenComposerExpanded(expandedComposerState: expandedComposerState) {
-                            floatingActivityHub
-                                .padding(.top, floatingActivityHubTopInset)
-                        }
-                        .zIndex(isOverviewHubExpanded ? 60 : 45)
-                    }
-                }
-                .onChange(of: viewModel.swarmBrief?.active == true) { _, isActive in
-                    if !isActive && swarmBannerHeight != 0 {
-                        swarmBannerHeight = 0
-                    }
-                }
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height.rounded()
-                } action: { newHeight in
-                    guard !isPoppingBack else { return }
-                    if newHeight > 0, abs(chatAreaHeight - newHeight) > 1 {
-                        DispatchQueue.main.async {
-                            guard !isPoppingBack else { return }
-                            if abs(chatAreaHeight - newHeight) > 1 {
-                                chatAreaHeight = newHeight
-                            }
                         }
                     }
-                }
                 if viewModel.isSubagentSession || initialConversation?.isSubagent == true {
                     SubagentReadOnlyBar(
                         role: viewModel.subagentRole,

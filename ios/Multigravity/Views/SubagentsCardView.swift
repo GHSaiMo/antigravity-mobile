@@ -4,6 +4,7 @@ import SwiftUI
 public struct SubagentsCardView: View {
     public let items: [SubagentItem]
     public let canStop: Bool
+    public let maxAvailableHeight: CGFloat?
     public let onStop: @MainActor @Sendable (SubagentItem) -> Void
     public let onToggleExpand: (@MainActor @Sendable (Bool) -> Void)?
 
@@ -11,15 +12,19 @@ public struct SubagentsCardView: View {
     @State private var userToggledExpand: Bool = false
     @State private var pendingStop: SubagentItem? = nil
     @State private var translatedTexts: [String: String] = [:]
+    @State private var headerHeight: CGFloat = 28
+    @State private var measuredListContentHeight: CGFloat = 0
 
     public init(
         items: [SubagentItem],
         canStop: Bool = true,
+        maxAvailableHeight: CGFloat? = nil,
         onStop: @escaping @MainActor @Sendable (SubagentItem) -> Void,
         onToggleExpand: (@MainActor @Sendable (Bool) -> Void)? = nil
     ) {
         self.items = items
         self.canStop = canStop
+        self.maxAvailableHeight = maxAvailableHeight
         self.onStop = onStop
         self.onToggleExpand = onToggleExpand
         self._isExpanded = State(initialValue: items.contains(where: \.isRunning))
@@ -28,7 +33,27 @@ public struct SubagentsCardView: View {
     private var runningCount: Int { items.filter(\.isRunning).count }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let effectiveMaxCardHeight: CGFloat = {
+            if let maxAvailableHeight, maxAvailableHeight > 0 {
+                return maxAvailableHeight
+            }
+            return 300
+        }()
+        let isCompactHeight = effectiveMaxCardHeight < 150
+        let verticalPadding: CGFloat = isCompactHeight ? 9 : 12
+        let headerSpacing: CGFloat = isCompactHeight ? 6 : 8
+        let outerBottomPadding: CGFloat = 6
+        let fixedChromeHeight = max(headerHeight, 28) + (verticalPadding * 2) + headerSpacing + outerBottomPadding
+        let maxListHeight = max(44, effectiveMaxCardHeight - fixedChromeHeight)
+        let estimatedTotalListHeight = CGFloat(max(1, items.count)) * 58
+        let estimatedFallback = min(maxListHeight, estimatedTotalListHeight)
+        let resolvedListHeight: CGFloat = measuredListContentHeight > 1
+            ? min(maxListHeight, measuredListContentHeight)
+            : estimatedFallback
+        let needsScroll = measuredListContentHeight > maxListHeight + 1
+            || (measuredListContentHeight <= 1 && estimatedTotalListHeight > maxListHeight)
+
+        VStack(alignment: .leading, spacing: headerSpacing) {
             HStack(spacing: 8) {
                 if items.count == 1, let single = items.first, !single.isGone {
                     NavigationLink(value: single.conversationItem) {
@@ -89,20 +114,45 @@ public struct SubagentsCardView: View {
                 }
                 .buttonStyle(.plain)
             }
-
-            if isExpanded {
-                VStack(spacing: 6) {
-                    ForEach(items) { item in
-                        row(item)
-                        if item.id != items.last?.id { Divider().opacity(0.5) }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height.rounded(.up)
+            } action: { h in
+                guard h > 1, abs(headerHeight - h) > 1 else { return }
+                DispatchQueue.main.async {
+                    if abs(headerHeight - h) > 1 {
+                        headerHeight = h
                     }
                 }
+            }
+
+            if isExpanded {
+                ScrollView(.vertical, showsIndicators: needsScroll) {
+                    VStack(spacing: 6) {
+                        ForEach(items) { item in
+                            row(item)
+                            if item.id != items.last?.id { Divider().opacity(0.5) }
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height.rounded(.up)
+                    } action: { h in
+                        guard h > 1, abs(measuredListContentHeight - h) > 1 else { return }
+                        DispatchQueue.main.async {
+                            if abs(measuredListContentHeight - h) > 1 {
+                                measuredListContentHeight = h
+                            }
+                        }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: resolvedListHeight)
+                .clipped()
                 .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, verticalPadding)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
@@ -111,7 +161,12 @@ public struct SubagentsCardView: View {
         )
         .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
         .padding(.horizontal, 12)
-        .padding(.bottom, 6)
+        .padding(.bottom, outerBottomPadding)
+        .onChange(of: isExpanded) { _, expanded in
+            if !expanded {
+                measuredListContentHeight = 0
+            }
+        }
         .onChange(of: runningCount > 0) { _, hasRunning in
             if !userToggledExpand {
                 isExpanded = hasRunning
