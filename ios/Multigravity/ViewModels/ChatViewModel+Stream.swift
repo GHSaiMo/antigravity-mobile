@@ -704,8 +704,20 @@ extension ChatViewModel {
         
         
         if self.isRunning && !self.interactionDismissed {
-            if self.pendingInteraction != payload.pendingInteraction {
+            let prevInteraction = self.pendingInteraction
+            if prevInteraction != payload.pendingInteraction {
                 self.pendingInteraction = payload.pendingInteraction
+                if let incoming = payload.pendingInteraction,
+                   prevInteraction?.stepIndex != incoming.stepIndex || prevInteraction?.type != incoming.type,
+                   self.parentConversationId == nil,
+                   !self.cascadeId.isEmpty,
+                   Self.activeCascadeId == self.cascadeId {
+                    PushNotificationManager.shared.triggerForegroundCompletionHapticIfNeeded(
+                        cascadeId: self.cascadeId,
+                        stepCount: incoming.stepIndex,
+                        type: .warning
+                    )
+                }
             }
         } else if self.pendingInteraction != nil {
             self.pendingInteraction = nil

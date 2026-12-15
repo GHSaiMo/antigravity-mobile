@@ -292,6 +292,62 @@ public final class PushNotificationManager: NSObject {
     private var inFlightTokenRequests: [String: InFlightTokenRequest] = [:]
     private var nextPushTokenRequestID: UInt64 = 0
     private var previewPlayer: AVAudioPlayer?
+    @ObservationIgnored private var lastForegroundHapticByCascade: [String: (date: Date, stepCount: Int, type: UINotificationFeedbackGenerator.FeedbackType)] = [:]
+    private static let foregroundHapticDedupWindow: TimeInterval = 12.0
+
+    /// Fires a subtle native haptic cue when the active foreground conversation finishes a turn
+    /// or needs user attention (works in iOS silent mode when System Haptics is enabled).
+    /// Deduplicates per cascade across WebSocket stream completion, HTTP polling, and suppressed
+    /// foreground APNs `willPresent` callbacks so the user never feels a double buzz.
+    public func triggerForegroundCompletionHapticIfNeeded(
+        cascadeId: String,
+        stepCount: Int = 0,
+        type: UINotificationFeedbackGenerator.FeedbackType = .success
+    ) {
+        let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cid.isEmpty else { return }
+        guard UIApplication.shared.applicationState == .active else { return }
+        guard !VoiceCallManager.shared.isInCall, !AudioRecorderManager.shared.isRecording else { return }
+
+        let now = Date()
+        if let prev = lastForegroundHapticByCascade[cid], prev.type == type {
+            if stepCount > 0 && prev.stepCount == stepCount {
+                return
+            }
+            if now.timeIntervalSince(prev.date) < Self.foregroundHapticDedupWindow
+                && (stepCount == 0 || prev.stepCount == 0 || stepCount <= prev.stepCount) {
+                return
+            }
+        }
+
+        if lastForegroundHapticByCascade.count > 64 {
+            let keepKeys = lastForegroundHapticByCascade
+                .sorted { $0.value.date.timeIntervalSinceReferenceDate > $1.value.date.timeIntervalSinceReferenceDate }
+                .prefix(32)
+                .map(\.key)
+            let keepSet = Set(keepKeys)
+            lastForegroundHapticByCascade = lastForegroundHapticByCascade.filter { keepSet.contains($0.key) }
+        }
+        let recordedSteps = max(stepCount, lastForegroundHapticByCascade[cid]?.stepCount ?? 0)
+        lastForegroundHapticByCascade[cid] = (date: now, stepCount: recordedSteps, type: type)
+
+        let generator = UINotificationFeedbackGenerator()
+        generator.prepare()
+        generator.notificationOccurred(type)
+    }
+
+    private nonisolated static func foregroundHapticType(for rawCategory: String) -> UINotificationFeedbackGenerator.FeedbackType? {
+        switch rawCategory.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "antigravity_complete":
+            return .success
+        case "antigravity_error", "task_stall_alert":
+            return .error
+        case "antigravity_action", "antigravity_action_high", "antigravity_proceed":
+            return .warning
+        default:
+            return nil
+        }
+    }
 
     /// Resolves the actual APNs environment from `embedded.mobileprovision`'s
     /// `Entitlements["aps-environment"]` so local Release/Profile or self-signed builds
@@ -1436,9 +1492,15 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        let userInfo = notification.request.content.userInfo
+        let content = notification.request.content
+        let userInfo = content.userInfo
         let cid = Self.extractCascadeId(from: userInfo)
         let gwId = Self.extractGatewayId(from: userInfo)
+        let rawCategory = !content.categoryIdentifier.isEmpty
+            ? content.categoryIdentifier
+            : ((userInfo["category"] as? String)
+                ?? ((userInfo["aps"] as? [AnyHashable: Any])?["category"] as? String)
+                ?? "")
 
         DispatchQueue.main.async {
             let activeProfile = GatewayProfileStore.shared.activeProfile
@@ -1455,6 +1517,12 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
                 && !PushNotificationManager.shared.hasBlockingModalPresented
             )
             if isViewingSame {
+                if let cid, let hapticType = Self.foregroundHapticType(for: rawCategory) {
+                    PushNotificationManager.shared.triggerForegroundCompletionHapticIfNeeded(
+                        cascadeId: cid,
+                        type: hapticType
+                    )
+                }
                 completionHandler([])
             } else {
                 completionHandler([.banner, .list, .sound])

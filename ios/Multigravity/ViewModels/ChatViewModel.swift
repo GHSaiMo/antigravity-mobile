@@ -2535,6 +2535,17 @@ public final class ChatViewModel {
     func evaluateTurnDelightTransition(previouslyRunning: Bool, wasAwaiting: Bool, isError: Bool) {
         let wasActiveTurn = previouslyRunning || wasAwaiting
         if isError {
+            if wasActiveTurn,
+               parentConversationId == nil,
+               !cascadeId.isEmpty,
+               Self.activeCascadeId == cascadeId,
+               Date().timeIntervalSince(lastUserCancelledAt) > 10 {
+                PushNotificationManager.shared.triggerForegroundCompletionHapticIfNeeded(
+                    cascadeId: cascadeId,
+                    stepCount: stepCount,
+                    type: .error
+                )
+            }
             let openedFromCompletion = AppReviewManager.shared.consumeCompletionPushIfMatching(cascadeId: cascadeId)
             if wasActiveTurn || openedFromCompletion {
                 currentTurnHadRemoteApproval = false
@@ -2544,7 +2555,7 @@ public final class ChatViewModel {
         }
 
         guard !isRunning, !isAwaitingResponse, !hasError, errorMessage == nil else { return }
-        guard pendingInteraction == nil, !canProceed, runningTasks.blockingTasks.isEmpty else { return }
+        guard pendingInteraction == nil, runningTasks.blockingTasks.isEmpty else { return }
         guard Date().timeIntervalSince(lastUserCancelledAt) > 10 else { return }
         guard !cascadeId.isEmpty, Self.activeCascadeId == cascadeId else { return }
 
@@ -2559,6 +2570,26 @@ public final class ChatViewModel {
                 || !msg.imageDataList.isEmpty
                 || !msg.artifacts.isEmpty
         })
+
+        // Trigger a gentle silent-mode-friendly haptic when the foreground conversation completes a turn
+        // (including plan-ready `canProceed` handoffs), deduplicated against suppressed foreground APNs.
+        if wasActiveTurn, parentConversationId == nil {
+            if canProceed && !proceedDismissed {
+                PushNotificationManager.shared.triggerForegroundCompletionHapticIfNeeded(
+                    cascadeId: cascadeId,
+                    stepCount: stepCount,
+                    type: .warning
+                )
+            } else if meaningfulAgentMsg != nil {
+                PushNotificationManager.shared.triggerForegroundCompletionHapticIfNeeded(
+                    cascadeId: cascadeId,
+                    stepCount: stepCount,
+                    type: .success
+                )
+            }
+        }
+
+        guard !canProceed else { return }
         guard let anchorMsg = meaningfulAgentMsg else { return }
 
         let openedFromCompletionPush = AppReviewManager.shared.consumeCompletionPushIfMatching(cascadeId: cascadeId)
