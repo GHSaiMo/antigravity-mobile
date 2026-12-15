@@ -147,12 +147,14 @@ func TestAuditWave4_ContextScopeSnakeCaseAndMentionsFiltering(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. validateRawScopeItems must reject proto3 snake_case text_block referencing sensitive/outside file.
+	// 1. validateRawScopeItems must reject proto3 snake_case text_block referencing sensitive/outside file
+	// specifically via file_line_range.absolute_uri path validation (not empty-content early exit).
 	snakePayload := map[string]interface{}{
 		"items": []interface{}{
 			map[string]interface{}{
 				"item": map[string]interface{}{
 					"text_block": map[string]interface{}{
+						"content": "quoted snippet",
 						"file_line_range": map[string]interface{}{
 							"absolute_uri": filePathToURI(sshKey),
 							"start_line":   1,
@@ -166,6 +168,35 @@ func TestAuditWave4_ContextScopeSnakeCaseAndMentionsFiltering(t *testing.T) {
 	}
 	if err := validateRawScopeItems(snakePayload); err == nil {
 		t.Fatal("expected validateRawScopeItems to reject snake_case text_block pointing to ~/.ssh/id_rsa")
+	} else if !strings.Contains(err.Error(), "context path not allowed") {
+		t.Fatalf("expected path validation rejection (\"context path not allowed\"), got: %v", err)
+	}
+
+	// 1b. A valid workspace snake_case text_block + file_line_range must succeed and normalize to camelCase.
+	validSnakeScope := map[string]interface{}{
+		"text_block": map[string]interface{}{
+			"content": "package main",
+			"file_line_range": map[string]interface{}{
+				"absolute_uri": filePathToURI(safeFile),
+				"start_line":   1,
+				"end_line":     1,
+			},
+			"display_label": "main.go",
+		},
+	}
+	if err := validateRawScopeItems(map[string]interface{}{
+		"items": []interface{}{map[string]interface{}{"item": validSnakeScope}},
+	}); err != nil {
+		t.Fatalf("expected valid workspace snake_case text_block to pass validation, got: %v", err)
+	}
+	normScope, err := sanitizeContextScopeItem(validSnakeScope)
+	if err != nil {
+		t.Fatalf("sanitizeContextScopeItem failed on valid snake_case text_block: %v", err)
+	}
+	tb, _ := normScope["textBlock"].(map[string]interface{})
+	flr, _ := tb["fileLineRange"].(map[string]interface{})
+	if tb == nil || flr == nil || flr["absoluteUri"] == "" || flr["startLine"] != 1 || flr["endLine"] != 1 || tb["displayLabel"] != "main.go" {
+		t.Fatalf("expected camelCase normalization of snake_case text_block, got %+v", normScope)
 	}
 
 	// 2. validateRawScopeItems must reject javascript: link URLs.

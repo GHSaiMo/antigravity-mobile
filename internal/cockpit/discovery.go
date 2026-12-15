@@ -178,6 +178,30 @@ func GetListeningPortsForPID(pid int) []int {
 	return ports
 }
 
+func isWindowsDrivePrefix(s string) bool {
+	if len(s) < 3 {
+		return false
+	}
+	c := s[0]
+	isLetter := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+	return isLetter && s[1] == ':' && (s[2] == '\\' || s[2] == '/')
+}
+
+func hasWindowsSecondaryArg(prefix string) bool {
+	if strings.Contains(prefix, "\t") ||
+		strings.Contains(prefix, " /") ||
+		strings.Contains(prefix, " -") ||
+		strings.Contains(prefix, ` \\`) {
+		return true
+	}
+	for i := 0; i+3 < len(prefix); i++ {
+		if prefix[i] == ' ' && isWindowsDrivePrefix(prefix[i+1:]) {
+			return true
+		}
+	}
+	return false
+}
+
 func extractCommandExecutable(cmdline string) string {
 	trimmed := strings.TrimSpace(cmdline)
 	if trimmed == "" {
@@ -193,21 +217,36 @@ func extractCommandExecutable(cmdline string) string {
 	lower := strings.ToLower(trimmed)
 	if idx := strings.Index(lower, ".app/contents/macos/"); idx > 0 {
 		prefix := trimmed[:idx]
-		// Reject paths appearing only as arguments after another executable (e.g. "/usr/bin/vim /Applications/...").
-		if !strings.Contains(prefix, " /") && !strings.Contains(prefix, " -") && !strings.Contains(prefix, "\t") {
-			restStart := idx + len(".app/contents/macos/")
-			rest := trimmed[restStart:]
-			if sp := strings.IndexAny(rest, " \t"); sp >= 0 {
-				return trimmed[:restStart+sp]
+		// Only accept absolute macOS bundle paths whose parent directory contains no whitespace
+		// (rejects spoofed arguments such as "python3 Applications/Cockpit Tools.app/..." or
+		// "/usr/bin/vim Cockpit Tools.app/...").
+		if strings.HasPrefix(trimmed, "/") {
+			if lastSlash := strings.LastIndexByte(prefix, '/'); lastSlash >= 0 {
+				parentDir := prefix[:lastSlash]
+				bundleName := prefix[lastSlash+1:]
+				parentClean := !strings.ContainsAny(parentDir, " \t")
+				bundleOK := !strings.ContainsAny(bundleName, " \t") || strings.EqualFold(bundleName, "cockpit tools")
+				if parentClean && bundleOK {
+					restStart := idx + len(".app/contents/macos/")
+					rest := trimmed[restStart:]
+					if sp := strings.IndexAny(rest, " \t"); sp >= 0 {
+						return trimmed[:restStart+sp]
+					}
+					return trimmed
+				}
 			}
-			return trimmed
 		}
 	}
 	if idx := strings.Index(lower, ".exe"); idx > 0 {
 		end := idx + len(".exe")
 		if end == len(trimmed) || trimmed[end] == ' ' || trimmed[end] == '\t' {
 			prefix := trimmed[:idx]
-			if !strings.Contains(prefix, " -") && !strings.Contains(prefix, " /") && !strings.Contains(prefix, "\t") {
+			if !strings.ContainsAny(prefix, " \t") {
+				return trimmed[:end]
+			}
+			// Allow spaces inside an unquoted Windows executable path only when the command
+			// begins with a drive letter or UNC root and contains no secondary path/flag arguments.
+			if (isWindowsDrivePrefix(trimmed) || strings.HasPrefix(trimmed, `\\`)) && !hasWindowsSecondaryArg(prefix) {
 				return trimmed[:end]
 			}
 		}
@@ -233,7 +272,7 @@ func isCockpitCommandLine(cmdline string) bool {
 	if base == "cockpit-tools" || base == "cockpit-tools.exe" {
 		return true
 	}
-	return strings.Contains(exeLower, "cockpit tools.app/contents/macos/") && base != "" && base != "." && base != "/"
+	return strings.Contains(exeLower, "/cockpit tools.app/contents/macos/") && base != "" && base != "." && base != "/"
 }
 
 func isTrustedCockpitPID(pid int) bool {

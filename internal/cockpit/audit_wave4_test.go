@@ -1,6 +1,7 @@
 package cockpit
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -202,8 +203,11 @@ func TestAuditWave4_IsCockpitCommandLineRejectsArgvSpoofing(t *testing.T) {
 		"/usr/local/bin/cockpit-tools --daemon",
 		"/Applications/Cockpit Tools.app/Contents/MacOS/cockpit-tools --foo",
 		"/Applications/Cockpit Tools.app/Contents/MacOS/Antigravity Cockpit",
+		"/Users/alice/Applications/Cockpit Tools.app/Contents/MacOS/cockpit-tools --daemon",
 		`C:\Program Files\Cockpit Tools\cockpit-tools.exe --daemon`,
 		`"C:\Program Files\Cockpit Tools\cockpit-tools.exe" --daemon`,
+		`\\fileserver\apps\Cockpit Tools\cockpit-tools.exe --daemon`,
+		`cockpit-tools.exe --daemon`,
 	}
 	for _, cmd := range positives {
 		if !isCockpitCommandLine(cmd) {
@@ -217,6 +221,14 @@ func TestAuditWave4_IsCockpitCommandLineRejectsArgvSpoofing(t *testing.T) {
 		"/usr/bin/cat /Applications/Cockpit Tools.app/Contents/MacOS/cockpit-tools",
 		`python3 -c "print('/tmp/cockpit-tools')"`,
 		`notepad.exe C:\temp\cockpit-tools.exe`,
+		`python3 C:\temp\cockpit-tools.exe`,
+		`vim dir\cockpit-tools.exe`,
+		`C:\Python311\python C:\temp\cockpit-tools.exe`,
+		`C:\Python311\python \\server\share\cockpit-tools.exe`,
+		"python3 Applications/Cockpit Tools.app/Contents/MacOS/cockpit-tools",
+		"/usr/bin/vim Applications/Cockpit Tools.app/Contents/MacOS/cockpit-tools",
+		"/usr/bin/vim Cockpit Tools.app/Contents/MacOS/cockpit-tools",
+		"Cockpit Tools.app/Contents/MacOS/Antigravity",
 		"/usr/local/bin/cockpit-tools <defunct>",
 	}
 	for _, cmd := range negatives {
@@ -355,5 +367,31 @@ func TestAuditWave4_LSListenRegexSupportsIPv6AndWildcard(t *testing.T) {
 	}
 	if m := lsListenRE.FindStringSubmatch("language_ 123 user 10u IPv4 0x1 0t0 TCP 127.0.0.1:50000->127.0.0.1:42001 (ESTABLISHED)"); len(m) > 0 {
 		t.Errorf("lsListenRE should not match ESTABLISHED lines, got %v", m)
+	}
+}
+
+func TestAuditWave4_PureGoSummaryParentsPropagatesError(t *testing.T) {
+	// Craft a minimal 4096-byte SQLite file with a valid 100-byte header so openPureSQLiteDB
+	// succeeds, but corrupt page 1's B-tree page type byte (offset 100) to 0xFF so
+	// findTableSchema returns an error. readSummaryParentsPureGo must propagate that error
+	// instead of returning (empty, nil) and suppressing sqlite3/Python fallback.
+	const pageSize = 4096
+	buf := make([]byte, pageSize)
+	copy(buf[0:16], "SQLite format 3\x00")
+	binary.BigEndian.PutUint16(buf[16:18], pageSize)
+	buf[18] = 1
+	buf[19] = 1
+	buf[21] = 64
+	buf[22] = 32
+	buf[23] = 32
+	binary.BigEndian.PutUint32(buf[28:32], 1) // 1 page
+	buf[100] = 0xFF                           // invalid B-tree page type
+
+	dbPath := filepath.Join(t.TempDir(), "corrupt_btree.db")
+	if err := os.WriteFile(dbPath, buf, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readSummaryParentsPureGo(dbPath); err == nil {
+		t.Fatal("expected readSummaryParentsPureGo to propagate B-tree error instead of returning nil")
 	}
 }
