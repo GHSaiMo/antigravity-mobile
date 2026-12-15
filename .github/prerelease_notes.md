@@ -1,18 +1,31 @@
-> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.6-beta.1`**
+> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.6-beta.2`**
 >
 > - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（仅面向尝鲜与验证用户，**不会推送给正式版用户**；`mgy update`、正式版 Android 应用内检查更新、Homebrew 与 WinGet 均自动跳过测试版）。
-> - **桌面网关更新至 `v1.3.6-beta.1`**：
+> - **桌面网关更新至 `v1.3.6-beta.2`**：
 >   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.6` 正式版后运行 `mgy update` 即可无缝升回正式版）
 >   - 首次一键安装（macOS / Linux）：`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.6-beta.1.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=84`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
-> - **iOS 测试与自签安装**（`1.3.6 Build 97`，**最低支持系统降至 iOS 17.0+**）：
->   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（`1.3.6 Build 97` 已同步推送 TestFlight 公测，带完整 APNs 与灵动岛）；
->   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.6-beta.1-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.6-beta.2.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=85`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
+> - **iOS 测试与自签安装**（`1.3.6 Build 98`，**最低支持系统降至 iOS 17.0+**）：
+>   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（带完整 APNs 与灵动岛）；
+>   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.6-beta.2-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
 
 ---
 
 ## 🇨🇳 简体中文更新说明（较 `v1.3.5` 正式版新增）
+
+### ✨ `v1.3.6-beta.2` 新增亮点（较 `beta.1`）
+
+- **彻底修复 Antigravity `2.41.1` 桌面网页端文字大面积空白（Fixes #171）**：
+  - 将 Multigravity 移动端 PWA 翻译包迁至独立静态前缀 `/mgy-i18n/*`，把 `/i18n/*` 完整安全透传给上游 Antigravity 桌面端（带路径安全校验与大小上限）；
+  - 复用既有 19 语种桌面词典对上游 `/i18n/en.json` 的 `message` 字段做兼容本地化（保留占位符与原生非英语系透传）；
+  - 升级 Service Worker 至 `v199` 并在桌面端注入 `/i18n/*.json` 缓存自愈参数，曾遇空白的浏览器升级后无需手动清缓存即可立即恢复。
+- **Antigravity `2.41` 全端能力对齐**：同步支持 Wasm MCP CSP、Swarm 增强状态、流式 `toolCalls`、插件更新与内嵌引用（Embed Quote），并准确反映 `<plugin-card>` 的已安装与 OAuth 登录态。
+- **移动端体验与稳定性精修**：
+  - **消除进入会话滚动跳动与实时同步过冲**：iOS、Android、Web 三端协同根治打开会话时的跳屏与底部回弹；
+  - **iOS / Android 新增 Smart Translation 机器翻译设置界面**，与网关/Web 端完全对齐；
+  - **运行中立即发送（Send Now）兼容提示**：连接旧版网关出现回弹时清晰提示升级 `mgy`；
+  - 精细打磨 iOS / Android 大爆炸分词浅色触感键帽配色，并为 iOS 底部子代理与运行中任务卡片增加高度上限与内部滚动。
 
 ### 🎙️ 微信风格语音听写、大爆炸分词引用与真实 Slash 图标
 
@@ -39,7 +52,7 @@
 
 ### 🌐 Smart Translation 独立机器翻译后端与网关全栈性能/稳定性飞跃
 
-- **Smart Translation 接入独立机器翻译引擎（PR #155 / #158）**：网关与 Web / Desktop 新增机器翻译后端配置与界面，支持更低延迟、低成本翻译，并加固路径词防误伤、冷却重置与分块容错；
+- **Smart Translation 接入独立机器翻译引擎（PR #155 / #158）**：全端（网关 / Web / Desktop / iOS / Android）新增机器翻译后端配置与界面，支持更低延迟、低成本翻译，并加固路径词防误伤、冷却重置与分块容错；
 - **网关 I/O、缓存与内存全链路优化（PR #159 ~ #166）**：覆盖守护进程发现缓存、路径缓存与 Watcher 归档去重、Gemini 项目配置与工作区指纹缓存、Windows 进程命令行缓存与创建时间 PID 绑定、增量轨迹解码与零分配流式 JSON 跳过，以及 `main.js` 本地化零分配乒乓缓冲；
 - **关键稳定性修复**：
   - **多网关更新防串台（#170）**：iOS 与 Android 锁定当前目标网关并校验网关身份，防止多主机环境下远程更新发错节点；
@@ -49,10 +62,10 @@
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.3.6-beta.1`
-- **Android**：`1.3.6-beta.1`（`versionCode 84`）
-- **iOS**：`1.3.6`（Build `97`，`MGYReleaseVersion = 1.3.6-beta.1`，最低支持 iOS 17.0）
-- **Web / PWA**：Service Worker `v196`
+- **桌面/服务端网关 `mgy`**：`1.3.6-beta.2`
+- **Android**：`1.3.6-beta.2`（`versionCode 85`）
+- **iOS**：`1.3.6`（Build `98`，`MGYReleaseVersion = 1.3.6-beta.2`，最低支持 iOS 17.0）
+- **Web / PWA**：Service Worker `v199`
 
 ---
 
@@ -60,8 +73,21 @@
 
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and stable in-app updaters).
 > - **Gateway CLI**: run `mgy update --beta` (run `mgy update` once `v1.3.6` Stable ships to return seamlessly to Stable).
-> - **Android**: install `Multigravity-v1.3.6-beta.1.apk` below (same private release signing key, `versionCode=84`; beta builds auto-track rolling betas in-app and return to Stable automatically).
-> - **iOS (`1.3.6 Build 97`, now supporting iOS 17.0+)**: published to **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.6-beta.1-unsigned.ipa` below.
+> - **Android**: install `Multigravity-v1.3.6-beta.2.apk` below (same private release signing key, `versionCode=85`; beta builds auto-track rolling betas in-app and return to Stable automatically).
+> - **iOS (`1.3.6 Build 98`, now supporting iOS 17.0+)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.6-beta.2-unsigned.ipa` below.
+
+### ✨ Highlights New in `v1.3.6-beta.2` (Since `beta.1`)
+
+- **Fixed Antigravity `2.41.1` Desktop Web Blank UI (Fixes #171)**:
+  - Migrated Multigravity PWA translation packs to `/mgy-i18n/*` and cleanly proxied `/i18n/*` to upstream Antigravity Desktop with strict path/size validation so upstream `chrome.i18n` catalogs are never hijacked;
+  - Preserved 19-language Desktop Web localization by translating upstream `/i18n/en.json` `message` entries on the gateway (while keeping placeholders intact and passing native non-English upstream catalogs through verbatim);
+  - Bumped Service Worker to `v199` and injected an `/i18n/*.json` fetch cache-buster so previously affected browsers auto-heal without manual site-data clearing.
+- **Antigravity `2.41` Full Parity**: Added Wasm MCP CSP, enhanced Swarm status, streaming `toolCalls`, plugin update support, embed quote, and accurate installed / OAuth sign-in state on `<plugin-card>` across Gateway, Web, iOS, and Android.
+- **Mobile Polish & Stability**:
+  - **Eliminated conversation-entry scroll jumps & live-sync overshoot** across iOS, Android, and Web;
+  - **Added Smart Translation machine-translation settings UI** to iOS and Android;
+  - **Legacy gateway `mgy` update notice** when mid-run Send Now bounces on older gateways;
+  - Refined Big Bang light-mode tactile keycap palette on iOS & Android and capped iOS bottom subagent/running-task card height with internal scrolling.
 
 ### 🎙️ WeChat-Style Hold-to-Dictate, Big Bang Quote & Real Slash Icons
 
@@ -88,7 +114,7 @@
 
 ### 🌐 Smart Translation Machine Backends, Gateway Performance & Key Fixes
 
-- **Machine Translation Backends for Smart Translation (PR #155 / #158)**: Added dedicated machine translation backends and Web/Desktop settings UI with path-token protection, cooldown reset, and chunk resilience.
+- **Machine Translation Backends for Smart Translation (PR #155 / #158)**: Added dedicated machine translation backends and settings UI across Gateway, Web, Desktop, iOS, and Android with path-token protection, cooldown reset, and chunk resilience.
 - **Gateway I/O, Cache & Allocation Overhaul (PR #159 – #166)**: Cached daemon discovery files, deduplicated path/watcher archive checks, unified Gemini project/workspace fingerprint caches, cached Windows process cmdlines keyed by creation time, implemented incremental trajectory decoding with zero-alloc streaming JSON skip, and reused ping-pong buffers for `main.js` l10n patches.
 - **Key Stability Fixes**:
   - **Multi-Gateway Update Pinning (#170)**: Pins remote update routing and verifies target gateway identity on iOS & Android.
@@ -98,7 +124,7 @@
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.3.6-beta.1`
-- **Android**: `1.3.6-beta.1` (`versionCode 84`)
-- **iOS**: `1.3.6` (Build `97`, `MGYReleaseVersion = 1.3.6-beta.1`, iOS 17.0+)
-- **Web / PWA**: Service Worker `v196`
+- **Gateway `mgy`**: `1.3.6-beta.2`
+- **Android**: `1.3.6-beta.2` (`versionCode 85`)
+- **iOS**: `1.3.6` (Build `98`, `MGYReleaseVersion = 1.3.6-beta.2`, iOS 17.0+)
+- **Web / PWA**: Service Worker `v199`
