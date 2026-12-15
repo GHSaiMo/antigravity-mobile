@@ -2909,3 +2909,84 @@ test("Cloud conversations availability refresh: TTL retry, disconnected no-locko
   assert.equal(statusCalls, 4);
   assert.equal(sandbox.isCloudConversationsAvailable(), false);
 });
+
+test("VOC-20261213-06: /btw lightweight model candidates & model override without mutating activeModel", async () => {
+  const fetchCalls = [];
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    JSON,
+    Promise,
+    Error,
+    RegExp,
+    URL,
+    encodeURIComponent,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    localStorage: createMemStorage(),
+    activeCascadeId: "parent-heavy-1",
+    activeModel: "gemini-pro-orchestrator-neon",
+    t: (s) => s,
+    showToast: () => {},
+    loadConversations: () => {},
+    navigateTo: () => {},
+    document: {
+      readyState: "complete",
+      documentElement: { setAttribute() {}, removeAttribute() {}, classList: { add() {}, remove() {}, toggle() {} } },
+      body: { appendChild() {}, classList: { add() {}, remove() {}, toggle() {} } },
+      addEventListener: () => {},
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, setAttribute() {}, querySelector: () => null, querySelectorAll: () => [] }),
+    },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    location: { origin: "http://127.0.0.1:58900", host: "127.0.0.1:58900", protocol: "http:" },
+    fetch: async (url, init) => {
+      fetchCalls.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+      return { ok: true, status: 200, json: async () => ({ ok: true, cascadeId: "side-light-1" }) };
+    },
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(modelsSource, sandbox, { filename: "web/js/models.js" });
+  vm.runInContext(v233Source, sandbox, { filename: "web/js/v233.js" });
+
+  // Seed live catalog with Orchestrator + flagship + lightweight tiers
+  vm.runInContext(`
+    modelCatalog.models = [
+      { id: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)", provider: "orchestrator" },
+      { id: "gemini-4-hydrogen-high", name: "Gemini 4 Hydrogen (High)", provider: "gemini" },
+      { id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)", provider: "gemini" },
+      { id: "gemini-4-neon-low", name: "Gemini 4 Neon (Low)", provider: "gemini" },
+      { id: "gemini-4-carbon-medium", name: "Gemini 4 Carbon (Medium)", provider: "gemini" },
+      { id: "gemini-4-carbon-low", name: "Gemini 4 Carbon (Low)", provider: "gemini" },
+      { id: "claude-opus-5-5-high", name: "Claude Opus 5.5 (High)", provider: "claude" },
+      { id: "claude-sonnet-5-5-low", name: "Claude Sonnet 5.5 (Low)", provider: "claude" }
+    ];
+  `, sandbox);
+
+  const quick = Array.from(sandbox.btwQuickLightModelOptions("gemini-pro-orchestrator-neon", 3), (m) => m.id);
+  assert.deepEqual(quick, ["gemini-4-carbon-low", "gemini-4-neon-low", "claude-sonnet-5-5-low"]);
+
+  const ok = await sandbox.window.V233.startBtwAndOpen({
+    parentCascadeId: "parent-heavy-1",
+    question: "快速确认个问题",
+    model: "gemini-4-carbon-low",
+  });
+  assert.equal(ok, true);
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0].url, "/gateway/btw/start");
+  assert.equal(fetchCalls[0].body.model, "gemini-4-carbon-low");
+  assert.equal(sandbox.activeModel, "gemini-pro-orchestrator-neon", "main conversation activeModel must remain untouched");
+});

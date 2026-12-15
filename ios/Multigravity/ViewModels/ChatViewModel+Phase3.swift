@@ -329,12 +329,13 @@ extension ChatViewModel {
         }
     }
 
-    /// 发起旁路提问分支（可选 stepIndex 精准继承至该条消息及之前上下文），支持附带图片、文件与 @ 上下文，创建后立即进入完整分支会话。
+    /// 发起旁路提问分支（可选 stepIndex 精准继承至该条消息及之前上下文、可选 model 仅作用于本条旁路不改主会话模型），支持附带图片、文件与 @ 上下文，创建后立即进入完整分支会话。
     @MainActor
     public func startBtwAndOpen(
         question: String,
         stepIndex: Int? = nil,
         quote: String? = nil,
+        model: String? = nil,
         images: [Data] = [],
         files: [DraftFile] = [],
         contextItems: [ContextMentionItem] = []
@@ -364,7 +365,10 @@ extension ChatViewModel {
             let rpcImages = resolvedSend.inlineImages
             let mediaAttachmentIds = resolvedSend.mediaAttachmentIds
             let resolvedAttachmentIds = resolvedSend.attachmentIds.isEmpty ? attachmentIds : resolvedSend.attachmentIds
-            let requestedModel = activeModel.isEmpty ? activeModelEnum : activeModel
+            let explicitModel = model?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let requestedModel = (explicitModel?.isEmpty == false)
+                ? explicitModel!
+                : (activeModel.isEmpty ? activeModelEnum : activeModel)
             let res = try await apiClient.startBtwSideQuestion(
                 parentCascadeId: cascadeId,
                 question: trimmedQ,

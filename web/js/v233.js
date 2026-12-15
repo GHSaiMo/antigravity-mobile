@@ -24,6 +24,7 @@
   let activeBtwStepIndex = null;
   let activeBtwPreview = "";
   let activeBtwQuote = "";
+  let activeBtwModelOverride = "";
   const branchStateByCascade = new Map();
   const sharedExpandedByCascade = new Map();
   const promotingSideIds = new Set();
@@ -1489,6 +1490,93 @@
     }
   }
 
+  function renderBtwModelBar() {
+    const dlg = document.getElementById("dialog-btw");
+    if (!dlg || typeof dlg.querySelector !== "function") return;
+    const footer = dlg.querySelector(".v233-btw-footer");
+    if (!footer) return;
+
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
+    const parentModelId = typeof activeModel !== "undefined" ? String(activeModel || "").trim() : "";
+    const sorted = typeof allSortedModelOptions === "function" ? allSortedModelOptions() : [];
+    const quickLight = typeof btwQuickLightModelOptions === "function"
+      ? btwQuickLightModelOptions(parentModelId, 3)
+      : [];
+
+    let bar = document.getElementById("btw-model-bar");
+    if (!sorted.length) {
+      if (bar) bar.style.display = "none";
+      return;
+    }
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "btw-model-bar";
+      bar.style.cssText = "display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;margin-bottom:8px;padding:1px 0;";
+      const composer = footer.querySelector(".v233-btw-composer");
+      if (composer && typeof footer.insertBefore === "function") {
+        footer.insertBefore(bar, composer);
+      } else {
+        footer.appendChild(bar);
+      }
+    }
+    bar.style.display = "flex";
+
+    const parentCompact = (typeof compactModelDisplayName === "function" && parentModelId)
+      ? compactModelDisplayName(parentModelId)
+      : (parentModelId || tr("默认模型"));
+    const isOverridden = !!(activeBtwModelOverride
+      && activeBtwModelOverride.toLowerCase() !== parentModelId.toLowerCase());
+    if (!isOverridden) activeBtwModelOverride = "";
+
+    const selectBorder = isOverridden ? "rgba(99,102,241,0.52)" : "var(--ios-separator-subtle,rgba(128,128,128,0.28))";
+    const selectBg = isOverridden ? "rgba(99,102,241,0.14)" : "var(--ios-secondary-bg,rgba(128,128,128,0.12))";
+    const selectColor = isOverridden ? "#6366f1" : "inherit";
+
+    const boltSvg = `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="flex-shrink:0;"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg>`;
+    const optionsHtml = [
+      `<option value="">${escapeHtmlLocal(`${parentCompact} (${tr("默认")})`)}</option>`,
+      ...sorted.map((opt) => {
+        const label = typeof modelDisplayName === "function" ? modelDisplayName(opt.id) : (opt.name || opt.id);
+        const sel = isOverridden && activeBtwModelOverride.toLowerCase() === String(opt.id).toLowerCase() ? " selected" : "";
+        return `<option value="${escapeHtmlLocal(opt.id)}"${sel}>${escapeHtmlLocal(label)}</option>`;
+      }),
+    ].join("");
+
+    const quickHtml = quickLight.map((opt) => {
+      const id = String(opt.id || "");
+      const isSelected = isOverridden && activeBtwModelOverride.toLowerCase() === id.toLowerCase();
+      const shortName = typeof compactModelDisplayName === "function" ? compactModelDisplayName(id) : (opt.name || id);
+      const chipBg = isSelected ? "rgba(99,102,241,0.14)" : "var(--ios-secondary-bg,rgba(128,128,128,0.10))";
+      const chipBorder = isSelected ? "rgba(99,102,241,0.48)" : "var(--ios-separator-subtle,rgba(128,128,128,0.22))";
+      const chipColor = isSelected ? "#6366f1" : "var(--ios-secondary-label,#8e8e93)";
+      const chipWeight = isSelected ? "600" : "500";
+      return `<button type="button" data-btw-quick-model="${escapeHtmlLocal(id)}" style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;padding:4px 9px;border-radius:999px;border:0.75px solid ${chipBorder};background:${chipBg};color:${chipColor};font-size:11.5px;font-weight:${chipWeight};line-height:1.25;cursor:pointer;white-space:nowrap;">${boltSvg}<span>${escapeHtmlLocal(shortName)}</span></button>`;
+    }).join("");
+
+    bar.innerHTML =
+      `<select id="btw-model-select" aria-label="${escapeHtmlLocal(tr("模型"))}" style="flex-shrink:0;max-width:170px;padding:4px 22px 4px 9px;border-radius:999px;border:0.75px solid ${selectBorder};background:${selectBg};color:${selectColor};font-size:11.5px;font-weight:600;line-height:1.25;cursor:pointer;outline:none;text-overflow:ellipsis;">${optionsHtml}</select>` +
+      quickHtml;
+
+    const selEl = bar.querySelector("#btw-model-select");
+    if (selEl) {
+      selEl.value = isOverridden ? activeBtwModelOverride : "";
+      selEl.addEventListener("change", () => {
+        const picked = String(selEl.value || "").trim();
+        activeBtwModelOverride = (picked && picked.toLowerCase() !== parentModelId.toLowerCase()) ? picked : "";
+        renderBtwModelBar();
+      });
+    }
+    bar.querySelectorAll("[data-btw-quick-model]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mid = String(btn.getAttribute("data-btw-quick-model") || "").trim();
+        if (!mid) return;
+        const already = activeBtwModelOverride && activeBtwModelOverride.toLowerCase() === mid.toLowerCase();
+        activeBtwModelOverride = already ? "" : mid;
+        renderBtwModelBar();
+      });
+    });
+  }
+
   async function refreshBtwHistory(parentId) {
     const bar = document.getElementById("btw-history-bar");
     if (!bar || !parentId) {
@@ -1616,10 +1704,11 @@
     }
   }
 
-  async function startBtwAndOpen({ parentCascadeId, question, stepIndex = null, quote = "", media = null, mediaAttachmentIds = null, attachments = null, contextItems = null, clientMessageId = "" } = {}) {
+  async function startBtwAndOpen({ parentCascadeId, question, stepIndex = null, quote = "", model = "", media = null, mediaAttachmentIds = null, attachments = null, contextItems = null, clientMessageId = "" } = {}) {
     const pid = parentCascadeId || (typeof activeCascadeId !== "undefined" ? activeCascadeId : "");
     const q = String(question || "").trim();
     const trimmedQuote = String(quote || "").trim();
+    const explicitModel = String(model || "").trim();
     const hasMedia = Array.isArray(media) && media.length > 0;
     const hasMediaAttachmentIds = Array.isArray(mediaAttachmentIds) && mediaAttachmentIds.length > 0;
     const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
@@ -1632,7 +1721,7 @@
       const payload = {
         parentCascadeId: pid,
         question: q,
-        model: typeof activeModel !== "undefined" ? activeModel : "",
+        model: explicitModel || (typeof activeModel !== "undefined" ? activeModel : ""),
       };
       if (stepIndex !== null && stepIndex !== undefined && !Number.isNaN(Number(stepIndex)) && Number(stepIndex) >= 0) {
         payload.stepIndex = Number(stepIndex);
@@ -1684,8 +1773,10 @@
     activeBtwStepIndex = stepIndex !== null && stepIndex !== undefined && !Number.isNaN(Number(stepIndex)) ? Number(stepIndex) : null;
     activeBtwPreview = String(preview || "").trim().slice(0, 220);
     activeBtwQuote = String(quote || "").trim();
+    activeBtwModelOverride = "";
 
     renderBtwQuote();
+    renderBtwModelBar();
     refreshBtwHistory(parentId);
 
     const input = document.getElementById("btw-question-input");
@@ -1715,6 +1806,7 @@
         question: q,
         stepIndex: activeBtwStepIndex,
         quote: activeBtwQuote,
+        model: activeBtwModelOverride,
       });
     });
     document.getElementById("btw-question-input")?.addEventListener("keydown", (e) => {
@@ -1726,6 +1818,7 @@
           question: e.target.value,
           stepIndex: activeBtwStepIndex,
           quote: activeBtwQuote,
+          model: activeBtwModelOverride,
         });
       }
     });

@@ -818,3 +818,96 @@ func TestFormatBtwInsertTextPreservesLongAnswerWithoutTruncation(t *testing.T) {
 		t.Fatalf("expected blockquoted full first line in formatted insertText")
 	}
 }
+
+func TestBtwStart_ExplicitLightweightModelOverridesOrchestratorParent(t *testing.T) {
+	parentID := "parent-orch-btw-model-test"
+	sideID := "side-light-btw-model-test"
+	defer defaultBtwTracker.remove(sideID)
+
+	parentCfg := json.RawMessage(`{
+		"plannerConfig": {
+			"planModel": "MODEL_PLACEHOLDER_M532",
+			"requestedModel": {"model": "MODEL_PLACEHOLDER_M532"},
+			"modelName": "gemini-pro-orchestrator-neon-high",
+			"planExecuteConfig": {"executionModel": "MODEL_PLACEHOLDER_M427"}
+		}
+	}`)
+	SetCascadeModel(parentID, "gemini-pro-orchestrator-neon-high", parentCfg)
+	SetCascadePlanExecute(parentID, true)
+	defer SetCascadePlanExecute(parentID, false)
+	defer SetCascadePlanExecute(sideID, false)
+
+	var capturedSend map[string]interface{}
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/StartCascade"):
+			_, _ = w.Write([]byte(`{"cascadeId":"` + sideID + `"}`))
+		case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+			_ = json.NewDecoder(r.Body).Decode(&capturedSend)
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			_, _ = w.Write([]byte(`{"trajectory":{"cascadeId":"` + sideID + `","steps":[]}}`))
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{}}`))
+		case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/gateway/btw/start", strings.NewReader(`{
+		"parentCascadeId": "`+parentID+`",
+		"question": "快速确认下这个函数签名",
+		"model": "gemini-4-carbon-low"
+	}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var startResp map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &startResp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if startResp["cascadeId"] != sideID {
+		t.Fatalf("expected cascadeId=%q, got %+v", sideID, startResp)
+	}
+	if startResp["model"] != "gemini-4-carbon-low" {
+		t.Fatalf("expected response model=gemini-4-carbon-low, got %+v", startResp["model"])
+	}
+
+	// Verify SendUserCascadeMessage applied lightweight model and stripped parent Orchestrator planExecuteConfig.
+	wantEnum := liveModels.resolveSendableModelForUpstream("gemini-4-carbon-low", false).Enum
+	cfgMap, _ := capturedSend["cascadeConfig"].(map[string]interface{})
+	plannerMap, _ := cfgMap["plannerConfig"].(map[string]interface{})
+	if wantEnum == "" || plannerMap["planModel"] != wantEnum || plannerMap["modelName"] != "gemini-4-carbon-low" {
+		t.Fatalf("expected planModel=%q modelName=gemini-4-carbon-low, got %+v", wantEnum, plannerMap)
+	}
+	if _, hasPlanExec := plannerMap["planExecuteConfig"]; hasPlanExec {
+		t.Fatalf("expected planExecuteConfig stripped for lightweight /btw model, got %+v", plannerMap)
+	}
+	if cascadeConfigHasPlanExecute(cfgMap) {
+		t.Fatalf("expected cascadeConfigHasPlanExecute=false for lightweight /btw model")
+	}
+	specMap, _ := capturedSend["customAgentSpec"].(map[string]interface{})
+	builtinMap, _ := specMap["builtinAgent"].(map[string]interface{})
+	defaultAgent, _ := builtinMap["defaultAgent"].(map[string]interface{})
+	if pe, ok := defaultAgent["planExecute"].(bool); !ok || pe {
+		t.Fatalf("expected customAgentSpec.builtinAgent.defaultAgent.planExecute=false, got %+v", capturedSend["customAgentSpec"])
+	}
+
+	// Side cascade records lightweight model; parent cascade stays untouched as Orchestrator.
+	if gotSideModel, _ := GetCascadeModel(sideID); gotSideModel != "gemini-4-carbon-low" {
+		t.Fatalf("expected side cascade model=gemini-4-carbon-low, got %q", gotSideModel)
+	}
+	if IsCascadePlanExecute(sideID) {
+		t.Fatalf("expected side cascade planExecute=false")
+	}
+	if gotParentModel, _ := GetCascadeModel(parentID); gotParentModel != "gemini-pro-orchestrator-neon-high" {
+		t.Fatalf("parent cascade model was mutated to %q", gotParentModel)
+	}
+	if !IsCascadePlanExecute(parentID) {
+		t.Fatalf("parent cascade planExecute was unexpectedly cleared")
+	}
+}

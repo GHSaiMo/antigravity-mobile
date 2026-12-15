@@ -250,11 +250,12 @@ internal fun ChatViewModel.sendTaskToBackground(stepIndex: Int, onNotice: (Strin
     }
 }
 
-/** 发起旁路提问分支（可选 stepIndex 精准继承至该条消息及之前上下文），支持附带图片、文件与 @ 上下文，成功后立即进入完整分支会话。 */
+/** 发起旁路提问分支（可选 stepIndex 精准继承至该条消息及之前上下文、可选 model 仅作用于本条旁路不改主会话模型），支持附带图片、文件与 @ 上下文，成功后立即进入完整分支会话。 */
 internal suspend fun ChatViewModel.startBtwAndOpen(
     question: String,
     stepIndex: Int? = null,
     quote: String? = null,
+    model: String? = null,
     images: List<AttachmentImage> = emptyList(),
     files: List<AttachmentFile> = emptyList(),
     contextItems: List<ContextMentionItem> = emptyList(),
@@ -283,12 +284,13 @@ internal suspend fun ChatViewModel.startBtwAndOpen(
     _uiState.value = state.copy(isStartingBtw = true)
     return try {
         val resolvedImages = resolveImagePayloadsForSend(images, forBtw = true)
+        val requestedModel = model?.trim()?.takeIf { it.isNotEmpty() } ?: state.activeModel
         val res = apiClient.startBtwSideQuestion(
             parentCascadeId = parentId,
             question = trimmedQ,
             quote = trimmedQuote.ifEmpty { null },
             stepIndex = stepIndex,
-            model = state.activeModel,
+            model = requestedModel,
             images = resolvedImages.inlineImages,
             mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
             attachmentIds = attachmentIds,

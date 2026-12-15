@@ -1186,6 +1186,7 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 	allowSynth := p.allowSyntheticOrchestrator()
 	resolvedStart := liveModels.resolveSendableModelForUpstream(targetModel, isCLI)
 	logModelDowngrade("BtwStart", sideID, resolvedStart)
+	var recordedStartModel string
 	if modelEnum := resolvedStart.Enum; modelEnum != "" {
 		canonicalName := resolvedStart.CanonicalName
 		if canonicalName == "" {
@@ -1193,16 +1194,20 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		}
 		cfgObj = applyModelToCascadeConfigForMode(cfgObj, modelEnum, canonicalName, allowSynth)
 		recordedName := effectiveCascadeModelName(cfgObj, canonicalName)
+		recordedStartModel = recordedName
 		if cfgBytes, err := json.Marshal(cfgObj); err == nil {
 			SetCascadeModel(sideID, recordedName, cfgBytes)
 		}
+		SetCascadePlanExecute(sideID, cascadeConfigHasPlanExecute(cfgObj))
 	} else if patchedCfg, recModel, changed := sanitizeCascadeConfigModelForSendMode(cfgObj, sideID, "BtwStart", isCLI); changed {
 		cfgObj = patchedCfg
 		if recModel != "" {
+			recordedStartModel = recModel
 			if cfgBytes, err := json.Marshal(cfgObj); err == nil {
 				SetCascadeModel(sideID, recModel, cfgBytes)
 			}
 		}
+		SetCascadePlanExecute(sideID, cascadeConfigHasPlanExecute(cfgObj))
 	}
 	if cfgObj != nil {
 		cfgObj = stripPermissionFieldsFromCascadeConfig(cfgObj)
@@ -1302,6 +1307,9 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if requestedForkStep != nil {
 		resp["forkStepIndex"] = *requestedForkStep
+	}
+	if recordedStartModel != "" {
+		resp["model"] = recordedStartModel
 	}
 	writeJSONStatus(w, http.StatusOK, resp)
 }
@@ -1469,6 +1477,7 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 		if cfgBytes, err := json.Marshal(cfgObj); err == nil {
 			SetCascadeModel(sideID, recordedName, cfgBytes)
 		}
+		SetCascadePlanExecute(sideID, cascadeConfigHasPlanExecute(cfgObj))
 	} else if patchedCfg, recModel, changed := sanitizeCascadeConfigModelForSendMode(cfgObj, sideID, "BtwReply", isCLI); changed {
 		cfgObj = patchedCfg
 		if recModel != "" {
@@ -1476,6 +1485,7 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 				SetCascadeModel(sideID, recModel, cfgBytes)
 			}
 		}
+		SetCascadePlanExecute(sideID, cascadeConfigHasPlanExecute(cfgObj))
 	}
 	if cfgObj != nil {
 		cfgObj = stripPermissionFieldsFromCascadeConfig(cfgObj)

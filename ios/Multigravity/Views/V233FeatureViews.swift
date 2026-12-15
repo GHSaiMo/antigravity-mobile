@@ -920,16 +920,19 @@ public struct BtwSideQuestionSheet: View {
     @Environment(\.dismiss) private var dismiss
     public let parentCascadeId: String
     public let parentTitle: String
+    public let parentModelId: String
+    public let availableModels: [ModelOption]
     public let anchorStepIndex: Int?
     public let anchorPreview: String?
     public let selectedQuote: String?
     public let existingBranches: [SideQuestionCardItem]
     public let onOpenBranch: (String) -> Void
-    public let onStartBranch: (String, Int?, String?) async -> Bool
+    public let onStartBranch: (String, Int?, String?, String?) async -> Bool
 
     @State private var questionText: String = ""
     @State private var useAnchorStep: Bool = true
     @State private var includeQuote: Bool = true
+    @State private var selectedModelId: String? = nil
     @State private var isStarting: Bool = false
     @State private var loadedBranches: [SideQuestionCardItem] = []
     @FocusState private var isQuestionFocused: Bool
@@ -937,15 +940,19 @@ public struct BtwSideQuestionSheet: View {
     public init(
         parentCascadeId: String,
         parentTitle: String,
+        parentModelId: String = "",
+        availableModels: [ModelOption] = [],
         anchorStepIndex: Int? = nil,
         anchorPreview: String? = nil,
         selectedQuote: String? = nil,
         existingBranches: [SideQuestionCardItem] = [],
         onOpenBranch: @escaping (String) -> Void,
-        onStartBranch: @escaping (String, Int?, String?) async -> Bool
+        onStartBranch: @escaping (String, Int?, String?, String?) async -> Bool
     ) {
         self.parentCascadeId = parentCascadeId
         self.parentTitle = parentTitle
+        self.parentModelId = parentModelId
+        self.availableModels = availableModels
         self.anchorStepIndex = anchorStepIndex
         self.anchorPreview = anchorPreview
         self.selectedQuote = selectedQuote
@@ -955,6 +962,43 @@ public struct BtwSideQuestionSheet: View {
         self._useAnchorStep = State(initialValue: anchorStepIndex != nil)
         let trimmedQ = selectedQuote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self._includeQuote = State(initialValue: !trimmedQ.isEmpty)
+    }
+
+    private var effectiveParentModelId: String {
+        let trimmed = parentModelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? AppSettings.shared.activeModel : trimmed
+    }
+
+    private var sortedModelOptions: [ModelOption] {
+        ModelDefaultsLogic.allSortedOptions(from: availableModels.isEmpty ? ModelCatalogStore.shared.allOptions : availableModels)
+    }
+
+    private var quickLightModels: [ModelOption] {
+        ModelDefaultsLogic.btwQuickLightModels(from: sortedModelOptions, excluding: effectiveParentModelId, limit: 3)
+    }
+
+    private var effectiveSelectedModelId: String {
+        if let overridden = selectedModelId?.trimmingCharacters(in: .whitespacesAndNewlines), !overridden.isEmpty {
+            return overridden
+        }
+        return effectiveParentModelId
+    }
+
+    private var isModelOverridden: Bool {
+        guard let overridden = selectedModelId?.trimmingCharacters(in: .whitespacesAndNewlines), !overridden.isEmpty else {
+            return false
+        }
+        return overridden.caseInsensitiveCompare(effectiveParentModelId) != .orderedSame
+    }
+
+    private var parentCompactModelName: String {
+        let compact = ModelDefaultsLogic.compactDisplayName(forID: effectiveParentModelId, options: sortedModelOptions)
+        return compact.isEmpty ? String(localized: "默认模型") : compact
+    }
+
+    private var selectedCompactModelName: String {
+        let compact = ModelDefaultsLogic.compactDisplayName(forID: effectiveSelectedModelId, options: sortedModelOptions)
+        return compact.isEmpty ? parentCompactModelName : compact
     }
 
     private var activeQuote: String? {
@@ -1113,43 +1157,149 @@ public struct BtwSideQuestionSheet: View {
                 }
 
                 Divider()
-                HStack(spacing: 8) {
-                    TextField(
-                        activeQuote != nil
-                            ? String(localized: "对选中内容补充问题（可选）...")
-                            : String(localized: "输入旁路问题（/btw）..."),
-                        text: $questionText,
-                        axis: .vertical
-                    )
-                        .lineLimit(1...4)
-                        .font(.system(size: 14.5))
-                        .focused($isQuestionFocused)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .background(Color(uiColor: .secondarySystemBackground))
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                VStack(spacing: 8) {
+                    if !sortedModelOptions.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                Menu {
+                                    Button {
+                                        selectedModelId = nil
+                                    } label: {
+                                        if !isModelOverridden {
+                                            Label("\(parentCompactModelName) (\(String(localized: "默认")))", systemImage: "checkmark")
+                                        } else {
+                                            Text("\(parentCompactModelName) (\(String(localized: "默认")))")
+                                        }
+                                    }
+                                    Divider()
+                                    ForEach(sortedModelOptions) { opt in
+                                        let isPicked = isModelOverridden
+                                            && selectedModelId?.caseInsensitiveCompare(opt.id) == .orderedSame
+                                        let fullName = ModelDefaultsLogic.displayName(forID: opt.id, options: sortedModelOptions)
+                                        Button {
+                                            if opt.id.caseInsensitiveCompare(effectiveParentModelId) == .orderedSame {
+                                                selectedModelId = nil
+                                            } else {
+                                                selectedModelId = opt.id
+                                            }
+                                        } label: {
+                                            if isPicked {
+                                                Label(fullName, systemImage: "checkmark")
+                                            } else {
+                                                Text(fullName)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "cpu")
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                        Text(selectedCompactModelName)
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .lineLimit(1)
+                                        Image(systemName: "chevron.up.chevron.down")
+                                            .font(.system(size: 8.5, weight: .semibold))
+                                            .opacity(0.75)
+                                    }
+                                    .foregroundColor(isModelOverridden ? .indigo : .primary.opacity(0.82))
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        Capsule().fill(
+                                            isModelOverridden
+                                                ? Color.indigo.opacity(0.14)
+                                                : Color(uiColor: .secondarySystemBackground)
+                                        )
+                                    )
+                                    .overlay(
+                                        Capsule().stroke(
+                                            isModelOverridden
+                                                ? Color.indigo.opacity(0.45)
+                                                : Color(uiColor: .separator).opacity(0.35),
+                                            lineWidth: 0.7
+                                        )
+                                    )
+                                }
 
-                    Button {
-                        Task { await submitQuestion() }
-                    } label: {
-                        if isStarting {
-                            ProgressView().controlSize(.small)
-                                .frame(width: 36, height: 36)
-                        } else {
-                            Image(systemName: "paperplane.fill")
-                                .flipsForRightToLeftLayoutDirection(true)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundColor(.white)
-                                .frame(width: 36, height: 36)
-                                .background(canSubmit ? Color.indigo : Color.secondary.opacity(0.35))
-                                .clipShape(Circle())
+                                ForEach(quickLightModels) { opt in
+                                    let isSelected = isModelOverridden
+                                        && selectedModelId?.caseInsensitiveCompare(opt.id) == .orderedSame
+                                    let shortName = ModelDefaultsLogic.compactDisplayName(forID: opt.id, options: sortedModelOptions)
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        withAnimation(.easeInOut(duration: 0.14)) {
+                                            selectedModelId = isSelected ? nil : opt.id
+                                        }
+                                    } label: {
+                                        HStack(spacing: 3) {
+                                            Image(systemName: "bolt.fill")
+                                                .font(.system(size: 9, weight: .semibold))
+                                            Text(shortName)
+                                                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                                                .lineLimit(1)
+                                        }
+                                        .foregroundColor(isSelected ? .indigo : .secondary)
+                                        .padding(.horizontal, 8.5)
+                                        .padding(.vertical, 5)
+                                        .background(
+                                            Capsule().fill(
+                                                isSelected
+                                                    ? Color.indigo.opacity(0.14)
+                                                    : Color(uiColor: .tertiarySystemFill)
+                                            )
+                                        )
+                                        .overlay(
+                                            Capsule().stroke(
+                                                isSelected ? Color.indigo.opacity(0.42) : Color.clear,
+                                                lineWidth: 0.7
+                                            )
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 1)
                         }
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isStarting || !canSubmit)
+
+                    HStack(spacing: 8) {
+                        TextField(
+                            activeQuote != nil
+                                ? String(localized: "对选中内容补充问题（可选）...")
+                                : String(localized: "输入旁路问题（/btw）..."),
+                            text: $questionText,
+                            axis: .vertical
+                        )
+                            .lineLimit(1...4)
+                            .font(.system(size: 14.5))
+                            .focused($isQuestionFocused)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(Color(uiColor: .secondarySystemBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                        Button {
+                            Task { await submitQuestion() }
+                        } label: {
+                            if isStarting {
+                                ProgressView().controlSize(.small)
+                                    .frame(width: 36, height: 36)
+                            } else {
+                                Image(systemName: "paperplane.fill")
+                                    .flipsForRightToLeftLayoutDirection(true)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .frame(width: 36, height: 36)
+                                    .background(canSubmit ? Color.indigo : Color.secondary.opacity(0.35))
+                                    .clipShape(Circle())
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isStarting || !canSubmit)
+                    }
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.vertical, 9)
                 .background(Color(uiColor: .systemBackground))
             }
             .navigationTitle("/btw 旁路提问")
@@ -1193,7 +1343,12 @@ public struct BtwSideQuestionSheet: View {
         let q = questionText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (!q.isEmpty || activeQuote != nil), !isStarting else { return }
         isStarting = true
-        let ok = await onStartBranch(q, useAnchorStep ? anchorStepIndex : nil, activeQuote)
+        let ok = await onStartBranch(
+            q,
+            useAnchorStep ? anchorStepIndex : nil,
+            activeQuote,
+            isModelOverridden ? selectedModelId : nil
+        )
         isStarting = false
         if ok {
             dismiss()

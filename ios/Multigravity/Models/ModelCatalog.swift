@@ -1012,6 +1012,89 @@ public enum ModelDefaultsLogic {
         groupedPickerOptions(from: options).flatMap(\.items)
     }
 
+    /// 为 /btw 旁路提问筛选最多 `limit` 个轻量/快速切模型候选（优先 Flash / Carbon Low / Neon Low / Sonnet Low，
+    /// 每个模型家族至多保留 1 个最轻档位，排除主会话当前模型及 Orchestrator）。
+    public static func btwQuickLightModels(
+        from options: [ModelOption],
+        excluding activeModelID: String,
+        limit: Int = 3
+    ) -> [ModelOption] {
+        guard limit > 0 else { return [] }
+        let sorted = allSortedOptions(from: options)
+        let activeKey = activeModelID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        var scored: [(rank: Int, idx: Int, option: ModelOption)] = []
+        for (idx, opt) in sorted.enumerated() {
+            let idLower = opt.id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if idLower.isEmpty || idLower == activeKey { continue }
+            if providerKind(forID: opt.id) == .orchestrator
+                || opt.provider.lowercased() == "orchestrator"
+                || idLower.contains("orchestrator")
+                || idLower.contains("coordinator") {
+                continue
+            }
+            let r = btwLightweightRank(idLower: idLower, nameLower: opt.name.lowercased())
+            if r < 99 {
+                scored.append((r, idx, opt))
+            }
+        }
+        scored.sort { a, b in
+            if a.rank != b.rank { return a.rank < b.rank }
+            return a.idx < b.idx
+        }
+
+        var result: [ModelOption] = []
+        var seenFamilies = Set<String>()
+        for item in scored {
+            let famKey = btwBaseFamilyKey(for: item.option, options: sorted)
+            if seenFamilies.insert(famKey).inserted {
+                result.append(item.option)
+                if result.count >= limit { break }
+            }
+        }
+        return result
+    }
+
+    private static func btwLightweightRank(idLower: String, nameLower: String) -> Int {
+        let s = idLower + " " + nameLower
+        let isLow = idLower.hasSuffix("-low") || nameLower.contains("(low)")
+        let isMedium = idLower.hasSuffix("-medium") || nameLower.contains("(medium)")
+        let isHigh = idLower.hasSuffix("-high") || idLower.hasSuffix("-xhigh") || nameLower.contains("(high)") || nameLower.contains("(extra")
+        let isFlash = s.contains("flash")
+        let isCarbon = s.contains("carbon")
+        let isNeon = s.contains("neon")
+        let isSonnet = s.contains("sonnet")
+        let isOpus = s.contains("opus")
+        let isHydrogen = s.contains("hydrogen")
+
+        if s.contains("flash-lite") || s.contains("haiku") || (isFlash && isLow) || (isCarbon && isLow) {
+            return 0
+        }
+        if (isFlash && !isHigh) || (isNeon && isLow) || (isSonnet && isLow) {
+            return 1
+        }
+        if (isCarbon && isMedium) || isFlash || (isLow && !isOpus && !isHydrogen) {
+            return 2
+        }
+        if (isNeon && isMedium) || (isSonnet && isMedium) || (isOpus && isLow) || (isHydrogen && isLow) {
+            return 3
+        }
+        return 99
+    }
+
+    private static func btwBaseFamilyKey(for option: ModelOption, options: [ModelOption]) -> String {
+        let full = normalizeDisplayName(displayName(forID: option.id, options: options))
+        if let openParen = full.lastIndex(of: "("), full.hasSuffix(")"), openParen > full.startIndex {
+            return String(full[..<openParen]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
+        var id = option.id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for suffix in ["-xhigh", "-extra-high", "-high", "-medium", "-low"] where id.hasSuffix(suffix) {
+            id = String(id.dropLast(suffix.count))
+            break
+        }
+        return id
+    }
+
     /// 输入框上方胶囊的文字：只有厂商名，保持简洁。
     public static func providerLabel(_ modelId: String) -> String {
         switch providerKind(forID: modelId) {

@@ -360,6 +360,77 @@ function allSortedModelOptions() {
   return ordered;
 }
 
+function btwLightweightModelRank(idLower, nameLower) {
+  const s = `${idLower} ${nameLower}`;
+  const isLow = idLower.endsWith("-low") || nameLower.includes("(low)");
+  const isMedium = idLower.endsWith("-medium") || nameLower.includes("(medium)");
+  const isHigh = idLower.endsWith("-high") || idLower.endsWith("-xhigh")
+    || nameLower.includes("(high)") || nameLower.includes("(extra");
+  const isFlash = s.includes("flash");
+  const isCarbon = s.includes("carbon");
+  const isNeon = s.includes("neon");
+  const isSonnet = s.includes("sonnet");
+  const isOpus = s.includes("opus");
+  const isHydrogen = s.includes("hydrogen");
+
+  if (s.includes("flash-lite") || s.includes("haiku") || (isFlash && isLow) || (isCarbon && isLow)) {
+    return 0;
+  }
+  if ((isFlash && !isHigh) || (isNeon && isLow) || (isSonnet && isLow)) {
+    return 1;
+  }
+  if ((isCarbon && isMedium) || isFlash || (isLow && !isOpus && !isHydrogen)) {
+    return 2;
+  }
+  if ((isNeon && isMedium) || (isSonnet && isMedium) || (isOpus && isLow) || (isHydrogen && isLow)) {
+    return 3;
+  }
+  return 99;
+}
+
+function btwBaseModelFamilyKey(opt) {
+  const full = String(modelDisplayName(opt.id) || opt.name || opt.id).trim();
+  const openParen = full.lastIndexOf("(");
+  if (openParen > 0 && full.endsWith(")")) {
+    return full.slice(0, openParen).trim().toLowerCase();
+  }
+  return String(opt.id || "")
+    .trim()
+    .toLowerCase()
+    .replace(/-(xhigh|extra-high|high|medium|low)$/, "");
+}
+
+function btwQuickLightModelOptions(excludingModelId, limit = 3) {
+  if (limit <= 0) return [];
+  const sorted = allSortedModelOptions();
+  const activeKey = String(excludingModelId || "").trim().toLowerCase();
+  const scored = [];
+  sorted.forEach((opt, idx) => {
+    const idLower = String(opt?.id || "").trim().toLowerCase();
+    if (!idLower || idLower === activeKey) return;
+    if (modelProviderKind(opt.id) === "orchestrator"
+      || String(opt.provider || "").toLowerCase() === "orchestrator"
+      || idLower.includes("orchestrator")
+      || idLower.includes("coordinator")) {
+      return;
+    }
+    const rank = btwLightweightModelRank(idLower, String(opt.name || "").toLowerCase());
+    if (rank < 99) scored.push({ rank, idx, opt });
+  });
+  scored.sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.idx - b.idx));
+
+  const out = [];
+  const seenFamilies = new Set();
+  for (const item of scored) {
+    const famKey = btwBaseModelFamilyKey(item.opt);
+    if (seenFamilies.has(famKey)) continue;
+    seenFamilies.add(famKey);
+    out.push(item.opt);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 function parseEffortRank(labelOrId) {
   const pure = parsePureEffortRank(labelOrId);
   if (pure >= 0) return pure;

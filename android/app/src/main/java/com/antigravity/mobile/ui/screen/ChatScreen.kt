@@ -6357,6 +6357,8 @@ fun ChatScreen(
         BtwSideQuestionBottomSheet(
             parentCascadeId = uiState.cascadeId,
             parentTitle = uiState.title,
+            parentModelId = uiState.activeModel,
+            availableModels = modelCatalog?.models.orEmpty(),
             anchorStepIndex = btwAnchorStepIndex,
             anchorPreview = btwAnchorPreview,
             selectedQuote = btwSelectedQuote,
@@ -6364,8 +6366,8 @@ fun ChatScreen(
             onOpenBranch = { targetId, targetTitle ->
                 openChildConversation(targetId, targetTitle)
             },
-            onStartBranch = { question, stepIdx, quote ->
-                viewModel.startBtwAndOpen(question = question, stepIndex = stepIdx, quote = quote) { newId, newTitle ->
+            onStartBranch = { question, stepIdx, quote, model ->
+                viewModel.startBtwAndOpen(question = question, stepIndex = stepIdx, quote = quote, model = model) { newId, newTitle ->
                     openChildConversation(newId, newTitle)
                 }
             },

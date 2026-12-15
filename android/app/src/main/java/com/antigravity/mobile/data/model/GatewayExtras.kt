@@ -883,6 +883,94 @@ object ModelDefaults {
         return ordered
     }
 
+    /**
+     * 为 /btw 旁路提问筛选最多 [limit] 个轻量/快速切模型候选（优先 Flash / Carbon Low / Neon Low / Sonnet Low，
+     * 每模型家族至多保留 1 个最轻档位，排除主会话当前模型及 Orchestrator）。
+     */
+    fun btwQuickLightModels(
+        options: List<ModelOption>,
+        excludingModelId: String,
+        limit: Int = 3
+    ): List<ModelOption> {
+        if (limit <= 0) return emptyList()
+        val sorted = allSortedOptions(options)
+        val activeKey = excludingModelId.trim().lowercase()
+
+        data class Scored(val rank: Int, val idx: Int, val option: ModelOption)
+        val scored = ArrayList<Scored>()
+        sorted.forEachIndexed { idx, opt ->
+            val idLower = opt.id.trim().lowercase()
+            if (idLower.isEmpty() || idLower == activeKey) return@forEachIndexed
+            if (providerKind(opt.id) == "orchestrator" ||
+                opt.provider.equals("orchestrator", ignoreCase = true) ||
+                idLower.contains("orchestrator") ||
+                idLower.contains("coordinator")
+            ) {
+                return@forEachIndexed
+            }
+            val rank = btwLightweightRank(idLower, opt.name.lowercase())
+            if (rank < 99) {
+                scored.add(Scored(rank, idx, opt))
+            }
+        }
+        scored.sortWith(compareBy<Scored> { it.rank }.thenBy { it.idx })
+
+        val result = ArrayList<ModelOption>(limit)
+        val seenFamilies = HashSet<String>()
+        for (item in scored) {
+            val famKey = btwBaseFamilyKey(item.option, sorted)
+            if (seenFamilies.add(famKey)) {
+                result.add(item.option)
+                if (result.size >= limit) break
+            }
+        }
+        return result
+    }
+
+    private fun btwLightweightRank(idLower: String, nameLower: String): Int {
+        val s = "$idLower $nameLower"
+        val isLow = idLower.endsWith("-low") || nameLower.contains("(low)")
+        val isMedium = idLower.endsWith("-medium") || nameLower.contains("(medium)")
+        val isHigh = idLower.endsWith("-high") || idLower.endsWith("-xhigh") ||
+            nameLower.contains("(high)") || nameLower.contains("(extra")
+        val isFlash = s.contains("flash")
+        val isCarbon = s.contains("carbon")
+        val isNeon = s.contains("neon")
+        val isSonnet = s.contains("sonnet")
+        val isOpus = s.contains("opus")
+        val isHydrogen = s.contains("hydrogen")
+
+        if (s.contains("flash-lite") || s.contains("haiku") || (isFlash && isLow) || (isCarbon && isLow)) {
+            return 0
+        }
+        if ((isFlash && !isHigh) || (isNeon && isLow) || (isSonnet && isLow)) {
+            return 1
+        }
+        if ((isCarbon && isMedium) || isFlash || (isLow && !isOpus && !isHydrogen)) {
+            return 2
+        }
+        if ((isNeon && isMedium) || (isSonnet && isMedium) || (isOpus && isLow) || (isHydrogen && isLow)) {
+            return 3
+        }
+        return 99
+    }
+
+    private fun btwBaseFamilyKey(option: ModelOption, options: List<ModelOption>): String {
+        val full = normalizeDisplayName(displayName(option.id, options))
+        val openParen = full.lastIndexOf('(')
+        if (openParen > 0 && full.endsWith(')')) {
+            return full.substring(0, openParen).trim().lowercase()
+        }
+        var id = option.id.trim().lowercase()
+        for (suffix in listOf("-xhigh", "-extra-high", "-high", "-medium", "-low")) {
+            if (id.endsWith(suffix)) {
+                id = id.removeSuffix(suffix)
+                break
+            }
+        }
+        return id
+    }
+
     fun modelFamilies(options: List<ModelOption> = emptyList(), provider: String? = null): List<ModelFamily> {
         val filteredOptions = options.filterNot { isExcludedPickerModelId(it.id) }
         val effective = if (filteredOptions.isEmpty()) fallbackOptions() else filteredOptions

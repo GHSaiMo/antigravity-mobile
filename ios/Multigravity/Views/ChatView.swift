@@ -1497,6 +1497,8 @@ public struct ChatView: View {
                 BtwSideQuestionSheet(
                     parentCascadeId: viewModel.cascadeId,
                     parentTitle: viewModel.currentTitle,
+                    parentModelId: viewModel.activeModel,
+                    availableModels: ModelCatalogStore.shared.allOptions,
                     anchorStepIndex: ctx.anchorStepIndex,
                     anchorPreview: ctx.anchorPreview,
                     selectedQuote: ctx.selectedQuote,
@@ -1507,8 +1509,8 @@ public struct ChatView: View {
                             object: targetId
                         )
                     },
-                    onStartBranch: { question, stepIdx, quote in
-                        await viewModel.startBtwAndOpen(question: question, stepIndex: stepIdx, quote: quote)
+                    onStartBranch: { question, stepIdx, quote, model in
+                        await viewModel.startBtwAndOpen(question: question, stepIndex: stepIdx, quote: quote, model: model)
                     }
                 )
             }
