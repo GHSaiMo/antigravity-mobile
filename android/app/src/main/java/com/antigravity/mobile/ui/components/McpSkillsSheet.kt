@@ -114,9 +114,12 @@ fun McpSkillsSheet(
     var mcpServers by remember { mutableStateOf(prefs.loadCachedMcpServers()) }
     var skills by remember { mutableStateOf(prefs.loadCachedSkills()) }
     var plugins by remember { mutableStateOf<List<CascadePluginItem>>(emptyList()) }
+    var pluginUpdates by remember { mutableStateOf<List<PluginUpdateItem>>(emptyList()) }
     var pluginProviders by remember { mutableStateOf<List<PluginAuthProviderItem>>(emptyList()) }
     var pluginPermissionGrants by remember { mutableStateOf<List<PluginPermissionGrantItem>>(emptyList()) }
     val revokingGrantKeys = remember { mutableStateListOf<String>() }
+    val upgradingPluginIds = remember { mutableStateListOf<String>() }
+    val dismissingUpdateIds = remember { mutableStateListOf<String>() }
     var automations by remember { mutableStateOf<List<AutomationSidecarItem>>(emptyList()) }
     var automationEvents by remember { mutableStateOf<List<AutomationEventItem>>(emptyList()) }
     var backgroundTasks by remember { mutableStateOf<List<GlobalBackgroundTaskItem>>(emptyList()) }
@@ -233,6 +236,7 @@ fun McpSkillsSheet(
                 }
                 pluginsDeferred.await().onSuccess {
                     plugins = it.plugins
+                    pluginUpdates = it.updates
                     pluginProviders = it.providers
                     pluginPermissionGrants = it.permissionGrants
                     if (it.marketplaceDisabled) {
@@ -784,7 +788,7 @@ fun McpSkillsSheet(
                     }
                 }
 
-                if (filteredPlugins.isEmpty() && pluginProviders.isEmpty() && pluginPermissionGrants.isEmpty() && marketplaceItems.isEmpty() && marketplaceDisabledReason == null && marketplaceError == null) {
+                if (filteredPlugins.isEmpty() && pluginUpdates.isEmpty() && pluginProviders.isEmpty() && pluginPermissionGrants.isEmpty() && marketplaceItems.isEmpty() && marketplaceDisabledReason == null && marketplaceError == null) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -801,6 +805,62 @@ fun McpSkillsSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 84.dp)
                     ) {
+                        if (pluginUpdates.isNotEmpty()) {
+                            item(key = "plugin_updates_header") {
+                                Text(
+                                    text = "可用插件更新 (%d)".loc(pluginUpdates.size),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                                )
+                            }
+                            itemsIndexed(pluginUpdates, key = { index, it -> "upd_${index}_${it.effectiveId}" }) { _, upd ->
+                                val updId = upd.effectiveId
+                                PluginUpdateCard(
+                                    update = upd,
+                                    isUpgrading = upgradingPluginIds.contains(updId),
+                                    isDismissing = dismissingUpdateIds.contains(updId),
+                                    onUpgrade = {
+                                        scope.launch {
+                                            upgradingPluginIds.add(updId)
+                                            apiClient.installPlugin(upd.upgradeTargetId, null, autoResume = false, isUpgrade = true)
+                                                .onSuccess {
+                                                    PluginCardCatalogCache.invalidate()
+                                                    Toast.makeText(context, "插件已更新".loc, Toast.LENGTH_SHORT).show()
+                                                    apiClient.fetchPluginsCatalog().onSuccess {
+                                                        plugins = it.plugins
+                                                        pluginUpdates = it.updates
+                                                        pluginProviders = it.providers
+                                                        pluginPermissionGrants = it.permissionGrants
+                                                    }.onFailure {
+                                                        pluginUpdates = pluginUpdates.filterNot { it.effectiveId == updId }
+                                                    }
+                                                }
+                                                .onFailure {
+                                                    Toast.makeText(context, it.message ?: "更新失败".loc, Toast.LENGTH_SHORT).show()
+                                                }
+                                            upgradingPluginIds.remove(updId)
+                                        }
+                                    },
+                                    onDismissUpdate = {
+                                        scope.launch {
+                                            dismissingUpdateIds.add(updId)
+                                            apiClient.dismissPluginUpdates(listOf(updId))
+                                                .onSuccess {
+                                                    pluginUpdates = pluginUpdates.filterNot { it.effectiveId == updId }
+                                                    Toast.makeText(context, "已忽略此更新".loc, Toast.LENGTH_SHORT).show()
+                                                }
+                                                .onFailure {
+                                                    Toast.makeText(context, it.message ?: "操作失败".loc, Toast.LENGTH_SHORT).show()
+                                                }
+                                            dismissingUpdateIds.remove(updId)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
                         if (pluginProviders.isNotEmpty()) {
                             item(key = "plugin_providers_header") {
                                 Text(
@@ -1040,6 +1100,7 @@ fun McpSkillsSheet(
                                                 }
                                             apiClient.fetchPluginsCatalog().onSuccess {
                                                 plugins = it.plugins
+                                                pluginUpdates = it.updates
                                                 pluginProviders = it.providers
                                                 pluginPermissionGrants = it.permissionGrants
                                             }
@@ -1160,6 +1221,7 @@ fun McpSkillsSheet(
                                                         Toast.makeText(context, "插件安装成功。".loc, Toast.LENGTH_SHORT).show()
                                                         apiClient.fetchPluginsCatalog().onSuccess {
                                                             plugins = it.plugins
+                                                            pluginUpdates = it.updates
                                                             pluginProviders = it.providers
                                                             pluginPermissionGrants = it.permissionGrants
                                                         }
@@ -2977,6 +3039,92 @@ private fun GlobalBackgroundTaskCard(
 }
 
 @Composable
+private fun PluginUpdateCard(
+    update: PluginUpdateItem,
+    isUpgrading: Boolean,
+    isDismissing: Boolean,
+    onUpgrade: () -> Unit,
+    onDismissUpdate: () -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val versionText = listOfNotNull(
+        update.installedVersion?.takeIf { it.isNotBlank() }?.let { "v$it" },
+        update.availableVersion?.takeIf { it.isNotBlank() }?.let { "v$it" }
+    ).joinToString(" → ")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.surface)
+            .border(0.5.dp, colors.border, RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = update.name.ifBlank { update.pluginId },
+                    color = colors.textPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (versionText.isNotEmpty()) {
+                    Text(
+                        text = versionText,
+                        color = colors.accentIndigo,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    enabled = !isUpgrading && !isDismissing,
+                    onClick = onUpgrade,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 28.dp)
+                ) {
+                    if (isUpgrading) {
+                        CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                    } else {
+                        Text("更新".loc, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+                OutlinedButton(
+                    enabled = !isUpgrading && !isDismissing,
+                    onClick = onDismissUpdate,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 28.dp)
+                ) {
+                    if (isDismissing) {
+                        CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                    } else {
+                        Text("忽略".loc, fontSize = 11.5.sp, color = colors.textSecondary, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+        if (update.description.isNotBlank()) {
+            Text(
+                text = update.description,
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun PluginCard(
     plugin: CascadePluginItem,
     isInstalling: Boolean,
@@ -3029,6 +3177,23 @@ private fun PluginCard(
                             maxLines = 1,
                             softWrap = false
                         )
+                    }
+                    if (!plugin.updateAvailableVersion.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.accentIndigo.copy(alpha = 0.14f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "${"有更新".loc} v${plugin.updateAvailableVersion}",
+                                color = colors.accentIndigo,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -3268,14 +3433,27 @@ private fun AutomationCard(
             }
         }
 
-        // Line 3: Next & Last Run Times
-        if ((isRunning && !sidecar.nextRunAt.isNullOrBlank()) || !sidecar.lastRunAt.isNullOrBlank()) {
+        // Line 2.5: Active startup / runtime error message (Antigravity 2.41 parity)
+        val errText = sidecar.lastError?.trim().orEmpty()
+        if (errText.isNotEmpty()) {
+            Text(
+                text = errText,
+                color = colors.accentRed,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Line 3: Next & Last Run Times (hide misleading nextRunAt when automation has active error)
+        if ((!hasError && isRunning && !sidecar.nextRunAt.isNullOrBlank()) || !sidecar.lastRunAt.isNullOrBlank()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (isRunning && !sidecar.nextRunAt.isNullOrBlank()) {
+                if (!hasError && isRunning && !sidecar.nextRunAt.isNullOrBlank()) {
                     Text(
                         text = "下次: %s".loc(sidecar.nextRunAt),
                         color = colors.textSecondary,

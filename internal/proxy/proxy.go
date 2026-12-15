@@ -1820,6 +1820,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.HandleRevokePluginPermissionGrant(w, r)
 		return
 	}
+	if r.URL.Path == "/gateway/plugins/updates/dismiss" {
+		p.HandleDismissPluginUpdates(w, r)
+		return
+	}
 	if r.URL.Path == "/gateway/cascade/archive" {
 		p.HandleArchiveCascade(w, r)
 		return

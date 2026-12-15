@@ -909,7 +909,7 @@ func buildTrajectoryMessagesIncremental(
 						pendingThinkingDuration = td
 					}
 					tbStatus := "done"
-					if isStepActiveStatus(s.Status) && respText == "" && td == "" {
+					if isStepActiveStatus(s.Status) && respText == "" && td == "" && len(s.PlannerResponse.ToolCalls) == 0 {
 						tbStatus = "running"
 					}
 					pendingThinkingBlocks = append(pendingThinkingBlocks, ThinkingBlockItem{
@@ -920,6 +920,23 @@ func buildTrajectoryMessagesIncremental(
 					})
 					if pendingToolsStartedAt == "" {
 						pendingToolsStartedAt = stepStartTimestamp(s)
+					}
+				}
+				// Antigravity 2.41 parity: while a PLANNER_RESPONSE step is actively streaming a batch
+				// of toolCalls before execution steps materialize, surface live "Preparing" tool items
+				// so long batches never appear stalled. Deduplicate against any child steps already present.
+				if isStepActiveStatus(s.Status) && respText == "" && len(s.PlannerResponse.ToolCalls) > 0 {
+					prepDetails := buildPreparingToolDetails(steps, idx, s.PlannerResponse.ToolCalls)
+					if len(prepDetails) > 0 {
+						if pendingToolsStartedAt == "" {
+							pendingToolsStartedAt = stepStartTimestamp(s)
+						}
+						for _, d := range prepDetails {
+							pendingTools++
+							totalToolsCount++
+							toolNames = append(toolNames, d.Name)
+							toolDetails = append(toolDetails, d)
+						}
 					}
 				}
 			}

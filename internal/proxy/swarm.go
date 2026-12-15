@@ -783,17 +783,30 @@ func InspectSwarmCoordinatorForList(
 		if m.Killed {
 			continue
 		}
+		tPath := ""
+		if brainBase != "" && cid != "" && cascadeIDRe.MatchString(cid) {
+			tPath = filepath.Join(brainBase, cid, ".system_generated", "logs", "transcript.jsonl")
+		}
 		if rawSt, hasUpstream := rawMemberStatuses[cid]; hasUpstream && rawSt != "" {
 			if rawSt == "CASCADE_RUN_STATUS_RUNNING" {
+				if tPath != "" {
+					if st, _ := readMemberTranscriptActivity(tPath); st == "error" || st == "waiting" {
+						continue
+					}
+				}
 				workingCount++
 			}
 			continue
 		}
 		wakeMode := strings.TrimSpace(m.WakeMode)
 		if strings.EqualFold(wakeMode, "working") {
+			if tPath != "" {
+				if st, _ := readMemberTranscriptActivity(tPath); st == "error" || st == "waiting" {
+					continue
+				}
+			}
 			workingCount++
-		} else if wakeMode == "" && cid != "" && cascadeIDRe.MatchString(cid) {
-			tPath := filepath.Join(brainBase, cid, ".system_generated", "logs", "transcript.jsonl")
+		} else if wakeMode == "" && tPath != "" {
 			if st, _ := readMemberTranscriptActivity(tPath); st == "working" {
 				workingCount++
 			}
@@ -1037,6 +1050,11 @@ func inspectSwarmActivityForWatcherInDirs(
 
 		if rawSt, hasUpstream := rawMemberStatuses[cid]; hasUpstream && rawSt != "" {
 			if rawSt == "CASCADE_RUN_STATUS_RUNNING" {
+				if tPath != "" {
+					if st, _ := readMemberTranscriptActivity(tPath); st == "error" || st == "waiting" {
+						continue
+					}
+				}
 				state.WorkingWorkerCount++
 				continue
 			}
@@ -1052,6 +1070,11 @@ func inspectSwarmActivityForWatcherInDirs(
 		}
 		wakeMode := strings.TrimSpace(m.WakeMode)
 		if strings.EqualFold(wakeMode, "working") {
+			if tPath != "" {
+				if st, _ := readMemberTranscriptActivity(tPath); st == "error" || st == "waiting" {
+					continue
+				}
+			}
 			state.WorkingWorkerCount++
 		} else if wakeMode == "" && tPath != "" {
 			if st, _ := readMemberTranscriptActivity(tPath); st == "working" {
@@ -1496,7 +1519,7 @@ func readMemberTranscriptSummary(transcriptPath string) memberTranscriptSummary 
 		steps = newest.StepIndex + 1
 	}
 
-	if newest.Status == "ERROR" || newest.Type == "ERROR_MESSAGE" || (newest.ErrorMessage != nil && newest.ErrorMessage.Error.ShortError != "") {
+	if newest.Status == "ERROR" || newest.Type == "ERROR_MESSAGE" || (newest.ErrorMessage != nil && newest.ErrorMessage.Error.ShortError != "") || isSwarmQuotaOrFatalErrorStep(newest.Status, newest.Type, newest.Error, newest.Content) {
 		msg := strings.TrimSpace(newest.Content)
 		if msg == "" && newest.Error != "" {
 			msg = strings.TrimSpace(newest.Error)
@@ -1836,9 +1859,92 @@ func GetSwarmSnapshotPaged(cascadeID string, afterSeq, beforeSeq, limit int, cli
 	return GetSwarmSnapshotPagedWithETagSuffix(cascadeID, afterSeq, beforeSeq, limit, clientETag, "")
 }
 
+// isSwarmQuotaOrFatalErrorStep detects quota-exhausted, rate-limit, or fatal error payloads
+// recorded in a swarm member's trailing transcript step even when its status is not "ERROR".
+func isSwarmQuotaOrFatalErrorStep(stepStatus, stepType, errField, content string) bool {
+	if strings.TrimSpace(errField) != "" {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(stepStatus), "FAILED") || strings.EqualFold(strings.TrimSpace(stepStatus), "CANCELED") || strings.EqualFold(strings.TrimSpace(stepStatus), "CANCELLED") {
+		return true
+	}
+	if stepType != "GENERIC" && stepType != "SYSTEM_MESSAGE" && stepType != "" {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	return strings.Contains(lower, "quota exhausted") ||
+		strings.Contains(lower, "out of quota") ||
+		strings.Contains(lower, "resource_exhausted") ||
+		strings.Contains(lower, "model quota limit") ||
+		strings.Contains(lower, "usage limit reached") ||
+		strings.Contains(lower, "rate limit exceeded")
+}
+
+// reconcileSwarmMemberStatus aligns a swarm member's display status with both its transcript tail
+// and live upstream trajectory run status (Antigravity 2.41 parity: failed, stuck, or quota-exhausted
+// workers must never continue appearing as "working" or inflate workingCount).
+func reconcileSwarmMemberStatus(rm rawSwarmMemberEntry, trSum memberTranscriptSummary, hasUpstream bool, rawStatus string) (string, string) {
+	if rm.Killed {
+		return "killed", trSum.activity
+	}
+	if trSum.status == "error" {
+		return "error", trSum.activity
+	}
+	if hasUpstream {
+		up := strings.ToUpper(strings.TrimSpace(rawStatus))
+		switch up {
+		case "CASCADE_RUN_STATUS_ERROR", "CASCADE_RUN_STATUS_FAILED":
+			act := trSum.activity
+			if act == "" {
+				act = "Execution failed"
+			}
+			return "error", act
+		case "CASCADE_RUN_STATUS_RUNNING":
+			if trSum.status == "waiting" {
+				return "waiting", trSum.activity
+			}
+			return "working", trSum.activity
+		case "CASCADE_RUN_STATUS_IDLE", "CASCADE_RUN_STATUS_CANCELED", "CASCADE_RUN_STATUS_CANCELLED", "CASCADE_RUN_STATUS_STOPPED":
+			if trSum.status == "waiting" {
+				return "waiting", trSum.activity
+			}
+			if trSum.status == "working" {
+				act := trSum.activity
+				if act == "" {
+					act = "Stopped mid-turn"
+				}
+				return "stuck", act
+			}
+			if strings.EqualFold(strings.TrimSpace(rm.WakeMode), "waiting") || strings.TrimSpace(string(rm.WaitSince)) != "" {
+				return "waiting", trSum.activity
+			}
+			if up == "CASCADE_RUN_STATUS_CANCELED" || up == "CASCADE_RUN_STATUS_CANCELLED" || up == "CASCADE_RUN_STATUS_STOPPED" {
+				return "stuck", trSum.activity
+			}
+			return "waiting", trSum.activity
+		}
+	}
+	if trSum.status != "" {
+		return trSum.status, trSum.activity
+	}
+	if strings.EqualFold(strings.TrimSpace(rm.WakeMode), "waiting") {
+		return "waiting", trSum.activity
+	}
+	return "working", trSum.activity
+}
+
 // GetSwarmSnapshotPagedWithETagSuffix behaves like GetSwarmSnapshotPaged while incorporating an
 // optional caller-supplied ETag suffix (e.g. translation preference & cache version) before 304 matching.
 func GetSwarmSnapshotPagedWithETagSuffix(cascadeID string, afterSeq, beforeSeq, limit int, clientETag, etagSuffix string) (*SwarmSnapshot, bool, error) {
+	return GetSwarmSnapshotPagedWithUpstream(cascadeID, afterSeq, beforeSeq, limit, clientETag, etagSuffix, nil)
+}
+
+// GetSwarmSnapshotPagedWithUpstream behaves like GetSwarmSnapshotPagedWithETagSuffix and additionally
+// reconciles each member's live status against upstream GetAllCascadeTrajectories run states.
+func GetSwarmSnapshotPagedWithUpstream(cascadeID string, afterSeq, beforeSeq, limit int, clientETag, etagSuffix string, rawMemberStatuses map[string]string) (*SwarmSnapshot, bool, error) {
 	swarmDir, coordID := resolveSwarmDir(cascadeID)
 	if swarmDir == "" {
 		return nil, false, os.ErrNotExist
@@ -1876,9 +1982,27 @@ func GetSwarmSnapshotPagedWithETagSuffix(cascadeID string, afterSeq, beforeSeq, 
 	plan, planMod, planSize := readSwarmPlan(swarmDir)
 	tDigest := computeMembersTranscriptDigest(brainBase, rawMembers.Members)
 
-	currentETag := fmt.Sprintf(`"%d-%d-%d-%d-%d-%d-%d-%x-%d-%d-%d%s"`,
+	var upDigest uint64
+	if len(rawMemberStatuses) > 0 {
+		h := newFNV64()
+		names := make([]string, 0, len(rawMembers.Members))
+		for name := range rawMembers.Members {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			cid := rawMembers.Members[name].ConversationID
+			if st, ok := rawMemberStatuses[cid]; ok && st != "" {
+				h.str(name)
+				h.str(st)
+			}
+		}
+		upDigest = uint64(h)
+	}
+
+	currentETag := fmt.Sprintf(`"%d-%d-%d-%d-%d-%d-%d-%x-%x-%d-%d-%d%s"`,
 		fiMembers.ModTime().UnixNano(), fiMembers.Size(), boardMod, boardSize,
-		viewMod, planMod, planSize, tDigest, afterSeq, beforeSeq, limit, etagSuffix)
+		viewMod, planMod, planSize, tDigest, upDigest, afterSeq, beforeSeq, limit, etagSuffix)
 	if clientETag != "" && ifNoneMatchMatches(clientETag, currentETag) {
 		return nil, true, nil
 	}
@@ -1904,21 +2028,13 @@ func GetSwarmSnapshotPagedWithETagSuffix(cascadeID string, afterSeq, beforeSeq, 
 	members := make([]SwarmMemberInfo, 0, len(rawMembers.Members))
 	workingCount := 0
 	for name, rm := range rawMembers.Members {
-		status := "waiting"
-		if rm.Killed {
-			status = "killed"
-		} else {
-			status = "working"
-		}
-
 		var trSum memberTranscriptSummary
 		if !rm.Killed && rm.ConversationID != "" && cascadeIDRe.MatchString(rm.ConversationID) {
 			tPath := filepath.Join(brainBase, rm.ConversationID, ".system_generated", "logs", "transcript.jsonl")
 			trSum = readMemberTranscriptSummary(tPath)
-			if trSum.status != "" {
-				status = trSum.status
-			}
 		}
+		rawSt, hasUpstream := rawMemberStatuses[rm.ConversationID]
+		status, activity := reconcileSwarmMemberStatus(rm, trSum, hasUpstream && rawSt != "", rawSt)
 		if status == "working" {
 			workingCount++
 		}
@@ -1950,7 +2066,7 @@ func GetSwarmSnapshotPagedWithETagSuffix(cascadeID string, afterSeq, beforeSeq, 
 			LastNudgedSeq:  rm.LastNudgedSeq,
 			Killed:         rm.Killed,
 			Status:         status,
-			LastActivity:   trSum.activity,
+			LastActivity:   activity,
 			ActivityKind:   trSum.activityKind,
 			Steps:          trSum.steps,
 			Posts:          postCounts[name],
@@ -2083,10 +2199,24 @@ func (p *Proxy) HandleGetSwarm(w http.ResponseWriter, r *http.Request) {
 	}
 	clientETag := r.Header.Get("If-None-Match")
 	reqLangHint := extractRequestLangHint(r)
-	_, preCoordID := resolveSwarmDir(cascadeID)
+	swarmDir, preCoordID := resolveSwarmDir(cascadeID)
 	preSuffix := p.swarmTranslateETagSuffix(preCoordID, reqLangHint)
 
-	snap, notModified, err := GetSwarmSnapshotPagedWithETagSuffix(cascadeID, afterSeq, beforeSeq, limit, clientETag, preSuffix)
+	var rawMemberStatuses map[string]string
+	if swarmDir != "" {
+		if memberIDs := readSwarmMemberConversationIDs(swarmDir); len(memberIDs) > 0 {
+			if live := p.liveSummaries(memberIDs); len(live) > 0 {
+				rawMemberStatuses = make(map[string]string, len(live))
+				for id, info := range live {
+					if info.Status != "" {
+						rawMemberStatuses[id] = info.Status
+					}
+				}
+			}
+		}
+	}
+
+	snap, notModified, err := GetSwarmSnapshotPagedWithUpstream(cascadeID, afterSeq, beforeSeq, limit, clientETag, preSuffix, rawMemberStatuses)
 	if err != nil {
 		if os.IsNotExist(err) {
 			writeJSONError(w, "no active swarm found for this conversation", http.StatusNotFound)

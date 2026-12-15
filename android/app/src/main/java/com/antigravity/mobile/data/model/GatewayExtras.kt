@@ -1664,10 +1664,32 @@ data class CascadePluginItem(
     val authProvider: String? = null,
     val authMcpServer: String? = null,
     val authReason: String? = null,
-    val accounts: List<String> = emptyList()
+    val accounts: List<String> = emptyList(),
+    val updateAvailableVersion: String? = null,
+    val updateCatalogId: String? = null
 ) {
     val effectiveId: String get() = id.ifBlank { name }
 }
+
+@Serializable
+data class PluginUpdateItem(
+    val id: String = "",
+    val pluginId: String = "",
+    val catalogId: String? = null,
+    val name: String = "",
+    val description: String = "",
+    val installedVersion: String? = null,
+    val availableVersion: String? = null,
+    val kind: String? = null
+) {
+    val effectiveId: String get() = id.ifBlank { pluginId.ifBlank { name } }
+    val upgradeTargetId: String get() = catalogId?.takeIf { it.isNotBlank() } ?: effectiveId
+}
+
+@Serializable
+data class DismissPluginUpdatesRequest(
+    val ids: List<String>
+)
 
 @Serializable
 data class PluginAuthProviderItem(
@@ -1729,6 +1751,7 @@ data class CascadePluginsResponse(
     val plugins: List<CascadePluginItem> = emptyList(),
     val providers: List<PluginAuthProviderItem> = emptyList(),
     val permissionGrants: List<PluginPermissionGrantItem> = emptyList(),
+    val updates: List<PluginUpdateItem> = emptyList(),
     val adminControlsApplicable: Boolean = false,
     val marketplaceDisabled: Boolean = false,
     val pluginsDisabled: Boolean = false
@@ -1738,7 +1761,8 @@ data class CascadePluginsResponse(
 data class PluginInstallRequest(
     val pluginId: String,
     val cascadeId: String? = null,
-    val autoResume: Boolean = true
+    val autoResume: Boolean = true,
+    val isUpgrade: Boolean? = null
 )
 
 @Serializable

@@ -3299,5 +3299,11 @@
   "选填": "Facoltativo",
   "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Se Base URL è vuoto, le chiavi che terminano in :fx usano Free, le altre Pro.",
   "当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。": "Il Gateway sul computer è obsoleto e non supporta il cambio di questa opzione. Esegui prima mgy update sul computer.",
-  "同步失败，请检查网关连接": "Sincronizzazione non riuscita. Verifica la connessione al Gateway."
+  "同步失败，请检查网关连接": "Sincronizzazione non riuscita. Verifica la connessione al Gateway.",
+  "可用插件更新 (%d)": "Aggiornamenti plugin disponibili (%d)",
+  "更新": "Aggiorna",
+  "插件已更新": "Plugin aggiornato",
+  "更新失败": "Aggiornamento non riuscito",
+  "已忽略此更新": "Aggiornamento ignorato",
+  "引用到对话": "Aggiungi alla chat"
 }

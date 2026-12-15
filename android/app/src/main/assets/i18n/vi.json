@@ -3299,5 +3299,11 @@
   "选填": "Tùy chọn",
   "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Nếu để trống Base URL, khóa kết thúc bằng :fx dùng Free, các khóa khác dùng Pro.",
   "当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。": "Gateway trên máy tính đã cũ và chưa hỗ trợ chuyển chế độ này. Hãy chạy mgy update trên máy tính để cập nhật trước.",
-  "同步失败，请检查网关连接": "Đồng bộ thất bại. Hãy kiểm tra kết nối Gateway."
+  "同步失败，请检查网关连接": "Đồng bộ thất bại. Hãy kiểm tra kết nối Gateway.",
+  "可用插件更新 (%d)": "Bản cập nhật plugin có sẵn (%d)",
+  "更新": "Cập nhật",
+  "插件已更新": "Đã cập nhật plugin",
+  "更新失败": "Cập nhật thất bại",
+  "已忽略此更新": "Đã bỏ qua bản cập nhật",
+  "引用到对话": "Thêm vào trò chuyện"
 }

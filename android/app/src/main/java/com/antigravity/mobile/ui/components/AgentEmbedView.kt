@@ -146,6 +146,7 @@ fun AgentEmbedView(
     val isDark = colors.isDark
     val context = LocalContext.current
     val hostCascadeId = LocalCurrentCascadeId.current.orEmpty()
+    val addQuoteFromEmbed = LocalAddQuoteFromEmbed.current
 
     val defaultTitle = remember(src) {
         val clean = src.trim('`', '"', '\'', '(', ')', '[', ']', '<', '>')
@@ -453,6 +454,12 @@ fun AgentEmbedView(
                             if (detectedTitle == null && t.isNotBlank()) {
                                 detectedTitle = t
                             }
+                        },
+                        onQuoteText = addQuoteFromEmbed?.let { quoteCb ->
+                            { snippet ->
+                                haptic.light()
+                                quoteCb(snippet)
+                            }
                         }
                     )
 
@@ -577,7 +584,14 @@ fun AgentEmbedView(
                             .fillMaxWidth()
                             .weight(1f),
                         onHeightMeasured = null,
-                        onTitleDetected = null
+                        onTitleDetected = null,
+                        onQuoteText = addQuoteFromEmbed?.let { quoteCb ->
+                            { snippet ->
+                                haptic.light()
+                                quoteCb(snippet)
+                                isFullscreen = false
+                            }
+                        }
                     )
                 }
             }
@@ -745,11 +759,13 @@ private fun AgentEmbedWebViewContainer(
     reloadKey: Int = 0,
     modifier: Modifier = Modifier,
     onHeightMeasured: ((Int) -> Unit)? = null,
-    onTitleDetected: ((String) -> Unit)? = null
+    onTitleDetected: ((String) -> Unit)? = null,
+    onQuoteText: ((String) -> Unit)? = null
 ) {
     val initialIsDark = remember(htmlContent) { isDark }
-    val enhancedHtml = remember(htmlContent, initialIsDark) {
-        AgentEmbedHtmlBuilder.build(htmlContent, initialIsDark)
+    val quoteLabel = if (onQuoteText != null) "引用到对话".loc else null
+    val enhancedHtml = remember(htmlContent, initialIsDark, quoteLabel) {
+        AgentEmbedHtmlBuilder.build(htmlContent, initialIsDark, quoteLabel)
     }
     val targetBaseUrl = "about:blank"
     val latestSrc by rememberUpdatedState(embedSrc)
@@ -758,6 +774,7 @@ private fun AgentEmbedWebViewContainer(
     val latestMcpContext by rememberUpdatedState(mcpContext)
     val latestOnHeight by rememberUpdatedState(onHeightMeasured)
     val latestOnTitle by rememberUpdatedState(onTitleDetected)
+    val latestOnQuote by rememberUpdatedState(onQuoteText)
     val colors = AntigravityTheme.colors
     var renderCrashed by remember(htmlContent) { mutableStateOf(false) }
     var reloadGeneration by remember(htmlContent) { mutableIntStateOf(0) }
@@ -1059,6 +1076,20 @@ private fun AgentEmbedWebViewContainer(
                                 val currentUrl = runCatching { selfWebView.url.orEmpty() }.getOrDefault("")
                                 if (currentUrl.isEmpty() || currentUrl.startsWith("about:")) {
                                     latestOnTitle?.invoke(title)
+                                }
+                            }
+                        }
+
+                        @JavascriptInterface
+                        fun postQuote(rawText: String) {
+                            if (isReleased.get()) return
+                            val cleaned = rawText.replace("\r\n", "\n").trim()
+                            if (cleaned.isEmpty() || cleaned.length > 4000) return
+                            Handler(Looper.getMainLooper()).post {
+                                if (isReleased.get()) return@post
+                                val currentUrl = runCatching { selfWebView.url.orEmpty() }.getOrDefault("")
+                                if (currentUrl.isEmpty() || currentUrl.startsWith("about:")) {
+                                    latestOnQuote?.invoke(cleaned)
                                 }
                             }
                         }
@@ -1410,8 +1441,73 @@ private fun AgentEmbedWebViewContainer(
  * Injects Antigravity theme variables and mobile viewport into HTML content.
  */
 private object AgentEmbedHtmlBuilder {
-    fun build(html: String, isDark: Boolean): String {
+    fun build(html: String, isDark: Boolean, quoteButtonLabel: String? = null): String {
         val viewportMeta = """<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">"""
+
+        val quoteBridgeScript = if (!quoteButtonLabel.isNullOrBlank()) {
+            val safeLabelJson = JSONObject.quote(quoteButtonLabel)
+            """
+            <script id="antigravity-embed-quote-bridge">
+              (function() {
+                if (window.__mgyQuoteBridgeInstalled) return;
+                window.__mgyQuoteBridgeInstalled = true;
+                var LABEL = $safeLabelJson;
+                var btn = null, lastText = '', rafId = 0;
+                function ensureBtn() {
+                  if (btn && btn.isConnected) return btn;
+                  btn = document.createElement('button');
+                  btn.type = 'button';
+                  btn.textContent = LABEL;
+                  btn.style.cssText = 'position:fixed;z-index:2147483647;display:none;align-items:center;padding:6px 11px;border:none;border-radius:999px;background:#4F46E5;color:#fff;font-size:12px;font-weight:600;line-height:1.2;font-family:sans-serif;box-shadow:0 4px 14px rgba(15,23,42,0.3);-webkit-user-select:none;user-select:none;white-space:nowrap;';
+                  var pick = function(ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    var txt = lastText;
+                    hideBtn();
+                    try { var sel = window.getSelection && window.getSelection(); if (sel && sel.removeAllRanges) sel.removeAllRanges(); } catch(_) {}
+                    if (txt && window.AndroidAgentEmbedBridge && window.AndroidAgentEmbedBridge.postQuote) {
+                      try { window.AndroidAgentEmbedBridge.postQuote(txt); } catch(_) {}
+                    }
+                  };
+                  btn.addEventListener('touchstart', pick, { passive: false, capture: true });
+                  btn.addEventListener('mousedown', pick, true);
+                  (document.body || document.documentElement).appendChild(btn);
+                  return btn;
+                }
+                function hideBtn() { lastText = ''; if (btn) btn.style.display = 'none'; }
+                function updatePos() {
+                  rafId = 0;
+                  try {
+                    var sel = window.getSelection && window.getSelection();
+                    if (!sel || sel.isCollapsed || sel.rangeCount === 0) { hideBtn(); return; }
+                    var raw = String(sel.toString() || '').replace(/\r\n/g, '\n').trim();
+                    if (!raw || raw.length > 4000) { hideBtn(); return; }
+                    var rect = sel.getRangeAt(0).getBoundingClientRect();
+                    if (!rect || (rect.width === 0 && rect.height === 0)) { hideBtn(); return; }
+                    lastText = raw;
+                    var el = ensureBtn();
+                    el.style.display = 'inline-flex';
+                    var bw = el.offsetWidth || 92, bh = el.offsetHeight || 30;
+                    var vw = window.innerWidth || document.documentElement.clientWidth || 320;
+                    var vh = window.innerHeight || document.documentElement.clientHeight || 320;
+                    var left = Math.max(8, Math.min(vw - bw - 8, rect.left + rect.width / 2 - bw / 2));
+                    var top = rect.bottom + 8;
+                    if (top + bh > vh - 6) top = Math.max(6, rect.top - bh - 8);
+                    el.style.left = Math.round(left) + 'px';
+                    el.style.top = Math.round(top) + 'px';
+                  } catch(_) { hideBtn(); }
+                }
+                function schedule() { if (!rafId) rafId = requestAnimationFrame(updatePos); }
+                document.addEventListener('selectionchange', schedule, true);
+                document.addEventListener('touchend', function() { setTimeout(schedule, 80); }, true);
+                document.addEventListener('mouseup', schedule, true);
+                window.addEventListener('scroll', hideBtn, true);
+              })();
+            </script>
+            """.trimIndent()
+        } else {
+            ""
+        }
 
         val reporterScript = """
             <script id="antigravity-embed-injected-reporter">
@@ -1493,7 +1589,7 @@ private object AgentEmbedHtmlBuilder {
             html = html,
             isDark = isDark,
             viewportMeta = viewportMeta,
-            reporterScript = reporterScript
+            reporterScript = if (quoteBridgeScript.isNotEmpty()) "$reporterScript\n$quoteBridgeScript" else reporterScript
         )
     }
 }

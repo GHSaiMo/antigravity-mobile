@@ -3250,7 +3250,14 @@
     "插件已安装但已禁用，请前往插件管理启用。": "Il plugin è installato ma disattivato. Attivalo nella gestione plugin.",
     "未获取到授权链接，请前往插件管理或电脑端完成登录。": "Link di autorizzazione non disponibile. Accedi dalla gestione plugin o dal desktop.",
     "该插件已被组织策略禁用。": "Questo plugin è disattivato dai criteri della tua organizzazione.",
-    "当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。": "Il Gateway sul computer è obsoleto e non supporta il cambio di questa opzione. Esegui prima mgy update sul computer."
+    "当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。": "Il Gateway sul computer è obsoleto e non supporta il cambio di questa opzione. Esegui prima mgy update sul computer.",
+    "已引用到输入框": "Aggiunto alla chat",
+    "可用插件更新": "Aggiornamenti plugin disponibili",
+    "更新": "Aggiorna",
+    "更新中...": "Aggiornamento...",
+    "插件已更新": "Plugin aggiornato",
+    "更新失败": "Aggiornamento non riuscito",
+    "已忽略此更新": "Aggiornamento ignorato"
   },
   "rules": [
     [

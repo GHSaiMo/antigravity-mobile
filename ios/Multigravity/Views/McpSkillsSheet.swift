@@ -12,9 +12,12 @@ public struct McpSkillsSheet: View {
     @State private var mcpServers: [McpServerState] = []
     @State private var skills: [SkillInfo] = []
     @State private var plugins: [CascadePluginItem] = []
+    @State private var pluginUpdates: [PluginUpdateItem] = []
     @State private var pluginProviders: [PluginAuthProviderItem] = []
     @State private var pluginPermissionGrants: [PluginPermissionGrantItem] = []
     @State private var revokingGrantIds: Set<String> = []
+    @State private var upgradingPluginIds: Set<String> = []
+    @State private var dismissingUpdateIds: Set<String> = []
     @State private var automations: [AutomationSidecarItem] = []
     @State private var automationEvents: [AutomationEventItem] = []
     @State private var backgroundTasks: [GlobalBackgroundTaskItem] = []
@@ -947,6 +950,66 @@ public struct McpSkillsSheet: View {
 
     @ViewBuilder
     private var pluginsSection: some View {
+        if !pluginUpdates.isEmpty {
+            Section(header: Text("可用插件更新 (\(pluginUpdates.count))")) {
+                ForEach(pluginUpdates) { item in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .center, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.name)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .lineLimit(1)
+                                let versionText = [item.installedVersion, item.availableVersion]
+                                    .compactMap { $0?.isEmpty == false ? "v\($0!)" : nil }
+                                    .joined(separator: " → ")
+                                if !versionText.isEmpty {
+                                    Text(versionText)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundColor(.indigo)
+                                }
+                            }
+                            Spacer(minLength: 6)
+                            Button {
+                                upgradePlugin(item)
+                            } label: {
+                                if upgradingPluginIds.contains(item.id) {
+                                    ProgressView().scaleEffect(0.7)
+                                } else {
+                                    Text("更新")
+                                        .font(.system(size: 12, weight: .semibold))
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.indigo)
+                            .controlSize(.small)
+                            .disabled(upgradingPluginIds.contains(item.id) || dismissingUpdateIds.contains(item.id))
+
+                            Button {
+                                dismissPluginUpdate(item)
+                            } label: {
+                                if dismissingUpdateIds.contains(item.id) {
+                                    ProgressView().scaleEffect(0.7)
+                                } else {
+                                    Text("忽略")
+                                        .font(.system(size: 12, weight: .medium))
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(upgradingPluginIds.contains(item.id) || dismissingUpdateIds.contains(item.id))
+                        }
+                        if !item.description.isEmpty {
+                            Text(item.description)
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+
         if !pluginProviders.isEmpty {
             Section(header: Text("已授权服务账号")) {
                 ForEach(pluginProviders) { provider in
@@ -1145,6 +1208,18 @@ public struct McpSkillsSheet: View {
                                     .font(.system(size: 10.5, design: .monospaced))
                                     .foregroundColor(.secondary)
                                     .fixedSize(horizontal: true, vertical: false)
+                            }
+
+                            if let availVer = plugin.updateAvailableVersion, !availVer.isEmpty {
+                                Text("\(String(localized: "有更新")) v\(availVer)")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundColor(.indigo)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(Color.indigo.opacity(0.14))
+                                    .clipShape(Capsule())
                             }
 
                             Text(plugin.id)
@@ -1439,6 +1514,7 @@ public struct McpSkillsSheet: View {
                 PluginCardCatalogCache.shared.invalidate()
                 if let refreshed = try? await APIClient.shared.fetchPlugins(baseURL: url) {
                     self.plugins = refreshed.plugins
+                    self.pluginUpdates = refreshed.updates
                     self.pluginProviders = refreshed.providers
                     self.pluginPermissionGrants = refreshed.permissionGrants
                 }
@@ -1446,6 +1522,58 @@ public struct McpSkillsSheet: View {
                     await loadMarketplace(query: searchText)
                 }
                 showNoticeToast(String(localized: "插件安装成功。"))
+            } catch {
+                actionErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func upgradePlugin(_ item: PluginUpdateItem) {
+        guard let url = settings.gatewayURL ?? settings.serverURL else { return }
+        upgradingPluginIds.insert(item.id)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        Task { @MainActor in
+            defer { upgradingPluginIds.remove(item.id) }
+            do {
+                let resp = try await APIClient.shared.installPlugin(
+                    id: item.upgradeTargetId,
+                    conversationId: nil,
+                    autoResume: false,
+                    isUpgrade: true,
+                    baseURL: url
+                )
+                guard resp.isSuccess else {
+                    let msg = resp.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    actionErrorMessage = (msg?.isEmpty == false) ? msg : String(localized: "更新失败")
+                    return
+                }
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                PluginCardCatalogCache.shared.invalidate()
+                if let refreshed = try? await APIClient.shared.fetchPlugins(baseURL: url) {
+                    self.plugins = refreshed.plugins
+                    self.pluginUpdates = refreshed.updates
+                    self.pluginProviders = refreshed.providers
+                    self.pluginPermissionGrants = refreshed.permissionGrants
+                } else {
+                    self.pluginUpdates.removeAll { $0.id == item.id }
+                }
+                showNoticeToast(String(localized: "插件已更新"))
+            } catch {
+                actionErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func dismissPluginUpdate(_ item: PluginUpdateItem) {
+        guard let url = settings.gatewayURL ?? settings.serverURL else { return }
+        dismissingUpdateIds.insert(item.id)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task { @MainActor in
+            defer { dismissingUpdateIds.remove(item.id) }
+            do {
+                try await APIClient.shared.dismissPluginUpdates(ids: [item.id], baseURL: url)
+                self.pluginUpdates.removeAll { $0.id == item.id }
+                showNoticeToast(String(localized: "已忽略此更新"))
             } catch {
                 actionErrorMessage = error.localizedDescription
             }
@@ -1665,9 +1793,16 @@ public struct McpSkillsSheet: View {
                         }
                     }
 
-                    if sidecar.nextRunAt?.isEmpty == false || sidecar.lastRunAt?.isEmpty == false {
+                    if let lastErr = sidecar.lastError?.trimmingCharacters(in: .whitespacesAndNewlines), !lastErr.isEmpty {
+                        Text(lastErr)
+                            .font(.system(size: 11.5))
+                            .foregroundColor(.red)
+                            .lineLimit(2)
+                    }
+
+                    if (!hasError && sidecar.isRunning && sidecar.nextRunAt?.isEmpty == false) || sidecar.lastRunAt?.isEmpty == false {
                         HStack(spacing: 6) {
-                            if sidecar.isRunning, let next = sidecar.nextRunAt, !next.isEmpty {
+                            if !hasError && sidecar.isRunning, let next = sidecar.nextRunAt, !next.isEmpty {
                                 Text("下次: \(AutomationCronHelper.formatTimestamp(next))")
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundColor(.secondary)
@@ -2276,6 +2411,7 @@ public struct McpSkillsSheet: View {
         }
         if let pluginsResult {
             self.plugins = pluginsResult.plugins
+            self.pluginUpdates = pluginsResult.updates
             self.pluginProviders = pluginsResult.providers
             self.pluginPermissionGrants = pluginsResult.permissionGrants
         }

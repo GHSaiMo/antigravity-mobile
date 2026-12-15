@@ -4763,7 +4763,9 @@ function groupSteps(steps, baseOffset = 0) {
       const resp = cleanInternalSystemMessage(rawResp);
       const thinking = (p.rawThinking || p.thinking || "").trim();
       const stRaw = s.status || "";
-      const isThinkRunning = (stRaw === "CORTEX_STEP_STATUS_RUNNING" || stRaw === "CORTEX_STEP_STATUS_GENERATING") && !resp && !p.thinkingDuration;
+      const isPlannerActive = stRaw === "CORTEX_STEP_STATUS_RUNNING" || stRaw === "CORTEX_STEP_STATUS_GENERATING";
+      const plannerToolCalls = Array.isArray(p.toolCalls) ? p.toolCalls : [];
+      const isThinkRunning = isPlannerActive && !resp && !p.thinkingDuration && plannerToolCalls.length === 0;
 
       if (thinking) {
         if (!pendingToolsStartedAt) pendingToolsStartedAt = stepCreatedTimestampWeb(s);
@@ -4794,6 +4796,104 @@ function groupSteps(steps, baseOffset = 0) {
           isRunning: isThinkRunning,
           status: isThinkRunning ? "running" : "done",
           raw: s
+        });
+      }
+
+      // Antigravity 2.41 parity: surface streaming tool calls being prepared inside an active
+      // PLANNER_RESPONSE before individual tool execution steps materialize.
+      if (isPlannerActive && !resp && plannerToolCalls.length > 0) {
+        const materializedIds = new Set();
+        let materializedCount = 0;
+        for (let j = i + 1; j < steps.length; j++) {
+          const nextType = steps[j]?.type || "";
+          if (nextType === "CORTEX_STEP_TYPE_USER_INPUT" || nextType === "CORTEX_STEP_TYPE_PLANNER_RESPONSE") break;
+          const mId = String(steps[j]?.metadata?.toolCall?.id || "").trim();
+          if (mId) materializedIds.add(mId);
+          materializedCount++;
+        }
+        const silentTools = new Set(["", "update_focus", "update_steps", "swarm_wait", "task_boundary"]);
+        const argTargetRe = /"(?:Path|path|AbsolutePath|TargetFile|target_file|FilePath|file_path|DirectoryPath|CommandLine|command|Query|query|Pattern|pattern|Url|url|URI|uri|Description|description|ToolName|tool_name|ServerName|server_name)"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/;
+        plannerToolCalls.forEach((tc, tcIdx) => {
+          const rawName = String(tc?.name || "").trim();
+          const lowerName = rawName.toLowerCase();
+          if (silentTools.has(lowerName)) return;
+          const tcId = String(tc?.id || "").trim();
+          if (tcId && materializedIds.has(tcId)) return;
+          if (!tcId && tcIdx < materializedCount) return;
+
+          if (!pendingToolsStartedAt) pendingToolsStartedAt = stepCreatedTimestampWeb(s);
+          if (!currentBatch) {
+            currentBatch = {
+              type: "tools",
+              id: `item-tools-${absIdx}`,
+              index: absIdx,
+              startIndex: absIdx,
+              steps: [],
+              toolNames: [],
+              thinking: "",
+              thinkingDuration: "",
+              focusText: "",
+              startedAt: ""
+            };
+          } else {
+            currentBatch.index = absIdx;
+          }
+          const kind = (lowerName.includes("read_file") || lowerName.includes("view_file") || lowerName.includes("read_resource")) ? "read"
+            : (lowerName.includes("edit_file") || lowerName.includes("write_file") || lowerName.includes("write_to_file") || lowerName.includes("replace_file")) ? "edit"
+            : (lowerName.includes("command") || lowerName.includes("terminal")) ? "terminal"
+            : (lowerName.includes("grep") || lowerName.includes("search") || lowerName.includes("find_by_name")) ? "search"
+            : (lowerName.includes("list_dir") || lowerName.includes("list_resources")) ? "list"
+            : lowerName.includes("mcp") ? "mcp" : "other";
+          const argMatch = String(tc?.argumentsJson || "").match(argTargetRe);
+          let title = rawName;
+          let fileUri = "";
+          let fileName = "";
+          let command = "";
+          if (argMatch && argMatch[1]) {
+            const val = argMatch[1].replace(/\\"/g, '"').replace(/\\\\/g, "\\").replace(/\\n/g, " ").trim();
+            if (val) {
+              if (kind === "terminal") {
+                title = val.slice(0, 120);
+                command = title;
+              } else if (val.startsWith("/") || val.startsWith("file://")) {
+                const clean = val.replace(/^file:\/\//, "");
+                const base = clean.split(/[\\/]/).filter(Boolean).pop() || clean;
+                title = base;
+                fileUri = val;
+                fileName = base;
+              } else {
+                title = val.slice(0, 100);
+              }
+            }
+          }
+          currentBatch.steps.push({
+            stepIndex: absIdx,
+            name: rawName,
+            status: "running",
+            kind,
+            prefix: "Preparing",
+            title,
+            fileUri,
+            fileName,
+            startLine: 0,
+            endLine: 0,
+            additions: 0,
+            deletions: 0,
+            hasDiffStats: false,
+            numResults: 0,
+            command,
+            cwd: "",
+            output: "",
+            numLinesAbove: 0,
+            exitCode: null,
+            markdown: "",
+            errorText: "",
+            isArtifact: false,
+            raw: s
+          });
+          if (!currentBatch.toolNames.includes(rawName) && currentBatch.toolNames.length < 3) {
+            currentBatch.toolNames.push(rawName);
+          }
         });
       }
 

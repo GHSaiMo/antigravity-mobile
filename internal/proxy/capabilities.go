@@ -74,6 +74,7 @@ var Features = []Feature{
 	{ID: "github", RPCs: []string{"GetGitHubPullRequests"}},
 	{ID: "background_tasks", RPCs: []string{"ListBackgroundTasks"}},
 	{ID: "plugins", RPCs: []string{"GetAllPlugins", "InstallCustomization", "DeletePlugin", "ListPluginAuthProviders"}},
+	{ID: "plugin_updates", RPCs: []string{"GetMarketplacePluginUpdates", "DismissMarketplacePluginUpdates"}},
 	{ID: "plugin_grants", RPCs: []string{"ListPluginPermissionGrants", "RevokePluginPermissionGrant"}},
 	{ID: "marketplace", RPCs: []string{"SearchMarketplace", "GetMarketplaceFeatured", "GetMarketplaceBundles"}},
 	{ID: "plugin_auth", RPCs: []string{"StartPluginAuthSignIn", "SignOutPluginAuthProvider", "SetDefaultPluginAuthAccount", "SetPluginAuthAccountLabel"}},

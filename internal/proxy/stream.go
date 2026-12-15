@@ -247,6 +247,9 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 	lastLen := 0
 	if last.PlannerResponse != nil {
 		lastLen += len(last.PlannerResponse.Response) + len(last.PlannerResponse.Thinking)
+		for _, tc := range last.PlannerResponse.ToolCalls {
+			lastLen += len(tc.Name) + len(tc.ArgumentsJson) + 1
+		}
 	}
 	if last.Content != "" {
 		lastLen += len(last.Content)
@@ -260,7 +263,19 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 	// Length alone misses same-length rewrites of the tail step, so also fold in a content hash.
 	var contentHash uint64
 	if last.PlannerResponse != nil {
-		contentHash = hashStrings(last.PlannerResponse.Response, last.PlannerResponse.Thinking, last.Content)
+		h := newFNV64()
+		h.str(last.PlannerResponse.Response)
+		h.str(last.PlannerResponse.Thinking)
+		h.str(last.Content)
+		if len(last.PlannerResponse.ToolCalls) > 0 {
+			h.num(len(last.PlannerResponse.ToolCalls))
+			for _, tc := range last.PlannerResponse.ToolCalls {
+				h.str(tc.ID)
+				h.str(tc.Name)
+				h.num(len(tc.ArgumentsJson))
+			}
+		}
+		contentHash = uint64(h)
 	} else {
 		contentHash = hashStrings(last.Content)
 	}
@@ -287,6 +302,13 @@ func hashStepLight(s *TrajectoryStep) uint64 {
 		h.num(len(s.PlannerResponse.Response))
 		h.num(len(s.PlannerResponse.Thinking))
 		h.num(len(s.PlannerResponse.RawThinking))
+		if len(s.PlannerResponse.ToolCalls) > 0 {
+			h.num(len(s.PlannerResponse.ToolCalls))
+			for _, tc := range s.PlannerResponse.ToolCalls {
+				h.str(tc.Name)
+				h.num(len(tc.ArgumentsJson))
+			}
+		}
 	}
 	if s.RunCommand != nil {
 		h.num(len(s.RunCommand.CommandLine))
@@ -493,7 +515,19 @@ func rawTrajectorySignature(raw *upstreamTrajectoryResp) string {
 
 	var contentHash uint64
 	if last.PlannerResponse != nil {
-		contentHash = hashStrings(last.PlannerResponse.Response, last.PlannerResponse.Thinking, last.Content)
+		h := newFNV64()
+		h.str(last.PlannerResponse.Response)
+		h.str(last.PlannerResponse.Thinking)
+		h.str(last.Content)
+		if len(last.PlannerResponse.ToolCalls) > 0 {
+			h.num(len(last.PlannerResponse.ToolCalls))
+			for _, tc := range last.PlannerResponse.ToolCalls {
+				h.str(tc.ID)
+				h.str(tc.Name)
+				h.num(len(tc.ArgumentsJson))
+			}
+		}
+		contentHash = uint64(h)
 	} else if last.Generic != nil && last.Generic.Result != nil && last.Generic.Result.StepRenderInfo != nil {
 		ri := last.Generic.Result.StepRenderInfo
 		contentHash = hashStrings(ri.Title, ri.Markdown, last.Content)

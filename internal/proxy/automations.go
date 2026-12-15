@@ -559,9 +559,14 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 	}
 
 	allEvents := make([]AutomationEvent, 0)
+	// Only report NextRunAt when the schedule is enabled and healthy (Antigravity 2.41 parity:
+	// automations that failed to start or have an active error must not display a misleading next run time).
 	for sid, sc := range schedulesMap {
-		// Only report NextRunAt when the schedule is enabled (avoid stale timestamps when paused)
-		if sc.Enabled {
+		hasStartupErr := strings.TrimSpace(sc.LastError) != "" ||
+			strings.EqualFold(sc.Status, "ERROR") ||
+			strings.EqualFold(sc.Status, "FAILED") ||
+			strings.EqualFold(sc.Status, "STOPPED")
+		if sc.Enabled && !hasStartupErr {
 			sc.NextRunAt = p.resolveNextRunAt(sid, sc.CronExpression, now)
 		} else {
 			sc.NextRunAt = ""
@@ -884,6 +889,12 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 		if req.Cron != nil {
 			if err := validateAutomationCronExpr(newCron); err != nil {
 				writeJSONError(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		} else if req.Model != nil || req.Prompt != nil || req.ReuseConversation != nil {
+			// Guard against silently overwriting/corrupting an existing malformed schedule when saving other args fields.
+			if err := validateAutomationCronExpr(newCron); err != nil {
+				writeJSONError(w, "existing schedule has malformed cron expression; please fix cron before saving: "+err.Error(), http.StatusBadRequest)
 				return
 			}
 		}

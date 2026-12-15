@@ -1,5 +1,5 @@
 # language_server RPC baseline
-# generated: 2026-12-12 ide_version: 2.40.0 count: 397
+# generated: 2026-12-15 ide_version: 2.41.1 count: 415
 AcknowledgeCascadeCodeEdit
 AcknowledgeCodeActionStep
 AddEnvironmentToProject
@@ -10,6 +10,7 @@ AuthLogout
 BrowserValidateCascadeOrCancelOverlay
 CallMcpAppTool
 CancelAgentRemoteSessionMessage
+CancelAgentTurn
 CancelCascadeInvocation
 CancelCascadeSteps
 CancelLogin
@@ -29,6 +30,8 @@ CogUpload
 CompleteMcpOAuth
 ConvertTrajectoryToMarkdown
 CopyBuiltinWorkflowToWorkspace
+CreateAgentDirectory
+CreateAgentFeedView
 CreateAgentRemoteSession
 CreateCitcWorkspace
 CreateCustomizationFile
@@ -43,6 +46,8 @@ CreateTrajectoryShare
 CreateTrigger
 CreateWorktree
 DeleteAgent
+DeleteAgentFeedView
+DeleteAgentFile
 DeleteAgentMessage
 DeleteAllUserData
 DeleteCascadeTrajectory
@@ -58,10 +63,12 @@ DeleteSkill
 DeleteTrigger
 DeleteWorktree
 DetectBattleModeAutoTrigger
+DetectExternalAgentMigrations
 DisableAgent
 DiscardFileChanges
 DisconnectMcpOAuth
 DisconnectRemotePlugin
+DismissMarketplacePluginUpdates
 DownloadBuildWithGooglePlugin
 DumpFlightRecorder
 DumpPprof
@@ -91,6 +98,7 @@ GetAgentConfig
 GetAgentRemoteSession
 GetAgentRemoteSessionAttachment
 GetAgentRemoteSessionPresence
+GetAgentRemoteSessionReadReceipts
 GetAgentRemoteSessionUnreadStates
 GetAgentScripts
 GetAgentTeamMetadata
@@ -107,7 +115,6 @@ GetBattleWorktreeDiff
 GetBuildWithGooglePlugins
 GetCapabilities
 GetCascadeModelConfigData
-GetCascadeModelConfigs
 GetCascadeNuxes
 GetCascadePluginById
 GetCascadeTrajectory
@@ -118,10 +125,10 @@ GetChangelistStatus
 GetChangelog
 GetChapterTitles
 GetChatskiNotificationCount
+GetClientStorageItems
 GetCodeActionDiff
 GetCodeFrequencyForRepo
 GetCodeValidationStates
-GetCommandModelConfigs
 GetCommitDetails
 GetContribVariants
 GetConversationMetadata
@@ -146,13 +153,13 @@ GetLoginSession
 GetMarketplaceBundles
 GetMarketplaceCustomization
 GetMarketplaceFeatured
+GetMarketplacePluginUpdates
 GetMatchingContextScopeItems
 GetMcpAppResource
 GetMcpPrompt
 GetMcpServerStates
 GetMendelFlags
 GetModelResponse
-GetModelStatuses
 GetNativeMemory
 GetOnboardingPersonas
 GetOperation
@@ -199,6 +206,7 @@ HandleScreenRecording
 HandleStreamingCommand
 HasAuthToken
 Heartbeat
+ImportExternalAgentMigrations
 ImportProjectFromUrl
 IncludeBundleMember
 InitializeCascadePanelState
@@ -219,15 +227,18 @@ JjSquash
 JjSync
 JjUpload
 LaunchMcpApp
+ListAgentArtifacts
 ListAgentBlueprints
 ListAgentConversations
 ListAgentCoordinationMessages
+ListAgentFeedViews
 ListAgentFiles
 ListAgentInvitations
 ListAgentParticipants
 ListAgentRemoteSessionMessages
 ListAgentRemoteSessions
 ListAgentSidecars
+ListAgentTopicMergeSuggestions
 ListAgentTriggers
 ListAgentWorkspacePermissions
 ListAvailableModels
@@ -252,6 +263,7 @@ ListRemoteAgents
 ListRemotePlugins
 ListRemoteUserCredentials
 ListResourceProviders
+ListRiftWorkspaces
 ListSidecarLogFiles
 ListTerminals
 ListTriggerOptions
@@ -262,8 +274,9 @@ Login
 ManageAgentMembership
 ManageConversationSidecar
 ManageSidecar
+MergeAgentRemoteTopics
+OpenRiftWorkspace
 OpenUrl
-PingPromptCache
 PreviewAgentRemoteTopicRoute
 ProjectUpdatesStream
 ProvideCompletionFeedback
@@ -275,10 +288,8 @@ ReadProject
 ReadProjects
 ReconnectExtensionServer
 RecordAnalyticsEvent
-RecordChatFeedback
 RecordCommitMessageSave
 RecordError
-RecordInteractiveCascadeFeedback
 RecordObservabilityData
 RecordSidecarEvent
 RecordUserGrep
@@ -295,6 +306,7 @@ RepoUpload
 ReportAgentRemoteSessionPresence
 RequestAgentQuota
 RequestAgentStatePageUpdate
+ResolveAgentTopicMergeSuggestion
 ResolveCommandPlugin
 ResolveContextUri
 ResolveFolder
@@ -306,11 +318,12 @@ RevertToCascadeStep
 RevokePluginPermissionGrant
 RunCommand
 RunTrigger
-SaveAgentScriptCommandSpec
 SaveMediaAsArtifact
 SaveRemoteUserCredential
 ScanSkillsConfigFile
 SearchAgentRemoteSessionMessages
+SearchAgentRemoteSessions
+SearchAgentRemoteTopics
 SearchCode
 SearchContext
 SearchConversations
@@ -360,6 +373,7 @@ StreamAgentStateUpdates
 StreamAudioTranscription
 StreamCascadeReactiveUpdates
 StreamModelResponse
+StreamPreviewAgentRemoteTopicRoute
 StreamSearchCode
 StreamTerminalOutput
 StreamTerminalShellCommand
@@ -372,11 +386,14 @@ SubscribeToSidecars
 SwitchLoginToAuthCode
 SyncAgentEnvironment
 ToggleMcpServer
+UnmergeAgentRemoteTopic
 UpdateAgent
 UpdateAgentBrowserSubscription
 UpdateAgentConfig
+UpdateAgentFeedView
 UpdateAgentRemoteSession
 UpdateAgentRemoteSessionViewerState
+UpdateClientStorageItems
 UpdateConversationAnnotations
 UpdateCustomization
 UpdateCustomizationPathsFile
@@ -396,4 +413,5 @@ WarmUpEnvironment
 WatchAgentRemoteSession
 WatchDirectory
 WatchVersionControlState
+WriteAgentFile
 WriteFile

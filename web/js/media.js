@@ -2381,6 +2381,123 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
       window.showToast(_mdT("已复制到剪贴板"));
     }
   });
+
+  // Antigravity 2.41 parity: accept text selection "Add to Chat" quotes from inline interactive widgets.
+  const _embedQuoteTimestamps = [];
+  window.addEventListener("message", (e) => {
+    if (!e || !e.data || typeof e.data !== "object" || e.data.type !== "mgy:embed-quote-add") return;
+    if (e.origin && e.origin !== "null" && typeof location !== "undefined" && location?.origin && e.origin !== location.origin) return;
+    if (!e.source || typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+
+    let sourceFrame = null;
+    const frames = document.querySelectorAll("iframe.agent-embed-frame");
+    for (const f of frames) {
+      if (f.isConnected && f.contentWindow === e.source) {
+        sourceFrame = f;
+        break;
+      }
+    }
+    if (!sourceFrame) return;
+
+    const raw = typeof e.data.text === "string" ? e.data.text : "";
+    const text = raw.replace(/\r\n/g, "\n").trim();
+    if (!text || text.length > 4000) return;
+
+    const now = Date.now();
+    while (_embedQuoteTimestamps.length > 0 && now - _embedQuoteTimestamps[0] > 2000) {
+      _embedQuoteTimestamps.shift();
+    }
+    if (_embedQuoteTimestamps.length >= 6) return;
+    _embedQuoteTimestamps.push(now);
+
+    if (window.Phase3 && typeof window.Phase3.addQuote === "function") {
+      window.Phase3.addQuote(text);
+      if (typeof window.showToast === "function") {
+        window.showToast(_mdT("已引用到输入框"));
+      }
+    }
+  });
+}
+
+function buildSandboxIframeQuoteBridgeJs(labelText) {
+  const safeLabel = JSON.stringify(String(labelText || "引用到对话"));
+  return `(function() {
+  if (window.__mgyQuoteBridgeInstalled) return;
+  window.__mgyQuoteBridgeInstalled = true;
+  var LABEL = ${safeLabel};
+  var btn = null;
+  var lastText = '';
+  var rafId = 0;
+
+  function ensureBtn() {
+    if (btn && btn.isConnected) return btn;
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = LABEL;
+    btn.setAttribute('aria-label', LABEL);
+    btn.style.cssText = 'position:fixed;z-index:2147483647;display:none;align-items:center;gap:4px;padding:5px 10px;border:none;border-radius:999px;background:#4F46E5;color:#fff;font-size:12px;font-weight:600;line-height:1.2;font-family:-apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 4px 14px rgba(15,23,42,0.28);cursor:pointer;user-select:none;-webkit-user-select:none;white-space:nowrap;';
+    var onPick = function(ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var txt = lastText;
+      hideBtn();
+      try {
+        var sel = window.getSelection && window.getSelection();
+        if (sel && sel.removeAllRanges) sel.removeAllRanges();
+      } catch (_) {}
+      if (txt && window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
+        try { window.parent.postMessage({ type: 'mgy:embed-quote-add', text: txt }, '*'); } catch (_) {}
+      }
+    };
+    btn.addEventListener('pointerdown', onPick, true);
+    btn.addEventListener('mousedown', onPick, true);
+    (document.body || document.documentElement).appendChild(btn);
+    return btn;
+  }
+
+  function hideBtn() {
+    lastText = '';
+    if (btn) btn.style.display = 'none';
+  }
+
+  function updatePos() {
+    rafId = 0;
+    try {
+      var sel = window.getSelection && window.getSelection();
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) { hideBtn(); return; }
+      var raw = String(sel.toString() || '').replace(/\\r\\n/g, '\\n').trim();
+      if (!raw || raw.length > 4000) { hideBtn(); return; }
+      var range = sel.getRangeAt(0);
+      var rect = range.getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0)) { hideBtn(); return; }
+      lastText = raw;
+      var el = ensureBtn();
+      el.style.display = 'inline-flex';
+      var bw = el.offsetWidth || 88;
+      var bh = el.offsetHeight || 28;
+      var vw = window.innerWidth || document.documentElement.clientWidth || 320;
+      var vh = window.innerHeight || document.documentElement.clientHeight || 320;
+      var left = Math.max(8, Math.min(vw - bw - 8, rect.left + rect.width / 2 - bw / 2));
+      var top = rect.top - bh - 8;
+      if (top < 6) top = Math.min(vh - bh - 6, rect.bottom + 8);
+      el.style.left = Math.round(left) + 'px';
+      el.style.top = Math.round(Math.max(6, top)) + 'px';
+    } catch (_) {
+      hideBtn();
+    }
+  }
+
+  function scheduleUpdate() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(updatePos);
+  }
+
+  document.addEventListener('selectionchange', scheduleUpdate, true);
+  document.addEventListener('mouseup', scheduleUpdate, true);
+  document.addEventListener('touchend', function() { setTimeout(scheduleUpdate, 60); }, true);
+  document.addEventListener('keyup', scheduleUpdate, true);
+  window.addEventListener('scroll', hideBtn, true);
+})();`;
 }
 
 window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
@@ -2395,13 +2512,16 @@ window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
     rawHtml = applyHtmlRootThemeClass(rawHtml, isDark);
   }
 
-  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">`;
+  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">`;
   const hasViewport = /<meta\s+[^>]*?name\s*=\s*["']viewport["'][^>]*>/i.test(rawHtml);
   const viewportMeta = mode === "inline"
     ? `<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">`
     : (hasViewport ? "" : `<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">`);
   const themeStyle = `<style id="antigravity-theme-vars">\n${window.buildAntigravityThemeCss(isDark, mode, isGenUi)}\n</style>`;
   const clipboardBridgeScript = `<script id="mgy-iframe-clipboard-bridge">\n${SANDBOX_IFRAME_CLIPBOARD_BRIDGE_JS}\n</script>`;
+  const quoteBridgeScript = mode === "inline"
+    ? `<script id="mgy-iframe-quote-bridge">\n${buildSandboxIframeQuoteBridgeJs(_mdT("引用到对话"))}\n</script>`
+    : "";
 
   const liveSyncScript = isGenUi ? `<script id="antigravity-theme-sync">
     (function() {
@@ -2431,7 +2551,7 @@ window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
     })();
   </script>` : "";
 
-  const injections = "\n" + [cspMeta, viewportMeta, themeStyle, clipboardBridgeScript, liveSyncScript].filter(Boolean).join("\n") + "\n";
+  const injections = "\n" + [cspMeta, viewportMeta, themeStyle, clipboardBridgeScript, quoteBridgeScript, liveSyncScript].filter(Boolean).join("\n") + "\n";
   if (/<head\b[^>]*>(?:\s*<meta\s+[^>]*charset[^>]*>)?/i.test(rawHtml)) {
     return rawHtml.replace(/<head\b[^>]*>(?:\s*<meta\s+[^>]*charset[^>]*>)?/i, (m) => m + injections);
   }

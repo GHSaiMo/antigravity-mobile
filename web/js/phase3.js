@@ -1092,6 +1092,26 @@
           const list = Array.isArray(data.plugins) ? data.plugins : (Array.isArray(data) ? data : []);
           const providers = Array.isArray(data.providers) ? data.providers : [];
           const grants = Array.isArray(data.permissionGrants) ? data.permissionGrants : [];
+          const updates = Array.isArray(data.updates) ? data.updates : [];
+          const updatesHtml = updates.length
+            ? `<div class="p3-section-header" style="margin-bottom:6px;"><span>${escapeHtml(tr("可用插件更新"))} (${updates.length})</span></div>
+               <div class="p3-list" style="margin-bottom:12px;">` +
+              updates.map((u, idx) => {
+                const verStr = [u.installedVersion, u.availableVersion].filter(Boolean).join(" → ");
+                const meta = [verStr, u.description].filter(Boolean).join(" · ");
+                return `<div class="p3-row">
+                  <div class="p3-row-main">
+                    <div class="p3-row-title">${escapeHtml(u.name || u.pluginId || u.id || "")}</div>
+                    ${meta ? `<div class="p3-row-sub">${escapeHtml(meta)}</div>` : ""}
+                  </div>
+                  <div class="p3-row-actions">
+                    <button type="button" class="p3-mini-btn primary" data-plugin-upgrade="${idx}">${escapeHtml(tr("更新"))}</button>
+                    <button type="button" class="p3-mini-btn" data-plugin-dismiss-update="${idx}">${escapeHtml(tr("忽略"))}</button>
+                  </div>
+                </div>`;
+              }).join("") +
+              `</div>`
+            : "";
           const scopeLabel = (g) => {
             if (g.scope === "PLUGIN_PERMISSION_GRANT_SCOPE_GLOBAL") return "全局";
             if (g.scope === "PLUGIN_PERMISSION_GRANT_SCOPE_PROJECT") return g.projectName || "项目";
@@ -1140,12 +1160,13 @@
               }).join("") +
               `</div>`
             : "";
-          body.innerHTML = providersHtml + grantsHtml + `<div class="p3-section-header" style="margin-bottom:6px;"><span>已安装插件 (${list.length})</span></div><div class="p3-list">` + (list.map((pl) => {
+          body.innerHTML = updatesHtml + providersHtml + grantsHtml + `<div class="p3-section-header" style="margin-bottom:6px;"><span>已安装插件 (${list.length})</span></div><div class="p3-list">` + (list.map((pl) => {
             const pid = pl.id || pl.name || "";
+            const hasUpd = Boolean(pl.updateAvailableVersion);
             return `
             <div class="p3-row">
               <div class="p3-row-main">
-                <div class="p3-row-title">${escapeHtml(pl.name || pl.id || "")}</div>
+                <div class="p3-row-title">${escapeHtml(pl.name || pl.id || "")}${hasUpd ? ` <span class="p3-badge" style="background:rgba(99,102,241,0.16);color:#6366f1;">${escapeHtml(tr("有更新"))} ${escapeHtml(pl.updateAvailableVersion)}</span>` : ""}</div>
                 <div class="p3-row-sub">${escapeHtml(pl.description || pl.version || "")}</div>
               </div>
               <div class="p3-row-actions">
@@ -1154,6 +1175,58 @@
               </div>
             </div>`;
           }).join("") || `<div class="p3-empty">暂无已安装插件</div>`) + `</div><div id="p4-marketplace-mount"></div>`;
+
+          body.querySelectorAll("[data-plugin-upgrade]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+              const u = updates[Number(btn.getAttribute("data-plugin-upgrade"))];
+              if (!u) return;
+              const targetId = u.catalogId || u.id || u.pluginId || "";
+              if (!targetId) return;
+              btn.disabled = true;
+              btn.textContent = tr("更新中...");
+              try {
+                const r = await fetch("/gateway/plugins/install", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ pluginId: targetId, isUpgrade: true }),
+                });
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok || d.success === false) {
+                  throw new Error(d.error || d.message || `HTTP ${r.status}`);
+                }
+                showToast?.(tr("插件已更新"));
+                window.invalidatePluginCardCache?.();
+                window.hydratePluginCards?.(true);
+                this.renderToolsTab(false);
+              } catch (err) {
+                btn.disabled = false;
+                btn.textContent = tr("更新");
+                showToast?.(`${tr("更新失败")}: ${err.message || err}`, 2800);
+              }
+            });
+          });
+          body.querySelectorAll("[data-plugin-dismiss-update]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+              const u = updates[Number(btn.getAttribute("data-plugin-dismiss-update"))];
+              if (!u) return;
+              const dismissId = u.id || u.catalogId || u.pluginId || "";
+              if (!dismissId) return;
+              btn.disabled = true;
+              try {
+                const r = await fetch("/gateway/plugins/updates/dismiss", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ ids: [dismissId] }),
+                });
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                showToast?.(tr("已忽略此更新"));
+                this.renderToolsTab(false);
+              } catch (err) {
+                btn.disabled = false;
+                showToast?.(`${tr("操作失败")}: ${err.message || err}`, 2600);
+              }
+            });
+          });
 
           body.querySelectorAll("[data-pv-signin]").forEach((btn) => {
             btn.addEventListener("click", async () => {
@@ -1340,7 +1413,7 @@
             const nextLbl = typeof t === "function" ? t("下次") : "下次";
             const lastLbl = typeof t === "function" ? t("上次") : "上次";
             const runLineHtml = [
-              running && sc.nextRunAt ? `${escapeHtml(nextLbl)} <bdi dir="ltr">${escapeHtml(sc.nextRunAt)}</bdi>` : "",
+              !hasErr && running && sc.nextRunAt ? `${escapeHtml(nextLbl)} <bdi dir="ltr">${escapeHtml(sc.nextRunAt)}</bdi>` : "",
               sc.lastRunAt ? `${escapeHtml(lastLbl)} <bdi dir="ltr">${escapeHtml(sc.lastRunAt)}</bdi>` : "",
             ].filter(Boolean).join(" · ");
             return `
@@ -1355,6 +1428,7 @@
                     ${summary ? `<span>⏱ ${escapeHtml(summary)}</span>` : ""}
                     ${sc.projectName ? `<span>· 📁 ${escapeHtml(sc.projectName)}</span>` : ""}
                   </div>
+                  ${sc.lastError ? `<div class="p3-row-sub" style="color:#ef4444;font-size:11px;line-height:1.35;">${escapeHtml(String(sc.lastError).slice(0, 140))}</div>` : ""}
                   ${runLineHtml ? `<div class="p3-row-sub monospaced" style="font-size:11px;opacity:.72;">${runLineHtml}</div>` : ""}
                   ${preview ? `<div class="p3-row-sub p3-auto-preview">${escapeHtml(preview)}</div>` : ""}
                 </div>

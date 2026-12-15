@@ -981,6 +981,14 @@
       "android": "supported",
       "note": "Desktop Web has native Plugins Manager."
     },
+    "/gateway/plugins/updates/dismiss": {
+      "category": "plugins",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Antigravity 2.41+ Marketplace plugin update dismissal bridge (DismissMarketplacePluginUpdates); Desktop Web dismisses updates natively."
+    },
     "/gateway/projects": {
       "category": "workspace",
       "desktop_web": "native_upstream",

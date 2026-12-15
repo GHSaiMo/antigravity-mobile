@@ -287,10 +287,19 @@ private struct OpenGitHubPRDetailKey: EnvironmentKey {
     static let defaultValue: (@MainActor (URL) -> Void)? = nil
 }
 
+private struct AddQuoteFromEmbedKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (String) -> Void)? = nil
+}
+
 extension EnvironmentValues {
     var openGitHubPRDetail: (@MainActor (URL) -> Void)? {
         get { self[OpenGitHubPRDetailKey.self] }
         set { self[OpenGitHubPRDetailKey.self] = newValue }
+    }
+
+    var addQuoteFromEmbed: (@MainActor (String) -> Void)? {
+        get { self[AddQuoteFromEmbedKey.self] }
+        set { self[AddQuoteFromEmbedKey.self] = newValue }
     }
 }
 

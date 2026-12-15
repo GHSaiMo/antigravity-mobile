@@ -917,17 +917,26 @@ type TrajectoryStepRenderInfo struct {
 	ContentBlocks  []TrajectoryContentBlock `json:"contentBlocks,omitempty"`
 }
 
+// TrajectoryPlannerToolCall represents a streaming or prepared tool call emitted inside
+// CORTEX_STEP_TYPE_PLANNER_RESPONSE before individual tool execution steps materialize.
+type TrajectoryPlannerToolCall struct {
+	ID            string `json:"id,omitempty"`
+	Name          string `json:"name,omitempty"`
+	ArgumentsJson string `json:"argumentsJson,omitempty"`
+}
+
 type TrajectoryPlannerResponse struct {
-	Response           string `json:"response"`
-	Thinking           string `json:"thinking"`
-	RawThinking        string `json:"rawThinking,omitempty"`
-	ThinkingDuration   string `json:"thinkingDuration,omitempty"`
-	ResponseAppend     string `json:"responseAppend,omitempty"`
-	ResponseBaseLen    *int   `json:"responseBaseLen,omitempty"`
-	ThinkingAppend     string `json:"thinkingAppend,omitempty"`
-	ThinkingBaseLen    *int   `json:"thinkingBaseLen,omitempty"`
-	RawThinkingAppend  string `json:"rawThinkingAppend,omitempty"`
-	RawThinkingBaseLen *int   `json:"rawThinkingBaseLen,omitempty"`
+	Response           string                      `json:"response"`
+	Thinking           string                      `json:"thinking"`
+	RawThinking        string                      `json:"rawThinking,omitempty"`
+	ThinkingDuration   string                      `json:"thinkingDuration,omitempty"`
+	ToolCalls          []TrajectoryPlannerToolCall `json:"toolCalls,omitempty"`
+	ResponseAppend     string                      `json:"responseAppend,omitempty"`
+	ResponseBaseLen    *int                        `json:"responseBaseLen,omitempty"`
+	ThinkingAppend     string                      `json:"thinkingAppend,omitempty"`
+	ThinkingBaseLen    *int                        `json:"thinkingBaseLen,omitempty"`
+	RawThinkingAppend  string                      `json:"rawThinkingAppend,omitempty"`
+	RawThinkingBaseLen *int                        `json:"rawThinkingBaseLen,omitempty"`
 }
 
 // MarshalJSON preserves exact delta=1 / non-delta JSON keys while omitting full response/thinking
@@ -938,16 +947,17 @@ func (p TrajectoryPlannerResponse) MarshalJSON() ([]byte, error) {
 		return json.Marshal(plain(p))
 	}
 	type delta2Planner struct {
-		Response           string `json:"response,omitempty"`
-		Thinking           string `json:"thinking,omitempty"`
-		RawThinking        string `json:"rawThinking,omitempty"`
-		ThinkingDuration   string `json:"thinkingDuration,omitempty"`
-		ResponseAppend     string `json:"responseAppend,omitempty"`
-		ResponseBaseLen    *int   `json:"responseBaseLen,omitempty"`
-		ThinkingAppend     string `json:"thinkingAppend,omitempty"`
-		ThinkingBaseLen    *int   `json:"thinkingBaseLen,omitempty"`
-		RawThinkingAppend  string `json:"rawThinkingAppend,omitempty"`
-		RawThinkingBaseLen *int   `json:"rawThinkingBaseLen,omitempty"`
+		Response           string                      `json:"response,omitempty"`
+		Thinking           string                      `json:"thinking,omitempty"`
+		RawThinking        string                      `json:"rawThinking,omitempty"`
+		ThinkingDuration   string                      `json:"thinkingDuration,omitempty"`
+		ToolCalls          []TrajectoryPlannerToolCall `json:"toolCalls,omitempty"`
+		ResponseAppend     string                      `json:"responseAppend,omitempty"`
+		ResponseBaseLen    *int                        `json:"responseBaseLen,omitempty"`
+		ThinkingAppend     string                      `json:"thinkingAppend,omitempty"`
+		ThinkingBaseLen    *int                        `json:"thinkingBaseLen,omitempty"`
+		RawThinkingAppend  string                      `json:"rawThinkingAppend,omitempty"`
+		RawThinkingBaseLen *int                        `json:"rawThinkingBaseLen,omitempty"`
 	}
 	return json.Marshal(delta2Planner(p))
 }

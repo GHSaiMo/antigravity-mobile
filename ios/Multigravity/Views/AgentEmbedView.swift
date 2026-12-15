@@ -103,6 +103,7 @@ public struct AgentEmbedView: View {
     
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.currentCascadeId) private var currentCascadeId
+    @Environment(\.addQuoteFromEmbed) private var addQuoteFromEmbed
     
     public init(src: String) {
         self.src = src
@@ -247,7 +248,10 @@ public struct AgentEmbedView: View {
                                     self.detectedTitle = title
                                 }
                             }
-                        }
+                        },
+                        onQuoteText: addQuoteFromEmbed != nil ? { snippet in
+                            addQuoteFromEmbed?(snippet)
+                        } : nil
                     )
                     .frame(height: embedHeight)
                     .frame(maxWidth: .infinity)
@@ -305,7 +309,11 @@ public struct AgentEmbedView: View {
                     baseURL: URL(string: "about:blank"),
                     embedSrc: src,
                     boundCascadeId: currentCascadeId ?? "",
-                    mcpContext: mcpContext
+                    mcpContext: mcpContext,
+                    onQuoteText: addQuoteFromEmbed != nil ? { snippet in
+                        addQuoteFromEmbed?(snippet)
+                        isFullscreen = false
+                    } : nil
                 )
             }
         }
@@ -434,6 +442,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
     public let mcpContext: AgentEmbedMcpContext?
     public var onHeightChange: ((CGFloat) -> Void)? = nil
     public var onTitleDetected: ((String?) -> Void)? = nil
+    public var onQuoteText: ((String) -> Void)? = nil
     
     public init(
         htmlContent: String,
@@ -444,7 +453,8 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         boundCascadeId: String = "",
         mcpContext: AgentEmbedMcpContext? = nil,
         onHeightChange: ((CGFloat) -> Void)? = nil,
-        onTitleDetected: ((String?) -> Void)? = nil
+        onTitleDetected: ((String?) -> Void)? = nil,
+        onQuoteText: ((String) -> Void)? = nil
     ) {
         self.htmlContent = htmlContent
         self.isDark = isDark
@@ -455,6 +465,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         self.mcpContext = mcpContext
         self.onHeightChange = onHeightChange
         self.onTitleDetected = onTitleDetected
+        self.onQuoteText = onQuoteText
     }
     
     public func makeCoordinator() -> Coordinator {
@@ -470,6 +481,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         controller.add(weakHandler, name: "agentEmbedSize")
         controller.add(weakHandler, name: "agentEmbedTitle")
         controller.add(weakHandler, name: "agentEmbedBridge")
+        controller.add(weakHandler, name: "agentEmbedQuote")
         controller.add(weakHandler, name: MGYWebViewClipboardBridge.handlerName)
         config.userContentController = controller
         
@@ -502,6 +514,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         controller.removeScriptMessageHandler(forName: "agentEmbedSize")
         controller.removeScriptMessageHandler(forName: "agentEmbedTitle")
         controller.removeScriptMessageHandler(forName: "agentEmbedBridge")
+        controller.removeScriptMessageHandler(forName: "agentEmbedQuote")
         controller.removeScriptMessageHandler(forName: MGYWebViewClipboardBridge.handlerName)
         MGYWebViewClipboardBridge.removeUserInteractionTracker(from: uiView)
         uiView.scrollView.delegate = nil
@@ -540,7 +553,8 @@ public struct AgentEmbedWebView: UIViewRepresentable {
     }
     
     private func loadContent(into webView: WKWebView) {
-        let enhancedHTML = AgentEmbedHTMLBuilder.build(html: htmlContent, isDark: isDark)
+        let quoteLabel = onQuoteText != nil ? String(localized: "引用到对话") : nil
+        let enhancedHTML = AgentEmbedHTMLBuilder.build(html: htmlContent, isDark: isDark, quoteButtonLabel: quoteLabel)
         webView.loadHTMLString(enhancedHTML, baseURL: URL(string: "about:blank"))
     }
     
@@ -691,6 +705,16 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                 } else if message.name == "agentEmbedTitle", let body = message.body as? [String: Any] {
                     if let title = body["title"] as? String {
                         self.parent.onTitleDetected?(title)
+                    }
+                } else if message.name == "agentEmbedQuote", let body = message.body as? [String: Any] {
+                    if let raw = body["text"] as? String {
+                        let cleaned = raw
+                            .replacingOccurrences(of: "\r\n", with: "\n")
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !cleaned.isEmpty, cleaned.count <= 4000 {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            self.parent.onQuoteText?(cleaned)
+                        }
                     }
                 } else if message.name == "agentEmbedBridge", let body = message.body as? [String: Any] {
                     Self.handleBridgeAction(
@@ -1160,6 +1184,7 @@ public struct AgentEmbedFullscreenViewer: View {
     public let embedSrc: String
     public let boundCascadeId: String
     public let mcpContext: AgentEmbedMcpContext?
+    public var onQuoteText: ((String) -> Void)? = nil
     
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -1171,7 +1196,8 @@ public struct AgentEmbedFullscreenViewer: View {
         baseURL: URL?,
         embedSrc: String = "",
         boundCascadeId: String = "",
-        mcpContext: AgentEmbedMcpContext? = nil
+        mcpContext: AgentEmbedMcpContext? = nil,
+        onQuoteText: ((String) -> Void)? = nil
     ) {
         self.htmlContent = htmlContent
         self.title = title
@@ -1179,6 +1205,7 @@ public struct AgentEmbedFullscreenViewer: View {
         self.embedSrc = embedSrc
         self.boundCascadeId = boundCascadeId
         self.mcpContext = mcpContext
+        self.onQuoteText = onQuoteText
     }
     
     public var body: some View {
@@ -1192,7 +1219,8 @@ public struct AgentEmbedFullscreenViewer: View {
                 boundCascadeId: boundCascadeId,
                 mcpContext: mcpContext,
                 onHeightChange: nil,
-                onTitleDetected: nil
+                onTitleDetected: nil,
+                onQuoteText: onQuoteText
             )
             .background(Color(uiColor: .systemBackground))
             .navigationTitle(title)
@@ -1235,7 +1263,7 @@ internal enum AntigravityHTMLThemeHelper {
     static let styleElementID = "antigravity-theme-vars"
     static let allowedTailwindCDNURL = "https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"
     static let strictCSPMetaTag =
-        #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">"#
+        #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">"#
 
     static func darkBackgroundUIColor(isDark: Bool) -> UIColor {
         isDark
@@ -1702,12 +1730,79 @@ private enum AgentEmbedHTMLBuilder {
         options: .caseInsensitive
     )
 
-    static func build(html: String, isDark: Bool) -> String {
+    static func build(html: String, isDark: Bool, quoteButtonLabel: String? = nil) -> String {
         let themeCSS = "<style id=\"\(AntigravityHTMLThemeHelper.styleElementID)\">\n\(AntigravityHTMLThemeHelper.themeCSSBody(isDark: isDark, mode: .inlineEmbed, includeContainerTheme: true))\n</style>"
         
         let viewportMeta = """
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
         """
+
+        let quoteBridgeScript: String
+        if let rawLabel = quoteButtonLabel, !rawLabel.isEmpty,
+           let labelData = try? JSONSerialization.data(withJSONObject: [rawLabel]),
+           let labelArr = String(data: labelData, encoding: .utf8) {
+            quoteBridgeScript = """
+            <script id="antigravity-embed-quote-bridge">
+              (function() {
+                if (window.__mgyQuoteBridgeInstalled) return;
+                window.__mgyQuoteBridgeInstalled = true;
+                var LABEL = (\(labelArr))[0] || 'Add to Chat';
+                var btn = null, lastText = '', rafId = 0;
+                function ensureBtn() {
+                  if (btn && btn.isConnected) return btn;
+                  btn = document.createElement('button');
+                  btn.type = 'button';
+                  btn.textContent = LABEL;
+                  btn.style.cssText = 'position:fixed;z-index:2147483647;display:none;align-items:center;padding:6px 11px;border:none;border-radius:999px;background:#4F46E5;color:#fff;font-size:12px;font-weight:600;line-height:1.2;font-family:-apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 4px 14px rgba(15,23,42,0.3);-webkit-user-select:none;user-select:none;white-space:nowrap;';
+                  var pick = function(ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    var txt = lastText;
+                    hideBtn();
+                    try { var sel = window.getSelection && window.getSelection(); if (sel && sel.removeAllRanges) sel.removeAllRanges(); } catch(_) {}
+                    if (txt && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.agentEmbedQuote) {
+                      try { window.webkit.messageHandlers.agentEmbedQuote.postMessage({ text: txt }); } catch(_) {}
+                    }
+                  };
+                  btn.addEventListener('touchstart', pick, { passive: false, capture: true });
+                  btn.addEventListener('mousedown', pick, true);
+                  (document.body || document.documentElement).appendChild(btn);
+                  return btn;
+                }
+                function hideBtn() { lastText = ''; if (btn) btn.style.display = 'none'; }
+                function updatePos() {
+                  rafId = 0;
+                  try {
+                    var sel = window.getSelection && window.getSelection();
+                    if (!sel || sel.isCollapsed || sel.rangeCount === 0) { hideBtn(); return; }
+                    var raw = String(sel.toString() || '').replace(/\\r\\n/g, '\\n').trim();
+                    if (!raw || raw.length > 4000) { hideBtn(); return; }
+                    var rect = sel.getRangeAt(0).getBoundingClientRect();
+                    if (!rect || (rect.width === 0 && rect.height === 0)) { hideBtn(); return; }
+                    lastText = raw;
+                    var el = ensureBtn();
+                    el.style.display = 'inline-flex';
+                    var bw = el.offsetWidth || 92, bh = el.offsetHeight || 30;
+                    var vw = window.innerWidth || document.documentElement.clientWidth || 320;
+                    var vh = window.innerHeight || document.documentElement.clientHeight || 320;
+                    var left = Math.max(8, Math.min(vw - bw - 8, rect.left + rect.width / 2 - bw / 2));
+                    var top = rect.bottom + 8;
+                    if (top + bh > vh - 6) top = Math.max(6, rect.top - bh - 8);
+                    el.style.left = Math.round(left) + 'px';
+                    el.style.top = Math.round(top) + 'px';
+                  } catch(_) { hideBtn(); }
+                }
+                function schedule() { if (!rafId) rafId = requestAnimationFrame(updatePos); }
+                document.addEventListener('selectionchange', schedule, true);
+                document.addEventListener('touchend', function() { setTimeout(schedule, 80); }, true);
+                document.addEventListener('mouseup', schedule, true);
+                window.addEventListener('scroll', hideBtn, true);
+              })();
+            </script>
+            """
+        } else {
+            quoteBridgeScript = ""
+        }
         
         let reporterScript = """
         <script id="antigravity-embed-injected-reporter">
@@ -1791,8 +1886,9 @@ private enum AgentEmbedHTMLBuilder {
             AntigravityHTMLThemeHelper.strictCSPMetaTag,
             viewportMeta,
             themeCSS,
-            reporterScript
-        ].joined(separator: "\n")
+            reporterScript,
+            quoteBridgeScript
+        ].filter { !$0.isEmpty }.joined(separator: "\n")
         return AntigravityHTMLThemeHelper.injectIntoHead(modified, injection: injections, rootThemeClass: darkClass)
     }
 }

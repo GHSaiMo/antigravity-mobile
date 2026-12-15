@@ -2631,4 +2631,18 @@ var l10nStrict = map[string]string{
 	"Icon":               "图标",
 	"Event":              "事件",
 	"Host":               "主机",
+	// Antigravity 2.41.x Desktop UI strings
+	"Add to Chat":                                               "引用到对话",
+	"Reveal":                                                    "在访达中显示",
+	"Refresh plan":                                              "刷新套餐",
+	"Refresh quota":                                             "刷新配额",
+	"Refresh plan and quota":                                    "刷新套餐与配额",
+	"Your plan has been updated.":                               "您的套餐已更新。",
+	"Continue with Google Drive":                                "使用 Google Drive 继续",
+	"Upload limit exceeded":                                     "已超出上传限制",
+	"Approved by organization":                                  "组织已批准",
+	"Blocked by organization":                                   "已被组织禁用",
+	"Plugin update available":                                   "有可用的插件更新",
+	"Plugin updates available":                                  "有可用的插件更新",
+	"Dismiss update":                                            "忽略更新",
 }

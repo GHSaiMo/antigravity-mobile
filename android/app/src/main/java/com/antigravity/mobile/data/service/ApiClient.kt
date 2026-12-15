@@ -4736,14 +4736,20 @@ class ApiClient(
     suspend fun fetchPlugins(): Result<List<CascadePluginItem>> =
         fetchPluginsCatalog().map { it.plugins }
 
-    suspend fun installPlugin(id: String, conversationId: String? = null, autoResume: Boolean = true): Result<PluginInstallResponse> = withContext(Dispatchers.IO) {
+    suspend fun installPlugin(
+        id: String,
+        conversationId: String? = null,
+        autoResume: Boolean = true,
+        isUpgrade: Boolean = false
+    ): Result<PluginInstallResponse> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(RuntimeException("未配置网关地址".loc))
         try {
             val payload = json.encodeToString(
                 PluginInstallRequest(
                     pluginId = id,
                     cascadeId = conversationId?.takeIf { it.isNotBlank() },
-                    autoResume = autoResume
+                    autoResume = autoResume,
+                    isUpgrade = if (isUpgrade) true else null
                 )
             )
             val request = buildAuthorizedRequest("$baseUrl/gateway/plugins/install")
@@ -4757,10 +4763,33 @@ class ApiClient(
                 val parsed = json.decodeFromString<PluginInstallResponse>(respStr)
                 if (!parsed.success && !parsed.installed) {
                     return@withContext Result.failure(
-                        RuntimeException(parsed.message.ifBlank { "安装插件失败".loc })
+                        RuntimeException(parsed.message.ifBlank { if (isUpgrade) "更新失败".loc else "安装插件失败".loc })
                     )
                 }
                 Result.success(parsed)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun dismissPluginUpdates(ids: List<String>): Result<Unit> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(RuntimeException("未配置网关地址".loc))
+        val cleanIds = ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanIds.isEmpty()) return@withContext Result.success(Unit)
+        try {
+            val payload = json.encodeToString(DismissPluginUpdatesRequest(ids = cleanIds))
+            val request = buildAuthorizedRequest("$baseUrl/gateway/plugins/updates/dismiss")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).await().use { response ->
+                val respStr = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(RuntimeException(extractGatewayErrorMessage(respStr, response.code)))
+                }
+                Result.success(Unit)
             }
         } catch (ce: CancellationException) {
             throw ce

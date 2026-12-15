@@ -1160,6 +1160,9 @@ public struct ChatView: View {
             .environment(\.openGitHubPRDetail) { url in
                 selectedGitHubPRItem = IdentifiableURL(url: MarkdownContentView.canonicalWebURL(url))
             }
+            .environment(\.addQuoteFromEmbed) { snippet in
+                viewModel.addQuote(snippet)
+            }
             .environment(\.currentCascadeId, viewModel.cascadeId)
     }
 

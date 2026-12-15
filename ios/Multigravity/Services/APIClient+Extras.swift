@@ -398,14 +398,25 @@ extension APIClient {
         }
     }
 
-    /// 安装指定插件并可选自动恢复会话（POST /gateway/plugins/install）。
-    public func installPlugin(id: String, conversationId: String? = nil, autoResume: Bool = true, baseURL: URL) async throws -> PluginInstallResponse {
+    /// 安装或升级指定插件并可选自动恢复会话（POST /gateway/plugins/install）。
+    public func installPlugin(id: String, conversationId: String? = nil, autoResume: Bool = true, isUpgrade: Bool = false, baseURL: URL) async throws -> PluginInstallResponse {
         try await gatewayPost(
             path: "gateway/plugins/install",
-            body: PluginInstallRequest(pluginId: id, cascadeId: conversationId, autoResume: autoResume),
+            body: PluginInstallRequest(pluginId: id, cascadeId: conversationId, autoResume: autoResume, isUpgrade: isUpgrade ? true : nil),
             baseURL: baseURL,
             timeout: 60,
-            failurePrefix: String(localized: "安装插件失败")
+            failurePrefix: isUpgrade ? String(localized: "更新失败") : String(localized: "安装插件失败")
+        )
+    }
+
+    /// 忽略指定的插件更新提示（Antigravity 2.41+，POST /gateway/plugins/updates/dismiss）。
+    public func dismissPluginUpdates(ids: [String], baseURL: URL) async throws {
+        let _: DismissPluginUpdatesResponse = try await gatewayPost(
+            path: "gateway/plugins/updates/dismiss",
+            body: DismissPluginUpdatesRequest(ids: ids),
+            baseURL: baseURL,
+            timeout: 15,
+            failurePrefix: String(localized: "操作失败")
         )
     }
 

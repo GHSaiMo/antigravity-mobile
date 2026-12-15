@@ -762,7 +762,7 @@ const SwarmManager = (() => {
     container.innerHTML = `
       <div class="swarm-members-container">
         ${members.map(m => {
-          const isError = m.status === "error";
+          const isError = m.status === "error" || m.status === "stuck";
           const statusClass = m.killed ? "status-killed" : isError ? "status-error" : (m.status === "working" ? "status-working" : "status-waiting");
           const statusLabel = m.killed ? "已终止" : isError ? "报错/卡住" : (m.status === "working" ? "工作中" : "空闲/等待");
           return `
@@ -982,7 +982,7 @@ const SwarmManager = (() => {
       .join("");
 
     const statusStroke = (st) =>
-      st === "working" ? "#30D158" : st === "error" ? "#FF453A" : st === "killed" ? "#64748B" : "#0A84FF";
+      st === "working" ? "#30D158" : (st === "error" || st === "stuck") ? "#FF453A" : st === "killed" ? "#64748B" : "#0A84FF";
 
     const nodesHtml = nodes
       .map((n) => {
