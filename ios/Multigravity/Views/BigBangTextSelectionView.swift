@@ -1,5 +1,4 @@
 import Foundation
-import NaturalLanguage
 import SwiftUI
 import UIKit
 
@@ -41,10 +40,29 @@ nonisolated struct BigBangDocument: Hashable, Sendable {
 }
 
 nonisolated enum BigBangTokenizer {
-    /// Protects URLs, file paths (+line refs), CLI flags, semver tags, slash/@ mentions,
-    /// hex colors, and snake_case / camelCase / dot.member technical identifiers from shattering.
+    /// Protects structured technical and numeric atoms from shattering before natural-language
+    /// tokenization: URLs, emails, ASCII file paths (+line refs), CLI flags, hex colors,
+    /// slash/@ mentions, IPv4(:port), ISO dates/times, snake_case / kebab-case / dot.member /
+    /// camelCase identifiers, semver tags, mixed alphanumeric specs (e.g. 2C2G, tw2, 20G),
+    /// and numeric quantities with currency/sign/range/unit/per-period suffixes.
     private static let atomicTechRegex: NSRegularExpression? = try? NSRegularExpression(
-        pattern: #"https?://[^\s<>)\]"'”’]+|(?:[.~]?/[\w.\-/]+(?::\d+(?:-\d+)?)?|\b[\w\-]+(?:/[\w.\-]+)+(?::\d+)?)|--?[A-Za-z][A-Za-z0-9\-_]*(?:=[^\s,，。；;)]+)?|\bv?\d+\.\d+(?:\.\d+)*(?:-[A-Za-z0-9.\-]+)?\b|(?<!\w)[/@][A-Za-z0-9_\-.]+|#[0-9A-Fa-f]{3,8}\b|\b[A-Za-z_][A-Za-z0-9_]*(?:_[A-Za-z0-9_]+)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b|\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w+)+\b"#,
+        pattern: [
+            #"https?://[^\s<>)\]"'”’，。！？；、）】》」』]+"#,
+            #"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"#,
+            #"(?:[.~]?/[A-Za-z0-9_.\-][A-Za-z0-9_.\-/]*(?::\d+(?:-\d+)?)?|(?<![A-Za-z0-9_./\-])[A-Za-z0-9_\-]+(?:/[A-Za-z0-9_.\-]+)+(?::\d+(?:-\d+)?)?)"#,
+            #"(?<![A-Za-z0-9_])--?[A-Za-z][A-Za-z0-9\-_]*(?:=[^\s,，。；;）)]+)?"#,
+            #"#[0-9A-Fa-f]{3,8}\b"#,
+            #"(?<![A-Za-z0-9_])[/@][A-Za-z0-9_\-.]+"#,
+            #"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b"#,
+            #"\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+\-]\d{2}:?\d{2})?)?\b|\b\d{1,2}:\d{2}(?::\d{2})?\b"#,
+            #"\b[A-Za-z_][A-Za-z0-9_]*(?:_[A-Za-z0-9_]+)+\b"#,
+            #"(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*(?:-[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)+(?![A-Za-z0-9_])"#,
+            #"\b[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]+)+\b"#,
+            #"\bv\d+\.\d+(?:\.\d+)*(?:-[A-Za-z0-9.\-]+)?\b|\b\d+\.\d+\.\d+(?:-[A-Za-z0-9.\-]+)?\b"#,
+            #"(?<![A-Za-z0-9_])[A-Za-z]+\d+[A-Za-z0-9]*(?![A-Za-z0-9_])"#,
+            #"(?<![A-Za-z0-9_])(?:[¥￥$€£]\s?|[~≈±]|[+\-](?=\d))?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[-–—~～]\d+(?:\.\d+)?)?\+?(?:[%‰℃°]|(?:\s?(?:(?i:KiB|MiB|GiB|TiB|KB|MB|GB|TB|PB|Kbps|Mbps|Gbps|bps|KHz|MHz|GHz|Hz|ms|μs|us|ns|fps|px|dp|sp|pt|USD|CNY|RMB|HKD|JPY|EUR|GBP|mAh|Wh|kW|MW|km|cm|mm|kg|mg|ml)))(?![A-Za-z0-9])|[A-Za-z][A-Za-z0-9]*|倍)?(?:/(?:年|月|周|日|天|小时|小時|时|時|分|秒|次|人|台|个|個|GB|TB|MB|s|h|d|mo|yr|req|tokens?|M|K))?"#,
+            #"\b[a-z]+[A-Z][A-Za-z0-9]*\b"#
+        ].joined(separator: "|"),
         options: []
     )
 
@@ -52,6 +70,48 @@ nonisolated enum BigBangTokenizer {
         pattern: #"[^，。！？；、,.!?;:\n]+[，。！？；、,.!?;:]?"#,
         options: []
     )
+
+    // Linguistic sets for O(N) CJK fragment coalescing (Simplified + Traditional Chinese).
+    private static let boundPrefixes: Set<String> = [
+        "单", "單", "双", "雙", "多", "全", "总", "總", "整", "每", "各", "本", "该", "該",
+        "超", "微", "纯", "純", "零", "非", "无", "無", "反", "跨", "亚", "亞", "准", "準",
+        "伪", "偽", "泛", "子", "副", "主", "冷", "热", "熱", "硬", "软", "軟", "新", "旧", "舊", "原", "现", "現"
+    ]
+    private static let runStartPrefixes: Set<String> = [
+        "年", "月", "周", "日", "美", "中", "欧", "歐", "英", "港", "台", "韩", "韓"
+    ]
+    private static let tightCliticSuffix: Set<String> = [
+        "了", "着", "著", "过", "過", "的", "地", "得", "们", "們", "吗", "嗎", "呢", "吧", "啊", "呀", "嘛", "呗"
+    ]
+    private static let nonCliticHostLeft: Set<String> = [
+        "把", "被", "从", "從", "将", "將", "和", "与", "與", "及", "或", "但", "而", "且", "向", "对", "對", "于", "於", "以", "自"
+    ]
+    private static let verbComplementSuffix: Set<String> = [
+        "到", "完", "满", "滿", "掉", "住", "成"
+    ]
+    private static let leftSplitBoundary: Set<String> = [
+        "把", "被", "让", "讓", "叫", "使", "令", "向", "朝", "往", "对", "對", "于", "於",
+        "为", "為", "给", "給", "跟", "同", "和", "与", "與", "及", "或", "但", "而", "且",
+        "因", "若", "如", "按", "据", "據", "经", "經", "由", "比", "从", "從", "自", "至",
+        "以", "用", "靠", "凭", "憑", "拿", "替", "帮", "幫"
+    ]
+    private static let rightSplitBoundary: Set<String> = [
+        "后", "後", "前", "中", "内", "外", "里", "裡", "上", "下", "时", "時", "间", "間"
+    ]
+    private static let leadAdverbForward: Set<String> = [
+        "就", "才", "也", "都", "还", "還", "又", "再", "只", "仅", "僅", "更", "最", "很",
+        "太", "挺", "不", "没", "沒", "未", "已", "正", "在", "被", "可", "能", "会", "會", "要"
+    ]
+    private static let tailAttachBackward: Set<String> = [
+        "档", "檔", "版", "级", "級", "型", "端", "侧", "側", "数", "數", "量", "率", "值",
+        "倍", "次", "个", "個", "项", "項", "条", "條", "家", "店", "员", "員", "者"
+    ]
+    private static let cjkPostNumberMeasure: Set<String> = [
+        "年", "月", "日", "天", "周", "点", "點", "元", "块", "塊", "万", "萬", "亿", "億",
+        "倍", "次", "个", "個", "档", "檔", "级", "級", "款", "人", "台", "条", "條", "项", "項",
+        "年期", "个月", "個月", "小时", "小時", "分钟", "分鐘"
+    ]
+    private static let fourCharLeadPeel: Set<String> = ["仅", "僅", "只"]
 
     /// Above this character count, switch prose tokenization to clause/phrase chunks so
     /// ultra-long responses stay fast (<15ms) and uncluttered.
@@ -216,11 +276,63 @@ nonisolated enum BigBangTokenizer {
         let text: String
         let utf16Range: NSRange
         let isPunctuation: Bool
+        let isProtected: Bool
+        let isQuantityLike: Bool
+    }
+
+    private static func isCJKChar(_ ch: Character) -> Bool {
+        guard let scalar = ch.unicodeScalars.first, ch.unicodeScalars.count == 1 else { return false }
+        let v = scalar.value
+        return (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v) || (0xF900...0xFAFF).contains(v)
+    }
+
+    private static func isPureCJK(_ text: String) -> Bool {
+        !text.isEmpty && text.allSatisfy(isCJKChar)
+    }
+
+    private static func isPunctuationOrSymbolOnly(_ text: String) -> Bool {
+        !text.isEmpty && text.unicodeScalars.allSatisfy {
+            CharacterSet.punctuationCharacters.contains($0) || CharacterSet.symbols.contains($0)
+        }
+    }
+
+    private static func isQuantityLike(_ text: String) -> Bool {
+        guard let first = text.first else { return false }
+        let startsQuantity = first.isNumber || "¥￥$€£~≈±+-".contains(first)
+        guard startsQuantity else { return false }
+        if text.contains("/") || text.contains(":") || text.contains("%") || text.contains("‰") || text.contains("℃") || text.contains("°") {
+            return false
+        }
+        var dotCount = 0
+        var dashCount = 0
+        var hasDigit = false
+        for sc in text.unicodeScalars {
+            if sc == "." { dotCount += 1 }
+            else if sc == "-" { dashCount += 1 }
+            else if CharacterSet.decimalDigits.contains(sc) { hasDigit = true }
+        }
+        return hasDigit && dotCount < 2 && dashCount < 2
+    }
+
+    private static func detectScript(_ text: String) -> (isChineseLike: Bool, isJapaneseDominant: Bool) {
+        var cjkCount = 0
+        var kanaCount = 0
+        for sc in text.unicodeScalars {
+            let v = sc.value
+            if (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v) || (0xF900...0xFAFF).contains(v) {
+                cjkCount += 1
+            } else if (0x3040...0x30FF).contains(v) || (0xFF66...0xFF9F).contains(v) {
+                kanaCount += 1
+            }
+        }
+        let isJapanese = kanaCount >= 2 || (kanaCount > 0 && kanaCount * 4 >= cjkCount)
+        return (cjkCount > 0 && !isJapanese, isJapanese)
     }
 
     private static func tokenizeProse(_ text: String, useClauseFallback: Bool) -> [ProseSpan] {
         let ns = text as NSString
-        let fullRange = NSRange(location: 0, length: ns.length)
+        let fullLen = ns.length
+        let fullRange = NSRange(location: 0, length: fullLen)
         if useClauseFallback, let re = clauseSplitRegex {
             var spans: [ProseSpan] = []
             for m in re.matches(in: text, range: fullRange) {
@@ -231,12 +343,20 @@ nonisolated enum BigBangTokenizer {
                 let trailWS = sub.reversed().prefix(while: { $0.isWhitespace }).reduce(0) { $0 + $1.utf16.count }
                 let loc = m.range.location + leadWS
                 let len = max(1, m.range.length - leadWS - trailWS)
-                spans.append(ProseSpan(text: trimmed, utf16Range: NSRange(location: loc, length: len), isPunctuation: false))
+                spans.append(ProseSpan(
+                    text: trimmed,
+                    utf16Range: NSRange(location: loc, length: len),
+                    isPunctuation: false,
+                    isProtected: false,
+                    isQuantityLike: false
+                ))
             }
             if !spans.isEmpty { return spans }
         }
 
-        // 1. Protect atomic technical tokens first.
+        let script = detectScript(text)
+
+        // Stage 1: Protect structured technical & numeric atoms before natural-language splitting.
         var protectedRanges: [NSRange] = []
         if let re = atomicTechRegex {
             for m in re.matches(in: text, range: fullRange) {
@@ -247,62 +367,346 @@ nonisolated enum BigBangTokenizer {
             }
         }
 
-        var result: [ProseSpan] = []
+        // Stage 2: Tokenize the ENTIRE paragraph once via CFStringTokenizer so sentence context
+        // and CJK word boundaries are preserved (and avoid NLTokenizer's mixed-slice drop quirk),
+        // then overlay protected ranges by UTF-16 offset.
+        let cfLocale: CFLocale? = {
+            if script.isJapaneseDominant {
+                return CFLocaleCreate(nil, CFLocaleIdentifier("ja" as CFString))
+            }
+            if script.isChineseLike {
+                return CFLocaleCreate(nil, CFLocaleIdentifier("zh_Hans" as CFString))
+            }
+            return CFLocaleCopyCurrent()
+        }()
+        let cfTokenizer = CFStringTokenizerCreate(
+            kCFAllocatorDefault,
+            text as CFString,
+            CFRangeMake(0, fullLen),
+            kCFStringTokenizerUnitWord,
+            cfLocale
+        )
+        var naturalRanges: [NSRange] = []
+        while CFStringTokenizerAdvanceToNextToken(cfTokenizer) != [] {
+            let r = CFStringTokenizerGetCurrentTokenRange(cfTokenizer)
+            if r.length > 0 && r.location >= 0 && r.location + r.length <= fullLen {
+                naturalRanges.append(NSRange(location: r.location, length: r.length))
+            }
+        }
+
+        var raw: [ProseSpan] = []
+        raw.reserveCapacity(naturalRanges.count + protectedRanges.count + 8)
         var cursor = 0
+        var pIdx = 0
+        var nIdx = 0
 
-        func emitNaturalSlice(_ sliceRange: NSRange) {
-            guard sliceRange.length > 0 else { return }
-            let sliceStr = ns.substring(with: sliceRange)
-            let sliceNS = sliceStr as NSString
-            let tokenizer = NLTokenizer(unit: .word)
-            tokenizer.string = sliceStr
+        func emitInterstitialGap(_ start: Int, _ end: Int) {
+            guard end > start else { return }
+            let gapStr = ns.substring(with: NSRange(location: start, length: end - start))
+            var offset = 0
+            for ch in gapStr {
+                let chLen = ch.utf16.count
+                if !ch.isWhitespace && !ch.isNewline {
+                    let s = String(ch)
+                    raw.append(ProseSpan(
+                        text: s,
+                        utf16Range: NSRange(location: start + offset, length: chLen),
+                        isPunctuation: isPunctuationOrSymbolOnly(s),
+                        isProtected: false,
+                        isQuantityLike: false
+                    ))
+                }
+                offset += chLen
+            }
+        }
 
-            var localCursor = 0
-            func emitInterstitial(_ gap: NSRange) {
-                guard gap.length > 0 else { return }
-                let raw = sliceNS.substring(with: gap)
-                var offset = 0
-                for ch in raw {
-                    let chLen = ch.utf16.count
-                    if !ch.isWhitespace && !ch.isNewline {
-                        let r = NSRange(location: sliceRange.location + gap.location + offset, length: chLen)
-                        result.append(ProseSpan(text: String(ch), utf16Range: r, isPunctuation: true))
+        while cursor < fullLen {
+            while pIdx < protectedRanges.count && protectedRanges[pIdx].location + protectedRanges[pIdx].length <= cursor {
+                pIdx += 1
+            }
+            while nIdx < naturalRanges.count && naturalRanges[nIdx].location + naturalRanges[nIdx].length <= cursor {
+                nIdx += 1
+            }
+
+            let nextP: NSRange? = pIdx < protectedRanges.count ? protectedRanges[pIdx] : nil
+            let nextN: NSRange? = nIdx < naturalRanges.count ? naturalRanges[nIdx] : nil
+
+            if let p = nextP, (nextN == nil || p.location <= nextN!.location) {
+                if p.location > cursor { emitInterstitialGap(cursor, p.location) }
+                let protText = ns.substring(with: p)
+                raw.append(ProseSpan(
+                    text: protText,
+                    utf16Range: p,
+                    isPunctuation: false,
+                    isProtected: true,
+                    isQuantityLike: isQuantityLike(protText)
+                ))
+                cursor = p.location + p.length
+                pIdx += 1
+            } else if let n = nextN {
+                let nEnd = n.location + n.length
+                let clippedEnd = (nextP != nil && nextP!.location < nEnd) ? nextP!.location : nEnd
+                if n.location > cursor { emitInterstitialGap(cursor, n.location) }
+                let startLoc = max(cursor, n.location)
+                if clippedEnd > startLoc {
+                    let r = NSRange(location: startLoc, length: clippedEnd - startLoc)
+                    let word = ns.substring(with: r)
+                    if !word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        raw.append(ProseSpan(
+                            text: word,
+                            utf16Range: r,
+                            isPunctuation: isPunctuationOrSymbolOnly(word),
+                            isProtected: false,
+                            isQuantityLike: false
+                        ))
                     }
-                    offset += chLen
+                    cursor = clippedEnd
+                } else {
+                    nIdx += 1
                 }
-            }
-
-            tokenizer.enumerateTokens(in: sliceStr.startIndex..<sliceStr.endIndex) { tokenRange, _ in
-                let utf16Range = NSRange(tokenRange, in: sliceStr)
-                if utf16Range.location > localCursor {
-                    emitInterstitial(NSRange(location: localCursor, length: utf16Range.location - localCursor))
-                }
-                let word = sliceNS.substring(with: utf16Range)
-                if !word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    let absRange = NSRange(location: sliceRange.location + utf16Range.location, length: utf16Range.length)
-                    let isPunct = word.unicodeScalars.allSatisfy { CharacterSet.punctuationCharacters.contains($0) || CharacterSet.symbols.contains($0) }
-                    result.append(ProseSpan(text: word, utf16Range: absRange, isPunctuation: isPunct))
-                }
-                localCursor = utf16Range.location + utf16Range.length
-                return true
-            }
-            if localCursor < sliceNS.length {
-                emitInterstitial(NSRange(location: localCursor, length: sliceNS.length - localCursor))
+            } else {
+                emitInterstitialGap(cursor, fullLen)
+                cursor = fullLen
             }
         }
 
-        for prot in protectedRanges {
-            if prot.location > cursor {
-                emitNaturalSlice(NSRange(location: cursor, length: prot.location - cursor))
+        guard script.isChineseLike else { return raw }
+
+        // Stage 2.5: Attach a Chinese measure/tier word right after a numeric quantity
+        // (e.g. "6 月", "10 年期", "1 TB 档", "3 个月").
+        var afterNum: [ProseSpan] = []
+        afterNum.reserveCapacity(raw.count)
+        var k = 0
+        while k < raw.count {
+            if k + 1 < raw.count,
+               raw[k].isQuantityLike,
+               isPureCJK(raw[k + 1].text),
+               cjkPostNumberMeasure.contains(raw[k + 1].text) {
+                let gap = raw[k + 1].utf16Range.location - (raw[k].utf16Range.location + raw[k].utf16Range.length)
+                if gap >= 0 && gap <= 1 {
+                    var endSpan = raw[k + 1]
+                    var step = 2
+                    if (raw[k + 1].text == "个" || raw[k + 1].text == "個"),
+                       k + 2 < raw.count,
+                       raw[k + 1].utf16Range.location + raw[k + 1].utf16Range.length == raw[k + 2].utf16Range.location,
+                       (raw[k + 2].text == "月" || raw[k + 2].text == "小时" || raw[k + 2].text == "小時") {
+                        endSpan = raw[k + 2]
+                        step = 3
+                    }
+                    let mergedRange = NSRange(
+                        location: raw[k].utf16Range.location,
+                        length: (endSpan.utf16Range.location + endSpan.utf16Range.length) - raw[k].utf16Range.location
+                    )
+                    afterNum.append(ProseSpan(
+                        text: ns.substring(with: mergedRange),
+                        utf16Range: mergedRange,
+                        isPunctuation: false,
+                        isProtected: true,
+                        isQuantityLike: true
+                    ))
+                    k += step
+                    continue
+                }
             }
-            let protText = ns.substring(with: prot)
-            result.append(ProseSpan(text: protText, utf16Range: prot, isPunctuation: false))
-            cursor = prot.location + prot.length
+            afterNum.append(raw[k])
+            k += 1
         }
-        if cursor < ns.length {
-            emitNaturalSlice(NSRange(location: cursor, length: ns.length - cursor))
+
+        // Stage 3: O(N) CJK fragment coalescing on strictly contiguous pure-CJK runs.
+        var result: [ProseSpan] = []
+        result.reserveCapacity(afterNum.count)
+        var i = 0
+        while i < afterNum.count {
+            if !isPureCJK(afterNum[i].text) || afterNum[i].isPunctuation || afterNum[i].isProtected {
+                result.append(afterNum[i])
+                i += 1
+                continue
+            }
+            let precededByQuantity = (i > 0 && afterNum[i - 1].isQuantityLike)
+            var run: [ProseSpan] = [afterNum[i]]
+            var j = i + 1
+            while j < afterNum.count
+                && isPureCJK(afterNum[j].text)
+                && !afterNum[j].isPunctuation
+                && !afterNum[j].isProtected
+                && run.last!.utf16Range.location + run.last!.utf16Range.length == afterNum[j].utf16Range.location {
+                run.append(afterNum[j])
+                j += 1
+            }
+            result.append(contentsOf: coalesceCJKRun(run, in: ns, precededByQuantity: precededByQuantity))
+            i = j
         }
         return result
+    }
+
+    private static func coalesceCJKRun(_ input: [ProseSpan], in ns: NSString, precededByQuantity: Bool) -> [ProseSpan] {
+        guard input.count >= 2 else { return input }
+
+        func merge(_ a: ProseSpan, _ b: ProseSpan) -> ProseSpan {
+            let loc = a.utf16Range.location
+            let end = b.utf16Range.location + b.utf16Range.length
+            let r = NSRange(location: loc, length: end - loc)
+            return ProseSpan(
+                text: ns.substring(with: r),
+                utf16Range: r,
+                isPunctuation: false,
+                isProtected: false,
+                isQuantityLike: false
+            )
+        }
+
+        var tokens = input
+
+        // Pass 1: Resultative verb complements bind left (压+到 -> 压到, 开+满 -> 开满, 降+到 -> 降到, 排查+完 -> 排查完).
+        do {
+            var next: [ProseSpan] = []
+            next.reserveCapacity(tokens.count)
+            for tok in tokens {
+                if let last = next.last, tok.text.count == 1, verbComplementSuffix.contains(tok.text) {
+                    let canBind = (last.text.count == 1 && !leftSplitBoundary.contains(last.text))
+                        || (tok.text == "完" && last.text.count == 2)
+                    if canBind {
+                        next[next.count - 1] = merge(last, tok)
+                        continue
+                    }
+                }
+                next.append(tok)
+            }
+            tokens = next
+        }
+
+        // Pass 2: Grammatical clitics bind left onto 1-2 char words (降到+了 -> 降到了, 跑+了 -> 跑了, 是+的 -> 是的).
+        do {
+            var next: [ProseSpan] = []
+            next.reserveCapacity(tokens.count)
+            for tok in tokens {
+                if let last = next.last,
+                   tok.text.count == 1,
+                   tightCliticSuffix.contains(tok.text),
+                   last.text.count <= 2,
+                   !(last.text.count == 1 && nonCliticHostLeft.contains(last.text)) {
+                    next[next.count - 1] = merge(last, tok)
+                } else {
+                    next.append(tok)
+                }
+            }
+            tokens = next
+        }
+
+        // Pass 3: Bound prefixes attach right onto 2-char words (单+隧道 -> 单隧道, 月+流量 -> 月流量, 美+联储 -> 美联储).
+        do {
+            var next: [ProseSpan] = []
+            next.reserveCapacity(tokens.count)
+            var idx = 0
+            while idx < tokens.count {
+                if idx + 1 < tokens.count,
+                   tokens[idx].text.count == 1,
+                   tokens[idx + 1].text.count == 2,
+                   (boundPrefixes.contains(tokens[idx].text) || (idx == 0 && !precededByQuantity && runStartPrefixes.contains(tokens[idx].text))) {
+                    next.append(merge(tokens[idx], tokens[idx + 1]))
+                    idx += 2
+                } else {
+                    next.append(tokens[idx])
+                    idx += 1
+                }
+            }
+            tokens = next
+        }
+
+        // Pass 4: Coalesce consecutive 1-char CJK tokens into natural 2-4 char chunks while respecting soft boundaries.
+        do {
+            var next: [ProseSpan] = []
+            next.reserveCapacity(tokens.count)
+            var idx = 0
+            while idx < tokens.count {
+                if tokens[idx].text.count > 1 {
+                    next.append(tokens[idx])
+                    idx += 1
+                    continue
+                }
+                var runEnd = idx
+                while runEnd < tokens.count && tokens[runEnd].text.count == 1 {
+                    runEnd += 1
+                }
+                let runCount = runEnd - idx
+                if runCount == 1 {
+                    next.append(tokens[idx])
+                } else {
+                    var start = idx
+                    var end = runEnd
+                    if idx == 0 && end - start >= 3 && rightSplitBoundary.contains(tokens[start].text) {
+                        next.append(tokens[start])
+                        start += 1
+                    }
+                    var trailingPeel: ProseSpan? = nil
+                    if end - start >= 3 {
+                        let tailText = tokens[end - 1].text
+                        let canPeelTrailingAdverb = runEnd < tokens.count
+                            && tokens[runEnd].text.count <= 2
+                            && leadAdverbForward.contains(tailText)
+                        if leftSplitBoundary.contains(tailText) || canPeelTrailingAdverb {
+                            trailingPeel = tokens[end - 1]
+                            end -= 1
+                        }
+                    }
+                    let rem = end - start
+                    if rem == 1 {
+                        next.append(tokens[start])
+                    } else if rem <= 4 {
+                        if rem == 4 && (leftSplitBoundary.contains(tokens[start].text) || fourCharLeadPeel.contains(tokens[start].text)) {
+                            next.append(tokens[start])
+                            var acc = tokens[start + 1]
+                            for t in (start + 2)..<end { acc = merge(acc, tokens[t]) }
+                            next.append(acc)
+                        } else {
+                            var acc = tokens[start]
+                            for t in (start + 1)..<end { acc = merge(acc, tokens[t]) }
+                            next.append(acc)
+                        }
+                    } else {
+                        var t = start
+                        while t < end {
+                            let left = end - t
+                            let take = (left == 4) ? 2 : min(3, left)
+                            var acc = tokens[t]
+                            for u in (t + 1)..<(t + take) { acc = merge(acc, tokens[u]) }
+                            next.append(acc)
+                            t += take
+                        }
+                    }
+                    if let tp = trailingPeel { next.append(tp) }
+                }
+                idx = runEnd
+            }
+            tokens = next
+        }
+
+        // Pass 5: Absorb remaining lone 1-char adverbs/suffixes into adjacent <=2-char words (就+跑了 -> 就跑了, 更+好的 -> 更好的).
+        do {
+            var next: [ProseSpan] = []
+            next.reserveCapacity(tokens.count)
+            var idx = 0
+            while idx < tokens.count {
+                let cur = tokens[idx]
+                if cur.text.count == 1 {
+                    if leadAdverbForward.contains(cur.text), idx + 1 < tokens.count, tokens[idx + 1].text.count <= 2 {
+                        next.append(merge(cur, tokens[idx + 1]))
+                        idx += 2
+                        continue
+                    }
+                    if tailAttachBackward.contains(cur.text), let last = next.last, last.text.count <= 2 {
+                        next[next.count - 1] = merge(last, cur)
+                        idx += 1
+                        continue
+                    }
+                }
+                next.append(cur)
+                idx += 1
+            }
+            tokens = next
+        }
+
+        return tokens
     }
 }
 

@@ -108,16 +108,77 @@ data class BigBangDocument(
 
 object BigBangTokenizer {
     /**
-     * Protects URLs, file paths (+line refs), CLI flags, semver tags, slash/@ mentions,
-     * hex colors, and snake_case / camelCase / dot.member technical identifiers from shattering.
+     * Protects structured technical and numeric atoms from shattering before natural-language
+     * tokenization: URLs, emails, ASCII file paths (+line refs), CLI flags, hex colors,
+     * slash/@ mentions, IPv4(:port), ISO dates/times, snake_case / kebab-case / dot.member /
+     * camelCase identifiers, semver tags, mixed alphanumeric specs (e.g. 2C2G, tw2, 20G),
+     * and numeric quantities with currency/sign/range/unit/per-period suffixes.
      */
     private val ATOMIC_TECH_REGEX = Regex(
-        """https?://[^\s<>)\]"'”’]+|(?:[.~]?/[\w.\-/]+(?::\d+(?:-\d+)?)?|\b[\w\-]+(?:/[\w.\-]+)+(?::\d+)?)|--?[A-Za-z][A-Za-z0-9\-_]*(?:=[^\s,，。；;)]+)?|\bv?\d+\.\d+(?:\.\d+)*(?:-[A-Za-z0-9.\-]+)?\b|(?<!\w)[/@][A-Za-z0-9_\-.]+|#[0-9A-Fa-f]{3,8}\b|\b[A-Za-z_][A-Za-z0-9_]*(?:_[A-Za-z0-9_]+)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b|\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w+)+\b"""
+        listOf(
+            """https?://[^\s<>)\]"'”’，。！？；、）】》」』]+""",
+            """\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b""",
+            """(?:[.~]?/[A-Za-z0-9_.\-][A-Za-z0-9_.\-/]*(?::\d+(?:-\d+)?)?|(?<![A-Za-z0-9_./\-])[A-Za-z0-9_\-]+(?:/[A-Za-z0-9_.\-]+)+(?::\d+(?:-\d+)?)?)""",
+            """(?<![A-Za-z0-9_])--?[A-Za-z][A-Za-z0-9\-_]*(?:=[^\s,，。；;）)]+)?""",
+            """#[0-9A-Fa-f]{3,8}\b""",
+            """(?<![A-Za-z0-9_])[/@][A-Za-z0-9_\-.]+""",
+            """\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b""",
+            """\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+\-]\d{2}:?\d{2})?)?\b|\b\d{1,2}:\d{2}(?::\d{2})?\b""",
+            """\b[A-Za-z_][A-Za-z0-9_]*(?:_[A-Za-z0-9_]+)+\b""",
+            """(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*(?:-[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)+(?![A-Za-z0-9_])""",
+            """\b[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]+)+\b""",
+            """\bv\d+\.\d+(?:\.\d+)*(?:-[A-Za-z0-9.\-]+)?\b|\b\d+\.\d+\.\d+(?:-[A-Za-z0-9.\-]+)?\b""",
+            """(?<![A-Za-z0-9_])[A-Za-z]+\d+[A-Za-z0-9]*(?![A-Za-z0-9_])""",
+            """(?<![A-Za-z0-9_])(?:[¥￥$€£]\s?|[~≈±]|[+\-](?=\d))?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[-–—~～]\d+(?:\.\d+)?)?\+?(?:[%‰℃°]|(?:\s?(?:(?i:KiB|MiB|GiB|TiB|KB|MB|GB|TB|PB|Kbps|Mbps|Gbps|bps|KHz|MHz|GHz|Hz|ms|μs|us|ns|fps|px|dp|sp|pt|USD|CNY|RMB|HKD|JPY|EUR|GBP|mAh|Wh|kW|MW|km|cm|mm|kg|mg|ml)))(?![A-Za-z0-9])|[A-Za-z][A-Za-z0-9]*|倍)?(?:/(?:年|月|周|日|天|小时|小時|时|時|分|秒|次|人|台|个|個|GB|TB|MB|s|h|d|mo|yr|req|tokens?|M|K))?""",
+            """\b[a-z]+[A-Z][A-Za-z0-9]*\b"""
+        ).joinToString("|")
     )
 
     private val CLAUSE_SPLIT_REGEX = Regex("""[^，。！？；、,.!?;:\n]+[，。！？；、,.!?;:]?""")
 
     private const val DENSE_TEXT_THRESHOLD_CHARS = 5_000
+
+    // Linguistic sets for O(N) CJK fragment coalescing (Simplified + Traditional Chinese).
+    private val BOUND_PREFIXES = setOf(
+        "单", "單", "双", "雙", "多", "全", "总", "總", "整", "每", "各", "本", "该", "該",
+        "超", "微", "纯", "純", "零", "非", "无", "無", "反", "跨", "亚", "亞", "准", "準",
+        "伪", "偽", "泛", "子", "副", "主", "冷", "热", "熱", "硬", "软", "軟", "新", "旧", "舊", "原", "现", "現"
+    )
+    private val RUN_START_PREFIXES = setOf(
+        "年", "月", "周", "日", "美", "中", "欧", "歐", "英", "港", "台", "韩", "韓"
+    )
+    private val TIGHT_CLITIC_SUFFIX = setOf(
+        "了", "着", "著", "过", "過", "的", "地", "得", "们", "們", "吗", "嗎", "呢", "吧", "啊", "呀", "嘛", "呗"
+    )
+    private val NON_CLITIC_HOST_LEFT = setOf(
+        "把", "被", "从", "從", "将", "將", "和", "与", "與", "及", "或", "但", "而", "且", "向", "对", "對", "于", "於", "以", "自"
+    )
+    private val VERB_COMPLEMENT_SUFFIX = setOf(
+        "到", "完", "满", "滿", "掉", "住", "成"
+    )
+    private val LEFT_SPLIT_BOUNDARY = setOf(
+        "把", "被", "让", "讓", "叫", "使", "令", "向", "朝", "往", "对", "對", "于", "於",
+        "为", "為", "给", "給", "跟", "同", "和", "与", "與", "及", "或", "但", "而", "且",
+        "因", "若", "如", "按", "据", "據", "经", "經", "由", "比", "从", "從", "自", "至",
+        "以", "用", "靠", "凭", "憑", "拿", "替", "帮", "幫"
+    )
+    private val RIGHT_SPLIT_BOUNDARY = setOf(
+        "后", "後", "前", "中", "内", "外", "里", "裡", "上", "下", "时", "時", "间", "間"
+    )
+    private val LEAD_ADVERB_FORWARD = setOf(
+        "就", "才", "也", "都", "还", "還", "又", "再", "只", "仅", "僅", "更", "最", "很",
+        "太", "挺", "不", "没", "沒", "未", "已", "正", "在", "被", "可", "能", "会", "會", "要"
+    )
+    private val TAIL_ATTACH_BACKWARD = setOf(
+        "档", "檔", "版", "级", "級", "型", "端", "侧", "側", "数", "數", "量", "率", "值",
+        "倍", "次", "个", "個", "项", "項", "条", "條", "家", "店", "员", "員", "者"
+    )
+    private val CJK_POST_NUMBER_MEASURE = setOf(
+        "年", "月", "日", "天", "周", "点", "點", "元", "块", "塊", "万", "萬", "亿", "億",
+        "倍", "次", "个", "個", "档", "檔", "级", "級", "款", "人", "台", "条", "條", "项", "項",
+        "年期", "个月", "個月", "小时", "小時", "分钟", "分鐘"
+    )
+    private val FOUR_CHAR_LEAD_PEEL = setOf("仅", "僅", "只")
 
     private data class RawBlock(
         val text: String,
@@ -129,10 +190,33 @@ object BigBangTokenizer {
         val text: String,
         val start: Int,
         val end: Int,
-        val isPunctuation: Boolean
+        val isPunctuation: Boolean,
+        val isProtected: Boolean,
+        val isQuantityLike: Boolean
+    )
+
+    private data class ScriptProfile(
+        val isChineseLike: Boolean,
+        val isJapaneseDominant: Boolean
     )
 
     fun build(plainText: String, markdownContent: String? = null): BigBangDocument {
+        return buildInternal(plainText, markdownContent, wordSegmenter = null)
+    }
+
+    internal fun buildWithWordSegmenter(
+        plainText: String,
+        markdownContent: String? = null,
+        wordSegmenter: (String, Locale) -> List<IntRange>
+    ): BigBangDocument {
+        return buildInternal(plainText, markdownContent, wordSegmenter = wordSegmenter)
+    }
+
+    private fun buildInternal(
+        plainText: String,
+        markdownContent: String? = null,
+        wordSegmenter: ((String, Locale) -> List<IntRange>)?
+    ): BigBangDocument {
         val rawBlocks = ArrayList<RawBlock>()
         val md = markdownContent?.trim().orEmpty()
         if (md.isNotEmpty()) {
@@ -254,7 +338,7 @@ object BigBangTokenizer {
                     lineStart = nlIdx + 1
                 }
             } else {
-                val spans = tokenizeProse(block.text, useClauseFallback)
+                val spans = tokenizeProse(block.text, useClauseFallback, wordSegmenter)
                 for (span in spans) {
                     val tok = BigBangToken(
                         globalIndex = allTokens.size,
@@ -290,7 +374,112 @@ object BigBangTokenizer {
         )
     }
 
-    private fun tokenizeProse(text: String, useClauseFallback: Boolean): List<ProseSpan> {
+    private fun isCjkCodePoint(cp: Int): Boolean {
+        return cp in 0x4E00..0x9FFF || cp in 0x3400..0x4DBF || cp in 0xF900..0xFAFF
+    }
+
+    private fun isPureCjk(text: String): Boolean {
+        if (text.isEmpty()) return false
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            if (!isCjkCodePoint(cp)) return false
+            i += Character.charCount(cp)
+        }
+        return true
+    }
+
+    private fun isPunctuationOrSymbolCodePoint(cp: Int): Boolean {
+        val type = Character.getType(cp)
+        return type == Character.CONNECTOR_PUNCTUATION.toInt() ||
+            type == Character.DASH_PUNCTUATION.toInt() ||
+            type == Character.START_PUNCTUATION.toInt() ||
+            type == Character.END_PUNCTUATION.toInt() ||
+            type == Character.INITIAL_QUOTE_PUNCTUATION.toInt() ||
+            type == Character.FINAL_QUOTE_PUNCTUATION.toInt() ||
+            type == Character.OTHER_PUNCTUATION.toInt() ||
+            type == Character.MATH_SYMBOL.toInt() ||
+            type == Character.CURRENCY_SYMBOL.toInt() ||
+            type == Character.OTHER_SYMBOL.toInt()
+    }
+
+    private fun isPunctuationOrSymbolOnly(text: String): Boolean {
+        if (text.isEmpty()) return false
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            if (!isPunctuationOrSymbolCodePoint(cp)) return false
+            i += Character.charCount(cp)
+        }
+        return true
+    }
+
+    private fun isQuantityLike(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val first = text[0]
+        val startsQuantity = first.isDigit() || first in "¥￥\$€£~≈±+-"
+        if (!startsQuantity) return false
+        if ('/' in text || ':' in text || '%' in text || '‰' in text || '℃' in text || '°' in text) {
+            return false
+        }
+        var dotCount = 0
+        var dashCount = 0
+        var hasDigit = false
+        for (ch in text) {
+            when {
+                ch == '.' -> dotCount++
+                ch == '-' -> dashCount++
+                ch.isDigit() -> hasDigit = true
+            }
+        }
+        return hasDigit && dotCount < 2 && dashCount < 2
+    }
+
+    private fun detectScript(text: String): ScriptProfile {
+        var cjkCount = 0
+        var kanaCount = 0
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            if (isCjkCodePoint(cp)) {
+                cjkCount++
+            } else if (cp in 0x3040..0x30FF || cp in 0xFF66..0xFF9F) {
+                kanaCount++
+            }
+            i += Character.charCount(cp)
+        }
+        val isJapanese = kanaCount >= 2 || (kanaCount > 0 && kanaCount * 4 >= cjkCount)
+        return ScriptProfile(isChineseLike = cjkCount > 0 && !isJapanese, isJapaneseDominant = isJapanese)
+    }
+
+    private fun defaultWordRanges(text: String, locale: Locale): List<IntRange> {
+        val breaker = BreakIterator.getWordInstance(locale)
+        breaker.setText(text)
+        val ranges = ArrayList<IntRange>()
+        var start = breaker.first()
+        var end = breaker.next()
+        while (end != BreakIterator.DONE) {
+            var s = start
+            var e = end
+            while (s < e && text[s].isWhitespace()) s++
+            while (e > s && text[e - 1].isWhitespace()) e--
+            if (e > s) {
+                val word = text.substring(s, e)
+                if (!isPunctuationOrSymbolOnly(word)) {
+                    ranges.add(s until e)
+                }
+            }
+            start = end
+            end = breaker.next()
+        }
+        return ranges
+    }
+
+    private fun tokenizeProse(
+        text: String,
+        useClauseFallback: Boolean,
+        wordSegmenter: ((String, Locale) -> List<IntRange>)?
+    ): List<ProseSpan> {
         if (useClauseFallback) {
             val spans = ArrayList<ProseSpan>()
             for (m in CLAUSE_SPLIT_REGEX.findAll(text)) {
@@ -306,13 +495,19 @@ object BigBangTokenizer {
                         text = trimmed,
                         start = m.range.first + lead,
                         end = m.range.first + trail,
-                        isPunctuation = false
+                        isPunctuation = false,
+                        isProtected = false,
+                        isQuantityLike = false
                     )
                 )
             }
             if (spans.isNotEmpty()) return spans
         }
 
+        val script = detectScript(text)
+        val fullLen = text.length
+
+        // Stage 1: Protect structured technical & numeric atoms before natural-language splitting.
         val protectedRanges = ArrayList<IntRange>()
         for (m in ATOMIC_TECH_REGEX.findAll(text)) {
             val prev = protectedRanges.lastOrNull()
@@ -320,86 +515,335 @@ object BigBangTokenizer {
             protectedRanges.add(m.range)
         }
 
-        val result = ArrayList<ProseSpan>()
-        val breaker = BreakIterator.getWordInstance(Locale.getDefault())
-
-        fun emitNaturalSlice(sliceStart: Int, sliceEnd: Int) {
-            if (sliceEnd <= sliceStart) return
-            val slice = text.substring(sliceStart, sliceEnd)
-            breaker.setText(slice)
-            var start = breaker.first()
-            var end = breaker.next()
-            while (end != BreakIterator.DONE) {
-                val raw = slice.substring(start, end)
-                if (raw.isNotBlank()) {
-                    var s = start
-                    var e = end
-                    while (s < e && slice[s].isWhitespace()) s++
-                    while (e > s && slice[e - 1].isWhitespace()) e--
-                    if (e > s) {
-                        val word = slice.substring(s, e)
-                        val isPunct = word.all { ch ->
-                            val type = Character.getType(ch)
-                            type == Character.CONNECTOR_PUNCTUATION.toInt() ||
-                                type == Character.DASH_PUNCTUATION.toInt() ||
-                                type == Character.START_PUNCTUATION.toInt() ||
-                                type == Character.END_PUNCTUATION.toInt() ||
-                                type == Character.INITIAL_QUOTE_PUNCTUATION.toInt() ||
-                                type == Character.FINAL_QUOTE_PUNCTUATION.toInt() ||
-                                type == Character.OTHER_PUNCTUATION.toInt() ||
-                                type == Character.MATH_SYMBOL.toInt() ||
-                                type == Character.CURRENCY_SYMBOL.toInt() ||
-                                type == Character.OTHER_SYMBOL.toInt()
-                        }
-                        if (isPunct && word.length > 1) {
-                            // Split multi-punctuation runs (e.g. "），") into crisp individual tokens
-                            for (offset in 0 until word.length) {
-                                result.add(
-                                    ProseSpan(
-                                        text = word[offset].toString(),
-                                        start = sliceStart + s + offset,
-                                        end = sliceStart + s + offset + 1,
-                                        isPunctuation = true
-                                    )
-                                )
-                            }
-                        } else {
-                            result.add(
-                                ProseSpan(
-                                    text = word,
-                                    start = sliceStart + s,
-                                    end = sliceStart + e,
-                                    isPunctuation = isPunct
-                                )
-                            )
-                        }
-                    }
-                }
-                start = end
-                end = breaker.next()
-            }
+        // Stage 2: Tokenize the ENTIRE paragraph once to preserve sentence context & dictionary lookup,
+        // then overlay protected ranges by UTF-16 offset.
+        val locale = when {
+            script.isJapaneseDominant -> Locale.JAPANESE
+            script.isChineseLike -> Locale.SIMPLIFIED_CHINESE
+            else -> Locale.getDefault()
         }
+        val naturalRanges = wordSegmenter?.invoke(text, locale) ?: defaultWordRanges(text, locale)
 
+        val raw = ArrayList<ProseSpan>(naturalRanges.size + protectedRanges.size + 8)
         var cursor = 0
-        for (prot in protectedRanges) {
-            if (prot.first > cursor) {
-                emitNaturalSlice(cursor, prot.first)
+        var pIdx = 0
+        var nIdx = 0
+
+        fun emitInterstitialGap(start: Int, end: Int) {
+            if (end <= start) return
+            var offset = start
+            while (offset < end) {
+                val cp = text.codePointAt(offset)
+                val charCount = Character.charCount(cp)
+                if (!Character.isWhitespace(cp)) {
+                    val s = text.substring(offset, offset + charCount)
+                    raw.add(
+                        ProseSpan(
+                            text = s,
+                            start = offset,
+                            end = offset + charCount,
+                            isPunctuation = isPunctuationOrSymbolOnly(s),
+                            isProtected = false,
+                            isQuantityLike = false
+                        )
+                    )
+                }
+                offset += charCount
             }
-            val protEndExclusive = prot.last + 1
-            result.add(
-                ProseSpan(
-                    text = text.substring(prot.first, protEndExclusive),
-                    start = prot.first,
-                    end = protEndExclusive,
-                    isPunctuation = false
-                )
-            )
-            cursor = protEndExclusive
         }
-        if (cursor < text.length) {
-            emitNaturalSlice(cursor, text.length)
+
+        while (cursor < fullLen) {
+            while (pIdx < protectedRanges.size && protectedRanges[pIdx].last + 1 <= cursor) pIdx++
+            while (nIdx < naturalRanges.size && naturalRanges[nIdx].last + 1 <= cursor) nIdx++
+
+            val nextP = if (pIdx < protectedRanges.size) protectedRanges[pIdx] else null
+            val nextN = if (nIdx < naturalRanges.size) naturalRanges[nIdx] else null
+
+            if (nextP != null && (nextN == null || nextP.first <= nextN.first)) {
+                if (nextP.first > cursor) emitInterstitialGap(cursor, nextP.first)
+                val endExclusive = nextP.last + 1
+                val protText = text.substring(nextP.first, endExclusive)
+                raw.add(
+                    ProseSpan(
+                        text = protText,
+                        start = nextP.first,
+                        end = endExclusive,
+                        isPunctuation = false,
+                        isProtected = true,
+                        isQuantityLike = isQuantityLike(protText)
+                    )
+                )
+                cursor = endExclusive
+                pIdx++
+            } else if (nextN != null) {
+                val nEndExclusive = nextN.last + 1
+                val clippedEnd = if (nextP != null && nextP.first < nEndExclusive) nextP.first else nEndExclusive
+                if (nextN.first > cursor) emitInterstitialGap(cursor, nextN.first)
+                val startLoc = maxOf(cursor, nextN.first)
+                if (clippedEnd > startLoc) {
+                    val word = text.substring(startLoc, clippedEnd)
+                    if (word.isNotBlank()) {
+                        raw.add(
+                            ProseSpan(
+                                text = word,
+                                start = startLoc,
+                                end = clippedEnd,
+                                isPunctuation = isPunctuationOrSymbolOnly(word),
+                                isProtected = false,
+                                isQuantityLike = false
+                            )
+                        )
+                    }
+                    cursor = clippedEnd
+                } else {
+                    nIdx++
+                }
+            } else {
+                emitInterstitialGap(cursor, fullLen)
+                cursor = fullLen
+            }
+        }
+
+        if (!script.isChineseLike) return raw
+
+        // Stage 2.5: Attach a Chinese measure/tier word right after a numeric quantity
+        // (e.g. "6 月", "10 年期", "1 TB 档", "3 个月").
+        val afterNum = ArrayList<ProseSpan>(raw.size)
+        var k = 0
+        while (k < raw.size) {
+            if (k + 1 < raw.size &&
+                raw[k].isQuantityLike &&
+                isPureCjk(raw[k + 1].text) &&
+                raw[k + 1].text in CJK_POST_NUMBER_MEASURE
+            ) {
+                val gap = raw[k + 1].start - raw[k].end
+                if (gap in 0..1) {
+                    var endSpan = raw[k + 1]
+                    var step = 2
+                    if ((raw[k + 1].text == "个" || raw[k + 1].text == "個") &&
+                        k + 2 < raw.size &&
+                        raw[k + 1].end == raw[k + 2].start &&
+                        (raw[k + 2].text == "月" || raw[k + 2].text == "小时" || raw[k + 2].text == "小時")
+                    ) {
+                        endSpan = raw[k + 2]
+                        step = 3
+                    }
+                    afterNum.add(
+                        ProseSpan(
+                            text = text.substring(raw[k].start, endSpan.end),
+                            start = raw[k].start,
+                            end = endSpan.end,
+                            isPunctuation = false,
+                            isProtected = true,
+                            isQuantityLike = true
+                        )
+                    )
+                    k += step
+                    continue
+                }
+            }
+            afterNum.add(raw[k])
+            k++
+        }
+
+        // Stage 3: O(N) CJK fragment coalescing on strictly contiguous pure-CJK runs.
+        val result = ArrayList<ProseSpan>(afterNum.size)
+        var i = 0
+        while (i < afterNum.size) {
+            if (!isPureCjk(afterNum[i].text) || afterNum[i].isPunctuation || afterNum[i].isProtected) {
+                result.add(afterNum[i])
+                i++
+                continue
+            }
+            val precededByQuantity = i > 0 && afterNum[i - 1].isQuantityLike
+            val run = ArrayList<ProseSpan>()
+            run.add(afterNum[i])
+            var j = i + 1
+            while (j < afterNum.size &&
+                isPureCjk(afterNum[j].text) &&
+                !afterNum[j].isPunctuation &&
+                !afterNum[j].isProtected &&
+                run.last().end == afterNum[j].start
+            ) {
+                run.add(afterNum[j])
+                j++
+            }
+            result.addAll(coalesceCjkRun(run, text, precededByQuantity))
+            i = j
         }
         return result
+    }
+
+    private fun coalesceCjkRun(
+        input: List<ProseSpan>,
+        source: String,
+        precededByQuantity: Boolean
+    ): List<ProseSpan> {
+        if (input.size < 2) return input
+
+        fun merge(a: ProseSpan, b: ProseSpan): ProseSpan {
+            return ProseSpan(
+                text = source.substring(a.start, b.end),
+                start = a.start,
+                end = b.end,
+                isPunctuation = false,
+                isProtected = false,
+                isQuantityLike = false
+            )
+        }
+
+        var tokens = input
+
+        // Pass 1: Resultative verb complements bind left (压+到 -> 压到, 开+满 -> 开满, 降+到 -> 降到, 排查+完 -> 排查完).
+        run {
+            val next = ArrayList<ProseSpan>(tokens.size)
+            for (tok in tokens) {
+                val last = next.lastOrNull()
+                if (last != null && tok.text.length == 1 && tok.text in VERB_COMPLEMENT_SUFFIX) {
+                    val canBind = (last.text.length == 1 && last.text !in LEFT_SPLIT_BOUNDARY) ||
+                        (tok.text == "完" && last.text.length == 2)
+                    if (canBind) {
+                        next[next.lastIndex] = merge(last, tok)
+                        continue
+                    }
+                }
+                next.add(tok)
+            }
+            tokens = next
+        }
+
+        // Pass 2: Grammatical clitics bind left onto 1-2 char words (降到+了 -> 降到了, 跑+了 -> 跑了, 是+的 -> 是的).
+        run {
+            val next = ArrayList<ProseSpan>(tokens.size)
+            for (tok in tokens) {
+                val last = next.lastOrNull()
+                if (last != null &&
+                    tok.text.length == 1 &&
+                    tok.text in TIGHT_CLITIC_SUFFIX &&
+                    last.text.length <= 2 &&
+                    !(last.text.length == 1 && last.text in NON_CLITIC_HOST_LEFT)
+                ) {
+                    next[next.lastIndex] = merge(last, tok)
+                } else {
+                    next.add(tok)
+                }
+            }
+            tokens = next
+        }
+
+        // Pass 3: Bound prefixes attach right onto 2-char words (单+隧道 -> 单隧道, 月+流量 -> 月流量, 美+联储 -> 美联储).
+        run {
+            val next = ArrayList<ProseSpan>(tokens.size)
+            var idx = 0
+            while (idx < tokens.size) {
+                if (idx + 1 < tokens.size &&
+                    tokens[idx].text.length == 1 &&
+                    tokens[idx + 1].text.length == 2 &&
+                    (tokens[idx].text in BOUND_PREFIXES || (idx == 0 && !precededByQuantity && tokens[idx].text in RUN_START_PREFIXES))
+                ) {
+                    next.add(merge(tokens[idx], tokens[idx + 1]))
+                    idx += 2
+                } else {
+                    next.add(tokens[idx])
+                    idx++
+                }
+            }
+            tokens = next
+        }
+
+        // Pass 4: Coalesce consecutive 1-char CJK tokens into natural 2-4 char chunks while respecting soft boundaries.
+        run {
+            val next = ArrayList<ProseSpan>(tokens.size)
+            var idx = 0
+            while (idx < tokens.size) {
+                if (tokens[idx].text.length > 1) {
+                    next.add(tokens[idx])
+                    idx++
+                    continue
+                }
+                var runEnd = idx
+                while (runEnd < tokens.size && tokens[runEnd].text.length == 1) {
+                    runEnd++
+                }
+                val runCount = runEnd - idx
+                if (runCount == 1) {
+                    next.add(tokens[idx])
+                } else {
+                    var start = idx
+                    var end = runEnd
+                    if (idx == 0 && end - start >= 3 && tokens[start].text in RIGHT_SPLIT_BOUNDARY) {
+                        next.add(tokens[start])
+                        start++
+                    }
+                    var trailingPeel: ProseSpan? = null
+                    if (end - start >= 3) {
+                        val tailText = tokens[end - 1].text
+                        val canPeelTrailingAdverb = runEnd < tokens.size &&
+                            tokens[runEnd].text.length <= 2 &&
+                            tailText in LEAD_ADVERB_FORWARD
+                        if (tailText in LEFT_SPLIT_BOUNDARY || canPeelTrailingAdverb) {
+                            trailingPeel = tokens[end - 1]
+                            end--
+                        }
+                    }
+                    val rem = end - start
+                    if (rem == 1) {
+                        next.add(tokens[start])
+                    } else if (rem <= 4) {
+                        if (rem == 4 && (tokens[start].text in LEFT_SPLIT_BOUNDARY || tokens[start].text in FOUR_CHAR_LEAD_PEEL)) {
+                            next.add(tokens[start])
+                            var acc = tokens[start + 1]
+                            for (t in (start + 2) until end) acc = merge(acc, tokens[t])
+                            next.add(acc)
+                        } else {
+                            var acc = tokens[start]
+                            for (t in (start + 1) until end) acc = merge(acc, tokens[t])
+                            next.add(acc)
+                        }
+                    } else {
+                        var t = start
+                        while (t < end) {
+                            val left = end - t
+                            val take = if (left == 4) 2 else minOf(3, left)
+                            var acc = tokens[t]
+                            for (u in (t + 1) until (t + take)) acc = merge(acc, tokens[u])
+                            next.add(acc)
+                            t += take
+                        }
+                    }
+                    if (trailingPeel != null) next.add(trailingPeel)
+                }
+                idx = runEnd
+            }
+            tokens = next
+        }
+
+        // Pass 5: Absorb remaining lone 1-char adverbs/suffixes into adjacent <=2-char words (就+跑了 -> 就跑了, 更+好的 -> 更好的).
+        run {
+            val next = ArrayList<ProseSpan>(tokens.size)
+            var idx = 0
+            while (idx < tokens.size) {
+                val cur = tokens[idx]
+                if (cur.text.length == 1) {
+                    if (cur.text in LEAD_ADVERB_FORWARD && idx + 1 < tokens.size && tokens[idx + 1].text.length <= 2) {
+                        next.add(merge(cur, tokens[idx + 1]))
+                        idx += 2
+                        continue
+                    }
+                    val last = next.lastOrNull()
+                    if (cur.text in TAIL_ATTACH_BACKWARD && last != null && last.text.length <= 2) {
+                        next[next.lastIndex] = merge(last, cur)
+                        idx++
+                        continue
+                    }
+                }
+                next.add(cur)
+                idx++
+            }
+            tokens = next
+        }
+
+        return tokens
     }
 }
 
