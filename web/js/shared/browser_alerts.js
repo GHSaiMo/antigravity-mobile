@@ -271,8 +271,10 @@
     const stepCount = Number(meta?.stepCount || 0);
     const summaryText = String(meta?.summary || meta?.body || "").trim();
 
+    const SAFE_ALERT_KINDS = new Set(["action", "done", "error", "stall", "quota", "cockpit"]);
+    const safeKind = SAFE_ALERT_KINDS.has(kind) ? kind : "done";
     const card = document.createElement("div");
-    card.className = `mgy-alert-toast kind-${kind || "done"}`;
+    card.className = `mgy-alert-toast kind-${safeKind}`;
     if (cascadeId) card.setAttribute("data-alert-cid", cascadeId);
     card.innerHTML = `
       <span class="mgy-alert-dot" aria-hidden="true"></span>
@@ -398,6 +400,13 @@
     const now = Date.now();
     if (now - (state.dedupMap.get(dedupKey) || 0) < 4000) return;
     state.dedupMap.set(dedupKey, now);
+    if (state.dedupMap.size > 128) {
+      for (const [k, ts] of state.dedupMap.entries()) {
+        if (now - ts >= 4000 || state.dedupMap.size > 128) {
+          state.dedupMap.delete(k);
+        }
+      }
+    }
 
     // Cross-tab alert deduplication:
     // - If this tab is currently visible & focused, chime + show toast here (no OS popup needed).

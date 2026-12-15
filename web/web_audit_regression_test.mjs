@@ -1135,8 +1135,8 @@ test("AUDIT-BUG-06 & PERF: chat.js, nav.js, actions.js, init.js, models.js, swar
   // swarm.js: reset stops replayTimer and clears pollTimer
   assert.match(swarmSrc, /function reset\(\) \{[\s\S]*?stopReplayTimer\(\);[\s\S]*?clearTimeout\(pollTimer\);/);
 
-  // phase3.js: stopDictation early return also checks dictateCtx
-  assert.match(phase3Src, /if \(!this\.isDictating && !this\.dictateWs && !this\.dictateStream && !this\.dictateCtx\) return;/);
+  // phase3.js: stopDictation early return also checks dictateCtx (and input-box hold flag)
+  assert.match(phase3Src, /if \(!this\.isDictating && !this\.dictateWs && !this\.dictateStream && !this\.dictateCtx(?: && !this\._inputBoxHoldActive)?\) return;/);
 
   // SW cache version bumped (>= v192) and embed_sandbox.html ?v=N matches between sw.js and media.js
   const swCacheVer = Number((swSrc.match(/const CACHE_NAME = "antigravity-mobile-v(\d+)";/) || [])[1] || 0);
@@ -1433,4 +1433,723 @@ test("AUDIT-BUG-07 (Behavioral): chat.js 4401 stops polling/reconnect, loadEarli
   assert.equal(awayRes.pendingImages.length, 0);
   assert.ok(awayRes.localRevoked.includes("blob:https://app/send-img"), "failed send after switching chats must revoke image blob URL");
   assert.ok(awayRes.localRevoked.includes("blob:https://app/send-vid"), "failed send after switching chats must revoke attachment blob URL");
+});
+
+test("AUDIT-SEC-07 (Behavioral): e2ee.js pins gateway pubkey across handoff/portal/autoHeal and guards ?reauth=1 against untrusted referrers", async () => {
+  const e2eeSrc = readWeb("js", "e2ee.js");
+  const keyB64 = Buffer.from(webcrypto.getRandomValues(new Uint8Array(32))).toString("base64");
+  const pubKeyA = Buffer.from(webcrypto.getRandomValues(new Uint8Array(65))).toString("base64");
+  const pubKeyB = Buffer.from(webcrypto.getRandomValues(new Uint8Array(65))).toString("base64");
+
+  const runE2EE = ({
+    href = "https://r-deadbeef.node1.multigravity.app/",
+    referrer = "",
+    storageInit = [],
+    sessionInit = [],
+    fetchImpl = async () => new Response("{}", { status: 200 }),
+  } = {}) => {
+    const parsedUrl = new URL(href);
+    const ls = new Map(storageInit);
+    const ss = new Map(sessionInit);
+    const redirects = [];
+    const historyCalls = [];
+    class FakeWS {
+      static CONNECTING = 0;
+      static OPEN = 1;
+      static CLOSING = 2;
+      static CLOSED = 3;
+      constructor(u) {
+        this.url = u;
+        this.readyState = FakeWS.CONNECTING;
+        wsCalls.push(this);
+      }
+      addEventListener() {}
+      close() { this.readyState = FakeWS.CLOSED; }
+      send() {}
+    }
+    const wsCalls = [];
+    const loc = {
+      href: parsedUrl.href,
+      origin: parsedUrl.origin,
+      protocol: parsedUrl.protocol,
+      host: parsedUrl.host,
+      hostname: parsedUrl.hostname,
+      pathname: parsedUrl.pathname,
+      search: parsedUrl.search,
+      hash: parsedUrl.hash,
+      replace: (u) => { redirects.push(String(u)); },
+    };
+    const ctx = {
+      window: null,
+      self: null,
+      location: loc,
+      document: { referrer },
+      history: { replaceState: (_s, _t, u) => { historyCalls.push(String(u)); } },
+      localStorage: {
+        getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+        setItem: (k, v) => { ls.set(k, String(v)); },
+        removeItem: (k) => { ls.delete(k); },
+      },
+      sessionStorage: {
+        getItem: (k) => (ss.has(k) ? ss.get(k) : null),
+        setItem: (k, v) => { ss.set(k, String(v)); },
+        removeItem: (k) => { ss.delete(k); },
+      },
+      navigator: {},
+      crypto: webcrypto,
+      fetch: fetchImpl,
+      WebSocket: FakeWS,
+      Headers,
+      Request,
+      Response,
+      URL,
+      URLSearchParams,
+      TextEncoder,
+      TextDecoder,
+      AbortController,
+      Event,
+      EventTarget,
+      MessageEvent,
+      Uint8Array,
+      ArrayBuffer,
+      DataView,
+      Promise,
+      Map,
+      Set,
+      Object,
+      Array,
+      String,
+      Number,
+      Boolean,
+      RegExp,
+      Math,
+      Date,
+      Error,
+      TypeError,
+      JSON,
+      atob: (s) => Buffer.from(s, "base64").toString("binary"),
+      btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+      setTimeout: (fn, ms) => {
+        const t = setTimeout(fn, ms);
+        if (t && typeof t.unref === "function") t.unref();
+        return t;
+      },
+      clearTimeout,
+      console,
+    };
+    ctx.window = ctx;
+    ctx.self = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(e2eeSrc, ctx, { filename: "web/js/e2ee.js#sec07" });
+    return { ctx, ls, ss, redirects, historyCalls, wsCalls };
+  };
+
+  // 1. Untrusted external referrer with ?reauth=1 MUST NOT wipe stored E2EE credentials
+  const extReauth = runE2EE({
+    href: "https://r-deadbeef.node1.multigravity.app/?reauth=1",
+    referrer: "https://evil.example/phish",
+    storageInit: [
+      ["agy_e2ee_device_id", "dev1"],
+      ["agy_e2ee_key_b64", keyB64],
+      ["agy_e2ee_bearer", "tok1"],
+      ["agy_e2ee_pinned_pub", pubKeyA],
+    ],
+  });
+  assert.equal(extReauth.ls.get("agy_e2ee_device_id"), "dev1", "untrusted ?reauth=1 referrer must not wipe device_id");
+  assert.equal(extReauth.ls.get("agy_e2ee_pinned_pub"), pubKeyA, "untrusted ?reauth=1 referrer must not wipe pinned pubkey");
+
+  // 2. Trusted same-SID official portal referrer with ?reauth=1 MUST wipe creds + pinned pubkey AND ignore #mgy_handoff=
+  const handoffPayload = Buffer.from(JSON.stringify({ d: "dev-inj", k: keyB64, b: "tok-inj", s: "deadbeef", g: pubKeyB })).toString("base64url");
+  const trustedReauth = runE2EE({
+    href: `https://r-deadbeef.node1.multigravity.app/?reauth=1#mgy_handoff=${handoffPayload}`,
+    referrer: "https://deadbeef.multigravity.app/",
+    storageInit: [
+      ["agy_e2ee_device_id", "dev1"],
+      ["agy_e2ee_key_b64", keyB64],
+      ["agy_e2ee_bearer", "tok1"],
+      ["agy_e2ee_pinned_pub", pubKeyA],
+      ["agy_e2ee_gw_pub", pubKeyA],
+    ],
+  });
+  assert.equal(trustedReauth.ls.has("agy_e2ee_device_id"), false, "trusted portal ?reauth=1 must clear stored creds");
+  assert.equal(trustedReauth.ls.has("agy_e2ee_pinned_pub"), false, "trusted portal ?reauth=1 must clear pinned pubkey");
+  assert.equal(trustedReauth.ls.has("agy_e2ee_gw_pub"), false, "trusted portal ?reauth=1 must clear legacy gw pubkey");
+
+  // 3. Handoff fragment persists g -> agy_e2ee_pinned_pub and syncCredsToPortal forwards g
+  const validHandoff = Buffer.from(JSON.stringify({ d: "dev2", k: keyB64, b: "tok2", s: "deadbeef", g: pubKeyA, p: "https://deadbeef.multigravity.app" })).toString("base64url");
+  const absorbed = runE2EE({
+    href: `https://r-deadbeef.node1.multigravity.app/#mgy_handoff=${validHandoff}`,
+  });
+  assert.equal(absorbed.ls.get("agy_e2ee_pinned_pub"), pubKeyA, "absorbHandoffFragment must store parsed.g into agy_e2ee_pinned_pub");
+  assert.equal(absorbed.redirects.length, 1, "syncCredsToPortal should redirect to portal on first sync");
+  const syncedHash = absorbed.redirects[0].split("#mgy_handoff=")[1] || "";
+  const syncedObj = JSON.parse(Buffer.from(syncedHash, "base64url").toString("utf8"));
+  assert.equal(syncedObj.g, pubKeyA, "syncCredsToPortal must include g pinned pubkey in handoff payload");
+
+  // 4. autoHealOnOffline verifies peer /healthz e2ee_pub against pinned pubkey:
+  //    rejects mismatched peer (node2) and redirects to verified peer (node3) WITH #mgy_handoff= containing g.
+  const pinnedHeal = runE2EE({
+    href: "https://r-deadbeef.node1.multigravity.app/chat",
+    storageInit: [
+      ["agy_e2ee_device_id", "dev-heal"],
+      ["agy_e2ee_key_b64", keyB64],
+      ["agy_e2ee_bearer", "tok-heal"],
+      ["agy_e2ee_portal_synced", "dev-heal"],
+      ["agy_e2ee_pinned_pub", pubKeyA],
+    ],
+    sessionInit: [["mgy_portal_sync_tried", "dev-heal"]],
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.endsWith("/api/relay/pool")) {
+        return new Response(JSON.stringify({
+          nodes: [
+            { host_template: "r-{sid}.evil-node.multigravity.app" },
+            { host_template: "r-{sid}.good-node.multigravity.app" },
+          ],
+        }), { status: 200 });
+      }
+      if (u.includes("evil-node") && u.endsWith("/healthz")) {
+        return new Response(JSON.stringify({ status: "ok", e2ee_pub: pubKeyB }), { status: 200 });
+      }
+      if (u.includes("good-node") && u.endsWith("/healthz")) {
+        return new Response(JSON.stringify({ status: "ok", e2ee_pub: pubKeyA }), { status: 200 });
+      }
+      if (u.endsWith("/api/v1/e2ee/rpc")) {
+        return new Response(JSON.stringify({ error: "gateway_offline" }), { status: 503 });
+      }
+      return new Response("{}", { status: 200 });
+    },
+  });
+  await pinnedHeal.ctx.fetch("/api/v1/status").catch(() => {});
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(pinnedHeal.redirects.length, 1, "autoHealOnOffline should redirect to verified peer");
+  assert.ok(pinnedHeal.redirects[0].startsWith("https://r-deadbeef.good-node.multigravity.app/chat#mgy_handoff="), "must reject mismatched peer and pick pinned-matching peer");
+  const healObj = JSON.parse(Buffer.from(pinnedHeal.redirects[0].split("#mgy_handoff=")[1], "base64url").toString("utf8"));
+  assert.equal(healObj.g, pubKeyA);
+
+  // 5. autoHealOnOffline with UNPINNED legacy creds fails closed: bounces via portal WITHOUT #mgy_handoff=
+  const unpinnedHeal = runE2EE({
+    href: "https://r-deadbeef.node1.multigravity.app/chat",
+    storageInit: [
+      ["agy_e2ee_device_id", "dev-legacy"],
+      ["agy_e2ee_key_b64", keyB64],
+      ["agy_e2ee_bearer", "tok-legacy"],
+      ["agy_e2ee_portal_synced", "dev-legacy"],
+    ],
+    sessionInit: [["mgy_portal_sync_tried", "dev-legacy"]],
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.endsWith("/api/relay/pool")) {
+        return new Response(JSON.stringify({
+          nodes: [{ host_template: "r-{sid}.node2.multigravity.app" }],
+        }), { status: 200 });
+      }
+      if (u.includes("node2") && u.endsWith("/healthz")) {
+        return new Response(JSON.stringify({ status: "ok", e2ee_pub: pubKeyB }), { status: 200 });
+      }
+      if (u.endsWith("/api/v1/e2ee/rpc")) {
+        return new Response(JSON.stringify({ error: "gateway_offline" }), { status: 503 });
+      }
+      return new Response("{}", { status: 200 });
+    },
+  });
+  await unpinnedHeal.ctx.fetch("/api/v1/status").catch(() => {});
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(unpinnedHeal.redirects.length, 1);
+  assert.ok(unpinnedHeal.redirects[0].startsWith("https://deadbeef.multigravity.app/?next="), "unpinned autoHeal must bounce through portal");
+  assert.equal(unpinnedHeal.redirects[0].includes("#mgy_handoff="), false, "unpinned autoHeal must never expose credentials in #mgy_handoff=");
+});
+
+test("AUDIT-SEC-08 (Behavioral): media.js gates mgy:embed-quote-add by userActivation + cascadeId, caps CSS recursion, and drops stale embed loads", async () => {
+  const mediaSrc = readWeb("js", "media.js");
+  const msgListeners = [];
+  const addedQuotes = [];
+  let userActive = false;
+  let curCid = "cid-active";
+  let cardCid = "cid-active";
+  const frameWin = { postMessage: () => {} };
+  const cardEl = {
+    isConnected: true,
+    classList: { contains: (c) => c === "agent-embed-card" },
+    getAttribute: (k) => (k === "data-cascade-id" ? cardCid : null),
+    setAttribute: () => {},
+    querySelector: () => frameEl,
+  };
+  const frameEl = {
+    isConnected: true,
+    contentWindow: frameWin,
+    closest: (sel) => (sel === ".agent-embed-card" ? cardEl : null),
+  };
+
+  let resolveFetch1;
+  let resolveFetch2;
+  let fetchCount = 0;
+  const renderedHtmls = [];
+
+  const ctx = {
+    window: {
+      location: { origin: "https://app.example.com" },
+      addEventListener: (ev, fn) => { if (ev === "message") msgListeners.push(fn); },
+      matchMedia: () => ({ matches: false }),
+      isWebDarkTheme: () => false,
+      buildAntigravityThemedHtml: (html) => html,
+      renderSandboxedHtmlInFrame: (_f, html) => { renderedHtmls.push(html); },
+      Phase3: { addQuote: (txt) => { addedQuotes.push(txt); } },
+      showToast: () => {},
+    },
+    location: { origin: "https://app.example.com", host: "app.example.com", href: "https://app.example.com/" },
+    navigator: {
+      get userActivation() { return { isActive: userActive }; },
+    },
+    document: {
+      documentElement: { getAttribute: () => "", classList: { contains: () => false } },
+      querySelectorAll: (sel) => (sel.includes("agent-embed-frame") ? [frameEl] : []),
+      getElementById: () => null,
+      querySelector: () => null,
+    },
+    fetch: () => {
+      fetchCount++;
+      return new Promise((res) => {
+        if (fetchCount === 1) resolveFetch1 = res;
+        else resolveFetch2 = res;
+      });
+    },
+    get activeCascadeId() { return curCid; },
+    escapeHtml: (s) => String(s ?? ""),
+    URL,
+    URLSearchParams,
+    Map,
+    Set,
+    Object,
+    Array,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Math,
+    Date,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    console,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(mediaSrc, ctx, { filename: "web/js/media.js#sec08" });
+
+  const quoteListener = msgListeners.find((fn) => String(fn).includes("mgy:embed-quote-add"));
+  assert.ok(typeof quoteListener === "function", "expected mgy:embed-quote-add listener");
+
+  // 1. Without user gesture -> rejected
+  userActive = false;
+  quoteListener({ origin: "null", source: frameWin, data: { type: "mgy:embed-quote-add", text: "injected" } });
+  assert.deepEqual(addedQuotes, [], "mgy:embed-quote-add without userActivation must be ignored");
+
+  // 2. With user gesture but stale/mismatched conversation card -> rejected
+  userActive = true;
+  cardCid = "cid-other";
+  quoteListener({ origin: "null", source: frameWin, data: { type: "mgy:embed-quote-add", text: "wrong-chat" } });
+  assert.deepEqual(addedQuotes, [], "mgy:embed-quote-add from mismatched cascade card must be ignored");
+
+  // 3. With user gesture AND matching active conversation -> accepted
+  cardCid = "cid-active";
+  quoteListener({ origin: "null", source: frameWin, data: { type: "mgy:embed-quote-add", text: "valid quote" } });
+  assert.deepEqual(addedQuotes, ["valid quote"]);
+
+  // 4. Deeply nested @media rules in scopeSvgCssBlock terminate cleanly without stack overflow
+  const deepCss = "@media all {".repeat(30) + "rect { fill: red; }" + "}".repeat(30);
+  const scoped = ctx.scopeSvgCssBlock(deepCss, "mgy-svg-1");
+  assert.equal(typeof scoped, "string");
+  assert.equal(scoped.includes("fill: red"), false, "rules nested past depth cap must be truncated safely");
+
+  // 5. loadAgentEmbedContent ignores stale fetch response when a newer load ran for the same card
+  ctx.window.buildAntigravityThemedHtml = (html) => html;
+  ctx.window.renderSandboxedHtmlInFrame = (_f, html) => { renderedHtmls.push(html); };
+  ctx.window.loadAgentEmbedContent(cardEl, "file:///embed1.html", true);
+  ctx.window.loadAgentEmbedContent(cardEl, "file:///embed2.html", true);
+  resolveFetch2({ ok: true, json: async () => ({ content: "<p>SECOND</p>" }) });
+  await new Promise((r) => setTimeout(r, 10));
+  resolveFetch1({ ok: true, json: async () => ({ content: "<p>FIRST-STALE</p>" }) });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(renderedHtmls, ["<p>SECOND</p>"], "stale loadAgentEmbedContent response must not overwrite newer embed render");
+});
+
+test("AUDIT-SEC-09 & BUG (Behavioral): v233.js rejects cross-origin media preview iframes and drops stale trust/btw-status responses", async () => {
+  const v233Src = readWeb("js", "v233.js");
+  let fetchCalls = [];
+  const resolvers = new Map();
+  const makeClassList = (initial = []) => {
+    const s = new Set(initial);
+    return {
+      add: (...c) => c.forEach((x) => s.add(x)),
+      remove: (...c) => c.forEach((x) => s.delete(x)),
+      toggle: (x, f) => (f === undefined ? (s.has(x) ? (s.delete(x), false) : (s.add(x), true)) : (f ? (s.add(x), true) : (s.delete(x), false))),
+      contains: (x) => s.has(x),
+    };
+  };
+  const trustBanner = { classList: makeClassList(["hidden"]) };
+  const trustDesc = { textContent: "" };
+  const dlgMedia = { open: false, showModal() { this.open = true; }, close() { this.open = false; }, addEventListener() {} };
+  const mediaBody = { innerHTML: "", querySelector: () => null };
+  const btwOverlay = {
+    id: "sheet-btw-status",
+    classList: makeClassList(["hidden"]),
+    setAttribute() {},
+    addEventListener() {},
+    querySelector(sel) {
+      if (sel === "#btw-status-body") return btwBody;
+      return null;
+    },
+  };
+  const btwBody = { innerHTML: "", querySelector: () => null };
+  const byId = new Map([
+    ["workspace-trust-banner", trustBanner],
+    ["wtb-workspace-path", trustDesc],
+    ["dialog-media-preview", dlgMedia],
+    ["media-dialog-body", mediaBody],
+    ["sheet-btw-status", btwOverlay],
+  ]);
+
+  let activeCid = "cid-A";
+  const ctx = {
+    window: {
+      location: { origin: "https://app.example.com" },
+      isRelayOrigin: () => false,
+      resolveMediaRawUrl: (u) => u,
+    },
+    get activeCascadeId() { return activeCid; },
+    document: {
+      readyState: "loading",
+      addEventListener() {},
+      getElementById: (id) => byId.get(id) || null,
+      createElement: () => btwOverlay,
+      body: { appendChild() {} },
+    },
+    fetch: (url) => {
+      fetchCalls.push(String(url));
+      return new Promise((res) => resolvers.set(String(url), res));
+    },
+    isSafeURL: () => true,
+    URL,
+    URLSearchParams,
+    encodeURIComponent,
+    decodeURIComponent,
+    Map,
+    Set,
+    Array,
+    String,
+    Number,
+    Boolean,
+    Promise,
+    Object,
+    console,
+  };
+  vm.runInNewContext(v233Src, ctx, { filename: "web/js/v233.js#sec09" });
+
+  // 1. Cross-origin PDF link must NOT open in unsandboxed preview iframe
+  const opened = ctx.window.V233.openMediaPreviewModal("https://evil.example/payload.pdf", "payload.pdf");
+  assert.equal(opened, false, "cross-origin PDF URL must be declined by openMediaPreviewModal");
+  assert.equal(dlgMedia.open, false);
+
+  // 2. Stale workspace trust check for cid-A must NOT pop up banner after switching to cid-B (trusted)
+  const pTrustA = ctx.window.V233.checkWorkspaceTrust("cid-A", "file:///untrusted-a");
+  activeCid = "cid-B";
+  const pTrustB = ctx.window.V233.checkWorkspaceTrust("cid-B", "file:///trusted-b");
+  resolvers.get("/gateway/projects/trust?cascadeId=cid-B&workspaceUri=file%3A%2F%2F%2Ftrusted-b")({
+    ok: true,
+    json: async () => ({ ok: true, isProjectTrusted: true }),
+  });
+  await pTrustB;
+  assert.equal(trustBanner.classList.contains("hidden"), true);
+  resolvers.get("/gateway/projects/trust?cascadeId=cid-A&workspaceUri=file%3A%2F%2F%2Funtrusted-a")({
+    ok: true,
+    json: async () => ({ ok: true, isProjectTrusted: false, projectId: "proj-a" }),
+  });
+  await pTrustA;
+  assert.equal(trustBanner.classList.contains("hidden"), true, "stale untrusted response for cid-A must not show banner on cid-B");
+
+  // 3. Stale openBtwStatusDrawer response must NOT overwrite newer branch
+  const pBtw1 = ctx.window.V233.openBtwStatusDrawer("side-1");
+  const pBtw2 = ctx.window.V233.openBtwStatusDrawer("side-2");
+  resolvers.get("/gateway/btw/status?cascadeId=side-2")({
+    ok: true,
+    json: async () => ({ answer: "ANSWER-TWO" }),
+  });
+  await pBtw2;
+  assert.ok(btwBody.innerHTML.includes("ANSWER-TWO"));
+  resolvers.get("/gateway/btw/status?cascadeId=side-1")({
+    ok: true,
+    json: async () => ({ answer: "ANSWER-ONE-STALE" }),
+  });
+  await pBtw1;
+  assert.ok(btwBody.innerHTML.includes("ANSWER-TWO"), "stale /gateway/btw/status must not clobber newer drawer");
+  assert.equal(btwBody.innerHTML.includes("ANSWER-ONE-STALE"), false);
+});
+
+test("AUDIT-BUG-08 (Behavioral): i18n.js blocks Object.prototype lookup & $-expansion, and e2ee.js mux clears sockPromise on open", async () => {
+  // 1. i18n.js null-prototype dictionary and $-safe replacements
+  const i18nSrc = readWeb("js", "i18n.js");
+  const i18nCtx = {
+    window: {},
+    localStorage: { getItem: () => "en", setItem: () => {}, removeItem: () => {} },
+    navigator: { language: "en-US", languages: ["en-US"] },
+    document: undefined,
+    Map,
+    Set,
+    Object,
+    Array,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Promise,
+    console,
+  };
+  i18nCtx.window = i18nCtx;
+  vm.runInNewContext(i18nSrc, i18nCtx, { filename: "web/js/i18n.js#bug08" });
+  const I18n = i18nCtx.window.I18n;
+  I18n.registerPack("en", {
+    dict: { "价格": "Cost $& $$ $'" },
+    rules: [["^总额\\s+(.+)$", "Total $1"]],
+  });
+  await I18n.setLanguage("en");
+  assert.equal(I18n.t("Total {amt}", { amt: "$& $$ $'" }), "Total $& $$ $'", "t() params must not expand $ replacement patterns");
+  assert.equal(I18n.t("  价格  "), "  Cost $& $$ $'  ", "trimmed dict replacement must not expand $ patterns");
+  assert.equal(I18n.t("  总额 $&  "), "  Total $&  ", "regex rule replacement must not expand $ patterns on outer replace");
+  assert.equal(I18n.t("constructor"), "constructor", "Object.prototype property names must not be corrupted by dict lookup");
+
+  // Verify translateDOM explicit data-i18n="constructor" does not hit Object.prototype.constructor
+  const el = {
+    nodeType: 1,
+    tagName: "SPAN",
+    textContent: "constructor",
+    getAttribute: (a) => (a === "data-i18n" ? "constructor" : null),
+    setAttribute() {},
+    querySelectorAll: () => [],
+  };
+  i18nCtx.Node = { ELEMENT_NODE: 1, TEXT_NODE: 3 };
+  i18nCtx.document = { body: el };
+  I18n.translateDOM(el, true);
+  assert.equal(el.textContent, "constructor", "data-i18n='constructor' must not resolve to Object.prototype.constructor");
+
+  // 2. e2ee.js sidecar mux connect() clears sockPromise on ws.onopen so CLOSING socket opens a fresh WS
+  const e2eeSrc = readWeb("js", "e2ee.js");
+  assert.match(e2eeSrc, /ws\.onopen\s*=\s*\(\)\s*=>\s*\{[\s\S]*?if\s*\(this\.sockPromise\s*===\s*p\)\s*this\.sockPromise\s*=\s*null;/);
+  assert.match(e2eeSrc, /this\._aesPromise\s*=\s*getActiveAesKey\(creds\.keyB64\);\s*this\._aesPromise\.catch\(\(\)\s*=>\s*\{\}\);/);
+});
+
+test("AUDIT-BUG-09 (Behavioral): cross-chat & media lifecycle races fixed across turn_outline, revert_sheet, scan, composer_extras, hub_devices, swarm, browser_alerts, sw", async () => {
+  // 1. turn_outline.js snapshots targetCid before fetch so switching chats never poisons new chat's chapters cache
+  const outlineSrc = readWeb("js", "shared", "turn_outline.js");
+  let resolveChap;
+  let listHtml = "";
+  const listEl = {
+    get innerHTML() { return listHtml; },
+    set innerHTML(v) { listHtml = String(v); },
+    querySelectorAll: () => [],
+  };
+  const sheetHidden = new Set(["hidden"]);
+  const outlineOverlay = {
+    id: "sheet-turn-outline",
+    className: "",
+    innerHTML: "",
+    classList: {
+      add: (c) => sheetHidden.add(c),
+      remove: (c) => sheetHidden.delete(c),
+      contains: (c) => sheetHidden.has(c),
+    },
+    setAttribute() {},
+    addEventListener() {},
+    querySelector: () => null,
+  };
+  const fetchBodies = [];
+  const outlineCtx = {
+    window: { addEventListener: () => {} },
+    document: {
+      readyState: "loading",
+      getElementById: (id) => (id === "sheet-turn-outline" ? outlineOverlay : id === "mgy-outline-list" ? listEl : null),
+      querySelector: () => null,
+      addEventListener: () => {},
+      createElement: () => ({ id: "", textContent: "" }),
+      head: { appendChild: () => {} },
+      body: { appendChild: () => {} },
+    },
+    fetch: (_u, opts) => {
+      fetchBodies.push(JSON.parse(opts.body));
+      return new Promise((r) => { resolveChap = r; });
+    },
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Promise,
+    console,
+  };
+  vm.runInNewContext(outlineSrc, outlineCtx, { filename: "web/js/shared/turn_outline.js#bug09" });
+  const turnsA = [
+    { turnNumber: 1, stepIndex: 0, prompt: "a1" },
+    { turnNumber: 2, stepIndex: 2, prompt: "a2" },
+    { turnNumber: 3, stepIndex: 4, prompt: "a3" },
+  ];
+  const turnsB = [
+    { turnNumber: 1, stepIndex: 0, prompt: "b1" },
+    { turnNumber: 2, stepIndex: 2, prompt: "b2" },
+    { turnNumber: 3, stepIndex: 4, prompt: "b3" },
+  ];
+  outlineCtx.window.MgyTurnOutline.update("cid-A", { turns: turnsA });
+  outlineCtx.window.MgyTurnOutline.openSheet();
+  assert.equal(fetchBodies[0]?.cascadeId, "cid-A");
+  // Switch to cid-B before cid-A's chapters response resolves
+  outlineCtx.window.MgyTurnOutline.update("cid-B", { turns: turnsB });
+  resolveChap({ ok: true, json: async () => ({ chapters: ["Chapter From A"] }) });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(listHtml.includes("Chapter From A"), false, "stale chapters for cid-A must not render under cid-B");
+  // Opening sheet on cid-B must fetch cid-B's own chapters (not read poisoned cid-A cache!)
+  outlineCtx.fetch = (_u, opts) => {
+    fetchBodies.push(JSON.parse(opts.body));
+    return Promise.resolve({ ok: true, json: async () => ({ chapters: ["Chapter From B"] }) });
+  };
+  outlineCtx.window.MgyTurnOutline.openSheet();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(fetchBodies[1]?.cascadeId, "cid-B", "cid-B must fetch its own chapters instead of poisoned cache");
+  assert.ok(listHtml.includes("Chapter From B"), "cid-B sheet must render its own chapters");
+
+  // 2. scan.js stops getUserMedia tracks if scanner closes before permission resolves
+  const scanSrc = readWeb("js", "scan.js");
+  let resolveGum;
+  let tracksStopped = 0;
+  const fakeTrack = { stop: () => { tracksStopped++; } };
+  const scanOverlay = {
+    _hidden: false,
+    classList: {
+      add: (c) => { if (c === "hidden") scanOverlay._hidden = true; },
+      remove: (c) => { if (c === "hidden") scanOverlay._hidden = false; },
+      contains: (c) => (c === "hidden" ? scanOverlay._hidden : false),
+      toggle: () => {},
+    },
+  };
+  const scanCtx = {
+    window: { isSecureContext: true, addEventListener: () => {} },
+    navigator: { mediaDevices: { getUserMedia: () => new Promise((r) => { resolveGum = r; }) } },
+    document: {
+      hidden: false,
+      addEventListener: () => {},
+      getElementById: (id) => (id === "scan-overlay" ? scanOverlay : id === "scan-video" ? { srcObject: null, play: async () => {} } : null),
+    },
+    setTimeout,
+    clearTimeout,
+    Promise,
+    String,
+    Number,
+    Boolean,
+    console,
+  };
+  vm.createContext(scanCtx);
+  vm.runInContext(scanSrc, scanCtx, { filename: "web/js/scan.js#bug09" });
+  const startP = scanCtx.startLiveCamera();
+  scanCtx.closePairingScan();
+  resolveGum({ getTracks: () => [fakeTrack] });
+  const okCam = await startP;
+  assert.equal(okCam, false);
+  assert.equal(tracksStopped, 1, "camera stream resolving after closePairingScan must immediately stop all tracks");
+
+  // 3. composer_extras.js stops getUserMedia tracks if cancelled while permission is pending
+  const compSrc = readWeb("js", "shared", "composer_extras.js");
+  let resolveMic;
+  let micStopped = 0;
+  let recorderCreated = false;
+  const compCtx = {
+    window: { showToast: () => {} },
+    navigator: { mediaDevices: { getUserMedia: () => new Promise((r) => { resolveMic = r; }) } },
+    MediaRecorder: class {
+      constructor() { recorderCreated = true; }
+      static isTypeSupported() { return true; }
+    },
+    document: {
+      readyState: "loading",
+      addEventListener: () => {},
+      getElementById: () => null,
+      querySelector: () => null,
+      createElement: () => ({ id: "", textContent: "", style: {} }),
+      head: { appendChild: () => {} },
+    },
+    Promise,
+    String,
+    Boolean,
+    console,
+  };
+  vm.runInNewContext(compSrc, compCtx, { filename: "web/js/shared/composer_extras.js#bug09" });
+  const recP = compCtx.window.MgyComposerExtras.startAudioClipRecording();
+  compCtx.window.MgyComposerExtras.stopAudioClipRecording(true);
+  resolveMic({ getTracks: () => [{ stop: () => { micStopped++; } }] });
+  await recP;
+  assert.equal(micStopped, 1, "cancelled audio clip recording must stop late getUserMedia tracks");
+  assert.equal(recorderCreated, false, "cancelled audio clip must not construct MediaRecorder");
+
+  // 4. hub_devices.js aborts add-node when user cancels 2nd prompt (returns null)
+  const hubSrc = readWeb("js", "shared", "hub_devices.js");
+  let hubPostCount = 0;
+  let promptIdx = 0;
+  const listenersBySel = new Map();
+  const makeBtnStub = (sel) => ({
+    addEventListener: (ev, fn) => { if (ev === "click") listenersBySel.set(sel, fn); },
+    querySelectorAll: () => [],
+    innerHTML: "",
+  });
+  const hubOverlay = {
+    id: "",
+    className: "",
+    innerHTML: "",
+    setAttribute: () => {},
+    addEventListener: () => {},
+    querySelector: (sel) => makeBtnStub(sel),
+    querySelectorAll: () => [],
+    remove: () => {},
+  };
+  const hubCtx = {
+    window: {
+      location: { origin: "http://127.0.0.1:9800" },
+      showToast: () => {},
+      MgyDialog: {
+        prompt: async () => {
+          promptIdx++;
+          return promptIdx === 1 ? "http://192.168.1.20:9800" : null;
+        },
+      },
+    },
+    location: { origin: "http://127.0.0.1:9800" },
+    document: {
+      readyState: "loading",
+      addEventListener: () => {},
+      getElementById: () => null,
+      querySelector: () => null,
+      head: { appendChild: () => {} },
+      body: { appendChild: () => {} },
+      createElement: () => hubOverlay,
+    },
+    localStorage: { getItem: () => "[]", setItem: () => {} },
+    fetch: async (u, opts) => {
+      if (String(u) === "/gateway/hub/nodes" && opts?.method === "POST") hubPostCount++;
+      return { ok: true, status: 200, json: async () => ({ enabled: true, nodes: [] }) };
+    },
+    URL,
+    URLSearchParams,
+    console,
+  };
+  vm.runInNewContext(hubSrc, hubCtx, { filename: "web/js/shared/hub_devices.js#bug09" });
+  await hubCtx.window.MgyHubDevices.openHostsAndHubModal();
+  const addNodeHandler = listenersBySel.get("#mgy-hub-add-node");
+  assert.ok(typeof addNodeHandler === "function");
+  await addNodeHandler();
+  assert.equal(hubPostCount, 0, "cancelling 2nd prompt in Add Node must abort without POSTing /gateway/hub/nodes");
+
+  // 5. Static/structural checks for revert_sheet, swarm, core, browser_alerts, and sw.js
+  assert.match(readWeb("js", "shared", "revert_sheet.js"), /const stillSameChat = typeof activeCascadeId === "undefined" \|\| activeCascadeId === cascadeId;/);
+  assert.match(readWeb("js", "swarm.js"), /const reqCascadeId = activeCascadeId;[\s\S]*?if \(reqCascadeId !== activeCascadeId\) return;/);
+  assert.match(readWeb("js", "core.js"), /const sameScopeNow = getActiveDraftScopeKey\(\) === targetScopeKey;/);
+  assert.match(readWeb("js", "shared", "browser_alerts.js"), /SAFE_ALERT_KINDS = new Set\(/);
+  assert.match(readWeb("js", "shared", "browser_alerts.js"), /if \(state\.dedupMap\.size > 128\)/);
+  assert.match(readWeb("sw.js"), /const safeAscii = valStr[\s\S]*?respHeaders\.set\(k, safeAscii\)/);
 });

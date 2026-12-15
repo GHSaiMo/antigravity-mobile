@@ -15,6 +15,7 @@ const PAIR_QR = {
   active: false,
   decoding: false,
   jsqrPromise: null,
+  seq: 0,
 };
 
 function canUseLiveCamera() {
@@ -73,6 +74,7 @@ function scanShowFallbackActions(show) {
 }
 
 function stopLiveCamera() {
+  PAIR_QR.seq = (PAIR_QR.seq || 0) + 1;
   PAIR_QR.active = false;
   if (PAIR_QR.timer) {
     clearTimeout(PAIR_QR.timer);
@@ -219,6 +221,12 @@ async function detectFrame(video, canvas, ctx) {
 async function startLiveCamera() {
   const video = document.getElementById("scan-video");
   if (!video) return false;
+  stopLiveCamera();
+  const mySeq = ++PAIR_QR.seq;
+  const isStale = () => {
+    const ov = document.getElementById("scan-overlay");
+    return mySeq !== PAIR_QR.seq || (ov && ov.classList.contains("hidden"));
+  };
   scanSetStatus("正在打开摄像头…");
   let stream;
   try {
@@ -227,8 +235,13 @@ async function startLiveCamera() {
       video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
     });
   } catch (err) {
+    if (isStale()) return false;
     const denied = err && (err.name === "NotAllowedError" || err.name === "SecurityError");
     scanSetStatus(denied ? "未授予摄像头权限，可以改用拍照识别。" : "无法打开摄像头，可以改用拍照识别。", true);
+    return false;
+  }
+  if (isStale()) {
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
     return false;
   }
   PAIR_QR.stream = stream;
@@ -237,11 +250,19 @@ async function startLiveCamera() {
   try {
     await video.play();
   } catch (_) {}
+  if (isStale() || !PAIR_QR.active) {
+    stopLiveCamera();
+    return false;
+  }
   try {
     await loadJsQR();
   } catch (err) {
     stopLiveCamera();
-    scanSetStatus(err.message, true);
+    if (!isStale()) scanSetStatus(err.message, true);
+    return false;
+  }
+  if (isStale() || !PAIR_QR.active) {
+    stopLiveCamera();
     return false;
   }
   if ("BarcodeDetector" in window) {

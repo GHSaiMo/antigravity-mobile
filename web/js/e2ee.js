@@ -21,6 +21,8 @@
   const LS_BEARER = "agy_e2ee_bearer";
   const LS_PORTAL = "agy_e2ee_portal";
   const LS_PORTAL_SYNCED = "agy_e2ee_portal_synced";
+  const LS_PINNED_PUB = "agy_e2ee_pinned_pub";
+  const LS_LEGACY_GW_PUB = "agy_e2ee_gw_pub";
   const LS_E2EE_REQUIRED = "mgy_e2ee_required_origin";
   const SS_PORTAL_SSO_TRIED = "mgy_portal_sso_tried";
   const SS_PORTAL_SYNC_TRIED = "mgy_portal_sync_tried";
@@ -428,11 +430,31 @@
     } catch (_) {}
   }
 
-  function saveStoredCreds(deviceId, keyB64, bearer) {
+  function getPinnedPub() {
+    try {
+      const p = (localStorage.getItem(LS_PINNED_PUB) || localStorage.getItem(LS_LEGACY_GW_PUB) || "").trim();
+      return p;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function savePinnedPub(pub) {
+    const clean = typeof pub === "string" ? pub.trim() : "";
+    if (!clean) return;
+    try {
+      localStorage.setItem(LS_PINNED_PUB, clean);
+    } catch (_) {}
+  }
+
+  function saveStoredCreds(deviceId, keyB64, bearer, gatewayPub) {
     try {
       localStorage.setItem(LS_DEVICE_ID, deviceId);
       localStorage.setItem(LS_KEY_B64, keyB64);
       if (bearer) localStorage.setItem(LS_BEARER, bearer);
+      if (typeof gatewayPub === "string" && gatewayPub.trim()) {
+        localStorage.setItem(LS_PINNED_PUB, gatewayPub.trim());
+      }
       cachedAesKey = null;
       cachedAesKeyB64 = null;
     } catch (_) {}
@@ -465,6 +487,8 @@
       localStorage.removeItem(LS_BEARER);
       localStorage.removeItem(LS_PORTAL_SYNCED);
       localStorage.removeItem(LS_PORTAL);
+      localStorage.removeItem(LS_PINNED_PUB);
+      localStorage.removeItem(LS_LEGACY_GW_PUB);
       sessionStorage.removeItem(SS_PORTAL_SYNC_TRIED);
       cachedAesKey = null;
       cachedAesKeyB64 = null;
@@ -535,6 +559,25 @@
     return sid ? ("https://" + sid + ".multigravity.app") : "";
   }
 
+  function isTrustedReauthReferrer(sid) {
+    try {
+      const ref = (typeof document !== "undefined" && typeof document.referrer === "string")
+        ? document.referrer.trim()
+        : "";
+      if (!ref) return false;
+      const u = new URL(ref);
+      if (u.origin === window.location.origin) return true;
+      if (!sid || u.protocol !== "https:" || u.port) return false;
+      const refRelaySid = extractOfficialRelaySID(u.hostname);
+      if (refRelaySid && refRelaySid === sid) return true;
+      const portalMatch = OFFICIAL_PORTAL_ORIGIN_RE.exec(u.origin.toLowerCase());
+      if (portalMatch && portalMatch[1] === sid) return true;
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // Synchronously import cross-node E2EE credential handoff from URL #fragment (never sent over HTTP)
   (function absorbHandoffFragment() {
     if (!isRelayOrigin()) return;
@@ -546,6 +589,10 @@
       history.replaceState(null, "", window.location.pathname + window.location.search);
     } catch (_) {}
     if (!encoded) return;
+    try {
+      const qs = new URLSearchParams(window.location.search || "");
+      if (qs.get("reauth") === "1") return;
+    } catch (_) {}
     try {
       const currentSid = extractRelaySID();
       if (!currentSid) return;
@@ -561,6 +608,7 @@
       if (!isValidKeyB64(parsed.k)) {
         return;
       }
+      const parsedGwPub = typeof parsed.g === "string" ? parsed.g.trim() : "";
       const existing = getStoredCreds();
       if (existing && isValidKeyB64(existing.keyB64)) {
         if (
@@ -569,11 +617,14 @@
           parsed.k === existing.keyB64 &&
           parsed.b === existing.bearer
         ) {
+          if (parsedGwPub && !getPinnedPub()) {
+            savePinnedPub(parsedGwPub);
+          }
           try { localStorage.setItem(LS_PORTAL_SYNCED, existing.deviceId); } catch (_) {}
         }
         return;
       }
-      saveStoredCreds(parsed.d, parsed.k, parsed.b);
+      saveStoredCreds(parsed.d, parsed.k, parsed.b, parsedGwPub);
       if (typeof parsed.p === "string") {
         const portalMatch = OFFICIAL_PORTAL_ORIGIN_RE.exec(parsed.p.trim());
         if (portalMatch && portalMatch[1] === currentSid) {
@@ -623,13 +674,16 @@
       return false;
     }
     const sid = extractRelaySID();
-    const payload = JSON.stringify({
+    const pinnedPub = getPinnedPub();
+    const handoffObj = {
       d: creds.deviceId,
       k: creds.keyB64,
       b: creds.bearer,
       s: sid,
       p: portal,
-    });
+    };
+    if (pinnedPub) handoffObj.g = pinnedPub;
+    const payload = JSON.stringify(handoffObj);
     const hash = "#mgy_handoff=" + b64UrlEncode(enc.encode(payload));
     window.location.replace(portal + "/?next=" + encodeURIComponent(buildCleanNextURL()) + hash);
     return true;
@@ -640,7 +694,9 @@
     try {
       const qs = new URLSearchParams(window.location.search || "");
       if (qs.get("reauth") === "1") {
-        clearStoredCreds();
+        if (isTrustedReauthReferrer(extractOfficialRelaySID())) {
+          clearStoredCreds();
+        }
         qs.delete("reauth");
         const cleanSearch = qs.toString() ? ("?" + qs.toString()) : "";
         try { history.replaceState(null, "", window.location.pathname + cleanSearch); } catch (_) {}
@@ -703,6 +759,7 @@
           origins.push(safeOrigin);
         }
         if (!origins.length) return false;
+        const pinnedPub = getPinnedPub();
         const probe = async (origin) => {
           const ctrl = new AbortController();
           const timer = setTimeout(() => ctrl.abort(), 4000);
@@ -716,33 +773,46 @@
             if (!r.ok) throw new Error("status");
             const j = await r.json();
             if (!j || j.status !== "ok") throw new Error("not ok");
-            return origin;
+            const peerPub = typeof j.e2ee_pub === "string" ? j.e2ee_pub.trim() : "";
+            if (pinnedPub && (!peerPub || !publicKeysEqual(peerPub, pinnedPub))) {
+              throw new Error("pubkey_mismatch");
+            }
+            return { origin, peerPub };
           } finally {
             clearTimeout(timer);
           }
         };
-        const liveOrigin = await Promise.any(origins.map(probe));
-        const safeLiveOrigin = validateNextRelayURL(liveOrigin, sid);
+        const liveResult = await Promise.any(origins.map(probe));
+        const safeLiveOrigin = validateNextRelayURL(liveResult && liveResult.origin, sid);
         if (!safeLiveOrigin) return false;
         const creds = getStoredCreds();
-        let hash = "";
+        let portal = "";
+        try { portal = (localStorage.getItem(LS_PORTAL) || "").trim(); } catch (_) {}
+        const portalMatch = OFFICIAL_PORTAL_ORIGIN_RE.exec(portal);
+        const safePortal = (portalMatch && portalMatch[1] === sid)
+          ? portal
+          : ("https://" + sid + ".multigravity.app");
+        const targetURL = safeLiveOrigin + window.location.pathname + window.location.search;
         if (creds && creds.bearer) {
-          let portal = "";
-          try { portal = (localStorage.getItem(LS_PORTAL) || "").trim(); } catch (_) {}
-          const portalMatch = OFFICIAL_PORTAL_ORIGIN_RE.exec(portal);
-          const safePortal = (portalMatch && portalMatch[1] === sid)
-            ? portal
-            : ("https://" + sid + ".multigravity.app");
-          const payload = JSON.stringify({
-            d: creds.deviceId,
-            k: creds.keyB64,
-            b: creds.bearer,
-            s: sid,
-            p: safePortal,
-          });
-          hash = "#mgy_handoff=" + b64UrlEncode(enc.encode(payload));
+          if (pinnedPub && liveResult.peerPub && publicKeysEqual(liveResult.peerPub, pinnedPub)) {
+            const payload = JSON.stringify({
+              d: creds.deviceId,
+              k: creds.keyB64,
+              b: creds.bearer,
+              s: sid,
+              p: safePortal,
+              g: pinnedPub,
+            });
+            const hash = "#mgy_handoff=" + b64UrlEncode(enc.encode(payload));
+            window.location.replace(targetURL + hash);
+            return true;
+          }
+          // Fail closed when gateway pubkey is not pinned: never forward E2EE credentials
+          // in #mgy_handoff= directly to an unverified peer origin; bounce through portal.
+          window.location.replace(safePortal + "/?next=" + encodeURIComponent(targetURL));
+          return true;
         }
-        window.location.replace(safeLiveOrigin + window.location.pathname + window.location.search + hash);
+        window.location.replace(targetURL);
         return true;
       } catch (_) {
         return false;
@@ -877,7 +947,12 @@
         saltBytes,
         enc.encode("mgy-e2ee-device-v1:" + bodyObj.device_id)
       );
-      saveStoredCreds(bodyObj.device_id, b64UrlEncode(devKeyRaw), bodyObj.device_token || "");
+      saveStoredCreds(
+        bodyObj.device_id,
+        b64UrlEncode(devKeyRaw),
+        bodyObj.device_token || "",
+        bodyObj.e2ee_gateway_pub
+      );
     }
 
     return new Response(JSON.stringify(bodyObj), {
@@ -1400,6 +1475,7 @@
 
       this._creds = creds;
       this._aesPromise = getActiveAesKey(creds.keyB64);
+      this._aesPromise.catch(() => {});
       this._pendingSends = [];
       this._useSeq = serverCaps.has(CAP_WS_SEQ1);
       this._c2sSeq = 0;
@@ -1941,6 +2017,7 @@
           ws.onopen = () => {
             opened = true;
             this.sock = ws;
+            if (this.sockPromise === p) this.sockPromise = null;
             resolve(ws);
           };
           ws.onmessage = (ev) => {

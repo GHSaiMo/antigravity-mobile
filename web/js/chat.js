@@ -2377,6 +2377,7 @@ async function loadEarlierSteps(cascadeId) {
     const isRunning = isCascadeRunning(cascadeId);
     renderMessages(mergedSteps, isRunning, { preserveScrollOnPrepend: true });
     const restoreAnchor = () => {
+      if (activeCascadeId !== cascadeId) return;
       const anchoredEl = anchorSelector ? streamEl.querySelector(anchorSelector) : null;
       if (anchoredEl) {
         const diff = anchoredEl.getBoundingClientRect().top - anchorPrevTop;
@@ -2396,10 +2397,12 @@ async function loadEarlierSteps(cascadeId) {
     requestAnimationFrame(restoreAnchor);
   } catch (err) {
     setStepsWindowState(cascadeId, { loading: false });
-    updateLoadEarlierStepsBanner(streamEl, cascadeId);
-    if (typeof showToast === "function") {
-      const msg = typeof t === "function" ? t("加载更早步骤失败") : "加载更早步骤失败";
-      showToast(`${msg}: ${err?.message || ""}`, 2800);
+    if (activeCascadeId === cascadeId) {
+      updateLoadEarlierStepsBanner(streamEl, cascadeId);
+      if (typeof showToast === "function") {
+        const msg = typeof t === "function" ? t("加载更早步骤失败") : "加载更早步骤失败";
+        showToast(`${msg}: ${err?.message || ""}`, 2800);
+      }
     }
   }
 }
@@ -2424,6 +2427,7 @@ function buildLoadEarlierStepsBannerEl(cascadeId) {
 
 function updateLoadEarlierStepsBanner(streamEl, cascadeId) {
   if (!streamEl) return;
+  if (typeof activeCascadeId !== "undefined" && activeCascadeId && cascadeId && activeCascadeId !== cascadeId) return;
   const existing = streamEl.querySelector("#load-earlier-steps-banner");
   const win = getStepsWindowState(cascadeId);
   if (!win || !win.hasMore || win.loadedOffset <= 0) {
@@ -7062,16 +7066,17 @@ const RunningTasksManager = {
       const rawCmd = task.commandLine || (typeof t === "function" ? t("运行中...") : "运行中...");
       const cmd = escapeHtml(rawCmd);
       const idEsc = escapeHtml(task.id || "");
+      const stepNum = Number(task.stepIndex) || 0;
       return `
-        <div class="task-item-row" data-id="${idEsc}" data-step="${task.stepIndex}">
+        <div class="task-item-row" data-id="${idEsc}" data-step="${stepNum}">
           <div class="task-item-body">
             <span class="task-item-desc">${desc}</span>
             <span class="task-item-cmd" data-action="copy-task-command" data-cmd="${cmd}" title="点击复制命令: ${cmd}">${cmd}</span>
           </div>
           <div class="p3-btn-group">
-            <button type="button" class="p3-mini-btn" data-action="send-task-to-background" data-step="${task.stepIndex}" title="转入后台">转后台</button>
+            <button type="button" class="p3-mini-btn" data-action="send-task-to-background" data-step="${stepNum}" title="转入后台">转后台</button>
             <button type="button" class="p3-mini-btn" data-action="open-tools-board" data-tab="tasks" title="交互终端">终端</button>
-            <button class="task-stop-btn" data-action="stop-task" data-step="${task.stepIndex}" data-id="${idEsc}" title="终止任务" aria-label="终止任务">
+            <button class="task-stop-btn" data-action="stop-task" data-step="${stepNum}" data-id="${idEsc}" title="终止任务" aria-label="终止任务">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 -960 960 960" fill="currentColor">
                 <path d="M330-330H630V-630H330v300ZM480.07-100q-78.84,0-148.2-29.92T211.18-211.13T129.93-331.76T100-479.93t29.92-148.2t81.21-120.68t120.63-81.25T479.93-860t148.2,29.92t120.68,81.21t81.25,120.63T860-480.07t-29.92,148.2T748.87-211.18T628.24-129.93T480.07-100ZM480-160q134,0 227-93t93-227T707-707T480-800T253-707T160-480t93,227t227,93Zm0-320Z"></path>
               </svg>
@@ -10348,13 +10353,13 @@ function renderAuditSheetContent(meter) {
       const barSegs = cats
         .filter((c) => (Number(c.percent) || 0) > 0.2)
         .map((c) => {
-          const meta = catMeta[c.key] || { color: "#8e8e93", label: c.key };
+          const meta = Object.prototype.hasOwnProperty.call(catMeta, c.key) ? catMeta[c.key] : { color: "#8e8e93", label: c.key };
           return `<span class="audit-breakdown-seg" style="flex:${Math.max(1.5, Number(c.percent) || 0)};background:${meta.color};"></span>`;
         })
         .join("");
       const catRows = cats
         .map((c) => {
-          const meta = catMeta[c.key] || { color: "#8e8e93", label: c.key };
+          const meta = Object.prototype.hasOwnProperty.call(catMeta, c.key) ? catMeta[c.key] : { color: "#8e8e93", label: c.key };
           return `
             <div class="audit-breakdown-cat-row">
               <span class="audit-cat-dot" style="background:${meta.color};"></span>

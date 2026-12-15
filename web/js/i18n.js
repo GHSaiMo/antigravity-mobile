@@ -709,7 +709,8 @@
       return dict[text];
     }
     if (dict && Object.prototype.hasOwnProperty.call(dict, trimmed)) {
-      return text.replace(trimmed, dict[trimmed]);
+      const repl = dict[trimmed];
+      return text.replace(trimmed, () => repl);
     }
     const candidateRules = hasCjk ? rules : nonCjkRules;
     if (candidateRules && candidateRules.length > 0) {
@@ -718,7 +719,8 @@
         const re = Array.isArray(rule) ? rule[0] : rule?.regex;
         const repl = Array.isArray(rule) ? rule[1] : rule?.replace;
         if (re && re.test(trimmed)) {
-          return text.replace(trimmed, trimmed.replace(re, repl));
+          const rendered = trimmed.replace(re, repl);
+          return text.replace(trimmed, () => rendered);
         }
       }
     }
@@ -789,7 +791,9 @@
     let res = translateText(text);
     if (params && typeof params === "object") {
       for (const k of Object.keys(params)) {
-        res = res.replace(new RegExp(`\\{${k}\\}`, "g"), params[k]);
+        const escapedKey = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const val = params[k] === undefined || params[k] === null ? "" : String(params[k]);
+        res = res.replace(new RegExp(`\\{${escapedKey}\\}`, "g"), () => val);
       }
     }
     return res;
@@ -939,29 +943,30 @@
         return;
       }
       // 1. Explicit data-i18n attributes (honor explicit opt-in even on .monospaced inputs unless data-i18n-skip is set)
+      const dictLookup = (d, k) => (d && Object.prototype.hasOwnProperty.call(d, k) ? d[k] : undefined);
       const applyExplicitAttrs = (el) => {
         if (!el || isInsideExplicitSkip(el)) return;
         const key = el.getAttribute("data-i18n");
         if (key) {
           if (!el._i18nRawText) el._i18nRawText = key;
-          el.textContent = isSourceLang ? el._i18nRawText : (dict[key] || (activeLang === "zh-Hant" ? translateText(el._i18nRawText) : (enDict[key] || translateText(el._i18nRawText))));
+          el.textContent = isSourceLang ? el._i18nRawText : (dictLookup(dict, key) || (activeLang === "zh-Hant" ? translateText(el._i18nRawText) : (dictLookup(enDict, key) || translateText(el._i18nRawText))));
         }
         const phKey = el.getAttribute("data-i18n-placeholder");
         if (phKey) {
           if (!el._i18nRawPh) el._i18nRawPh = el.placeholder || phKey;
-          const nextPh = isSourceLang ? el._i18nRawPh : (dict[phKey] || (activeLang === "zh-Hant" ? translateText(el._i18nRawPh) : (enDict[phKey] || translateText(el._i18nRawPh))));
+          const nextPh = isSourceLang ? el._i18nRawPh : (dictLookup(dict, phKey) || (activeLang === "zh-Hant" ? translateText(el._i18nRawPh) : (dictLookup(enDict, phKey) || translateText(el._i18nRawPh))));
           el.placeholder = nextPh;
           if (typeof el.setAttribute === "function") el.setAttribute("placeholder", nextPh);
         }
         const titleKey = el.getAttribute("data-i18n-title");
         if (titleKey) {
           if (!el._i18nRawTitle) el._i18nRawTitle = el.title || titleKey;
-          el.title = isSourceLang ? el._i18nRawTitle : (dict[titleKey] || (activeLang === "zh-Hant" ? translateText(el._i18nRawTitle) : (enDict[titleKey] || translateText(el._i18nRawTitle))));
+          el.title = isSourceLang ? el._i18nRawTitle : (dictLookup(dict, titleKey) || (activeLang === "zh-Hant" ? translateText(el._i18nRawTitle) : (dictLookup(enDict, titleKey) || translateText(el._i18nRawTitle))));
         }
         const ariaKey = el.getAttribute("data-i18n-aria");
         if (ariaKey) {
           if (!el._i18nRawAria) el._i18nRawAria = el.getAttribute("aria-label") || ariaKey;
-          el.setAttribute("aria-label", isSourceLang ? el._i18nRawAria : (dict[ariaKey] || (activeLang === "zh-Hant" ? translateText(el._i18nRawAria) : (enDict[ariaKey] || translateText(el._i18nRawAria)))));
+          el.setAttribute("aria-label", isSourceLang ? el._i18nRawAria : (dictLookup(dict, ariaKey) || (activeLang === "zh-Hant" ? translateText(el._i18nRawAria) : (dictLookup(enDict, ariaKey) || translateText(el._i18nRawAria)))));
         }
       };
       if (root !== document && root.nodeType === Node.ELEMENT_NODE) {

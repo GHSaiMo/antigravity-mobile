@@ -264,9 +264,10 @@ const SwarmManager = (() => {
   async function fetchSnapshot(incremental = false) {
     if (!activeCascadeId || document.visibilityState !== "visible") return;
     if (fetchingSnapshot) return;
+    const reqCascadeId = activeCascadeId;
     fetchingSnapshot = true;
     try {
-      const params = new URLSearchParams({ cascadeId: activeCascadeId });
+      const params = new URLSearchParams({ cascadeId: reqCascadeId });
       const hasSnapshot = Boolean(incremental && swarmSnapshot);
       const existingMsgs = hasSnapshot && Array.isArray(swarmSnapshot.messages) ? swarmSnapshot.messages : [];
       const latestSeq = existingMsgs.length > 0 ? (existingMsgs[existingMsgs.length - 1]?.seq || 0) : 0;
@@ -278,16 +279,18 @@ const SwarmManager = (() => {
       const headers = {};
       if (hasSnapshot && lastETag) headers["If-None-Match"] = lastETag;
       const res = await fetch(`/gateway/swarm?${params.toString()}`, { headers });
+      if (reqCascadeId !== activeCascadeId) return;
       if (res.status === 304) {
         consecutiveFailures = 0;
         updateModalHeader();
         return;
       }
       if (res.ok) {
-        consecutiveFailures = 0;
         const incoming = await res.json();
+        if (reqCascadeId !== activeCascadeId) return;
+        consecutiveFailures = 0;
         lastETag = res.headers.get("ETag") || incoming.etag || lastETag;
-        if (hasSnapshot && latestSeq > 0) {
+        if (hasSnapshot && swarmSnapshot && latestSeq > 0) {
           const { messages: mergedMsgs, trimmed, totalMerged } = mergeSwarmMessages(existingMsgs, incoming.messages);
           swarmSnapshot = {
             ...incoming,
@@ -306,8 +309,10 @@ const SwarmManager = (() => {
         updateModalHeader();
       }
     } catch (err) {
-      consecutiveFailures++;
-      updateModalHeader();
+      if (reqCascadeId === activeCascadeId) {
+        consecutiveFailures++;
+        updateModalHeader();
+      }
       console.warn("[Swarm] Failed to fetch snapshot:", err);
     } finally {
       fetchingSnapshot = false;
@@ -316,19 +321,22 @@ const SwarmManager = (() => {
 
   async function loadEarlierMessages() {
     if (!activeCascadeId || !swarmSnapshot || loadingEarlier || !swarmSnapshot.hasMoreBefore) return;
+    const reqCascadeId = activeCascadeId;
     const oldest = swarmSnapshot.oldestSeq || (swarmSnapshot.messages?.[0]?.seq || 0);
     if (!oldest) return;
     loadingEarlier = true;
     renderCurrentTab();
     try {
       const params = new URLSearchParams({
-        cascadeId: activeCascadeId,
+        cascadeId: reqCascadeId,
         beforeSeq: String(oldest),
         limit: String(SWARM_PAGE_SIZE),
       });
       const res = await fetch(`/gateway/swarm?${params.toString()}`);
+      if (reqCascadeId !== activeCascadeId || !swarmSnapshot) return;
       if (res.ok) {
         const older = await res.json();
+        if (reqCascadeId !== activeCascadeId || !swarmSnapshot) return;
         const { messages: mergedMsgs, trimmed, totalMerged } = mergeSwarmMessages(older.messages, swarmSnapshot.messages);
         swarmSnapshot = {
           ...swarmSnapshot,
@@ -342,7 +350,7 @@ const SwarmManager = (() => {
       console.warn("[Swarm] Failed to load earlier messages:", err);
     } finally {
       loadingEarlier = false;
-      renderCurrentTab();
+      if (reqCascadeId === activeCascadeId) renderCurrentTab();
     }
   }
 

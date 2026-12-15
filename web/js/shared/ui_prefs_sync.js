@@ -156,7 +156,8 @@
         }
       }
       if (typeof remote.groupByWorkspace === "boolean") {
-        const curGrp = (localStorage.getItem("mgy_group_by_workspace") !== "0");
+        let curGrp = true;
+        try { curGrp = (localStorage.getItem("mgy_group_by_workspace") !== "0"); } catch (_) {}
         if (curGrp !== remote.groupByWorkspace && typeof window.setGroupByWorkspace === "function") {
           window.setGroupByWorkspace(remote.groupByWorkspace, { skipGatewaySync: true });
         } else {
@@ -203,7 +204,9 @@
       }
       if (typeof remote.appLanguage === "string" && remote.appLanguage) {
         const nextLang = normalizeAppLanguage(remote.appLanguage);
-        const curLang = normalizeAppLanguage(window.I18n?.getPreference?.() || localStorage.getItem("antigravity_language") || "system");
+        let storedLang = "system";
+        try { storedLang = localStorage.getItem("antigravity_language") || "system"; } catch (_) {}
+        const curLang = normalizeAppLanguage(window.I18n?.getPreference?.() || storedLang);
         // Never asymmetrically wipe Desktop Web's shared mgy_lang cookie when remote appLanguage is "system".
         if (curLang !== nextLang && typeof window.I18n?.setLanguage === "function") {
           window.I18n.setLanguage(nextLang, { fromRemoteSync: true, skipCookie: nextLang === "system" });

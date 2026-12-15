@@ -228,17 +228,19 @@
   }
 
   async function ensureChapters() {
-    if (!state.cascadeId || state.turns.length < 3) return [];
-    const sig = `${state.cascadeId}:${state.turns.length}`;
-    const cached = state.chaptersByCascade.get(state.cascadeId);
+    const targetCid = state.cascadeId;
+    if (!targetCid || state.turns.length < 3) return [];
+    const sig = `${targetCid}:${state.turns.length}`;
+    const cached = state.chaptersByCascade.get(targetCid);
     if (cached && cached.sig === sig) return cached.chapters;
     if (state.chaptersLoading) return cached?.chapters || [];
     state.chaptersLoading = true;
     try {
-      const chunkSize = state.turns.length >= 12 ? 5 : 3;
+      const turnsSnapshot = state.turns.slice();
+      const chunkSize = turnsSnapshot.length >= 12 ? 5 : 3;
       const ranges = [];
-      for (let i = 0; i < state.turns.length; i += chunkSize) {
-        const slice = state.turns.slice(i, i + chunkSize);
+      for (let i = 0; i < turnsSnapshot.length; i += chunkSize) {
+        const slice = turnsSnapshot.slice(i, i + chunkSize);
         const startStep = slice[0].stepIndex;
         const endStep = slice[slice.length - 1].stepIndex;
         if (startStep >= 0 && endStep >= 0) {
@@ -251,7 +253,7 @@
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          cascadeId: state.cascadeId,
+          cascadeId: targetCid,
           ranges: ranges.map((r) => ({ startStepIndex: r.startStepIndex, endStepIndex: r.endStepIndex })),
         }),
       });
@@ -263,8 +265,13 @@
         const title = typeof ch === "string" ? ch : (ch?.title || ch?.chapterTitle || "");
         return { ...r, title: String(title || "").trim() };
       }).filter((c) => c.title);
-      state.chaptersByCascade.set(state.cascadeId, { sig, chapters });
-      return chapters;
+      if (state.chaptersByCascade.has(targetCid)) state.chaptersByCascade.delete(targetCid);
+      state.chaptersByCascade.set(targetCid, { sig, chapters });
+      if (state.chaptersByCascade.size > 32) {
+        const oldestKey = state.chaptersByCascade.keys().next().value;
+        if (oldestKey && oldestKey !== targetCid) state.chaptersByCascade.delete(oldestKey);
+      }
+      return state.cascadeId === targetCid ? chapters : [];
     } catch (_) {
       return [];
     } finally {

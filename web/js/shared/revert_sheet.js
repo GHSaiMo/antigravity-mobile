@@ -260,6 +260,11 @@
           currentTrajectories[cascadeId].status = "CASCADE_RUN_STATUS_IDLE";
           currentTrajectories[cascadeId].needsInput = false;
         }
+        const stillSameChat = typeof activeCascadeId === "undefined" || activeCascadeId === cascadeId;
+        if (!stillSameChat) {
+          window.showToast?.(_t("已撤回到该轮对话"));
+          return;
+        }
         pruneRevertedDomRows(stepNum);
 
         if (resend && editedText && typeof window.sendMessage === "function") {
@@ -273,11 +278,13 @@
             window.showToast?.(_t("已撤回并重发"));
             return;
           }
-          // Revert succeeded but resend failed: preserve edited text safely in composer + roaming draft
-          restorePromptToComposer(cascadeId, editedText, { overwrite: true, focus: true });
-          window.showToast?.(_t("已撤回但重发失败，新内容已保留在输入框"), 3200);
-          if (typeof window.connectStreamWs === "function") {
-            window.connectStreamWs(cascadeId, { forceFresh: true });
+          if (typeof activeCascadeId === "undefined" || activeCascadeId === cascadeId) {
+            // Revert succeeded but resend failed: preserve edited text safely in composer + roaming draft
+            restorePromptToComposer(cascadeId, editedText, { overwrite: true, focus: true });
+            window.showToast?.(_t("已撤回但重发失败，新内容已保留在输入框"), 3200);
+            if (typeof window.connectStreamWs === "function") {
+              window.connectStreamWs(cascadeId, { forceFresh: true });
+            }
           }
           return;
         }

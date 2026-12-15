@@ -145,24 +145,31 @@ function renderGitSheet() {
     <button type="button" class="git-link" data-git="delegate" ${gitState.working ? "disabled" : ""}>让 Agent 写提交信息并提交</button>`;
 }
 
+let gitStatusReqSeq = 0;
+
 async function refreshGitStatus() {
   if (!activeCascadeId) return;
   const id = activeCascadeId;
+  const reqSeq = ++gitStatusReqSeq;
   gitState.loading = true;
   gitState.error = "";
   renderGitSheet();
   try {
     const st = await postGatewayJson("/gateway/git/status", { cascadeId: id });
-    if (id !== activeCascadeId) return;
+    if (reqSeq !== gitStatusReqSeq || id !== activeCascadeId) return;
     gitState.status = st;
     // 刷新后丢弃已不存在的文件的取消勾选状态
     const paths = new Set((st.files || []).map((f) => f.path));
     gitState.unchecked = new Set([...gitState.unchecked].filter((p) => paths.has(p)));
   } catch (err) {
+    if (reqSeq !== gitStatusReqSeq || id !== activeCascadeId) return;
     gitState.error = err.message || "读取 Git 状态失败";
+  } finally {
+    if (reqSeq === gitStatusReqSeq) {
+      gitState.loading = false;
+      if (id === activeCascadeId) renderGitSheet();
+    }
   }
-  gitState.loading = false;
-  renderGitSheet();
 }
 
 function openGitSheet() {

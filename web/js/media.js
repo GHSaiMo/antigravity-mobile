@@ -2399,6 +2399,17 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
     }
     if (!sourceFrame) return;
 
+    if (typeof navigator !== "undefined" && navigator.userActivation && typeof navigator.userActivation.isActive === "boolean" && !navigator.userActivation.isActive) {
+      return;
+    }
+
+    const parentCard = typeof sourceFrame.closest === "function" ? sourceFrame.closest(".agent-embed-card") : null;
+    const cardCascadeId = parentCard ? String(parentCard.getAttribute("data-cascade-id") || "").trim() : "";
+    const curCascadeId = typeof activeCascadeId !== "undefined" ? String(activeCascadeId || "").trim() : "";
+    if (cardCascadeId && curCascadeId && cardCascadeId !== curCascadeId) {
+      return;
+    }
+
     const raw = typeof e.data.text === "string" ? e.data.text : "";
     const text = raw.replace(/\r\n/g, "\n").trim();
     if (!text || text.length > 4000) return;
@@ -2656,6 +2667,7 @@ window.loadAgentEmbedContent = function(cardOrId, src, forceRefresh = false) {
     window.renderSandboxedHtmlInFrame(frame, themedHtml);
   };
 
+  const loadSeq = (card.__mgyEmbedLoadSeq = (card.__mgyEmbedLoadSeq || 0) + 1);
   const cascadeId = card.getAttribute("data-cascade-id") || (typeof activeCascadeId !== "undefined" && activeCascadeId ? activeCascadeId : "");
   const cacheKey = `${cascadeId}|${src}`;
 
@@ -2704,11 +2716,11 @@ window.loadAgentEmbedContent = function(cardOrId, src, forceRefresh = false) {
         if (oldestKey !== undefined) agentEmbedContentCache.delete(oldestKey);
       }
       agentEmbedContentCache.set(cacheKey, { content, mcpCtx, ts: Date.now() });
-      if (!card.isConnected) return;
+      if (!card.isConnected || card.__mgyEmbedLoadSeq !== loadSeq) return;
       applyRawHtml(content, mcpCtx);
     })
     .catch(err => {
-      if (!card.isConnected) return;
+      if (!card.isConnected || card.__mgyEmbedLoadSeq !== loadSeq) return;
       window.renderSandboxedHtmlInFrame(frame, `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body><div style="padding:20px;color:#ef4444;font-family:sans-serif;font-size:12px;">${escapeHtml(_mdT(`加载交互组件失败: ${err.message}`))}</div></body></html>`);
     });
 };
@@ -5240,7 +5252,8 @@ function sanitizeSvgStyleDeclarations(cssText) {
     .replace(/</g, "\\3c ");
 }
 
-function scopeSvgCssBlock(cssText, scopeId) {
+function scopeSvgCssBlock(cssText, scopeId, _depth = 0) {
+  if (_depth > 12) return "";
   const cleaned = sanitizeSvgStyleDeclarations(cssText);
   if (!scopeId) return cleaned;
   const prefix = `#${scopeId}`;
@@ -5349,7 +5362,7 @@ function scopeSvgCssBlock(cssText, scopeId) {
     if (lowerHeader.startsWith("@keyframes") || lowerHeader.startsWith("@-webkit-keyframes")) {
       out += `${header}{${body}}`;
     } else if (lowerHeader.startsWith("@media") || lowerHeader.startsWith("@supports")) {
-      out += `${header}{${scopeSvgCssBlock(body, scopeId)}}`;
+      out += `${header}{${scopeSvgCssBlock(body, scopeId, _depth + 1)}}`;
     } else if (lowerHeader.startsWith("@")) {
       continue;
     } else {

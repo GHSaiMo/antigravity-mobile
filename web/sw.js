@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v200";
+const CACHE_NAME = "antigravity-mobile-v201";
 const ASSETS = [
   "/index.html",
   "/style.css?v=124",
@@ -15,42 +15,42 @@ const ASSETS = [
   "/js/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
   "/js/boot.js?v=20",
   "/js/embed_sandbox.html?v=3",
-  "/js/i18n.js?v=61",
+  "/js/i18n.js?v=62",
   "/js/shared/mgy_dialog.js?v=5",
   "/js/shared/text_interactions.js?v=3",
-  "/js/shared/browser_alerts.js?v=5",
+  "/js/shared/browser_alerts.js?v=6",
   "/js/shared/events_bus.js?v=1",
-  "/js/shared/turn_outline.js?v=6",
-  "/js/shared/revert_sheet.js?v=5",
+  "/js/shared/turn_outline.js?v=7",
+  "/js/shared/revert_sheet.js?v=6",
   "/js/shared/ai_assist_extras.js?v=7",
   "/js/shared/share_card.js?v=5",
-  "/js/shared/composer_extras.js?v=2",
+  "/js/shared/composer_extras.js?v=3",
   "/js/shared/power_ux.js?v=4",
-  "/js/shared/hub_devices.js?v=6",
-  "/js/shared/ui_prefs_sync.js?v=13",
+  "/js/shared/hub_devices.js?v=7",
+  "/js/shared/ui_prefs_sync.js?v=14",
   "/js/shared/drafts_sync.js?v=7",
-  "/js/e2ee.js?v=15",
+  "/js/e2ee.js?v=16",
   "/js/error_diagnostics.js?v=14",
-  "/js/core.js?v=72",
+  "/js/core.js?v=73",
   "/js/nav.js?v=90",
   "/js/wechat_archive.js?v=4",
-  "/js/chat.js?v=85",
-  "/js/actions.js?v=71",
-  "/js/media.js?v=60",
+  "/js/chat.js?v=86",
+  "/js/actions.js?v=72",
+  "/js/media.js?v=61",
   "/js/cockpit.js?v=66",
-  "/js/scan.js?v=3",
+  "/js/scan.js?v=4",
   "/js/msgmenu.js?v=15",
   "/js/slash.js?v=11",
   "/js/workflows.js?v=5",
-  "/js/changes.js?v=4",
-  "/js/git.js?v=17",
+  "/js/changes.js?v=5",
+  "/js/git.js?v=18",
   "/js/models.js?v=9",
   "/js/subagents.js?v=8",
-  "/js/swarm.js?v=16",
+  "/js/swarm.js?v=17",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=37",
-  "/js/v233.js?v=29",
-  "/js/phase4.js?v=12",
+  "/js/phase3.js?v=38",
+  "/js/v233.js?v=30",
+  "/js/phase4.js?v=13",
   "/js/push_channels.js?v=8",
   "/js/init.js?v=98",
   "/favicon.ico?v=4",
@@ -382,7 +382,17 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
     for (const [k, v] of Object.entries(decodedHeaders)) {
       const lower = k.toLowerCase();
       if (lower === "set-cookie" || lower === "content-length" || lower === "transfer-encoding") continue;
-      try { respHeaders.set(k, String(v)); } catch (_) {}
+      const valStr = String(v);
+      try {
+        respHeaders.set(k, valStr);
+      } catch (_) {
+        try {
+          const safeAscii = valStr
+            .replace(/[\r\n\u0000]/g, "")
+            .replace(/[^\x20-\x7e\t]/g, "_");
+          if (safeAscii) respHeaders.set(k, safeAscii);
+        } catch (_) {}
+      }
     }
   }
   const numericStatus = Number(status);

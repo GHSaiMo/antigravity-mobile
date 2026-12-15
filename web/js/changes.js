@@ -291,11 +291,14 @@ async function loadMoreCascadeChanges() {
       hasChanges: typeof page.hasChanges === "boolean" ? page.hasChanges : data.hasChanges,
     };
   } catch (err) {
-    if (typeof showToast === "function") showToast(err.message || "读取改动失败");
+    if (id === activeCascadeId && typeof showToast === "function") showToast(err.message || "读取改动失败");
+  } finally {
+    changesState.loadingMore = false;
+    if (id === activeCascadeId) renderChangesSheet();
   }
-  changesState.loadingMore = false;
-  renderChangesSheet();
 }
+
+let changesOpenSeq = 0;
 
 async function openChangesSheet() {
   if (!activeCascadeId) {
@@ -304,6 +307,7 @@ async function openChangesSheet() {
   }
   const sheet = document.getElementById("sheet-changes");
   if (!sheet) return;
+  const reqSeq = ++changesOpenSeq;
   changesState.viewing = null;
   changesState.error = "";
   changesState.data = null;
@@ -315,16 +319,20 @@ async function openChangesSheet() {
   const id = activeCascadeId;
   try {
     const data = await fetchCascadeChangesFull(id, 0, CHANGES_PAGE_LIMIT);
-    if (id !== activeCascadeId) return;
+    if (reqSeq !== changesOpenSeq || id !== activeCascadeId) return;
     changesState.data = {
       ...data,
       files: Array.isArray(data.files) ? data.files.slice() : [],
     };
   } catch (err) {
+    if (reqSeq !== changesOpenSeq || id !== activeCascadeId) return;
     changesState.error = err.message || "读取改动失败";
+  } finally {
+    if (reqSeq === changesOpenSeq) {
+      changesState.loading = false;
+      if (id === activeCascadeId) renderChangesSheet();
+    }
   }
-  changesState.loading = false;
-  renderChangesSheet();
 }
 
 function closeChangesSheet() {

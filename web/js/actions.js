@@ -1290,6 +1290,7 @@ async function openMarkdownViewer(uri, title) {
   const targetUri = normalizedUri || "implementation_plan.md";
   currentViewerUri = targetUri;
   window.__rerenderActiveViewerSnapshot = null;
+  window.__lastRenderedViewer = null;
   currentViewerData = null;
   currentViewerFilename = "";
   currentViewerLatexMode = "preview";
@@ -1465,6 +1466,7 @@ function closeMarkdownViewer() {
     }
   }
   window.__rerenderActiveViewerSnapshot = null;
+  window.__lastRenderedViewer = null;
   currentViewerData = null;
   currentViewerFilename = "";
   currentViewerLatexMode = "preview";

@@ -148,14 +148,14 @@ const sessionStepsLRU = [];
 // preserving strict script-src 'self' CSP and exact sw.js ?v=N Cache-First parity.
 const LAZY_SCRIPT_URLS = {
   cockpit: "/js/cockpit.js?v=66",
-  phase4: "/js/phase4.js?v=12",
+  phase4: "/js/phase4.js?v=13",
   workflows: "/js/workflows.js?v=5",
-  hub_devices: "/js/shared/hub_devices.js?v=6",
+  hub_devices: "/js/shared/hub_devices.js?v=7",
   share_card: "/js/shared/share_card.js?v=5",
-  git: "/js/git.js?v=17",
-  changes: "/js/changes.js?v=4",
-  scan: "/js/scan.js?v=3",
-  revert_sheet: "/js/shared/revert_sheet.js?v=5",
+  git: "/js/git.js?v=18",
+  changes: "/js/changes.js?v=5",
+  scan: "/js/scan.js?v=4",
+  revert_sheet: "/js/shared/revert_sheet.js?v=6",
   egg: "/js/egg.js?v=2",
 };
 
@@ -1357,7 +1357,7 @@ function handleFilesSelected(files) {
             addedAtMs: Date.now(),
             addedByDeviceId: window.MgyDraftsSync?.getDeviceId?.() || "",
           };
-          const sameScopeNow = targetScopeKey && getActiveDraftScopeKey() === targetScopeKey;
+          const sameScopeNow = getActiveDraftScopeKey() === targetScopeKey;
           const idx = pendingImages.findIndex((i) => i.id === tempId);
           if (sameScopeNow && idx >= 0) {
             const dupIdx = pendingImages.findIndex((i, j) => j !== idx && i.attachmentId === data.id);
@@ -1382,6 +1382,10 @@ function handleFilesSelected(files) {
             }
             renderImagePreviews();
           } else {
+            if (idx >= 0) {
+              pendingImages.splice(idx, 1);
+              renderImagePreviews();
+            }
             try { URL.revokeObjectURL(previewUrl); } catch (_) {}
           }
           if (targetScopeKey && window.MgyDraftsSync) {
@@ -1473,7 +1477,7 @@ function handleFilesSelected(files) {
           addedAtMs: Date.now(),
           addedByDeviceId: window.MgyDraftsSync?.getDeviceId?.() || "",
         };
-        const sameScopeNow = targetScopeKey && getActiveDraftScopeKey() === targetScopeKey;
+        const sameScopeNow = getActiveDraftScopeKey() === targetScopeKey;
         const idx = pendingAttachments.findIndex((a) => a.id === tempId);
         if (sameScopeNow && idx >= 0) {
           const dupIdx = pendingAttachments.findIndex((a, j) => j !== idx && (a.attachmentId === data.id || a.id === data.id));
@@ -1498,7 +1502,13 @@ function handleFilesSelected(files) {
           }
           renderImagePreviews();
         } else {
-          revokeMediaBlobUrl(localPreviewUrl);
+          if (idx >= 0) {
+            revokeMediaBlobUrl(pendingAttachments[idx]?.previewUrl || localPreviewUrl);
+            pendingAttachments.splice(idx, 1);
+            renderImagePreviews();
+          } else {
+            revokeMediaBlobUrl(localPreviewUrl);
+          }
         }
         if (targetScopeKey && window.MgyDraftsSync) {
           window.MgyDraftsSync.addAttachment(targetScopeKey, descriptor, targetMeta);

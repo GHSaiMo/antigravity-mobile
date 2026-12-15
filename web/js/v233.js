@@ -724,8 +724,10 @@
 
   // --- 4. Workspace Trust Gate ---
   let currentTrustPayload = null;
+  let trustCheckSeq = 0;
 
   async function checkWorkspaceTrust(cascadeId, workspaceUri) {
+    const reqSeq = ++trustCheckSeq;
     const banner = document.getElementById("workspace-trust-banner");
     if (!banner) return;
 
@@ -747,8 +749,11 @@
       if (cascadeId) qs.set("cascadeId", cascadeId);
       if (ws) qs.set("workspaceUri", ws);
       const res = await fetch(`/gateway/projects/trust?${qs.toString()}`);
+      if (reqSeq !== trustCheckSeq) return;
       if (!res.ok) return;
       const st = await res.json();
+      if (reqSeq !== trustCheckSeq) return;
+      if (cascadeId && typeof activeCascadeId !== "undefined" && activeCascadeId !== cascadeId) return;
       if (st && st.ok && (st.isProjectTrusted === false || st.hasBlockedItems === true)) {
         currentTrustPayload = { cascadeId, workspaceUri: ws, projectId: st.projectId || "" };
         const desc = document.getElementById("wtb-workspace-path");
@@ -759,7 +764,9 @@
         banner.classList.add("hidden");
       }
     } catch (_) {
-      banner.classList.add("hidden");
+      if (reqSeq === trustCheckSeq) {
+        banner.classList.add("hidden");
+      }
     }
   }
 
@@ -1577,7 +1584,10 @@
     });
   }
 
+  let btwHistoryReqSeq = 0;
+
   async function refreshBtwHistory(parentId) {
+    const reqSeq = ++btwHistoryReqSeq;
     const bar = document.getElementById("btw-history-bar");
     if (!bar || !parentId) {
       bar?.classList.add("hidden");
@@ -1585,8 +1595,10 @@
     }
     try {
       const res = await fetch(`/gateway/btw/list?cascadeId=${encodeURIComponent(parentId)}`);
+      if (reqSeq !== btwHistoryReqSeq || parentId !== activeBtwParentId) return;
       if (!res.ok) return;
       const data = await res.json();
+      if (reqSeq !== btwHistoryReqSeq || parentId !== activeBtwParentId) return;
       const items = Array.isArray(data.items) ? data.items : [];
       if (!items.length) {
         bar.classList.add("hidden");
@@ -1635,8 +1647,11 @@
     } catch (_) {}
   }
 
+  let btwStatusReqSeq = 0;
+
   async function openBtwStatusDrawer(sideCascadeId) {
     if (!sideCascadeId) return;
+    const reqSeq = ++btwStatusReqSeq;
     const tr = (s) => (typeof t === "function" ? t(s) : s);
     let overlay = document.getElementById("sheet-btw-status");
     if (!overlay) {
@@ -1655,8 +1670,16 @@
           <div id="btw-status-body" style="padding:14px 16px calc(18px + env(safe-area-inset-bottom, 0px));display:flex;flex-direction:column;gap:12px;max-height:74dvh;overflow-y:auto;"></div>
         </div>`;
       document.body.appendChild(overlay);
-      overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.classList.add("hidden"); });
-      overlay.querySelector("#btn-btw-status-close")?.addEventListener("click", () => overlay.classList.add("hidden"));
+      overlay.addEventListener("click", (e) => {
+        if (e.target === overlay) {
+          btwStatusReqSeq++;
+          overlay.classList.add("hidden");
+        }
+      });
+      overlay.querySelector("#btn-btw-status-close")?.addEventListener("click", () => {
+        btwStatusReqSeq++;
+        overlay.classList.add("hidden");
+      });
     } else {
       const hdrTitle = overlay.querySelector(".sheet-title");
       if (hdrTitle) hdrTitle.textContent = tr("/btw 旁路问答详情");
@@ -1667,6 +1690,7 @@
     try {
       const res = await fetch(`/gateway/btw/status?cascadeId=${encodeURIComponent(sideCascadeId)}`, { credentials: "same-origin" });
       const d = await res.json().catch(() => ({}));
+      if (reqSeq !== btwStatusReqSeq || overlay.classList.contains("hidden")) return;
       if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
       const answer = String(d.answer || d.answerPreview || "").trim();
       const thinking = String(d.thinking || "").trim();
@@ -1700,6 +1724,7 @@
         if (typeof navigateTo === "function") navigateTo("#c=" + sideCascadeId);
       });
     } catch (err) {
+      if (reqSeq !== btwStatusReqSeq || overlay.classList.contains("hidden")) return;
       bodyEl.innerHTML = `<div class="p3-empty" style="color:var(--ios-red,#ff453a);">${escapeHtmlLocal(err?.message || tr("加载失败"))}</div>`;
     }
   }
@@ -1834,11 +1859,32 @@
     }
   }
 
+  function isSameOriginMediaUrl(rawUrl) {
+    const s = String(rawUrl || "").trim();
+    if (!s) return false;
+    if (s.startsWith("blob:")) return true;
+    if (s.startsWith("/") && !s.startsWith("//") && !s.startsWith("/\\")) return true;
+    if (typeof URL !== "function") return false;
+    try {
+      const base = (typeof window !== "undefined" && window.location && window.location.origin && window.location.origin !== "null")
+        ? window.location.origin
+        : "https://mgy.invalid";
+      const parsed = new URL(s, base);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+      return parsed.origin === base;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function appendDownloadQuery(rawUrl) {
     try {
-      const u = new URL(rawUrl, window.location.origin);
+      const base = (typeof window !== "undefined" && window.location && window.location.origin && window.location.origin !== "null")
+        ? window.location.origin
+        : "https://mgy.invalid";
+      const u = new URL(rawUrl, base);
       u.searchParams.set("download", "1");
-      return u.pathname + u.search;
+      return u.origin === base ? (u.pathname + u.search) : u.href;
     } catch (_) {
       return rawUrl + (rawUrl.includes("?") ? "&download=1" : "?download=1");
     }
@@ -1889,6 +1935,9 @@
     }
     const rawUrl = typeof window.resolveMediaRawUrl === "function" ? window.resolveMediaRawUrl(uri) : `/api/v1/files/raw?uri=${encodeURIComponent(uri)}`;
     if (typeof isSafeURL === "function" && !isSafeURL(rawUrl) && !rawUrl.startsWith("blob:")) {
+      return false;
+    }
+    if (!isSameOriginMediaUrl(rawUrl)) {
       return false;
     }
     const downloadUrl = appendDownloadQuery(rawUrl);
@@ -1983,7 +2032,12 @@
       }
       const prBtn = e.target.closest(".v233-pr-pill");
       if (prBtn) {
-        const u = decodeURIComponent(prBtn.getAttribute("data-pr-url") || "");
+        let u = "";
+        try {
+          u = decodeURIComponent(prBtn.getAttribute("data-pr-url") || "");
+        } catch (_) {
+          u = prBtn.getAttribute("data-pr-url") || "";
+        }
         const pr = prCache.get(u);
         if (pr) openPRDetailModal(pr);
         return;
@@ -1993,8 +2047,11 @@
         const href = link.getAttribute("href") || "";
         const ext = fileExt(href);
         if (AUDIO_EXTS.has(ext) || VIDEO_EXTS.has(ext) || ext === "pdf") {
-          e.preventDefault();
-          openMediaPreviewModal(href, link.textContent.trim());
+          const resolvedHref = typeof window.resolveMediaRawUrl === "function" ? window.resolveMediaRawUrl(href) : href;
+          if (isSameOriginMediaUrl(resolvedHref)) {
+            e.preventDefault();
+            openMediaPreviewModal(href, link.textContent.trim());
+          }
         }
       }
     }, true);

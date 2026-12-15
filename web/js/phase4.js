@@ -352,21 +352,40 @@
 
     async ensureBrowserControl() {
       if (this._bv.controlToken) return this._bv.controlToken;
-      if (!this._bv.sessionId || !this._bv.tabId) return "";
-      const res = await fetch("/gateway/browser/takeover", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId: this._bv.sessionId, tabId: this._bv.tabId, leaseSeconds: 90 }),
-      });
-      const d = await res.json().catch(() => ({}));
-      if (d.controlToken) {
-        this._bv.controlToken = d.controlToken;
-        this.updateTakeoverButton();
-        this.setBrowserNotice(_t("已接管宿主浏览器控制权"), false);
-        return d.controlToken;
+      const reqSessionId = this._bv.sessionId;
+      const reqTabId = this._bv.tabId;
+      if (!reqSessionId || !reqTabId) return "";
+      try {
+        const res = await fetch("/gateway/browser/takeover", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: reqSessionId, tabId: reqTabId, leaseSeconds: 90 }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!this._bv.open || this._bv.sessionId !== reqSessionId || this._bv.tabId !== reqTabId) {
+          if (d.controlToken) {
+            fetch("/gateway/browser/release", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sessionId: reqSessionId, tabId: reqTabId, controlToken: d.controlToken }),
+            }).catch(() => {});
+          }
+          return "";
+        }
+        if (d.controlToken) {
+          this._bv.controlToken = d.controlToken;
+          this.updateTakeoverButton();
+          this.setBrowserNotice(_t("已接管宿主浏览器控制权"), false);
+          return d.controlToken;
+        }
+        this.setBrowserNotice(d.error || _t("接管浏览器失败"), true);
+        return "";
+      } catch (err) {
+        if (this._bv.open && this._bv.sessionId === reqSessionId && this._bv.tabId === reqTabId) {
+          this.setBrowserNotice(err?.message || _t("接管浏览器失败"), true);
+        }
+        return "";
       }
-      this.setBrowserNotice(d.error || _t("接管浏览器失败"), true);
-      return "";
     },
 
     async releaseBrowserControl() {
@@ -490,27 +509,35 @@
         const cb = document.getElementById("p4-oauth-cb-url")?.value.trim();
         const stEl = document.getElementById("p4-oauth-status");
         if (!cb) return;
-        const r = await fetch("/gateway/oauth/callback-forward", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ callbackUrl: cb }),
-        });
-        const d = await r.json().catch(() => ({}));
-        if (stEl) stEl.textContent = r.ok && d.ok ? (d.message || _t("回调已成功转发至电脑端")) : (d.error || _t("转发失败"));
-        if (r.ok && d.ok) onCompleted?.();
+        try {
+          const r = await fetch("/gateway/oauth/callback-forward", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ callbackUrl: cb }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (stEl) stEl.textContent = r.ok && d.ok ? (d.message || _t("回调已成功转发至电脑端")) : (d.error || _t("转发失败"));
+          if (r.ok && d.ok) onCompleted?.();
+        } catch (err) {
+          if (stEl) stEl.textContent = err?.message || _t("转发失败");
+        }
       });
       document.getElementById("p4-oauth-mcp-submit")?.addEventListener("click", async () => {
         const code = document.getElementById("p4-oauth-mcp-code")?.value.trim();
         const stEl = document.getElementById("p4-oauth-status");
         if (!code) return;
-        const r = await fetch("/gateway/mcp/oauth/complete", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ serverName: mcpServerName, authorizationCode: code }),
-        });
-        const d = await r.json().catch(() => ({}));
-        if (stEl) stEl.textContent = r.ok && d.ok !== false ? _t("MCP 授权已提交") : (d.error || _t("提交失败"));
-        if (r.ok && d.ok !== false) onCompleted?.();
+        try {
+          const r = await fetch("/gateway/mcp/oauth/complete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ serverName: mcpServerName, authorizationCode: code }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (stEl) stEl.textContent = r.ok && d.ok !== false ? _t("MCP 授权已提交") : (d.error || _t("提交失败"));
+          if (r.ok && d.ok !== false) onCompleted?.();
+        } catch (err) {
+          if (stEl) stEl.textContent = err?.message || _t("提交失败");
+        }
       });
     },
 
@@ -1147,17 +1174,21 @@
         const user = document.getElementById("p4-ssh-user")?.value.trim();
         const port = parseInt(document.getElementById("p4-ssh-port")?.value || "22", 10) || 22;
         if (!host) return;
-        const r = await fetch("/gateway/remotes/save", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, host, user, port }),
-        });
-        if (r.ok) {
-          document.getElementById("p4-ssh-add-form")?.classList.add("hidden");
-          this.renderRemoteSshSection(container);
-        } else {
-          const errData = await r.json().catch(() => ({}));
-          showToast?.(errData.error || _t("保存远端主机失败"), 3000);
+        try {
+          const r = await fetch("/gateway/remotes/save", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name, host, user, port }),
+          });
+          if (r.ok) {
+            document.getElementById("p4-ssh-add-form")?.classList.add("hidden");
+            this.renderRemoteSshSection(container);
+          } else {
+            const errData = await r.json().catch(() => ({}));
+            showToast?.(errData.error || _t("保存远端主机失败"), 3000);
+          }
+        } catch (err) {
+          showToast?.(err?.message || _t("保存远端主机失败"), 3000);
         }
       });
 
@@ -1242,12 +1273,16 @@
           btn.addEventListener("click", async () => {
             const rm = remotes[Number(btn.getAttribute("data-ssh-disc"))];
             if (!rm) return;
-            await fetch("/gateway/remotes/disconnect", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ remoteId: rm.remoteId || rm.name, name: rm.name }),
-            });
-            this.renderRemoteSshSection(container);
+            try {
+              await fetch("/gateway/remotes/disconnect", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ remoteId: rm.remoteId || rm.name, name: rm.name }),
+              });
+              this.renderRemoteSshSection(container);
+            } catch (err) {
+              showToast?.(err?.message || _t("断开 SSH 连接失败"), 2600);
+            }
           });
         });
         listEl.querySelectorAll("[data-ssh-conn]").forEach((btn) => {
@@ -1258,16 +1293,20 @@
             const hop = parsed.hops[0] || {};
             const payload = { name: rm.name || hop.host, remoteId: rm.remoteId, host: hop.host, user: hop.user, port: hop.port };
             if (parsed.raw) payload.remoteMultiHop = parsed.raw;
-            const r = await fetch("/gateway/remotes/connect", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            });
-            const d = await r.json().catch(() => ({}));
-            if (d.job?.jobId) {
-              this.pollSshConnectJob(d.job.jobId, rm.name || hop.host, container);
-            } else {
-              showToast?.(d.error || _t("发起 SSH 连接失败"), 2600);
+            try {
+              const r = await fetch("/gateway/remotes/connect", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+              });
+              const d = await r.json().catch(() => ({}));
+              if (d.job?.jobId) {
+                this.pollSshConnectJob(d.job.jobId, rm.name || hop.host, container);
+              } else {
+                showToast?.(d.error || _t("发起 SSH 连接失败"), 2600);
+              }
+            } catch (err) {
+              showToast?.(err?.message || _t("发起 SSH 连接失败"), 2600);
             }
           });
         });

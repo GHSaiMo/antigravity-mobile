@@ -134,6 +134,7 @@
       return;
     }
     ensureStyles();
+    cancelled = false;
     isStarting = true;
     let stream;
     try {
@@ -144,7 +145,7 @@
       return;
     }
     isStarting = false;
-    if (mediaRecorder) {
+    if (cancelled || mediaRecorder) {
       stream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
       return;
     }
@@ -154,7 +155,6 @@
     recordedChunks = [];
     elapsedSec = 0;
     isPaused = false;
-    cancelled = false;
 
     try {
       mediaRecorder = mimeType ? new MediaRecorder(mediaStream, { mimeType }) : new MediaRecorder(mediaStream);

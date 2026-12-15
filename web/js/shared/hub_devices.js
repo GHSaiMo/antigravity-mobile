@@ -390,14 +390,17 @@
             placeholder: "Mac Studio",
           }
         );
+        if (nameInput === null) return;
         const tokenInput = await window.MgyDialog.prompt(
           tr("节点访问 Token（如有则填写，留空跳过）"),
           "",
           {
             title: tr("节点凭据"),
             placeholder: "",
+            inputType: "password",
           }
         );
+        if (tokenInput === null) return;
         try {
           const res = await fetch("/gateway/hub/nodes", {
             method: "POST",

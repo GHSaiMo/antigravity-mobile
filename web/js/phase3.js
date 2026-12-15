@@ -1792,15 +1792,19 @@
 
     async sendTerminalInput(input) {
       if (!this.activeTerminalId) return;
-      await fetch("/gateway/terminal/input", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          terminalId: this.activeTerminalId,
-          input,
-          conversationId: activeCascadeId || "",
-        }),
-      });
+      try {
+        await fetch("/gateway/terminal/input", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            terminalId: this.activeTerminalId,
+            input,
+            conversationId: activeCascadeId || "",
+          }),
+        });
+      } catch (err) {
+        showToast?.(err?.message || "发送终端输入失败");
+      }
     },
 
     // --- 3. New Conversation Sheet: Worktree / Workspace Alias + Visual GitHub Clone & Add Workspace ---
@@ -2172,15 +2176,16 @@
 
       let bodyHtml = "";
       if (st.phase === "running") {
+        const safeProgress = Math.max(0, Math.min(100, Number(st.progress) || 0));
         bodyHtml = `
           <div class="clone-center-state">
             <div style="font-size:17px;font-weight:700;color:var(--ios-label);">${escapeHtml(parsed?.slug || st.repoInput)}</div>
             <div style="font-size:13.5px;color:var(--ios-secondary-label);">${escapeHtml(st.progressMessage || "正在克隆仓库…")}</div>
             <div style="width:100%;background:var(--ios-tertiary-bg);padding:14px;border-radius:14px;display:flex;flex-direction:column;gap:8px;">
-              <div class="clone-progress-track"><div class="clone-progress-fill" style="width:${st.progress}%;"></div></div>
+              <div class="clone-progress-track"><div class="clone-progress-fill" style="width:${safeProgress}%;"></div></div>
               <div style="display:flex;justify-content:space-between;gap:8px;font-size:11.5px;">
                 <span class="monospaced" style="color:var(--ios-secondary-label);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(st.targetPath)}</span>
-                <span class="monospaced" style="color:var(--ios-blue);font-weight:600;">${st.progress}%</span>
+                <span class="monospaced" style="color:var(--ios-blue);font-weight:600;">${safeProgress}%</span>
               </div>
             </div>
             <button type="button" class="clone-cancel-btn" data-sub-action="cancel-clone">取消克隆</button>
@@ -5552,18 +5557,23 @@
         navigateTo?.(`#c=${cid}`);
       });
       document.getElementById("btn-sa-send")?.addEventListener("click", async () => {
-        const content = document.getElementById("p3-sa-msg")?.value.trim();
+        const msgInput = document.getElementById("p3-sa-msg");
+        const content = msgInput?.value.trim();
         if (!content) return;
-        const r = await fetch("/gateway/subagent/message", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ recipient: cid, content }),
-        });
-        if (r.ok) {
-          document.getElementById("p3-sa-msg").value = "";
-          showToast?.("已向子代理发送指示");
-        } else {
-          showToast?.("发送失败");
+        try {
+          const r = await fetch("/gateway/subagent/message", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ recipient: cid, content }),
+          });
+          if (r.ok) {
+            if (msgInput) msgInput.value = "";
+            showToast?.("已向子代理发送指示");
+          } else {
+            showToast?.("发送失败");
+          }
+        } catch (err) {
+          showToast?.(err?.message || "发送失败");
         }
       });
       document.getElementById("btn-sa-live-browser")?.addEventListener("click", async () => {
@@ -5574,36 +5584,48 @@
         window.Phase4?.openBrowserViewer?.({ initialUrl: browserUrlForLive });
       });
       document.getElementById("btn-sa-skip")?.addEventListener("click", async () => {
-        await fetch("/gateway/subagent/browser/skip", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ cascadeId: cid }),
-        });
-        showToast?.("已请求跳过当前浏览器步骤");
+        try {
+          const r = await fetch("/gateway/subagent/browser/skip", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ cascadeId: cid }),
+          });
+          showToast?.(r.ok ? "已请求跳过当前浏览器步骤" : "跳过操作失败");
+        } catch (err) {
+          showToast?.(err?.message || "跳过操作失败");
+        }
       });
       document.getElementById("btn-sa-whitelist")?.addEventListener("click", async (e) => {
-        const url = e.target.getAttribute("data-url");
+        const url = (e.currentTarget || e.target)?.getAttribute?.("data-url");
         if (!url) return;
-        await fetch("/gateway/subagent/browser/whitelist", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url }),
-        });
-        showToast?.("已添加到浏览器允许名单");
+        try {
+          const r = await fetch("/gateway/subagent/browser/whitelist", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url }),
+          });
+          showToast?.(r.ok ? "已添加到浏览器允许名单" : "添加白名单失败");
+        } catch (err) {
+          showToast?.(err?.message || "添加白名单失败");
+        }
       });
     },
 
     // --- 10. Running Task: Send to Background ---
     async sendTaskToBackground(stepIndex) {
       if (!activeCascadeId) return;
-      const res = await fetch("/gateway/cascade/task/background", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cascadeId: activeCascadeId, stepIndices: [Number(stepIndex)] }),
-      });
-      const d = await res.json().catch(() => ({}));
-      if (d.ok) showToast?.("已转入后台执行");
-      else showToast?.(d.unsupported ? "当前上游版本暂不支持步骤级转后台" : (d.message || "转后台失败"), 2600);
+      try {
+        const res = await fetch("/gateway/cascade/task/background", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cascadeId: activeCascadeId, stepIndices: [Number(stepIndex)] }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (d.ok) showToast?.("已转入后台执行");
+        else showToast?.(d.unsupported ? "当前上游版本暂不支持步骤级转后台" : (d.message || "转后台失败"), 2600);
+      } catch (err) {
+        showToast?.(err?.message || "转后台失败", 2600);
+      }
     },
   };
 
