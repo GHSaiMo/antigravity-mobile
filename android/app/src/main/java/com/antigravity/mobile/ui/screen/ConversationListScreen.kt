@@ -77,6 +77,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -133,7 +134,11 @@ fun ConversationListScreen(
     openNewWorkspaceRequested: Boolean = false,
     onConsumeOpenNewWorkspace: () -> Unit = {},
     onSelectSideQuestionFromSearch: ((parentId: String, sideId: String, sideTitle: String, lastModifiedTime: String?) -> Unit)? = null,
-    onAddGateway: () -> Unit = {}
+    onAddGateway: () -> Unit = {},
+    isInSplitLayout: Boolean = false,
+    selectedConversationId: String? = null,
+    externalListState: LazyListState? = null,
+    onOpenSettingsExternal: ((openHostUpdates: Boolean, targetProfileId: String?) -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -196,6 +201,15 @@ fun ConversationListScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var openSettingsHostUpdates by remember { mutableStateOf(false) }
     var openSettingsHostUpdatesProfileId by remember { mutableStateOf<String?>(null) }
+    val openSettings: (Boolean, String?) -> Unit = { hostUpdates, profileId ->
+        if (onOpenSettingsExternal != null) {
+            onOpenSettingsExternal(hostUpdates, profileId)
+        } else {
+            openSettingsHostUpdates = hostUpdates
+            openSettingsHostUpdatesProfileId = profileId
+            showSettingsSheet = true
+        }
+    }
     val gwVersionMismatch by com.antigravity.mobile.data.service.GatewayVersionGuard.activeMismatch.collectAsState()
     val showGwVersionMismatchAlert by com.antigravity.mobile.data.service.GatewayVersionGuard.shouldPresentAlert.collectAsState()
     var showWorkspaceDrawer by remember { mutableStateOf(false) }
@@ -485,7 +499,8 @@ fun ConversationListScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val pullRefreshState = rememberPullToRefreshState()
     var refreshTriggerToken by remember { mutableIntStateOf(0) }
-    val listState = rememberLazyListState()
+    val internalListState = rememberLazyListState()
+    val listState = externalListState ?: internalListState
     val coroutineScope = rememberCoroutineScope()
     var previousSearchQuery by rememberSaveable { mutableStateOf(searchQuery) }
     var previousFilterKey by rememberSaveable { mutableStateOf(selectedWorkspaceFilter?.let { when { it.isPureChat -> "__chat__"; it.isStarred -> "__starred__"; it.isArchived -> "__archived__"; else -> "ws:${it.displayName}" } }) }
@@ -720,7 +735,7 @@ fun ConversationListScreen(
                                 actionContext = "fetchConversations",
                                 onRetry = { viewModel.loadConversations() },
                                 onSmartProbe = { viewModel.smartProbeAndReload() },
-                                onOpenSettings = { showSettingsSheet = true },
+                                onOpenSettings = { openSettings(false, null) },
                                 onSwitchGateway = if (hasMultipleGateways) {
                                     {
                                         haptic.light()
@@ -838,6 +853,7 @@ fun ConversationListScreen(
                             },
                             isGroupedByWorkspace = isGroupedByWorkspace,
                             lastReturnedConversationId = lastReturnedConversationId,
+                            selectedConversationId = selectedConversationId,
                             workspaceSections = workspaceSections,
                             allWorkspaceSections = allWorkspaceSections,
                             highlightedFolderId = highlightedFolderId,
@@ -982,12 +998,20 @@ fun ConversationListScreen(
             }
 
             // iOS-Style Floating Bottom Search Bar (as specified in session_list.jpg)
+            // In tablet split mode, only lift with the software keyboard when the sidebar search
+            // field itself holds focus so typing in the right-pane chat keeps this bar anchored.
+            var isSearchFieldFocused by remember { mutableStateOf(false) }
+            val searchBarInsets = if (isInSplitLayout && !isSearchFieldFocused) {
+                WindowInsets.navigationBars
+            } else {
+                WindowInsets.navigationBars.union(WindowInsets.ime)
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                    .padding(horizontal = 24.dp, vertical = 14.dp)
+                    .windowInsetsPadding(searchBarInsets)
+                    .padding(horizontal = if (isInSplitLayout) 14.dp else 24.dp, vertical = 14.dp)
                     .clip(RoundedCornerShape(26.dp))
                     .background(colors.surface)
                     .border(0.8.dp, colors.border, RoundedCornerShape(26.dp))
@@ -1030,7 +1054,11 @@ fun ConversationListScreen(
                             }
                             innerTextField()
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { state ->
+                                isSearchFieldFocused = state.isFocused
+                            }
                     )
                     if (searchQuery.isNotEmpty()) {
                         Icon(
@@ -1071,7 +1099,7 @@ fun ConversationListScreen(
                         onClick = {
                             dismissHomeDiscoveryTooltips()
                             swipedConversationId = null
-                            showSettingsSheet = true
+                            openSettings(false, null)
                         },
                         onLongClick = {
                             dismissHomeDiscoveryTooltips()
@@ -1622,9 +1650,7 @@ fun ConversationListScreen(
                                         showToast = true
                                     )
                                 }
-                                openSettingsHostUpdatesProfileId = targetProfileId
-                                openSettingsHostUpdates = true
-                                showSettingsSheet = true
+                                openSettings(true, targetProfileId)
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(11.dp),
@@ -2764,6 +2790,7 @@ private fun ConversationListContent(
     onClearStatusFilter: () -> Unit = {},
     isGroupedByWorkspace: Boolean = false,
     lastReturnedConversationId: String? = null,
+    selectedConversationId: String? = null,
     workspaceSections: List<WorkspaceSection> = emptyList(),
     allWorkspaceSections: List<WorkspaceSection> = emptyList(),
     highlightedFolderId: String? = null,
@@ -3376,6 +3403,8 @@ private fun ConversationListContent(
                                 hasDraft = hasDraft,
                                 isEmbeddedBranchChild = false,
                                 isInWorkspaceFolder = true,
+                                isRecentlyReturned = (lastReturnedConversationId == conversation.id),
+                                isSelectedInSplit = (selectedConversationId != null && selectedConversationId == conversation.id),
                                 showConversationBranchBadge = showConversationBranchBadge,
                                 conversationSortOrder = conversationSortOrder,
                                 isSwiped = (swipedConversationId == conversation.id),
@@ -3451,6 +3480,8 @@ private fun ConversationListContent(
                                     isExpanded = isExpanded,
                                     aggregateStatus = aggStatus,
                                     hasDraftFor = hasDraftFor,
+                                    lastReturnedConversationId = lastReturnedConversationId,
+                                    selectedConversationId = selectedConversationId,
                                     swipedConversationId = swipedConversationId,
                                     onSwipedConversationIdChange = { id ->
                                         if (id != null) {
@@ -3542,6 +3573,7 @@ private fun ConversationListContent(
                         isEmbeddedBranchChild = false,
                         isInWorkspaceFolder = false,
                         isRecentlyReturned = (lastReturnedConversationId == conversation.id),
+                        isSelectedInSplit = (selectedConversationId != null && selectedConversationId == conversation.id),
                         showConversationBranchBadge = showConversationBranchBadge,
                         conversationSortOrder = conversationSortOrder,
                         isSwiped = (swipedConversationId == conversation.id),
@@ -3618,6 +3650,7 @@ private fun ConversationListContent(
                             aggregateStatus = aggStatus,
                             hasDraftFor = hasDraftFor,
                             lastReturnedConversationId = lastReturnedConversationId,
+                            selectedConversationId = selectedConversationId,
                             swipedConversationId = swipedConversationId,
                             onSwipedConversationIdChange = { id ->
                                 if (id != null) {
@@ -4068,6 +4101,7 @@ private fun BranchGroupDrawer(
     aggregateStatus: BranchAggregateStatus,
     hasDraftFor: (String) -> Boolean,
     lastReturnedConversationId: String? = null,
+    selectedConversationId: String? = null,
     swipedConversationId: String?,
     onSwipedConversationIdChange: (String?) -> Unit,
     onToggle: () -> Unit,
@@ -4361,6 +4395,7 @@ private fun BranchGroupDrawer(
                                 hasDraft = childHasDraft,
                                 isEmbeddedBranchChild = true,
                                 isRecentlyReturned = (lastReturnedConversationId == child.id),
+                                isSelectedInSplit = (selectedConversationId != null && selectedConversationId == child.id),
                                 isSwiped = (swipedConversationId == child.id),
                                 onSwipeOpened = { onSwipedConversationIdChange(child.id) },
                                 onSwipeClosed = {
@@ -4477,6 +4512,7 @@ private fun SwipeableConversationCard(
     isEmbeddedBranchChild: Boolean = false,
     isInWorkspaceFolder: Boolean = false,
     isRecentlyReturned: Boolean = false,
+    isSelectedInSplit: Boolean = false,
     showConversationBranchBadge: Boolean = false,
     conversationSortOrder: String = PreferencesManager.SORT_ORDER_RECENT,
     isSwiped: Boolean,
@@ -4774,6 +4810,7 @@ private fun SwipeableConversationCard(
                 isEmbeddedBranchChild = isEmbeddedBranchChild,
                 isInWorkspaceFolder = isInWorkspaceFolder,
                 isRecentlyReturned = isRecentlyReturned,
+                isSelectedInSplit = isSelectedInSplit,
                 showConversationBranchBadge = showConversationBranchBadge,
                 conversationSortOrder = conversationSortOrder,
                 onClick = {
@@ -4823,6 +4860,12 @@ private fun recentlyReturnedCardSurface(base: Color, isDark: Boolean): Color =
 private fun recentlyReturnedCardBorder(isDark: Boolean): Color =
     if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.14f)
 
+private fun splitSelectedCardSurface(base: Color, accent: Color, isDark: Boolean): Color =
+    lerp(base, accent, if (isDark) 0.18f else 0.10f)
+
+private fun splitSelectedCardBorder(accent: Color, isDark: Boolean): Color =
+    accent.copy(alpha = if (isDark) 0.55f else 0.42f)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ConversationCard(
@@ -4831,6 +4874,7 @@ fun ConversationCard(
     isEmbeddedBranchChild: Boolean = false,
     isInWorkspaceFolder: Boolean = false,
     isRecentlyReturned: Boolean = false,
+    isSelectedInSplit: Boolean = false,
     showConversationBranchBadge: Boolean = false,
     conversationSortOrder: String = PreferencesManager.SORT_ORDER_RECENT,
     onClick: () -> Unit,
@@ -4844,15 +4888,22 @@ fun ConversationCard(
     if (conversation.isSideQuestion) {
         if (isEmbeddedBranchChild) {
             val baseBg = if (colors.isDark) colors.surfaceVariant else colors.surface
-            val innerCardBg = if (isRecentlyReturned) recentlyReturnedCardSurface(baseBg, colors.isDark) else baseBg
-            val innerCardBorder = if (isRecentlyReturned) {
-                recentlyReturnedCardBorder(colors.isDark)
-            } else if (colors.isDark) {
-                Color.White.copy(alpha = 0.08f)
-            } else {
-                colors.border.copy(alpha = 0.45f)
+            val innerCardBg = when {
+                isSelectedInSplit -> splitSelectedCardSurface(baseBg, colors.accentIndigo, colors.isDark)
+                isRecentlyReturned -> recentlyReturnedCardSurface(baseBg, colors.isDark)
+                else -> baseBg
             }
-            val innerBorderWidth = if (isRecentlyReturned) 0.8.dp else 0.5.dp
+            val innerCardBorder = when {
+                isSelectedInSplit -> splitSelectedCardBorder(colors.accentIndigo, colors.isDark)
+                isRecentlyReturned -> recentlyReturnedCardBorder(colors.isDark)
+                colors.isDark -> Color.White.copy(alpha = 0.08f)
+                else -> colors.border.copy(alpha = 0.45f)
+            }
+            val innerBorderWidth = when {
+                isSelectedInSplit -> 1.1.dp
+                isRecentlyReturned -> 0.8.dp
+                else -> 0.5.dp
+            }
             Card(
                 modifier = modifier
                     .fillMaxWidth()
@@ -4931,13 +4982,22 @@ fun ConversationCard(
             return
         }
 
-        val standaloneBg = if (isRecentlyReturned) recentlyReturnedCardSurface(colors.surface, colors.isDark) else colors.surface
-        val standaloneBorder = if (isRecentlyReturned) recentlyReturnedCardBorder(colors.isDark) else colors.accentIndigo.copy(alpha = 0.24f)
+        val standaloneBg = when {
+            isSelectedInSplit -> splitSelectedCardSurface(colors.surface, colors.accentIndigo, colors.isDark)
+            isRecentlyReturned -> recentlyReturnedCardSurface(colors.surface, colors.isDark)
+            else -> colors.surface
+        }
+        val standaloneBorder = when {
+            isSelectedInSplit -> splitSelectedCardBorder(colors.accentIndigo, colors.isDark)
+            isRecentlyReturned -> recentlyReturnedCardBorder(colors.isDark)
+            else -> colors.accentIndigo.copy(alpha = 0.24f)
+        }
+        val standaloneBorderWidth = if (isSelectedInSplit) 1.2.dp else 0.8.dp
         Card(
             modifier = modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .border(0.8.dp, standaloneBorder, RoundedCornerShape(12.dp))
+                .border(standaloneBorderWidth, standaloneBorder, RoundedCornerShape(12.dp))
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick
@@ -5075,9 +5135,21 @@ fun ConversationCard(
     }
 
     val indentPadding = (conversation.nestingDepth.coerceAtMost(3) * 14).dp
-    val cardContainerColor = if (isRecentlyReturned) recentlyReturnedCardSurface(colors.surface, colors.isDark) else colors.surface
-    val cardBorderColor = if (isRecentlyReturned) recentlyReturnedCardBorder(colors.isDark) else colors.border
-    val cardBorderWidth = if (isRecentlyReturned) 0.85.dp else 0.5.dp
+    val cardContainerColor = when {
+        isSelectedInSplit -> splitSelectedCardSurface(colors.surface, colors.accentIndigo, colors.isDark)
+        isRecentlyReturned -> recentlyReturnedCardSurface(colors.surface, colors.isDark)
+        else -> colors.surface
+    }
+    val cardBorderColor = when {
+        isSelectedInSplit -> splitSelectedCardBorder(colors.accentIndigo, colors.isDark)
+        isRecentlyReturned -> recentlyReturnedCardBorder(colors.isDark)
+        else -> colors.border
+    }
+    val cardBorderWidth = when {
+        isSelectedInSplit -> 1.2.dp
+        isRecentlyReturned -> 0.85.dp
+        else -> 0.5.dp
+    }
 
     Card(
         modifier = modifier

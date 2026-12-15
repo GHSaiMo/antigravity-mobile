@@ -40,6 +40,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.material.icons.automirrored.filled.ViewSidebar
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AttachFile
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.LinearScale
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Shield
@@ -262,7 +264,11 @@ fun ChatScreen(
     onPrefetchTokenHistory: () -> Unit = {},
     dismissModalsTrigger: Int = 0,
     initialLaunchAction: com.antigravity.mobile.data.service.HomeScreenQuickAction.ChatLaunchAction? = null,
-    onConsumeInitialLaunchAction: () -> Unit = {}
+    onConsumeInitialLaunchAction: () -> Unit = {},
+    isSplitDetail: Boolean = false,
+    isSidebarVisible: Boolean = true,
+    onToggleSidebar: (() -> Unit)? = null,
+    onCascadeIdPromoted: ((oldId: String, newId: String, title: String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val haptic = rememberHaptic()
@@ -307,7 +313,9 @@ fun ChatScreen(
     if (isDraftPromotion) {
         SideEffect {
             if (promotedCascadeId == null) {
-                promotedCascadeId = rawUiState.cascadeId
+                val nextId = rawUiState.cascadeId
+                promotedCascadeId = nextId
+                onCascadeIdPromoted?.invoke(cascadeId, nextId, rawUiState.title)
             }
         }
     }
@@ -1591,8 +1599,13 @@ fun ChatScreen(
     // Order matters: OnBackPressedDispatcher is LIFO, so register the chat-exit BackHandler first
     // (staying enabled during popExitTransition so duplicate back presses are swallowed instead of
     // exiting MainActivity) and the expanded-input collapse handler after it so it takes priority.
-    BackHandler {
+    // In tablet split root mode, do not hijack root back to pop the detail pane; instead, restore a
+    // collapsed sidebar on Back before falling through to normal Activity back behavior.
+    BackHandler(enabled = !isSplitDetail) {
         handleBackNavigation()
+    }
+    BackHandler(enabled = isSplitDetail && !isSidebarVisible && onToggleSidebar != null) {
+        onToggleSidebar?.invoke()
     }
     BackHandler(enabled = isInputExpanded && !hasNavigatedBack) {
         isInputExpanded = false
@@ -2581,12 +2594,29 @@ fun ChatScreen(
                         .padding(horizontal = 4.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = handleBackNavigation) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回".loc,
-                            tint = colors.accentIndigo
-                        )
+                    if (isSplitDetail && onToggleSidebar != null) {
+                        IconButton(onClick = {
+                            haptic.light()
+                            onToggleSidebar()
+                        }) {
+                            Icon(
+                                imageVector = if (isSidebarVisible) {
+                                    Icons.AutoMirrored.Filled.MenuOpen
+                                } else {
+                                    Icons.Default.Menu
+                                },
+                                contentDescription = if (isSidebarVisible) "收起侧边栏".loc else "展开侧边栏".loc,
+                                tint = colors.accentIndigo
+                            )
+                        }
+                    } else {
+                        IconButton(onClick = handleBackNavigation) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "返回".loc,
+                                tint = colors.accentIndigo
+                            )
+                        }
                     }
 
                     Box(

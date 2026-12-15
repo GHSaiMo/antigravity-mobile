@@ -3305,5 +3305,9 @@
   "插件已更新": "Plugin actualizado",
   "更新失败": "Error al actualizar",
   "已忽略此更新": "Actualización descartada",
-  "引用到对话": "Agregar al chat"
+  "引用到对话": "Agregar al chat",
+  "大屏双栏布局": "Diseño de doble panel",
+  "平板或宽屏下自动左右分栏，左侧常驻会话列表，右侧显示聊天工作区。": "Muestra automáticamente una vista dividida en tabletas y pantallas anchas, con conversaciones a la izquierda y el chat a la derecha.",
+  "展开侧边栏": "Mostrar barra lateral",
+  "收起侧边栏": "Ocultar barra lateral"
 }

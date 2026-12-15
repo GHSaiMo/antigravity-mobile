@@ -606,6 +606,9 @@ class ConversationListViewModel(
     private val _syncWarningMessage = MutableStateFlow<String?>(null)
     val syncWarningMessage: StateFlow<String?> = _syncWarningMessage.asStateFlow()
 
+    /** Optional hook invoked immediately when a conversation is deleted from the list (e.g. to clear split detail). */
+    var onConversationDeletedFromList: ((String) -> Unit)? = null
+
     fun dismissSyncWarning() {
         _syncWarningMessage.value = null
     }
@@ -2923,6 +2926,7 @@ class ConversationListViewModel(
     }
 
     fun deleteConversation(cascadeId: String) {
+        onConversationDeletedFromList?.invoke(cascadeId)
         clearReturnedConversation(cascadeId)
         liveActivityManager?.cancelActivity(cascadeId)
         deletedCascadeIds.add(cascadeId)
