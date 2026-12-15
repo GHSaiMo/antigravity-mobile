@@ -328,7 +328,9 @@ func (p *Proxy) HandleModelPreferences(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		resp.OrchestratorExecutorModel = liveModels.resolveOrchestratorExecutorModelID(readDesktopOrchestratorExecutorModel())
+		if !p.IsCLIUpstream() {
+			resp.OrchestratorExecutorModel = liveModels.resolveOrchestratorExecutorModelID(readDesktopOrchestratorExecutorModel())
+		}
 		writeWorkflowTemplatesJSON(w, http.StatusOK, resp)
 
 	case http.MethodPut, http.MethodPost:
@@ -396,7 +398,7 @@ func (p *Proxy) HandleModelPreferences(w http.ResponseWriter, r *http.Request) {
 			}
 			liveModels.reapplyOrchestratorExecutor(execEnumVal)
 			resp.OrchestratorExecutorModel = canonicalExecID
-		} else {
+		} else if !p.IsCLIUpstream() {
 			resp.OrchestratorExecutorModel = liveModels.resolveOrchestratorExecutorModelID(readDesktopOrchestratorExecutorModel())
 		}
 		writeWorkflowTemplatesJSON(w, http.StatusOK, resp)
@@ -415,7 +417,9 @@ func (p *Proxy) HandleModelPreferences(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		resp.OrchestratorExecutorModel = liveModels.resolveOrchestratorExecutorModelID(readDesktopOrchestratorExecutorModel())
+		if !p.IsCLIUpstream() {
+			resp.OrchestratorExecutorModel = liveModels.resolveOrchestratorExecutorModelID(readDesktopOrchestratorExecutorModel())
+		}
 		writeWorkflowTemplatesJSON(w, http.StatusOK, resp)
 
 	default:

@@ -251,10 +251,12 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p.ensureLiveModels(r.Context())
+	isCLI := p.IsCLIUpstream()
+	allowSynth := p.allowSyntheticOrchestrator()
 	if strings.TrimSpace(req.Model) == "" {
 		req.Model = liveModels.defaultSendableModelID("gemini-3.8-flash-high")
 	}
-	resolvedModel := liveModels.resolveSendableModel(req.Model)
+	resolvedModel := liveModels.resolveSendableModelForUpstream(req.Model, isCLI)
 	logModelDowngrade("StartCascade", "", resolvedModel)
 	modelEnum := resolvedModel.Enum
 	if resolvedModel.Downgraded && resolvedModel.CanonicalName != "" {
@@ -334,20 +336,31 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	slog.Info(fmt.Sprintf("[Proxy] ✨ 新建会话: %s (cloud=%t)", shortCascadeID(cascadeID), isCloudCreate))
 
 	// Update lastUserViewTime annotation upstream so desktop client recognizes it immediately.
-	// Explicitly set planExecute to true for Orchestrator cascades and false for regular cascades
-	// so newly created ordinary sessions never inherit a prior desktop Plan & Execute mode.
+	// Explicitly set planExecute to true for custom Plan & Execute Orchestrator cascades and false
+	// for regular cascades so newly created ordinary sessions never inherit a prior desktop
+	// Plan & Execute mode. Server-managed bare Orchestrator anchors (Antigravity CLI / non-expanded
+	// upstream) omit annotations.planExecute, matching official cli-hosted-session behavior.
 	annotations := map[string]interface{}{
 		"lastUserViewTime": time.Now().UTC().Format("2006-01-02T15:04:05.999Z"),
 	}
 	wantPlanExecute := false
-	if _, isOrchSpec := resolveOrchestratorSpec(req.Model); isOrchSpec || isBareOrchestratorAnchor(req.Model) {
-		annotations["planExecute"] = true
-		wantPlanExecute = true
-		SetCascadePlanExecute(cascadeID, true)
+	isServerManagedOrch := !allowSynth && (isBareOrchestratorAnchor(req.Model) || isBareOrchestratorAnchor(modelEnum))
+	if allowSynth {
+		if _, isOrchSpec := resolveOrchestratorSpec(req.Model); isOrchSpec || isBareOrchestratorAnchor(req.Model) {
+			annotations["planExecute"] = true
+			wantPlanExecute = true
+			SetCascadePlanExecute(cascadeID, true)
+		} else {
+			annotations["planExecute"] = false
+			SetCascadePlanExecute(cascadeID, false)
+		}
+	} else if isServerManagedOrch {
+		SetCascadePlanExecute(cascadeID, false)
 	} else {
 		annotations["planExecute"] = false
 		SetCascadePlanExecute(cascadeID, false)
 	}
+	_, hasPlanExecAnnotation := annotations["planExecute"]
 	annPayload := map[string]interface{}{
 		"cascadeId":        cascadeID,
 		"mergeAnnotations": true,
@@ -364,7 +377,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 			if annResp, err := p.mediumClient.Do(annReq); err == nil {
 				_, _ = io.Copy(io.Discard, io.LimitReader(annResp.Body, 4096))
 				annResp.Body.Close()
-				if annResp.StatusCode >= 200 && annResp.StatusCode < 300 {
+				if hasPlanExecAnnotation && annResp.StatusCode >= 200 && annResp.StatusCode < 300 {
 					SetCascadePlanExecuteSynced(cascadeID, wantPlanExecute)
 				}
 			}
@@ -392,13 +405,13 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 			if canonicalName == "" {
 				canonicalName = req.Model
 			}
-			cfgObj = applyModelToCascadeConfig(cfgObj, modelEnum, canonicalName)
+			cfgObj = applyModelToCascadeConfigForMode(cfgObj, modelEnum, canonicalName, allowSynth)
 			recordedName := effectiveCascadeModelName(cfgObj, canonicalName)
 			if cfgBytes, err := json.Marshal(cfgObj); err == nil {
 				SetCascadeModel(cascadeID, recordedName, cfgBytes)
 			}
 		} else if cfgObj != nil {
-			if patchedCfg, recModel, changed := sanitizeCascadeConfigModelForSend(cfgObj, cascadeID, "CreateConversation"); changed {
+			if patchedCfg, recModel, changed := sanitizeCascadeConfigModelForSendMode(cfgObj, cascadeID, "CreateConversation", isCLI); changed {
 				cfgObj = patchedCfg
 				if recModel != "" {
 					if cfgBytes, err := json.Marshal(cfgObj); err == nil {
@@ -421,7 +434,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 			cfgObj = stripPermissionFieldsFromCascadeConfig(cfgObj)
 			msgPayload["cascadeConfig"] = cfgObj
 			applyOrchestratorAgentSpec(msgPayload, cfgObj)
-		} else if !wantPlanExecute {
+		} else if !wantPlanExecute && !isServerManagedOrch {
 			clearOrchestratorAgentSpec(msgPayload)
 		}
 
@@ -458,7 +471,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 		if canonicalName == "" {
 			canonicalName = req.Model
 		}
-		cfgObj = applyModelToCascadeConfig(cfgObj, modelEnum, canonicalName)
+		cfgObj = applyModelToCascadeConfigForMode(cfgObj, modelEnum, canonicalName, allowSynth)
 		cfgObj = stripPermissionFieldsFromCascadeConfig(cfgObj)
 		recordedName := effectiveCascadeModelName(cfgObj, canonicalName)
 		if cfgBytes, err := json.Marshal(cfgObj); err == nil {
@@ -501,6 +514,28 @@ func bareOrchestratorAnchorFamily(model string) string {
 // that do not encode a thinking-effort tier.
 func isBareOrchestratorAnchor(model string) bool {
 	return bareOrchestratorAnchorFamily(model) != ""
+}
+
+// bareOrchestratorAnchorOption maps an Orchestrator family slug ("neon", "carbon", "argon")
+// to its server-managed canonical ID and protobuf enum.
+func bareOrchestratorAnchorOption(family string) (id, enum string, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(family)) {
+	case "neon":
+		return "gemini-pro-orchestrator-neon", "MODEL_PLACEHOLDER_M537", true
+	case "carbon":
+		return "gemini-pro-orchestrator", "MODEL_PLACEHOLDER_M667", true
+	case "argon":
+		return "gemini-pro-orchestrator-argon", "MODEL_PLACEHOLDER_M681", true
+	default:
+		return "", "", false
+	}
+}
+
+// isOrchestratorWorkerModel reports upstream's internal server-managed Orchestrator worker
+// (MODEL_PLACEHOLDER_M669 / gemini-flash-worker-agy), which is not directly user-selectable.
+func isOrchestratorWorkerModel(model string) bool {
+	s := strings.TrimSpace(model)
+	return strings.EqualFold(s, "MODEL_PLACEHOLDER_M669") || strings.EqualFold(s, "gemini-flash-worker-agy")
 }
 
 // resolveBareOrchestratorAnchorSpec resolves a bare Orchestrator anchor ID or enum (such as
@@ -767,6 +802,13 @@ func extractOrchestratorIDFromConfig(cfgObj interface{}) string {
 // applyModelToCascadeConfig patches or injects the given modelEnum and modelName into cfgObj,
 // and ensures checkpointConfig limits comply with model context window constraints.
 func applyModelToCascadeConfig(cfgObj interface{}, modelEnum string, modelName string) interface{} {
+	return applyModelToCascadeConfigForMode(cfgObj, modelEnum, modelName, liveModels.allowsSyntheticOrchestrator())
+}
+
+// applyModelToCascadeConfigForMode behaves like applyModelToCascadeConfig while allowing callers
+// (e.g. Antigravity CLI upstreams where upstream disables custom Orchestrator selection) to keep
+// server-managed bare Orchestrator anchors verbatim without injecting client-side planExecuteConfig.
+func applyModelToCascadeConfigForMode(cfgObj interface{}, modelEnum string, modelName string, allowSyntheticOrch bool) interface{} {
 	if modelEnum == "" && strings.TrimSpace(modelName) == "" {
 		return cfgObj
 	}
@@ -786,9 +828,20 @@ func applyModelToCascadeConfig(cfgObj interface{}, modelEnum string, modelName s
 		plannerConfig = make(map[string]interface{})
 	}
 
-	spec, isOrchSpec := resolveOrchestratorSpec(modelName)
-	if !isOrchSpec && modelEnum != "" {
-		spec, isOrchSpec = resolveOrchestratorSpec(modelEnum)
+	var spec orchestratorSpec
+	isOrchSpec := false
+	if allowSyntheticOrch {
+		spec, isOrchSpec = resolveOrchestratorSpec(modelName)
+		if !isOrchSpec && modelEnum != "" {
+			spec, isOrchSpec = resolveOrchestratorSpec(modelEnum)
+		}
+	} else if fam, _, isSynth := parseSyntheticOrchestratorSlug(strings.ToLower(strings.TrimSpace(modelName))); isSynth {
+		// On CLI / non-expanded upstreams, collapse any lingering synthetic Orchestrator+effort ID
+		// to its server-managed bare anchor so planExecuteConfig is never injected client-side.
+		if anchorID, anchorEnum, ok := bareOrchestratorAnchorOption(fam); ok {
+			modelName = anchorID
+			modelEnum = anchorEnum
+		}
 	}
 	if isOrchSpec && spec.PlannerEnum != "" && spec.ExecutionEnum != "" {
 		modelEnum = spec.PlannerEnum
@@ -810,8 +863,8 @@ func applyModelToCascadeConfig(cfgObj interface{}, modelEnum string, modelName s
 			"model": modelEnum,
 		}
 		plannerConfig["modelName"] = modelName
-		// Switching away from a dynamic Orchestrator turn must clear both planExecuteConfig
-		// and any server-expanded declarativeMixinConfig (plan_mode_* tools/hooks/prompts).
+		// Switching to a regular model OR a server-managed bare Orchestrator anchor must clear
+		// client-side planExecuteConfig and any server-expanded declarativeMixinConfig.
 		delete(plannerConfig, "planExecuteConfig")
 		delete(plannerConfig, "declarativeMixinConfig")
 	} else {
@@ -872,41 +925,121 @@ func cascadeConfigHasPlanExecute(cfgObj interface{}) bool {
 	return strings.TrimSpace(execModel) != "" && !strings.EqualFold(strings.TrimSpace(execModel), "MODEL_UNSPECIFIED")
 }
 
-// applyOrchestratorAgentSpec mirrors Antigravity Desktop/Web: whenever cascadeConfig carries
-// plannerConfig.planExecuteConfig.executionModel, ensure customAgentSpec.builtinAgent.defaultAgent.planExecute
-// is true on SendUserCascadeMessage; otherwise explicitly set planExecute = false (without clobbering
-// a non-builtin customAgentSpec) so cascades created in Plan & Execute mode never inherit StartCascade's
-// planExecute=true on subsequent regular-model turns or after gateway restarts.
+// cascadeConfigHasBareOrchestrator reports whether cfgObj targets a server-managed bare
+// Orchestrator anchor (e.g. MODEL_PLACEHOLDER_M537 / gemini-pro-orchestrator-neon) without
+// client-pinned planExecuteConfig.executionModel.
+func cascadeConfigHasBareOrchestrator(cfgObj interface{}) bool {
+	if cascadeConfigHasPlanExecute(cfgObj) {
+		return false
+	}
+	cfgMap, ok := cfgObj.(map[string]interface{})
+	if !ok || cfgMap == nil {
+		return false
+	}
+	pCfg, ok := cfgMap["plannerConfig"].(map[string]interface{})
+	if !ok || pCfg == nil {
+		return false
+	}
+	if pm, _ := pCfg["planModel"].(string); isBareOrchestratorAnchor(pm) {
+		return true
+	}
+	if rm, ok := pCfg["requestedModel"].(map[string]interface{}); ok && rm != nil {
+		if m, _ := rm["model"].(string); isBareOrchestratorAnchor(m) {
+			return true
+		}
+	}
+	if mn, _ := pCfg["modelName"].(string); isBareOrchestratorAnchor(mn) {
+		return true
+	}
+	return false
+}
+
+// applyOrchestratorAgentSpec mirrors Antigravity Desktop/Web:
+//   - When cascadeConfig carries plannerConfig.planExecuteConfig.executionModel, set
+//     customAgentSpec.builtinAgent.defaultAgent.planExecute = true (matching official KLb()).
+//   - When cascadeConfig targets a server-managed bare Orchestrator anchor without planExecuteConfig,
+//     omit planExecute (proto3 optional bool) so language_server uses its built-in model profile
+//     (e.g. MODEL_PLACEHOLDER_M537 -> MODEL_PLACEHOLDER_M669), matching official JLb()+KLb().
+//   - Otherwise explicitly set planExecute = false (without clobbering non-builtin customAgentSpec)
+//     so regular-model turns never inherit StartCascade's planExecute=true.
 func applyOrchestratorAgentSpec(msgPayload map[string]interface{}, cfgObj interface{}) {
 	if msgPayload == nil {
 		return
 	}
-	if !cascadeConfigHasPlanExecute(cfgObj) {
-		clearOrchestratorAgentSpec(msgPayload)
+	if cascadeConfigHasPlanExecute(cfgObj) {
+		specMap, ok := msgPayload["customAgentSpec"].(map[string]interface{})
+		if !ok || specMap == nil {
+			msgPayload["customAgentSpec"] = map[string]interface{}{
+				"builtinAgent": map[string]interface{}{
+					"defaultAgent": map[string]interface{}{
+						"isInteractive": true,
+						"surface":       "AGENT_SURFACE_HUB",
+						"planExecute":   true,
+					},
+				},
+			}
+			return
+		}
+		builtin, ok := specMap["builtinAgent"].(map[string]interface{})
+		if !ok || builtin == nil {
+			return
+		}
+		defaultAgent, ok := builtin["defaultAgent"].(map[string]interface{})
+		if !ok || defaultAgent == nil {
+			return
+		}
+		defaultAgent["planExecute"] = true
+		return
+	}
+	if cascadeConfigHasBareOrchestrator(cfgObj) {
+		omitOrchestratorAgentSpecPlanExecute(msgPayload)
+		return
+	}
+	clearOrchestratorAgentSpec(msgPayload)
+}
+
+// omitOrchestratorAgentSpecPlanExecute ensures customAgentSpec.builtinAgent.defaultAgent omits the
+// proto3 optional planExecute field (neither forcing true nor forcing false) for server-managed
+// bare Orchestrator anchors. Any caller-provided non-builtin customAgentSpec is preserved intact.
+func omitOrchestratorAgentSpecPlanExecute(msgPayload map[string]interface{}) {
+	if msgPayload == nil {
 		return
 	}
 	specMap, ok := msgPayload["customAgentSpec"].(map[string]interface{})
-	if !ok || specMap == nil {
+	if !ok || specMap == nil || len(specMap) == 0 {
 		msgPayload["customAgentSpec"] = map[string]interface{}{
 			"builtinAgent": map[string]interface{}{
 				"defaultAgent": map[string]interface{}{
 					"isInteractive": true,
 					"surface":       "AGENT_SURFACE_HUB",
-					"planExecute":   true,
 				},
 			},
 		}
 		return
 	}
-	builtin, ok := specMap["builtinAgent"].(map[string]interface{})
+	rawBuiltin, hasBuiltin := specMap["builtinAgent"]
+	if !hasBuiltin {
+		return
+	}
+	builtin, ok := rawBuiltin.(map[string]interface{})
 	if !ok || builtin == nil {
+		specMap["builtinAgent"] = map[string]interface{}{
+			"defaultAgent": map[string]interface{}{
+				"isInteractive": true,
+				"surface":       "AGENT_SURFACE_HUB",
+			},
+		}
 		return
 	}
 	defaultAgent, ok := builtin["defaultAgent"].(map[string]interface{})
 	if !ok || defaultAgent == nil {
+		builtin["defaultAgent"] = map[string]interface{}{
+			"isInteractive": true,
+			"surface":       "AGENT_SURFACE_HUB",
+		}
 		return
 	}
-	defaultAgent["planExecute"] = true
+	delete(defaultAgent, "planExecute")
 }
 
 // clearOrchestratorAgentSpec explicitly sets customAgentSpec.builtinAgent.defaultAgent.planExecute = false

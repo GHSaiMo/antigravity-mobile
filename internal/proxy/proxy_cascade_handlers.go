@@ -760,13 +760,17 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			}
 
 			p.ensureLiveModels(r.Context())
+			isCLI := p.IsCLIUpstream()
+			allowSynth := p.allowSyntheticOrchestrator()
 			prevRecordedModel, _ := GetCascadeModel(cascadeID)
-			wasPlanExecute := IsCascadePlanExecute(cascadeID) || isSyntheticOrchestratorID(prevRecordedModel) || isBareOrchestratorAnchor(prevRecordedModel)
+			wasPlanExecute := IsCascadePlanExecute(cascadeID) || isSyntheticOrchestratorID(prevRecordedModel) || (allowSynth && isBareOrchestratorAnchor(prevRecordedModel))
+			hadExplicitPlanExecCfg := false
 			var preExistingCfgObj interface{}
 			if len(configToUse) > 0 {
 				if err := json.Unmarshal(configToUse, &preExistingCfgObj); err == nil {
 					if cascadeConfigHasPlanExecute(preExistingCfgObj) || cascadeConfigHasPlanExecuteMixin(preExistingCfgObj) {
 						wasPlanExecute = true
+						hadExplicitPlanExecCfg = true
 					}
 				}
 			}
@@ -777,9 +781,9 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 				} else if len(configToUse) == 0 {
 					targetModel = liveModels.defaultSendableModelID("gemini-3.8-flash-high")
 				}
-			} else if isBareOrchestratorAnchor(targetModel) {
-				// Preserve exact synthetic Orchestrator+effort when an older client falls back
-				// to sending a bare anchor (e.g. MODEL_PLACEHOLDER_M537) on an Orchestrator cascade.
+			} else if allowSynth && isBareOrchestratorAnchor(targetModel) {
+				// Preserve exact synthetic Orchestrator+effort on Desktop when an older client falls
+				// back to sending a bare anchor (e.g. MODEL_PLACEHOLDER_M537) on an Orchestrator cascade.
 				if isSyntheticOrchestratorID(prevRecordedModel) {
 					targetModel = prevRecordedModel
 				} else if inferred := extractOrchestratorIDFromConfig(preExistingCfgObj); inferred != "" {
@@ -787,7 +791,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 				}
 			}
 
-			resolvedModel := liveModels.resolveSendableModel(targetModel)
+			resolvedModel := liveModels.resolveSendableModelForUpstream(targetModel, isCLI)
 			logModelDowngrade("SendUserCascadeMessage", cascadeID, resolvedModel)
 			modelEnum := resolvedModel.Enum
 			canonicalName := resolvedModel.CanonicalName
@@ -802,12 +806,12 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 				var cfgObj interface{}
 				if err := json.Unmarshal(configToUse, &cfgObj); err == nil {
 					if modelEnum != "" {
-						cfgObj = applyModelToCascadeConfig(cfgObj, modelEnum, canonicalName)
+						cfgObj = applyModelToCascadeConfigForMode(cfgObj, modelEnum, canonicalName, allowSynth)
 						canonicalName = effectiveCascadeModelName(cfgObj, canonicalName)
 						if verboseRPC {
 							slog.Info(fmt.Sprintf("[Proxy] SendUserCascadeMessage: applied model %s (%s) to cascade %s", targetModel, modelEnum, shortCascadeID(cascadeID)))
 						}
-					} else if patchedCfg, recModel, changed := sanitizeCascadeConfigModelForSend(cfgObj, cascadeID, "SendUserCascadeMessage"); changed {
+					} else if patchedCfg, recModel, changed := sanitizeCascadeConfigModelForSendMode(cfgObj, cascadeID, "SendUserCascadeMessage", isCLI); changed {
 						cfgObj = patchedCfg
 						if recModel != "" {
 							canonicalName = recModel
@@ -828,7 +832,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 					SetCascadeModel(cascadeID, canonicalName, configToUse)
 				}
 			} else if modelEnum != "" {
-				cfgObj := applyModelToCascadeConfig(nil, modelEnum, canonicalName)
+				cfgObj := applyModelToCascadeConfigForMode(nil, modelEnum, canonicalName, allowSynth)
 				canonicalName = effectiveCascadeModelName(cfgObj, canonicalName)
 				rawMap["cascadeConfig"] = cfgObj
 				applyOrchestratorAgentSpec(rawMap, cfgObj)
@@ -842,6 +846,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			}
 
 			nowPlanExecute := cascadeConfigHasPlanExecute(rawMap["cascadeConfig"])
+			nowBareOrch := !nowPlanExecute && cascadeConfigHasBareOrchestrator(rawMap["cascadeConfig"])
 			syncedVal, hasSynced := GetCascadePlanExecuteSynced(cascadeID)
 			if nowPlanExecute {
 				SetCascadePlanExecute(cascadeID, true)
@@ -849,6 +854,23 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 				if needsEnableSync && cascadeID != "" && port > 0 {
 					if p.setCascadePlanExecuteAnnotation(cascadeID, port, token, true) {
 						SetCascadePlanExecuteSynced(cascadeID, true)
+					}
+				}
+			} else if nowBareOrch {
+				// Server-managed bare Orchestrator anchor (e.g. MODEL_PLACEHOLDER_M537 on Antigravity CLI):
+				// keep customAgentSpec.builtinAgent.defaultAgent.planExecute omitted so language_server
+				// routes via its built-in server profile (M537 -> M669). Only clear annotations.planExecute
+				// if this cascade previously carried a stale custom planExecute=true from an older gateway.
+				applyOrchestratorAgentSpec(rawMap, rawMap["cascadeConfig"])
+				needsClearStaleCustom := hadExplicitPlanExecCfg || (hasSynced && syncedVal)
+				if needsClearStaleCustom {
+					if cascadeID != "" && port > 0 {
+						if p.setCascadePlanExecuteAnnotation(cascadeID, port, token, false) {
+							SetCascadePlanExecute(cascadeID, false)
+							SetCascadePlanExecuteSynced(cascadeID, false)
+						}
+					} else {
+						SetCascadePlanExecute(cascadeID, false)
 					}
 				}
 			} else {
@@ -1154,21 +1176,23 @@ func (p *Proxy) handleJetboxWriteState(w http.ResponseWriter, r *http.Request, r
 		model := strings.TrimSpace(stateReq.AppState.LastSelectedAgentModel)
 		if model != "" {
 			p.ensureLiveModels(r.Context())
+			isCLI := p.IsCLIUpstream()
+			allowSynth := p.allowSyntheticOrchestrator()
 			cascadeID := r.Header.Get("X-Cascade-Id")
 			if cascadeID == "" {
 				cascadeID = r.URL.Query().Get("cascade_id")
 			}
-			// Guard against async client switchModel(activeModelEnum) races: synthetic
+			// Guard against async client switchModel(activeModelEnum) races on Desktop: synthetic
 			// Orchestrator+effort options omit Enum so older clients fall back to the bare
 			// anchor enum (e.g. MODEL_PLACEHOLDER_M537) in JetboxWriteState. Do not let
 			// that overwrite an already-recorded specific Orchestrator+effort model.
 			preserveOrchEffort := false
-			if cascadeID != "" && isBareOrchestratorAnchor(model) {
+			if allowSynth && cascadeID != "" && isBareOrchestratorAnchor(model) {
 				if existingModel, _ := GetCascadeModel(cascadeID); isSyntheticOrchestratorID(existingModel) {
 					preserveOrchEffort = true
 				}
 			}
-			resolvedStateModel := liveModels.resolveSendableModel(model)
+			resolvedStateModel := liveModels.resolveSendableModelForUpstream(model, isCLI)
 			logModelDowngrade("JetboxWriteState", cascadeID, resolvedStateModel)
 			resolvedEnum := resolvedStateModel.Enum
 			if !preserveOrchEffort {
@@ -1180,7 +1204,7 @@ func (p *Proxy) handleJetboxWriteState(w http.ResponseWriter, r *http.Request, r
 				if lastCfg := p.GetCascadeConfig(cascadeID, 0, ""); len(lastCfg) > 0 {
 					_ = json.Unmarshal(lastCfg, &lastCfgObj)
 				}
-				patched := applyModelToCascadeConfig(lastCfgObj, resolvedEnum, canonicalName)
+				patched := applyModelToCascadeConfigForMode(lastCfgObj, resolvedEnum, canonicalName, allowSynth)
 				recordedName := effectiveCascadeModelName(patched, canonicalName)
 				if patchedBytes, err := json.Marshal(patched); err == nil {
 					SetLastKnownCascadeConfig(patchedBytes)

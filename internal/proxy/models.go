@@ -823,19 +823,51 @@ func (r *modelRegistry) maxTokensFor(idOrEnum string) int64 {
 	return 0
 }
 
+func (r *modelRegistry) allowsSyntheticOrchestrator() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if len(r.options) == 0 && len(r.rawOptions) == 0 {
+		return true // cold-start Desktop safety net
+	}
+	return len(r.orchSpecs) > 0
+}
+
+// allowSyntheticOrchestrator reports whether this Proxy should expand Orchestrator entries
+// into custom client-pinned planner/executor specs (planExecuteConfig).
+// Antigravity CLI ("cli-hosted-session") explicitly disables client-side Orchestrator model
+// selection in upstream Antigravity 2.41+, routing bare anchors (e.g. MODEL_PLACEHOLDER_M537)
+// through server-managed profiles (e.g. MODEL_PLACEHOLDER_M669) instead.
+func (p *Proxy) allowSyntheticOrchestrator() bool {
+	if p != nil && p.IsCLIUpstream() {
+		return false
+	}
+	return liveModels.allowsSyntheticOrchestrator()
+}
+
 func (r *modelRegistry) snapshot() (ModelsResponse, bool) {
+	return r.snapshotForUpstream(false)
+}
+
+func (r *modelRegistry) snapshotForUpstream(isCLI bool) (ModelsResponse, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	options := r.options
+	if isCLI && len(r.rawOptions) > 0 {
+		options = r.rawOptions
+	}
 	live := len(options) > 0
 	if !live {
 		options = fallbackModels
+	}
+	var execOpts []ModelOption
+	if !isCLI && len(r.orchExecutorOptions) > 0 {
+		execOpts = append([]ModelOption(nil), r.orchExecutorOptions...)
 	}
 	out := ModelsResponse{
 		Models:                      append([]ModelOption(nil), options...),
 		Defaults:                    map[string]string{},
 		Live:                        live,
-		OrchestratorExecutorOptions: append([]ModelOption(nil), r.orchExecutorOptions...),
+		OrchestratorExecutorOptions: execOpts,
 	}
 	// 厂商给的默认 agent 模型优先，其次是网关内置的偏好候选列表，最后是该厂商列表里的第一个
 	wanted := map[string][]string{}
@@ -1900,17 +1932,25 @@ func (p *Proxy) buildModelsPayload(ctx context.Context, forceRefresh bool) Model
 	if err := p.syncLiveModels(ctx, forceRefresh, 0); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		slog.Warn("[Models] refresh failed, serving cached/fallback list", "err", err)
 	}
-	rawExec := readDesktopOrchestratorExecutorModel()
-	if rawExec != liveModels.currentPreferredExec() {
-		liveModels.reapplyOrchestratorExecutor(rawExec)
+	isCLI := p.IsCLIUpstream()
+	var rawExec string
+	if !isCLI {
+		rawExec = readDesktopOrchestratorExecutorModel()
+		if rawExec != liveModels.currentPreferredExec() {
+			liveModels.reapplyOrchestratorExecutor(rawExec)
+		}
 	}
-	res, _ := liveModels.snapshot()
+	res, _ := liveModels.snapshotForUpstream(isCLI)
 	res.DesktopActiveModel, res.DesktopActiveModelName = readDesktopSelectedModel()
-	res.OrchestratorExecutorModel = liveModels.resolveOrchestratorExecutorModelID(rawExec)
+	if !isCLI {
+		res.OrchestratorExecutorModel = liveModels.resolveOrchestratorExecutorModelID(rawExec)
+	}
 	activeEmail := p.resolveActiveAccountEmail(forceRefresh)
 	res.AccountEmail = activeEmail
 	if prefs, err := loadModelPreferencesForAccount(activeEmail); err == nil {
-		prefs.OrchestratorExecutorModel = res.OrchestratorExecutorModel
+		if !isCLI {
+			prefs.OrchestratorExecutorModel = res.OrchestratorExecutorModel
+		}
 		res.ModelPreferences = &prefs
 	}
 	return res

@@ -2085,13 +2085,9 @@ func (p *Proxy) dispatchEntriesToUpstream(cascadeID string, toSend []managedQueu
 	// across an account switch or language_server restart never forward an unavailable enum.
 	p.ensureLiveModels(context.Background())
 	if cfgObj, exists := payloadMap["cascadeConfig"]; exists && cfgObj != nil {
-		if patchedCfg, recModel, changed := sanitizeCascadeConfigModelForSend(cfgObj, cascadeID, "ManagedQueueDispatch"); changed {
+		if patchedCfg, recModel, changed := sanitizeCascadeConfigModelForSendMode(cfgObj, cascadeID, "ManagedQueueDispatch", p.IsCLIUpstream()); changed {
 			payloadMap["cascadeConfig"] = patchedCfg
-			if cascadeConfigHasPlanExecute(patchedCfg) {
-				applyOrchestratorAgentSpec(payloadMap, patchedCfg)
-			} else {
-				clearOrchestratorAgentSpec(payloadMap)
-			}
+			applyOrchestratorAgentSpec(payloadMap, patchedCfg)
 			if recModel != "" {
 				targetModel = recModel
 				if cfgBytes, mErr := json.Marshal(patchedCfg); mErr == nil {

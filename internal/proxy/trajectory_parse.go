@@ -36,7 +36,7 @@ func (p *Proxy) ParseTrajectoryDetailsWithCache(rawResp *upstreamTrajectoryResp,
 	turnOutline := buildTurnOutline(allMessages)
 	duration := trajectoryDuration(steps)
 
-	activeModel, activeConfig := resolveActiveModel(rawResp)
+	activeModel, activeConfig := resolveActiveModelForMode(rawResp, p.allowSyntheticOrchestrator())
 	var activeConfigStr string
 	if len(activeConfig) > 0 {
 		activeConfigStr = string(activeConfig)
@@ -1841,17 +1841,45 @@ func trajectoryDuration(steps []TrajectoryStep) string {
 // recorded model (SetCascadeModel) wins; otherwise the newest valid executor config is used.
 // Side effect: remembers the newest valid config via SetLastKnownCascadeConfig.
 func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessage) {
+	return resolveActiveModelForMode(rawResp, liveModels.allowsSyntheticOrchestrator())
+}
+
+func resolveActiveModelForMode(rawResp *upstreamTrajectoryResp, allowSyntheticOrch bool) (string, json.RawMessage) {
 	var activeConfig json.RawMessage
 	var activeModel string
 	recordedModel := false
 	recordedConfig := false
 	recordedPlanExec := false
+	collapseOrchToBareAnchor := func(candidate string) string {
+		if isBareOrchestratorAnchor(candidate) {
+			if anchorID, _, ok := bareOrchestratorAnchorOption(bareOrchestratorAnchorFamily(candidate)); ok {
+				return anchorID
+			}
+			return canonicalModelName(candidate)
+		}
+		if fam, _, isSynth := parseSyntheticOrchestratorSlug(strings.ToLower(strings.TrimSpace(candidate))); isSynth {
+			if anchorID, _, ok := bareOrchestratorAnchorOption(fam); ok {
+				return anchorID
+			}
+		}
+		return ""
+	}
 	if cid := rawResp.Trajectory.CascadeID; cid != "" {
 		if recModel, recCfg := GetCascadeModel(cid); recModel != "" {
 			recordedModel = true
 			if isBareOrchestratorAnchor(recModel) {
-				if spec, ok := resolveBareOrchestratorAnchorSpec(recModel); ok {
-					activeModel = spec.ID
+				if allowSyntheticOrch {
+					if spec, ok := resolveBareOrchestratorAnchorSpec(recModel); ok {
+						activeModel = spec.ID
+					} else {
+						activeModel = canonicalModelName(recModel)
+					}
+				} else {
+					activeModel = collapseOrchToBareAnchor(recModel)
+				}
+			} else if !allowSyntheticOrch && isSyntheticOrchestratorID(recModel) {
+				if bare := collapseOrchToBareAnchor(recModel); bare != "" {
+					activeModel = bare
 				} else {
 					activeModel = canonicalModelName(recModel)
 				}
@@ -1862,11 +1890,13 @@ func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessag
 				activeConfig = stripPermissionFieldsFromCascadeConfigBytes(recCfg)
 				recordedConfig = true
 			}
-			recordedPlanExec = isSyntheticOrchestratorID(activeModel) || isBareOrchestratorAnchor(activeModel)
-			if !recordedPlanExec && len(activeConfig) > 0 {
-				var recCfgObj interface{}
-				if json.Unmarshal(activeConfig, &recCfgObj) == nil && cascadeConfigHasPlanExecute(recCfgObj) {
-					recordedPlanExec = true
+			if allowSyntheticOrch {
+				recordedPlanExec = isSyntheticOrchestratorID(activeModel) || isBareOrchestratorAnchor(activeModel)
+				if !recordedPlanExec && len(activeConfig) > 0 {
+					var recCfgObj interface{}
+					if json.Unmarshal(activeConfig, &recCfgObj) == nil && cascadeConfigHasPlanExecute(recCfgObj) {
+						recordedPlanExec = true
+					}
 				}
 			}
 		}
@@ -1896,8 +1926,8 @@ func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessag
 			break
 		}
 		if recordedModel && !recordedPlanExec {
-			// Explicitly recorded non-Orchestrator model without cached config:
-			// take the newest sanitized config and stop before older Orchestrator turns.
+			// Explicitly recorded non-Orchestrator model (or server-managed bare anchor on CLI)
+			// without cached config: take the newest sanitized config and stop before older turns.
 			activeConfig = latestAnyConfig
 			break
 		}
@@ -1936,7 +1966,37 @@ func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessag
 				pm, _ = rm["model"].(string)
 			}
 		}
+		// Never let an internal server-managed Orchestrator worker sub-step (M669 /
+		// gemini-flash-worker-agy) shadow an earlier bare Orchestrator planner turn (M537).
+		if isOrchestratorWorkerModel(pm) || isOrchestratorWorkerModel(mn) {
+			if fallbackRegularModel == "" {
+				if mn != "" {
+					fallbackRegularModel = canonicalModelName(mn)
+				} else if pm != "" {
+					fallbackRegularModel = canonicalModelName(pm)
+				}
+			}
+			continue
+		}
 		if (hasPlanExec || sawPlanExec) && !latestIsRegular {
+			if !allowSyntheticOrch {
+				if bare := collapseOrchToBareAnchor(mn); bare != "" {
+					activeModel = bare
+				} else if bare := collapseOrchToBareAnchor(pm); bare != "" {
+					activeModel = bare
+				} else if pm != "" {
+					if orchID := staticOrchestratorIDForPlannerEnum(pm); orchID != "" {
+						if bare := collapseOrchToBareAnchor(orchID); bare != "" {
+							activeModel = bare
+						}
+					}
+				}
+				if activeModel != "" {
+					activeConfig = latestAnyConfig
+					break
+				}
+				continue
+			}
 			if mn != "" && isSyntheticOrchestratorID(mn) {
 				activeModel = canonicalModelName(mn)
 			} else if pm != "" {
@@ -1960,6 +2020,18 @@ func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessag
 				activeConfig = fallbackPlanExecConfig
 			}
 		} else {
+			if !allowSyntheticOrch {
+				if bare := collapseOrchToBareAnchor(mn); bare != "" {
+					activeModel = bare
+					activeConfig = latestAnyConfig
+					break
+				}
+				if bare := collapseOrchToBareAnchor(pm); bare != "" {
+					activeModel = bare
+					activeConfig = latestAnyConfig
+					break
+				}
+			}
 			if fallbackRegularModel == "" {
 				if mn != "" {
 					fallbackRegularModel = canonicalModelName(mn)
@@ -1979,21 +2051,25 @@ func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessag
 		if rawResp.Trajectory.Annotations != nil {
 			SetCascadePlanExecuteSynced(rawResp.Trajectory.CascadeID, rawResp.Trajectory.Annotations.PlanExecute)
 		}
-		if sawPlanExec {
+		if sawPlanExec && allowSyntheticOrch {
 			SetCascadePlanExecute(rawResp.Trajectory.CascadeID, true)
-		} else if latestIsRegular {
+		} else if latestIsRegular || !allowSyntheticOrch {
 			SetCascadePlanExecute(rawResp.Trajectory.CascadeID, false)
 		}
 	}
 	if activeModel == "" {
 		if sawPlanExec {
-			activeModel = defaultOrchestratorModelID()
+			if allowSyntheticOrch {
+				activeModel = defaultOrchestratorModelID()
+			} else {
+				activeModel = "gemini-pro-orchestrator-neon"
+			}
 		} else {
 			activeModel = fallbackRegularModel
 		}
 	}
 	if len(activeConfig) == 0 {
-		if sawPlanExec && len(fallbackPlanExecConfig) > 0 {
+		if sawPlanExec && allowSyntheticOrch && len(fallbackPlanExecConfig) > 0 {
 			activeConfig = fallbackPlanExecConfig
 		} else if len(latestAnyConfig) > 0 {
 			activeConfig = latestAnyConfig
