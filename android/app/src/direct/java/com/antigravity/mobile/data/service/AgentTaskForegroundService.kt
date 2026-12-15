@@ -37,6 +37,8 @@ class AgentTaskForegroundService : Service() {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val watcherLock = Any()
+    @Volatile
     private var watcherJob: Job? = null
 
     @Volatile
@@ -107,9 +109,11 @@ class AgentTaskForegroundService : Service() {
             } else {
                 startForeground(notifId, notification)
             }
-            isInForeground = true
-            foregroundNotifId = notifId
-            foregroundCascadeId = cascadeId
+            synchronized(watcherLock) {
+                isInForeground = true
+                foregroundNotifId = notifId
+                foregroundCascadeId = cascadeId
+            }
             true
         } catch (e: Exception) {
             Log.w(TAG, "Failed to promote AgentTaskForegroundService to foreground: ${e.message}")
@@ -118,48 +122,50 @@ class AgentTaskForegroundService : Service() {
     }
 
     private fun ensureWatcherRunning(manager: LiveActivityNotificationManager) {
-        if (watcherJob?.isActive == true) return
-        watcherJob = serviceScope.launch {
-            val selfJob = coroutineContext[Job]
-            val startedAtMs = System.currentTimeMillis()
-            // Brief initial delay so a freshly posted command can reach the gateway first.
-            delay(INITIAL_POLL_DELAY_MS)
-            while (isActive) {
-                val stopId = lastStartId
-                if (!manager.hasActiveActivities()) {
-                    stopForegroundAndSelf(
-                        removeNotification = false,
-                        expectedStartId = stopId,
-                        exitingWatcher = selfJob
-                    )
-                    break
+        synchronized(watcherLock) {
+            if (!isInForeground || watcherJob?.isActive == true) return
+            watcherJob = serviceScope.launch {
+                val selfJob = coroutineContext[Job]
+                val startedAtMs = System.currentTimeMillis()
+                // Brief initial delay so a freshly posted command can reach the gateway first.
+                delay(INITIAL_POLL_DELAY_MS)
+                while (isActive) {
+                    val stopId = lastStartId
+                    if (!manager.hasActiveActivities()) {
+                        stopForegroundAndSelf(
+                            removeNotification = false,
+                            expectedStartId = stopId,
+                            exitingWatcher = selfJob
+                        )
+                        break
+                    }
+                    if (System.currentTimeMillis() - startedAtMs >= MAX_WATCHER_DURATION_MS) {
+                        Log.w(TAG, "Background task watcher reached max safety duration; detaching foreground service")
+                        stopForegroundAndSelf(
+                            removeNotification = false,
+                            expectedStartId = stopId,
+                            exitingWatcher = selfJob
+                        )
+                        break
+                    }
+                    try {
+                        manager.pollActiveActivitiesOnce()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Background task status poll error: ${e.message}")
+                    }
+                    val afterPollStopId = lastStartId
+                    if (!manager.hasActiveActivities()) {
+                        stopForegroundAndSelf(
+                            removeNotification = false,
+                            expectedStartId = afterPollStopId,
+                            exitingWatcher = selfJob
+                        )
+                        break
+                    }
+                    delay(POLL_INTERVAL_MS)
                 }
-                if (System.currentTimeMillis() - startedAtMs >= MAX_WATCHER_DURATION_MS) {
-                    Log.w(TAG, "Background task watcher reached max safety duration; detaching foreground service")
-                    stopForegroundAndSelf(
-                        removeNotification = false,
-                        expectedStartId = stopId,
-                        exitingWatcher = selfJob
-                    )
-                    break
-                }
-                try {
-                    manager.pollActiveActivitiesOnce()
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (e: Exception) {
-                    Log.w(TAG, "Background task status poll error: ${e.message}")
-                }
-                val afterPollStopId = lastStartId
-                if (!manager.hasActiveActivities()) {
-                    stopForegroundAndSelf(
-                        removeNotification = false,
-                        expectedStartId = afterPollStopId,
-                        exitingWatcher = selfJob
-                    )
-                    break
-                }
-                delay(POLL_INTERVAL_MS)
             }
         }
     }
@@ -183,9 +189,18 @@ class AgentTaskForegroundService : Service() {
     ) {
         val stopBlock: () -> Unit = {
             if (expectedStartId == null || expectedStartId < 0 || expectedStartId == lastStartId) {
-                watcherJob?.cancel()
-                watcherJob = null
-                if (isInForeground) {
+                val wasInForeground: Boolean
+                val jobToCancel: Job?
+                synchronized(watcherLock) {
+                    wasInForeground = isInForeground
+                    isInForeground = false
+                    jobToCancel = watcherJob
+                    watcherJob = null
+                    foregroundNotifId = 0
+                    foregroundCascadeId = null
+                }
+                jobToCancel?.cancel()
+                if (wasInForeground) {
                     try {
                         val flags = if (removeNotification) {
                             ServiceCompat.STOP_FOREGROUND_REMOVE
@@ -196,10 +211,7 @@ class AgentTaskForegroundService : Service() {
                     } catch (e: Exception) {
                         Log.w(TAG, "stopForeground failed: ${e.message}")
                     }
-                    isInForeground = false
                 }
-                foregroundNotifId = 0
-                foregroundCascadeId = null
                 try {
                     if (expectedStartId != null && expectedStartId >= 0) {
                         stopSelfResult(expectedStartId)
@@ -207,13 +219,24 @@ class AgentTaskForegroundService : Service() {
                         stopSelf()
                     }
                 } catch (_: Exception) {}
-            } else if (isInForeground && (watcherJob == null || watcherJob === exitingWatcher || watcherJob?.isActive != true)) {
-                // A newer onStartCommand arrived while the previous watcher was exiting;
-                // replace the exiting job reference and re-ensure a live watcher is active.
-                if (watcherJob === exitingWatcher) {
-                    watcherJob = null
+            } else {
+                val needsWatcher = synchronized(watcherLock) {
+                    if (!isInForeground) {
+                        false
+                    } else if (watcherJob == null || watcherJob === exitingWatcher || watcherJob?.isActive != true) {
+                        // A newer onStartCommand arrived while the previous watcher was exiting;
+                        // replace the exiting job reference and re-ensure a live watcher is active.
+                        if (watcherJob === exitingWatcher) {
+                            watcherJob = null
+                        }
+                        true
+                    } else {
+                        false
+                    }
                 }
-                LiveActivityNotificationManager.sharedInstanceOrNull()?.let { ensureWatcherRunning(it) }
+                if (needsWatcher) {
+                    LiveActivityNotificationManager.sharedInstanceOrNull()?.let { ensureWatcherRunning(it) }
+                }
             }
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -245,12 +268,16 @@ class AgentTaskForegroundService : Service() {
     }
 
     override fun onDestroy() {
-        watcherJob?.cancel()
-        watcherJob = null
+        val jobToCancel: Job?
+        synchronized(watcherLock) {
+            isInForeground = false
+            jobToCancel = watcherJob
+            watcherJob = null
+            foregroundNotifId = 0
+            foregroundCascadeId = null
+        }
+        jobToCancel?.cancel()
         serviceScope.cancel()
-        isInForeground = false
-        foregroundNotifId = 0
-        foregroundCascadeId = null
         if (instance === this) {
             instance = null
         }

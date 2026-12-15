@@ -169,6 +169,41 @@ class Phase3LifecycleAndTeardownTest {
         )
     }
 
+    @Test
+    fun connectionManagerStopMonitoringCancelsInFlightMigrationJobs() {
+        val fakeCtx = FakeLifecycleContext(tempFolder.newFolder("cm-migration-teardown"))
+        val prefs = PreferencesManager(fakeCtx)
+        val cm = ConnectionManager(fakeCtx)
+        val started = java.util.concurrent.CountDownLatch(1)
+        val cancelled = java.util.concurrent.CountDownLatch(1)
+        cm.cloudMigrationResolver = { _, _ ->
+            started.countDown()
+            try {
+                kotlinx.coroutines.delay(30_000L)
+                "https://peer.example.com"
+            } finally {
+                cancelled.countDown()
+            }
+        }
+
+        val workerResult = java.util.concurrent.atomic.AtomicReference<String?>("UNSET")
+        val worker = Thread {
+            workerResult.set(cm.migrateUnreachableCloudBlocking(prefs, "https://down.example.com"))
+        }
+        worker.start()
+
+        assertTrue("Migration resolver should start", started.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue("ConnectionManager should have an active migration job", cm.hasActiveMigrationJobsForTest())
+
+        cm.stopMonitoring()
+
+        assertTrue("stopMonitoring() must cancel in-flight migration coroutine", cancelled.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        worker.join(3_000L)
+        assertFalse("Blocked caller thread must unblock promptly on stopMonitoring()", worker.isAlive)
+        assertNull("Cancelled migration must return null", workerResult.get())
+        assertFalse("No migration jobs may remain active after stopMonitoring()", cm.hasActiveMigrationJobsForTest())
+    }
+
     private class FakeLifecycleContext(private val rootDir: File) : ContextWrapper(null) {
         private val prefsMap = ConcurrentHashMap<String, InMemorySharedPreferences>()
 

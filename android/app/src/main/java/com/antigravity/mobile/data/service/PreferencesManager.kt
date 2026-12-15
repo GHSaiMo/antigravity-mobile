@@ -2768,7 +2768,10 @@ class PreferencesManager internal constructor(
         memDeviceTokenCache = CachedSecret(null)
         memDeviceIdCache = CachedSecret(null)
         memE2eeKeyCache = CachedSecret(null)
+        memCfAccessClientIdCache = CachedSecret(null)
+        memCfAccessClientSecretCache = CachedSecret(null)
         memProfileCredentials.clear()
+        CloudflareAccessAuth.clearAll()
         enqueueSecurePrefsEdit(markPendingClear = true) { it.clear() }
         prefs.edit().clear().apply()
         val editor = prefs.edit()

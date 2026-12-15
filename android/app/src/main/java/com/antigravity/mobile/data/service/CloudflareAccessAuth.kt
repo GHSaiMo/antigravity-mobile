@@ -195,6 +195,7 @@ object CloudflareAccessAuth {
     fun hasSensitiveAuthHeaders(request: Request): Boolean {
         if (!request.header("Authorization").isNullOrBlank()) return true
         if (!request.header("X-Antigravity-Token").isNullOrBlank()) return true
+        if (!request.header("x-device-token").isNullOrBlank()) return true
         if (!request.header(E2eeCrypto.HEADER_DEVICE_ID).isNullOrBlank()) return true
         if (!request.header(HEADER_CLIENT_ID).isNullOrBlank()) return true
         if (!request.header(HEADER_CLIENT_SECRET).isNullOrBlank()) return true

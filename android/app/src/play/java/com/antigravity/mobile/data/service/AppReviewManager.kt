@@ -49,18 +49,28 @@ object AppReviewManager {
     private data class PendingMoment(val reason: String, val createdAtMs: Long)
 
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scheduleLock = Any()
+    @Volatile
     private var appContext: Context? = null
+    @Volatile
     private var prefsManager: PreferencesManager? = null
+    @Volatile
     private var activityRef: WeakReference<Activity>? = null
     @Volatile
     private var isActivityResumed: Boolean = false
 
+    @Volatile
     private var lastFrictionAtMs: Long = 0L
+    @Volatile
     private var hasRequestedInCurrentLaunch: Boolean = false
+    @Volatile
     private var pendingMoment: PendingMoment? = null
     private var scheduledJob: Job? = null
+    @Volatile
     private var lastTurnCompletionKey: String = ""
+    @Volatile
     private var lastApprovalCascadeId: String = ""
+    @Volatile
     private var lastApprovalAtMs: Long = 0L
 
     private fun reviewPrefs(context: Context? = appContext): SharedPreferences? {
@@ -160,8 +170,12 @@ object AppReviewManager {
     }
 
     fun cancelScheduledPrompt() {
-        scheduledJob?.cancel()
-        scheduledJob = null
+        val jobToCancel = synchronized(scheduleLock) {
+            val prev = scheduledJob
+            scheduledJob = null
+            prev
+        }
+        jobToCancel?.cancel()
     }
 
     fun recordInAppApprovalSucceeded(cascadeId: String) {
@@ -320,13 +334,22 @@ object AppReviewManager {
         reason: String,
         extraQuietCheck: (() -> Boolean)?
     ) {
-        cancelScheduledPrompt()
         val clamped = maxOf(300L, delayMs)
-        scheduledJob = mainScope.launch {
-            delay(clamped)
-            scheduledJob = null
-            attemptPresentReviewIfQuiet(reason, extraQuietCheck)
+        val prevJob: Job?
+        synchronized(scheduleLock) {
+            prevJob = scheduledJob
+            scheduledJob = mainScope.launch {
+                val selfJob = coroutineContext[Job]
+                delay(clamped)
+                synchronized(scheduleLock) {
+                    if (scheduledJob === selfJob) {
+                        scheduledJob = null
+                    }
+                }
+                attemptPresentReviewIfQuiet(reason, extraQuietCheck)
+            }
         }
+        prevJob?.cancel()
     }
 
     private fun attemptPresentReviewIfQuiet(

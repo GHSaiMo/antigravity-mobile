@@ -17,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -601,6 +602,27 @@ class ConnectionManager(private val context: Context) {
             opportunisticLanJob?.cancel()
             opportunisticLanJob = null
         }
+        val oldProbe: CompletableDeferred<String?>?
+        synchronized(probeLock) {
+            oldProbe = inFlightProbe
+            inFlightProbe = null
+        }
+        val oldLanProbe: CompletableDeferred<Boolean>?
+        synchronized(lanProbeLock) {
+            oldLanProbe = inFlightLanProbe
+            inFlightLanProbe = null
+        }
+        val oldMigration: InFlightMigration?
+        synchronized(migrationLock) {
+            oldMigration = inFlightMigration
+            inFlightMigration = null
+        }
+        oldProbe?.complete(null)
+        oldLanProbe?.complete(false)
+        oldMigration?.deferred?.complete(null)
+        oldMigration?.job?.cancel()
+        migrationScope.coroutineContext.cancelChildren()
+        _isProbing.value = false
         val ownedScope = if (ownsMonitoringScope) monitoringScope else null
         monitoringScope = null
         ownsMonitoringScope = false
@@ -621,6 +643,11 @@ class ConnectionManager(private val context: Context) {
         networkCallback = null
         vpnNetworkCallback = null
         isMonitoring = false
+    }
+
+    internal fun hasActiveMigrationJobsForTest(): Boolean {
+        val job = migrationScope.coroutineContext[kotlinx.coroutines.Job] ?: return false
+        return job.children.any { it.isActive }
     }
 
     val isCellular: Boolean

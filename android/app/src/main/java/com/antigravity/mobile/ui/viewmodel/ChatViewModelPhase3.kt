@@ -362,10 +362,10 @@ internal suspend fun ChatViewModel.startBtwAndOpen(
                 isStartingBtw = false,
                 sideQuestions = updatedCards
             )
+            onOpened(res.cascadeId, resolvedTitle)
         } else {
             _uiState.value = _uiState.value.copy(isStartingBtw = false)
         }
-        onOpened(res.cascadeId, resolvedTitle)
         true
     } catch (ce: kotlinx.coroutines.CancellationException) {
         _uiState.value = _uiState.value.copy(isStartingBtw = false)
@@ -513,8 +513,11 @@ internal fun ChatViewModel.promoteSideQuestionToStandalone(
             )
             onConversationUpdated?.invoke(promotedItem)
             onConversationDeleted?.invoke(oldSideId)
+            val stillViewingOldSide = _uiState.value.cascadeId == oldSideId
             _uiState.value = _uiState.value.copy(isPromotingSideQuestion = false)
-            onPromoted(newId, resolvedTitle)
+            if (stillViewingOldSide) {
+                onPromoted(newId, resolvedTitle)
+            }
         }.onFailure { err ->
             _uiState.value = _uiState.value.copy(
                 isPromotingSideQuestion = false,

@@ -599,25 +599,20 @@ internal fun ChatViewModel.sendMessage(
                 null
             }
 
-            suspend fun attemptSend(): Result<Unit> = runCatching {
-                apiClient.sendMessage(
-                    cascadeId = targetCascadeId,
-                    text = text,
-                    model = model,
-                    images = resolvedImages.inlineImages,
-                    deliveryStrategy = 2,
-                    clientMessageId = queueClientMsgId,
-                    attachmentIds = attachmentIds,
-                    mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
-                    slashCommands = cleanSlashes,
-                    contextItems = ctxItems,
-                    draftScopeKey = draftScopeKey,
-                    useCloudDraft = cloudDraft != null,
-                    draftRev = cloudDraft?.rev
-                )
-            }.fold(
-                onSuccess = { it },
-                onFailure = { Result.failure(it) }
+            suspend fun attemptSend(): Result<Unit> = apiClient.sendMessage(
+                cascadeId = targetCascadeId,
+                text = text,
+                model = model,
+                images = resolvedImages.inlineImages,
+                deliveryStrategy = 2,
+                clientMessageId = queueClientMsgId,
+                attachmentIds = attachmentIds,
+                mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
+                slashCommands = cleanSlashes,
+                contextItems = ctxItems,
+                draftScopeKey = draftScopeKey,
+                useCloudDraft = cloudDraft != null,
+                draftRev = cloudDraft?.rev
             )
 
             var result = attemptSend()

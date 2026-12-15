@@ -243,6 +243,22 @@ private sealed interface EntryScrollTarget {
     data class Bookmark(val messageId: String, val scrollOffsetPx: Int) : EntryScrollTarget
 }
 
+internal fun resolveEffectiveChatCascadeId(
+    cascadeId: String,
+    promotedCascadeId: String?,
+    initialPromotedCascadeId: String?,
+    isDraftPromotion: Boolean,
+    liveCascadeId: String
+): String {
+    val resolvedPromoted = promotedCascadeId?.trim()?.takeIf { it.isNotEmpty() }
+        ?: initialPromotedCascadeId?.trim()?.takeIf { it.isNotEmpty() }
+    return when {
+        resolvedPromoted != null -> resolvedPromoted
+        isDraftPromotion && liveCascadeId.isNotBlank() -> liveCascadeId
+        else -> cascadeId
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun ChatScreen(
@@ -268,6 +284,7 @@ fun ChatScreen(
     isSplitDetail: Boolean = false,
     isSidebarVisible: Boolean = true,
     onToggleSidebar: (() -> Unit)? = null,
+    initialPromotedCascadeId: String? = null,
     onCascadeIdPromoted: ((oldId: String, newId: String, title: String) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -293,10 +310,12 @@ fun ChatScreen(
     var savedScrollOffset by rememberSaveable(cascadeId) { mutableIntStateOf(0) }
     var hasConsumedUnreadEntry by rememberSaveable(cascadeId) { mutableStateOf(false) }
     var isLeavingToChild by remember(cascadeId) { mutableStateOf(false) }
-    var promotedCascadeId by rememberSaveable(cascadeId) { mutableStateOf<String?>(null) }
+    val normalizedInitialPromoted = initialPromotedCascadeId?.trim()?.takeIf { it.isNotEmpty() }
+    var promotedCascadeId by rememberSaveable(cascadeId) { mutableStateOf(normalizedInitialPromoted) }
+    val resolvedPromotedCascadeId = promotedCascadeId ?: normalizedInitialPromoted
     val lastOwnedUiStateRef = remember(cascadeId) { arrayOf<com.antigravity.mobile.ui.viewmodel.ChatUiState?>(null) }
     val lastOwnedSnapshot = lastOwnedUiStateRef[0]
-    val isDraftPromotion = promotedCascadeId == null &&
+    val isDraftPromotion = resolvedPromotedCascadeId == null &&
         isDraftCascadeId(cascadeId) &&
         lastOwnedSnapshot?.cascadeId == cascadeId &&
         rawUiState.cascadeId.isNotBlank() &&
@@ -304,12 +323,21 @@ fun ChatScreen(
         rawUiState.parentConversationId.isNullOrBlank() &&
         !hasNavigatedBack &&
         !preserveScrollOnReturn
-    val effectiveCascadeId = when {
-        promotedCascadeId != null -> promotedCascadeId!!
-        isDraftPromotion -> rawUiState.cascadeId
-        else -> cascadeId
+    val effectiveCascadeId = resolveEffectiveChatCascadeId(
+        cascadeId = cascadeId,
+        promotedCascadeId = promotedCascadeId,
+        initialPromotedCascadeId = normalizedInitialPromoted,
+        isDraftPromotion = isDraftPromotion,
+        liveCascadeId = rawUiState.cascadeId
+    )
+    val effectiveIsNewConversation = isNewConversation && resolvedPromotedCascadeId == null && !isDraftPromotion
+    if (promotedCascadeId == null && normalizedInitialPromoted != null) {
+        SideEffect {
+            if (promotedCascadeId == null) {
+                promotedCascadeId = normalizedInitialPromoted
+            }
+        }
     }
-    val effectiveIsNewConversation = isNewConversation && promotedCascadeId == null && !isDraftPromotion
     if (isDraftPromotion) {
         SideEffect {
             if (promotedCascadeId == null) {
@@ -1306,12 +1334,14 @@ fun ChatScreen(
         voiceCall.onCascadeBound = { newCascadeId ->
             if (newCascadeId.isNotBlank() && newCascadeId != effectiveCascadeId) {
                 promotedCascadeId = newCascadeId
+                onCascadeIdPromoted?.invoke(cascadeId, newCascadeId, uiState.title)
             }
             viewModel.bindVoiceCascadeId(newCascadeId)
         }
         viewModel.ensureCascadeForVoiceCall { readyCascadeId, baseUrl, token ->
             if (readyCascadeId.isNotBlank() && readyCascadeId != effectiveCascadeId) {
                 promotedCascadeId = readyCascadeId
+                onCascadeIdPromoted?.invoke(cascadeId, readyCascadeId, uiState.title)
             }
             val ok = voiceCall.startCall(
                 cascadeId = readyCascadeId,

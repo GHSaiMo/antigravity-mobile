@@ -1006,7 +1006,7 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                     }
                 )
             } else {
-                val isReleased = remember(file, reloadGeneration) { java.util.concurrent.atomic.AtomicBoolean(false) }
+                val isReleased = remember(reloadGeneration) { java.util.concurrent.atomic.AtomicBoolean(false) }
                 key(reloadGeneration) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),

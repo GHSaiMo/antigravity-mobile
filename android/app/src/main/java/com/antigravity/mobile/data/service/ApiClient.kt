@@ -2344,6 +2344,14 @@ class ApiClient(
         }
     }
 
+    internal fun buildMediaDownloadRequest(url: HttpUrl): Request {
+        return if (isConfiguredGatewayOrigin(url, prefs)) {
+            buildAuthorizedRequest(url.toString()).get().build()
+        } else {
+            Request.Builder().url(url).get().build()
+        }
+    }
+
     suspend fun downloadMediaToCache(
         source: String,
         cacheManager: CacheManager,
@@ -2359,6 +2367,9 @@ class ApiClient(
             }
             else -> return@withContext Result.failure(IllegalArgumentException("Unsupported media URL"))
         }
+        val parsedUrl = resolvedUrl.toHttpUrlOrNull()
+            ?: return@withContext Result.failure(IllegalArgumentException("Unsupported media URL"))
+        val safeExt = CacheManager.sanitizeMediaExtOrNull(extHint) ?: "mp4"
         val attachmentId = Regex("/api/v1/attachments/([^/?#]+)").find(clean)?.groupValues?.getOrNull(1)
         val keys = buildList {
             add(clean)
@@ -2369,22 +2380,39 @@ class ApiClient(
             }
         }
         for (k in keys) {
-            cacheManager.getCachedMediaFile(k, extHint)?.let { return@withContext Result.success(it) }
+            cacheManager.getCachedMediaFile(k, safeExt)?.let { return@withContext Result.success(it) }
         }
-        val tmpFile = File.createTempFile("mgy_vid_", ".${extHint?.trim()?.trimStart('.')?.ifEmpty { "mp4" } ?: "mp4"}", context.cacheDir)
+        val tmpFile = File.createTempFile("mgy_vid_", ".$safeExt", context.cacheDir)
         try {
-            val req = buildAuthorizedRequest(resolvedUrl).get().build()
+            val req = buildMediaDownloadRequest(parsedUrl)
             val dlClient = download120sClient
+            val maxBytes = AttachmentRules.MAX_MEDIA_FILE_BYTES
             dlClient.newCall(req).await().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
                 }
                 val body = response.body ?: return@withContext Result.failure(RuntimeException("Empty body"))
+                val contentLength = body.contentLength()
+                if (contentLength > maxBytes) {
+                    return@withContext Result.failure(IllegalStateException("Media file exceeds size limit"))
+                }
                 body.byteStream().use { input ->
-                    tmpFile.outputStream().use { out -> input.copyTo(out) }
+                    tmpFile.outputStream().use { out ->
+                        val buffer = ByteArray(16 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            if (total > maxBytes) {
+                                return@withContext Result.failure(IllegalStateException("Media file exceeds size limit"))
+                            }
+                            out.write(buffer, 0, read)
+                        }
+                    }
                 }
             }
-            val stored = cacheManager.storeMediaFileSync(tmpFile, keys, extHint)
+            val stored = cacheManager.storeMediaFileSync(tmpFile, keys, safeExt)
             if (stored != null && stored.isFile) {
                 Result.success(stored)
             } else {

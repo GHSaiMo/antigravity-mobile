@@ -2971,7 +2971,10 @@ private fun MainSettingsContent(
                                             setData(Uri.fromParts("package", localContext.packageName, null))
                                         }
                                     }
-                                    localContext.startActivity(intent)
+                                    if (localContext !is android.app.Activity) {
+                                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    runCatching { localContext.startActivity(intent) }
                                 }
                                 .padding(horizontal = 16.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,

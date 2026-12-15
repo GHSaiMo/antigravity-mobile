@@ -606,7 +606,8 @@ private data class LoadedHtmlState(
     val embedSrc: String,
     val boundCascadeId: String,
     val mcpContext: AgentEmbedMcpContext?,
-    val reloadKey: Int
+    val reloadKey: Int,
+    val quoteLabel: String? = null
 )
 
 private data class PendingEmbedMessageConfirmation(
@@ -778,7 +779,7 @@ private fun AgentEmbedWebViewContainer(
     val colors = AntigravityTheme.colors
     var renderCrashed by remember(htmlContent) { mutableStateOf(false) }
     var reloadGeneration by remember(htmlContent) { mutableIntStateOf(0) }
-    val isReleased = remember(htmlContent, reloadGeneration) { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val isReleased = remember(reloadGeneration) { java.util.concurrent.atomic.AtomicBoolean(false) }
     var bridgeScope by remember { mutableStateOf<CoroutineScope?>(null) }
     var pendingMessageConfirmation by remember(htmlContent, reloadGeneration) {
         mutableStateOf<PendingEmbedMessageConfirmation?>(null)
@@ -1307,7 +1308,7 @@ private fun AgentEmbedWebViewContainer(
                     GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME
                 )
 
-                tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark, embedSrc, boundCascadeId, mcpContext, reloadKey)
+                tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark, embedSrc, boundCascadeId, mcpContext, reloadKey, quoteLabel)
                 loadDataWithBaseURL(targetBaseUrl, enhancedHtml, "text/html", "UTF-8", null)
             }
             container.addView(created)
@@ -1335,10 +1336,11 @@ private fun AgentEmbedWebViewContainer(
                         lastState.embedSrc != embedSrc ||
                         lastState.boundCascadeId != boundCascadeId ||
                         lastState.mcpContext != mcpContext ||
-                        lastState.reloadKey != reloadKey
+                        lastState.reloadKey != reloadKey ||
+                        lastState.quoteLabel != quoteLabel
                     ) {
-                        val reloadHtml = AgentEmbedHtmlBuilder.build(htmlContent, isDark)
-                        webView.tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark, embedSrc, boundCascadeId, mcpContext, reloadKey)
+                        val reloadHtml = AgentEmbedHtmlBuilder.build(htmlContent, isDark, quoteLabel)
+                        webView.tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark, embedSrc, boundCascadeId, mcpContext, reloadKey, quoteLabel)
                         webView.loadDataWithBaseURL(targetBaseUrl, reloadHtml, "text/html", "UTF-8", null)
                     } else if (lastState.isDark != isDark) {
                         webView.tag = lastState.copy(isDark = isDark)

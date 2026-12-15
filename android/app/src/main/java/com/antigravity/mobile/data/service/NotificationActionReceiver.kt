@@ -27,7 +27,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
         val cascadeId = intent.getStringExtra(EXTRA_CASCADE_ID)?.trim().orEmpty()
-        if (cascadeId.isEmpty()) return
+        if (!CacheManager.isValidCascadeId(cascadeId)) return
 
         val alertNotifId = intent.getIntExtra(EXTRA_ALERT_NOTIFICATION_ID, 0)
         val gatewayId = intent.getStringExtra(EXTRA_GATEWAY_ID)?.trim()?.takeIf { it.isNotBlank() }

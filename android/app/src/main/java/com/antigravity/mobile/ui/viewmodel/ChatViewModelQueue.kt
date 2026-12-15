@@ -697,6 +697,7 @@ internal fun ChatViewModel.editQueuedMessage(item: QueuedMessageItem) {
 
     if (cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")) {
         viewModelScope.launch {
+            var targetMsgId: String? = null
             try {
                 val knownMsgId = item.id.takeUnless { it.startsWith("queue-") }
                 if (!knownMsgId.isNullOrBlank()) {
@@ -709,7 +710,6 @@ internal fun ChatViewModel.editQueuedMessage(item: QueuedMessageItem) {
                     if (res.isSuccess) return@launch
                 }
                 delay(350)
-                var targetMsgId: String? = null
                 apiClient.fetchMessages(cascadeId, limit = 15).onSuccess { res ->
                     val match = findServerQueueItem(res.queuedMessages, item, trimmedText)
                     if (match != null) {
@@ -721,9 +721,9 @@ internal fun ChatViewModel.editQueuedMessage(item: QueuedMessageItem) {
                 val msgId = targetMsgId
                 if (!msgId.isNullOrBlank() && !msgId.startsWith("queue-")) {
                     apiClient.deleteAgentMessage(cascadeId, msgId, supersedesClientMessageId = item.clientMessageId)
-                    inFlightDeletingQueueIds.remove(msgId)
                 }
             } finally {
+                targetMsgId?.let { inFlightDeletingQueueIds.remove(it) }
                 inFlightDeletingQueueIds.remove(item.id)
             }
         }
@@ -751,6 +751,7 @@ internal fun ChatViewModel.deleteQueuedMessage(item: QueuedMessageItem) {
 
     if (cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")) {
         viewModelScope.launch {
+            var targetMsgId: String? = null
             try {
                 val knownMsgId = item.id.takeUnless { it.startsWith("queue-") }
                 if (!knownMsgId.isNullOrBlank()) {
@@ -763,7 +764,6 @@ internal fun ChatViewModel.deleteQueuedMessage(item: QueuedMessageItem) {
                     if (res.isSuccess) return@launch
                 }
                 delay(350)
-                var targetMsgId: String? = null
                 apiClient.fetchMessages(cascadeId, limit = 15).onSuccess { res ->
                     val match = findServerQueueItem(res.queuedMessages, item, trimmedText)
                     if (match != null) {
@@ -775,9 +775,9 @@ internal fun ChatViewModel.deleteQueuedMessage(item: QueuedMessageItem) {
                 val msgId = targetMsgId
                 if (!msgId.isNullOrBlank() && !msgId.startsWith("queue-")) {
                     apiClient.deleteAgentMessage(cascadeId, msgId, supersedesClientMessageId = item.clientMessageId)
-                    inFlightDeletingQueueIds.remove(msgId)
                 }
             } finally {
+                targetMsgId?.let { inFlightDeletingQueueIds.remove(it) }
                 inFlightDeletingQueueIds.remove(item.id)
             }
         }

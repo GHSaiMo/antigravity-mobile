@@ -498,6 +498,9 @@ fun VideoPreviewDialog(
                             view.setVideoURI(activeUri)
                         }
                     },
+                    onRelease = { view ->
+                        runCatching { view.stopPlayback() }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.Center)

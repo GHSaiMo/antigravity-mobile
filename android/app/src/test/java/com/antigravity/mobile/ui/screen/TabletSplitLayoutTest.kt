@@ -135,4 +135,53 @@ class TabletSplitLayoutTest {
         stack = stack.removeCascade("srv-abc-123")
         assertTrue(stack.isEmpty)
     }
+
+    @Test
+    fun resolveEffectiveChatCascadeId_preservesInitialPromotedIdAcrossRemounts() {
+        // After popping back from a subagent/btw child onto a promoted draft in split mode,
+        // ChatScreen remounts fresh with promotedCascadeId=null and initialPromotedCascadeId="srv-abc-123".
+        assertEquals(
+            "srv-abc-123",
+            resolveEffectiveChatCascadeId(
+                cascadeId = "local_draft_1",
+                promotedCascadeId = null,
+                initialPromotedCascadeId = "srv-abc-123",
+                isDraftPromotion = false,
+                liveCascadeId = "sub-999"
+            )
+        )
+        // Local promotedCascadeId takes precedence once set in-memory.
+        assertEquals(
+            "srv-newer-456",
+            resolveEffectiveChatCascadeId(
+                cascadeId = "local_draft_1",
+                promotedCascadeId = "srv-newer-456",
+                initialPromotedCascadeId = "srv-abc-123",
+                isDraftPromotion = false,
+                liveCascadeId = "srv-newer-456"
+            )
+        )
+        // Live draft promotion resolves to liveCascadeId when not yet promoted.
+        assertEquals(
+            "srv-live-789",
+            resolveEffectiveChatCascadeId(
+                cascadeId = "local_draft_1",
+                promotedCascadeId = null,
+                initialPromotedCascadeId = null,
+                isDraftPromotion = true,
+                liveCascadeId = "srv-live-789"
+            )
+        )
+        // Blank initialPromotedCascadeId falls back to original cascadeId.
+        assertEquals(
+            "local_draft_1",
+            resolveEffectiveChatCascadeId(
+                cascadeId = "local_draft_1",
+                promotedCascadeId = null,
+                initialPromotedCascadeId = "   ",
+                isDraftPromotion = false,
+                liveCascadeId = "local_draft_1"
+            )
+        )
+    }
 }

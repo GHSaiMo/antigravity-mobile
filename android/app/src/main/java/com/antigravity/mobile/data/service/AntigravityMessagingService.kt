@@ -336,12 +336,14 @@ class AntigravityMessagingService : FirebaseMessagingService() {
         }
 
         fun extractCascadeId(data: Map<String, String>, deeplink: String): String? {
-            return data["cascadeId"]?.trim()?.takeIf { it.isNotBlank() }
-                ?: data["cascade_id"]?.trim()?.takeIf { it.isNotBlank() }
-                ?: runCatching { Uri.parse(deeplink).lastPathSegment }
-                    .getOrNull()
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() && it != "cascade" }
+            data["cascadeId"]?.trim()?.takeIf { CacheManager.isValidCascadeId(it) }?.let { return it }
+            data["cascade_id"]?.trim()?.takeIf { CacheManager.isValidCascadeId(it) }?.let { return it }
+            val parsed = runCatching { java.net.URI(deeplink.trim()) }.getOrNull() ?: return null
+            if (!parsed.host.equals("cascade", ignoreCase = true)) return null
+            val rawSeg = parsed.rawPath?.removePrefix("/")?.trim().orEmpty()
+            if (rawSeg.isEmpty() || rawSeg.contains('/')) return null
+            val decoded = runCatching { java.net.URLDecoder.decode(rawSeg, "UTF-8") }.getOrDefault(rawSeg).trim()
+            return decoded.takeIf { it != "cascade" && CacheManager.isValidCascadeId(it) }
         }
 
         fun dismissAlertNotification(context: Context, cascadeId: String, gatewayId: String? = null) {

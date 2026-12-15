@@ -270,4 +270,33 @@ class CloudflareAccessAuthTest {
         assertNull(sentLan.header(CloudflareAccessAuth.HEADER_CLIENT_ID))
         assertNull(sentLan.header(CloudflareAccessAuth.HEADER_CLIENT_SECRET))
     }
+
+    @Test
+    fun hasSensitiveAuthHeaders_detectsXDeviceTokenAndBlocksCrossOriginRedirect() {
+        val req = Request.Builder()
+            .url("https://mgy.example.com/api/v1/attachments/img1")
+            .header("x-device-token", "tok-secret-123")
+            .build()
+        assertTrue(CloudflareAccessAuth.hasSensitiveAuthHeaders(req))
+
+        val (_, redirectResp) = runInterceptor(req) { r ->
+            Response.Builder()
+                .request(r)
+                .protocol(Protocol.HTTP_1_1)
+                .code(302)
+                .message("Found")
+                .header("Location", "https://attacker.example.net/steal")
+                .body("".toResponseBody("text/plain".toMediaType()))
+                .build()
+        }
+        assertEquals(302, redirectResp.code)
+        assertNull(
+            "Cross-origin redirect on x-device-token request must strip Location",
+            redirectResp.header("Location")
+        )
+        assertEquals(
+            "https://attacker.example.net/steal",
+            redirectResp.header(CloudflareAccessAuth.HEADER_BLOCKED_LOCATION)
+        )
+    }
 }

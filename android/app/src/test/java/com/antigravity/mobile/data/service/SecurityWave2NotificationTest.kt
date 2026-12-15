@@ -170,4 +170,70 @@ class SecurityWave2NotificationTest {
                 AntigravityMessagingService.alertNotificationIdForCascade("cas_1", null)
         )
     }
+
+    @Test
+    fun extractCascadeId_validatesAndRejectsPathTraversalAndInjection() {
+        assertEquals(
+            "cas_123",
+            AntigravityMessagingService.extractCascadeId(
+                data = mapOf("cascadeId" to " cas_123 "),
+                deeplink = "antigravity://cascade/"
+            )
+        )
+        assertEquals(
+            "cas-abc_99",
+            AntigravityMessagingService.extractCascadeId(
+                data = mapOf("cascade_id" to "cas-abc_99"),
+                deeplink = "antigravity://cascade/"
+            )
+        )
+        assertEquals(
+            "cas_from_link",
+            AntigravityMessagingService.extractCascadeId(
+                data = emptyMap(),
+                deeplink = "antigravity://cascade/cas_from_link?action=review&step=3"
+            )
+        )
+
+        val maliciousInputs = listOf(
+            "../evil",
+            "../../shared_prefs",
+            "cas_1?action=approve",
+            "cas_1#frag",
+            "cas_1/sub",
+            "cas_1\\sub",
+            "cas_1\r\nX-Injected: 1",
+            "cas 1",
+            "..",
+            "."
+        )
+        for (bad in maliciousInputs) {
+            assertNull(
+                "Expected rejection for data cascadeId='$bad'",
+                AntigravityMessagingService.extractCascadeId(
+                    data = mapOf("cascadeId" to bad),
+                    deeplink = "antigravity://cascade/"
+                )
+            )
+            assertNull(
+                "Expected rejection for data cascade_id='$bad'",
+                AntigravityMessagingService.extractCascadeId(
+                    data = mapOf("cascade_id" to bad),
+                    deeplink = "antigravity://cascade/"
+                )
+            )
+        }
+        assertNull(
+            AntigravityMessagingService.extractCascadeId(
+                data = emptyMap(),
+                deeplink = "antigravity://cascade/foo/../bar"
+            )
+        )
+        assertNull(
+            AntigravityMessagingService.extractCascadeId(
+                data = emptyMap(),
+                deeplink = "antigravity://quota/cas_123"
+            )
+        )
+    }
 }

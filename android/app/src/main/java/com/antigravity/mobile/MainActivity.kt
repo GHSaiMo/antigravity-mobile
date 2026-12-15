@@ -504,7 +504,8 @@ class MainActivity : ComponentActivity() {
                                     list.last().cascadeId.startsWith("local_draft_")
                                 ) {
                                     list.dropLast(1) + list.last().copy(
-                                        promotedCascadeId = liveCid,
+                                        cascadeId = liveCid,
+                                        promotedCascadeId = null,
                                         isNew = false,
                                         title = liveTitle.ifBlank { list.last().title }
                                     )
@@ -824,6 +825,7 @@ class MainActivity : ComponentActivity() {
                                                 isNewConversation = activeDetail.isNew,
                                                 isUnreadOnEntry = activeDetail.isUnread,
                                                 initialStatus = activeDetail.status,
+                                                initialPromotedCascadeId = activeDetail.promotedCascadeId,
                                                 viewModel = chatViewModel,
                                                 isSplitDetail = !splitDetailStack.canPopInsideDetail,
                                                 isSidebarVisible = isSplitSidebarVisible,
