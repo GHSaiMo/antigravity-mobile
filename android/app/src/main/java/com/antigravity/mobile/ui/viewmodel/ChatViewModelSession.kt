@@ -29,7 +29,7 @@ internal object PendingOptimisticSendStore {
         val deliveredAtMs: Long? = null
     )
 
-    private const val RECORD_TTL_MS = 35_000L
+    private const val RECORD_TTL_MS = 210_000L
     private val records = java.util.concurrent.ConcurrentHashMap<String, Record>()
 
     fun record(

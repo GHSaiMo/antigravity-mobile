@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftUI
 
 /// Preserves live `ChatViewModel` and `ChatScrollHUDState` instances across dynamic container
@@ -24,6 +25,8 @@ public final class ChatSessionStore {
         var useLazyMessagesStack: Bool
         var mountCount: Int = 0
         var cleanupTask: Task<Void, Never>? = nil
+        var deferredGraceNanoseconds: UInt64 = 250_000_000
+        var deferredCleanup: (@MainActor () -> Void)? = nil
     }
 
     private var entries: [String: Entry] = [:]
@@ -71,6 +74,7 @@ public final class ChatSessionStore {
            ObjectIdentifier(existing.viewModel) == ObjectIdentifier(viewModel) {
             existing.cleanupTask?.cancel()
             existing.cleanupTask = nil
+            existing.deferredCleanup = nil
             existing.scrollHUD = scrollHUD
             existing.useLazyMessagesStack = useLazyMessagesStack
             existing.mountCount += 1
@@ -105,23 +109,61 @@ public final class ChatSessionStore {
         entry.mountCount = max(0, entry.mountCount - 1)
         entry.cleanupTask?.cancel()
         entry.cleanupTask = nil
+        entry.deferredGraceNanoseconds = graceNanoseconds
+        entry.deferredCleanup = onFinalCleanup
 
         if entry.mountCount == 0 {
-            let targetVMID = ObjectIdentifier(viewModel)
-            entry.cleanupTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: graceNanoseconds)
-                guard !Task.isCancelled, let self else { return }
-                guard let current = self.entries[sessionKey],
-                      ObjectIdentifier(current.viewModel) == targetVMID,
-                      current.mountCount == 0 else {
-                    return
-                }
-                self.entries.removeValue(forKey: sessionKey)
-                onFinalCleanup()
-            }
+            // While an HTTP SendUserCascadeMessage RPC (e.g. slow video ingestion) is actively in flight,
+            // retain the live ViewModel across brief back-to-list-and-reenter checks so re-entry never spawns
+            // a split-brain ViewModel detached from the in-flight RPC callback. Once `sendMessage` finishes,
+            // `notifySendFinished(for:)` immediately shrinks the timer back to `graceNanoseconds`.
+            let effectiveGraceNs: UInt64 = viewModel.isSending
+                ? max(graceNanoseconds, 195_000_000_000)
+                : graceNanoseconds
+            entry.cleanupTask = makeEvictionTask(
+                sessionKey: sessionKey,
+                targetVMID: ObjectIdentifier(viewModel),
+                graceNanoseconds: effectiveGraceNs,
+                onFinalCleanup: onFinalCleanup
+            )
         }
 
         entries[sessionKey] = entry
+    }
+
+    /// Shrinks a deferred in-flight-send retention timer back to its normal grace window once `sendMessage` ends.
+    func notifySendFinished(for viewModel: ChatViewModel) {
+        let targetVMID = ObjectIdentifier(viewModel)
+        for (key, var entry) in entries where ObjectIdentifier(entry.viewModel) == targetVMID && entry.mountCount == 0 {
+            entry.cleanupTask?.cancel()
+            let cleanup = entry.deferredCleanup
+            entry.cleanupTask = makeEvictionTask(
+                sessionKey: key,
+                targetVMID: targetVMID,
+                graceNanoseconds: entry.deferredGraceNanoseconds,
+                onFinalCleanup: { cleanup?() }
+            )
+            entries[key] = entry
+        }
+    }
+
+    private func makeEvictionTask(
+        sessionKey: String,
+        targetVMID: ObjectIdentifier,
+        graceNanoseconds: UInt64,
+        onFinalCleanup: @escaping @MainActor () -> Void
+    ) -> Task<Void, Never> {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: graceNanoseconds)
+            guard !Task.isCancelled, let self else { return }
+            guard let current = self.entries[sessionKey],
+                  ObjectIdentifier(current.viewModel) == targetVMID,
+                  current.mountCount == 0 else {
+                return
+            }
+            self.entries.removeValue(forKey: sessionKey)
+            onFinalCleanup()
+        }
     }
 
     /// Removes a deleted/promoted side question from any retained parent view models.
@@ -156,6 +198,7 @@ public enum MessageDeliveryStatus: Equatable, Hashable, Sendable {
 /// Short-lived in-memory bridge preserving just-sent optimistic user messages across rapid
 /// "send -> back to list -> re-enter conversation" navigation before upstream trajectory confirms.
 @MainActor
+@Observable
 public final class PendingOptimisticSendStore {
     public static let shared = PendingOptimisticSendStore()
 
@@ -170,8 +213,12 @@ public final class PendingOptimisticSendStore {
         public var deliveredAt: Date?
     }
 
-    private static let recordTTL: TimeInterval = 180.0
-    private var recordsByCascade: [String: Record] = [:]
+    /// Monotonic version counter so SwiftUI views reading delivery receipts re-render immediately
+    /// when an in-flight send transitions `.sending` -> `.delivered` / `.confirming` or clears.
+    public private(set) var revision: UInt64 = 0
+
+    private static let recordTTL: TimeInterval = 210.0
+    @ObservationIgnored private var recordsByCascade: [String: Record] = [:]
 
     private init() {}
 
@@ -192,6 +239,7 @@ public final class PendingOptimisticSendStore {
             deliveryStatus: .sending,
             deliveredAt: nil
         )
+        revision &+= 1
     }
 
     public func markDispatched(cascadeId: String, messageId: String) {
@@ -200,6 +248,7 @@ public final class PendingOptimisticSendStore {
         existing.deliveryStatus = .delivered
         existing.deliveredAt = existing.deliveredAt ?? Date()
         recordsByCascade[cascadeId] = existing
+        revision &+= 1
     }
 
     public func markConfirming(cascadeId: String, messageId: String) {
@@ -207,12 +256,14 @@ public final class PendingOptimisticSendStore {
         existing.isInFlight = false
         existing.deliveryStatus = .confirming
         recordsByCascade[cascadeId] = existing
+        revision &+= 1
     }
 
     public func activeRecord(for cascadeId: String, now: Date = Date()) -> Record? {
         guard !cascadeId.isEmpty, let rec = recordsByCascade[cascadeId] else { return nil }
         if !rec.isInFlight && now.timeIntervalSince(rec.sentAt) > Self.recordTTL {
             recordsByCascade.removeValue(forKey: cascadeId)
+            revision &+= 1
             return nil
         }
         return rec
@@ -223,11 +274,15 @@ public final class PendingOptimisticSendStore {
         if let messageId, recordsByCascade[cascadeId]?.message.id != messageId {
             return
         }
-        recordsByCascade.removeValue(forKey: cascadeId)
+        if recordsByCascade.removeValue(forKey: cascadeId) != nil {
+            revision &+= 1
+        }
     }
 
     public func clearAll() {
+        guard !recordsByCascade.isEmpty else { return }
         recordsByCascade.removeAll()
+        revision &+= 1
     }
 }
 

@@ -1120,8 +1120,13 @@ internal fun ChatViewModel.sendMessage(
                         isAwaitingResponse = false
                     )
                     viewModelScope.launch {
-                        delay(2000L)
-                        if (_uiState.value.cascadeId == cascadeId) refresh()
+                        for (delayMs in longArrayOf(2000L, 6000L, 14000L)) {
+                            delay(delayMs)
+                            if (_uiState.value.cascadeId != cascadeId || pendingOptimisticMessageId != optId) {
+                                break
+                            }
+                            refresh()
+                        }
                     }
                 }
             } else {
@@ -1165,6 +1170,17 @@ internal fun ChatViewModel.cancelExecution() {
         isAwaitingResponse = false,
         runningTasks = _uiState.value.runningTasks.filter { !it.blocksTurn }
     )
+    pendingOptimisticMessageId?.let { optId ->
+        val optMsg = _uiState.value.messages.firstOrNull { it.id == optId }
+            ?: PendingOptimisticSendStore.activeRecord(cascadeId)?.message
+        val currentStatus = optMsg?.let { _uiState.value.deliveryStatusFor(it) }
+            ?: _uiState.value.messageDeliveryStates[optId]
+        if (currentStatus == MessageDeliveryStatus.SENDING) {
+            PendingOptimisticSendStore.markConfirming(cascadeId, optId)
+            val keys = optMsg?.let { deliveryKeysFor(it) } ?: listOf(optId)
+            setMessageDeliveryStatus(MessageDeliveryStatus.CONFIRMING, keys)
+        }
+    }
     liveActivityManager?.endActivity(cascadeId = cascadeId, finalStatus = "CANCELLED", title = _uiState.value.title)
     com.antigravity.mobile.data.service.AppReviewManager.recordFriction()
     notifyConversationUpdated()

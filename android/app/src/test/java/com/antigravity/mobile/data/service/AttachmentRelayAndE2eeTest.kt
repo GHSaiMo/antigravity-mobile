@@ -96,7 +96,8 @@ class AttachmentRelayAndE2eeTest {
     }
 
     @Test
-    fun resolveSendMessageTimeoutSeconds_promotesMediaAndLargePayloadsTo90s() {
+    fun resolveSendMessageTimeoutSeconds_promotesMediaAndLargePayloadsTo180s() {
+        assertEquals(180L, ApiClient.SEND_MESSAGE_MEDIA_TIMEOUT_SECONDS)
         assertEquals(
             ApiClient.SEND_MESSAGE_DEFAULT_TIMEOUT_SECONDS,
             ApiClient.resolveSendMessageTimeoutSeconds(

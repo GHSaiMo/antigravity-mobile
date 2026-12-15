@@ -346,7 +346,7 @@ public nonisolated final class NetworkTransport: Sendable {
         self.fallbackSession = URLSession(configuration: config, delegate: redirectGuardDelegate, delegateQueue: nil)
 
         let longConfig = URLSessionConfiguration.default
-        longConfig.timeoutIntervalForRequest = 120
+        longConfig.timeoutIntervalForRequest = 190
         longConfig.timeoutIntervalForResource = 300
         longConfig.httpShouldSetCookies = false
         longConfig.httpCookieAcceptPolicy = .never
@@ -2826,7 +2826,7 @@ public nonisolated final class NetworkTransport: Sendable {
                 throw URLError(.timedOut)
             }
             // Before the first response byte arrives, allow waiting up to the full remaining request
-            // deadline (e.g. 90s for video/media SendUserCascadeMessage). Once response bytes start
+            // deadline (e.g. 180s for video/media SendUserCascadeMessage). Once response bytes start
             // arriving, enforce a 30s per-chunk idle timeout to detect stalled sockets promptly.
             let chunkTimeout = accumulator.buffer.isEmpty ? remaining : min(remaining, 30)
             let chunk = try await receiveChunk(connection, timeout: chunkTimeout)

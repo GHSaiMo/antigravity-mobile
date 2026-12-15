@@ -9,7 +9,7 @@ private nonisolated struct JetboxWriteStateRequest: Encodable, Sendable {
 
 extension APIClient {
     internal static let sendMessageDefaultTimeout: TimeInterval = 30.0
-    internal static let sendMessageMediaTimeout: TimeInterval = 90.0
+    internal static let sendMessageMediaTimeout: TimeInterval = 180.0
 
     internal static func sendMessageRPCTimeout(
         text: String,

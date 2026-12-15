@@ -81,7 +81,7 @@ class ApiClient(
         const val IMAGE_PREVIEW_THUMB = "thumb"
         const val IMAGE_PREVIEW_FULL = "1"
         const val SEND_MESSAGE_DEFAULT_TIMEOUT_SECONDS = 30L
-        const val SEND_MESSAGE_MEDIA_TIMEOUT_SECONDS = 90L
+        const val SEND_MESSAGE_MEDIA_TIMEOUT_SECONDS = 180L
         const val LARGE_PAYLOAD_TIMEOUT_BYTE_THRESHOLD = 256 * 1024
 
         /**

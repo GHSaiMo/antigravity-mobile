@@ -192,6 +192,12 @@ extension ChatViewModel {
             self.pendingOptimisticMessageId = pendingRec.message.id
             self.preSendMaxStepIndex = pendingRec.preSendMaxStepIndex
             self.knownServerMessageIds = pendingRec.knownServerMessageIds
+            self.setMessageDeliveryStatus(pendingRec.deliveryStatus, forKeys: deliveryKeys(for: pendingRec.message))
+            if pendingRec.deliveryStatus != .confirming && !self.isAwaitingResponse {
+                self.isAwaitingResponse = true
+                self.awaitingResponseSince = pendingRec.sentAt
+                self.isRunning = true
+            }
             optimisticMessage = pendingRec.message
         }
         if let optId = currentOptId {
@@ -254,6 +260,12 @@ extension ChatViewModel {
             self.pendingOptimisticMessageId = pendingRec.message.id
             self.preSendMaxStepIndex = pendingRec.preSendMaxStepIndex
             self.knownServerMessageIds = pendingRec.knownServerMessageIds
+            self.setMessageDeliveryStatus(pendingRec.deliveryStatus, forKeys: deliveryKeys(for: pendingRec.message))
+            if pendingRec.deliveryStatus != .confirming && !self.isAwaitingResponse {
+                self.isAwaitingResponse = true
+                self.awaitingResponseSince = pendingRec.sentAt
+                self.isRunning = true
+            }
             optimisticMessage = pendingRec.message
         }
         if let optId = currentOptId {

@@ -533,6 +533,7 @@ extension ChatViewModel {
         }
         defer {
             isSending = false
+            ChatSessionStore.shared.notifySendFinished(for: self)
         }
         // The gateway appends the attachment block to the text; mirror it locally so optimistic
         // bubbles and queued items match what the server will echo back.
@@ -664,67 +665,6 @@ extension ChatViewModel {
                 }
                 if isSupersededOrCancelled() { return }
 
-                let isTimeoutError: (Error) -> Bool = { err in
-                    if err is NetworkTransportError { return true }
-                    let desc = err.localizedDescription
-                    let lower = desc.lowercased()
-                    return desc.contains("超时")
-                        || desc.contains("逾時")
-                        || lower.contains("timed out")
-                        || desc.contains("タイムアウト")
-                        || lower.contains("zaman aşımı")
-                        || lower.contains("hết thời gian")
-                        || lower.contains("quá thời gian")
-                        || desc.contains("시간 초과")
-                        || lower.contains("tempo esgotado")
-                        || lower.contains("tempo limite")
-                        || lower.contains("время ожидания")
-                        || lower.contains("таймаут")
-                        || lower.contains("agotó el tiempo")
-                        || lower.contains("tiempo agotado")
-                        || lower.contains("tiempo de espera")
-                        || lower.contains("zeitüberschreitung")
-                        || lower.contains("délai dépassé")
-                        || lower.contains("a expiré")
-                        || lower.contains("waktu habis")
-                        || lower.contains("habis waktu")
-                        || lower.contains("waktu tunggu")
-                        || desc.contains("หมดเวลา")
-                        || lower.contains("tempo scaduto")
-                        || lower.contains("scadut")
-                        || lower.contains("przekroczono limit czasu")
-                        || lower.contains("upłynął limit czasu")
-                        || desc.contains("انتهت مهلة")
-                        || desc.contains("انتهاء المهلة")
-                        || lower.contains("час очікування")
-                        || desc.contains("פג תוקף הזמן")
-                        || desc.contains("חרג מהזמן")
-                        || lower.contains("tamat masa")
-                        || desc.contains("送达服务器")
-                        || desc.contains("送達伺服器")
-                        || desc.contains("サーバーに届き")
-                        || lower.contains("sunucuya ulaşmış olabilir")
-                        || lower.contains("đã đến máy chủ")
-                        || desc.contains("서버에 전달")
-                        || lower.contains("chegado ao servidor")
-                        || lower.contains("дошла до сервера")
-                        || lower.contains("llegó al servidor")
-                        || lower.contains("server erreicht")
-                        || lower.contains("a atteint le serveur")
-                        || lower.contains("tiba di server")
-                        || desc.contains("ถึงเซิร์ฟเวอร์แล้ว")
-                        || lower.contains("raggiunto il server")
-                        || lower.contains("dotarła do serwera")
-                        || lower.contains("dotarło do serwera")
-                        || desc.contains("وصلت إلى الخادم")
-                        || desc.contains("وصل إلى الخادم")
-                        || lower.contains("дійшло до сервера")
-                        || lower.contains("доставлено на сервер")
-                        || desc.contains("הגיע לשרת")
-                        || desc.contains("הגיעה לשרת")
-                        || lower.contains("sampai ke pelayan")
-                        || lower.contains("dihantar ke pelayan")
-                }
                 let attemptSend: () async throws -> Void = {
                     try await self.apiClient.sendMessage(
                         cascadeId: targetCascadeId,
@@ -750,7 +690,7 @@ extension ChatViewModel {
                     try await attemptSend()
                 } catch {
                     if isSupersededOrCancelled() { return }
-                    if isTimeoutError(error) {
+                    if Self.isTimeoutOrDispatchedSendError(error) {
                         finalError = error
                     } else {
                         try? await Task.sleep(nanoseconds: 800_000_000)
@@ -774,7 +714,7 @@ extension ChatViewModel {
                 }
 
                 print("⚠️ Failed to deliver queued message upstream: \(err)")
-                if isTimeoutError(err) {
+                if Self.isTimeoutOrDispatchedSendError(err) {
                     self.confirmingQueueClientIds.insert(queueClientMsgId)
                     // Server may have received the queued message; refresh after a short pause without duplicating input.
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -1066,80 +1006,33 @@ extension ChatViewModel {
             print("❌ sendMessage error: \(error)")
             clearPostSendStopGuard()
             let errorDesc = error.localizedDescription
-            
-            let errorLower = errorDesc.lowercased()
-            let isTimeoutOrDispatched = (error is NetworkTransportError) ||
-                                       errorDesc.contains("超时") ||
-                                       errorDesc.contains("逾時") ||
-                                       errorLower.contains("timed out") ||
-                                       errorDesc.contains("タイムアウト") ||
-                                       errorLower.contains("zaman aşımı") ||
-                                       errorLower.contains("hết thời gian") ||
-                                       errorLower.contains("quá thời gian") ||
-                                       errorDesc.contains("시간 초과") ||
-                                       errorLower.contains("tempo esgotado") ||
-                                       errorLower.contains("tempo limite") ||
-                                       errorLower.contains("время ожидания") ||
-                                       errorLower.contains("таймаут") ||
-                                       errorLower.contains("agotó el tiempo") ||
-                                       errorLower.contains("tiempo agotado") ||
-                                       errorLower.contains("tiempo de espera") ||
-                                       errorLower.contains("zeitüberschreitung") ||
-                                       errorLower.contains("délai dépassé") ||
-                                       errorLower.contains("a expiré") ||
-                                       errorLower.contains("waktu habis") ||
-                                       errorLower.contains("habis waktu") ||
-                                       errorLower.contains("waktu tunggu") ||
-                                       errorDesc.contains("หมดเวลา") ||
-                                       errorLower.contains("tempo scaduto") ||
-                                       errorLower.contains("scadut") ||
-                                       errorLower.contains("przekroczono limit czasu") ||
-                                       errorLower.contains("upłynął limit czasu") ||
-                                       errorDesc.contains("انتهت مهلة") ||
-                                       errorDesc.contains("انتهاء المهلة") ||
-                                       errorLower.contains("час очікування") ||
-                                       errorDesc.contains("פג תוקף הזמן") ||
-                                       errorDesc.contains("חרג מהזמן") ||
-                                       errorLower.contains("tamat masa") ||
-                                       errorDesc.contains("送达服务器") ||
-                                       errorDesc.contains("送達伺服器") ||
-                                       errorDesc.contains("サーバーに届き") ||
-                                       errorLower.contains("sunucuya ulaşmış olabilir") ||
-                                       errorLower.contains("đã đến máy chủ") ||
-                                       errorDesc.contains("서버에 전달") ||
-                                       errorLower.contains("chegado ao servidor") ||
-                                       errorLower.contains("дошла до сервера") ||
-                                       errorLower.contains("llegó al servidor") ||
-                                       errorLower.contains("server erreicht") ||
-                                       errorLower.contains("a atteint le serveur") ||
-                                       errorLower.contains("tiba di server") ||
-                                       errorDesc.contains("ถึงเซิร์ฟเวอร์แล้ว") ||
-                                       errorLower.contains("raggiunto il server") ||
-                                       errorLower.contains("dotarła do serwera") ||
-                                       errorLower.contains("dotarło do serwera") ||
-                                       errorDesc.contains("وصلت إلى الخادم") ||
-                                       errorDesc.contains("وصل إلى الخادم") ||
-                                       errorLower.contains("дійшло до сервера") ||
-                                       errorLower.contains("доставлено на сервер") ||
-                                       errorDesc.contains("הגיע לשרת") ||
-                                       errorDesc.contains("הגיעה לשרת") ||
-                                       errorLower.contains("sampai ke pelayan") ||
-                                       errorLower.contains("dihantar ke pelayan")
+            let isTimeoutOrDispatched = Self.isTimeoutOrDispatchedSendError(error)
             
             if isTimeoutOrDispatched {
                 PendingOptimisticSendStore.shared.markConfirming(cascadeId: cascadeId, messageId: optId)
                 self.setMessageDeliveryStatus(.confirming, forKeys: deliveryKeys(for: optimisticMsg))
                 self.errorMessage = nil
-                // Keep the optimistic message in the chat list, but stop active loading spinners so user can see it
+                // Keep the optimistic message in the chat list, stop active loading spinners so user can see it,
+                // and keep WS / fallback polling alive so delayed gateway completion (e.g. slow video parsing)
+                // still lands promptly without requiring manual refresh.
                 self.isAwaitingResponse = false
                 self.awaitingResponseSince = nil
                 self.isRunning = false
-                // Do NOT restore draft text/images/files: keep input empty so user won't duplicate send!
-                // Trigger background refresh after a short delay to check if server actually executed it
-                Task { [weak self] in
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    guard let self else { return }
-                    await self.loadMessages(isBackgroundPoll: true)
+                if !cascadeId.isEmpty {
+                    connectStream()
+                    if streamClient.status != .connected {
+                        startPollingFallback()
+                    }
+                }
+                let confirmingCascadeId = cascadeId
+                let confirmingOptId = optId
+                Task { @MainActor [weak self] in
+                    for delayNs: UInt64 in [2_000_000_000, 6_000_000_000, 14_000_000_000] {
+                        try? await Task.sleep(nanoseconds: delayNs)
+                        guard let self, self.cascadeId == confirmingCascadeId else { return }
+                        guard self.pendingOptimisticMessageId == confirmingOptId else { return }
+                        await self.loadMessages(isBackgroundPoll: true)
+                    }
                 }
             } else {
                 errorMessage = errorDesc
@@ -1169,10 +1062,76 @@ extension ChatViewModel {
                         contextItems: currentContextItems
                     )
                 }
+                stopPollingFallback()
             }
-            stopPollingFallback()
             return false
         }
+    }
+
+    internal static func isTimeoutOrDispatchedSendError(_ err: Error) -> Bool {
+        if err is NetworkTransportError { return true }
+        if case APIError.serverError(let statusCode, _) = err,
+           statusCode == 408 || statusCode == 504 || statusCode == 524 {
+            return true
+        }
+        let desc = err.localizedDescription
+        let lower = desc.lowercased()
+        return desc.contains("超时")
+            || desc.contains("逾時")
+            || lower.contains("timed out")
+            || desc.contains("タイムアウト")
+            || lower.contains("zaman aşımı")
+            || lower.contains("hết thời gian")
+            || lower.contains("quá thời gian")
+            || desc.contains("시간 초과")
+            || lower.contains("tempo esgotado")
+            || lower.contains("tempo limite")
+            || lower.contains("время ожидания")
+            || lower.contains("таймаут")
+            || lower.contains("agotó el tiempo")
+            || lower.contains("tiempo agotado")
+            || lower.contains("tiempo de espera")
+            || lower.contains("zeitüberschreitung")
+            || lower.contains("délai dépassé")
+            || lower.contains("a expiré")
+            || lower.contains("waktu habis")
+            || lower.contains("habis waktu")
+            || lower.contains("waktu tunggu")
+            || desc.contains("หมดเวลา")
+            || lower.contains("tempo scaduto")
+            || lower.contains("scadut")
+            || lower.contains("przekroczono limit czasu")
+            || lower.contains("upłynął limit czasu")
+            || desc.contains("انتهت مهلة")
+            || desc.contains("انتهاء المهلة")
+            || lower.contains("час очікування")
+            || desc.contains("פג תוקף הזמן")
+            || desc.contains("חרג מהזמן")
+            || lower.contains("tamat masa")
+            || desc.contains("送达服务器")
+            || desc.contains("送達伺服器")
+            || desc.contains("サーバーに届き")
+            || lower.contains("sunucuya ulaşmış olabilir")
+            || lower.contains("đã đến máy chủ")
+            || desc.contains("서버에 전달")
+            || lower.contains("chegado ao servidor")
+            || lower.contains("дошла до сервера")
+            || lower.contains("llegó al servidor")
+            || lower.contains("server erreicht")
+            || lower.contains("a atteint le serveur")
+            || lower.contains("tiba di server")
+            || desc.contains("ถึงเซิร์ฟเวอร์แล้ว")
+            || lower.contains("raggiunto il server")
+            || lower.contains("dotarła do serwera")
+            || lower.contains("dotarło do serwera")
+            || desc.contains("وصلت إلى الخادم")
+            || desc.contains("وصل إلى الخادم")
+            || lower.contains("дійшло до сервера")
+            || lower.contains("доставлено на сервер")
+            || desc.contains("הגיע לשרת")
+            || desc.contains("הגיעה לשרת")
+            || lower.contains("sampai ke pelayan")
+            || lower.contains("dihantar ke pelayan")
     }
 
     @MainActor

@@ -727,30 +727,42 @@ func ExtractAttachmentIDsFromText(text string) []string {
 // stageNativeMediaForUpstream creates a per-send staged link/copy under <inbox>/.tmp/media-<rand>/<base>
 // so Antigravity Language Server can move media[].uri into brain/<cascadeID>/.user_uploaded/<base>
 // without removing the canonical file at <inbox>/<yyyy-MM>/<id16>-<name> referenced in the prompt text.
-func stageNativeMediaForUpstream(inbox string, a Attachment) string {
+// For high-resolution or high-fps videos (e.g. 60fps iPhone screen recordings), it produces a compact
+// 720p/24fps MP4 copy in the staging directory while preserving the original file in Inbox untouched.
+func stageNativeMediaForUpstream(inbox string, a Attachment) (string, string) {
+	mimeType := a.Mime
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
 	if inbox == "" || a.Path == "" {
-		return a.Path
+		return a.Path, mimeType
 	}
 	var rnd [6]byte
 	if _, err := rand.Read(rnd[:]); err != nil {
-		return a.Path
+		return a.Path, mimeType
 	}
 	stageDir := filepath.Join(inbox, ".tmp", "media-"+hex.EncodeToString(rnd[:]))
 	if err := os.MkdirAll(stageDir, 0o700); err != nil {
-		return a.Path
+		return a.Path, mimeType
+	}
+	if optPath, optMime, ok := optimizeStagedVideoForUpstream(stageDir, a); ok {
+		if optMime != "" {
+			mimeType = optMime
+		}
+		return optPath, mimeType
 	}
 	stagedPath := filepath.Join(stageDir, filepath.Base(a.Path))
 	// Prefer O(1) zero-copy hard link on Unix; fall back to file copy on Windows or cross-device errors.
 	if runtime.GOOS != "windows" {
 		if err := os.Link(a.Path, stagedPath); err == nil {
-			return stagedPath
+			return stagedPath, mimeType
 		}
 	}
 	if err := copyAttachmentFile(a.Path, stagedPath); err == nil {
-		return stagedPath
+		return stagedPath, mimeType
 	}
 	_ = os.RemoveAll(stageDir)
-	return a.Path
+	return a.Path, mimeType
 }
 
 func copyAttachmentFile(src, dst string) error {
@@ -835,16 +847,13 @@ func appendStagedNativeMedia(rawMap map[string]interface{}, inbox string, atts [
 		if existingBases[base] {
 			continue
 		}
-		mimeType := a.Mime
-		if mimeType == "" {
-			mimeType = "application/octet-stream"
-		}
-		mediaPath := stageNativeMediaForUpstream(inbox, a)
+		mediaPath, mimeType := stageNativeMediaForUpstream(inbox, a)
 		mediaList = append(mediaList, map[string]interface{}{
 			"uri":      filePathToURI(mediaPath),
 			"mimeType": mimeType,
 		})
 		existingBases[base] = true
+		existingBases[filepath.Base(mediaPath)] = true
 		added = true
 	}
 	if added {

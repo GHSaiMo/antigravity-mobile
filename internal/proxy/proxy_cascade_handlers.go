@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"antigravity-mobile/internal/cockpit"
@@ -137,6 +138,38 @@ const (
 // detaching from transient client disconnects (e.g. large video/audio ingestion in language_server).
 // Overridable in tests.
 var sendUserCascadeUpstreamTimeout = 180 * time.Second
+
+// sendUserCascadeRelaySyncCap bounds how long an edge-constrained request (E2EE Relay / Cloudflare
+// Tunnel, which hard-timeout at 95s/100s) waits synchronously for a slow video/audio upstream
+// SendUserCascadeMessage before handing off to a background goroutine (bounded by
+// sendUserCascadeUpstreamTimeout) and returning 200 {} with X-Mgy-Async-Accepted: 1.
+// Overridable in tests.
+var sendUserCascadeRelaySyncCap = 85 * time.Second
+
+func hasSlowNativeMedia(rawMap map[string]interface{}) bool {
+	if rawMap == nil {
+		return false
+	}
+	mediaList, ok := rawMap["media"].([]interface{})
+	if !ok || len(mediaList) == 0 {
+		return false
+	}
+	for _, item := range mediaList {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		mt, _ := m["mimeType"].(string)
+		mt = strings.ToLower(strings.TrimSpace(mt))
+		if semi := strings.IndexByte(mt, ';'); semi >= 0 {
+			mt = strings.TrimSpace(mt[:semi])
+		}
+		if strings.HasPrefix(mt, "video/") || strings.HasPrefix(mt, "audio/") {
+			return true
+		}
+	}
+	return false
+}
 
 // supersedeProbeDelays controls the bounded background re-probe intervals when a promoted/deleted
 // queued message was still mid-flight to upstream during the immediate probe. Overridable in tests.
@@ -379,11 +412,18 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 	}
 
 	upstreamSucceeded := false
+	handoffToBackground := false
+	var clientDedupKey string
+	var clientDedupRecordedAt time.Time
+	var hashDedupKey string
+	var hashDedupRecordedAt time.Time
+	var releaseCloudDraftFn func()
+
 	if supersedesClientID != "" {
 		// Immediately suppress any late-arriving/retried WHEN_IDLE upload carrying this client ID.
 		p.markClientMessageSuperseded(supersedesClientID)
 		defer func() {
-			if !upstreamSucceeded {
+			if !handoffToBackground && !upstreamSucceeded {
 				p.unmarkClientMessageSuperseded(supersedesClientID)
 			}
 		}()
@@ -401,8 +441,10 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			w.Write([]byte("{}"))
 			return
 		}
+		clientDedupKey = dedupKey
+		clientDedupRecordedAt = recordedAt
 		defer func() {
-			if !upstreamSucceeded {
+			if !handoffToBackground && !upstreamSucceeded {
 				p.releaseMessageDedup(dedupKey, recordedAt)
 			}
 		}()
@@ -483,7 +525,12 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		// or 409 draft_in_flight when an identical send is already in flight).
 		cloudDraftHydrated, cloudDraftStripped, releaseCloudDraft, cloudDraftErr := HydrateCloudDraftForSend(rawMap, cascadeID, draftScopeKey)
 		if releaseCloudDraft != nil {
-			defer releaseCloudDraft()
+			releaseCloudDraftFn = releaseCloudDraft
+			defer func() {
+				if !handoffToBackground {
+					releaseCloudDraft()
+				}
+			}()
 		}
 		if cloudDraftErr != nil {
 			errCode := ErrCodeDraftStale
@@ -655,8 +702,10 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 				w.Write([]byte("{}"))
 				return
 			}
+			hashDedupKey = dedupKey
+			hashDedupRecordedAt = recordedAt
 			defer func() {
-				if !upstreamSucceeded {
+				if !handoffToBackground && !upstreamSucceeded {
 					p.releaseMessageDedup(dedupKey, recordedAt)
 				}
 			}()
@@ -873,26 +922,44 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 	// disconnects (e.g. older 15s client timeouts, screen lock, Wi-Fi/5G switch) while bounding
 	// execution with sendUserCascadeUpstreamTimeout so large video/media ingestion completes cleanly.
 	upstreamCtx, upstreamCancel := context.WithTimeout(context.WithoutCancel(r.Context()), sendUserCascadeUpstreamTimeout)
-	defer upstreamCancel()
-	upstreamReq := r.Clone(upstreamCtx)
-	upstreamReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
-	upstreamReq.GetBody = func() (io.ReadCloser, error) {
-		return io.NopCloser(bytes.NewReader(bodyBytes)), nil
+	defer func() {
+		if !handoffToBackground {
+			upstreamCancel()
+		}
+	}()
+
+	isEdgeSlowMedia := sendUserCascadeRelaySyncCap > 0 &&
+		sendUserCascadeRelaySyncCap < sendUserCascadeUpstreamTimeout &&
+		(isRelayAttachmentRequest(r) || strings.TrimSpace(r.Header.Get("CF-Ray")) != "") &&
+		hasSlowNativeMedia(rawMap)
+
+	// When handing off to a background goroutine, detach payload bytes from the request buffer pool.
+	dispatchBody := bodyBytes
+	if isEdgeSlowMedia {
+		dispatchBody = append([]byte(nil), bodyBytes...)
 	}
-	upstreamReq.ContentLength = int64(len(bodyBytes))
-	upstreamReq.Header.Set("Content-Length", strconv.Itoa(len(bodyBytes)))
+
+	upstreamReq := r.Clone(upstreamCtx)
+	upstreamReq.Body = io.NopCloser(bytes.NewReader(dispatchBody))
+	upstreamReq.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(dispatchBody)), nil
+	}
+	upstreamReq.ContentLength = int64(len(dispatchBody))
+	upstreamReq.Header.Set("Content-Length", strconv.Itoa(len(dispatchBody)))
 	upstreamReq.URL.Path = reqPath
 	upstreamReq.URL.RawPath = ""
 
 	rw := newBufferedResponseWriter()
-	defer rw.release()
-	rp.ServeHTTP(rw, upstreamReq)
+	defer func() {
+		if !handoffToBackground {
+			rw.release()
+		}
+	}()
 
-	respBody := rw.body.Bytes()
-	if rw.wroteHeader && rw.statusCode >= 200 && rw.statusCode < 300 {
-		upstreamSucceeded = true
-	}
-	if upstreamSucceeded && cascadeID != "" {
+	onUpstreamSuccess := func() {
+		if cascadeID == "" {
+			return
+		}
 		// The pre-send invalidation above can race with a stream poll that reads the old state while
 		// upstream is still processing the send; drop that again, keep a short fast-poll window, and
 		// wake the stream so the user message and run start show up immediately instead of on an idle tick.
@@ -904,8 +971,74 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			p.RemoveManagedQueueItem(cascadeID, supersedesMsgID, supersedesClientID)
 			p.cleanupSupersededQueuedMessage(cascadeID, supersedesMsgID, supersedesClientID, port, token)
 		}
-		p.MarkDraftSentFromPayloadWithMediaIDs(cascadeID, bodyBytes, hydratedMediaIDs, draftScopeKey)
+		p.MarkDraftSentFromPayloadWithMediaIDs(cascadeID, dispatchBody, hydratedMediaIDs, draftScopeKey)
 		p.notifyStreamTouch(cascadeID)
+	}
+
+	if isEdgeSlowMedia {
+		doneCh := make(chan struct{})
+		var handedOff atomic.Bool
+		go func() {
+			rp.ServeHTTP(rw, upstreamReq)
+			close(doneCh)
+			if !handedOff.CompareAndSwap(false, true) {
+				// Request handler already returned 200 (X-Mgy-Async-Accepted: 1); we own finalization.
+				defer upstreamCancel()
+				defer rw.release()
+				if releaseCloudDraftFn != nil {
+					defer releaseCloudDraftFn()
+				}
+				bgOK := rw.wroteHeader && rw.statusCode >= 200 && rw.statusCode < 300
+				if bgOK {
+					onUpstreamSuccess()
+					slog.Info("[Proxy] SendUserCascadeMessage completed upstream after relay async-accept",
+						"cascadeId", shortCascadeID(cascadeID), "status", rw.statusCode)
+				} else {
+					if supersedesClientID != "" {
+						p.unmarkClientMessageSuperseded(supersedesClientID)
+					}
+					if clientDedupKey != "" {
+						p.releaseMessageDedup(clientDedupKey, clientDedupRecordedAt)
+					}
+					if hashDedupKey != "" {
+						p.releaseMessageDedup(hashDedupKey, hashDedupRecordedAt)
+					}
+					slog.Warn("⚠️  [Proxy] SendUserCascadeMessage upstream failed after relay async-accept",
+						"cascadeId", shortCascadeID(cascadeID), "wroteHeader", rw.wroteHeader, "status", rw.statusCode)
+				}
+			}
+		}()
+
+		relayTimer := time.NewTimer(sendUserCascadeRelaySyncCap)
+		defer relayTimer.Stop()
+		select {
+		case <-doneCh:
+			// Upstream finished within relay sync cap; continue synchronous response handling below.
+		case <-relayTimer.C:
+			if handedOff.CompareAndSwap(false, true) {
+				handoffToBackground = true
+				slog.Info("[Proxy] SendUserCascadeMessage handing off slow media send to background before relay timeout",
+					"cascadeId", shortCascadeID(cascadeID), "syncCap", sendUserCascadeRelaySyncCap)
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("X-Mgy-Async-Accepted", "1")
+				w.Header().Set("Content-Length", "2")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte("{}"))
+				return
+			}
+			// Upstream finished simultaneously with timer; wait for doneCh and respond synchronously.
+			<-doneCh
+		}
+	} else {
+		rp.ServeHTTP(rw, upstreamReq)
+	}
+
+	respBody := rw.body.Bytes()
+	if rw.wroteHeader && rw.statusCode >= 200 && rw.statusCode < 300 {
+		upstreamSucceeded = true
+	}
+	if upstreamSucceeded {
+		onUpstreamSuccess()
 	}
 	if r.Context().Err() != nil {
 		if upstreamSucceeded {

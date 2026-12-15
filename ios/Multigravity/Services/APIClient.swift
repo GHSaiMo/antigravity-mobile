@@ -77,7 +77,7 @@ public nonisolated final class APIClient: Sendable {
     }
 
     public static let defaultRPCTimeout: TimeInterval = 15.0
-    public static let largePayloadRPCTimeout: TimeInterval = 90.0
+    public static let largePayloadRPCTimeout: TimeInterval = 180.0
     public static let largePayloadByteThreshold: Int = 256 * 1024
 
     internal static func resolvedRPCTimeout(

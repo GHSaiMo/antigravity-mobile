@@ -1231,13 +1231,7 @@ public final class ChatViewModel {
 
     public func deliveryStatus(for message: ChatMessage) -> MessageDeliveryStatus? {
         guard message.isUser else { return nil }
-        if let direct = messageDeliveryStatusByKey[message.id] {
-            return direct
-        }
-        if let cid = message.clientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !cid.isEmpty,
-           let byCid = messageDeliveryStatusByKey["cid:\(cid)"] {
-            return byCid
-        }
+        _ = PendingOptimisticSendStore.shared.revision
         if !cascadeId.isEmpty, let rec = PendingOptimisticSendStore.shared.activeRecord(for: cascadeId) {
             if rec.message.id == message.id {
                 return rec.deliveryStatus
@@ -1245,6 +1239,13 @@ public final class ChatViewModel {
             if let recCid = rec.message.clientMessageId, !recCid.isEmpty, recCid == message.clientMessageId {
                 return rec.deliveryStatus
             }
+        }
+        if let direct = messageDeliveryStatusByKey[message.id] {
+            return direct
+        }
+        if let cid = message.clientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !cid.isEmpty,
+           let byCid = messageDeliveryStatusByKey["cid:\(cid)"] {
+            return byCid
         }
         return nil
     }

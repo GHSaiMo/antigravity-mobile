@@ -1118,6 +1118,21 @@ extension ChatViewModel {
         awaitingResponseSince = nil
         isRunning = false
         canProceed = false
+        // If an optimistic send is still displaying a `.sending` spinner when the user stops the turn,
+        // transition its receipt to `.confirming` so the UI never leaves a stuck spinner next to an idle bar.
+        if let optId = self.pendingOptimisticMessageId {
+            let optMsg = self.messages.first(where: { $0.id == optId })
+                ?? PendingOptimisticSendStore.shared.activeRecord(for: cascadeId)?.message
+            let currentStatus = optMsg.flatMap { self.deliveryStatus(for: $0) }
+            if currentStatus == .sending {
+                PendingOptimisticSendStore.shared.markConfirming(cascadeId: cascadeId, messageId: optId)
+                if let optMsg {
+                    self.setMessageDeliveryStatus(.confirming, forKeys: self.deliveryKeys(for: optMsg))
+                } else {
+                    self.setMessageDeliveryStatus(.confirming, forKeys: [optId])
+                }
+            }
+        }
         // Only stop turn-blocking tasks; standing daemons (IsDaemon=true) stay alive and remain in the overlay.
         let hasDaemon = self.runningTasks.contains(where: { $0.isDaemon == true })
         let tasksToStop = self.runningTasks.blockingTasks
