@@ -275,7 +275,11 @@ func sanitizeTextBlockScopeItem(sub map[string]interface{}) (map[string]interfac
 	out := map[string]interface{}{
 		"content": content,
 	}
-	if flr, ok := sub["fileLineRange"].(map[string]interface{}); ok && flr != nil {
+	flr, hasFLR := sub["fileLineRange"].(map[string]interface{})
+	if (!hasFLR || flr == nil) {
+		flr, hasFLR = sub["file_line_range"].(map[string]interface{})
+	}
+	if hasFLR && flr != nil {
 		rawURI := extractScopeAbsoluteURI(flr)
 		normURI, err := validateContextLocalURI(rawURI)
 		if err != nil {
@@ -284,8 +288,12 @@ func sanitizeTextBlockScopeItem(sub map[string]interface{}) (map[string]interfac
 		flrOut := map[string]interface{}{"absoluteUri": normURI}
 		if v, ok := flr["startLine"]; ok {
 			flrOut["startLine"] = v
+		} else if v, ok := flr["start_line"]; ok {
+			flrOut["startLine"] = v
 		}
 		if v, ok := flr["endLine"]; ok {
+			flrOut["endLine"] = v
+		} else if v, ok := flr["end_line"]; ok {
 			flrOut["endLine"] = v
 		}
 		out["fileLineRange"] = flrOut
@@ -293,7 +301,11 @@ func sanitizeTextBlockScopeItem(sub map[string]interface{}) (map[string]interfac
 		rawLabel, _ := sub["label"].(string)
 		out["label"] = sanitizeQuoteLabel(rawLabel)
 	}
-	if dl, ok := sub["displayLabel"].(string); ok {
+	dl, hasDL := sub["displayLabel"].(string)
+	if !hasDL {
+		dl, hasDL = sub["display_label"].(string)
+	}
+	if hasDL {
 		dl = strings.TrimSpace(strings.Map(func(r rune) rune {
 			if r < 32 || r == 127 {
 				return -1
@@ -359,7 +371,7 @@ func sanitizeContextScopeItem(scopeItem map[string]interface{}) (map[string]inte
 				linkObj["title"] = strings.TrimSpace(title)
 			}
 			return map[string]interface{}{"link": linkObj}, nil
-		case "textBlock":
+		case "textBlock", "text_block":
 			return sanitizeTextBlockScopeItem(sub)
 		default:
 			return nil, fmt.Errorf("invalid_argument: unsupported context scopeItem %q", k)
@@ -395,16 +407,35 @@ func validateRawScopeItems(rawMap map[string]interface{}) error {
 				inner[field] = map[string]interface{}{"absoluteUri": normURI}
 			}
 		}
-		if rawTB, exists := inner["textBlock"]; exists {
-			sub, ok := rawTB.(map[string]interface{})
-			if !ok || sub == nil {
-				return fmt.Errorf("invalid_argument: malformed textBlock scope item")
+		for _, tbKey := range []string{"textBlock", "text_block"} {
+			if rawTB, exists := inner[tbKey]; exists {
+				sub, ok := rawTB.(map[string]interface{})
+				if !ok || sub == nil {
+					return fmt.Errorf("invalid_argument: malformed %s scope item", tbKey)
+				}
+				safeTB, err := sanitizeTextBlockScopeItem(sub)
+				if err != nil {
+					return err
+				}
+				delete(inner, "text_block")
+				inner["textBlock"] = safeTB["textBlock"]
 			}
-			safeTB, err := sanitizeTextBlockScopeItem(sub)
+		}
+		if rawLink, exists := inner["link"]; exists {
+			sub, ok := rawLink.(map[string]interface{})
+			if !ok || sub == nil {
+				return fmt.Errorf("invalid_argument: malformed link scope item")
+			}
+			rawURL, _ := sub["url"].(string)
+			normURL, err := validateContextLinkURL(rawURL)
 			if err != nil {
 				return err
 			}
-			inner["textBlock"] = safeTB["textBlock"]
+			linkObj := map[string]interface{}{"url": normURL}
+			if title, _ := sub["title"].(string); strings.TrimSpace(title) != "" {
+				linkObj["title"] = strings.TrimSpace(title)
+			}
+			inner["link"] = linkObj
 		}
 	}
 	return nil
@@ -420,7 +451,10 @@ func isTextBlockScopeItem(it interface{}) bool {
 	if !ok || inner == nil {
 		return false
 	}
-	_, exists := inner["textBlock"]
+	if _, exists := inner["textBlock"]; exists {
+		return true
+	}
+	_, exists := inner["text_block"]
 	return exists
 }
 
@@ -653,6 +687,9 @@ func (p *Proxy) HandleContextMentions(w http.ResponseWriter, r *http.Request) {
 				for _, item := range up.Items {
 					if item.File != nil && item.File.AbsoluteURI != "" {
 						fp := uriToFilePath(item.File.AbsoluteURI)
+						if !isRemoteURI(item.File.AbsoluteURI) && (strings.TrimSpace(fp) == "" || !isSafeSearchHitPath(fp, false)) {
+							continue
+						}
 						addResult(ContextMentionItem{
 							ID:        item.File.AbsoluteURI,
 							Type:      "file",
@@ -664,6 +701,9 @@ func (p *Proxy) HandleContextMentions(w http.ResponseWriter, r *http.Request) {
 						})
 					} else if item.Directory != nil && item.Directory.AbsoluteURI != "" {
 						fp := uriToFilePath(item.Directory.AbsoluteURI)
+						if !isRemoteURI(item.Directory.AbsoluteURI) && (strings.TrimSpace(fp) == "" || !isSafeSearchHitPath(fp, true)) {
+							continue
+						}
 						addResult(ContextMentionItem{
 							ID:        item.Directory.AbsoluteURI,
 							Type:      "directory",

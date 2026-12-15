@@ -41,7 +41,7 @@ var (
 	refreshRE  = regexp.MustCompile(`1//[A-Za-z0-9_-]+`)
 	jwtRE      = regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
 	lsCSRFRE   = regexp.MustCompile(`--csrf_token[=\s]+([0-9a-fA-F-]+)`)
-	lsListenRE = regexp.MustCompile(`127\.0\.0\.1:(\d+)`)
+	lsListenRE = regexp.MustCompile(`(?:127\.0\.0\.1|\[::1\]|localhost|\*):(\d+)\s+\(LISTEN\)`)
 )
 
 type jetskiOAuthFile struct {
@@ -1030,7 +1030,7 @@ func discoverProcessLSCandidates() ([]lsEndpointCandidate, error) {
 	}
 
 	if runtime.GOOS == "windows" {
-		psScript := `Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*language_server*' -or $_.Name -eq 'agy.exe' -or $_.Name -eq 'antigravity-cli.exe' } | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress`
+		psScript := `$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*language_server*' -or $_.Name -eq 'agy.exe' -or $_.Name -eq 'antigravity-cli.exe' } | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress`
 		out, err := runCmdTimeout(5*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", psScript)
 		if err != nil {
 			return nil, err
@@ -1107,7 +1107,7 @@ func discoverProcessLSCandidates() ([]lsEndpointCandidate, error) {
 		return outCands, nil
 	}
 
-	out, err := runCmdTimeout(5*time.Second, "ps", "-axo", "pid=,command=")
+	out, err := runCmdTimeout(5*time.Second, "ps", "-ww", "-axo", "pid=,command=")
 	if err != nil {
 		return nil, err
 	}

@@ -79,14 +79,8 @@ func saveMutedCascadesLocked() {
 	if err != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		slog.Warn("[Proxy] Failed to write muted_cascades.json temp file", "err", err)
-		return
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		slog.Warn("[Proxy] Failed to atomically replace muted_cascades.json", "err", err)
+	if err := writeFileAtomicSync(path, data, 0o600); err != nil {
+		slog.Warn("[Proxy] Failed to atomically save muted_cascades.json", "err", err)
 	}
 }
 

@@ -1558,7 +1558,8 @@ func overlayDiskReadStateInDirs(candidates []string, id string, s map[string]int
 	}
 
 	needViewUpdate := hasDiskView && (!hasSummaryView || diskView.After(summaryView))
-	needClearUnread := needViewUpdate && hasDiskMarked && !diskMarked && ann != nil && ann["markedAsUnread"] == true
+	needClearUnread := (hasDiskMarked || hasDiskView) && !diskMarked && ann != nil && ann["markedAsUnread"] == true &&
+		(!hasSummaryView || (hasDiskView && !summaryView.After(diskView)))
 	needSetUnread := hasDiskMarked && diskMarked && (ann == nil || ann["markedAsUnread"] != true) &&
 		(!hasSummaryView || (hasDiskView && !summaryView.After(diskView)))
 

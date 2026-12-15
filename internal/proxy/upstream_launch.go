@@ -996,7 +996,12 @@ func (p *Proxy) HandleUpstreamLaunch(w http.ResponseWriter, r *http.Request) {
 	cliSup := p.upstreamLaunch.cfg.CLISupervisor
 	p.upstreamLaunch.mu.Unlock()
 
+	released := false
 	releaseInFlight := func(recordLaunch bool) {
+		if released {
+			return
+		}
+		released = true
 		p.upstreamLaunch.mu.Lock()
 		p.upstreamLaunch.inFlight = false
 		if recordLaunch {
@@ -1005,6 +1010,7 @@ func (p *Proxy) HandleUpstreamLaunch(w http.ResponseWriter, r *http.Request) {
 		}
 		p.upstreamLaunch.mu.Unlock()
 	}
+	defer releaseInFlight(false)
 
 	// Pre-launch ForceScan prevents opening a duplicate window if Antigravity just started seconds ago.
 	if p.insp != nil {

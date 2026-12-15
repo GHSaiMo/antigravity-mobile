@@ -204,9 +204,8 @@ func TestJetboxChunkedBurstMergesWithGetAllCascadeTrajectoriesAndSurvivesInvalid
 }
 
 func TestJetboxExactMultipleOf100CommitsAfterIdleDelay(t *testing.T) {
-	origDelay := summariesBurstIdleDelay
-	summariesBurstIdleDelay = 40 * time.Millisecond
-	t.Cleanup(func() { summariesBurstIdleDelay = origDelay })
+	origDelay := summariesBurstIdleDelay.Swap(40 * time.Millisecond)
+	t.Cleanup(func() { summariesBurstIdleDelay.Store(origDelay) })
 
 	doneStream := make(chan struct{})
 	t.Cleanup(func() { close(doneStream) })

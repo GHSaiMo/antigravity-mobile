@@ -527,16 +527,13 @@ func TestHandleCreateCascadeCloudPayloads(t *testing.T) {
 }
 
 func TestCloudBackendSurvivesZeroFrameIdleEOFAndTransientProbeFailure(t *testing.T) {
-	origBase := reactiveRetryBaseDelay
-	origMax := reactiveRetryMaxDelay
-	origIdle := remoteCloudAvailableIdleDelay
-	reactiveRetryBaseDelay = 20 * time.Millisecond
-	reactiveRetryMaxDelay = 60 * time.Millisecond
-	remoteCloudAvailableIdleDelay = 30 * time.Millisecond
+	origBase := reactiveRetryBaseDelay.Swap(20 * time.Millisecond)
+	origMax := reactiveRetryMaxDelay.Swap(60 * time.Millisecond)
+	origIdle := remoteCloudAvailableIdleDelay.Swap(30 * time.Millisecond)
 	t.Cleanup(func() {
-		reactiveRetryBaseDelay = origBase
-		reactiveRetryMaxDelay = origMax
-		remoteCloudAvailableIdleDelay = origIdle
+		reactiveRetryBaseDelay.Store(origBase)
+		reactiveRetryMaxDelay.Store(origMax)
+		remoteCloudAvailableIdleDelay.Store(origIdle)
 	})
 
 	var aiCodeProbeCalls int32
@@ -695,13 +692,11 @@ func TestCloudBackendSurvivesZeroFrameIdleEOFAndTransientProbeFailure(t *testing
 }
 
 func TestCloudBackendDisablesOnPermanentStreamErrorAndBlocksLateTimer(t *testing.T) {
-	origBase := reactiveRetryBaseDelay
-	origIdle := remoteCloudAvailableIdleDelay
-	reactiveRetryBaseDelay = 20 * time.Millisecond
-	remoteCloudAvailableIdleDelay = 40 * time.Millisecond
+	origBase := reactiveRetryBaseDelay.Swap(20 * time.Millisecond)
+	origIdle := remoteCloudAvailableIdleDelay.Swap(40 * time.Millisecond)
 	t.Cleanup(func() {
-		reactiveRetryBaseDelay = origBase
-		remoteCloudAvailableIdleDelay = origIdle
+		reactiveRetryBaseDelay.Store(origBase)
+		remoteCloudAvailableIdleDelay.Store(origIdle)
 	})
 
 	var streamCalls int32
@@ -1105,22 +1100,17 @@ func TestExtractRealSessionActivityHonorsAnnotationsProjectID(t *testing.T) {
 }
 
 func TestCloudBackendSurvivesExtendedWarmupPreconditionAndNudgeWake(t *testing.T) {
-	origBase := reactiveRetryBaseDelay
-	origMax := reactiveRetryMaxDelay
-	origPrecondMax := remoteProbePreconditionMaxDelay
-	origWakeMin := remoteProbeWakeMinInterval
-	origIdle := remoteCloudAvailableIdleDelay
-	reactiveRetryBaseDelay = 15 * time.Millisecond
-	reactiveRetryMaxDelay = 60 * time.Millisecond
-	remoteProbePreconditionMaxDelay = 5 * time.Second
-	remoteProbeWakeMinInterval = 10 * time.Millisecond
-	remoteCloudAvailableIdleDelay = 25 * time.Millisecond
+	origBase := reactiveRetryBaseDelay.Swap(15 * time.Millisecond)
+	origMax := reactiveRetryMaxDelay.Swap(60 * time.Millisecond)
+	origPrecondMax := remoteProbePreconditionMaxDelay.Swap(5 * time.Second)
+	origWakeMin := remoteProbeWakeMinInterval.Swap(10 * time.Millisecond)
+	origIdle := remoteCloudAvailableIdleDelay.Swap(25 * time.Millisecond)
 	t.Cleanup(func() {
-		reactiveRetryBaseDelay = origBase
-		reactiveRetryMaxDelay = origMax
-		remoteProbePreconditionMaxDelay = origPrecondMax
-		remoteProbeWakeMinInterval = origWakeMin
-		remoteCloudAvailableIdleDelay = origIdle
+		reactiveRetryBaseDelay.Store(origBase)
+		reactiveRetryMaxDelay.Store(origMax)
+		remoteProbePreconditionMaxDelay.Store(origPrecondMax)
+		remoteProbeWakeMinInterval.Store(origWakeMin)
+		remoteCloudAvailableIdleDelay.Store(origIdle)
 	})
 
 	var aiCodeProbeCalls int32
@@ -1253,19 +1243,15 @@ func TestCloudBackendSurvivesExtendedWarmupPreconditionAndNudgeWake(t *testing.T
 }
 
 func TestCloudBackendRecoversFromStreamFailedPreconditionWithoutPermanentLockout(t *testing.T) {
-	origBase := reactiveRetryBaseDelay
-	origMax := reactiveRetryMaxDelay
-	origPrecondMax := remoteProbePreconditionMaxDelay
-	origIdle := remoteCloudAvailableIdleDelay
-	reactiveRetryBaseDelay = 15 * time.Millisecond
-	reactiveRetryMaxDelay = 50 * time.Millisecond
-	remoteProbePreconditionMaxDelay = 60 * time.Millisecond
-	remoteCloudAvailableIdleDelay = 25 * time.Millisecond
+	origBase := reactiveRetryBaseDelay.Swap(15 * time.Millisecond)
+	origMax := reactiveRetryMaxDelay.Swap(50 * time.Millisecond)
+	origPrecondMax := remoteProbePreconditionMaxDelay.Swap(60 * time.Millisecond)
+	origIdle := remoteCloudAvailableIdleDelay.Swap(25 * time.Millisecond)
 	t.Cleanup(func() {
-		reactiveRetryBaseDelay = origBase
-		reactiveRetryMaxDelay = origMax
-		remoteProbePreconditionMaxDelay = origPrecondMax
-		remoteCloudAvailableIdleDelay = origIdle
+		reactiveRetryBaseDelay.Store(origBase)
+		reactiveRetryMaxDelay.Store(origMax)
+		remoteProbePreconditionMaxDelay.Store(origPrecondMax)
+		remoteCloudAvailableIdleDelay.Store(origIdle)
 	})
 
 	var streamCalls int32

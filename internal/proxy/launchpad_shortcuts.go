@@ -151,10 +151,6 @@ func saveLaunchpadShortcuts(raw []LaunchpadShortcut, customized *bool) (Launchpa
 	defer launchpadShortcutsMu.Unlock()
 
 	filePath := getLaunchpadShortcutsFilePath()
-	dir := filepath.Dir(filePath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return LaunchpadShortcutsResponse{}, fmt.Errorf("failed to create data directory: %w", err)
-	}
 
 	updatedAt := time.Now().UTC().Format(time.RFC3339)
 	store := LaunchpadShortcutsStore{
@@ -169,12 +165,7 @@ func saveLaunchpadShortcuts(raw []LaunchpadShortcut, customized *bool) (Launchpa
 		return LaunchpadShortcutsResponse{}, fmt.Errorf("failed to encode launchpad shortcuts: %w", err)
 	}
 
-	tmpFile := fmt.Sprintf("%s.tmp.%d", filePath, time.Now().UnixNano())
-	if err := os.WriteFile(tmpFile, buf, 0644); err != nil {
-		return LaunchpadShortcutsResponse{}, fmt.Errorf("failed to write temp launchpad shortcuts file: %w", err)
-	}
-	if err := os.Rename(tmpFile, filePath); err != nil {
-		_ = os.Remove(tmpFile)
+	if err := writeFileAtomicSync(filePath, buf, 0o600); err != nil {
 		return LaunchpadShortcutsResponse{}, fmt.Errorf("failed to replace launchpad shortcuts file: %w", err)
 	}
 

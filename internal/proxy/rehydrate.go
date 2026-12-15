@@ -304,13 +304,7 @@ func saveRehydrateState(statePath string, st rehydrateState) {
 	if err != nil {
 		return
 	}
-	tmp := statePath + ".tmp"
-	if err := os.WriteFile(tmp, b, 0600); err != nil {
-		return
-	}
-	if err := os.Rename(tmp, statePath); err != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = writeFileAtomicSync(statePath, b, 0o600)
 }
 
 type detectedCheckpoint struct {

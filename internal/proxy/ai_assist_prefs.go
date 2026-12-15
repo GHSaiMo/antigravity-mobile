@@ -556,16 +556,7 @@ func (s *aiAssistPrefsStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0600); err != nil {
-		return err
-	}
-	_ = os.Chmod(tmp, 0600)
-	if err := os.Rename(tmp, s.path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeFileAtomicSync(s.path, append(data, '\n'), 0o600)
 }
 
 func (s *aiAssistPrefsStore) ensureLoadedLocked() {

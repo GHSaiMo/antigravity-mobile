@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"antigravity-mobile/internal/procutil"
 )
 
 const (
@@ -124,19 +127,41 @@ func parseFFprobeFrameRate(raw string) float64 {
 	return v
 }
 
+func hasSafeLocalVideoMagic(srcPath string) bool {
+	f, err := openRegularNoFollowWithValidator(srcPath, nil)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() < 12 {
+		return false
+	}
+	var buf [256]byte
+	n, err := io.ReadFull(f, buf[:])
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return false
+	}
+	return isSafeVideoMagicHeader(buf[:n])
+}
+
 func probeVideoMetadata(ctx context.Context, ffprobePath, srcPath string) (videoProbeMeta, bool) {
+	if !hasSafeLocalVideoMagic(srcPath) {
+		return videoProbeMeta{}, false
+	}
 	probeCtx, cancel := context.WithTimeout(ctx, videoOptProbeTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(
+	cmd := procutil.HideWindow(exec.CommandContext(
 		probeCtx,
 		ffprobePath,
+		"-protocol_whitelist", "file",
 		"-v", "error",
 		"-select_streams", "v:0",
 		"-show_entries", "stream=width,height,avg_frame_rate,r_frame_rate,bit_rate,duration,codec_name:format=duration,bit_rate",
 		"-of", "json",
 		srcPath,
-	)
+	))
 	out, err := cmd.Output()
 	if err != nil || len(out) == 0 {
 		return videoProbeMeta{}, false
@@ -198,9 +223,13 @@ func buildVideoOptimizeFilter(meta videoProbeMeta) string {
 }
 
 func runVideoTranscode(ctx context.Context, ffmpegPath, srcPath, dstPath, vf string) error {
+	if !hasSafeLocalVideoMagic(srcPath) {
+		return fmt.Errorf("rejected non-video source header")
+	}
 	encodeArgs := func(videoCodecArgs []string) []string {
 		args := []string{
 			"-nostdin",
+			"-protocol_whitelist", "file",
 			"-y",
 			"-v", "error",
 			"-i", srcPath,
@@ -226,7 +255,7 @@ func runVideoTranscode(ctx context.Context, ffmpegPath, srcPath, dstPath, vf str
 		"-bufsize", "5000k",
 		"-pix_fmt", "yuv420p",
 	})
-	if err := exec.CommandContext(ctx, ffmpegPath, x264Args...).Run(); err == nil {
+	if err := procutil.HideWindow(exec.CommandContext(ctx, ffmpegPath, x264Args...)).Run(); err == nil {
 		return nil
 	} else if ctx.Err() != nil {
 		return err
@@ -242,7 +271,7 @@ func runVideoTranscode(ctx context.Context, ffmpegPath, srcPath, dstPath, vf str
 			"-bufsize", "3600k",
 			"-pix_fmt", "yuv420p",
 		})
-		return exec.CommandContext(ctx, ffmpegPath, vtArgs...).Run()
+		return procutil.HideWindow(exec.CommandContext(ctx, ffmpegPath, vtArgs...)).Run()
 	}
 	return fmt.Errorf("libx264 transcode failed")
 }

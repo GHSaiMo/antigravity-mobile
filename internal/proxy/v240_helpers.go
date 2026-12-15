@@ -16,7 +16,18 @@ import (
 // Antigravity 2.40.0 Native Memory RPC bridge (List/Get/Put/DeleteNativeMemory)
 // ---------------------------------------------------------------------------
 
-var nativeMemoryTopicSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,95}$`)
+var (
+	nativeMemoryTopicSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,95}$`)
+	nativeMemoryScopeRe     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+)
+
+func isValidNativeMemoryScope(scope string) bool {
+	scope = strings.TrimSpace(scope)
+	if scope == "" || scope == "." || scope == ".." {
+		return false
+	}
+	return nativeMemoryScopeRe.MatchString(scope)
+}
 
 type nativeMemoryFilePayload struct {
 	Scope       string `json:"scope"`
@@ -160,7 +171,7 @@ func (p *Proxy) listNativeMemoryEntries(ctx context.Context, home string) ([]Mem
 	appendFile := func(f nativeMemoryFilePayload) {
 		sc := strings.TrimSpace(f.Scope)
 		rp := strings.TrimSpace(f.Path)
-		if sc == "" || rp == "" {
+		if !isValidNativeMemoryScope(sc) || !isValidNativeMemoryRelPath(rp) {
 			return
 		}
 		key := sc + "|" + rp
@@ -194,7 +205,7 @@ func (p *Proxy) listNativeMemoryEntries(ctx context.Context, home string) ([]Mem
 	}
 	for _, sc := range root.Scopes[:maxScopes] {
 		sc = strings.TrimSpace(sc)
-		if sc == "" {
+		if !isValidNativeMemoryScope(sc) {
 			continue
 		}
 		sctx, scancel := context.WithTimeout(ctx, 2*time.Second)

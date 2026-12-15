@@ -17,14 +17,16 @@ import (
 )
 
 type machineOrigin struct {
-	mu               sync.Mutex
-	cooldown, refill time.Time
-	tokens           float64
-	sem              chan struct{}
-	singleUntil      atomic.Int64
-	languagesMu      sync.Mutex
-	languages        map[string]bool
-	expires          time.Time
+	mu                sync.Mutex
+	cooldown, refill  time.Time
+	tokens            float64
+	sem               chan struct{}
+	singleUntil       atomic.Int64
+	languagesMu       sync.Mutex
+	languages         map[string]bool
+	expires           time.Time
+	languagesGen      uint64
+	languagesInFlight chan struct{}
 }
 
 type machineRequest struct {
@@ -94,6 +96,7 @@ func (state *machineOrigin) reset() {
 	state.languagesMu.Lock()
 	state.languages = nil
 	state.expires = time.Time{}
+	state.languagesGen++
 	state.languagesMu.Unlock()
 }
 
@@ -201,31 +204,85 @@ func (req machineRequest) send(ctx context.Context, endpoint string, payload any
 
 func (req machineRequest) checkLibre(ctx context.Context) error {
 	state := req.origin
-	state.languagesMu.Lock()
-	defer state.languagesMu.Unlock()
-	if isAIAssistBypassRateLimit(ctx) || time.Now().After(state.expires) {
+	bypass := isAIAssistBypassRateLimit(ctx)
+	for {
+		state.languagesMu.Lock()
+		if !bypass && state.languages != nil && !time.Now().After(state.expires) {
+			supported := state.languages[req.target]
+			state.languagesMu.Unlock()
+			if !supported {
+				return fmt.Errorf("LibreTranslate instance does not support %s", req.target)
+			}
+			return nil
+		}
+		if waitCh := state.languagesInFlight; waitCh != nil {
+			state.languagesMu.Unlock()
+			select {
+			case <-waitCh:
+				bypass = false
+				continue
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		gen := state.languagesGen
+		inFlight := make(chan struct{})
+		state.languagesInFlight = inFlight
+		state.languagesMu.Unlock()
+
 		var languages []struct {
 			Code    string
 			Targets []string
 		}
-		if err := req.send(ctx, req.base+"/languages", nil, &languages); err != nil {
-			return err
-		}
-		state.languages = make(map[string]bool)
-		for _, language := range languages {
-			if language.Targets == nil {
-				state.languages[language.Code] = true
+		var sendErr error
+		func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					state.languagesMu.Lock()
+					if state.languagesInFlight == inFlight {
+						state.languagesInFlight = nil
+					}
+					close(inFlight)
+					state.languagesMu.Unlock()
+					panic(rec)
+				}
+			}()
+			sendErr = req.send(ctx, req.base+"/languages", nil, &languages)
+		}()
+
+		var parsed map[string]bool
+		if sendErr == nil {
+			parsed = make(map[string]bool, len(languages))
+			for _, language := range languages {
+				if language.Targets == nil {
+					parsed[language.Code] = true
+				}
+				for _, target := range language.Targets {
+					parsed[target] = true
+				}
 			}
-			for _, target := range language.Targets {
-				state.languages[target] = true
-			}
 		}
-		state.expires = time.Now().Add(15 * time.Minute)
+
+		state.languagesMu.Lock()
+		if state.languagesInFlight == inFlight {
+			state.languagesInFlight = nil
+		}
+		close(inFlight)
+		if sendErr != nil {
+			state.languagesMu.Unlock()
+			return sendErr
+		}
+		if state.languagesGen == gen {
+			state.languages = parsed
+			state.expires = time.Now().Add(15 * time.Minute)
+		}
+		supported := parsed[req.target]
+		state.languagesMu.Unlock()
+		if !supported {
+			return fmt.Errorf("LibreTranslate instance does not support %s", req.target)
+		}
+		return nil
 	}
-	if !state.languages[req.target] {
-		return fmt.Errorf("LibreTranslate instance does not support %s", req.target)
-	}
-	return nil
 }
 
 type translatedText struct{ Text string }

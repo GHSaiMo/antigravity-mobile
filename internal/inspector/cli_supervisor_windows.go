@@ -23,6 +23,14 @@ func stopCLIProcess(cmd *exec.Cmd, waitDone <-chan struct{}, timeout time.Durati
 	if pid <= 0 {
 		return nil
 	}
+	// Do not taskkill a PID that cmd.Wait() has already reaped (avoids PID-reuse races).
+	if waitDone != nil {
+		select {
+		case <-waitDone:
+			return nil
+		default:
+		}
+	}
 	if timeout <= 0 {
 		timeout = 3 * time.Second
 	}

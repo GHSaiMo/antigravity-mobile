@@ -127,6 +127,10 @@ func sanitizeAttachmentName(raw string) string {
 		if unicode.IsControl(r) || r == 0x7f || r == '‮' {
 			return -1
 		}
+		switch r {
+		case ':', '*', '?', '"', '<', '>', '|':
+			return -1
+		}
 		return r
 	}, name)
 	name = strings.TrimSpace(strings.Trim(strings.TrimSpace(name), "."))

@@ -1979,8 +1979,22 @@ func (p *Proxy) handleDraftsDelete(w http.ResponseWriter, r *http.Request) {
 	draftsMu.Lock()
 	ensureDraftsLoadedLocked()
 	existing := draftsStore[scopeKey]
-	if existing != nil && !existing.Deleted && hasBaseRev && baseRev < existing.Rev && !force && reason != "sent" &&
-		(deviceID == "" || existing.UpdatedByDeviceID != deviceID) {
+	if existing != nil && existing.Deleted && existing.DeletedReason == "sent" && hasBaseRev && baseRev < existing.Rev && !force && reason != "sent" {
+		snap := cloneDraft(existing)
+		gRev := draftsGlobalRev
+		draftsMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":                "superseded_by_sent",
+			"globalRev":             gRev,
+			"cloudDraftSend":        true,
+			"btwMediaAttachmentIds": true,
+			"draft":                 snap,
+		})
+		return
+	}
+	if existing != nil && !existing.Deleted && hasBaseRev && baseRev < existing.Rev && !force && reason != "sent" {
 		snap := cloneDraft(existing)
 		gRev := draftsGlobalRev
 		draftsMu.Unlock()

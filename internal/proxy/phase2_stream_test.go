@@ -35,9 +35,8 @@ func writeConnectFrame(w http.ResponseWriter, flusher http.Flusher, payload inte
 }
 
 func TestPhase2StreamSinceRevResume(t *testing.T) {
-	oldLinger := agentStateStreamLinger
-	agentStateStreamLinger = 0
-	defer func() { agentStateStreamLinger = oldLinger }()
+	oldLinger := agentStateStreamLinger.Swap(0)
+	defer func() { agentStateStreamLinger.Store(oldLinger) }()
 
 	var mu sync.Mutex
 	respText := "Hello world"
@@ -170,9 +169,8 @@ func TestPhase2StreamSinceRevResume(t *testing.T) {
 }
 
 func TestPhase2ReactiveAgentStateStreamAndLiveContext(t *testing.T) {
-	oldLinger := agentStateStreamLinger
-	agentStateStreamLinger = 0
-	defer func() { agentStateStreamLinger = oldLinger }()
+	oldLinger := agentStateStreamLinger.Swap(0)
+	defer func() { agentStateStreamLinger.Store(oldLinger) }()
 
 	var mu sync.Mutex
 	stepText := "Thinking step 1"

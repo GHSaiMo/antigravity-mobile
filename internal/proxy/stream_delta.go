@@ -475,6 +475,13 @@ func hashStepMode(s *TrajectoryStep, includePlannerText bool) uint64 {
 			h.str(s.PlannerResponse.RawThinking)
 		}
 		h.str(s.PlannerResponse.ThinkingDuration)
+		h.num(len(s.PlannerResponse.ToolCalls))
+		for i := range s.PlannerResponse.ToolCalls {
+			tc := &s.PlannerResponse.ToolCalls[i]
+			h.str(tc.ID)
+			h.str(tc.Name)
+			h.str(tc.ArgumentsJson)
+		}
 	} else {
 		h.u8(0)
 	}

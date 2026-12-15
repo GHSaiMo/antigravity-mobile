@@ -178,28 +178,69 @@ func GetListeningPortsForPID(pid int) []int {
 	return ports
 }
 
+func extractCommandExecutable(cmdline string) string {
+	trimmed := strings.TrimSpace(cmdline)
+	if trimmed == "" {
+		return ""
+	}
+	if trimmed[0] == '"' || trimmed[0] == '\'' {
+		quote := trimmed[0]
+		if end := strings.IndexByte(trimmed[1:], quote); end >= 0 {
+			return trimmed[1 : 1+end]
+		}
+		return trimmed[1:]
+	}
+	lower := strings.ToLower(trimmed)
+	if idx := strings.Index(lower, ".app/contents/macos/"); idx > 0 {
+		prefix := trimmed[:idx]
+		// Reject paths appearing only as arguments after another executable (e.g. "/usr/bin/vim /Applications/...").
+		if !strings.Contains(prefix, " /") && !strings.Contains(prefix, " -") && !strings.Contains(prefix, "\t") {
+			restStart := idx + len(".app/contents/macos/")
+			rest := trimmed[restStart:]
+			if sp := strings.IndexAny(rest, " \t"); sp >= 0 {
+				return trimmed[:restStart+sp]
+			}
+			return trimmed
+		}
+	}
+	if idx := strings.Index(lower, ".exe"); idx > 0 {
+		end := idx + len(".exe")
+		if end == len(trimmed) || trimmed[end] == ' ' || trimmed[end] == '\t' {
+			prefix := trimmed[:idx]
+			if !strings.Contains(prefix, " -") && !strings.Contains(prefix, " /") && !strings.Contains(prefix, "\t") {
+				return trimmed[:end]
+			}
+		}
+	}
+	if fields := strings.Fields(trimmed); len(fields) > 0 {
+		return fields[0]
+	}
+	return ""
+}
+
 func isCockpitCommandLine(cmdline string) bool {
 	lower := strings.ToLower(strings.TrimSpace(cmdline))
 	if lower == "" || strings.Contains(lower, "<defunct>") {
 		return false
 	}
-	fields := strings.Fields(cmdline)
-	if len(fields) > 0 {
-		base := strings.ToLower(filepath.Base(fields[0]))
-		if base == "cockpit-tools" || base == "cockpit-tools.exe" {
-			return true
-		}
+	exe := extractCommandExecutable(cmdline)
+	if exe == "" {
+		return false
 	}
-	return strings.Contains(cmdline, "Cockpit Tools.app/Contents/MacOS/") ||
-		strings.Contains(lower, "/cockpit-tools") ||
-		strings.Contains(lower, `\cockpit-tools.exe`)
+	exeNorm := strings.ReplaceAll(exe, `\`, "/")
+	exeLower := strings.ToLower(exeNorm)
+	base := strings.ToLower(filepath.Base(exeNorm))
+	if base == "cockpit-tools" || base == "cockpit-tools.exe" {
+		return true
+	}
+	return strings.Contains(exeLower, "cockpit tools.app/contents/macos/") && base != "" && base != "." && base != "/"
 }
 
 func isTrustedCockpitPID(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	if pid == os.Getpid() {
+	if testing.Testing() && pid == os.Getpid() {
 		return true
 	}
 	if runtime.GOOS == "windows" {
@@ -209,7 +250,7 @@ func isTrustedCockpitPID(pid int) bool {
 		}
 		return strings.Contains(strings.ToLower(string(out)), "cockpit-tools")
 	}
-	args := []string{"-p", strconv.Itoa(pid), "-o", "uid=,command="}
+	args := []string{"-ww", "-p", strconv.Itoa(pid), "-o", "uid=,command="}
 	out, err := runCmdTimeout(3*time.Second, "ps", args...)
 	if err != nil {
 		return false
@@ -250,9 +291,9 @@ func findCockpitPIDsImpl() []int {
 		var out []byte
 		var err error
 		if uid := os.Getuid(); uid >= 0 {
-			out, err = runCmdTimeout(3*time.Second, "ps", "-u", strconv.Itoa(uid), "-o", "pid=,command=")
+			out, err = runCmdTimeout(3*time.Second, "ps", "-ww", "-u", strconv.Itoa(uid), "-o", "pid=,command=")
 		} else {
-			out, err = runCmdTimeout(3*time.Second, "ps", "-eo", "pid=,command=")
+			out, err = runCmdTimeout(3*time.Second, "ps", "-ww", "-eo", "pid=,command=")
 		}
 		if err == nil {
 			for _, rawLine := range strings.Split(string(out), "\n") {
@@ -386,14 +427,15 @@ func ResolveActiveReportPort(token string, configuredPort int) (int, error) {
 	expiry := cachedReportExpiry
 	portCacheMutex.RUnlock()
 
+	// 1. Check in-memory cache (still requires Cockpit signature or verified PID ownership)
+	pids := FindCockpitPIDs()
 	if cached > 0 && now.Before(expiry) {
-		if VerifyReportPort(cached, token, 300*time.Millisecond) {
+		if checkPortOwnerFn(cached, pids) && VerifyReportPort(cached, token, 300*time.Millisecond) {
 			return cached, nil
 		}
 	}
 
 	// 2. Check configured port directly (tokenless probe; 401-only requires verified PID ownership)
-	pids := FindCockpitPIDs()
 	if configuredPort > 0 {
 		if ok, hasSig := verifyReportPortDetailed(configuredPort, 400*time.Millisecond); ok && (hasSig || checkPortOwnerFn(configuredPort, pids)) {
 			updateReportCache(configuredPort)
@@ -452,14 +494,14 @@ func ResolveActiveWsPort() (int, string, error) {
 		serverJsonPort = serverInfo.WsPort
 	}
 
+	pids := FindCockpitPIDs()
 	if cached > 0 && now.Before(expiry) {
-		if VerifyWsPort(cached, 300*time.Millisecond) {
+		if checkPortOwnerFn(cached, pids) && VerifyWsPort(cached, 300*time.Millisecond) {
 			return cached, authToken, nil
 		}
 	}
 
 	// 2. Check server.json port (requires verified PID ownership so stale server.json never leaks AuthToken)
-	pids := FindCockpitPIDs()
 	if serverJsonPort > 0 && checkPortOwnerFn(serverJsonPort, pids) && VerifyWsPort(serverJsonPort, 400*time.Millisecond) {
 		updateWsCache(serverJsonPort)
 		return serverJsonPort, authToken, nil

@@ -253,7 +253,7 @@ func SaveCockpitReportSettings(enabled bool, port int, token string) error {
 
 	if cfgBytes, err := os.ReadFile(configFile); err == nil {
 		existingBytes = cfgBytes
-		if err := json.Unmarshal(cfgBytes, &rawMap); err != nil {
+		if err := json.Unmarshal(cfgBytes, &rawMap); err != nil || rawMap == nil {
 			rawMap = make(map[string]any)
 		}
 	} else {
@@ -300,7 +300,7 @@ func SaveCockpitAutoRefreshMinutes(minutes int) error {
 
 	if cfgBytes, err := os.ReadFile(configFile); err == nil {
 		existingBytes = cfgBytes
-		if err := json.Unmarshal(cfgBytes, &rawMap); err != nil {
+		if err := json.Unmarshal(cfgBytes, &rawMap); err != nil || rawMap == nil {
 			rawMap = make(map[string]any)
 		}
 	} else {
@@ -2127,6 +2127,9 @@ func DetectAntigravityAppPath() string {
 // detectAntigravityAppPathFn is a test seam for DetectAntigravityAppPath.
 var detectAntigravityAppPathFn = DetectAntigravityAppPath
 
+// restartCockpitAppFn is a test seam for RestartCockpitApp.
+var restartCockpitAppFn = RestartCockpitApp
+
 // EnsureCockpitAntigravityConfig checks and aligns ~/.cockpit_tools/config.json
 // (or legacy ~/.antigravity_cockpit/config.json):
 // 1. Sets antigravity_launch_on_switch to false so that Cockpit does not abort switch requests
@@ -2139,25 +2142,33 @@ var detectAntigravityAppPathFn = DetectAntigravityAppPath
 // App Management TCC prompts, invalidates the bundle's code signature, and is unnecessary
 // because gateway manages relaunch via `open -a Antigravity` with antigravity_launch_on_switch=false.
 func EnsureCockpitAntigravityConfig() error {
+	_, err := ensureCockpitAntigravityConfigInternal()
+	return err
+}
+
+func ensureCockpitAntigravityConfigInternal() (restarted bool, err error) {
 	if config.StrictAntigravityDataDirEnabled() {
-		return nil
+		return false, nil
 	}
 	dataDir, err := GetCockpitDataDir()
 	if err != nil {
-		return err
+		return false, err
 	}
 	configFile := filepath.Join(dataDir, "config.json")
 	cfgBytes, err := os.ReadFile(configFile)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil // Cockpit not configured yet
+			return false, nil // Cockpit not configured yet
 		}
-		return err
+		return false, err
 	}
 
 	var rawMap map[string]any
 	if err := json.Unmarshal(cfgBytes, &rawMap); err != nil {
-		return fmt.Errorf("parse config.json: %w", err)
+		return false, fmt.Errorf("parse config.json: %w", err)
+	}
+	if rawMap == nil {
+		rawMap = make(map[string]any)
 	}
 
 	changed := false
@@ -2189,19 +2200,19 @@ func EnsureCockpitAntigravityConfig() error {
 	ensureAntigravityStateDBs()
 
 	if !changed {
-		return nil
+		return false, nil
 	}
 
 	updatedBytes, err := json.MarshalIndent(rawMap, "", "  ")
 	if err != nil {
-		return fmt.Errorf("marshal updated config: %w", err)
+		return false, fmt.Errorf("marshal updated config: %w", err)
 	}
 
 	// Backup existing config with restricted owner-only permissions
 	_ = securefile.WriteFileAtomic(configFile+".bak", cfgBytes)
 
 	if err := securefile.WriteFileAtomic(configFile, append(updatedBytes, '\n')); err != nil {
-		return fmt.Errorf("write config: %w", err)
+		return false, fmt.Errorf("write config: %w", err)
 	}
 	invalidateCockpitConfigCache()
 
@@ -2210,13 +2221,15 @@ func EnsureCockpitAntigravityConfig() error {
 	// 4. If Cockpit Tools process is running, restart it so the in-memory config is reloaded
 	if cockpitProcessChecker() {
 		slog.Info("[Cockpit] Restarting Cockpit Tools to reload updated configuration into memory...")
-		if rErr := RestartCockpitApp(); rErr != nil {
+		if rErr := restartCockpitAppFn(); rErr != nil {
 			slog.Warn("[Cockpit] Warning: failed to restart Cockpit Tools", "err", rErr)
 		} else {
+			restarted = true
+			InvalidatePortCache()
 			time.Sleep(1 * time.Second)
 		}
 	}
 
-	return nil
+	return restarted, nil
 }
 

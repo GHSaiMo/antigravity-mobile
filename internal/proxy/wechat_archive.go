@@ -449,24 +449,46 @@ func findWeChatLogEntry(files []*zip.File) *zip.File {
 
 const maxWeChatZipEntries = 10000
 
+func openZipNoFollow(zipPath string) (*os.File, *zip.Reader, error) {
+	f, err := openRegularNoFollowWithValidator(zipPath, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	fi, err := f.Stat()
+	if err != nil || fi.IsDir() || !fi.Mode().IsRegular() {
+		_ = f.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, errors.New("zip path is not a regular file")
+	}
+	zr, err := zip.NewReader(f, fi.Size())
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	if len(zr.File) > maxWeChatZipEntries {
+		_ = f.Close()
+		return nil, nil, fmt.Errorf("zip archive contains too many entries (%d > %d)", len(zr.File), maxWeChatZipEntries)
+	}
+	return f, zr, nil
+}
+
 func ParseWeChatZipFile(zipPath string) (*WeChatChatArchive, error) {
-	rc, err := zip.OpenReader(zipPath)
+	zf, zr, err := openZipNoFollow(zipPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open zip archive: %w", err)
 	}
-	defer rc.Close()
-	if len(rc.File) > maxWeChatZipEntries {
-		return nil, fmt.Errorf("zip archive contains too many entries (%d > %d)", len(rc.File), maxWeChatZipEntries)
-	}
+	defer zf.Close()
 
-	lookup := buildZipEntryLookup(rc.File)
+	lookup := buildZipEntryLookup(zr.File)
 	baseZipName := filepath.Base(zipPath)
 	// Strip "<id16>-" prefix when displaying file name
 	if len(baseZipName) > attachmentIDLen+1 && baseZipName[attachmentIDLen] == '-' && attachmentIDPattern.MatchString(baseZipName[:attachmentIDLen]) {
 		baseZipName = baseZipName[attachmentIDLen+1:]
 	}
 
-	logEntry := findWeChatLogEntry(rc.File)
+	logEntry := findWeChatLogEntry(zr.File)
 	if logEntry == nil {
 		return &WeChatChatArchive{
 			IsWeChatArchive: false,
@@ -798,8 +820,14 @@ func probeZipVideoDuration(zipPath string, f *zip.File) string {
 	if err != nil {
 		return ""
 	}
-	zipMediaSem <- struct{}{}
-	defer func() { <-zipMediaSem }()
+	semCtx, semCancel := context.WithTimeout(context.Background(), mediaSubprocessTimeout)
+	defer semCancel()
+	select {
+	case zipMediaSem <- struct{}{}:
+		defer func() { <-zipMediaSem }()
+	case <-semCtx.Done():
+		return ""
+	}
 
 	if ffprobeBin := findMediaBinary("ffprobe"); ffprobeBin != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), mediaSubprocessTimeout)
@@ -835,7 +863,7 @@ func probeZipVideoDuration(zipPath string, f *zip.File) string {
 	return ""
 }
 
-func generateZipVideoThumb(zipPath string, f *zip.File) (string, error) {
+func generateZipVideoThumb(ctx context.Context, zipPath string, f *zip.File) (string, error) {
 	if !isSafeZipVideoEntry(f.Name, f) {
 		return "", errors.New("unsupported video entry for thumbnail")
 	}
@@ -851,8 +879,17 @@ func generateZipVideoThumb(zipPath string, f *zip.File) (string, error) {
 	if info, err := os.Stat(thumbPath); err == nil && info.Size() > 0 {
 		return thumbPath, nil
 	}
-	zipMediaSem <- struct{}{}
-	defer func() { <-zipMediaSem }()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	waitCtx, waitCancel := context.WithTimeout(ctx, mediaSubprocessTimeout)
+	defer waitCancel()
+	select {
+	case zipMediaSem <- struct{}{}:
+		defer func() { <-zipMediaSem }()
+	case <-waitCtx.Done():
+		return "", waitCtx.Err()
+	}
 
 	if info, err := os.Stat(thumbPath); err == nil && info.Size() > 0 {
 		return thumbPath, nil
@@ -970,14 +1007,19 @@ func (p *Proxy) HandleZipEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rc, err := zip.OpenReader(filePath)
+	zf, zr, err := openZipNoFollow(filePath)
 	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
+			http.Error(w, "access to file is restricted", http.StatusForbidden)
+			return
+		}
 		http.Error(w, "failed to open zip archive", http.StatusUnprocessableEntity)
 		return
 	}
-	defer rc.Close()
+	defer zf.Close()
 
-	lookup := buildZipEntryLookup(rc.File)
+	lookup := buildZipEntryLookup(zr.File)
 	entryFile, normPath := lookup.findMedia(entryParam)
 	if entryFile == nil {
 		http.Error(w, "entry not found", http.StatusNotFound)
@@ -989,7 +1031,7 @@ func (p *Proxy) HandleZipEntry(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "thumbnail only supported for video entries", http.StatusBadRequest)
 			return
 		}
-		thumbPath, err := generateZipVideoThumb(filePath, entryFile)
+		thumbPath, err := generateZipVideoThumb(r.Context(), filePath, entryFile)
 		if err != nil {
 			http.Error(w, "thumbnail unavailable", http.StatusNotFound)
 			return

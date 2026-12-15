@@ -529,7 +529,7 @@ func SyncCockpitLocalState(accountID, email string) error {
 	accPath := filepath.Join(dataDir, "accounts.json")
 	if raw, err := os.ReadFile(accPath); err == nil {
 		var idx map[string]any
-		if json.Unmarshal(raw, &idx) == nil {
+		if json.Unmarshal(raw, &idx) == nil && idx != nil {
 			if accountID != "" {
 				idx["current_account_id"] = accountID
 			}

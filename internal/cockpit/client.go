@@ -107,15 +107,18 @@ func ReadRawCockpitServerInfo() (*CockpitServerInfo, error) {
 	return &info, nil
 }
 
+const cockpitWSReadLimitBytes = 4 << 20
+
 // GetCockpitServerInfo retrieves server info including the dynamic ws_port.
-// If server.json is missing or its port is not responding, it attempts auto-detection.
+// If server.json is missing or its port is not owned by an active Cockpit process, it attempts auto-detection.
 func GetCockpitServerInfo() (*CockpitServerInfo, error) {
 	rawInfo, err := ReadRawCockpitServerInfo()
 	if err == nil && rawInfo != nil && rawInfo.WsPort > 0 {
-		if IsCockpitListening(rawInfo.WsPort, 300*time.Millisecond) {
+		pids := FindCockpitPIDs()
+		if checkPortOwnerFn(rawInfo.WsPort, pids) && IsCockpitListening(rawInfo.WsPort, 300*time.Millisecond) {
 			return rawInfo, nil
 		}
-		// Port in server.json not listening: attempt auto-resolve
+		// Port in server.json not owned by Cockpit or not listening: attempt auto-resolve
 		if activePort, authToken, rErr := ResolveActiveWsPort(); rErr == nil && activePort > 0 {
 			slog.Info(fmt.Sprintf("[Cockpit] Port %d in server.json not responding, auto-switched to active ws_port: %d", rawInfo.WsPort, activePort))
 			rawInfo.WsPort = activePort
@@ -124,7 +127,7 @@ func GetCockpitServerInfo() (*CockpitServerInfo, error) {
 			}
 			return rawInfo, nil
 		}
-		return rawInfo, nil
+		return nil, fmt.Errorf("cockpit ws_port %d in server.json is not owned by an active Cockpit Tools process", rawInfo.WsPort)
 	}
 
 	// server.json missing or invalid: attempt auto-resolve
@@ -238,11 +241,28 @@ func SwitchAccount(accountID string) (err error) {
 	}
 
 	// Fallback path: WebSocket switch via running Cockpit Tools desktop process.
-	// Verify Cockpit WS availability and establish connection BEFORE quitting Antigravity or
-	// mutating legacy bind state, so an offline Cockpit desktop app never leaves the IDE stopped.
+	// Verify Cockpit WS availability BEFORE aligning config or quitting Antigravity,
+	// then run EnsureCockpitAntigravityConfig BEFORE dialing the WS so any Cockpit Tools
+	// restart reloads config cleanly without severing our switch socket after quitting the IDE.
 	serverInfo, err := GetCockpitServerInfo()
 	if err != nil {
 		return fmt.Errorf("%w: cannot connect to Cockpit Tools: %v", ErrSwitchCockpitWSUnavailable, err)
+	}
+
+	// Auto-align Cockpit config only on the legacy WS fallback path to prevent APP_PATH_NOT_FOUND.
+	if restarted, _ := ensureCockpitAntigravityConfigInternal(); restarted {
+		InvalidatePortCache()
+		deadline := time.Now().Add(6 * time.Second)
+		for {
+			if freshInfo, rErr := GetCockpitServerInfo(); rErr == nil && freshInfo != nil && freshInfo.WsPort > 0 {
+				serverInfo = freshInfo
+				break
+			}
+			if time.Now().After(deadline) {
+				return fmt.Errorf("%w: Cockpit Tools did not recover after config reload restart", ErrSwitchCockpitWSUnavailable)
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
 	}
 
 	wsURL := url.URL{
@@ -260,9 +280,7 @@ func SwitchAccount(accountID string) (err error) {
 		return fmt.Errorf("%w: failed to connect to Cockpit Tools ws (%s): %v", ErrSwitchCockpitWSUnavailable, wsURL.String(), err)
 	}
 	defer conn.Close()
-
-	// Auto-align Cockpit config only on the legacy WS fallback path to prevent APP_PATH_NOT_FOUND.
-	_ = EnsureCockpitAntigravityConfig()
+	conn.SetReadLimit(cockpitWSReadLimitBytes)
 
 	if err = quitAntigravityBeforeSwitch(); err != nil {
 		return fmt.Errorf("quit Antigravity before switch: %w", err)
@@ -390,6 +408,7 @@ func fetchAccountOAuth(accountID string) (*parsedOAuth, error) {
 		return nil, fmt.Errorf("cockpit ws for tokens: %w", err)
 	}
 	defer conn.Close()
+	conn.SetReadLimit(cockpitWSReadLimitBytes)
 	reqID := generateRequestID()
 	payload, _ := json.Marshal(map[string]string{
 		"request_id": reqID,
@@ -515,6 +534,7 @@ func refreshBackupAccountsViaWSImpl(backupIDs []string) (int, bool, error) {
 		return 0, false, fmt.Errorf("connect cockpit ws (%s): %w", wsURL.String(), err)
 	}
 	defer conn.Close()
+	conn.SetReadLimit(cockpitWSReadLimitBytes)
 
 	refreshed := 0
 	var lastErr error

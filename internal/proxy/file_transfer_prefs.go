@@ -104,23 +104,11 @@ func saveFileTransferPrefsLocked() error {
 	if fileTransferPrefsPath == "" {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(fileTransferPrefsPath), 0o700); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(fileTransferPrefsState, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := fileTransferPrefsPath + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return err
-	}
-	_ = os.Chmod(tmp, 0o600)
-	if err := os.Rename(tmp, fileTransferPrefsPath); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeFileAtomicSync(fileTransferPrefsPath, append(data, '\n'), 0o600)
 }
 
 // GetActiveFileTransferPrefs returns the current inline preview and download size limits.

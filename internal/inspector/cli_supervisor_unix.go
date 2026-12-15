@@ -28,6 +28,14 @@ func stopCLIProcess(cmd *exec.Cmd, waitDone <-chan struct{}, timeout time.Durati
 	if pid <= 0 {
 		return nil
 	}
+	// Do not signal a PID that cmd.Wait() has already reaped (avoids PID-reuse races).
+	if waitDone != nil {
+		select {
+		case <-waitDone:
+			return nil
+		default:
+		}
+	}
 
 	// Send SIGTERM to the entire process group first; fall back to the single PID.
 	if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil {
@@ -46,6 +54,13 @@ func stopCLIProcess(cmd *exec.Cmd, waitDone <-chan struct{}, timeout time.Durati
 	case <-timer.C:
 	}
 
+	if waitDone != nil {
+		select {
+		case <-waitDone:
+			return nil
+		default:
+		}
+	}
 	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil {
 		_ = cmd.Process.Kill()
 	}

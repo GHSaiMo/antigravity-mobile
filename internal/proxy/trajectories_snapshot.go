@@ -1245,7 +1245,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 					waitingSubagentParents[anc] = true
 				}
 			}
-			if rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" || rawBusy[id] {
+			if (rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" || rawBusy[id]) && isSubagentBusyFresh(rawStatuses[id], rawModTimes[id], now) {
 				if anc := resolveAncestor(id); anc != "" {
 					runningSubagentParents[anc] = true
 				}
@@ -1362,7 +1362,9 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 			s["swarmWorkingCount"] = working
 		}
 		modStr, _ := s["lastModifiedTime"].(string)
+		inspectedTasks := false
 		if entry, ok := defaultSummaryEnrichment.GetFresh(id, stepCount, modStr, status); ok {
+			inspectedTasks = true
 			proceedDismissed := entry.CanProceed && IsProceedDismissed(entry.CascadeID, entry.StepCount)
 			interactionDismissed := entry.HasPendingInteract && IsInteractionDismissed(entry.CascadeID, entry.StepCount)
 			errorDismissed := entry.HasError && IsErrorDismissed(entry.CascadeID, entry.StepCount)
@@ -1378,6 +1380,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 				s["errorDismissed"] = true
 			}
 		} else if sn, ok := cachedByID[id]; ok && isTrajectorySnapshotFreshForSummary(s, status, sn.fetchedAt, sn.data) {
+			inspectedTasks = true
 			details := p.ParseTrajectoryDetailsCached(sn.data)
 			if (details.PendingInteraction != nil && !details.InteractionDismissed) || (details.CanProceed && !details.ProceedDismissed) {
 				needsInput = true
@@ -1394,8 +1397,8 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		if needsInput {
 			s["needsInput"] = true
 		}
-		if isRunning && status != "CASCADE_RUN_STATUS_RUNNING" {
-			s["hasRunningTasks"] = true
+		if (isRunning || inspectedTasks) && status != "CASCADE_RUN_STATUS_RUNNING" {
+			s["hasRunningTasks"] = isRunning
 		}
 
 		qCount := p.GetSummaryQueuedCount(id)

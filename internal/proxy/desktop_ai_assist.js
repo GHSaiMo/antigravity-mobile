@@ -2472,15 +2472,16 @@
                                         ? "he"
                                         : (lowerLang === "ms" || lowerLang.startsWith("ms-") ? "ms" : ""))))))))))))))))));
     if (!mapKey) return null;
+    const hasOwn = Object.prototype.hasOwnProperty;
     const dict = LOCAL_VERB_MAPS[mapKey];
-    if (dict[t]) return dict[t];
+    if (hasOwn.call(dict, t)) return dict[t];
     // Handle trailing ellipsis on exact status words (e.g. "Working...", "Thinking…", "Generating...")
     const strippedEllipsis = t.replace(/(?:\.\.\.|…)+$/, "").trim();
-    if (strippedEllipsis && strippedEllipsis !== t && dict[strippedEllipsis]) {
+    if (strippedEllipsis && strippedEllipsis !== t && hasOwn.call(dict, strippedEllipsis)) {
       return dict[strippedEllipsis] + "…";
     }
     const m = LOCAL_FILE_VERB_RE.exec(t);
-    if (m && dict[m[1]]) {
+    if (m && hasOwn.call(dict, m[1])) {
       if (mapKey === "ja") return m[2] + " を" + dict[m[1]];
       if (mapKey === "ko") return m[2] + " " + dict[m[1]];
       return dict[m[1]] + " " + m[2];
@@ -2491,7 +2492,7 @@
       const vKey = md[1].toLowerCase();
       const dur = md[2].trim();
       const vMap = LOCAL_DURATION_VERB[mapKey];
-      if (vMap && vMap[vKey]) {
+      if (vMap && hasOwn.call(vMap, vKey)) {
         return vMap[vKey] + " " + dur;
       }
     }
@@ -2500,11 +2501,12 @@
     if (mc) {
       const nounKey = normalizeCountNounKey(mc[3]);
       const nounMap = LOCAL_COUNT_NOUN[mapKey];
-      if (nounKey && nounMap && nounMap[nounKey]) {
+      if (nounKey && nounMap && hasOwn.call(nounMap, nounKey)) {
         const rawVerb = mc[1];
         const verbCap = rawVerb.charAt(0).toUpperCase() + rawVerb.slice(1).toLowerCase();
-        const extraVerb = LOCAL_EXTRA_PAST_VERB[mapKey]?.[rawVerb.toLowerCase()];
-        const trVerb = dict[verbCap] || extraVerb;
+        const extraMap = LOCAL_EXTRA_PAST_VERB[mapKey];
+        const extraVerb = extraMap && hasOwn.call(extraMap, rawVerb.toLowerCase()) ? extraMap[rawVerb.toLowerCase()] : "";
+        const trVerb = (hasOwn.call(dict, verbCap) ? dict[verbCap] : "") || extraVerb;
         if (trVerb) {
           if (mapKey === "ja") return mc[2] + nounMap[nounKey] + "を" + trVerb;
           if (mapKey === "ko") return mc[2] + nounMap[nounKey] + " " + trVerb;

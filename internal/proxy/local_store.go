@@ -985,7 +985,13 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 			res = make(map[string]hierarchyMeta, len(localSummaries))
 			for cid, loc := range localSummaries {
 				pid, _ := loc["parentConversationId"].(string)
-				depth, _ := loc["nestingDepth"].(int)
+				depth := 0
+				switch d := loc["nestingDepth"].(type) {
+				case int:
+					depth = d
+				case float64:
+					depth = int(d)
+				}
 				res[cid] = hierarchyMeta{parentID: pid, depth: depth}
 				if pid != "" {
 					registerSubagentLink(pid, cid)

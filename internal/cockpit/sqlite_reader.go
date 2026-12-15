@@ -1142,9 +1142,16 @@ func readSummaryParentsPureGo(dbPath string) (map[string]string, error) {
 	defer db.Close()
 
 	result := make(map[string]string)
+	var firstErr error
 	readPairs := func(table, cidCol, pidCol string) {
 		rootPage, createSQL, found, sErr := db.findTableSchema(table)
-		if sErr != nil || !found {
+		if sErr != nil {
+			if firstErr == nil {
+				firstErr = sErr
+			}
+			return
+		}
+		if !found {
 			return
 		}
 		cIdx := parseSQLiteTableColumnIndex(createSQL, cidCol)
@@ -1153,7 +1160,7 @@ func readSummaryParentsPureGo(dbPath string) (map[string]string, error) {
 			return
 		}
 		visited := make(map[uint32]bool)
-		_ = db.walkTableBTreeProjected(rootPage, visited, makeNeededColsMask(cIdx, pIdx), func(row sqliteRow) error {
+		if wErr := db.walkTableBTreeProjected(rootPage, visited, makeNeededColsMask(cIdx, pIdx), func(row sqliteRow) error {
 			if cIdx >= len(row.Values) || pIdx >= len(row.Values) {
 				return nil
 			}
@@ -1168,12 +1175,17 @@ func readSummaryParentsPureGo(dbPath string) (map[string]string, error) {
 				result[cid] = pid
 			}
 			return nil
-		})
+		}); wErr != nil && firstErr == nil {
+			firstErr = wErr
+		}
 	}
 
 	// Preserve COALESCE(conversation_parents, conversation_summaries) precedence.
 	readPairs("conversation_parents", "conversation_id", "parent_id")
 	readPairs("conversation_summaries", "conversation_id", "parent_conversation_id")
+	if len(result) == 0 && firstErr != nil {
+		return nil, firstErr
+	}
 	return result, nil
 }
 

@@ -236,6 +236,9 @@ func NewScopedInspector(pollInterval time.Duration, scope TargetScope) *Inspecto
 		httpClient: &http.Client{
 			Transport: tr,
 			Timeout:   2 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 		},
 		stopCh:            make(chan struct{}),
 		forceScanCooldown: 1500 * time.Millisecond,

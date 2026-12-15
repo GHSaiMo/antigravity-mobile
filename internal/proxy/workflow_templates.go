@@ -181,10 +181,6 @@ func saveWorkflowTemplates(raw []WorkflowTemplate) (WorkflowTemplatesResponse, e
 	defer workflowTemplatesMu.Unlock()
 
 	filePath := getWorkflowTemplatesFilePath()
-	dir := filepath.Dir(filePath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return WorkflowTemplatesResponse{}, fmt.Errorf("failed to create data directory: %w", err)
-	}
 
 	updatedAt := time.Now().UTC().Format(time.RFC3339)
 	store := WorkflowTemplatesStore{
@@ -198,13 +194,7 @@ func saveWorkflowTemplates(raw []WorkflowTemplate) (WorkflowTemplatesResponse, e
 		return WorkflowTemplatesResponse{}, fmt.Errorf("failed to encode workflow templates: %w", err)
 	}
 
-	tmpFile := fmt.Sprintf("%s.tmp.%d", filePath, time.Now().UnixNano())
-	if err := os.WriteFile(tmpFile, buf, 0644); err != nil {
-		return WorkflowTemplatesResponse{}, fmt.Errorf("failed to write temp workflow templates file: %w", err)
-	}
-
-	if err := os.Rename(tmpFile, filePath); err != nil {
-		_ = os.Remove(tmpFile)
+	if err := writeFileAtomicSync(filePath, buf, 0o600); err != nil {
 		return WorkflowTemplatesResponse{}, fmt.Errorf("failed to replace workflow templates file: %w", err)
 	}
 

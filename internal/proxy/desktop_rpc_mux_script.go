@@ -183,7 +183,7 @@ const desktopThemePresetFixJS = `
 // NOTE: embedded in a Go raw string elsewhere; no backticks allowed.
 const desktopSidecarIframeShimJS = `
 (() => {
-  const STRIP_PARAMS = { token: true, ticket: true, auth_token: true };
+  const STRIP_PARAMS = Object.assign(Object.create(null), { token: true, ticket: true, auth_token: true });
   function isLoopbackHost(h) {
     return h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]";
   }

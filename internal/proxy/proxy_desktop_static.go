@@ -1125,22 +1125,22 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) { // 'Y'
             if ((m = reQuotaUsed.exec(tr))) {
               const amt = m[1] === "all" ? "全部" : "部分";
               const kind = m[2] === "weekly" ? "每周" : "5 小时";
-              return text.replace(tr, "您已使用" + amt + " " + kind + "额度，将在 " + fmtDur(m[3]) + " 后完全刷新。");
+              return text.replace(tr, () => "您已使用" + amt + " " + kind + "额度，将在 " + fmtDur(m[3]) + " 后完全刷新。");
             }
             if ((m = reYourPlan.exec(tr))) {
-              return text.replace(tr, "当前套餐：" + m[1]);
+              return text.replace(tr, () => "当前套餐：" + m[1]);
             }
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) { // 'M'
-            return text.replace(tr, "该分组包含的模型：" + m[1]);
+            return text.replace(tr, () => "该分组包含的模型：" + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) { // 'A'
-            return text.replace(tr, "可用 AI 点数：" + m[1]);
+            return text.replace(tr, () => "可用 AI 点数：" + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -1219,20 +1219,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const amt = m[1] === "all" ? "全部" : "部分";
               const kind = m[2] === "weekly" ? "每週" : "5 小時";
-              return text.replace(tr, "您已使用" + amt + " " + kind + "額度，將在 " + fmtDur(m[3]) + " 後完全重新整理。");
+              return text.replace(tr, () => "您已使用" + amt + " " + kind + "額度，將在 " + fmtDur(m[3]) + " 後完全重新整理。");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "目前方案：" + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "目前方案：" + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "該分組包含的模型：" + m[1]);
+            return text.replace(tr, () => "該分組包含的模型：" + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "可用 AI 點數：" + m[1]);
+            return text.replace(tr, () => "可用 AI 點數：" + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -1311,20 +1311,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const amt = m[1] === "all" ? "すべて" : "一部";
               const kind = m[2] === "weekly" ? "週間" : "5時間";
-              return text.replace(tr, kind + "枠の" + amt + "を使用しました。" + fmtDur(m[3]) + "後に完全リセットされます。");
+              return text.replace(tr, () => kind + "枠の" + amt + "を使用しました。" + fmtDur(m[3]) + "後に完全リセットされます。");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "現在のプラン：" + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "現在のプラン：" + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "このグループのモデル：" + m[1]);
+            return text.replace(tr, () => "このグループのモデル：" + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "利用可能な AI クレジット：" + m[1]);
+            return text.replace(tr, () => "利用可能な AI クレジット：" + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -1403,20 +1403,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const amt = m[1] === "all" ? "tamamını" : "bir kısmını";
               const kind = m[2] === "weekly" ? "Haftalık" : "5 saatlik";
-              return text.replace(tr, kind + " limitinizin " + amt + " kullandınız, " + fmtDur(m[3]) + " içinde tamamen yenilenecek.");
+              return text.replace(tr, () => kind + " limitinizin " + amt + " kullandınız, " + fmtDur(m[3]) + " içinde tamamen yenilenecek.");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Planınız: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "Planınız: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "Bu gruptaki modeller: " + m[1]);
+            return text.replace(tr, () => "Bu gruptaki modeller: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "Kullanılabilir AI kredisi: " + m[1]);
+            return text.replace(tr, () => "Kullanılabilir AI kredisi: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -1495,20 +1495,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const amt = m[1] === "all" ? "toàn bộ" : "một phần";
               const kind = m[2] === "weekly" ? "tuần" : "5 giờ";
-              return text.replace(tr, "Bạn đã dùng " + amt + " hạn mức " + kind + ", sẽ làm mới hoàn toàn sau " + fmtDur(m[3]) + ".");
+              return text.replace(tr, () => "Bạn đã dùng " + amt + " hạn mức " + kind + ", sẽ làm mới hoàn toàn sau " + fmtDur(m[3]) + ".");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Gói của bạn: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "Gói của bạn: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "Các mô hình trong nhóm này: " + m[1]);
+            return text.replace(tr, () => "Các mô hình trong nhóm này: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "Tín dụng AI khả dụng: " + m[1]);
+            return text.replace(tr, () => "Tín dụng AI khả dụng: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -1587,20 +1587,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const kind = m[2] === "weekly" ? "주간" : "5시간";
               const usage = m[1] === "all" ? (kind + " 한도를 모두 사용했어요. ") : (kind + " 한도의 일부를 사용했어요. ");
-              return text.replace(tr, usage + fmtDur(m[3]) + " 후 완전히 초기화돼요.");
+              return text.replace(tr, () => usage + fmtDur(m[3]) + " 후 완전히 초기화돼요.");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "현재 요금제: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "현재 요금제: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "이 그룹의 모델: " + m[1]);
+            return text.replace(tr, () => "이 그룹의 모델: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "사용 가능한 AI 크레딧: " + m[1]);
+            return text.replace(tr, () => "사용 가능한 AI 크레딧: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -1679,20 +1679,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const amt = m[1] === "all" ? "todo o" : "parte do";
               const kind = m[2] === "weekly" ? "semanal" : "de 5 horas";
-              return text.replace(tr, "Você usou " + amt + " seu limite " + kind + "; ele será renovado totalmente em " + fmtDur(m[3]) + ".");
+              return text.replace(tr, () => "Você usou " + amt + " seu limite " + kind + "; ele será renovado totalmente em " + fmtDur(m[3]) + ".");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Seu plano: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "Seu plano: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "Modelos neste grupo: " + m[1]);
+            return text.replace(tr, () => "Modelos neste grupo: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "Créditos de IA disponíveis: " + m[1]);
+            return text.replace(tr, () => "Créditos de IA disponíveis: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -1771,7 +1771,7 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
@@ -1779,13 +1779,13 @@ func desktopTextInterceptorJS(lang string) string {
               const amt = m[1] === "all" ? "весь" : "часть";
               const kind = m[2] === "weekly" ? "недельного лимита" : "5-часового лимита";
               const usedPhrase = m[1] === "all" ? ("Вы исчерпали " + amt + " " + (m[2] === "weekly" ? "недельный лимит" : "5-часовой лимит")) : ("Вы использовали " + amt + " " + kind);
-              return text.replace(tr, usedPhrase + "; полное обновление через " + fmtDur(m[3]) + ".");
+              return text.replace(tr, () => usedPhrase + "; полное обновление через " + fmtDur(m[3]) + ".");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Ваш тариф: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "Ваш тариф: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "Модели в этой группе: " + m[1]);
+            return text.replace(tr, () => "Модели в этой группе: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "Доступные ИИ-кредиты: " + m[1]);
+            return text.replace(tr, () => "Доступные ИИ-кредиты: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -1864,20 +1864,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const amt = m[1] === "all" ? "todo tu" : "parte de tu";
               const kind = m[2] === "weekly" ? "límite semanal" : "límite de 5 horas";
-              return text.replace(tr, "Has usado " + amt + " " + kind + "; se restablecerá por completo en " + fmtDur(m[3]) + ".");
+              return text.replace(tr, () => "Has usado " + amt + " " + kind + "; se restablecerá por completo en " + fmtDur(m[3]) + ".");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Tu plan: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "Tu plan: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "Modelos en este grupo: " + m[1]);
+            return text.replace(tr, () => "Modelos en este grupo: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "Créditos de IA disponibles: " + m[1]);
+            return text.replace(tr, () => "Créditos de IA disponibles: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -1956,20 +1956,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const amt = m[1] === "all" ? "dein gesamtes" : "einen Teil deines";
               const kind = m[2] === "weekly" ? (m[1] === "all" ? "Wochenlimit" : "Wochenlimits") : (m[1] === "all" ? "5-Stunden-Limit" : "5-Stunden-Limits");
-              return text.replace(tr, "Du hast " + amt + " " + kind + " verbraucht; es wird in " + fmtDur(m[3]) + " vollständig zurückgesetzt.");
+              return text.replace(tr, () => "Du hast " + amt + " " + kind + " verbraucht; es wird in " + fmtDur(m[3]) + " vollständig zurückgesetzt.");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Dein Tarif: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "Dein Tarif: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "Modelle in dieser Gruppe: " + m[1]);
+            return text.replace(tr, () => "Modelle in dieser Gruppe: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "Verfügbare KI-Credits: " + m[1]);
+            return text.replace(tr, () => "Verfügbare KI-Credits: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -2048,20 +2048,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const amt = m[1] === "all" ? "la totalité de votre" : "une partie de votre";
               const kind = m[2] === "weekly" ? "limite hebdomadaire" : "limite de 5 heures";
-              return text.replace(tr, "Vous avez utilisé " + amt + " " + kind + " ; elle sera entièrement réinitialisée dans " + fmtDur(m[3]) + ".");
+              return text.replace(tr, () => "Vous avez utilisé " + amt + " " + kind + " ; elle sera entièrement réinitialisée dans " + fmtDur(m[3]) + ".");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Votre forfait : " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "Votre forfait : " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "Modèles de ce groupe : " + m[1]);
+            return text.replace(tr, () => "Modèles de ce groupe : " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "Crédits IA disponibles : " + m[1]);
+            return text.replace(tr, () => "Crédits IA disponibles : " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -2140,20 +2140,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const amt = m[1] === "all" ? "seluruh" : "sebagian";
               const kind = m[2] === "weekly" ? "batas mingguan" : "batas 5 jam";
-              return text.replace(tr, "Anda telah menggunakan " + amt + " " + kind + " Anda; batas akan diatur ulang sepenuhnya dalam " + fmtDur(m[3]) + ".");
+              return text.replace(tr, () => "Anda telah menggunakan " + amt + " " + kind + " Anda; batas akan diatur ulang sepenuhnya dalam " + fmtDur(m[3]) + ".");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Paket Anda: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "Paket Anda: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "Model dalam grup ini: " + m[1]);
+            return text.replace(tr, () => "Model dalam grup ini: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "Kredit AI tersedia: " + m[1]);
+            return text.replace(tr, () => "Kredit AI tersedia: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -2232,20 +2232,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const amt = m[1] === "all" ? "ทั้งหมด" : "บางส่วน";
               const kind = m[2] === "weekly" ? "โควตารายสัปดาห์" : "โควตา 5 ชั่วโมง";
-              return text.replace(tr, "คุณใช้" + kind + "ไปแล้ว" + amt + " โดยจะรีเซ็ตเต็มจำนวนในอีก " + fmtDur(m[3]));
+              return text.replace(tr, () => "คุณใช้" + kind + "ไปแล้ว" + amt + " โดยจะรีเซ็ตเต็มจำนวนในอีก " + fmtDur(m[3]));
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "แผนของคุณ: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "แผนของคุณ: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "โมเดลในกลุ่มนี้: " + m[1]);
+            return text.replace(tr, () => "โมเดลในกลุ่มนี้: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "เครดิต AI คงเหลือ: " + m[1]);
+            return text.replace(tr, () => "เครดิต AI คงเหลือ: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -2326,20 +2326,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const amt = m[1] === "all" ? "tutto il" : "parte del";
               const kind = m[2] === "weekly" ? "limite settimanale" : "limite di 5 ore";
-              return text.replace(tr, "Hai utilizzato " + amt + " tuo " + kind + "; si ripristinerà completamente tra " + fmtDur(m[3]) + ".");
+              return text.replace(tr, () => "Hai utilizzato " + amt + " tuo " + kind + "; si ripristinerà completamente tra " + fmtDur(m[3]) + ".");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Il tuo piano: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "Il tuo piano: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "Modelli in questo gruppo: " + m[1]);
+            return text.replace(tr, () => "Modelli in questo gruppo: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "Crediti AI disponibili: " + m[1]);
+            return text.replace(tr, () => "Crediti AI disponibili: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -2432,7 +2432,7 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
@@ -2440,13 +2440,13 @@ func desktopTextInterceptorJS(lang string) string {
               const usedPhrase = m[1] === "all"
                 ? ("Wykorzystano cały " + (m[2] === "weekly" ? "limit tygodniowy" : "limit 5-godzinny"))
                 : ("Wykorzystano część " + (m[2] === "weekly" ? "limitu tygodniowego" : "limitu 5-godzinnego"));
-              return text.replace(tr, usedPhrase + "; pełny reset nastąpi za " + fmtDur(m[3]) + ".");
+              return text.replace(tr, () => usedPhrase + "; pełny reset nastąpi za " + fmtDur(m[3]) + ".");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Twój plan: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "Twój plan: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "Modele w tej grupie: " + m[1]);
+            return text.replace(tr, () => "Modele w tej grupie: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "Dostępne kredyty AI: " + m[1]);
+            return text.replace(tr, () => "Dostępne kredyty AI: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -2540,20 +2540,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const kind = m[2] === "weekly" ? "حدك الأسبوعي" : "حدك لـ 5 ساعات";
               const usedPhrase = m[1] === "all" ? ("لقد استنفدت كامل " + kind) : ("لقد استخدمت جزءاً من " + kind);
-              return text.replace(tr, usedPhrase + "؛ سيعاد تعيينه بالكامل خلال " + fmtDur(m[3]) + ".");
+              return text.replace(tr, () => usedPhrase + "؛ سيعاد تعيينه بالكامل خلال " + fmtDur(m[3]) + ".");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "خطتك: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "خطتك: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "النماذج في هذه المجموعة: " + m[1]);
+            return text.replace(tr, () => "النماذج في هذه المجموعة: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "رصيد الذكاء الاصطناعي المتاح: " + m[1]);
+            return text.replace(tr, () => "رصيد الذكاء الاصطناعي المتاح: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -2644,20 +2644,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const kind = m[2] === "weekly" ? "тижневого ліміту" : "5-годинного ліміту";
               const usedPhrase = m[1] === "all" ? ("Ви використали весь обсяг " + kind) : ("Ви використали частину " + kind);
-              return text.replace(tr, usedPhrase + "; ліміт повністю оновиться через " + fmtDur(m[3]) + ".");
+              return text.replace(tr, () => usedPhrase + "; ліміт повністю оновиться через " + fmtDur(m[3]) + ".");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Ваш тариф: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "Ваш тариф: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "Моделі в цій групі: " + m[1]);
+            return text.replace(tr, () => "Моделі в цій групі: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "Доступні AI-кредити: " + m[1]);
+            return text.replace(tr, () => "Доступні AI-кредити: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -2747,7 +2747,7 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
@@ -2755,13 +2755,13 @@ func desktopTextInterceptorJS(lang string) string {
               const usedPhrase = m[1] === "all"
                 ? ("ניצלת את מלוא " + (m[2] === "weekly" ? "המגבלה השבועית שלך" : "מגבלת 5 השעות שלך"))
                 : ("השתמשת בחלק " + (m[2] === "weekly" ? "מהמגבלה השבועית שלך" : "ממגבלת 5 השעות שלך"));
-              return text.replace(tr, usedPhrase + "; היא תתאפס במלואה בעוד " + fmtDur(m[3]) + ".");
+              return text.replace(tr, () => usedPhrase + "; היא תתאפס במלואה בעוד " + fmtDur(m[3]) + ".");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "התוכנית שלך: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "התוכנית שלך: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "מודלים בקבוצה זו: " + m[1]);
+            return text.replace(tr, () => "מודלים בקבוצה זו: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "קרדיט AI זמין: " + m[1]);
+            return text.replace(tr, () => "קרדיט AI זמין: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -2844,20 +2844,20 @@ func desktopTextInterceptorJS(lang string) string {
           if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
           const tr = text.trim();
           if (!tr) return text;
-          if (dict[tr]) return text.replace(tr, dict[tr]);
+          if (Object.prototype.hasOwnProperty.call(dict, tr)) return text.replace(tr, () => dict[tr]);
           let m;
           const c0 = tr.charCodeAt(0);
           if (c0 === 89) {
             if ((m = reQuotaUsed.exec(tr))) {
               const kind = m[2] === "weekly" ? "had mingguan" : "had 5 jam";
               const usedPhrase = m[1] === "all" ? ("Anda telah menggunakan kesemua " + kind + " anda") : ("Anda telah menggunakan sebahagian daripada " + kind + " anda");
-              return text.replace(tr, usedPhrase + "; ia akan ditetapkan semula sepenuhnya dalam " + fmtDur(m[3]) + ".");
+              return text.replace(tr, () => usedPhrase + "; ia akan ditetapkan semula sepenuhnya dalam " + fmtDur(m[3]) + ".");
             }
-            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Pelan anda: " + m[1]);
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, () => "Pelan anda: " + m[1]);
           } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
-            return text.replace(tr, "Model dalam kumpulan ini: " + m[1]);
+            return text.replace(tr, () => "Model dalam kumpulan ini: " + m[1]);
           } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
-            return text.replace(tr, "Kredit AI tersedia: " + m[1]);
+            return text.replace(tr, () => "Kredit AI tersedia: " + m[1]);
           }
           return text;
         }` + safeHooksJS + `
@@ -3028,9 +3028,25 @@ func desktopLangSwitcherJS(lang, pref string) string {
         window.__mgyMountLangControl = mountLangControl;
         function start() {
           if (mountLangControl()) return;
+          let pending = false;
+          let disconnected = false;
+          const stop = () => {
+            if (disconnected) return;
+            disconnected = true;
+            obs.disconnect();
+            clearTimeout(idleTimer);
+          };
           const obs = new MutationObserver(() => {
-            if (mountLangControl()) obs.disconnect();
+            if (disconnected || pending) return;
+            pending = true;
+            const run = () => {
+              pending = false;
+              if (!disconnected && mountLangControl()) stop();
+            };
+            if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+            else setTimeout(run, 16);
           });
+          const idleTimer = setTimeout(stop, 20000);
           obs.observe(document.documentElement, { childList: true, subtree: true });
         }
         if (document.readyState === "loading") {

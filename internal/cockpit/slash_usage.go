@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"antigravity-mobile/internal/config"
 )
 
 const (
@@ -74,12 +76,12 @@ func RecordSlashCommandUsage(name string) {
 	}
 	slashUsageMu.Lock()
 	defer slashUsageMu.Unlock()
-	home, _ := os.UserHomeDir()
-	if home != "" {
+	_, scopeKey := slashUsageConversationDirs()
+	if scopeKey != "" {
 		if slashUsageHome == "" {
-			slashUsageHome = home
-		} else if slashUsageHome != home {
-			slashUsageHome = home
+			slashUsageHome = scopeKey
+		} else if slashUsageHome != scopeKey {
+			slashUsageHome = scopeKey
 			slashUsageLastScan = time.Time{}
 			slashUsageFileCache = map[string]slashUsageFileEntry{}
 			slashUsageLiveHits = map[string]int{}
@@ -99,17 +101,30 @@ func normalizeSlashUsageName(raw string) string {
 	return name
 }
 
+func slashUsageConversationDirs() ([]string, string) {
+	roots := antigravityDataRootsForHistory()
+	dirs := make([]string, 0, len(roots))
+	for _, r := range roots {
+		dirs = append(dirs, filepath.Join(r.dir, "conversations"))
+	}
+	scopeKey := "normal:" + strings.Join(dirs, "\x00")
+	if config.StrictAntigravityDataDirEnabled() {
+		scopeKey = "strict:" + config.GetDataDir() + ":" + strings.Join(dirs, "\x00")
+	}
+	return dirs, scopeKey
+}
+
 // GetSlashCommandUsageStats scans local Antigravity Desktop and CLI conversation SQLite DBs
 // (pure-Go read-only, incrementally cached by file mtime/size) and merges live gateway hits.
 func GetSlashCommandUsageStats() map[string]int {
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
+	dirs, scopeKey := slashUsageConversationDirs()
+	if len(dirs) == 0 && !config.StrictAntigravityDataDirEnabled() {
 		return nil
 	}
 
 	slashUsageMu.Lock()
-	if slashUsageHome != home {
-		slashUsageHome = home
+	if slashUsageHome != scopeKey {
+		slashUsageHome = scopeKey
 		slashUsageLastScan = time.Time{}
 		slashUsageFileCache = map[string]slashUsageFileEntry{}
 		slashUsageLiveHits = map[string]int{}
@@ -122,8 +137,8 @@ func GetSlashCommandUsageStats() map[string]int {
 		// so RecordSlashCommandUsage on chat sends never blocks behind up to 400 SQLite reads.
 		slashUsageScanMu.Lock()
 		slashUsageMu.Lock()
-		if slashUsageHome != home {
-			slashUsageHome = home
+		if slashUsageHome != scopeKey {
+			slashUsageHome = scopeKey
 			slashUsageLastScan = time.Time{}
 			slashUsageFileCache = map[string]slashUsageFileEntry{}
 			slashUsageLiveHits = map[string]int{}
@@ -144,10 +159,10 @@ func GetSlashCommandUsageStats() map[string]int {
 		slashUsageMu.Unlock()
 
 		if stillNeeds {
-			updated, seenPaths := scanSlashUsageUnlocked(home, prevMeta)
+			updated, seenPaths := scanSlashUsageUnlocked(dirs, prevMeta)
 			now := time.Now()
 			slashUsageMu.Lock()
-			if slashUsageHome == home {
+			if slashUsageHome == scopeKey {
 				for k, v := range updated {
 					slashUsageFileCache[k] = v
 				}
@@ -165,7 +180,7 @@ func GetSlashCommandUsageStats() map[string]int {
 
 	slashUsageMu.Lock()
 	defer slashUsageMu.Unlock()
-	if slashUsageHome != home {
+	if slashUsageHome != scopeKey {
 		return nil
 	}
 	merged := make(map[string]int, len(slashUsageLiveHits)+16)
@@ -183,11 +198,7 @@ func GetSlashCommandUsageStats() map[string]int {
 	return merged
 }
 
-func scanSlashUsageUnlocked(home string, prevMeta map[string]slashUsageFileEntry) (map[string]slashUsageFileEntry, map[string]bool) {
-	dirs := []string{
-		filepath.Join(home, ".gemini", "antigravity", "conversations"),
-		filepath.Join(home, ".gemini", "antigravity-cli", "conversations"),
-	}
+func scanSlashUsageUnlocked(dirs []string, prevMeta map[string]slashUsageFileEntry) (map[string]slashUsageFileEntry, map[string]bool) {
 
 	updated := make(map[string]slashUsageFileEntry)
 	seenPaths := make(map[string]bool)

@@ -65,7 +65,9 @@ func (i *Inspector) findProcessCandidates(ctx context.Context) processScanResult
 		}
 		nameLower := strings.ToLower(strings.TrimSpace(p.Name))
 		if strings.HasPrefix(nameLower, "antigravity") && nameLower != "antigravity-cli.exe" {
-			res.AppRunning = true
+			if !ShouldExcludeProcessCmdline(p.CommandLine) {
+				res.AppRunning = true
+			}
 			continue
 		}
 

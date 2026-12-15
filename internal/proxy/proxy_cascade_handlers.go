@@ -997,38 +997,49 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		p.notifyStreamTouch(cascadeID)
 	}
 
+	var upstreamAborted atomic.Bool
 	if isEdgeSlowMedia {
 		doneCh := make(chan struct{})
 		var handedOff atomic.Bool
 		go func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					upstreamAborted.Store(true)
+					if rec != http.ErrAbortHandler {
+						slog.Error("[Proxy] panic in background SendUserCascadeMessage",
+							"cascadeId", shortCascadeID(cascadeID), "panic", rec)
+					}
+				}
+				ownsBg := !handedOff.CompareAndSwap(false, true)
+				close(doneCh)
+				if ownsBg {
+					// Request handler already returned 200 (X-Mgy-Async-Accepted: 1); we own finalization.
+					defer upstreamCancel()
+					defer rw.release()
+					if releaseCloudDraftFn != nil {
+						defer releaseCloudDraftFn()
+					}
+					bgOK := !upstreamAborted.Load() && rw.wroteHeader && rw.statusCode >= 200 && rw.statusCode < 300
+					if bgOK {
+						onUpstreamSuccess()
+						slog.Info("[Proxy] SendUserCascadeMessage completed upstream after relay async-accept",
+							"cascadeId", shortCascadeID(cascadeID), "status", rw.statusCode)
+					} else {
+						if supersedesClientID != "" {
+							p.unmarkClientMessageSuperseded(supersedesClientID)
+						}
+						if clientDedupKey != "" {
+							p.releaseMessageDedup(clientDedupKey, clientDedupRecordedAt)
+						}
+						if hashDedupKey != "" {
+							p.releaseMessageDedup(hashDedupKey, hashDedupRecordedAt)
+						}
+						slog.Warn("⚠️  [Proxy] SendUserCascadeMessage upstream failed after relay async-accept",
+							"cascadeId", shortCascadeID(cascadeID), "wroteHeader", rw.wroteHeader, "status", rw.statusCode, "aborted", upstreamAborted.Load())
+					}
+				}
+			}()
 			rp.ServeHTTP(rw, upstreamReq)
-			close(doneCh)
-			if !handedOff.CompareAndSwap(false, true) {
-				// Request handler already returned 200 (X-Mgy-Async-Accepted: 1); we own finalization.
-				defer upstreamCancel()
-				defer rw.release()
-				if releaseCloudDraftFn != nil {
-					defer releaseCloudDraftFn()
-				}
-				bgOK := rw.wroteHeader && rw.statusCode >= 200 && rw.statusCode < 300
-				if bgOK {
-					onUpstreamSuccess()
-					slog.Info("[Proxy] SendUserCascadeMessage completed upstream after relay async-accept",
-						"cascadeId", shortCascadeID(cascadeID), "status", rw.statusCode)
-				} else {
-					if supersedesClientID != "" {
-						p.unmarkClientMessageSuperseded(supersedesClientID)
-					}
-					if clientDedupKey != "" {
-						p.releaseMessageDedup(clientDedupKey, clientDedupRecordedAt)
-					}
-					if hashDedupKey != "" {
-						p.releaseMessageDedup(hashDedupKey, hashDedupRecordedAt)
-					}
-					slog.Warn("⚠️  [Proxy] SendUserCascadeMessage upstream failed after relay async-accept",
-						"cascadeId", shortCascadeID(cascadeID), "wroteHeader", rw.wroteHeader, "status", rw.statusCode)
-				}
-			}
 		}()
 
 		relayTimer := time.NewTimer(sendUserCascadeRelaySyncCap)
@@ -1056,7 +1067,10 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 	}
 
 	respBody := rw.body.Bytes()
-	if rw.wroteHeader && rw.statusCode >= 200 && rw.statusCode < 300 {
+	if upstreamAborted.Load() {
+		rw.statusCode = http.StatusBadGateway
+		respBody = nil
+	} else if rw.wroteHeader && rw.statusCode >= 200 && rw.statusCode < 300 {
 		upstreamSucceeded = true
 	}
 	if upstreamSucceeded {

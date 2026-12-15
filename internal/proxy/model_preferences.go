@@ -103,10 +103,6 @@ func readModelPreferencesStoreLocked() (ModelPreferencesStore, error) {
 
 func writeModelPreferencesStoreLocked(store ModelPreferencesStore) error {
 	filePath := getModelPreferencesFilePath()
-	dir := filepath.Dir(filePath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("failed to create data directory: %w", err)
-	}
 	if store.Version == 0 {
 		store.Version = 1
 	}
@@ -114,12 +110,7 @@ func writeModelPreferencesStoreLocked(store ModelPreferencesStore) error {
 	if err != nil {
 		return fmt.Errorf("failed to encode model preferences: %w", err)
 	}
-	tmpFile := fmt.Sprintf("%s.tmp.%d", filePath, time.Now().UnixNano())
-	if err := os.WriteFile(tmpFile, buf, 0644); err != nil {
-		return fmt.Errorf("failed to write temp model preferences file: %w", err)
-	}
-	if err := os.Rename(tmpFile, filePath); err != nil {
-		_ = os.Remove(tmpFile)
+	if err := writeFileAtomicSync(filePath, buf, 0o600); err != nil {
 		return fmt.Errorf("failed to replace model preferences file: %w", err)
 	}
 	return nil

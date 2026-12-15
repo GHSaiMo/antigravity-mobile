@@ -655,9 +655,8 @@ func TestPhase2SubagentContextMeterAsyncRefreshBoundedParallel(t *testing.T) {
 
 func TestPhase2StreamHubFanoutSharesSingleProducer(t *testing.T) {
 	testutil.TempHome(t)
-	oldLinger := agentStateStreamLinger
-	agentStateStreamLinger = 0
-	defer func() { agentStateStreamLinger = oldLinger }()
+	oldLinger := agentStateStreamLinger.Swap(0)
+	defer func() { agentStateStreamLinger.Store(oldLinger) }()
 
 	const cid = "cid-stream-hub-fanout"
 	defer ClearTrajectoryCache(cid)
@@ -789,9 +788,8 @@ func TestPhase2StreamPingNotStarvedBySlowUpstreamRPC(t *testing.T) {
 	streamPingInterval = 40 * time.Millisecond
 	defer func() { streamPingInterval = oldPing }()
 
-	oldLinger := agentStateStreamLinger
-	agentStateStreamLinger = 0
-	defer func() { agentStateStreamLinger = oldLinger }()
+	oldLinger := agentStateStreamLinger.Swap(0)
+	defer func() { agentStateStreamLinger.Store(oldLinger) }()
 
 	const cid = "cid-stream-ping-slow-rpc"
 	defer ClearTrajectoryCache(cid)

@@ -1436,6 +1436,10 @@ func (p *Proxy) HandleMemories(w http.ResponseWriter, r *http.Request) {
 
 	// Route Antigravity 2.40.0+ Native Memory edits/deletes directly through upstream RPCs.
 	if nScope, nPath, isNative := p.parseNativeMemoryTarget(req.Source, req.ID, req.NativeScope, req.NativePath, req.Path, req.Title, home); isNative {
+		if !isValidNativeMemoryScope(nScope) || !isValidNativeMemoryRelPath(nPath) {
+			writeRPCError(w, http.StatusBadRequest, "无效的 Native Memory scope 或路径")
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		if strings.EqualFold(req.Action, "delete") {

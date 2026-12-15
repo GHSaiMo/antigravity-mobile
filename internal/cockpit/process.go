@@ -250,10 +250,10 @@ func findLinuxAntigravityPIDs() []int {
 	var out []byte
 	var err error
 	if uid := os.Getuid(); uid >= 0 {
-		out, err = runCmdTimeout(3*time.Second, "ps", "-u", strconv.Itoa(uid), "-o", "pid=,command=")
+		out, err = runCmdTimeout(3*time.Second, "ps", "-ww", "-u", strconv.Itoa(uid), "-o", "pid=,command=")
 	}
 	if err != nil || len(out) == 0 {
-		out, err = runCmdTimeout(3*time.Second, "ps", "-eo", "pid=,command=")
+		out, err = runCmdTimeout(3*time.Second, "ps", "-ww", "-eo", "pid=,command=")
 		if err != nil {
 			return nil
 		}
@@ -410,10 +410,10 @@ func findDarwinAntigravityPIDs() (desktopPIDs []int, allPIDs []int) {
 	var out []byte
 	var err error
 	if uid := os.Getuid(); uid >= 0 {
-		out, err = runCmdTimeout(3*time.Second, "ps", "-u", strconv.Itoa(uid), "-o", "pid=,command=")
+		out, err = runCmdTimeout(3*time.Second, "ps", "-ww", "-u", strconv.Itoa(uid), "-o", "pid=,command=")
 	}
 	if err != nil || len(out) == 0 {
-		out, err = runCmdTimeout(3*time.Second, "ps", "-eo", "pid=,command=")
+		out, err = runCmdTimeout(3*time.Second, "ps", "-ww", "-eo", "pid=,command=")
 		if err != nil {
 			return nil, nil
 		}
@@ -574,7 +574,7 @@ func findWindowsAntigravityPIDs() (desktopPIDs []int, allPIDs []int) {
 		}
 	}
 	psScript := fmt.Sprintf(
-		`Get-CimInstance Win32_Process | Where-Object { %s } | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress`,
+		`$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process | Where-Object { %s } | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress`,
 		filter,
 	)
 	if out, err := runCmdTimeout(6*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", psScript); err == nil {

@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -143,15 +144,18 @@ func parseTopAcceptLanguageTag(header string) string {
 			continue
 		}
 		q := 1.0
+		invalidQ := false
 		for _, param := range segs[1:] {
 			param = strings.TrimSpace(param)
 			if strings.HasPrefix(strings.ToLower(param), "q=") {
-				if parsed, err := strconv.ParseFloat(strings.TrimSpace(param[2:]), 64); err == nil {
+				if parsed, err := strconv.ParseFloat(strings.TrimSpace(param[2:]), 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) && parsed >= 0 && parsed <= 1 {
 					q = parsed
+				} else {
+					invalidQ = true
 				}
 			}
 		}
-		if q <= 0 {
+		if invalidQ || q <= 0 {
 			continue
 		}
 		cands = append(cands, candidate{tag: tag, q: q, idx: idx})

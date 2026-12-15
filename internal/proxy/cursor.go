@@ -516,6 +516,9 @@ func (p *Proxy) startDesktopFocusWatcherWithInterval(ctx context.Context, interv
 					if hasDiskMarked {
 						v := diskMarked
 						markedPtr = &v
+					} else if hasDiskView {
+						v := false
+						markedPtr = &v
 					}
 					p.summariesHub.PatchEntryReadState(port, cid, diskView, markedPtr)
 					anyReadStateChanged = true

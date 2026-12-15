@@ -170,7 +170,22 @@ func (p *Proxy) HandleProjectTrust(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		paths := req.Paths
+		var paths []string
+		if len(req.Paths) > 0 {
+			paths = make([]string, 0, len(req.Paths))
+			for _, rawPath := range req.Paths {
+				pStr := strings.TrimSpace(rawPath)
+				if pStr == "" {
+					continue
+				}
+				validPath, wsErr := validateWorkspaceDir(pStr, false)
+				if wsErr != nil {
+					writeRPCError(w, http.StatusForbidden, wsErr.Error())
+					return
+				}
+				paths = append(paths, validPath)
+			}
+		}
 		if len(paths) == 0 {
 			if statusRaw, code, err := p.callUpstreamRPC(r.Context(), "GetProjectTrustStatus", map[string]interface{}{
 				"projectId": projectID,

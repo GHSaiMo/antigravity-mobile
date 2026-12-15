@@ -7753,7 +7753,7 @@
   }
 
   function formatAutoSwitchState(st) {
-    const stateMap = {
+    const stateMap = Object.assign(Object.create(null), {
       disabled: pick20("已关闭", "已關閉", "Off", "オフ", "Kapalı", "Tắt", "꺼짐", "Desativado", "Выкл.", "Desactivado", "Aus", "Désactivé", "Nonaktif", "ปิด", "Off", "Wył.", "متوقف", "Вимк.", "כבוי", "Mati"),
       watching: pick20("监控中", "監控中", "Watching", "監視中", "İzleniyor", "Đang theo dõi", "감시 중", "Monitorando", "Наблюдение", "Supervisando", "Überwacht", "Surveillance", "Memantau", "กำลังเฝ้าดู", "Monitoraggio", "Monitorowanie", "قيد المراقبة", "Спостереження", "במעקב", "Memantau"),
       pending_debounce: pick20("等待确认中", "等待確認中", "Confirming...", "確認中...", "Onaylanıyor...", "Đang xác nhận...", "확인 중...", "Confirmando...", "Подтверждение...", "Confirmando...", "Bestätigung...", "Confirmation...", "Mengonfirmasi...", "กำลังยืนยัน...", "Conferma...", "Potwierdzanie...", "جارٍ التأكيد...", "Підтвердження...", "מאמת...", "Mengesahkan..."),
@@ -7762,7 +7762,7 @@
       no_candidates: pick20("无可用备号", "無可用備號", "No Backups", "候補なし", "Yedek Yok", "Không có tài khoản dự phòng", "대체 계정 없음", "Sem contas reserva", "Нет резервных", "Sin cuentas de respaldo", "Keine Ersatzkonten", "Aucun compte de secours", "Tidak Ada Cadangan", "ไม่มีบัญชีสำรอง", "Nessun account di riserva", "Brak kont zapasowych", "لا توجد حسابات احتياطية", "Немає резервних", "אין חשבונות גיבוי", "Tiada Akaun Sandaran"),
       switched: pick20("已切换", "已切換", "Switched", "切替済み", "Değiştirildi", "Đã chuyển", "전환됨", "Trocado", "Переключено", "Cambiado", "Gewechselt", "Basculé", "Beralih", "สลับแล้ว", "Cambiato", "Przełączono", "تم التبديل", "Перемкнуто", "הוחלף", "Ditukar"),
       error: pick20("异常", "異常", "Error", "エラー", "Hata", "Lỗi", "오류", "Erro", "Ошибка", "Error", "Fehler", "Erreur", "Error", "ผิดพลาด", "Errore", "Błąd", "خطأ", "Помилка", "שגיאה", "Ralat")
-    };
+    });
     return stateMap[st] || st || "";
   }
 

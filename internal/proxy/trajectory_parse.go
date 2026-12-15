@@ -753,10 +753,14 @@ func buildTrajectoryMessagesIncremental(
 		turnPlanTimestamp = ""
 	}
 
+	lookaheadOpen := false
 	for idx := startIdx; idx < len(steps); idx++ {
 		s := steps[idx]
 		stepType := s.Type
-		if idx > startIdx && (stepType == "CORTEX_STEP_TYPE_USER_INPUT" || idx%stepParseCheckpointStride == 0) {
+		if stepType == "CORTEX_STEP_TYPE_USER_INPUT" || stepType == "CORTEX_STEP_TYPE_PLANNER_RESPONSE" {
+			lookaheadOpen = false
+		}
+		if !lookaheadOpen && idx > startIdx && (stepType == "CORTEX_STEP_TYPE_USER_INPUT" || idx%stepParseCheckpointStride == 0) {
 			recordCheckpoint(idx)
 		}
 
@@ -926,6 +930,7 @@ func buildTrajectoryMessagesIncremental(
 				// of toolCalls before execution steps materialize, surface live "Preparing" tool items
 				// so long batches never appear stalled. Deduplicate against any child steps already present.
 				if isStepActiveStatus(s.Status) && respText == "" && len(s.PlannerResponse.ToolCalls) > 0 {
+					lookaheadOpen = true
 					prepDetails := buildPreparingToolDetails(steps, idx, s.PlannerResponse.ToolCalls)
 					if len(prepDetails) > 0 {
 						if pendingToolsStartedAt == "" {

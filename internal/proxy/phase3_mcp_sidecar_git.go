@@ -1807,7 +1807,16 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 		writeRPCError(w, http.StatusForbidden, wsErr.Error())
 		return
 	}
-	repoRoot = validRepoRoot
+	if topLevel, gErr := gitRepoRoot(ctx, validRepoRoot); gErr == nil && topLevel != "" {
+		if validTop, tErr := validateWorkspaceDir(topLevel, true); tErr == nil {
+			repoRoot = validTop
+		} else {
+			writeRPCError(w, http.StatusForbidden, tErr.Error())
+			return
+		}
+	} else {
+		repoRoot = validRepoRoot
+	}
 
 	switch r.URL.Path {
 	case "/gateway/git/branches":

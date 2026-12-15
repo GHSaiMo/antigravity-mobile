@@ -133,7 +133,11 @@ func (s *clientReportStore) saveLocked() error {
 		_ = os.Remove(tmpPath)
 		return err
 	}
-	return os.Rename(tmpPath, s.path)
+	if err := os.Rename(tmpPath, s.path); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }
 
 func sanitizeMultilineDiagnosticText(raw string, maxBytes int) string {
@@ -440,8 +444,12 @@ func (p *Proxy) handleDiagnosticLogs(w http.ResponseWriter, r *http.Request) {
 	lines, totalBuffered := logx.DefaultRingBuffer().RecentSanitizedLines(limit)
 	clientReports := defaultClientReportStore.List(reportLimit)
 
-	cur := p.insp.Current()
-	upstreamConnected := cur != nil && cur.IsHealthy
+	var upstreamConnected bool
+	if p.insp != nil {
+		if cur := p.insp.Current(); cur != nil && cur.IsHealthy {
+			upstreamConnected = true
+		}
+	}
 	upstreamReason := ""
 	if !upstreamConnected {
 		upstreamReason = p.upstreamFailureReason()

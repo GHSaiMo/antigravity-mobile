@@ -98,14 +98,8 @@ func saveDismissedAttentionLocked() {
 	if err != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		slog.Warn("[Proxy] Failed to write dismissed_attention.json temp file", "err", err)
-		return
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		slog.Warn("[Proxy] Failed to atomically replace dismissed_attention.json", "err", err)
+	if err := writeFileAtomicSync(path, data, 0o600); err != nil {
+		slog.Warn("[Proxy] Failed to atomically save dismissed_attention.json", "err", err)
 	}
 }
 
@@ -325,14 +319,8 @@ func saveDismissedProceedLocked() {
 	if err != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		slog.Warn("[Proxy] Failed to write dismissed_proceed.json temp file", "err", err)
-		return
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		slog.Warn("[Proxy] Failed to atomically replace dismissed_proceed.json", "err", err)
+	if err := writeFileAtomicSync(path, data, 0o600); err != nil {
+		slog.Warn("[Proxy] Failed to atomically save dismissed_proceed.json", "err", err)
 	}
 }
 

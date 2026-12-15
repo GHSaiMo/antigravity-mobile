@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/procutil"
 )
 
@@ -735,21 +736,89 @@ func prettifyModelSlug(slug string) string {
 	return normalizeModelDisplayName(res)
 }
 
+type antigravityDataRoot struct {
+	dir    string
+	source string
+}
+
+func antigravityDataRootsForHistory() []antigravityDataRoot {
+	var roots []antigravityDataRoot
+	seen := make(map[string]bool)
+	addRoot := func(dir, source string) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			return
+		}
+		clean := filepath.Clean(dir)
+		if seen[clean] {
+			return
+		}
+		seen[clean] = true
+		roots = append(roots, antigravityDataRoot{dir: clean, source: source})
+	}
+	classifySource := func(dir string) string {
+		if strings.EqualFold(filepath.Base(filepath.Clean(dir)), "antigravity-cli") {
+			return "cli"
+		}
+		return "desktop"
+	}
+
+	if config.StrictAntigravityDataDirEnabled() {
+		if customDir := config.ExplicitAntigravityDataDir(); customDir != "" {
+			addRoot(customDir, classifySource(customDir))
+		}
+		return roots
+	}
+	if customDir := config.ExplicitAntigravityDataDir(); customDir != "" {
+		addRoot(customDir, classifySource(customDir))
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if envDir := strings.TrimSpace(os.Getenv("ANTIGRAVITY_APP_DATA_DIR")); envDir != "" && isPathWithinHomeDir(home, envDir) {
+			addRoot(envDir, classifySource(envDir))
+		}
+		addRoot(filepath.Join(home, ".gemini", "antigravity"), "desktop")
+		addRoot(filepath.Join(home, ".gemini", "antigravity-cli"), "cli")
+	}
+	return roots
+}
+
+func orderedAntigravityDataRootsForSource(source string) []antigravityDataRoot {
+	roots := antigravityDataRootsForHistory()
+	if len(roots) <= 1 {
+		return roots
+	}
+	wantSrc := "desktop"
+	if source == "cli" {
+		wantSrc = "cli"
+	}
+	ordered := make([]antigravityDataRoot, 0, len(roots))
+	for _, r := range roots {
+		if r.source == wantSrc {
+			ordered = append(ordered, r)
+		}
+	}
+	for _, r := range roots {
+		if r.source != wantSrc {
+			ordered = append(ordered, r)
+		}
+	}
+	return ordered
+}
+
 func conversationDBCandidates(convID, source string) []string {
 	convID = strings.TrimSpace(convID)
 	if !isSafeConvID(convID) {
 		return nil
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
+	roots := orderedAntigravityDataRootsForSource(source)
+	if len(roots) == 0 {
 		return nil
 	}
-	desktopDB := filepath.Join(home, ".gemini", "antigravity", "conversations", convID+".db")
-	cliDB := filepath.Join(home, ".gemini", "antigravity-cli", "conversations", convID+".db")
-	if source == "cli" {
-		return []string{cliDB, desktopDB}
+	out := make([]string, 0, len(roots))
+	for _, r := range roots {
+		out = append(out, filepath.Join(r.dir, "conversations", convID+".db"))
 	}
-	return []string{desktopDB, cliDB}
+	return out
 }
 
 func conversationDBExists(convID, source string) bool {
@@ -1720,20 +1789,13 @@ func resolveMissingRecordModels(records []parsedTranscriptRecord, convID, parent
 }
 
 func summariesDBPathForSource(source string) string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return ""
+	for _, r := range orderedAntigravityDataRootsForSource(source) {
+		dbPath := filepath.Join(r.dir, "conversation_summaries.db")
+		if st, err := os.Stat(dbPath); err == nil && !st.IsDir() {
+			return dbPath
+		}
 	}
-	subDir := "antigravity"
-	if source == "cli" {
-		subDir = "antigravity-cli"
-	}
-	dbPath := filepath.Join(home, ".gemini", subDir, "conversation_summaries.db")
-	st, err := os.Stat(dbPath)
-	if err != nil || st.IsDir() {
-		return ""
-	}
-	return dbPath
+	return ""
 }
 
 func lookupParentConvIDCached(convID, source string, cache *tokenHistoryScanCache) string {
@@ -2191,15 +2253,21 @@ func resolveSubagentModelFromParentCached(convID, parentConvID, source string, c
 	if !isSafeConvID(convID) || !isSafeConvID(parentConvID) {
 		return ""
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
 	srcKey := "desktop"
-	baseDir := filepath.Join(home, ".gemini", "antigravity", "brain")
 	if source == "cli" {
 		srcKey = "cli"
-		baseDir = filepath.Join(home, ".gemini", "antigravity-cli", "brain")
+	}
+	roots := orderedAntigravityDataRootsForSource(source)
+	if len(roots) == 0 {
+		return ""
+	}
+	baseDir := filepath.Join(roots[0].dir, "brain")
+	for _, r := range roots {
+		candDir := filepath.Join(r.dir, "brain")
+		if st, sErr := os.Stat(filepath.Join(candDir, parentConvID)); sErr == nil && st.IsDir() {
+			baseDir = candDir
+			break
+		}
 	}
 
 	parentKey := srcKey + ":" + parentConvID
@@ -2282,11 +2350,11 @@ func resolveSubagentModelFromParentCached(convID, parentConvID, source string, c
 	return summary.fallbackModel
 }
 
-// collectTranscriptJobs scans both desktop and CLI brain directories for transcript.jsonl files,
+// collectTranscriptJobs scans configured Antigravity brain directories for transcript.jsonl files,
 // and appends conversation DB-only jobs when a conversations/*.db exists without a transcript.jsonl.
 func collectTranscriptJobs() []transcriptJob {
-	home, err := os.UserHomeDir()
-	if err != nil {
+	roots := antigravityDataRootsForHistory()
+	if len(roots) == 0 {
 		return nil
 	}
 
@@ -2296,17 +2364,13 @@ func collectTranscriptJobs() []transcriptJob {
 		source   string
 	}
 
-	dirs := []dirJob{
-		{
-			brainDir: filepath.Join(home, ".gemini", "antigravity", "brain"),
-			convDir:  filepath.Join(home, ".gemini", "antigravity", "conversations"),
-			source:   "desktop",
-		},
-		{
-			brainDir: filepath.Join(home, ".gemini", "antigravity-cli", "brain"),
-			convDir:  filepath.Join(home, ".gemini", "antigravity-cli", "conversations"),
-			source:   "cli",
-		},
+	dirs := make([]dirJob, 0, len(roots))
+	for _, r := range roots {
+		dirs = append(dirs, dirJob{
+			brainDir: filepath.Join(r.dir, "brain"),
+			convDir:  filepath.Join(r.dir, "conversations"),
+			source:   r.source,
+		})
 	}
 
 	var jobs []transcriptJob
@@ -2392,6 +2456,9 @@ func collectTranscriptJobs() []transcriptJob {
 }
 
 func tokenLedgerFilePath() (string, error) {
+	if config.StrictAntigravityDataDirEnabled() {
+		return filepath.Join(config.GetDataDir(), "token_history_ledger.json"), nil
+	}
 	dataDir, err := GetCockpitDataDir()
 	if err != nil {
 		return "", err
@@ -2776,23 +2843,16 @@ func ArchiveConversationTokens(cascadeID string) {
 	if !isSafeConvID(cascadeID) {
 		return
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
+	roots := antigravityDataRootsForHistory()
+	if len(roots) == 0 {
 		return
 	}
 
-	type archiveSource struct {
-		subDir string
-		source string
-	}
 	var targetPath, targetSource string
 	var targetSize, targetModNano int64
 	dbOnly := false
-	for _, src := range []archiveSource{
-		{subDir: "antigravity", source: "desktop"},
-		{subDir: "antigravity-cli", source: "cli"},
-	} {
-		convDir := filepath.Join(home, ".gemini", src.subDir, "brain", cascadeID)
+	for _, src := range roots {
+		convDir := filepath.Join(src.dir, "brain", cascadeID)
 		for _, p := range []string{
 			filepath.Join(convDir, ".system_generated", "logs", "transcript.jsonl"),
 			filepath.Join(convDir, "transcript.jsonl"),
@@ -2808,7 +2868,7 @@ func ArchiveConversationTokens(cascadeID string) {
 		if targetPath != "" {
 			break
 		}
-		dbPath := filepath.Join(home, ".gemini", src.subDir, "conversations", cascadeID+".db")
+		dbPath := filepath.Join(src.dir, "conversations", cascadeID+".db")
 		if s, m, ok := statSQLiteWithWAL(dbPath); ok {
 			targetPath = dbPath
 			targetSource = src.source
@@ -2841,6 +2901,7 @@ func ArchiveConversationTokens(cascadeID string) {
 
 	// Fast check under lock whether reparse is needed, then run transcript/SQLite parsing lock-free.
 	historyMu.Lock()
+	var err error
 	ledgerPath, err = tokenLedgerFilePath()
 	if err != nil {
 		historyMu.Unlock()

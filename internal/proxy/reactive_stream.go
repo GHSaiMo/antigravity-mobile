@@ -11,13 +11,67 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
+type atomicDuration struct {
+	v atomic.Int64
+}
+
+func newAtomicDuration(d time.Duration) *atomicDuration {
+	a := &atomicDuration{}
+	a.v.Store(int64(d))
+	return a
+}
+
+func (a *atomicDuration) Load() time.Duration {
+	return time.Duration(a.v.Load())
+}
+
+func (a *atomicDuration) Store(d time.Duration) {
+	a.v.Store(int64(d))
+}
+
+func (a *atomicDuration) Swap(d time.Duration) time.Duration {
+	return time.Duration(a.v.Swap(int64(d)))
+}
+
+func pruneClosedDoneChannels(chs []chan struct{}) []chan struct{} {
+	n := 0
+	for _, ch := range chs {
+		select {
+		case <-ch:
+		default:
+			chs[n] = ch
+			n++
+		}
+	}
+	for i := n; i < len(chs); i++ {
+		chs[i] = nil
+	}
+	return chs[:n]
+}
+
+func waitDoneChannels(chs []chan struct{}, maxWait time.Duration) {
+	if len(chs) == 0 {
+		return
+	}
+	deadline := time.NewTimer(maxWait)
+	defer deadline.Stop()
+	for _, ch := range chs {
+		select {
+		case <-ch:
+		case <-deadline.C:
+			return
+		}
+	}
+}
+
 var (
-	agentStateStreamLinger = 2 * time.Second
-	reactiveRetryBaseDelay = 1500 * time.Millisecond
-	reactiveRetryMaxDelay  = 20 * time.Second
+	agentStateStreamLinger = newAtomicDuration(2 * time.Second)
+	reactiveRetryBaseDelay = newAtomicDuration(1500 * time.Millisecond)
+	reactiveRetryMaxDelay  = newAtomicDuration(20 * time.Second)
 )
 
 type liveContextUsageSnapshot struct {
@@ -43,8 +97,9 @@ type agentStateStreamSlot struct {
 // HTTP/2 Connect stream per active cascadeId, shared across all attached WebSocket clients.
 // Zero value is ready to use.
 type reactiveAgentStateHub struct {
-	mu    sync.Mutex
-	slots map[string]*agentStateStreamSlot
+	mu         sync.Mutex
+	slots      map[string]*agentStateStreamSlot
+	activeDone []chan struct{}
 }
 
 // Acquire increments the subscriber count for cascadeID and ensures a shared upstream
@@ -89,7 +144,10 @@ func (h *reactiveAgentStateHub) startSlotLocked(p *Proxy, slot *agentStateStream
 	slot.port = port
 	slot.live = false
 	cid := slot.cascadeID
+	done := make(chan struct{})
+	h.activeDone = append(pruneClosedDoneChannels(h.activeDone), done)
 	safeGo("reactiveAgentState.runSlot", func() {
+		defer close(done)
 		defer h.setSlotLive(slot, gen, false)
 		h.runSlot(ctx, p, slot, gen, cid)
 	})
@@ -112,7 +170,8 @@ func (h *reactiveAgentStateHub) release(cascadeID string) {
 		slot.lingerTimer.Stop()
 		slot.lingerTimer = nil
 	}
-	if !slot.live || agentStateStreamLinger <= 0 {
+	linger := agentStateStreamLinger.Load()
+	if !slot.live || linger <= 0 {
 		slot.runGen++
 		if slot.cancel != nil {
 			slot.cancel()
@@ -122,7 +181,7 @@ func (h *reactiveAgentStateHub) release(cascadeID string) {
 		delete(h.slots, cascadeID)
 		return
 	}
-	slot.lingerTimer = time.AfterFunc(agentStateStreamLinger, func() {
+	slot.lingerTimer = time.AfterFunc(linger, func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		cur, exists := h.slots[cascadeID]
@@ -142,7 +201,6 @@ func (h *reactiveAgentStateHub) release(cascadeID string) {
 // StopAll immediately cancels all active upstream StreamAgentStateUpdates streams.
 func (h *reactiveAgentStateHub) StopAll() {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	for id, slot := range h.slots {
 		if slot.lingerTimer != nil {
 			slot.lingerTimer.Stop()
@@ -158,6 +216,10 @@ func (h *reactiveAgentStateHub) StopAll() {
 			delete(h.slots, id)
 		}
 	}
+	waitChs := h.activeDone
+	h.activeDone = nil
+	h.mu.Unlock()
+	waitDoneChannels(waitChs, 2*time.Second)
 }
 
 // OnUpstreamChanged restarts active streams when language_server port changes or forceRestart is true.
@@ -268,7 +330,7 @@ func (h *reactiveAgentStateHub) setSlotUsage(slot *agentStateStreamSlot, gen uin
 func (h *reactiveAgentStateHub) runSlot(ctx context.Context, p *Proxy, slot *agentStateStreamSlot, gen uint64, cascadeID string) {
 	defer h.setSlotLive(slot, gen, false)
 
-	backoff := reactiveRetryBaseDelay
+	backoff := reactiveRetryBaseDelay.Load()
 	for {
 		if ctx.Err() != nil {
 			return
@@ -287,17 +349,17 @@ func (h *reactiveAgentStateHub) runSlot(ctx context.Context, p *Proxy, slot *age
 		}
 		if !supported {
 			// Non-Connect mock server or unsupported endpoint: back off quietly without spamming.
-			if !sleepContext(ctx, reactiveRetryMaxDelay) {
+			if !sleepContext(ctx, reactiveRetryMaxDelay.Load()) {
 				return
 			}
 			continue
 		}
 		if framesRead > 0 {
-			backoff = reactiveRetryBaseDelay
+			backoff = reactiveRetryBaseDelay.Load()
 		} else {
 			backoff *= 2
-			if backoff > reactiveRetryMaxDelay {
-				backoff = reactiveRetryMaxDelay
+			if maxDelay := reactiveRetryMaxDelay.Load(); backoff > maxDelay {
+				backoff = maxDelay
 			}
 		}
 		if !sleepContext(ctx, backoff) {
@@ -583,16 +645,16 @@ const (
 )
 
 var (
-	summariesBurstIdleDelay = 120 * time.Millisecond
-	remoteSummaryBackends = []string{
+	summariesBurstIdleDelay = newAtomicDuration(120 * time.Millisecond)
+	remoteSummaryBackends   = []string{
 		backendTypeRemoteAICode,
 		backendTypeRemoteEnterprise,
 		backendTypeRemoteControl,
 	}
-	remoteCloudAvailableIdleDelay   = 250 * time.Millisecond
-	remoteProbePreconditionMaxDelay = 60 * time.Second
-	remoteProbeWakeMinInterval      = 3 * time.Second
-	remoteStreamHealthyMinDuration  = 15 * time.Second
+	remoteCloudAvailableIdleDelay   = newAtomicDuration(250 * time.Millisecond)
+	remoteProbePreconditionMaxDelay = newAtomicDuration(60 * time.Second)
+	remoteProbeWakeMinInterval      = newAtomicDuration(3 * time.Second)
+	remoteStreamHealthyMinDuration  = newAtomicDuration(15 * time.Second)
 )
 
 type remoteStreamOutcome int
@@ -631,6 +693,7 @@ type reactiveSummariesHub struct {
 	remoteUnsupported   map[string]bool
 	remoteProbeWakeCh   map[string]chan struct{}
 	remoteProbeLastWake time.Time
+	activeDone          []chan struct{}
 }
 
 // SubscribeSummaryUpdates registers a listener for real-time summary updates via JetboxSubscribeToSummaries.
@@ -1187,17 +1250,21 @@ func (h *reactiveSummariesHub) startLocked(p *Proxy, port int) {
 	if h.readyCh == nil {
 		h.readyCh = make(chan struct{})
 	}
+	runDone := make(chan struct{})
+	remoteDone := make(chan struct{})
+	h.activeDone = append(pruneClosedDoneChannels(h.activeDone), runDone, remoteDone)
 	safeGo("reactiveSummaries.run", func() {
+		defer close(runDone)
 		h.run(ctx, p, port, gen)
 	})
 	safeGo("reactiveSummaries.remoteCoordinator", func() {
+		defer close(remoteDone)
 		h.runRemoteCoordinator(ctx, p, port, gen)
 	})
 }
 
 func (h *reactiveSummariesHub) StopAll() {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.runGen++
 	h.keepAlive = false
 	if h.cancel != nil {
@@ -1206,6 +1273,10 @@ func (h *reactiveSummariesHub) StopAll() {
 	}
 	h.port = 0
 	h.resetStateLocked()
+	waitChs := h.activeDone
+	h.activeDone = nil
+	h.mu.Unlock()
+	waitDoneChannels(waitChs, 2*time.Second)
 }
 
 func (h *reactiveSummariesHub) OnUpstreamChanged(p *Proxy, newPort int, forceRestart bool) {
@@ -1279,7 +1350,7 @@ func (h *reactiveSummariesHub) broadcast() {
 func (h *reactiveSummariesHub) run(ctx context.Context, p *Proxy, expectedPort int, gen uint64) {
 	defer h.setLive(gen, false)
 
-	backoff := reactiveRetryBaseDelay
+	backoff := reactiveRetryBaseDelay.Load()
 	for {
 		if ctx.Err() != nil {
 			return
@@ -1302,17 +1373,17 @@ func (h *reactiveSummariesHub) run(ctx context.Context, p *Proxy, expectedPort i
 				h.signalReadyLocked(false, true)
 			}
 			h.mu.Unlock()
-			if !sleepContext(ctx, reactiveRetryMaxDelay) {
+			if !sleepContext(ctx, reactiveRetryMaxDelay.Load()) {
 				return
 			}
 			continue
 		}
 		if framesRead > 0 {
-			backoff = reactiveRetryBaseDelay
+			backoff = reactiveRetryBaseDelay.Load()
 		} else {
 			backoff *= 2
-			if backoff > reactiveRetryMaxDelay {
-				backoff = reactiveRetryMaxDelay
+			if maxDelay := reactiveRetryMaxDelay.Load(); backoff > maxDelay {
+				backoff = maxDelay
 			}
 		}
 		if !sleepContext(ctx, backoff) {
@@ -1492,7 +1563,7 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 			if len(env.Updates) < summariesInitialChunkSize {
 				commitBurstLocked()
 			} else {
-				delay := summariesBurstIdleDelay
+				delay := summariesBurstIdleDelay.Load()
 				if delay <= 0 {
 					delay = 120 * time.Millisecond
 				}
@@ -1552,7 +1623,8 @@ func (h *reactiveSummariesHub) NudgeRemoteProbe() {
 		h.mu.Unlock()
 		return
 	}
-	if remoteProbeWakeMinInterval > 0 && !h.remoteProbeLastWake.IsZero() && time.Since(h.remoteProbeLastWake) < remoteProbeWakeMinInterval {
+	wakeMin := remoteProbeWakeMinInterval.Load()
+	if wakeMin > 0 && !h.remoteProbeLastWake.IsZero() && time.Since(h.remoteProbeLastWake) < wakeMin {
 		h.mu.Unlock()
 		return
 	}
@@ -1624,7 +1696,7 @@ func (h *reactiveSummariesHub) runRemoteBackendLifecycle(ctx context.Context, p 
 			return
 		}
 		// Phase 1: Probe until backend is ready, permanently rejected, or context cancelled.
-		probeBackoff := reactiveRetryBaseDelay
+		probeBackoff := reactiveRetryBaseDelay.Load()
 		for {
 			if ctx.Err() != nil {
 				return
@@ -1644,10 +1716,10 @@ func (h *reactiveSummariesHub) runRemoteBackendLifecycle(ctx context.Context, p 
 				h.setRemoteBackendAvailable(p, port, gen, backend, false)
 				return
 			}
-			maxDelay := reactiveRetryMaxDelay
+			maxDelay := reactiveRetryMaxDelay.Load()
 			if isPrecondition {
 				h.clearRemoteBackendAvailableTemp(p, port, gen, backend)
-				maxDelay = remoteProbePreconditionMaxDelay
+				maxDelay = remoteProbePreconditionMaxDelay.Load()
 			}
 			if probeBackoff > maxDelay {
 				probeBackoff = maxDelay
@@ -1657,7 +1729,7 @@ func (h *reactiveSummariesHub) runRemoteBackendLifecycle(ctx context.Context, p 
 				return
 			}
 			if woken {
-				probeBackoff = reactiveRetryBaseDelay
+				probeBackoff = reactiveRetryBaseDelay.Load()
 			} else {
 				probeBackoff *= 2
 				if probeBackoff > maxDelay {
@@ -1795,7 +1867,7 @@ func isPreconditionRemoteBackendError(body []byte) bool {
 }
 
 func (h *reactiveSummariesHub) runRemoteBackend(ctx context.Context, p *Proxy, expectedPort int, gen uint64, backend string, wakeCh <-chan struct{}) remoteStreamOutcome {
-	backoff := reactiveRetryBaseDelay
+	backoff := reactiveRetryBaseDelay.Load()
 	for {
 		if ctx.Err() != nil {
 			return remoteStreamPermanentError
@@ -1816,17 +1888,17 @@ func (h *reactiveSummariesHub) runRemoteBackend(ctx context.Context, p *Proxy, e
 			return remoteStreamPermanentError
 		case remoteStreamPrecondition:
 			h.clearRemoteBackendAvailableTemp(p, port, gen, backend)
-			if _, ok := sleepContextOrWake(ctx, reactiveRetryBaseDelay, wakeCh); !ok {
+			if _, ok := sleepContextOrWake(ctx, reactiveRetryBaseDelay.Load(), wakeCh); !ok {
 				return remoteStreamPermanentError
 			}
 			return remoteStreamPrecondition
 		}
-		if framesRead > 0 || time.Since(attemptStart) >= remoteStreamHealthyMinDuration {
-			backoff = reactiveRetryBaseDelay
+		if framesRead > 0 || time.Since(attemptStart) >= remoteStreamHealthyMinDuration.Load() {
+			backoff = reactiveRetryBaseDelay.Load()
 		} else {
 			backoff *= 2
-			if backoff > reactiveRetryMaxDelay {
-				backoff = reactiveRetryMaxDelay
+			if maxDelay := reactiveRetryMaxDelay.Load(); backoff > maxDelay {
+				backoff = maxDelay
 			}
 		}
 		if _, ok := sleepContextOrWake(ctx, backoff, wakeCh); !ok {
@@ -1879,7 +1951,7 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 
 	// Mark remote backend available once the stream stays open without an immediate error frame
 	// (even when the user currently has 0 cloud conversations, so clients can still create new ones).
-	availTimer := time.AfterFunc(remoteCloudAvailableIdleDelay, func() {
+	availTimer := time.AfterFunc(remoteCloudAvailableIdleDelay.Load(), func() {
 		if ctx.Err() == nil {
 			h.setRemoteBackendAvailable(p, port, gen, backend, true)
 		}
@@ -2061,7 +2133,7 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 			if len(env.Updates) < summariesInitialChunkSize {
 				commitBurstLocked()
 			} else {
-				delay := summariesBurstIdleDelay
+				delay := summariesBurstIdleDelay.Load()
 				if delay <= 0 {
 					delay = 120 * time.Millisecond
 				}
