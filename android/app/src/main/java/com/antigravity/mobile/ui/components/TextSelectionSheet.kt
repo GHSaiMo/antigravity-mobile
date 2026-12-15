@@ -24,11 +24,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,27 +88,64 @@ fun TextSelectionSheet(
         if (doc != null && range != null) doc.extractText(range).trim() else ""
     }
 
+    val sheetSurfaceColor = if (isDark) colors.background else colors.surface
+    val layoutDirection = LocalLayoutDirection.current
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
-            usePlatformDefaultWidth = false,
+            // Keep usePlatformDefaultWidth = true so Compose 1.7.0 DialogLayout does not clamp
+            // height to configuration.screenHeightDp or overwrite MATCH_PARENT on layout passes;
+            // ConfigureFullScreenDarkDialogWindow explicitly sets MATCH_PARENT + Gravity.FILL.
+            usePlatformDefaultWidth = true,
             decorFitsSystemWindows = false
         )
     ) {
+        ConfigureFullScreenDarkDialogWindow(
+            opaqueBlackBackground = true,
+            lightSystemBars = !isDark,
+            opaqueBackgroundColor = sheetSurfaceColor.toArgb()
+        )
+        val rootView = LocalView.current
+        val screenLocScratch = remember(rootView) { IntArray(2) }
+        var rootPositionKey by remember { mutableStateOf(0L) }
+        val safeSystemPadding = rememberDialogSafeSystemBarsPadding(positionKey = rootPositionKey)
+        val safeTop = safeSystemPadding.calculateTopPadding()
+        val safeBottom = safeSystemPadding.calculateBottomPadding()
+        val safeStart = safeSystemPadding.calculateStartPadding(layoutDirection)
+        val safeEnd = safeSystemPadding.calculateEndPadding(layoutDirection)
+
         Surface(
-            modifier = modifier.fillMaxSize(),
-            color = if (isDark) colors.background else colors.surface
+            modifier = modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    rootView.getLocationOnScreen(screenLocScratch)
+                    val size = coords.size
+                    val key = ((screenLocScratch[0].toLong() and 0xFFFFL) shl 48) or
+                        ((screenLocScratch[1].toLong() and 0xFFFFL) shl 32) or
+                        ((size.width.toLong() and 0xFFFFL) shl 16) or
+                        (size.height.toLong() and 0xFFFFL)
+                    if (key != rootPositionKey) {
+                        rootPositionKey = key
+                    }
+                },
+            color = sheetSurfaceColor
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
+                    .padding(top = safeTop)
             ) {
             // Top Bar: deselect/close | segmented mode switcher (分词 / 自由) | copy all
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(
+                        start = safeStart + 12.dp,
+                        end = safeEnd + 12.dp,
+                        top = 8.dp,
+                        bottom = 8.dp
+                    )
             ) {
                 val showDeselect = mode == TextSelectionMode.BIG_BANG && selectedRange != null
                 Text(
@@ -189,7 +229,12 @@ fun TextSelectionSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(if (isDark) colors.surfaceVariant.copy(alpha = 0.6f) else BigBangPalette.LightHintStrip)
-                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                    .padding(
+                        start = safeStart + 16.dp,
+                        end = safeEnd + 16.dp,
+                        top = 7.dp,
+                        bottom = 7.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -238,6 +283,7 @@ fun TextSelectionSheet(
                     .weight(1f)
                     .fillMaxWidth()
                     .background(contentBg)
+                    .padding(start = safeStart, end = safeEnd)
             ) {
                 if (mode == TextSelectionMode.BIG_BANG) {
                     val doc = document
@@ -289,8 +335,12 @@ fun TextSelectionSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(colors.surface)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(
+                            start = safeStart + 14.dp,
+                            end = safeEnd + 14.dp,
+                            top = 10.dp,
+                            bottom = safeBottom + 10.dp
+                        ),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -358,7 +408,11 @@ fun TextSelectionSheet(
                     }
                 }
             } else {
-                Spacer(modifier = Modifier.navigationBarsPadding())
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(safeBottom)
+                )
             }
 
             CopiedHint(

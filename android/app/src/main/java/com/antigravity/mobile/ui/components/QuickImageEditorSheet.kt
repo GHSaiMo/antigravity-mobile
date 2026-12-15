@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.Build
 import android.view.Gravity
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -892,12 +893,17 @@ internal fun ConfigureFullScreenDarkDialogWindow(
                 window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 window.setDimAmount(0f)
             }
-            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            )
             window.setGravity(Gravity.FILL)
             window.setLayout(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT
             )
+            window.setElevation(0f)
+            (view.parent as? View)?.elevation = 0f
             window.setBackgroundDrawable(
                 ColorDrawable(
                     if (opaqueBlackBackground) opaqueBackgroundColor
@@ -908,6 +914,8 @@ internal fun ConfigureFullScreenDarkDialogWindow(
                 window.attributes = window.attributes.apply {
                     layoutInDisplayCutoutMode =
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    fitInsetsTypes = 0
+                    fitInsetsSides = 0
                 }
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 window.attributes = window.attributes.apply {
@@ -960,14 +968,40 @@ internal fun rememberDialogSafeSystemBarsPadding(
 
     var viewLayoutRevision by remember(view) { mutableIntStateOf(0) }
     DisposableEffect(view, context) {
+        val lastScreenRect = IntArray(4) { Int.MIN_VALUE }
+        val scratchLoc = IntArray(2)
+        val syncScreenRect = {
+            view.getLocationOnScreen(scratchLoc)
+            val w = view.width
+            val h = view.height
+            if (scratchLoc[0] != lastScreenRect[0] ||
+                scratchLoc[1] != lastScreenRect[1] ||
+                w != lastScreenRect[2] ||
+                h != lastScreenRect[3]
+            ) {
+                lastScreenRect[0] = scratchLoc[0]
+                lastScreenRect[1] = scratchLoc[1]
+                lastScreenRect[2] = w
+                lastScreenRect[3] = h
+                viewLayoutRevision += 1
+            }
+        }
         val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             viewLayoutRevision += 1
         }
+        val globalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+            syncScreenRect()
+        }
         view.addOnLayoutChangeListener(listener)
+        val viewTreeObserver = view.viewTreeObserver
+        viewTreeObserver.addOnGlobalLayoutListener(globalLayoutListener)
         val activityDecor = context.findHostActivity()?.window?.decorView
         activityDecor?.addOnLayoutChangeListener(listener)
         onDispose {
             view.removeOnLayoutChangeListener(listener)
+            if (viewTreeObserver.isAlive) {
+                viewTreeObserver.removeOnGlobalLayoutListener(globalLayoutListener)
+            }
             activityDecor?.removeOnLayoutChangeListener(listener)
         }
     }

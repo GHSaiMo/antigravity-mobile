@@ -267,6 +267,21 @@ class QuickImageEditorTest {
             activityInsets = SafeEdgeInsetsPx(left = 88, top = 0, right = 60, bottom = 120)
         )
         assertEquals(SafeEdgeInsetsPx(left = 58, top = 0, right = 0, bottom = 100), partialOverlap)
+
+        // Case 5: Cutout-shifted full-height Dialog overflowing past bottom edge (HyperOS / Android 15-16)
+        val shiftedOverflow = resolveEffectiveDialogInsetsPx(
+            dialogInsets = SafeEdgeInsetsPx(),
+            viewLeft = 0,
+            viewTop = 105,
+            viewWidth = 898,
+            viewHeight = 2000,
+            activityLeft = 0,
+            activityTop = 0,
+            activityWidth = 898,
+            activityHeight = 2000,
+            activityInsets = SafeEdgeInsetsPx(left = 0, top = 105, right = 0, bottom = 60)
+        )
+        assertEquals(SafeEdgeInsetsPx(left = 0, top = 0, right = 0, bottom = 165), shiftedOverflow)
     }
 
     @Test
