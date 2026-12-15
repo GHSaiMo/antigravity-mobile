@@ -4,6 +4,16 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <b>日本語</b> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **Attention — Antigravity `2.41.1` 互換性のお知らせ**  
+> 上流の Antigravity を **`2.41.1`** へ更新した後、安定版 `v1.3.5` ゲートウェイで次の 2 件の互換性問題が発生する場合があります：
+> 1. **デスクトップ Web UI の文字が広範囲で空白になる**（[#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)）：上流の `/i18n/*.json` ルートが旧ゲートウェイと競合するため；
+> 2. **Antigravity CLI で Orchestrator モデル使用時に `Model unavailable` / `API error` がループする**（[#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)）：上流 CLI がサーバー管理の標準 Orchestrator ルーティングへ変更されたため。
+>
+> 👉 **一時的な対処方法**：上記の現象が出ている場合は、PC で `mgy update --beta`（初期の `v1.3.6-beta.2` を既に導入済みの場合は `mgy update --beta -force`）を実行して最新の **[Beta チャンネル (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** へ更新し、`mgy` を再起動してください（モバイルアプリの更新は不要です）。**お急ぎでない場合や問題が発生していない場合は、テスト完了後に公開予定の `v1.3.6` 正式版をお待ちください**（Beta へ切り替えた方も、`v1.3.6` リリース後に `mgy update` でシームレスに正式版へ戻せます）。
+
+<!-- -->
+
 > **Google Antigravity AI Agent のためのフルスタック・モバイル＆リモートコンパニオン。**  
 > いつでもどこでも、iPhone・iPhone Duo・iPad・Android・モバイルブラウザからリアルタイム対話、承認・意思決定、マルチエージェントワークフローの実行、コンテキスト使用率やクォータ消費の監視までシームレスに行えます。  
 > 🔒 **純正ローカル ConnectRPC 直結・認証情報抽出ゼロ**：ローカル Go ゲートウェイが PC 上の純正 Antigravity とローカル **ConnectRPC** で直接通信します。**Google OAuth トークンを一切抽出せず、サードパーティ API プロキシやアカウントプール自動ローテーションでもありません**。リレー経路は `mgy-e2ee-v1` ゼロ知識 E2EE を強制し、オプションのサブアカウント残量もバックグラウンド巡回なしのオンデマンド遅延取得です。  
@@ -276,10 +286,10 @@ make test           # Go のユニットテストおよび結合テストを実�
 <a id="wechat-group"></a>
 ### 💬 WeChat ユーザーグループ
 
-以下の QR コードをスキャンして **mgy WeChat ユーザーグループ** に参加できます（QR コードの有効期限は 7 日間です。期限切れの場合は [Issue](https://github.com/GHSaiMo/antigravity-mobile/issues) よりお知らせください）：
+以下の QR コードを WeChat でスキャンして友だち追加し、**申請時のメッセージに `mgy` と記入**すると、**mgy WeChat ユーザーグループ**へ招待されます：
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="mgy WeChat ユーザーグループ QR コード" width="260" />
+  <img src="images/wechat_group.jpg" alt="mgy WeChat 友だち追加 QR コード（申請時に mgy と記入）" width="260" />
 </p>
 
 ---

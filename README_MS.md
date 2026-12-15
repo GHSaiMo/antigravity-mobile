@@ -4,6 +4,16 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <b>Bahasa Melayu</b>
 </p>
 
+> [!WARNING]
+> ⚠️ **Attention — Notis Keserasian Antigravity `2.41.1`**  
+> Selepas mengemas kini Antigravity kepada **`2.41.1`**, pengguna gerbang stabil `v1.3.5` mungkin menghadapi dua isu keserasian:
+> 1. **Teks UI Desktop Web menjadi kosong secara meluas** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): laluan baharu `/i18n/*.json` daripada upstream bercanggah dengan pengendali gerbang terdahulu;
+> 2. **Gelung ralat `Model unavailable` / `API error` berulang dengan Orchestrator pada Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): CLI upstream beralih kepada penghalaan Orchestrator asas yang diurus pelayan apabila beralih daripada perancangan kepada pelaksanaan.
+>
+> 👉 **Penyelesaian Sementara**: Jika anda mengalami mana-mana isu ini, jalankan `mgy update --beta` pada komputer hos anda (atau `mgy update --beta -force` jika sudah memasang binaan awal `v1.3.6-beta.2`) untuk naik taraf ke **[saluran Beta terkini (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** dan mulakan semula `mgy` (tidak perlu mengemas kini aplikasi mudah alih). **Jika tidak tergesa-gesa atau tidak terjejas, anda boleh menunggu keluaran stabil `v1.3.6` selepas ujian selesai** (pengguna Beta boleh kembali ke saluran stabil dengan `mgy update` apabila `v1.3.6` dilancarkan).
+
+<!-- -->
+
 > **Aplikasi Pendamping Mudah Alih & Kawalan Jauh Penuh untuk Ejen AI Google Antigravity.**  
 > Sembang masa nyata, kelulusan keputusan kritikal, aliran kerja berbilang ejen, penunjuk penggunaan konteks dan pemantauan kuota pada iPhone, iPhone Duo, iPad, Android atau pelayar mudah alih anda — bila-bila masa, di mana-mana jua.  
 > 🔒 **Jambatan ConnectRPC Setempat Rasmi · Tanpa Pengekstrakan Kelayakan**: Get laluan Go setempat berhubung terus dengan masa larian Antigravity rasmi pada komputer anda melalui **ConnectRPC** setempat — **tidak pernah mengekstrak token Google OAuth, tidak pernah bertindak sebagai perantara API pihak ketiga dan tidak pernah melakukan pengumpulan akaun (account pooling)**. Laluan Relay menguatkuasakan penyulitan hujung ke hujung tanpa pengetahuan `mgy-e2ee-v1` (E2EE), manakala semakan kuota pilihan bagi akaun sandaran dimuatkan secara malas atas permintaan tanpa tinjauan latar belakang.  
@@ -277,10 +287,10 @@ Sertai kumpulan Telegram rasmi kami di **[t.me/mgyapp](https://t.me/mgyapp)** un
 <a id="wechat-group"></a>
 ### 💬 Kumpulan Pengguna WeChat
 
-Imbas kod QR di bawah untuk menyertai **Kumpulan Pengguna WeChat mgy** (sah selama 7 hari; jika tamat tempoh, sila buka [Issue](https://github.com/GHSaiMo/antigravity-mobile/issues) bagi mendapatkan kod QR yang dikemas kini):
+Imbas kod QR di bawah dalam WeChat untuk menambah kenalan, dan sertakan **`mgy`** dalam nota permintaan rakan supaya anda dijemput ke **Kumpulan Pengguna WeChat mgy**:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="Kod QR Kumpulan Pengguna WeChat mgy" width="260" />
+  <img src="images/wechat_group.jpg" alt="Kod QR Kenalan WeChat mgy (nyatakan mgy untuk menyertai kumpulan)" width="260" />
 </p>
 
 ---

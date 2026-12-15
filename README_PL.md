@@ -4,6 +4,16 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <b>Polski</b> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **Attention — Informacja o kompatybilności z Antigravity `2.41.1`**  
+> Po aktualizacji Antigravity do wersji **`2.41.1`** w stabilnej bramce `v1.3.5` mogą wystąpić dwa problemy ze zgodnością:
+> 1. **Puste etykiety tekstu w interfejsie Desktop Web** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): nowa ścieżka `/i18n/*.json` z upstreamu koliduje ze starszą obsługą w bramce;
+> 2. **Pętla błędów `Model unavailable` / `API error` dla modelu Orchestrator w Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): upstream CLI przeszedł na zarządzane po stronie serwera trasowanie bazowego Orchestrator przy przejściu z planowania do wykonania.
+>
+> 👉 **Tymczasowe rozwiązanie**: Jeśli napotykasz któryś z tych problemów, uruchom na hoście `mgy update --beta` (lub `mgy update --beta -force`, jeśli masz już wcześniejszą kompilację `v1.3.6-beta.2`), aby zaktualizować bramkę do najnowszego **[kanału Beta (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**, i zrestartuj `mgy` (aktualizacja aplikacji mobilnej nie jest wymagana). **Jeśli Ci się nie spieszy lub problem Cię nie dotyczy, możesz poczekać na stabilne wydanie `v1.3.6` po zakończeniu testów** (użytkownicy Beta wrócą potem na kanał stabilny poleceniem `mgy update`).
+
+<!-- -->
+
 > **Pełnostosowy mobilny i zdalny towarzysz dla Google Antigravity AI Agent.**  
 > Czaty w czasie rzeczywistym, zatwierdzanie decyzji, wieloagentowe przepływy pracy, wskaźniki zapełnienia kontekstu i monitorowanie limitów na iPhonie, iPhonie Duo, iPadzie, Androidzie lub w przeglądarce mobilnej — zawsze i wszędzie.  
 > 🔒 **Oficjalny lokalny mostek ConnectRPC · Zero wyciągania poświadczeń**: lokalna bramka Go rozmawia bezpośrednio z oficjalnym środowiskiem uruchomieniowym Antigravity na Twoim komputerze przez lokalne **ConnectRPC** — **nigdy nie wyodrębnia tokenów Google OAuth, nigdy nie działa jako proxy API i nigdy nie prowadzi pulowania kont (account pooling)**. Trasy przez Relay wymuszają szyfrowanie zero-knowledge E2EE `mgy-e2ee-v1`, a opcjonalne sprawdzanie limitów kont zapasowych odbywa się wyłącznie na żądanie (lazy-load) bez żadnego odpytywania w tle.  
@@ -276,10 +286,10 @@ Dołącz do naszej oficjalnej grupy na Telegramie **[t.me/mgyapp](https://t.me/m
 <a id="wechat-group"></a>
 ### 💬 Grupa użytkowników WeChat
 
-Zeskanuj poniższy kod QR, aby dołączyć do **grupy użytkowników WeChat mgy** (ważny przez 7 dni; jeśli wygasł, otwórz [Issue](https://github.com/GHSaiMo/antigravity-mobile/issues) z prośbą o odświeżony kod QR):
+Zeskanuj poniższy kod QR w WeChat, aby dodać kontakt do znajomych, i wpisz **`mgy`** w notatce do zaproszenia, aby otrzymać zaproszenie do **grupy użytkowników WeChat mgy**:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="Kod QR grupy użytkowników WeChat mgy" width="260" />
+  <img src="images/wechat_group.jpg" alt="Kod QR kontaktu WeChat mgy (wpisz mgy, aby dołączyć do grupy)" width="260" />
 </p>
 
 ---

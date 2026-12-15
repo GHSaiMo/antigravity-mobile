@@ -4,6 +4,16 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <b>English</b> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **Attention — Antigravity `2.41.1` Compatibility Notice**  
+> After updating upstream Antigravity to **`2.41.1`**, users on the stable `v1.3.5` gateway may run into two compatibility issues:
+> 1. **Blank UI text across Desktop Web** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): upstream's new `/i18n/*.json` route collides with the gateway's older `/i18n/` handler;
+> 2. **Repeated `Model unavailable` / `API error` loops with Orchestrator on Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): upstream CLI switched to server-managed bare Orchestrator routing when handing off from planning to execution.
+>
+> 👉 **Temporary Workaround**: If you are hitting either issue, run `mgy update --beta` on your host (or `mgy update --beta -force` if you already installed an earlier `v1.3.6-beta.2` build) to upgrade to the latest **[Beta channel (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** and restart `mgy` — no mobile app update needed. **If you are unaffected or not in a hurry, you can wait for the upcoming `v1.3.6` stable release** once testing completes (Beta users can return to stable anytime via `mgy update` after `v1.3.6` ships).
+
+<!-- -->
+
 > **The Full-Stack Mobile & Remote Companion for Google Antigravity AI Agent.**  
 > Real-time chats, decision approvals, multi-agent workflows, context watermarks, and quota monitoring on your iPhone, iPhone Duo, iPad, Android, or mobile browser — anytime, anywhere.  
 > 🔒 **Official Local ConnectRPC Bridge · Zero Credential Extraction**: The local Go gateway talks directly to the official Antigravity runtime on your own machine over local **ConnectRPC** — **never extracting Google OAuth tokens, never acting as an API proxy, and never performing account pooling**. Relay paths enforce `mgy-e2ee-v1` zero-knowledge E2EE, and optional standby-account quota checks are on-demand lazy-loaded with zero background polling.  
@@ -276,10 +286,10 @@ Join our official Telegram group **[t.me/mgyapp](https://t.me/mgyapp)** for bug 
 <a id="wechat-group"></a>
 ### 💬 WeChat User Group
 
-Scan the QR code below to join the **mgy WeChat User Group** (valid for 7 days; if expired, please open an [Issue](https://github.com/GHSaiMo/antigravity-mobile/issues) to request a refreshed QR code):
+Scan the QR code below in WeChat to add friend, and include **`mgy`** in your friend request note to be invited to the **mgy WeChat User Group**:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="mgy WeChat User Group QR Code" width="260" />
+  <img src="images/wechat_group.jpg" alt="mgy WeChat Friend QR Code (note mgy to join the group)" width="260" />
 </p>
 
 ---

@@ -4,6 +4,16 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <b>Bahasa Indonesia</b> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **Attention — Pemberitahuan Kompatibilitas Antigravity `2.41.1`**  
+> Setelah memperbarui Antigravity ke **`2.41.1`**, pengguna gateway stabil `v1.3.5` mungkin mengalami dua masalah kompatibilitas:
+> 1. **Teks UI Desktop Web tampak kosong secara luas** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): rute `/i18n/*.json` baru dari upstream bentrok dengan handler gateway versi lama;
+> 2. **Loop berulang `Model unavailable` / `API error` saat memakai Orchestrator di Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): CLI upstream beralih ke perutean Orchestrator dasar yang dikelola server saat beralih dari perencanaan ke eksekusi.
+>
+> 👉 **Solusi Sementara**: Jika mengalami salah satu masalah di atas, jalankan `mgy update --beta` di komputer host (atau `mgy update --beta -force` jika sebelumnya sudah memasang build awal `v1.3.6-beta.2`) untuk beralih ke **[kanal Beta terbaru (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** lalu mulai ulang `mgy` (tidak perlu memperbarui aplikasi seluler). **Jika tidak terburu-buru atau tidak terdampak, Anda dapat menunggu rilis stabil `v1.3.6` setelah pengujian selesai** (pengguna Beta nantinya dapat kembali ke kanal stabil dengan `mgy update`).
+
+<!-- -->
+
 > **Pendamping Mobile & Jarak Jauh Full-Stack untuk Google Antigravity AI Agent.**  
 > Chat real-time, persetujuan keputusan, workflow multi-agent, indikator batas konteks, dan pemantauan kuota di iPhone, iPhone Duo, iPad, Android, atau browser ponsel — kapan saja, di mana saja.  
 > 🔒 **Jembatan ConnectRPC Lokal Resmi · Tanpa Ekstraksi Kredensial**: Gateway Go lokal berkomunikasi langsung dengan runtime Antigravity resmi di komputer Anda melalui **ConnectRPC** lokal — **tidak pernah mengekstrak token OAuth Google, tidak pernah bertindak sebagai proksi API, dan tidak melakukan account pooling**. Jalur relay menegakkan enkripsi zero-knowledge E2EE (`mgy-e2ee-v1`), dan pemeriksaan kuota akun cadangan opsional dimuat sesuai permintaan (lazy-load) tanpa polling latar belakang.  
@@ -276,10 +286,10 @@ Bergabunglah dengan grup Telegram resmi kami **[t.me/mgyapp](https://t.me/mgyapp
 <a id="wechat-group"></a>
 ### 💬 Grup Pengguna WeChat
 
-Pindai kode QR di bawah ini untuk bergabung ke **Grup Pengguna WeChat mgy** (berlaku 7 hari; jika kedaluwarsa, silakan buka [Issue](https://github.com/GHSaiMo/antigravity-mobile/issues) untuk meminta kode QR terbaru):
+Pindai kode QR di bawah ini di WeChat untuk menambahkan teman, lalu cantumkan **`mgy`** pada catatan permintaan pertemanan agar diundang ke **Grup Pengguna WeChat mgy**:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="Kode QR Grup Pengguna WeChat mgy" width="260" />
+  <img src="images/wechat_group.jpg" alt="Kode QR Teman WeChat mgy (tulis mgy untuk masuk grup)" width="260" />
 </p>
 
 ---

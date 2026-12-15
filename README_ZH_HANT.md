@@ -4,6 +4,16 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <b>繁體中文</b> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **Attention · Antigravity `2.41.1` 相容性提示**  
+> 上游 Antigravity 更新至 **`2.41.1`** 後，使用 `v1.3.5` 正式版閘道可能會遇到以下兩個相容性問題：
+> 1. **桌面網頁端 UI 文字大面積空白**（[#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)）：上游前端 `/i18n/*.json` 路由與舊版閘道衝突；
+> 2. **Antigravity CLI 使用 Orchestrator 模型反覆出現 `Model unavailable` / `API error`**（[#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)）：上游 CLI 調整了伺服器端託管 Orchestrator 介面策略，切入執行階段時觸發報錯迴圈。
+>
+> 👉 **暫時解決方案**：如已遇到上述問題，可在電腦端執行 `mgy update --beta`（若先前已安裝早期 `v1.3.6-beta.2` 版本，請執行 `mgy update --beta -force`）將閘道升級至最新 **[Beta 通道 (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** 並重啟 `mgy` 即可解決（無需更新手機 App）。**如果不著急或尚未遇到上述問題，可安心等待測試完成後發佈的 `v1.3.6` 正式版**（已切換 Beta 的使用者屆時執行 `mgy update` 即可無縫切回正式版）。
+
+<!-- -->
+
 > **Google Antigravity AI Agent 的全端行動與遠端伴侶。**  
 > 隨時隨地，在 iPhone、iPhone Duo、iPad、Android 或手機瀏覽器上即時對話、審批決策、排程多代理工作流，並掌握上下文水位與額度消耗。  
 > 🔒 **本機官方直連 · 零憑證擷取**：本機 Go 閘道透過官方本機 **ConnectRPC** 協定直連你電腦上執行的正版 Antigravity，**絕不擷取 Google OAuth 憑證、非第三方 API 轉發、不做帳號池輪詢**；遠端鏈路強制 `mgy-e2ee-v1` 零知識端對端加密，選用多帳號備用額度僅按需懶載入、不背景輪詢。  
@@ -273,8 +283,11 @@ make test           # 執行 Go 單元與整合測試
 
 <a id="wechat-group"></a>
 ### 💬 微信用戶群
+
+微信掃碼添加好友，**添加好友時備註 `mgy` 拉群**，加入 **mgy 微信用戶群**：
+
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="mgy 微信用戶群 QR Code" width="260" />
+  <img src="images/wechat_group.jpg" alt="mgy 微信好友 QR Code（添加好友時備註 mgy 拉群）" width="260" />
 </p>
 
 <a id="sponsor"></a>

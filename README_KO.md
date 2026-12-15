@@ -4,6 +4,16 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <b>한국어</b> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **Attention — Antigravity `2.41.1` 호환성 안내**  
+> 상위 Antigravity를 **`2.41.1`**로 업데이트한 뒤 `v1.3.5` 정식 게이트웨이에서 아래 두 가지 호환성 문제가 발생할 수 있습니다:
+> 1. **데스크톱 웹 UI 텍스트 대량 공백 현상** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): 상위 `/i18n/*.json` 라우트가 구버전 게이트웨이와 충돌함;
+> 2. **Antigravity CLI에서 Orchestrator 모델 사용 시 `Model unavailable` / `API error` 반복 루프** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): 상위 CLI가 서버 관리형 기본 Orchestrator 라우팅으로 정책을 변경함.
+>
+> 👉 **임시 해결 방법**: 위 문제를 겪고 계시다면 호스트 PC에서 `mgy update --beta`(기존 `v1.3.6-beta.2` 초기 빌드를 이미 설치한 경우 `mgy update --beta -force`)를 실행해 최신 **[Beta 채널(`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**로 업데이트한 뒤 `mgy`를 재시작해 주세요(모바일 앱 업데이트 불필요). **급하지 않거나 문제가 없는 경우 테스트 완료 후 출시될 `v1.3.6` 정식 버전을 기다리셔도 됩니다**(Beta 사용자도 정식 출시 후 `mgy update`로 매끄럽게 정식 채널로 복귀할 수 있습니다).
+
+<!-- -->
+
 > **Google Antigravity AI Agent를 위한 풀스택 모바일 및 원격 컴패니언.**  
 > 언제 어디서나 iPhone, iPhone Duo, iPad, Android 또는 모바일 브라우저에서 실시간 대화, 명령 승인, 멀티 에이전트 워크플로 제어, 컨텍스트 수위 및 할당량 모니터링을 수행하세요.  
 > 🔒 **공식 로컬 ConnectRPC 브리지 · 자격 증명 탈취 제로**: 로컬 Go 게이트웨이가 내 컴퓨터에서 실행 중인 정품 Antigravity 런타임과 로컬 **ConnectRPC**로 직접 통신합니다 — **Google OAuth 토큰을 절대 추출하지 않으며 API 프록시나 자동 계정 풀링(account pooling) 도구로 동작하지 않습니다**. 원격 릴레이 구간은 영지식 E2EE(`mgy-e2ee-v1`)를 강제하며, 선택형 예비 계정 할당량 조회는 백그라운드 폴링 없이 요청 시에만 지연 로드(lazy-load)됩니다.  
@@ -276,10 +286,10 @@ make test           # Go 단위 및 통합 테스트 실행
 <a id="wechat-group"></a>
 ### 💬 WeChat 사용자 그룹
 
-아래 QR 코드를 스캔해 **mgy WeChat 사용자 그룹**에 참여하세요(유효 기간 7일; 만료 시 [Issue](https://github.com/GHSaiMo/antigravity-mobile/issues)로 새 QR 코드를 요청해 주세요):
+WeChat에서 아래 QR 코드를 스캔해 친구를 추가하고, **친구 요청 메모에 `mgy`를 입력**하면 **mgy WeChat 사용자 그룹**으로 초대해 드립니다:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="mgy WeChat 사용자 그룹 QR 코드" width="260" />
+  <img src="images/wechat_group.jpg" alt="mgy WeChat 친구 추가 QR 코드 (mgy 메모 시 그룹 초대)" width="260" />
 </p>
 
 ---

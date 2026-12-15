@@ -4,6 +4,16 @@
   <b>简体中文</b> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **Attention · Antigravity `2.41.1` 适配提示**  
+> 上游 Antigravity 更新至 **`2.41.1`** 后，使用 `v1.3.5` 正式版网关可能会遇到以下两个兼容性问题：
+> 1. **桌面网页端 UI 文字大面积空白**（[#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)）：上游前端 `/i18n/*.json` 路由与旧版网关冲突；
+> 2. **Antigravity CLI 使用 Orchestrator 模型反复报 `Model unavailable` / `API error`**（[#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)）：上游 CLI 调整了服务端托管 Orchestrator 接口策略，切入执行阶段时触发报错循环。
+>
+> 👉 **临时解决方案**：如已遇到上述问题，可在电脑端执行 `mgy update --beta`（若此前已装过早期 `v1.3.6-beta.2` 构建，请执行 `mgy update --beta -force`）将网关升级至最新 **[Beta 通道 (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** 并重启 `mgy` 即可解决（无需更新手机 App）。**如果不着急或暂未遇到上述问题，可安心等待测试完成后发布的 `v1.3.6` 正式版**（已切 Beta 的用户届时执行 `mgy update` 即可无缝切回正式版）。
+
+<!-- -->
+
 > **The Full-Stack Mobile & Remote Companion for Google Antigravity AI Agent.**  
 > 随时随地，在 iPhone、iPhone Duo、iPad、Android 或手机浏览器上实时对话、审批决策、调度多智能体工作流，并掌握上下文水位与配额消耗。  
 > 🔒 **本机官方直连 · 零凭据提取**：本地 Go 网关通过官方本地 **ConnectRPC** 协议直连你电脑上运行的正版 Antigravity，**绝不提取 Google OAuth 凭据、非第三方 API 转发、不做账号池轮询**；远程链路强制 `mgy-e2ee-v1` 零知识端到端加密，可选多账号备用额度仅按需懒加载、不后台轮询。  
@@ -269,14 +279,14 @@ make test           # 运行 Go 单元与集成测试
 <a id="qq-group"></a>
 ## 💬 微信 / QQ 用户群
 
-欢迎扫码加入 **mgy 中文用户交流群**，交流使用心得、反馈建议或第一时间获取版本更新动态（微信群二维码 7 天内有效，若过期请提交 [Issue](https://github.com/GHSaiMo/antigravity-mobile/issues) 提醒更新；QQ 群二维码永久有效，也可直接搜索群号 **`818276086`** 或点击 [一键加群](https://qm.qq.com/q/jBDwP8HVa8)）：
+欢迎加入 **mgy 中文用户交流群**，交流使用心得、反馈建议或第一时间获取版本更新动态（微信扫码添加「小M」好友，**添加好友时备注 `mgy` 拉群**；QQ 群二维码永久有效，也可直接搜索群号 **`818276086`** 或点击 [一键加群](https://qm.qq.com/q/jBDwP8HVa8)）：
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="images/wechat_group.jpg" alt="mgy 微信用户群二维码" width="260" /><br/>
+      <img src="images/wechat_group.jpg" alt="mgy 微信好友二维码（添加好友时备注 mgy 拉群）" width="240" /><br/>
       <b>微信用户群</b><br/>
-      <sub>微信扫一扫加入（二维码 7 天内有效）</sub>
+      <sub>微信扫码添加好友，添加好友时备注 <b>mgy</b> 拉群</sub>
     </td>
     <td align="center" width="50%">
       <img src="images/qq_group.jpg" alt="mgy QQ 用户群二维码（群号 818276086）" width="260" /><br/>

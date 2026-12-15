@@ -4,6 +4,16 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <b>Tiếng Việt</b> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **Attention — Lưu ý tương thích với Antigravity `2.41.1`**  
+> Sau khi cập nhật Antigravity lên **`2.41.1`**, người dùng gateway bản ổn định `v1.3.5` có thể gặp hai lỗi tương thích:
+> 1. **Chữ giao diện Desktop Web bị trống diện rộng** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): đường dẫn `/i18n/*.json` mới của upstream xung đột với gateway cũ;
+> 2. **Vòng lặp lỗi `Model unavailable` / `API error` khi dùng Orchestrator trên Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): CLI upstream đã chuyển sang định tuyến Orchestrator gốc do máy chủ quản lý khi chuyển từ lập kế hoạch sang thực thi.
+>
+> 👉 **Cách khắc phục tạm thời**: Nếu bạn gặp một trong hai lỗi trên, hãy chạy `mgy update --beta` trên máy chủ (hoặc `mgy update --beta -force` nếu đã cài bản `v1.3.6-beta.2` trước đó) để nâng cấp lên **[kênh Beta mới nhất (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** rồi khởi động lại `mgy` (không cần cập nhật ứng dụng di động). **Nếu không vội hoặc chưa gặp lỗi, bạn có thể yên tâm chờ bản chính thức `v1.3.6` sau khi hoàn tất kiểm thử** (người dùng Beta sau đó chỉ cần chạy `mgy update` để quay lại kênh ổn định).
+
+<!-- -->
+
 > **Ứng dụng đồng hành di động & điều khiển từ xa toàn diện cho Google Antigravity AI Agent.**  
 > Trò chuyện thời gian thực, phê duyệt quyết định, điều phối luồng đa tác tử, theo dõi mức ngữ cảnh và giám sát hạn mức trên iPhone, iPhone Duo, iPad, Android hoặc trình duyệt di động — mọi lúc, mọi nơi.  
 > 🔒 **Cầu nối ConnectRPC cục bộ chính thức · Không thu thập thông tin đăng nhập**: Gateway Go cục bộ giao tiếp trực tiếp với runtime Antigravity chính thức đang chạy trên máy bạn qua **ConnectRPC** cục bộ — **tuyệt đối không trích xuất token Google OAuth, không hoạt động như API proxy và không gộp/xoay vòng nhóm tài khoản (account pooling)**. Đường truyền relay bắt buộc mã hóa đầu-cuối không biết dữ liệu (`mgy-e2ee-v1`), còn kiểm tra hạn mức tài khoản dự phòng tùy chọn chỉ tải theo yêu cầu (lazy-load), không thăm dò nền.  
@@ -276,10 +286,10 @@ Tham gia nhóm Telegram chính thức **[t.me/mgyapp](https://t.me/mgyapp)** đ�
 <a id="wechat-group"></a>
 ### 💬 Nhóm người dùng WeChat
 
-Quét mã QR bên dưới để tham gia **Nhóm người dùng WeChat mgy** (có hiệu lực 7 ngày; nếu hết hạn, vui lòng mở [Issue](https://github.com/GHSaiMo/antigravity-mobile/issues) để nhận mã mới):
+Quét mã QR bên dưới bằng WeChat để kết bạn và ghi chú **`mgy`** khi gửi lời mời kết bạn để được mời vào **Nhóm người dùng WeChat mgy**:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="Mã QR Nhóm WeChat mgy" width="260" />
+  <img src="images/wechat_group.jpg" alt="Mã QR kết bạn WeChat mgy (ghi chú mgy để vào nhóm)" width="260" />
 </p>
 
 ---
