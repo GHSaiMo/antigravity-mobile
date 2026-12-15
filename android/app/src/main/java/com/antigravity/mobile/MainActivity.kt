@@ -13,16 +13,33 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.zIndex
@@ -58,6 +75,10 @@ import com.antigravity.mobile.ui.screen.ChatScreen
 import com.antigravity.mobile.ui.screen.ConversationListScreen
 import com.antigravity.mobile.ui.screen.ManualPairingBottomSheet
 import com.antigravity.mobile.ui.screen.PairingScreen
+import com.antigravity.mobile.ui.screen.SplitChatDestination
+import com.antigravity.mobile.ui.screen.SplitDetailEmptyState
+import com.antigravity.mobile.ui.screen.SplitDetailStack
+import com.antigravity.mobile.ui.screen.TabletSplitLayoutConfig
 import com.antigravity.mobile.ui.components.isCameraUnavailableOrRestricted
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.L10n
@@ -173,6 +194,9 @@ class MainActivity : ComponentActivity() {
     private val showAddGatewayManualSheetFlow = MutableStateFlow(false)
     private val openUnpairedManualSignalFlow = MutableStateFlow(0)
     private val pendingDeepLinkPairFlow = MutableStateFlow<PairingInfo?>(null)
+    private val showSplitNewConvSheetFlow = MutableStateFlow(false)
+    @Volatile
+    private var isSplitLayoutActive: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         com.antigravity.mobile.ui.util.L10n.init(applicationContext)
@@ -244,6 +268,14 @@ class MainActivity : ComponentActivity() {
         }
         chatViewModel.onConversationDeleted = { cid ->
             conversationListViewModel.removeConversationLocally(cid)
+            if (session.removeSplitCascade(cid) && session.splitDetailStack.value.isEmpty) {
+                chatViewModel.detachActiveStreamForRouteExit(cid)
+            }
+        }
+        conversationListViewModel.onConversationDeletedFromList = { cid ->
+            if (session.removeSplitCascade(cid) && session.splitDetailStack.value.isEmpty) {
+                chatViewModel.detachActiveStreamForRouteExit(cid)
+            }
         }
         liveActivityManager.onBackgroundTaskEnded = { cid, _ ->
             lifecycleScope.launch(Dispatchers.Main) {
@@ -306,6 +338,7 @@ class MainActivity : ComponentActivity() {
             GatewaySwitcher.switchEvents.collect { event ->
                 if (!event.preserveNavigation) {
                     dismissAllModals()
+                    session.clearSplitDetail()
                     val nav = activeNavController
                     if (nav?.currentDestination?.route?.startsWith("chat/") == true) {
                         nav.popBackStack("conversations", false)
@@ -389,6 +422,10 @@ class MainActivity : ComponentActivity() {
                 val showAddGatewayManualSheet by showAddGatewayManualSheetFlow.collectAsState()
                 val openUnpairedManualSignal by openUnpairedManualSignalFlow.collectAsState()
                 val pendingDeepLinkPair by pendingDeepLinkPairFlow.collectAsState()
+                val showSplitNewConvSheet by showSplitNewConvSheetFlow.collectAsState()
+                val tabletSplitLayoutEnabled by prefs.tabletSplitLayoutEnabledFlow.collectAsState()
+                val splitDetailStack by session.splitDetailStack.collectAsState()
+                val isSplitSidebarVisible by session.splitSidebarVisible.collectAsState()
 
                 LaunchedEffect(navController) {
                     pendingCascadeId?.let { cid ->
@@ -410,12 +447,22 @@ class MainActivity : ComponentActivity() {
                 val startDestination = remember { if (prefs.isPaired()) "conversations" else "pair" }
                 var chatQuotaSheetTab by remember { mutableStateOf<Int?>(null) }
                 var showChatWorkspaceSwitcher by remember { mutableStateOf(false) }
-                var showChatSettingsSheet by remember { mutableStateOf(false) }
+                var showGlobalSettingsSheet by remember { mutableStateOf(false) }
+                var globalSettingsOpenHostUpdates by remember { mutableStateOf(false) }
+                var globalSettingsHostUpdatesProfileId by remember { mutableStateOf<String?>(null) }
+                val openGlobalSettings: (Boolean, String?) -> Unit = { openHostUpdates, profileId ->
+                    globalSettingsOpenHostUpdates = openHostUpdates
+                    globalSettingsHostUpdatesProfileId = profileId
+                    showGlobalSettingsSheet = true
+                }
                 LaunchedEffect(dismissModalsTrigger) {
                     if (dismissModalsTrigger > 0) {
                         chatQuotaSheetTab = null
                         showChatWorkspaceSwitcher = false
-                        showChatSettingsSheet = false
+                        showGlobalSettingsSheet = false
+                        globalSettingsOpenHostUpdates = false
+                        globalSettingsHostUpdatesProfileId = null
+                        showSplitNewConvSheetFlow.value = false
                     }
                 }
                 var suppressRootBackAfterChatPop by remember { mutableStateOf(false) }
@@ -426,7 +473,67 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                val windowWidthDp = maxWidth.value.toInt()
+                val windowHeightDp = maxHeight.value.toInt()
+                val usesSplitLayout = TabletSplitLayoutConfig.shouldUseSplitLayout(
+                    windowWidthDp = windowWidthDp,
+                    windowHeightDp = windowHeightDp,
+                    enabled = tabletSplitLayoutEnabled
+                )
+                SideEffect {
+                    isSplitLayoutActive = usesSplitLayout
+                }
+                val splitSidebarListState = rememberLazyListState()
+
+                // Seamlessly preserve the active conversation & subagent stack across wide <-> compact
+                // transitions (tablet rotation, foldable posture change, or toggling the split setting).
+                LaunchedEffect(usesSplitLayout) {
+                    if (usesSplitLayout) {
+                        val prevDest = extractNavChatDestination(navController.previousBackStackEntry)
+                        val currDest = extractNavChatDestination(navController.currentBackStackEntry)
+                        val migrated = listOfNotNull(prevDest, currDest)
+                            .distinctBy { it.cascadeId }
+                            .let { list ->
+                                val liveCid = chatViewModel.uiState.value.cascadeId
+                                val liveTitle = chatViewModel.uiState.value.title
+                                if (list.isNotEmpty() &&
+                                    liveCid.isNotBlank() &&
+                                    !liveCid.startsWith("local_draft_") &&
+                                    list.last().cascadeId.startsWith("local_draft_")
+                                ) {
+                                    list.dropLast(1) + list.last().copy(
+                                        promotedCascadeId = liveCid,
+                                        isNew = false,
+                                        title = liveTitle.ifBlank { list.last().title }
+                                    )
+                                } else {
+                                    list
+                                }
+                            }
+                        if (migrated.isNotEmpty()) {
+                            session.replaceSplitStack(migrated)
+                            navController.popBackStack("conversations", false)
+                        }
+                    } else {
+                        val stackEntries = session.splitDetailStack.value.entries
+                        if (stackEntries.isNotEmpty() && navController.currentDestination?.route == "conversations") {
+                            session.clearSplitDetail()
+                            stackEntries.forEach { entry ->
+                                navController.navigate(
+                                    buildChatRoute(
+                                        cascadeId = entry.effectiveCascadeId,
+                                        title = entry.title,
+                                        isNew = entry.isNew,
+                                        isUnread = entry.isUnread,
+                                        statusName = entry.status.name
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
                 NavHost(
                     navController = navController,
                     startDestination = startDestination,
@@ -499,93 +606,355 @@ class MainActivity : ComponentActivity() {
                             // Swallow accidental duplicate Back presses while ChatScreen's popExitTransition settles.
                         }
                         androidx.compose.runtime.key(appLang) {
-                        ConversationListScreen(
-                            viewModel = conversationListViewModel,
-                            onSelectConversation = { cascadeId, title, isNew, isUnread, status, lastModifiedTime ->
-                                conversationListViewModel.clearReturnedConversation()
-                                conversationListViewModel.notifySessionFocus(cascadeId)
-                                val wsName = conversationListViewModel.getWorkspaceName(cascadeId)
-                                val draftProject = conversationListViewModel.getDraftProject(cascadeId)
-                                val convScheduled = conversationListViewModel.getConversation(cascadeId)?.isScheduledTask == true
-                                chatViewModel.prepareSession(
-                                    cascadeId = cascadeId,
-                                    initialTitle = title,
-                                    isNewConversation = isNew,
-                                    workspaceName = wsName,
-                                    isUnread = isUnread,
-                                    conversationStatus = status,
-                                    draftProject = draftProject,
-                                    lastModifiedTime = lastModifiedTime,
-                                    isScheduledTask = convScheduled
-                                )
-                                conversationListViewModel.markConversationAsRead(cascadeId)
-                                navController.navigate(
-                                    buildChatRoute(
+                        val handleSelectFromList: (String, String, Boolean, Boolean, ConversationStatus, String?) -> Unit =
+                            { cascadeId, title, isNew, isUnread, status, lastModifiedTime ->
+                                if (usesSplitLayout) {
+                                    openSplitRootConversation(
                                         cascadeId = cascadeId,
                                         title = title,
                                         isNew = isNew,
                                         isUnread = isUnread,
-                                        statusName = status.name
+                                        status = status,
+                                        lastModifiedTime = lastModifiedTime
                                     )
-                                )
-                            },
-                            onNavigateToPair = {
-                                wsClient.disconnect(intentional = true)
-                                pairingViewModel.resetState()
-                                conversationListViewModel.unpairActiveGateway {
-                                    navController.navigate("pair") {
-                                        popUpTo(0) { inclusive = true }
-                                    }
+                                } else {
+                                    conversationListViewModel.clearReturnedConversation()
+                                    conversationListViewModel.notifySessionFocus(cascadeId)
+                                    val wsName = conversationListViewModel.getWorkspaceName(cascadeId)
+                                    val draftProject = conversationListViewModel.getDraftProject(cascadeId)
+                                    val convScheduled = conversationListViewModel.getConversation(cascadeId)?.isScheduledTask == true
+                                    chatViewModel.prepareSession(
+                                        cascadeId = cascadeId,
+                                        initialTitle = title,
+                                        isNewConversation = isNew,
+                                        workspaceName = wsName,
+                                        isUnread = isUnread,
+                                        conversationStatus = status,
+                                        draftProject = draftProject,
+                                        lastModifiedTime = lastModifiedTime,
+                                        isScheduledTask = convScheduled
+                                    )
+                                    conversationListViewModel.markConversationAsRead(cascadeId)
+                                    navController.navigate(
+                                        buildChatRoute(
+                                            cascadeId = cascadeId,
+                                            title = title,
+                                            isNew = isNew,
+                                            isUnread = isUnread,
+                                            statusName = status.name
+                                        )
+                                    )
                                 }
-                            },
-                            onAddGateway = { launchScannerOrFallback() },
-                            dismissModalsTrigger = dismissModalsTrigger,
-                            openQuotaRequested = openQuotaRequested,
-                            onConsumeOpenQuota = { openQuotaRequestedFlow.value = false },
-                            openNewWorkspaceRequested = openNewWorkspaceRequested,
-                            onConsumeOpenNewWorkspace = { openNewWorkspaceRequestedFlow.value = false },
-                            onSelectSideQuestionFromSearch = { parentId, sideId, sideTitle, lastModifiedTime ->
+                            }
+                        val handleUnpairFromList: () -> Unit = {
+                            session.clearSplitDetail()
+                            session.setSplitSidebarVisible(true)
+                            wsClient.disconnect(intentional = true)
+                            pairingViewModel.resetState()
+                            conversationListViewModel.unpairActiveGateway {
+                                navController.navigate("pair") {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
+                        }
+                        val handleSelectSideQuestion: (String, String, String, String?) -> Unit =
+                            { parentId, sideId, sideTitle, lastModifiedTime ->
                                 conversationListViewModel.clearReturnedConversation()
                                 val parentConv = conversationListViewModel.getConversation(parentId)
                                 val parentTitle = parentConv?.displayTitle ?: "会话详情".loc
                                 val parentStatus = parentConv?.status ?: ConversationStatus.IDLE
-                                navController.navigate(
-                                    buildChatRoute(
-                                        cascadeId = parentId,
-                                        title = parentTitle,
-                                        isNew = false,
-                                        isUnread = false,
-                                        statusName = parentStatus.name
-                                    )
-                                )
-
-                                conversationListViewModel.notifySessionFocus(sideId)
                                 val wsName = (conversationListViewModel.getWorkspaceName(sideId) ?: "")
                                     .ifBlank { parentConv?.workspaceName ?: "" }
                                 val sideConv = conversationListViewModel.getConversation(sideId)
                                 val sideStatus = sideConv?.status ?: ConversationStatus.UNKNOWN
-                                chatViewModel.prepareSession(
-                                    cascadeId = sideId,
-                                    initialTitle = sideTitle,
-                                    isNewConversation = false,
-                                    workspaceName = wsName,
-                                    isUnread = sideConv?.isUnread ?: false,
-                                    conversationStatus = sideStatus,
-                                    draftProject = null,
-                                    lastModifiedTime = lastModifiedTime
-                                )
-                                conversationListViewModel.markConversationAsRead(sideId)
-                                navController.navigate(
-                                    buildChatRoute(
+
+                                if (usesSplitLayout) {
+                                    val currentTop = session.splitDetailStack.value.top
+                                    if (currentTop != null && !currentTop.matches(sideId)) {
+                                        chatViewModel.handleBack(currentTop.effectiveCascadeId, chatViewModel.inputText.value)
+                                        conversationListViewModel.reloadFromCacheAsync()
+                                    }
+                                    conversationListViewModel.notifySessionFocus(sideId)
+                                    chatViewModel.prepareSession(
                                         cascadeId = sideId,
-                                        title = sideTitle,
-                                        isNew = false,
-                                        isUnread = false,
-                                        statusName = sideStatus.name
+                                        initialTitle = sideTitle,
+                                        isNewConversation = false,
+                                        workspaceName = wsName,
+                                        isUnread = sideConv?.isUnread ?: false,
+                                        conversationStatus = sideStatus,
+                                        draftProject = null,
+                                        lastModifiedTime = lastModifiedTime
                                     )
-                                )
+                                    conversationListViewModel.markConversationAsRead(sideId)
+                                    session.openSplitWithParent(
+                                        parent = SplitChatDestination(
+                                            cascadeId = parentId,
+                                            title = parentTitle,
+                                            isNew = false,
+                                            isUnread = false,
+                                            status = parentStatus
+                                        ),
+                                        child = SplitChatDestination(
+                                            cascadeId = sideId,
+                                            title = sideTitle,
+                                            isNew = false,
+                                            isUnread = sideConv?.isUnread ?: false,
+                                            status = sideStatus
+                                        )
+                                    )
+                                } else {
+                                    navController.navigate(
+                                        buildChatRoute(
+                                            cascadeId = parentId,
+                                            title = parentTitle,
+                                            isNew = false,
+                                            isUnread = false,
+                                            statusName = parentStatus.name
+                                        )
+                                    )
+
+                                    conversationListViewModel.notifySessionFocus(sideId)
+                                    chatViewModel.prepareSession(
+                                        cascadeId = sideId,
+                                        initialTitle = sideTitle,
+                                        isNewConversation = false,
+                                        workspaceName = wsName,
+                                        isUnread = sideConv?.isUnread ?: false,
+                                        conversationStatus = sideStatus,
+                                        draftProject = null,
+                                        lastModifiedTime = lastModifiedTime
+                                    )
+                                    conversationListViewModel.markConversationAsRead(sideId)
+                                    navController.navigate(
+                                        buildChatRoute(
+                                            cascadeId = sideId,
+                                            title = sideTitle,
+                                            isNew = false,
+                                            isUnread = false,
+                                            statusName = sideStatus.name
+                                        )
+                                    )
+                                }
                             }
-                        )
+
+                        if (!usesSplitLayout) {
+                            ConversationListScreen(
+                                viewModel = conversationListViewModel,
+                                onSelectConversation = handleSelectFromList,
+                                onNavigateToPair = handleUnpairFromList,
+                                onAddGateway = { launchScannerOrFallback() },
+                                dismissModalsTrigger = dismissModalsTrigger,
+                                openQuotaRequested = openQuotaRequested,
+                                onConsumeOpenQuota = { openQuotaRequestedFlow.value = false },
+                                openNewWorkspaceRequested = openNewWorkspaceRequested,
+                                onConsumeOpenNewWorkspace = { openNewWorkspaceRequestedFlow.value = false },
+                                onSelectSideQuestionFromSearch = handleSelectSideQuestion,
+                                externalListState = splitSidebarListState,
+                                onOpenSettingsExternal = openGlobalSettings
+                            )
+                        } else {
+                            val sidebarWidthDp = TabletSplitLayoutConfig.computeSidebarWidthDp(windowWidthDp)
+                            val splitColors = AntigravityTheme.colors
+                            val selectedSidebarId = splitDetailStack.top?.effectiveCascadeId
+                                ?.takeIf { conversationListViewModel.getConversation(it) != null }
+                                ?: splitDetailStack.root?.effectiveCascadeId
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(splitColors.background)
+                            ) {
+                                AnimatedVisibility(
+                                    visible = isSplitSidebarVisible,
+                                    enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
+                                    exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()
+                                ) {
+                                    Row(modifier = Modifier.fillMaxHeight()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(sidebarWidthDp.dp)
+                                                .fillMaxHeight()
+                                        ) {
+                                            ConversationListScreen(
+                                                viewModel = conversationListViewModel,
+                                                onSelectConversation = handleSelectFromList,
+                                                onNavigateToPair = handleUnpairFromList,
+                                                onAddGateway = { launchScannerOrFallback() },
+                                                dismissModalsTrigger = dismissModalsTrigger,
+                                                openQuotaRequested = openQuotaRequested,
+                                                onConsumeOpenQuota = { openQuotaRequestedFlow.value = false },
+                                                openNewWorkspaceRequested = openNewWorkspaceRequested,
+                                                onConsumeOpenNewWorkspace = { openNewWorkspaceRequestedFlow.value = false },
+                                                onSelectSideQuestionFromSearch = handleSelectSideQuestion,
+                                                isInSplitLayout = true,
+                                                selectedConversationId = selectedSidebarId,
+                                                externalListState = splitSidebarListState,
+                                                onOpenSettingsExternal = openGlobalSettings
+                                            )
+                                        }
+                                        VerticalDivider(
+                                            modifier = Modifier.fillMaxHeight(),
+                                            thickness = 0.6.dp,
+                                            color = splitColors.separator
+                                        )
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                ) {
+                                    val activeDetail = splitDetailStack.top
+                                    if (activeDetail == null) {
+                                        SplitDetailEmptyState(
+                                            isSidebarVisible = isSplitSidebarVisible,
+                                            onToggleSidebar = { session.toggleSplitSidebar() },
+                                            onNewConversation = {
+                                                conversationListViewModel.loadProjects()
+                                                showSplitNewConvSheetFlow.value = true
+                                            }
+                                        )
+                                    } else {
+                                        key(activeDetail.cascadeId) {
+                                            ChatScreen(
+                                                cascadeId = activeDetail.cascadeId,
+                                                initialTitle = activeDetail.title,
+                                                isNewConversation = activeDetail.isNew,
+                                                isUnreadOnEntry = activeDetail.isUnread,
+                                                initialStatus = activeDetail.status,
+                                                viewModel = chatViewModel,
+                                                isSplitDetail = !splitDetailStack.canPopInsideDetail,
+                                                isSidebarVisible = isSplitSidebarVisible,
+                                                onToggleSidebar = { session.toggleSplitSidebar() },
+                                                onCascadeIdPromoted = { oldId, newId, newTitle ->
+                                                    session.promoteSplitCascade(oldId, newId, newTitle)
+                                                },
+                                                onNavigateBack = {
+                                                    if (session.splitDetailStack.value.canPopInsideDetail) {
+                                                        session.popSplitInsideDetail()
+                                                        conversationListViewModel.reloadFromCacheAsync()
+                                                    }
+                                                },
+                                                onOpenSubagent = { sub ->
+                                                    val cleanId = sub.conversationId.trim()
+                                                    if (cleanId.isNotEmpty()) {
+                                                        val subTitle = sub.displayName.ifBlank { "会话详情".loc }
+                                                        val subStatus = if (sub.isRunning) ConversationStatus.RUNNING else ConversationStatus.IDLE
+                                                        session.pushSplitDetail(
+                                                            SplitChatDestination(
+                                                                cascadeId = cleanId,
+                                                                title = subTitle,
+                                                                isNew = false,
+                                                                isUnread = false,
+                                                                status = subStatus
+                                                            )
+                                                        )
+                                                    }
+                                                },
+                                                onOpenConversation = { targetId, targetTitle ->
+                                                    val cleanId = targetId.trim()
+                                                    if (cleanId.isNotEmpty() && !activeDetail.matches(cleanId)) {
+                                                        val existing = conversationListViewModel.getConversation(cleanId)
+                                                        val resolvedTitle = targetTitle.ifBlank { existing?.displayTitle ?: "会话详情".loc }
+                                                        val resolvedWs = existing?.workspaceName ?: chatViewModel.uiState.value.workspaceName
+                                                        val resolvedStatus = existing?.status ?: ConversationStatus.IDLE
+                                                        chatViewModel.prepareSession(
+                                                            cascadeId = cleanId,
+                                                            initialTitle = resolvedTitle,
+                                                            isNewConversation = false,
+                                                            workspaceName = resolvedWs,
+                                                            isUnread = false,
+                                                            conversationStatus = resolvedStatus,
+                                                            draftProject = null,
+                                                            lastModifiedTime = existing?.lastModifiedTime,
+                                                            isScheduledTask = existing?.isScheduledTask == true
+                                                        )
+                                                        if (conversationListViewModel.isConversationDeleted(activeDetail.effectiveCascadeId)) {
+                                                            session.removeSplitCascade(activeDetail.effectiveCascadeId)
+                                                        }
+                                                        session.pushSplitDetail(
+                                                            SplitChatDestination(
+                                                                cascadeId = cleanId,
+                                                                title = resolvedTitle,
+                                                                isNew = false,
+                                                                isUnread = false,
+                                                                status = resolvedStatus
+                                                            )
+                                                        )
+                                                    }
+                                                },
+                                                onStartNewSession = {
+                                                    val currentWs = chatViewModel.uiState.value.workspaceName
+                                                    val project = conversationListViewModel.projects.value.firstOrNull {
+                                                        !it.isPureChat && (it.name == currentWs || it.displayName == currentWs)
+                                                    } ?: com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT
+                                                    val draft = conversationListViewModel.createLocalDraftSession(project)
+                                                    val draftTitle = if (project.isPureChat) "新对话".loc else project.displayName
+                                                    openSplitRootConversation(
+                                                        cascadeId = draft.id,
+                                                        title = draftTitle,
+                                                        isNew = true,
+                                                        isUnread = false,
+                                                        status = ConversationStatus.IDLE,
+                                                        lastModifiedTime = null
+                                                    )
+                                                },
+                                                onCreateAutomationWithPrompt = {
+                                                    val automationCmd = com.antigravity.mobile.data.model.SlashCommandOption(
+                                                        name = "automation",
+                                                        title = "automation",
+                                                        description = "交互式创建定时自动化任务".loc,
+                                                        icon = "schedule",
+                                                        kind = "skill"
+                                                    )
+                                                    val draft = conversationListViewModel.createLocalDraftSession(
+                                                        project = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT,
+                                                        draftText = "引导我创建一个定时自动化任务".loc,
+                                                        draftSlashCommands = listOf(automationCmd)
+                                                    )
+                                                    openSplitRootConversation(
+                                                        cascadeId = draft.id,
+                                                        title = "新对话".loc,
+                                                        isNew = true,
+                                                        isUnread = false,
+                                                        status = ConversationStatus.IDLE,
+                                                        lastModifiedTime = null
+                                                    )
+                                                },
+                                                onOpenAccountQuota = { tab ->
+                                                    chatQuotaSheetTab = tab
+                                                    conversationListViewModel.loadQuotas()
+                                                    if (tab == 1) {
+                                                        conversationListViewModel.loadTokenHistory(false)
+                                                    }
+                                                },
+                                                onSwitchDraftWorkspace = {
+                                                    showChatWorkspaceSwitcher = true
+                                                    conversationListViewModel.loadProjects()
+                                                },
+                                                onOpenSettings = {
+                                                    openGlobalSettings(false, null)
+                                                },
+                                                onPrefetchTokenHistory = {
+                                                    conversationListViewModel.loadTokenHistory(false)
+                                                },
+                                                dismissModalsTrigger = dismissModalsTrigger,
+                                                initialLaunchAction = pendingChatLaunchActions[activeDetail.cascadeId]
+                                                    ?: pendingChatLaunchActions[activeDetail.effectiveCascadeId],
+                                                onConsumeInitialLaunchAction = {
+                                                    val keysToDrop = listOf(activeDetail.cascadeId, activeDetail.effectiveCascadeId)
+                                                        .filter { pendingChatLaunchActionsFlow.value.containsKey(it) }
+                                                    if (keysToDrop.isNotEmpty()) {
+                                                        pendingChatLaunchActionsFlow.value = pendingChatLaunchActionsFlow.value - keysToDrop.toSet()
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         }
                     }
 
@@ -772,7 +1141,7 @@ class MainActivity : ComponentActivity() {
                                 conversationListViewModel.loadProjects()
                             },
                             onOpenSettings = {
-                                showChatSettingsSheet = true
+                                openGlobalSettings(false, null)
                             },
                             onPrefetchTokenHistory = {
                                 conversationListViewModel.loadTokenHistory(false)
@@ -841,10 +1210,36 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                if (showChatSettingsSheet) {
+                if (showSplitNewConvSheet) {
+                    val projects by conversationListViewModel.projects.collectAsState()
+                    val isLoadingProjects by conversationListViewModel.isLoadingProjects.collectAsState()
+                    val projectsError by conversationListViewModel.projectsError.collectAsState()
+                    com.antigravity.mobile.ui.components.NewConversationSheet(
+                        projects = projects,
+                        isLoading = isLoadingProjects,
+                        errorMessage = projectsError,
+                        onRefreshProjects = { conversationListViewModel.loadProjects() },
+                        onSelectProject = { project ->
+                            showSplitNewConvSheetFlow.value = false
+                            val draft = conversationListViewModel.createLocalDraftSession(project)
+                            val title = if (project.isPureChat) "新对话".loc else project.displayName
+                            openSplitRootConversation(
+                                cascadeId = draft.id,
+                                title = title,
+                                isNew = true,
+                                isUnread = false,
+                                status = ConversationStatus.IDLE,
+                                lastModifiedTime = null
+                            )
+                        },
+                        onDismiss = { showSplitNewConvSheetFlow.value = false }
+                    )
+                }
+
+                if (showGlobalSettingsSheet) {
                     val chatLinkSnapshot by conversationListViewModel.linkSnapshot.collectAsState()
-                    androidx.compose.foundation.layout.Box(
-                        modifier = androidx.compose.ui.Modifier
+                    Box(
+                        modifier = Modifier
                             .fillMaxSize()
                             .zIndex(900f)
                     ) {
@@ -855,8 +1250,12 @@ class MainActivity : ComponentActivity() {
                             onReconnectEvents = { conversationListViewModel.reconnectEvents() },
                             onRunLinkProbe = { conversationListViewModel.runLinkProbe() },
                             onThemeModeChange = { prefs.themeMode = it },
+                            openHostUpdatesDirectly = globalSettingsOpenHostUpdates,
+                            initialHostUpdatesProfileId = globalSettingsHostUpdatesProfileId,
                             onCreateAutomationWithPrompt = {
-                                showChatSettingsSheet = false
+                                showGlobalSettingsSheet = false
+                                globalSettingsOpenHostUpdates = false
+                                globalSettingsHostUpdatesProfileId = null
                                 val automationCmd = com.antigravity.mobile.data.model.SlashCommandOption(
                                     name = "automation",
                                     title = "automation",
@@ -870,59 +1269,87 @@ class MainActivity : ComponentActivity() {
                                     draftSlashCommands = listOf(automationCmd)
                                 )
                                 val draftTitle = "新对话".loc
-                                chatViewModel.prepareSession(
-                                    cascadeId = draft.id,
-                                    initialTitle = draftTitle,
-                                    isNewConversation = true,
-                                    workspaceName = "Chat",
-                                    isUnread = false,
-                                    conversationStatus = ConversationStatus.IDLE,
-                                    draftProject = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT,
-                                    lastModifiedTime = null
-                                )
-                                navController.navigate(
-                                    buildChatRoute(
+                                if (usesSplitLayout) {
+                                    openSplitRootConversation(
                                         cascadeId = draft.id,
                                         title = draftTitle,
                                         isNew = true,
                                         isUnread = false,
-                                        statusName = "IDLE"
+                                        status = ConversationStatus.IDLE,
+                                        lastModifiedTime = null
                                     )
-                                ) {
-                                    popUpTo("conversations")
+                                } else {
+                                    chatViewModel.prepareSession(
+                                        cascadeId = draft.id,
+                                        initialTitle = draftTitle,
+                                        isNewConversation = true,
+                                        workspaceName = "Chat",
+                                        isUnread = false,
+                                        conversationStatus = ConversationStatus.IDLE,
+                                        draftProject = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT,
+                                        lastModifiedTime = null
+                                    )
+                                    navController.navigate(
+                                        buildChatRoute(
+                                            cascadeId = draft.id,
+                                            title = draftTitle,
+                                            isNew = true,
+                                            isUnread = false,
+                                            statusName = "IDLE"
+                                        )
+                                    ) {
+                                        popUpTo("conversations")
+                                    }
                                 }
                             },
                             onHandoffGatewayUpgradeToAgent = { promptText ->
-                                showChatSettingsSheet = false
+                                showGlobalSettingsSheet = false
+                                globalSettingsOpenHostUpdates = false
+                                globalSettingsHostUpdatesProfileId = null
                                 val draft = conversationListViewModel.createLocalDraftSession(
                                     project = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT,
                                     draftText = promptText
                                 )
                                 val draftTitle = "新对话".loc
-                                chatViewModel.prepareSession(
-                                    cascadeId = draft.id,
-                                    initialTitle = draftTitle,
-                                    isNewConversation = true,
-                                    workspaceName = "Chat",
-                                    isUnread = false,
-                                    conversationStatus = ConversationStatus.IDLE,
-                                    draftProject = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT,
-                                    lastModifiedTime = null
-                                )
-                                navController.navigate(
-                                    buildChatRoute(
+                                if (usesSplitLayout) {
+                                    openSplitRootConversation(
                                         cascadeId = draft.id,
                                         title = draftTitle,
                                         isNew = true,
                                         isUnread = false,
-                                        statusName = "IDLE"
+                                        status = ConversationStatus.IDLE,
+                                        lastModifiedTime = null
                                     )
-                                ) {
-                                    popUpTo("conversations")
+                                } else {
+                                    chatViewModel.prepareSession(
+                                        cascadeId = draft.id,
+                                        initialTitle = draftTitle,
+                                        isNewConversation = true,
+                                        workspaceName = "Chat",
+                                        isUnread = false,
+                                        conversationStatus = ConversationStatus.IDLE,
+                                        draftProject = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT,
+                                        lastModifiedTime = null
+                                    )
+                                    navController.navigate(
+                                        buildChatRoute(
+                                            cascadeId = draft.id,
+                                            title = draftTitle,
+                                            isNew = true,
+                                            isUnread = false,
+                                            statusName = "IDLE"
+                                        )
+                                    ) {
+                                        popUpTo("conversations")
+                                    }
                                 }
                             },
                             onUnpair = {
-                                showChatSettingsSheet = false
+                                showGlobalSettingsSheet = false
+                                globalSettingsOpenHostUpdates = false
+                                globalSettingsHostUpdatesProfileId = null
+                                session.clearSplitDetail()
+                                session.setSplitSidebarVisible(true)
                                 wsClient.disconnect(intentional = true)
                                 pairingViewModel.resetState()
                                 conversationListViewModel.unpairActiveGateway {
@@ -932,10 +1359,16 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onAddGateway = {
-                                showChatSettingsSheet = false
+                                showGlobalSettingsSheet = false
+                                globalSettingsOpenHostUpdates = false
+                                globalSettingsHostUpdatesProfileId = null
                                 launchScannerOrFallback()
                             },
-                            onDismiss = { showChatSettingsSheet = false },
+                            onDismiss = {
+                                showGlobalSettingsSheet = false
+                                globalSettingsOpenHostUpdates = false
+                                globalSettingsHostUpdatesProfileId = null
+                            },
                             onLoadModels = { conversationListViewModel.loadModelCatalog(force = true) },
                             onSaveFavoriteModels = { f1, f2 -> conversationListViewModel.saveFavoriteModels(f1, f2) },
                             onSaveOrchestratorExecutorModel = { id -> conversationListViewModel.saveOrchestratorExecutorModel(id) }
@@ -1167,9 +1600,10 @@ class MainActivity : ComponentActivity() {
         val projects by conversationListViewModel.projects.collectAsState()
         val chatState by chatViewModel.uiState.collectAsState()
         val backStack by navController.currentBackStackEntryAsState()
+        val splitStack by session.splitDetailStack.collectAsState()
         val route = backStack?.destination?.route
         if ((files.isEmpty() && sharedText.isNullOrBlank()) || !prefs.isPaired()) return
-        val inChat = route?.startsWith("chat/") == true
+        val inChat = route?.startsWith("chat/") == true || (isSplitLayoutActive && splitStack.isNotEmpty)
 
         if (sheetVisible) {
             ShareTargetSheet(
@@ -1233,6 +1667,79 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun isChatCurrentlyVisible(): Boolean {
+        val onChatNavRoute = activeNavController?.currentDestination?.route?.startsWith("chat/") == true
+        val hasSplitDetail = isSplitLayoutActive && ::session.isInitialized && session.splitDetailStack.value.isNotEmpty
+        return onChatNavRoute || hasSplitDetail
+    }
+
+    private fun extractNavChatDestination(entry: androidx.navigation.NavBackStackEntry?): SplitChatDestination? {
+        if (entry?.destination?.route?.startsWith("chat/") != true) return null
+        val rawCid = entry.arguments?.getString("cascadeId").orEmpty()
+        if (rawCid.isBlank()) return null
+        val title = entry.arguments?.getString("title").orEmpty()
+        val isNew = entry.arguments?.getBoolean("isNew") ?: false
+        val isUnread = entry.arguments?.getBoolean("isUnread") ?: false
+        val statusRaw = entry.arguments?.getString("status").orEmpty()
+        val status = try {
+            if (statusRaw.isNotBlank()) ConversationStatus.valueOf(statusRaw) else ConversationStatus.IDLE
+        } catch (_: Exception) {
+            ConversationStatus.IDLE
+        }
+        return SplitChatDestination(
+            cascadeId = rawCid,
+            title = title,
+            isNew = isNew,
+            isUnread = isUnread,
+            status = status
+        )
+    }
+
+    private fun openSplitRootConversation(
+        cascadeId: String,
+        title: String,
+        isNew: Boolean,
+        isUnread: Boolean,
+        status: ConversationStatus,
+        lastModifiedTime: String?
+    ) {
+        val currentTop = session.splitDetailStack.value.top
+        if (currentTop != null && currentTop.matches(cascadeId)) {
+            conversationListViewModel.markConversationAsRead(cascadeId)
+            return
+        }
+        if (currentTop != null) {
+            chatViewModel.handleBack(currentTop.effectiveCascadeId, chatViewModel.inputText.value)
+            conversationListViewModel.reloadFromCacheAsync()
+        }
+        conversationListViewModel.clearReturnedConversation()
+        conversationListViewModel.notifySessionFocus(cascadeId)
+        val wsName = conversationListViewModel.getWorkspaceName(cascadeId)
+        val draftProject = conversationListViewModel.getDraftProject(cascadeId)
+        val convScheduled = conversationListViewModel.getConversation(cascadeId)?.isScheduledTask == true
+        chatViewModel.prepareSession(
+            cascadeId = cascadeId,
+            initialTitle = title,
+            isNewConversation = isNew,
+            workspaceName = wsName,
+            isUnread = isUnread,
+            conversationStatus = status,
+            draftProject = draftProject,
+            lastModifiedTime = lastModifiedTime,
+            isScheduledTask = convScheduled
+        )
+        conversationListViewModel.markConversationAsRead(cascadeId)
+        session.selectSplitRoot(
+            SplitChatDestination(
+                cascadeId = cascadeId,
+                title = title,
+                isNew = isNew,
+                isUnread = isUnread,
+                status = status
+            )
+        )
+    }
+
     /** Opens a conversation (leaving any chat that is currently open) and drops the staged files into its input bar. */
     private fun openChatForShare(
         cascadeId: String,
@@ -1245,34 +1752,45 @@ class MainActivity : ComponentActivity() {
         val uris = ShareInbox.deliverableUris(this)
         val pendingText = ShareInbox.sharedText.value
         if (uris.isEmpty() && pendingText.isNullOrBlank()) return
-        if (navController.currentDestination?.route?.startsWith("chat/") == true) {
-            navController.popBackStack("conversations", false)
-        }
-        conversationListViewModel.notifySessionFocus(cascadeId)
-        chatViewModel.prepareSession(
-            cascadeId = cascadeId,
-            initialTitle = title,
-            isNewConversation = isNew,
-            workspaceName = conversationListViewModel.getWorkspaceName(cascadeId),
-            isUnread = false,
-            conversationStatus = status,
-            draftProject = conversationListViewModel.getDraftProject(cascadeId),
-            lastModifiedTime = lastModifiedTime
-        )
-        conversationListViewModel.markConversationAsRead(cascadeId)
-        try {
-            navController.navigate(
-                buildChatRoute(
-                    cascadeId = cascadeId,
-                    title = title,
-                    isNew = isNew,
-                    isUnread = false,
-                    statusName = status.name
-                )
+        if (isSplitLayoutActive) {
+            openSplitRootConversation(
+                cascadeId = cascadeId,
+                title = title,
+                isNew = isNew,
+                isUnread = false,
+                status = status,
+                lastModifiedTime = lastModifiedTime
             )
-        } catch (e: Exception) {
-            Log.w("MainActivity", "Failed to open $cascadeId for shared files: ${e.message}")
-            return
+        } else {
+            if (navController.currentDestination?.route?.startsWith("chat/") == true) {
+                navController.popBackStack("conversations", false)
+            }
+            conversationListViewModel.notifySessionFocus(cascadeId)
+            chatViewModel.prepareSession(
+                cascadeId = cascadeId,
+                initialTitle = title,
+                isNewConversation = isNew,
+                workspaceName = conversationListViewModel.getWorkspaceName(cascadeId),
+                isUnread = false,
+                conversationStatus = status,
+                draftProject = conversationListViewModel.getDraftProject(cascadeId),
+                lastModifiedTime = lastModifiedTime
+            )
+            conversationListViewModel.markConversationAsRead(cascadeId)
+            try {
+                navController.navigate(
+                    buildChatRoute(
+                        cascadeId = cascadeId,
+                        title = title,
+                        isNew = isNew,
+                        isUnread = false,
+                        statusName = status.name
+                    )
+                )
+            } catch (e: Exception) {
+                Log.w("MainActivity", "Failed to open $cascadeId for shared files: ${e.message}")
+                return
+            }
         }
         if (uris.isNotEmpty() || !pendingText.isNullOrBlank()) {
             draftSyncManager.onLocalShareDelivery(cascadeId)
@@ -1425,6 +1943,9 @@ class MainActivity : ComponentActivity() {
             if (host == "conversations" || host == "home") {
                 switchGatewayIfNeeded(gwParam)
                 dismissAllModals()
+                if (isSplitLayoutActive && ::session.isInitialized) {
+                    session.setSplitSidebarVisible(true)
+                }
                 val navController = activeNavController
                 if (navController?.currentDestination?.route?.startsWith("chat/") == true) {
                     if (::chatViewModel.isInitialized) {
@@ -1499,6 +2020,20 @@ class MainActivity : ComponentActivity() {
         val project = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT
         val draft = conversationListViewModel.createLocalDraftSession(project)
         val draftTitle = "新对话".loc
+        if (launchAction != null) {
+            pendingChatLaunchActionsFlow.value = pendingChatLaunchActionsFlow.value + (draft.id to launchAction)
+        }
+        if (isSplitLayoutActive) {
+            openSplitRootConversation(
+                cascadeId = draft.id,
+                title = draftTitle,
+                isNew = true,
+                isUnread = false,
+                status = ConversationStatus.IDLE,
+                lastModifiedTime = null
+            )
+            return
+        }
         conversationListViewModel.clearReturnedConversation()
         conversationListViewModel.notifySessionFocus(draft.id)
         chatViewModel.prepareSession(
@@ -1511,9 +2046,6 @@ class MainActivity : ComponentActivity() {
             draftProject = project,
             lastModifiedTime = null
         )
-        if (launchAction != null) {
-            pendingChatLaunchActionsFlow.value = pendingChatLaunchActionsFlow.value + (draft.id to launchAction)
-        }
         try {
             navController.navigate(
                 buildChatRoute(
@@ -1542,6 +2074,11 @@ class MainActivity : ComponentActivity() {
         showAddGatewayManualSheetFlow.value = false
         showQuickActionUnpairedAlertFlow.value = false
         pendingDeepLinkPairFlow.value = null
+        if (isSplitLayoutActive) {
+            conversationListViewModel.loadProjects()
+            showSplitNewConvSheetFlow.value = true
+            return
+        }
         if (navController.currentDestination?.route?.startsWith("chat/") == true) {
             dismissModalsTriggerFlow.value = dismissModalsTriggerFlow.value + 1
             if (::chatViewModel.isInitialized) {
@@ -1625,6 +2162,9 @@ class MainActivity : ComponentActivity() {
             return
         }
         ShareInbox.hideSheet()
+        if (isSplitLayoutActive && ::session.isInitialized && !session.splitSidebarVisible.value) {
+            session.setSplitSidebarVisible(true)
+        }
         if (navController.currentDestination?.route?.startsWith("chat/") == true) {
             dismissModalsTriggerFlow.value = dismissModalsTriggerFlow.value + 1
             if (::chatViewModel.isInitialized) {
@@ -1643,6 +2183,27 @@ class MainActivity : ComponentActivity() {
         }
 
         dismissAllModals()
+
+        if (isSplitLayoutActive) {
+            val currentTop = session.splitDetailStack.value.top
+            if (currentTop != null && currentTop.matches(cascadeId)) {
+                conversationListViewModel.markConversationAsRead(cascadeId)
+                chatViewModel.refresh()
+                return
+            }
+            val existing = conversationListViewModel.getConversation(cascadeId)
+            val title = existing?.title?.takeIf { it.isNotBlank() } ?: "会话".loc
+            val status = existing?.status ?: ConversationStatus.RUNNING
+            openSplitRootConversation(
+                cascadeId = cascadeId,
+                title = title,
+                isNew = false,
+                isUnread = false,
+                status = status,
+                lastModifiedTime = existing?.lastModifiedTime
+            )
+            return
+        }
 
         val currentRoute = navController.currentDestination?.route
         val currentCascadeId = navController.currentBackStackEntry?.arguments?.getString("cascadeId")
@@ -1723,7 +2284,7 @@ class MainActivity : ComponentActivity() {
             connectionManager.setAppForeground(true, prefs)
         }
         if (::chatViewModel.isInitialized) {
-            val onChatRoute = activeNavController?.currentDestination?.route?.startsWith("chat/") == true
+            val onChatRoute = isChatCurrentlyVisible()
             if (onChatRoute) {
                 if (chatViewModel.isAppInBackground) {
                     chatViewModel.handleAppForegrounded()
@@ -1781,7 +2342,7 @@ class MainActivity : ComponentActivity() {
             connectionManager.setAppForeground(false)
         }
         if (::chatViewModel.isInitialized && !isChangingConfigurations) {
-            val onChatRoute = activeNavController?.currentDestination?.route?.startsWith("chat/") == true
+            val onChatRoute = isChatCurrentlyVisible()
             if (onChatRoute) {
                 chatViewModel.handleAppBackgrounded()
             } else {
@@ -1874,6 +2435,53 @@ internal class MainSessionViewModel(
             pruneRollingCache(prefs.cacheRetentionDays)
         }
     val liveActivityManager: com.antigravity.mobile.data.service.LiveActivityNotificationManager?
+
+    /** Activity-session scoped tablet two-pane detail stack & sidebar visibility (survives rotation). */
+    val splitDetailStack = MutableStateFlow(SplitDetailStack.EMPTY)
+    val splitSidebarVisible = MutableStateFlow(true)
+
+    fun selectSplitRoot(destination: SplitChatDestination) {
+        splitDetailStack.value = splitDetailStack.value.selectRoot(destination)
+    }
+
+    fun pushSplitDetail(destination: SplitChatDestination) {
+        splitDetailStack.value = splitDetailStack.value.push(destination)
+    }
+
+    fun openSplitWithParent(parent: SplitChatDestination, child: SplitChatDestination) {
+        splitDetailStack.value = splitDetailStack.value.openWithParent(parent, child)
+    }
+
+    fun popSplitInsideDetail() {
+        splitDetailStack.value = splitDetailStack.value.popInsideDetail()
+    }
+
+    fun removeSplitCascade(cascadeId: String): Boolean {
+        val beforeTop = splitDetailStack.value.top
+        val updated = splitDetailStack.value.removeCascade(cascadeId)
+        splitDetailStack.value = updated
+        return beforeTop != null && beforeTop.matches(cascadeId)
+    }
+
+    fun promoteSplitCascade(oldDraftId: String, newCascadeId: String, newTitle: String? = null) {
+        splitDetailStack.value = splitDetailStack.value.promoteCascadeId(oldDraftId, newCascadeId, newTitle)
+    }
+
+    fun replaceSplitStack(entries: List<SplitChatDestination>) {
+        splitDetailStack.value = SplitDetailStack(entries)
+    }
+
+    fun clearSplitDetail() {
+        splitDetailStack.value = SplitDetailStack.EMPTY
+    }
+
+    fun toggleSplitSidebar() {
+        splitSidebarVisible.value = !splitSidebarVisible.value
+    }
+
+    fun setSplitSidebarVisible(visible: Boolean) {
+        splitSidebarVisible.value = visible
+    }
 
     init {
         gatewayProfileStore.attachRuntimeDependencies(

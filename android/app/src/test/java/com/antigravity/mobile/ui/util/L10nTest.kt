@@ -2680,18 +2680,26 @@ class L10nTest {
                 assertEquals("Settings", "设置".loc)
             }
 
-            // Updated Appearance & Interface footer (without Language option) must be translated in all 20 locales.
-            val footerKey = "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。"
+            // Updated Appearance & Interface footer (without Language option) and tablet split-layout keys must be translated in all 20 locales.
+            val appearanceAndSplitKeys = listOf(
+                "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。",
+                "大屏双栏布局",
+                "平板或宽屏下自动左右分栏，左侧常驻会话列表，右侧显示聊天工作区。",
+                "展开侧边栏",
+                "收起侧边栏"
+            )
             val cjkRegex = Regex("[\\u4E00-\\u9FFF]")
             for ((locale, expectedLang) in supportedCases.distinctBy { it.second }) {
                 Locale.setDefault(locale)
-                val localized = footerKey.loc
-                assertTrue("Footer translation must be non-blank for $expectedLang", localized.isNotBlank())
-                if (expectedLang != L10n.AppLang.ZH) {
-                    assertNotEquals("Footer must be localized for $expectedLang", footerKey, localized)
-                }
-                if (expectedLang != L10n.AppLang.ZH && expectedLang != L10n.AppLang.ZH_HANT && expectedLang != L10n.AppLang.JA) {
-                    assertFalse("Footer must not leak CJK for $expectedLang -> $localized", cjkRegex.containsMatchIn(localized))
+                for (key in appearanceAndSplitKeys) {
+                    val localized = key.loc
+                    assertTrue("Translation must be non-blank for $expectedLang/$key", localized.isNotBlank())
+                    if (expectedLang != L10n.AppLang.ZH) {
+                        assertNotEquals("Key must be localized for $expectedLang/$key", key, localized)
+                    }
+                    if (expectedLang != L10n.AppLang.ZH && expectedLang != L10n.AppLang.ZH_HANT && expectedLang != L10n.AppLang.JA) {
+                        assertFalse("Translation must not leak CJK for $expectedLang/$key -> $localized", cjkRegex.containsMatchIn(localized))
+                    }
                 }
             }
         } finally {

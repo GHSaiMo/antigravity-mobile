@@ -3305,5 +3305,9 @@
   "插件已更新": "Đã cập nhật plugin",
   "更新失败": "Cập nhật thất bại",
   "已忽略此更新": "Đã bỏ qua bản cập nhật",
-  "引用到对话": "Thêm vào trò chuyện"
+  "引用到对话": "Thêm vào trò chuyện",
+  "大屏双栏布局": "Bố cục hai cột màn hình lớn",
+  "平板或宽屏下自动左右分栏，左侧常驻会话列表，右侧显示聊天工作区。": "Tự động chia hai cột trên máy tính bảng và màn hình rộng, với danh sách hội thoại bên trái và khung trò chuyện bên phải.",
+  "展开侧边栏": "Hiện thanh bên",
+  "收起侧边栏": "Ẩn thanh bên"
 }

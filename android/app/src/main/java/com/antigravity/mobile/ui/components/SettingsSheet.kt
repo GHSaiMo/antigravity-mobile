@@ -546,14 +546,16 @@ fun SettingsSheet(
     ) {
         val heightPx = constraints.maxHeight.toFloat()
 
-        // Full-screen touch-absorbing scrim; tapping the exposed topGap strip closes Settings cleanly.
+        // Full-screen touch-absorbing scrim; tapping the exposed topGap strip (or side margins on tablet) closes Settings cleanly.
+        val isWideSettingsViewport = maxWidth >= 700.dp
+        val maxScrimAlpha = if (isWideSettingsViewport) 0.56f else 0.36f
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Color.Black.copy(
-                        alpha = (0.36f * openProgress.value * (1f - dismissPreviewProgress.value * 0.4f))
-                            .coerceIn(0f, 0.36f)
+                        alpha = (maxScrimAlpha * openProgress.value * (1f - dismissPreviewProgress.value * 0.4f))
+                            .coerceIn(0f, maxScrimAlpha)
                     )
                 )
                 .clickable(
@@ -564,10 +566,20 @@ fun SettingsSheet(
         )
 
         // In-window TallSheet card: zero AnchoredDraggableState / zero nested-scroll collapse.
+        val sheetShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .fillMaxSize()
+                .then(
+                    if (isWideSettingsViewport) {
+                        Modifier
+                            .widthIn(max = 680.dp)
+                            .fillMaxHeight()
+                            .fillMaxWidth()
+                    } else {
+                        Modifier.fillMaxSize()
+                    }
+                )
                 .padding(top = topGap)
                 .graphicsLayer {
                     val slideY = heightPx * (1f - openProgress.value) +
@@ -577,7 +589,14 @@ fun SettingsSheet(
                     scaleX = s
                     scaleY = s
                 }
-                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .clip(sheetShape)
+                .then(
+                    if (isWideSettingsViewport) {
+                        Modifier.border(0.8.dp, colors.border, sheetShape)
+                    } else {
+                        Modifier
+                    }
+                )
                 .background(colors.background)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -3263,6 +3282,13 @@ private fun MainSettingsContent(
         val messageDeliveryStrategy by prefs.messageDeliveryStrategyFlow.collectAsState()
         val confirmBeforeStop by prefs.confirmBeforeStopFlow.collectAsState()
         val currentFontScale by prefs.fontSizeScaleFlow.collectAsState()
+        val tabletSplitLayoutEnabled by prefs.tabletSplitLayoutEnabledFlow.collectAsState()
+        val settingsConfig = LocalConfiguration.current
+        val showTabletSplitLayoutToggle = com.antigravity.mobile.ui.screen.TabletSplitLayoutConfig.shouldShowSplitLayoutSetting(
+            screenWidthDp = settingsConfig.screenWidthDp,
+            screenHeightDp = settingsConfig.screenHeightDp,
+            currentlyEnabled = tabletSplitLayoutEnabled
+        )
 
         val homeListSummary = remember(
             groupConversationsByWorkspace,
@@ -3461,6 +3487,19 @@ private fun MainSettingsContent(
                             modifier = Modifier.size(18.dp)
                         )
                     }
+                }
+                if (showTabletSplitLayoutToggle) {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    CompactSubpageToggleRow(
+                        title = "大屏双栏布局".loc,
+                        subtitle = "平板或宽屏下自动左右分栏，左侧常驻会话列表，右侧显示聊天工作区。".loc,
+                        checked = tabletSplitLayoutEnabled,
+                        enabled = true,
+                        onCheckedChange = {
+                            haptic.light()
+                            prefs.tabletSplitLayoutEnabled = it
+                        }
+                    )
                 }
             }
         }

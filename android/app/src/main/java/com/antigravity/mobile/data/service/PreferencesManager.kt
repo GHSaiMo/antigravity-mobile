@@ -747,6 +747,17 @@ class PreferencesManager internal constructor(
     private val _showHomeStatusFilterBarFlow = MutableStateFlow(showHomeStatusFilterBar)
     val showHomeStatusFilterBarFlow: StateFlow<Boolean> = _showHomeStatusFilterBarFlow.asStateFlow()
 
+    /** 平板/宽屏：大屏左右双栏分屏布局（设备本地，默认开启；关闭后大屏也保持单栏导航） */
+    var tabletSplitLayoutEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TABLET_SPLIT_LAYOUT_ENABLED, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_TABLET_SPLIT_LAYOUT_ENABLED, value).apply()
+            _tabletSplitLayoutEnabledFlow.value = value
+        }
+
+    private val _tabletSplitLayoutEnabledFlow = MutableStateFlow(tabletSplitLayoutEnabled)
+    val tabletSplitLayoutEnabledFlow: StateFlow<Boolean> = _tabletSplitLayoutEnabledFlow.asStateFlow()
+
     /** 本地历史对话与媒体缓存保留天数（默认 2 天，按时间自动滚动清理） */
     var cacheRetentionDays: Int
         get() = prefs.getInt(KEY_CACHE_RETENTION_DAYS, 2).coerceIn(1, 30)
@@ -2828,6 +2839,7 @@ class PreferencesManager internal constructor(
         _groupByWorkspaceFlow.value = true
         _groupConversationsByWorkspaceFlow.value = false
         _showHomeStatusFilterBarFlow.value = false
+        _tabletSplitLayoutEnabledFlow.value = true
         _showConversationBranchBadgeFlow.value = false
         _showActiveHostAsHomeTitleFlow.value = false
         _taskAssistModeFlow.value = TaskAssistMode.TOP_BAR
@@ -3080,6 +3092,7 @@ class PreferencesManager internal constructor(
         private const val KEY_IS_DEMO_MODE = "is_demo_mode"
         private const val KEY_CACHE_RETENTION_DAYS = "cache_retention_days_v1"
         private const val KEY_MEDIA_CACHE_MAX_MB = "media_cache_max_mb_v1"
+        private const val KEY_TABLET_SPLIT_LAYOUT_ENABLED = "tablet_split_layout_enabled"
         private const val MAX_MEM_DRAFT_IMAGES_KB = 16 * 1024
         private val SAFE_DRAFT_DIR_KEY_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
         private val DRAFT_IMG_INDEX_REGEX = Regex("^draft_(\\d+)\\.png$")
