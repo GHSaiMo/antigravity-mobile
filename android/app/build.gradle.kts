@@ -60,7 +60,7 @@ android {
         applicationId = "com.antigravity.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 85
+        versionCode = 86
         versionName = "1.3.6-beta.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
