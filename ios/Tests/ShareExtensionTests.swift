@@ -35,6 +35,7 @@ private func runTest(_ name: String, _ body: () async throws -> Void) async {
     } else {
         print("FAIL: \(name)")
     }
+    fflush(stdout)
 }
 
 private func makeSampleZipData(tag: String = "wechat") -> Data {
@@ -809,6 +810,79 @@ struct ShareExtensionTestRunner {
             expect(result == .none, "parent-directory symlink into forbidden dir must be blocked, got \(result)")
             let writtenFiles = (try? FileManager.default.contentsOfDirectory(atPath: env.filesDir.path)) ?? []
             expect(writtenFiles.isEmpty, "no secret file copied via parent symlink")
+        }
+
+        // 25. REGRESSION: safeURL(from:) rejects uninitialized NSURL(dataRepresentation:) from binary zip bytes
+        // without crashing in URL._forceBridgeFromObjectiveC (`-[NSURL isFileReferenceURL]: object was not initialized`).
+        await runTest("25. safeURL rejects uninitialized NSURL from binary zip bytes without crashing") {
+            let zipBytes = makeSampleZipData(tag: "uninit-nsurl")
+            let badNSURL = NSURL(dataRepresentation: zipBytes, relativeTo: nil)
+            expect(SharePayloadExtractor.safeURL(from: badNSURL) == nil, "uninitialized NSURL must return nil safely")
+
+            let goodNSURL = NSURL(fileURLWithPath: "/tmp/valid_archive.zip")
+            let bridged = SharePayloadExtractor.safeURL(from: goodNSURL)
+            expect(bridged?.isFileURL == true && bridged?.lastPathComponent == "valid_archive.zip", "valid NSURL bridges cleanly: \(String(describing: bridged))")
+        }
+
+        // 26. REGRESSION: raw binary zip registered via registerDataRepresentation under public.file-url
+        // must bypass loadObject(ofClass: URL.self) and extract the zip bytes directly.
+        await runTest("26. Raw binary zip via public.file-url dataRepresentation succeeds without loadObject crash") {
+            let env = try makeTempSandbox()
+            defer { try? FileManager.default.removeItem(at: env.root) }
+
+            let zipBytes = makeSampleZipData(tag: "direct-fileurl-data-rep")
+            let provider = NSItemProvider()
+            provider.suggestedName = "二进制载荷.zip"
+            provider.registerDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier, visibility: .all) { completion in
+                completion(zipBytes, nil)
+                return nil
+            }
+
+            let diagnostics = SharePayloadExtractor.DiagnosticRecorder()
+            var idx = 0
+            let result = await SharePayloadExtractor.extractProvider(
+                provider,
+                filesDir: env.filesDir,
+                fileIndex: &idx,
+                canAddFile: true,
+                config: makeConfig(forbiddenDir: env.forbiddenDir),
+                diagnostics: diagnostics
+            )
+            guard case .file(let entry) = result else {
+                expect(false, "expected .file from public.file-url dataRepresentation, got \(result)")
+                return
+            }
+            expect(entry.originalName == "二进制载荷.zip", "filename preserved: \(entry.originalName)")
+            expect(try readStoredBytes(entry, in: env.filesDir) == zipBytes, "zip bytes match")
+            expect(diagnostics.events.contains("step4.itemURL=binary_data"), "recorded binary_data guard: \(diagnostics.events)")
+            expect(!diagnostics.events.contains(where: { $0.hasPrefix("step4.objURL") }), "must skip loadObject on binary_data: \(diagnostics.events)")
+        }
+
+        // 27. REGRESSION: 0-byte public.file-url fileRepresentation falling through Step 4 to Step 6 (public.url)
+        // must not crash in loadObject(ofClass: URL.self) and must return .none cleanly.
+        await runTest("27. Empty public.file-url fileRepresentation fallthrough to Step 6 returns .none safely") {
+            let env = try makeTempSandbox()
+            defer { try? FileManager.default.removeItem(at: env.root) }
+
+            let emptyFile = env.stagingDir.appendingPathComponent("empty_payload.zip")
+            try Data().write(to: emptyFile)
+
+            let provider = NSItemProvider()
+            provider.suggestedName = "empty_payload.zip"
+            provider.registerFileRepresentation(forTypeIdentifier: UTType.fileURL.identifier, fileOptions: [], visibility: .all) { completion in
+                completion(emptyFile, false, nil)
+                return nil
+            }
+
+            var idx = 0
+            let result = await SharePayloadExtractor.extractProvider(
+                provider,
+                filesDir: env.filesDir,
+                fileIndex: &idx,
+                canAddFile: true,
+                config: makeConfig(forbiddenDir: env.forbiddenDir)
+            )
+            expect(result == .none, "0-byte fileRepresentation should fall through cleanly to .none, got \(result)")
         }
 
         print("\nSummary: \(passedTests) passed, \(failedTests) failed")

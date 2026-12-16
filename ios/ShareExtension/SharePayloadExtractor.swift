@@ -195,13 +195,57 @@ nonisolated enum SharePayloadExtractor {
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             guard canAddFile else { return .none }
             var bestLocalURL: URL?
-            if let objURL = await loadURLViaLoadObject(
+            let itemOutcome = await loadURLItemOutcome(
                 provider: provider,
+                typeIdentifier: UTType.fileURL.identifier,
                 expectsFileURL: true,
                 diagnostics: diagnostics
-            ) {
+            )
+            var shouldTryLoadObject = false
+            switch itemOutcome {
+            case .url(let itemURL, let wasDirectURLObject):
+                diagnostics?.record("step4.itemURL direct=\(wasDirectURLObject) ext=\(itemURL.pathExtension.lowercased())")
+                bestLocalURL = itemURL
+                if let entry = copyLocalFileURL(
+                    itemURL,
+                    suggestedName: provider.suggestedName,
+                    destDir: filesDir,
+                    index: fileIndex,
+                    config: config,
+                    diagnostics: diagnostics
+                ) {
+                    fileIndex += 1
+                    return .file(entry)
+                }
+                failedLocalFileURL = itemURL
+                // Only fall back to `loadObject(ofClass: NSURL.self)` when `loadItem` returned
+                // serialized URL text/data (`!wasDirectURLObject`), which may lack a security-scoped
+                // sandbox extension on iOS. Never call `loadObject` when `loadItem` already gave a
+                // direct `NSURL` (e.g. an ephemeral `registerFileRepresentation` temp file holding
+                // raw binary bytes, where Foundation on macOS 26 / iOS 26 crashes with
+                // `-[NSURL isFileReferenceURL]: object was not initialized`).
+                shouldTryLoadObject = !wasDirectURLObject
+            case .plistArchiveData:
+                diagnostics?.record("step4.itemURL=bplist")
+                shouldTryLoadObject = true
+            case .nonURLBinaryData:
+                diagnostics?.record("step4.itemURL=binary_data")
+                shouldTryLoadObject = false
+            case .none:
+                diagnostics?.record("step4.itemURL=nil")
+                shouldTryLoadObject = false
+            }
+
+            if shouldTryLoadObject,
+               let objURL = await loadURLViaLoadObject(
+                   provider: provider,
+                   expectsFileURL: true,
+                   diagnostics: diagnostics
+               ) {
                 diagnostics?.record("step4.objURL isFile=\(objURL.isFileURL) ext=\(objURL.pathExtension.lowercased())")
-                bestLocalURL = objURL
+                if bestLocalURL == nil { bestLocalURL = objURL }
+                // Retry copyLocalFileURL because `loadObject(ofClass: NSURL.self)` may carry a
+                // security-scoped sandbox extension that a Data-decoded `itemURL` lacked.
                 if let entry = copyLocalFileURL(
                     objURL,
                     suggestedName: provider.suggestedName,
@@ -213,33 +257,9 @@ nonisolated enum SharePayloadExtractor {
                     fileIndex += 1
                     return .file(entry)
                 }
-                failedLocalFileURL = objURL
-            } else {
+                if failedLocalFileURL == nil { failedLocalFileURL = objURL }
+            } else if shouldTryLoadObject {
                 diagnostics?.record("step4.objURL=nil")
-            }
-            if let (itemURL, wasDirectURLObject) = await loadURLViaLoadItem(
-                provider: provider,
-                typeIdentifier: UTType.fileURL.identifier,
-                diagnostics: diagnostics
-            ), itemURL.isFileURL {
-                diagnostics?.record("step4.itemURL direct=\(wasDirectURLObject) ext=\(itemURL.pathExtension.lowercased())")
-                if bestLocalURL == nil { bestLocalURL = itemURL }
-                // Retry copyLocalFileURL if loadItem yielded a distinct URL or a direct NSURL
-                // (which may carry a security-scoped sandbox extension that loadObject lacked).
-                if wasDirectURLObject || itemURL.standardizedFileURL != failedLocalFileURL?.standardizedFileURL {
-                    if let entry = copyLocalFileURL(
-                        itemURL,
-                        suggestedName: provider.suggestedName,
-                        destDir: filesDir,
-                        index: fileIndex,
-                        config: config,
-                        diagnostics: diagnostics
-                    ) {
-                        fileIndex += 1
-                        return .file(entry)
-                    }
-                }
-                if failedLocalFileURL == nil { failedLocalFileURL = itemURL }
             }
 
             let fallbackName: String? = {
@@ -1367,7 +1387,7 @@ nonisolated enum SharePayloadExtractor {
 
         return await withCheckedContinuation { continuation in
             provider.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, error in
-                if let url = item as? URL, url.isFileURL {
+                if let url = safeURL(from: item), url.isFileURL {
                     if url.standardizedFileURL != failedSourceURL?.standardizedFileURL {
                         let entry = copyLocalFileURL(
                             url,
@@ -1426,26 +1446,118 @@ nonisolated enum SharePayloadExtractor {
 
     // MARK: - URL & Text Loaders
 
-    /// Prefers `loadObject(ofClass: URL.self)` over `loadItem(forTypeIdentifier:)` so Foundation
-    /// delivers a real `NSURL` rather than raw UTF-8 `Data` bytes when Swift bridges the completion
-    /// handler with `expectedValueClass == nil`.
+    enum LoadItemURLOutcome: Sendable {
+        case url(url: URL, wasDirectURLObject: Bool)
+        case plistArchiveData
+        case nonURLBinaryData
+        case none
+    }
+
+    /// Safely bridges an Objective-C `NSURL` (from `NSSecureCoding` / `NSItemProviderReading`)
+    /// without crashing in `URL._forceBridgeFromObjectiveC` (`-[NSURL isFileReferenceURL]: object
+    /// was not initialized`) or Swift's null-pointer-to-`URL` cast when Foundation returns an
+    /// uninitialized or null `NSURL` (e.g. decoding binary payloads containing NUL bytes under
+    /// `public.file-url` on macOS 26 / iOS 26 / macOS 27).
+    static func safeURL(from object: AnyObject?) -> URL? {
+        guard let nsurl = object as? NSURL,
+              let abs = nsurl.absoluteString, !abs.isEmpty,
+              let scheme = nsurl.scheme, !scheme.isEmpty else {
+            return nil
+        }
+        return nsurl as URL
+    }
+
+    private static func parseURLFromItemData(_ data: Data, expectsFileURL: Bool) -> URL? {
+        // Real URL strings are compact and never contain embedded NUL bytes. Rejecting NUL bytes
+        // and requiring a non-empty scheme prevents binary archives (e.g. ZIP `PK\x03\x04...\0`)
+        // from being misparsed as a bogus relative URL by `URL(dataRepresentation:relativeTo:)`.
+        guard !data.isEmpty, data.count <= 65_536, !data.contains(0) else { return nil }
+        if let str = String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !str.isEmpty,
+           let url = URL(string: str),
+           let scheme = url.scheme, !scheme.isEmpty {
+            if expectsFileURL && !url.isFileURL { return nil }
+            return url
+        }
+        if let url = URL(dataRepresentation: data, relativeTo: nil),
+           let scheme = url.scheme, !scheme.isEmpty {
+            if expectsFileURL && !url.isFileURL { return nil }
+            return url
+        }
+        return nil
+    }
+
+    /// Loads a URL via `loadObject(ofClass: NSURL.self)` (rather than Swift's bridged `URL.self`)
+    /// so Foundation can deliver a security-scoped `NSURL` without crashing inside
+    /// `URL._forceBridgeFromObjectiveC` if macOS 26 / iOS 26 produces an uninitialized `NSURL`.
     static func loadURLViaLoadObject(
         provider: NSItemProvider,
         expectsFileURL: Bool,
         diagnostics: DiagnosticRecorder? = nil
     ) async -> URL? {
-        guard provider.canLoadObject(ofClass: URL.self) else { return nil }
+        guard provider.canLoadObject(ofClass: NSURL.self) else { return nil }
         let loaded: URL? = await withCheckedContinuation { continuation in
-            _ = provider.loadObject(ofClass: URL.self) { url, error in
+            _ = provider.loadObject(ofClass: NSURL.self) { object, error in
                 if let error = error as NSError? {
                     diagnostics?.record("loadObjURL_err=\(error.domain):\(error.code)")
+                }
+                guard let url = safeURL(from: object) else {
+                    if object != nil {
+                        diagnostics?.record("loadObjURL=uninitialized_nsurl")
+                    }
+                    continuation.resume(returning: nil)
+                    return
+                }
+                if expectsFileURL && !url.isFileURL {
+                    continuation.resume(returning: nil)
+                    return
                 }
                 continuation.resume(returning: url)
             }
         }
-        guard let loaded else { return nil }
-        if expectsFileURL && !loaded.isFileURL { return nil }
         return loaded
+    }
+
+    static func loadURLItemOutcome(
+        provider: NSItemProvider,
+        typeIdentifier: String,
+        expectsFileURL: Bool,
+        diagnostics: DiagnosticRecorder? = nil
+    ) async -> LoadItemURLOutcome {
+        await withCheckedContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, error in
+                if let url = safeURL(from: item) {
+                    if expectsFileURL && !url.isFileURL {
+                        continuation.resume(returning: .none)
+                    } else {
+                        continuation.resume(returning: .url(url: url, wasDirectURLObject: true))
+                    }
+                } else if let str = item as? String,
+                          let url = URL(string: str.trimmingCharacters(in: .whitespacesAndNewlines)),
+                          let scheme = url.scheme, !scheme.isEmpty {
+                    if expectsFileURL && !url.isFileURL {
+                        continuation.resume(returning: .none)
+                    } else {
+                        continuation.resume(returning: .url(url: url, wasDirectURLObject: false))
+                    }
+                } else if let data = item as? Data {
+                    diagnostics?.record("loadItemURL(\(typeIdentifier))=data")
+                    if let url = parseURLFromItemData(data, expectsFileURL: expectsFileURL) {
+                        continuation.resume(returning: .url(url: url, wasDirectURLObject: false))
+                    } else if data.starts(with: Data("bplist00".utf8)) {
+                        continuation.resume(returning: .plistArchiveData)
+                    } else {
+                        continuation.resume(returning: .nonURLBinaryData)
+                    }
+                } else {
+                    if let error = error as NSError? {
+                        diagnostics?.record("loadItemURL(\(typeIdentifier))_err=\(error.domain):\(error.code)")
+                    }
+                    continuation.resume(returning: .none)
+                }
+            }
+        }
     }
 
     static func loadURLViaLoadItem(
@@ -1453,32 +1565,16 @@ nonisolated enum SharePayloadExtractor {
         typeIdentifier: String,
         diagnostics: DiagnosticRecorder? = nil
     ) async -> (url: URL, wasDirectURLObject: Bool)? {
-        await withCheckedContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, error in
-                if let url = item as? URL {
-                    continuation.resume(returning: (url, true))
-                } else if let str = item as? String,
-                          let url = URL(string: str.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                    continuation.resume(returning: (url, false))
-                } else if let data = item as? Data {
-                    diagnostics?.record("loadItemURL(\(typeIdentifier))=data")
-                    if let url = URL(dataRepresentation: data, relativeTo: nil) {
-                        continuation.resume(returning: (url, false))
-                    } else if let str = String(data: data, encoding: .utf8)?
-                        .trimmingCharacters(in: .whitespacesAndNewlines),
-                              let url = URL(string: str) {
-                        continuation.resume(returning: (url, false))
-                    } else {
-                        continuation.resume(returning: nil)
-                    }
-                } else {
-                    if let error = error as NSError? {
-                        diagnostics?.record("loadItemURL(\(typeIdentifier))_err=\(error.domain):\(error.code)")
-                    }
-                    continuation.resume(returning: nil)
-                }
-            }
+        let expectsFileURL = (typeIdentifier == UTType.fileURL.identifier)
+        if case .url(let url, let wasDirectURLObject) = await loadURLItemOutcome(
+            provider: provider,
+            typeIdentifier: typeIdentifier,
+            expectsFileURL: expectsFileURL,
+            diagnostics: diagnostics
+        ) {
+            return (url, wasDirectURLObject)
         }
+        return nil
     }
 
     static func loadURL(
@@ -1487,18 +1583,23 @@ nonisolated enum SharePayloadExtractor {
         diagnostics: DiagnosticRecorder? = nil
     ) async -> URL? {
         let expectsFileURL = (typeIdentifier == UTType.fileURL.identifier)
-        if let loaded = await loadURLViaLoadObject(
+        switch await loadURLItemOutcome(
             provider: provider,
+            typeIdentifier: typeIdentifier,
             expectsFileURL: expectsFileURL,
             diagnostics: diagnostics
         ) {
-            return loaded
+        case .url(let url, _):
+            return url
+        case .plistArchiveData, .none:
+            return await loadURLViaLoadObject(
+                provider: provider,
+                expectsFileURL: expectsFileURL,
+                diagnostics: diagnostics
+            )
+        case .nonURLBinaryData:
+            return nil
         }
-        return await loadURLViaLoadItem(
-            provider: provider,
-            typeIdentifier: typeIdentifier,
-            diagnostics: diagnostics
-        )?.url
     }
 
     static func loadPlainText(provider: NSItemProvider) async -> String? {
