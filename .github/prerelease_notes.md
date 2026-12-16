@@ -1,20 +1,26 @@
-> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.6-beta.5`**
+> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.6-beta.6`**
 >
 > - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（仅面向尝鲜与验证用户，**不会推送给正式版用户**；`mgy update`、正式版 Android 应用内检查更新、Homebrew 与 WinGet 均自动跳过测试版）。
-> - **桌面网关更新至 `v1.3.6-beta.5`**：
+> - **桌面网关更新至 `v1.3.6-beta.6`**：
 >   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.6` 正式版后运行 `mgy update` 即可无缝升回正式版）
 >   - 首次一键安装（macOS / Linux）：`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.6-beta.5.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=89`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
-> - **iOS 测试与自签安装**（`1.3.6 Build 104`，**最低支持系统降至 iOS 17.0+**）：
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.6-beta.6.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=90`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
+> - **iOS 测试与自签安装**（`1.3.6 Build 106`，**最低支持系统降至 iOS 17.0+**）：
 >   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（带完整 APNs 与灵动岛）；
->   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.6-beta.5-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
+>   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.6-beta.6-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
 
 ---
 
 ## 🇨🇳 简体中文更新说明（较 `v1.3.5` 正式版新增）
 
-### ✨ `v1.3.6-beta.5` 新增亮点（较 `beta.4`）
+### ✨ `v1.3.6-beta.6` 新增亮点（较 `beta.5`）
+
+- **防止锁屏/通知快捷按钮误触 `ask_question` 等问答提示（Go / iOS / Android / Web）**：网关为 `ask_question`、`workflow_approval` 与 `elicitation` 路由独立推送分类 `antigravity_action_review`（兼容旧客户端）并附带脱敏来源审计头 `X-Mgy-Interaction-Source`；Android（FCM / 本地悬浮通知 / Android 16–17 Live Updates）与 iOS（通知与灵动岛）移除或拦截该类问答上的「允许/拒绝」快捷按钮，仅保留进入 App 查看，杜绝误点直接确认或跳过；同步将 Android 通知设置分割线统一为细发丝样式。
+- **修复 Antigravity `2.41.1+` 统一凭据槽位导致切号后回弹旧账号（#181）**：网关与 Cockpit 在 macOS Keychain、Windows Credential Manager 与 Linux `secret-tool` 写入账号凭据时自动清理旧 `gemini/antigravity-unified` 槽位与残留 `antigravity-unified-session` 文件，并让 Power Tools 凭据库支持双槽位感知，根治 `ACCOUNT_VERIFY_MISMATCH`。
+- **20 语种本地化查缺补漏（#182）**：补全内置工作流模板、客户端绕过分支、20 语种缺失词条（Web / iOS / Android）以及网关 HTTP 响应文本的本地化覆盖。
+
+### 🛰️ `v1.3.6-beta.5` 核心亮点（已包含）
 
 - **适配 Antigravity CLI `v1.5.32+` 纯 HTTP 上游（Refs #180）**：针对 `agy CLI v1.5.32`（`language_server 2.41.1`）移除 HTTPS 监听（`httpsPort: 0`、仅暴露 `httpPort`）导致的 `ls_not_ready` 阻断，网关实例发现、反向代理、RPC、WebSocket（严格保持 loopback-only）、语音探测及账号/额度查询全面升级为 HTTP/HTTPS 双协议自适应（优先 HTTPS，失败或无 HTTPS 端口时自动无缝回落 HTTP，完全兼容旧版 IDE/CLI）。
 - **修复全端编辑排队消息时概率丢失（Go / Web / iOS / Android）**：为排队消息编辑补齐跨端漫游草稿墓碑保护（Roaming Draft Tombstone Protection）与队列回填竞态防护，彻底消除编辑队列中消息时被旧草稿覆盖或回填丢失的问题。
@@ -97,9 +103,9 @@
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.3.6-beta.5`
-- **Android**：`1.3.6-beta.5`（`versionCode 89`）
-- **iOS**：`1.3.6`（Build `104`，`MGYReleaseVersion = 1.3.6-beta.5`，最低支持 iOS 17.0）
+- **桌面/服务端网关 `mgy`**：`1.3.6-beta.6`
+- **Android**：`1.3.6-beta.6`（`versionCode 90`）
+- **iOS**：`1.3.6`（Build `106`，`MGYReleaseVersion = 1.3.6-beta.6`，最低支持 iOS 17.0）
 - **Web / PWA**：Service Worker `v201`
 
 ---
@@ -108,10 +114,16 @@
 
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and stable in-app updaters).
 > - **Gateway CLI**: run `mgy update --beta` (run `mgy update` once `v1.3.6` Stable ships to return seamlessly to Stable).
-> - **Android**: install `Multigravity-v1.3.6-beta.5.apk` below (same private release signing key, `versionCode=89`; beta builds auto-track rolling betas in-app and return to Stable automatically).
-> - **iOS (`1.3.6 Build 104`, now supporting iOS 17.0+)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.6-beta.5-unsigned.ipa` below.
+> - **Android**: install `Multigravity-v1.3.6-beta.6.apk` below (same private release signing key, `versionCode=90`; beta builds auto-track rolling betas in-app and return to Stable automatically).
+> - **iOS (`1.3.6 Build 106`, now supporting iOS 17.0+)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.6-beta.6-unsigned.ipa` below.
 
-### ✨ Highlights New in `v1.3.6-beta.5` (Since `beta.4`)
+### ✨ Highlights New in `v1.3.6-beta.6` (Since `beta.5`)
+
+- **Prevent Accidental Quick-Action Confirm/Skip on `ask_question` Prompts (Go / iOS / Android / Web)**: Routes `ask_question`, `workflow_approval`, and `elicitation` pushes to a dedicated `antigravity_action_review` category (backward-compatible with older clients) with privacy-safe `X-Mgy-Interaction-Source` audit headers; removes/guards Allow & Reject quick actions on Android (FCM, heads-up, Live Updates) and iOS (notifications & Live Activities) so users review structured prompts inside the app; also refined Android notification settings dividers to match the subtle hairline style.
+- **Handle Antigravity `2.41.1+` Unified Credential Slot During Account Switch (#181)**: Clears stale `gemini/antigravity-unified` OS keychain/vault entries and `antigravity-unified-session` fallback files across macOS, Windows, and Linux and makes Power Tools vault dual-slot aware to eliminate `ACCOUNT_VERIFY_MISMATCH` after switching accounts.
+- **20-Locale Localization Completeness (#182)**: Localized built-in workflow templates, client bypass branches, missing 20-locale keys across Web/iOS/Android, and gateway HTTP response strings.
+
+### 🛰️ Highlights Included from `v1.3.6-beta.5`
 
 - **Support Plain HTTP Upstreams for Antigravity CLI `v1.5.32+` (Refs #180)**: `agy CLI v1.5.32` (`language_server 2.41.1`) stopped binding an HTTPS listener (`httpsPort: 0`, `httpPort` only), causing gateways to stall on `ls_not_ready`. Updated daemon discovery, reverse proxy, RPCs, loopback-restricted WebSockets (`ws://` / `wss://`), voice relay probes, and live account/quota queries to auto-adapt between HTTPS and plain HTTP with full backward compatibility for older IDE/CLI versions.
 - **Protect Edited Queued Messages Across All Clients (Go / Web / iOS / Android)**: Added roaming draft tombstone protection and queue backfill race guards across Gateway, Web, iOS, and Android so editing a queued message can no longer be overwritten or dropped.
@@ -194,7 +206,7 @@
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.3.6-beta.5`
-- **Android**: `1.3.6-beta.5` (`versionCode 89`)
-- **iOS**: `1.3.6` (Build `104`, `MGYReleaseVersion = 1.3.6-beta.5`, iOS 17.0+)
+- **Gateway `mgy`**: `1.3.6-beta.6`
+- **Android**: `1.3.6-beta.6` (`versionCode 90`)
+- **iOS**: `1.3.6` (Build `106`, `MGYReleaseVersion = 1.3.6-beta.6`, iOS 17.0+)
 - **Web / PWA**: Service Worker `v201`
