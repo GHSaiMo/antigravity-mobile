@@ -39,7 +39,7 @@ func TestQA1_500Sessions_FastListAndZeroProbeStorm(t *testing.T) {
 
 	const totalSessions = 500
 	summariesMap := make(map[string]map[string]any, totalSessions)
-	baseTime := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	baseTime := time.Now().UTC().Add(-1 * time.Hour).Truncate(time.Second)
 	for i := 0; i < totalSessions; i++ {
 		cid := fmt.Sprintf("qa1-sess-%04d", i)
 		modTime := baseTime.Add(-time.Duration(i) * time.Minute)
@@ -193,7 +193,7 @@ func TestQA2_UnreadErrorsDetectedWithoutOpeningAndPersistedAcrossRestart(t *test
 
 	const errCount = 25
 	summariesMap := make(map[string]map[string]any, errCount)
-	baseTime := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	baseTime := time.Now().UTC().Add(-1 * time.Hour).Truncate(time.Second)
 	for i := 0; i < errCount; i++ {
 		cid := fmt.Sprintf("qa2-unread-err-%02d", i)
 		summariesMap[cid] = map[string]any{
@@ -431,7 +431,7 @@ func TestQA6_ETag304AndSummariesDeltaWithLegacyFallback(t *testing.T) {
 
 	var mu sync.Mutex
 	summaries := make(map[string]map[string]any, 20)
-	baseTime := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	baseTime := time.Now().UTC().Add(-1 * time.Hour).Truncate(time.Second)
 	for i := 0; i < 20; i++ {
 		cid := fmt.Sprintf("qa6-cid-%02d", i)
 		mod := baseTime.Add(-time.Duration(i) * time.Minute)
