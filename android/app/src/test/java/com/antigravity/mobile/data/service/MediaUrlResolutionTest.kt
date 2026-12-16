@@ -40,4 +40,14 @@ class MediaUrlResolutionTest {
         val urlB = ApiClient.buildMediaRawUrl(base, "images/shot.png", "cid-b")
         assertNotEquals(ApiClient.mediaCacheKey(urlA), ApiClient.mediaCacheKey(urlB))
     }
+
+    @Test
+    fun `buildMediaRawUrl encodes Windows paths containing spaces and parentheses`() {
+        val base = "https://r-2b6ce1ef.hk2.multigravity.app"
+        val raw = "/C:/Users/alice/AppData/Roaming/AGY Lab/brain/1/demo (1).png"
+        val resolved = ApiClient.buildMediaRawUrl(base, raw, "cid-win").toHttpUrl()
+        assertEquals("/api/v1/files/raw", resolved.encodedPath)
+        assertEquals(raw, resolved.queryParameter("uri"))
+        assertEquals("cid-win", resolved.queryParameter("cascade_id"))
+    }
 }

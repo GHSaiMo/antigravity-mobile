@@ -1080,6 +1080,37 @@ MEDIA:/Users/hal9000/Downloads/baby-teeth-brushing-guide.png
 	}
 }
 
+func TestExtractImageURLsFromText_SpacedAndWindowsPaths(t *testing.T) {
+	input := strings.Join([]string{
+		`![示例截图](/C:/Users/alice/AppData/Roaming/AGY Lab/gemini/agy-lab/brain/id-1/demo.png "Caption (v1)")`,
+		`![bare](C:/Users/John's PC/AGY Lab/demo (1).png)`,
+		`[![缩略](/C:/AGY Lab/thumb.png "t")](/C:/AGY Lab/full (2).png "full")`,
+		`![angle](</C:/AGY Lab/pic (unclosed.png>)`,
+		`[查看原图](file:///C:/Users/alice/AGY Lab/detail.webp "detail")`,
+		`[普通文档](/C:/Users/alice/AGY Lab/notes.md)`,
+		`MEDIA:/C:/Users/alice/AGY Lab/standalone.png`,
+		"![broken](/C:/AGY Lab/bad.png\nsecond line)",
+	}, "\n")
+
+	got := extractImageURLsFromText(input)
+	want := []string{
+		"/C:/Users/alice/AppData/Roaming/AGY Lab/gemini/agy-lab/brain/id-1/demo.png",
+		"C:/Users/John's PC/AGY Lab/demo (1).png",
+		"/C:/AGY Lab/full (2).png",
+		"/C:/AGY Lab/pic (unclosed.png",
+		"file:///C:/Users/alice/AGY Lab/detail.webp",
+		"/C:/Users/alice/AGY Lab/standalone.png",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("extractImageURLsFromText() len = %d (%v), want %d (%v)", len(got), got, len(want), want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("urls[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
 func TestSanitizeTitle(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -466,91 +466,24 @@ public enum MarkdownParser {
     }
     
     // MARK: - Image syntax
-    
-    /// `[![alt](thumb)](orig)` — linked thumbnail; capture alt, thumb, original.
-    private static let linkedImageRegex = try? NSRegularExpression(
-        pattern: #"\[!\[(.*?)\]\(([^\s\)]+)(?:\s+"[^"]*")?\)\]\(([^\s\)]+)(?:\s+"[^"]*")?\)"#
-    )
-    
-    /// `![alt](url)` — standard markdown image.
-    private static let markdownImageRegex = try? NSRegularExpression(
-        pattern: #"!\[(.*?)\]\(([^\s\)]+)(?:\s+"[^"]*")?\)"#
-    )
-    
-    /// `MEDIA:/path/to/file.png` (optionally preceded by whitespace or `<br>`).
-    private static let mediaPrefixRegex = try? NSRegularExpression(
-        pattern: #"(?:^|\s|<br\s*/?>)MEDIA:\s*([^\s)<>"'`]+)"#,
-        options: [.caseInsensitive]
-    )
-    
+
     private static let wrappingURLChars = CharacterSet(charactersIn: "`\"'()[]<>")
-    
+
     private static func cleanImageURL(_ raw: String) -> String {
         raw.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: wrappingURLChars)
     }
-    
-    private static func filenameAlt(for url: String) -> String {
-        let trimmed = cleanImageURL(url)
-        if let parsed = URL(string: trimmed), !parsed.lastPathComponent.isEmpty {
-            return parsed.lastPathComponent
-        }
-        return (trimmed as NSString).lastPathComponent
-    }
-    
+
     private static func codeSpanIndexSet(in text: String) -> IndexSet {
         MarkdownContentView.codeSpanIndexSet(in: text)
     }
-    
+
     static func findImages(in text: String) -> [(alt: String, url: String, range: NSRange)] {
         guard !text.isEmpty else { return [] }
-        let ns = text as NSString
-        let full = NSRange(location: 0, length: ns.length)
         let codeSpans = text.contains("`") ? codeSpanIndexSet(in: text) : IndexSet()
-        var occupied = IndexSet()
-        var results: [(alt: String, url: String, range: NSRange)] = []
-        
-        func overlapsCode(_ range: NSRange) -> Bool {
-            guard range.length > 0 else { return false }
-            return !codeSpans.intersection(IndexSet(integersIn: range.location ..< (range.location + range.length))).isEmpty
+        return MarkdownImageScanner.findImages(in: text, excluding: codeSpans).map {
+            (alt: $0.alt, url: $0.url, range: $0.range)
         }
-        
-        func add(alt: String, url: String, range: NSRange) {
-            guard range.location != NSNotFound, range.length > 0 else { return }
-            let cleaned = cleanImageURL(url)
-            guard !cleaned.isEmpty else { return }
-            if overlapsCode(range) { return }
-            let indices = IndexSet(integersIn: range.location ..< (range.location + range.length))
-            guard occupied.intersection(indices).isEmpty else { return }
-            occupied.formUnion(indices)
-            results.append((alt.trimmingCharacters(in: .whitespacesAndNewlines), cleaned, range))
-        }
-        
-        if let regex = linkedImageRegex {
-            for match in regex.matches(in: text, range: full) {
-                let alt = match.range(at: 1).location != NSNotFound ? ns.substring(with: match.range(at: 1)) : ""
-                let orig = match.range(at: 3).location != NSNotFound ? ns.substring(with: match.range(at: 3)) : ""
-                add(alt: alt, url: orig, range: match.range)
-            }
-        }
-        
-        if let regex = markdownImageRegex {
-            for match in regex.matches(in: text, range: full) {
-                let alt = match.range(at: 1).location != NSNotFound ? ns.substring(with: match.range(at: 1)) : ""
-                let url = match.range(at: 2).location != NSNotFound ? ns.substring(with: match.range(at: 2)) : ""
-                add(alt: alt, url: url, range: match.range)
-            }
-        }
-        
-        if let regex = mediaPrefixRegex {
-            for match in regex.matches(in: text, range: full) {
-                let url = match.range(at: 1).location != NSNotFound ? ns.substring(with: match.range(at: 1)) : ""
-                add(alt: filenameAlt(for: url), url: url, range: match.range)
-            }
-        }
-        
-        results.sort { $0.range.location < $1.range.location }
-        return results
     }
     
     static func parseStandaloneImage(_ trimmed: String) -> (alt: String, url: String)? {

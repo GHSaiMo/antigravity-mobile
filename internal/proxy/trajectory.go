@@ -20,17 +20,6 @@ var (
 	titleRegex   = regexp.MustCompile(`\btitle:\s*"((?:\\.|[^"\\])*)"`)
 	xmlMetaRegex = regexp.MustCompile(`(?s)<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>.*?</(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>`)
 	xmlTagRegex  = regexp.MustCompile(`</?[a-zA-Z0-9_-]+(\s+[^>]*)?>`)
-
-	// P8: single combined regex replaces 4 sequential scans. Groups:
-	//   1 = badge-style image link    [![...](...)](/url)
-	//   2 = standard markdown image   ![...](url)
-	//   3 = MEDIA: prefix             MEDIA: url
-	//   4 = link to image file ext    [...](url.png)
-	combinedImgRegex = regexp.MustCompile(
-		`\[!\[.*?\]\([^\s\)]+\)\]\((https?://[^\s\)]+|/static/[^\s\)]+|file://[^\s\)]+|/[^\s\)]+)\)` +
-			`|!\[.*?\]\((https?://[^\s\)]+|/static/[^\s\)]+|file://[^\s\)]+|/[^\s\)]+)\)` +
-			`|(?:^|\s|<br\s*/?>)MEDIA:\s*([^\s)<>"'` + "`" + `]+)` +
-			`|\[.*?\]\((https?://[^\s\)]+\.(?:png|jpg|jpeg|webp|gif|svg|bmp|heic|ico)|file://[^\s\)]+\.(?:png|jpg|jpeg|webp|gif|svg|bmp|heic|ico)|/[^\s\)]+\.(?:png|jpg|jpeg|webp|gif|svg|bmp|heic|ico))\)`)
 )
 
 // unquotePbtxtString decodes the inner text of a protobuf text-format double-quoted string.
@@ -65,32 +54,425 @@ func unquotePbtxtString(inner string) string {
 	return inner
 }
 
+func isHorizontalSpaceByte(b byte) bool { return b == ' ' || b == '\t' }
+func isNewlineByte(b byte) bool         { return b == '\n' || b == '\r' }
+func isWhitespaceByte(b byte) bool      { return b == ' ' || b == '\t' || b == '\n' || b == '\r' }
+
+func isEscapedAtByte(s string, idx int) bool {
+	count := 0
+	for k := idx - 1; k >= 0 && s[k] == '\\'; k-- {
+		count++
+	}
+	return (count & 1) == 1
+}
+
+func scanMarkdownBracketText(s string, openIdx int) (int, bool) {
+	n := len(s)
+	if openIdx >= n || s[openIdx] != '[' {
+		return 0, false
+	}
+	depth := 1
+	for j := openIdx + 1; j < n; j++ {
+		c := s[j]
+		if isNewlineByte(c) {
+			return 0, false
+		}
+		if c == '\\' && j+1 < n {
+			if isNewlineByte(s[j+1]) {
+				return 0, false
+			}
+			j++
+			continue
+		}
+		if c == '[' {
+			depth++
+		} else if c == ']' {
+			depth--
+			if depth == 0 {
+				return j, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func tryScanQuotedTitleCloseParen(s string, quoteIdx int) (int, bool) {
+	n := len(s)
+	if quoteIdx >= n {
+		return 0, false
+	}
+	quote := s[quoteIdx]
+	for k := quoteIdx + 1; k < n; k++ {
+		c := s[k]
+		if isNewlineByte(c) {
+			return 0, false
+		}
+		if c == '\\' && k+1 < n {
+			if isNewlineByte(s[k+1]) {
+				return 0, false
+			}
+			k++
+			continue
+		}
+		if c == quote {
+			after := k + 1
+			for after < n && isHorizontalSpaceByte(s[after]) {
+				after++
+			}
+			if after < n && s[after] == ')' {
+				return after, true
+			}
+			return 0, false
+		}
+	}
+	return 0, false
+}
+
+func scanMarkdownParenDestination(s string, openIdx int) (string, int, bool) {
+	n := len(s)
+	if openIdx >= n || s[openIdx] != '(' {
+		return "", 0, false
+	}
+	j := openIdx + 1
+	for j < n && isHorizontalSpaceByte(s[j]) {
+		j++
+	}
+	if j >= n || isNewlineByte(s[j]) {
+		return "", 0, false
+	}
+
+	// CommonMark angle-bracketed destination: (<...>)
+	if s[j] == '<' {
+		urlStart := j + 1
+		for j = urlStart; j < n; j++ {
+			c := s[j]
+			if isNewlineByte(c) || c == '<' {
+				return "", 0, false
+			}
+			if c == '\\' && j+1 < n {
+				if isNewlineByte(s[j+1]) {
+					return "", 0, false
+				}
+				j++
+				continue
+			}
+			if c == '>' {
+				rawURL := strings.TrimSpace(s[urlStart:j])
+				if rawURL == "" {
+					return "", 0, false
+				}
+				after := j + 1
+				for after < n && isHorizontalSpaceByte(s[after]) {
+					after++
+				}
+				if after >= n {
+					return "", 0, false
+				}
+				if s[after] == ')' {
+					return rawURL, after, true
+				}
+				if s[after] == '"' || s[after] == '\'' {
+					if closeParen, ok := tryScanQuotedTitleCloseParen(s, after); ok {
+						return rawURL, closeParen, true
+					}
+				}
+				return "", 0, false
+			}
+		}
+		return "", 0, false
+	}
+
+	// Single-line balanced parenthesis destination with spaces and optional trailing quoted title.
+	rawStart := j
+	parenDepth := 1
+	for ; j < n; j++ {
+		c := s[j]
+		if isNewlineByte(c) {
+			return "", 0, false
+		}
+		if parenDepth == 1 && (c == '"' || c == '\'') && j > rawStart && isHorizontalSpaceByte(s[j-1]) {
+			if closeParen, ok := tryScanQuotedTitleCloseParen(s, j); ok {
+				rawURL := strings.TrimSpace(s[rawStart:j])
+				if rawURL == "" {
+					return "", 0, false
+				}
+				return rawURL, closeParen, true
+			}
+		}
+		if c == '(' {
+			parenDepth++
+		} else if c == ')' {
+			parenDepth--
+			if parenDepth == 0 {
+				rawURL := strings.TrimSpace(s[rawStart:j])
+				if rawURL == "" {
+					return "", 0, false
+				}
+				return rawURL, j, true
+			}
+		}
+	}
+	return "", 0, false
+}
+
+func cleanExtractedMarkdownDest(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) >= 2 && s[0] == '<' && s[len(s)-1] == '>' {
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return strings.Trim(s, "`\"'")
+}
+
+func isExtractableImageTarget(raw string) bool {
+	if raw == "" {
+		return false
+	}
+	lower := strings.ToLower(raw)
+	if strings.HasPrefix(lower, "http://") ||
+		strings.HasPrefix(lower, "https://") ||
+		strings.HasPrefix(lower, "/static/") ||
+		strings.HasPrefix(lower, "file://") ||
+		strings.HasPrefix(raw, "/") {
+		return true
+	}
+	// Windows drive path without leading slash (e.g. C:/Users/... or C:\Users\...)
+	if len(raw) >= 3 &&
+		((raw[0] >= 'A' && raw[0] <= 'Z') || (raw[0] >= 'a' && raw[0] <= 'z')) &&
+		raw[1] == ':' && (raw[2] == '/' || raw[2] == '\\') {
+		return true
+	}
+	return false
+}
+
+func hasExtractableLinkImageExt(raw string) bool {
+	clean := strings.ToLower(strings.TrimSpace(raw))
+	if idx := strings.IndexAny(clean, "?#"); idx >= 0 {
+		clean = clean[:idx]
+	}
+	for _, ext := range []string{".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".heic", ".ico"} {
+		if strings.HasSuffix(clean, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasMediaLineExtension(raw string) bool {
+	if hasExtractableLinkImageExt(raw) {
+		return true
+	}
+	clean := strings.ToLower(strings.TrimSpace(raw))
+	if idx := strings.IndexAny(clean, "?#"); idx >= 0 {
+		clean = clean[:idx]
+	}
+	for _, ext := range []string{".heif", ".mp4", ".mov", ".webm", ".m4v", ".avi", ".mkv"} {
+		if strings.HasSuffix(clean, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasValidMediaPrefixBoundary(s string, start int) bool {
+	if start == 0 {
+		return true
+	}
+	prev := s[start-1]
+	if isWhitespaceByte(prev) {
+		return true
+	}
+	if prev == '>' {
+		for k, steps := start-2, 0; k >= 0 && steps < 8; k, steps = k-1, steps+1 {
+			if s[k] == '<' {
+				inner := strings.ToLower(strings.NewReplacer(" ", "", "\t", "", "/", "").Replace(s[k+1 : start-1]))
+				return inner == "br"
+			}
+		}
+	}
+	return false
+}
+
+func isStartOfLineByte(s string, start int) bool {
+	for k := start - 1; k >= 0; k-- {
+		if isNewlineByte(s[k]) {
+			return true
+		}
+		if !isHorizontalSpaceByte(s[k]) {
+			return false
+		}
+	}
+	return true
+}
+
+func scanMediaPrefixToken(s string, start int) (string, int, bool) {
+	n := len(s)
+	if start+6 > n || !strings.EqualFold(s[start:start+6], "MEDIA:") || !hasValidMediaPrefixBoundary(s, start) {
+		return "", 0, false
+	}
+	pos := start + 6
+	for pos < n && isHorizontalSpaceByte(s[pos]) {
+		pos++
+	}
+	if pos >= n || isNewlineByte(s[pos]) {
+		return "", 0, false
+	}
+
+	// 1. Angle-bracketed MEDIA:<path with spaces>
+	if s[pos] == '<' {
+		urlStart := pos + 1
+		for j := urlStart; j < n; j++ {
+			if isNewlineByte(s[j]) || s[j] == '<' {
+				return "", 0, false
+			}
+			if s[j] == '>' {
+				raw := cleanExtractedMarkdownDest(s[urlStart:j])
+				if raw == "" {
+					return "", 0, false
+				}
+				return raw, j + 1, true
+			}
+		}
+		return "", 0, false
+	}
+
+	// 2. Standalone line MEDIA:/C:/Users/.../AGY Lab/demo.png
+	if isStartOfLineByte(s, start) {
+		lineEnd := pos
+		for lineEnd < n && !isNewlineByte(s[lineEnd]) {
+			lineEnd++
+		}
+		trimmedEnd := lineEnd
+		for trimmedEnd > pos && isHorizontalSpaceByte(s[trimmedEnd-1]) {
+			trimmedEnd--
+		}
+		if trimmedEnd > pos {
+			hasSpace := false
+			hasForbidden := false
+			for idx := pos; idx < trimmedEnd; idx++ {
+				ch := s[idx]
+				if isHorizontalSpaceByte(ch) {
+					hasSpace = true
+				}
+				if ch == '<' || ch == '>' || ch == '"' || ch == '\'' || ch == '`' {
+					hasForbidden = true
+					break
+				}
+			}
+			if hasSpace && !hasForbidden {
+				candidate := s[pos:trimmedEnd]
+				if hasMediaLineExtension(candidate) {
+					return candidate, trimmedEnd, true
+				}
+			}
+		}
+	}
+
+	// 3. Inline bare MEDIA: token
+	end := pos
+	for end < n {
+		ch := s[end]
+		if isWhitespaceByte(ch) || ch == ')' || ch == '<' || ch == '>' || ch == '"' || ch == '\'' || ch == '`' {
+			break
+		}
+		end++
+	}
+	if end <= pos {
+		return "", 0, false
+	}
+	cleaned := strings.Trim(strings.TrimSpace(s[pos:end]), "`\"'()[]<>")
+	if cleaned == "" {
+		return "", 0, false
+	}
+	return cleaned, end, true
+}
+
+func containsMediaPrefixFold(s string) bool {
+	if strings.Contains(s, "MEDIA:") {
+		return true
+	}
+	for i := 0; i+6 <= len(s); i++ {
+		if (s[i] == 'M' || s[i] == 'm') && strings.EqualFold(s[i:i+6], "MEDIA:") {
+			return true
+		}
+	}
+	return false
+}
+
 func extractImageURLsFromText(text string) []string {
 	if text == "" {
 		return nil
 	}
-	if !strings.Contains(text, "![") && !strings.Contains(text, "](") && !strings.Contains(text, "MEDIA:") {
+	if !strings.Contains(text, "![") && !strings.Contains(text, "](") && !containsMediaPrefixFold(text) {
 		return nil
 	}
 	var imgURLs []string
 	seen := make(map[string]bool)
-
-	// P8: single combined pass over the text instead of 4 separate regex scans.
-	matches := combinedImgRegex.FindAllStringSubmatch(text, -1)
-	for _, m := range matches {
-		// Find the first non-empty capture group (groups 1–4 correspond to the 4 alternatives).
-		u := ""
-		for i := 1; i < len(m); i++ {
-			if m[i] != "" {
-				u = strings.TrimSpace(m[i])
-				u = strings.Trim(u, "`\"'()[]<>")
-				break
-			}
-		}
+	appendUnique := func(u string) {
 		if u != "" && !seen[u] {
 			seen[u] = true
 			imgURLs = append(imgURLs, u)
 		}
+	}
+
+	n := len(text)
+	for i := 0; i < n; {
+		c := text[i]
+
+		// 1. Badge-style linked image: [![alt](thumb)](orig)
+		if c == '[' && i+2 < n && text[i+1] == '!' && text[i+2] == '[' && !isEscapedAtByte(text, i) {
+			if altClose, ok := scanMarkdownBracketText(text, i+2); ok && altClose+1 < n && text[altClose+1] == '(' {
+				if _, thumbClose, ok := scanMarkdownParenDestination(text, altClose+1); ok &&
+					thumbClose+2 < n && text[thumbClose+1] == ']' && text[thumbClose+2] == '(' {
+					if orig, origClose, ok := scanMarkdownParenDestination(text, thumbClose+2); ok {
+						cleaned := cleanExtractedMarkdownDest(orig)
+						if isExtractableImageTarget(cleaned) {
+							appendUnique(cleaned)
+							i = origClose + 1
+							continue
+						}
+					}
+				}
+			}
+		}
+
+		// 2. Standard markdown image: ![alt](url)
+		if c == '!' && i+1 < n && text[i+1] == '[' && !isEscapedAtByte(text, i) {
+			if altClose, ok := scanMarkdownBracketText(text, i+1); ok && altClose+1 < n && text[altClose+1] == '(' {
+				if rawURL, urlClose, ok := scanMarkdownParenDestination(text, altClose+1); ok {
+					cleaned := cleanExtractedMarkdownDest(rawURL)
+					if isExtractableImageTarget(cleaned) {
+						appendUnique(cleaned)
+						i = urlClose + 1
+						continue
+					}
+				}
+			}
+		}
+
+		// 3. Markdown link pointing to an image extension: [label](url.png)
+		if c == '[' && !(i > 0 && text[i-1] == '!') && !(i+2 < n && text[i+1] == '!' && text[i+2] == '[') && !isEscapedAtByte(text, i) {
+			if labelClose, ok := scanMarkdownBracketText(text, i); ok && labelClose+1 < n && text[labelClose+1] == '(' {
+				if rawURL, urlClose, ok := scanMarkdownParenDestination(text, labelClose+1); ok {
+					cleaned := cleanExtractedMarkdownDest(rawURL)
+					if isExtractableImageTarget(cleaned) && hasExtractableLinkImageExt(cleaned) {
+						appendUnique(cleaned)
+						i = urlClose + 1
+						continue
+					}
+				}
+			}
+		}
+
+		// 4. MEDIA: prefix
+		if c == 'M' || c == 'm' {
+			if mediaURL, nextIdx, ok := scanMediaPrefixToken(text, i); ok {
+				appendUnique(mediaURL)
+				i = nextIdx
+				continue
+			}
+		}
+
+		i++
 	}
 	return imgURLs
 }
