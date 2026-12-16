@@ -1131,6 +1131,72 @@ func (h *reactiveSummariesHub) PatchEntryReadState(port int, id string, viewTime
 	return false
 }
 
+// PatchEntryTitle updates an existing cached summary's annotations.title in-place so
+// conversation renames from UpdateConversationAnnotations or Desktop disk annotations
+// propagate immediately without waiting for JetboxSubscribeToSummaries or a 20s reconcile.
+func (h *reactiveSummariesHub) PatchEntryTitle(port int, id, title string) bool {
+	title = strings.TrimSpace(title)
+	if id == "" || title == "" || title == "未命名会话" {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if port > 0 && h.port != 0 && h.port != port {
+		return false
+	}
+
+	patchRaw := func(raw json.RawMessage) (json.RawMessage, bool) {
+		if len(raw) == 0 {
+			return nil, false
+		}
+		var m map[string]interface{}
+		if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+			return nil, false
+		}
+		ann, _ := m["annotations"].(map[string]interface{})
+		if ann == nil {
+			ann = make(map[string]interface{})
+		}
+		curTitle, _ := ann["title"].(string)
+		if strings.TrimSpace(curTitle) == title {
+			return nil, false
+		}
+		ann["title"] = title
+		m["annotations"] = ann
+		if sm, _ := m["summary"].(string); strings.TrimSpace(sm) == "" || strings.TrimSpace(sm) == "未命名会话" {
+			m["summary"] = title
+		}
+		b, err := json.Marshal(m)
+		if err != nil {
+			return nil, false
+		}
+		return json.RawMessage(b), true
+	}
+
+	anyChanged := false
+	for _, bm := range h.entriesByBackend {
+		if raw, ok := bm[id]; ok {
+			if updated, did := patchRaw(raw); did {
+				bm[id] = updated
+				anyChanged = true
+			}
+		}
+	}
+	if anyChanged {
+		h.rebuildMergedEntriesLocked()
+		return true
+	}
+	if h.entries != nil {
+		if raw, ok := h.entries[id]; ok {
+			if updated, did := patchRaw(raw); did {
+				h.entries[id] = updated
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // PromoteFresherLocalEntries merges strictly fresher GetAllCascadeTrajectories summaries back into
 // the local backend map so LookupSummaryRaw and subsequent snapshots stay up to date when
 // JetboxSubscribeToSummaries lags or misses an external update (e.g. scheduled tasks or /schedule).

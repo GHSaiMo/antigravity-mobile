@@ -60,6 +60,7 @@ type cachedRawSummary struct {
 	busy             bool
 	modTime          time.Time
 	hasTitle         bool
+	hasAnnTitle      bool
 	archived         bool
 	isSubagent       bool
 	isSideQuestion   bool
@@ -110,6 +111,7 @@ func decodeSingleRawSummary(id string, raw json.RawMessage, rawHash uint64) *cac
 	if ann, ok := m["annotations"].(map[string]interface{}); ok && ann != nil {
 		if t, ok := ann["title"].(string); ok && strings.TrimSpace(t) != "" && t != "未命名会话" {
 			cs.hasTitle = true
+			cs.hasAnnTitle = true
 		}
 		if preset, ok := ann["permissionPreset"].(string); ok {
 			cs.permissionPreset = strings.TrimSpace(preset)
@@ -503,6 +505,7 @@ type allTrajectoriesSnapshot struct {
 	lastFullReconcileAt   time.Time
 	lastFullReconcilePort int
 	forceFullReconcile    bool
+	liveHealCooldownAt    map[string]time.Time
 }
 
 // fetchAllTrajectoriesRaw returns the raw `{}`-request GetAllCascadeTrajectories body,
@@ -731,20 +734,38 @@ type summaryFreshnessProbe struct {
 	Summary          string `json:"summary"`
 	Cloud            bool   `json:"cloud"`
 	Annotations      *struct {
-		Title            string `json:"title"`
-		LastUserViewTime string `json:"lastUserViewTime"`
-		MarkedAsUnread   *bool  `json:"markedAsUnread"`
-		Pinned           *bool  `json:"pinned"`
-		Archived         *bool  `json:"archived"`
-		Starred          *bool  `json:"starred"`
+		Title            string  `json:"title"`
+		LastUserViewTime string  `json:"lastUserViewTime"`
+		MarkedAsUnread   *bool   `json:"markedAsUnread"`
+		Pinned           *bool   `json:"pinned"`
+		Archived         *bool   `json:"archived"`
+		Starred          *bool   `json:"starred"`
+		ProjectID        *string `json:"projectId"`
+		PermissionPreset string  `json:"permissionPreset"`
 	} `json:"annotations"`
 }
 
-func (p summaryFreshnessProbe) hasTitle() bool {
-	if p.Annotations != nil && strings.TrimSpace(p.Annotations.Title) != "" {
-		return true
+func (p summaryFreshnessProbe) annTitle() string {
+	if p.Annotations == nil {
+		return ""
 	}
-	return strings.TrimSpace(p.Summary) != ""
+	t := strings.TrimSpace(p.Annotations.Title)
+	if t == "" || t == "未命名会话" {
+		return ""
+	}
+	return t
+}
+
+func (p summaryFreshnessProbe) summaryTitle() string {
+	s := strings.TrimSpace(p.Summary)
+	if s == "" || s == "未命名会话" {
+		return ""
+	}
+	return s
+}
+
+func (p summaryFreshnessProbe) hasTitle() bool {
+	return p.annTitle() != "" || p.summaryTitle() != ""
 }
 
 func (p summaryFreshnessProbe) viewTime() (time.Time, bool) {
@@ -760,6 +781,32 @@ func (p summaryFreshnessProbe) viewTime() (time.Time, bool) {
 
 func (p summaryFreshnessProbe) markedAsUnread() bool {
 	return p.Annotations != nil && p.Annotations.MarkedAsUnread != nil && *p.Annotations.MarkedAsUnread
+}
+
+func (p summaryFreshnessProbe) pinned() bool {
+	return p.Annotations != nil && p.Annotations.Pinned != nil && *p.Annotations.Pinned
+}
+
+func (p summaryFreshnessProbe) archived() bool {
+	return p.Annotations != nil && p.Annotations.Archived != nil && *p.Annotations.Archived
+}
+
+func (p summaryFreshnessProbe) starred() bool {
+	return p.Annotations != nil && p.Annotations.Starred != nil && *p.Annotations.Starred
+}
+
+func (p summaryFreshnessProbe) projectID() string {
+	if p.Annotations == nil || p.Annotations.ProjectID == nil {
+		return ""
+	}
+	return strings.TrimSpace(*p.Annotations.ProjectID)
+}
+
+func (p summaryFreshnessProbe) permissionPreset() string {
+	if p.Annotations == nil {
+		return ""
+	}
+	return strings.TrimSpace(p.Annotations.PermissionPreset)
 }
 
 // isRawSummaryFresher reports whether candidate (e.g. from GetAllCascadeTrajectories) represents
@@ -813,8 +860,9 @@ func isRawSummaryFresher(candidate, existing json.RawMessage) bool {
 		return false
 	}
 
-	// Same timestamp & stepCount: prefer an active running state, newly backfilled title,
-	// or strictly fresher read/unread annotations (e.g. Desktop viewed or marked unread while
+	// Same timestamp & stepCount: prefer an active running state, newly backfilled or renamed
+	// title, changed annotation metadata (project/pinned/archived/starred/permissionPreset), or
+	// strictly fresher read/unread annotations (e.g. Desktop renamed/viewed/marked unread while
 	// JetboxSubscribeToSummaries missed or delayed the annotation frame).
 	if cand.Status == "CASCADE_RUN_STATUS_RUNNING" && cur.Status != "CASCADE_RUN_STATUS_RUNNING" {
 		return true
@@ -824,12 +872,35 @@ func isRawSummaryFresher(candidate, existing json.RawMessage) bool {
 	}
 	candView, candHasView := cand.viewTime()
 	curView, curHasView := cur.viewTime()
+	curViewStrictlyNewer := curHasView && (!candHasView || curView.After(candView))
+
+	if candAnn := cand.annTitle(); candAnn != "" && candAnn != cur.annTitle() {
+		return true
+	}
+	if !curViewStrictlyNewer {
+		if cand.annTitle() == "" && cur.annTitle() == "" {
+			if candSum := cand.summaryTitle(); candSum != "" && candSum != cur.summaryTitle() {
+				return true
+			}
+		}
+		if cand.Annotations != nil {
+			if candPID := cand.projectID(); candPID != "" && candPID != cur.projectID() {
+				return true
+			}
+			if candPreset := cand.permissionPreset(); candPreset != "" && candPreset != cur.permissionPreset() {
+				return true
+			}
+			if cand.pinned() != cur.pinned() || cand.archived() != cur.archived() || cand.starred() != cur.starred() {
+				return true
+			}
+		}
+	}
 	if candHasView && (!curHasView || candView.After(curView)) {
 		return true
 	}
 	if cand.markedAsUnread() != cur.markedAsUnread() {
 		// Only adopt markedAsUnread difference when existing does not have a strictly newer view time.
-		if !(curHasView && (!candHasView || curView.After(candView))) {
+		if !curViewStrictlyNewer {
 			return true
 		}
 	}
@@ -837,12 +908,15 @@ func isRawSummaryFresher(candidate, existing json.RawMessage) bool {
 }
 
 // preserveRicherStreamFields copies streaming-only fields (backgroundTaskCount, notFullyIdle)
-// from existing onto candidate when candidate replaces existing on an equal-step annotation refresh.
+// and any strictly newer annotations.lastUserViewTime from existing onto candidate when
+// candidate replaces existing on an equal-step annotation refresh.
 func preserveRicherStreamFields(candidate, existing json.RawMessage) json.RawMessage {
 	if len(candidate) == 0 || len(existing) == 0 {
 		return candidate
 	}
-	if !bytes.Contains(existing, []byte(`"backgroundTaskCount"`)) && !bytes.Contains(existing, []byte(`"notFullyIdle"`)) {
+	hasStreamFields := bytes.Contains(existing, []byte(`"backgroundTaskCount"`)) || bytes.Contains(existing, []byte(`"notFullyIdle"`))
+	hasExistingView := bytes.Contains(existing, []byte(`"lastUserViewTime"`))
+	if !hasStreamFields && !hasExistingView {
 		return candidate
 	}
 	var candMap, curMap map[string]interface{}
@@ -864,6 +938,32 @@ func preserveRicherStreamFields(candidate, existing json.RawMessage) json.RawMes
 			if v, hasCur := curMap[k]; hasCur {
 				candMap[k] = v
 				changed = true
+			}
+		}
+	}
+	if curAnn, ok := curMap["annotations"].(map[string]interface{}); ok && curAnn != nil {
+		if curViewStr, _ := curAnn["lastUserViewTime"].(string); strings.TrimSpace(curViewStr) != "" {
+			if curView, err := parseTime(curViewStr); err == nil && !curView.IsZero() {
+				candAnn, _ := candMap["annotations"].(map[string]interface{})
+				var candView time.Time
+				if candAnn != nil {
+					if candViewStr, _ := candAnn["lastUserViewTime"].(string); strings.TrimSpace(candViewStr) != "" {
+						if parsed, perr := parseTime(candViewStr); perr == nil {
+							candView = parsed
+						}
+					}
+				}
+				if candView.IsZero() || curView.After(candView) {
+					if candAnn == nil {
+						candAnn = make(map[string]interface{})
+					}
+					candAnn["lastUserViewTime"] = curViewStr
+					if marked, hasMarked := curAnn["markedAsUnread"]; hasMarked {
+						candAnn["markedAsUnread"] = marked
+					}
+					candMap["annotations"] = candAnn
+					changed = true
+				}
 			}
 		}
 	}
@@ -1139,7 +1239,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 			}
 		}
 	}
-	if zombies := filterDeletedZombieSummariesForDir(summariesView, findExistingAntigravitySubPathInDirs(candidates, "conversations")); len(zombies) > 0 {
+	if zombies := p.filterDeletedZombieSummaries(summariesView); len(zombies) > 0 {
 		p.evictExternallyDeletedCascades(zombies, true)
 	}
 
@@ -1434,7 +1534,7 @@ func (p *Proxy) sweepDeletedZombiesFromSnapshot(port int, token string) (*allTra
 	if p == nil || port == 0 {
 		return nil, false
 	}
-	convDir := p.resolveAntigravitySubPath("conversations")
+	convDir := findExistingAntigravitySubPathInDirs(p.antigravityHomeCandidates(), "conversations")
 	if convDir == "" {
 		return nil, false
 	}
@@ -1466,7 +1566,7 @@ func (p *Proxy) sweepDeletedZombiesFromSnapshot(port int, token string) (*allTra
 	for id, cs := range parsedEntries {
 		view[id] = cs.data
 	}
-	zombies := filterDeletedZombieSummariesForDir(view, convDir)
+	zombies := p.filterDeletedZombieSummaries(view)
 	if len(zombies) == 0 {
 		return nil, false
 	}

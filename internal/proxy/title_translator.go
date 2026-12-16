@@ -1413,5 +1413,9 @@ func (p *Proxy) writeUpstreamConversationTitle(ctx context.Context, cascadeID, t
 	}
 	setCachedCascadeTitle(cascadeID, title)
 	writeAnnotationTitleInDir(p.resolveAntigravityHomeDir(), cascadeID, title)
+	if port, _ := p.ActiveUpstream(); port > 0 {
+		p.summariesHub.PatchEntryTitle(port, cascadeID, title)
+	}
+	MarkCascadeMutated(cascadeID, 4*time.Second)
 	return nil
 }

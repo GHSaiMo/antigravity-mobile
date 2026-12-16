@@ -678,14 +678,15 @@ public struct ConversationListView: View {
             }
             let isPopToRoot = (viewingId == nil || viewingId?.isEmpty == true) && !oldPath.isEmpty
             // Resolve promoted cascadeId synchronously before ChatSessionStore's 250ms unmount grace evicts it.
-            let returnedCandidate: String? = {
-                guard isPopToRoot, !usesSplitLayout, !viewModel.isGroupedByWorkspace, let popped = oldPath.last else {
+            let poppedCascadeId: String? = {
+                guard isPopToRoot, !usesSplitLayout, let popped = oldPath.last else {
                     return nil
                 }
                 let promotedId = chatSessionStore.peek(sessionKey: popped.id)?.viewModel.cascadeId
                 let candidate = (promotedId?.isEmpty == false ? promotedId : nil) ?? popped.id
                 return candidate.isEmpty ? nil : candidate
             }()
+            let returnedCandidate: String? = viewModel.isGroupedByWorkspace ? nil : poppedCascadeId
             if isPopToRoot && !hasBlockingModalPresented {
                 DiagnosticLogStore.shared.setCurrentScreen("ConversationList")
             }
@@ -703,7 +704,7 @@ public struct ConversationListView: View {
                         viewModel.stopAutoRefresh()
                     } else if !oldPath.isEmpty && settings.isPaired {
                         viewModel.startAutoRefresh()
-                        Task { await viewModel.fetchConversations(isBackgroundPoll: true) }
+                        Task { await viewModel.refreshAfterReturningFromChat(cascadeId: poppedCascadeId) }
                     }
                 }
                 if let viewingId, !viewingId.isEmpty {
@@ -2212,10 +2213,11 @@ public struct ConversationListView: View {
                 }
             }
             .onDisappear {
+                let disappearAt = CACurrentMediaTime()
                 let settleDelay: CFTimeInterval = usesSplitLayout ? 0 : 0.42
                 chatDisappearCoalescer.schedule(debounce: settleDelay) {
                     draftsVersion += 1
-                    viewModel.reloadFromCache()
+                    viewModel.reloadFromCache(onlyIfNoNewerFetchSince: disappearAt)
                 }
             }
     }

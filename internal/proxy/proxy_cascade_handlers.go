@@ -1831,7 +1831,8 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		fwdReq.URL.RawPath = ""
 		fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 		fwdReq.ContentLength = int64(len(bodyBytes))
-		if pendingPermPreset != nil || isReadStateMutation {
+		isTitleMutation := title != "" && title != "未命名会话"
+		if pendingPermPreset != nil || isReadStateMutation || isTitleMutation {
 			rw := newBufferedResponseWriter()
 			defer rw.release()
 			rp.ServeHTTP(rw, fwdReq)
@@ -1840,6 +1841,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 				return
 			}
 			if rw.statusCode >= 200 && rw.statusCode < 400 {
+				port, _ := p.ActiveUpstream()
 				if pendingPermPreset != nil {
 					upPreset := upstreamPresetForCanonicalMode(*pendingPermPreset)
 					for _, cid := range activeIDs {
@@ -1851,8 +1853,17 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 						}
 					}
 				}
+				if isTitleMutation {
+					for _, cid := range activeIDs {
+						if cid == "" {
+							continue
+						}
+						p.summariesHub.PatchEntryTitle(port, cid, title)
+						MarkCascadeMutated(cid, 4*time.Second)
+						invalidateAnnotationCache(cid)
+					}
+				}
 				if isReadStateMutation {
-					port, _ := p.ActiveUpstream()
 					for _, cid := range activeIDs {
 						if cid == "" {
 							continue
@@ -1863,7 +1874,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 					}
 				}
 				p.invalidateAllTrajectories()
-				if isReadStateMutation {
+				if isReadStateMutation || isTitleMutation {
 					p.notifyEnrichedListChanged()
 				}
 			}

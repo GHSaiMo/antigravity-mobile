@@ -1230,7 +1230,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	for id, cs := range parsedEntries {
 		zombieCheck[id] = cs.data
 	}
-	if zombies := filterDeletedZombieSummariesForDir(zombieCheck, p.resolveAntigravitySubPath("conversations")); len(zombies) > 0 {
+	if zombies := p.filterDeletedZombieSummaries(zombieCheck); len(zombies) > 0 {
 		p.evictExternallyDeletedCascades(zombies, false)
 	}
 
@@ -1417,32 +1417,32 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		h.flag(IsProceedDismissed(id, cs.stepCount))
 		h.flag(IsErrorDismissed(id, cs.stepCount))
 		h.flag(IsInteractionDismissed(id, cs.stepCount))
-		h.flag(p.IsCloudCascade(id))
+		isCloud := isCloudSummaryMap(cs.data) || p.IsCloudCascade(id)
+		h.flag(isCloud)
 
+		annFields := readAnnotationFieldsInDirs(annHomeCandidates, id)
 		isArch := cs.archived
-		if !isArch {
-			if diskArch, found := readAnnotationArchived(id); found && diskArch {
-				isArch = true
-			}
+		if !isArch && annFields.hasArchived && annFields.archived {
+			isArch = true
 		}
 		h.flag(isArch)
 
 		if !isArch {
-			if diskStar, found := readAnnotationStarred(id); found && diskStar {
+			if annFields.hasStarred && annFields.starred {
 				h.u8(1)
 			} else {
 				h.u8(0)
 			}
-			if !isCloudSummaryMap(cs.data) && !p.IsCloudCascade(id) {
-				if diskView, hasDiskView, diskMarked, hasDiskMarked := readAnnotationReadStateInDirs(annHomeCandidates, id); hasDiskView || hasDiskMarked {
-					if hasDiskView {
-						h.i64(diskView.UnixNano())
+			if !isCloud {
+				if annFields.hasLastUserViewTime || annFields.hasMarkedAsUnread {
+					if annFields.hasLastUserViewTime {
+						h.i64(annFields.lastUserViewTime.UnixNano())
 					} else {
 						h.i64(0)
 					}
-					if hasDiskMarked {
+					if annFields.hasMarkedAsUnread {
 						h.u8(1)
-						h.flag(diskMarked)
+						h.flag(annFields.markedAsUnread)
 					} else {
 						h.u8(0)
 					}
@@ -1450,9 +1450,13 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 					h.i64(0)
 					h.u8(0)
 				}
+				// Always fold disk .pbtxt title into the per-ID signature (not only when !cs.hasTitle)
+				// so a Desktop rename written to annotations/<id>.pbtxt always invalidates perIDCache
+				// even when the upstream summary already had an auto-generated summary string.
+				h.str(annFields.title)
 			}
 			if cs.permissionPreset == "" {
-				h.str(readAnnotationPermissionPreset(id))
+				h.str(annFields.permissionPreset)
 			}
 			modStr, _ := cs.data["lastModifiedTime"].(string)
 			se, seOK := defaultSummaryEnrichment.GetFresh(id, cs.stepCount, modStr, cs.status)
@@ -1501,6 +1505,9 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 						effTitle = strings.TrimSpace(t)
 					}
 				}
+				if effTitle == "" && !isCloud {
+					effTitle = strings.TrimSpace(annFields.title)
+				}
 				if sm, ok := cs.data["summary"].(string); ok {
 					sm = strings.TrimSpace(sm)
 					if effTitle == "" || isAutoTruncatedSummaryTitle(effTitle, sm) {
@@ -1519,7 +1526,9 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		}
 
 		if !cs.hasTitle {
-			h.str(readAnnotationTitle(id))
+			if isCloud {
+				h.str(annFields.title)
+			}
 			defaultTrajCache.cascadeTitlesMu.RLock()
 			h.str(defaultTrajCache.cascadeTitles[id])
 			defaultTrajCache.cascadeTitlesMu.RUnlock()
@@ -1630,7 +1639,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			if ok && ann != nil {
 				rawPreset, _ := ann["permissionPreset"].(string)
 				if strings.TrimSpace(rawPreset) == "" {
-					if diskPreset := readAnnotationPermissionPreset(id); diskPreset != "" {
+					if diskPreset := readAnnotationFieldsInDirs(annHomeCandidates, id).permissionPreset; diskPreset != "" {
 						ann["permissionPreset"] = diskPreset
 					}
 				}
@@ -1705,6 +1714,8 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			}
 		}
 
+		annFields := readAnnotationFieldsInDirs(annHomeCandidates, id)
+
 		// Backfill archived state from top-level archived flag or disk .pbtxt when upstream omits annotations.archived.
 		if ann, ok := s["annotations"].(map[string]interface{}); !ok || ann == nil || ann["archived"] == nil {
 			if topArchived, ok := s["archived"].(bool); ok && topArchived {
@@ -1713,7 +1724,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				}
 				ann["archived"] = true
 				s["annotations"] = ann
-			} else if diskArchived, found := readAnnotationArchived(id); found && diskArchived {
+			} else if annFields.hasArchived && annFields.archived {
 				if ann == nil {
 					ann = make(map[string]interface{})
 				}
@@ -1736,7 +1747,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		// Backfill starred state from disk .pbtxt when upstream omits the field (skip archived sessions).
 		if !isSummaryArchived(s) {
 			if ann, ok := s["annotations"].(map[string]interface{}); !ok || ann == nil || ann["starred"] == nil {
-				if diskStarred, found := readAnnotationStarred(id); found && diskStarred {
+				if annFields.hasStarred && annFields.starred {
 					if ann == nil {
 						ann = make(map[string]interface{})
 					}
@@ -1789,7 +1800,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			}
 		}
 		if !hasTitle {
-			if t := readAnnotationTitle(id); t != "" && t != "未命名会话" {
+			if t := strings.TrimSpace(annFields.title); t != "" && t != "未命名会话" {
 				if rawTitle.annTitle == "" {
 					rawTitle.annTitle = strings.TrimSpace(t)
 				}
@@ -3144,6 +3155,56 @@ func areAllCloudSandboxHomeURIs(uris []string) bool {
 	return true
 }
 
+func invalidateCachedDiskConvIDs(convDir string) {
+	diskConvIDsMu.Lock()
+	if convDir == "" || diskConvIDsDir == convDir {
+		diskConvIDsMap = nil
+		diskConvIDsModNano = 0
+		diskConvIDsAt = time.Time{}
+	}
+	diskConvIDsMu.Unlock()
+}
+
+func hasBackingConversationFileOnDisk(convDir, id string) bool {
+	if convDir == "" || id == "" {
+		return false
+	}
+	if fi, err := os.Stat(filepath.Join(convDir, id+".db")); err == nil && !fi.IsDir() {
+		return true
+	}
+	if fi, err := os.Stat(filepath.Join(convDir, id+".pb")); err == nil && !fi.IsDir() {
+		return true
+	}
+	return false
+}
+
+func (p *Proxy) filterDeletedZombieSummaries(summaries map[string]map[string]interface{}) []string {
+	if len(summaries) == 0 {
+		return nil
+	}
+	convDir := findExistingAntigravitySubPathInDirs(p.antigravityHomeCandidates(), "conversations")
+	if convDir == "" {
+		return nil
+	}
+	var protectedCloud map[string]map[string]interface{}
+	if p != nil {
+		for id, s := range summaries {
+			if !isCloudSummaryMap(s) && p.IsCloudCascade(id) {
+				if protectedCloud == nil {
+					protectedCloud = make(map[string]map[string]interface{})
+				}
+				protectedCloud[id] = s
+				delete(summaries, id)
+			}
+		}
+	}
+	removed := filterDeletedZombieSummariesForDir(summaries, convDir)
+	for id, s := range protectedCloud {
+		summaries[id] = s
+	}
+	return removed
+}
+
 func filterDeletedZombieSummaries(summaries map[string]map[string]interface{}) []string {
 	return filterDeletedZombieSummariesForDir(summaries, resolveAntigravitySubPath("conversations"))
 }
@@ -3171,6 +3232,7 @@ func filterDeletedZombieSummariesForDir(summaries map[string]map[string]interfac
 
 	now := time.Now()
 	var removed []string
+	diskCacheStale := false
 	for id, s := range summaries {
 		if isCloudSummaryMap(s) {
 			continue
@@ -3200,6 +3262,13 @@ func filterDeletedZombieSummariesForDir(summaries map[string]map[string]interfac
 			continue
 		}
 
+		// Re-verify directly via os.Stat before evicting so a warm 3s directory-listing cache
+		// (or coarse filesystem mtime granularity) can never false-evict a newly created session.
+		if hasBackingConversationFileOnDisk(convDir, id) {
+			diskCacheStale = true
+			continue
+		}
+
 		if !matchedOnDisk {
 			hasResidue := false
 			if _, serr := os.Stat(filepath.Join(agDir, "brain", id)); serr == nil {
@@ -3214,6 +3283,9 @@ func filterDeletedZombieSummariesForDir(summaries map[string]map[string]interfac
 
 		delete(summaries, id)
 		removed = append(removed, id)
+	}
+	if diskCacheStale {
+		invalidateCachedDiskConvIDs(convDir)
 	}
 	return removed
 }

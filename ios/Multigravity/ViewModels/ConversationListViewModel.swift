@@ -368,6 +368,9 @@ public final class ConversationListViewModel {
         }
     }
     @ObservationIgnored private var conversationsListETag: String? = nil
+    @ObservationIgnored private var conversationsFetchSeq: UInt64 = 0
+    @ObservationIgnored private var lastAppliedFetchSeq: UInt64 = 0
+    @ObservationIgnored private var lastNetworkFetchCommitAt: CFTimeInterval = 0
     
     public var quotaResponse: CockpitQuotaResponse? = nil
     public var tokenHistory: TokenHistoryResponse? = nil
@@ -2916,7 +2919,10 @@ public final class ConversationListViewModel {
         return computed
     }
     
-    public func reloadFromCache() {
+    public func reloadFromCache(onlyIfNoNewerFetchSince: CFTimeInterval? = nil) {
+        if let since = onlyIfNoNewerFetchSince, lastNetworkFetchCommitAt >= since {
+            return
+        }
         let drafts = cacheManager.loadLocalDraftConversations()
         let cached = cacheManager.loadConversations().filter { !$0.isSubagent && !$0.isDraft }
         let draftIds = Set(drafts.map(\.id))
@@ -3233,6 +3239,7 @@ public final class ConversationListViewModel {
         let buffered = applyReorderBuffer(sorted: sorted, forceReorder: false)
         // Avoid mixing `withAnimation` with non-animated auxiliary `@Observable` writes in the same frame.
         updateConversationsWithAnimation(buffered, allowAnimation: !didMutateAuxiliaryState)
+        lastNetworkFetchCommitAt = CACurrentMediaTime()
         cacheManager.saveConversations(nonDraft)
         GatewayProfileStore.shared.updateActiveSummary(from: nonDraft)
         ActivityManager.shared.syncWithConversations(nonDraft)
@@ -3475,6 +3482,9 @@ public final class ConversationListViewModel {
 
         conversations = []
         conversationsListETag = nil
+        conversationsFetchSeq = 0
+        lastAppliedFetchSeq = 0
+        lastNetworkFetchCommitAt = 0
         serverArchivedCount = nil
         archivedPageItems = []
         archivedTotalCount = 0
@@ -3568,7 +3578,28 @@ public final class ConversationListViewModel {
     }
 
     @MainActor
-    public func fetchConversations(isBackgroundPoll: Bool = false) async {
+    public func refreshAfterReturningFromChat(cascadeId: String?) async {
+        guard settings.isPaired else { return }
+        let targetId = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let missingTarget = !targetId.isEmpty && !conversations.contains(where: { $0.id == targetId })
+        // When the app woke directly into ChatView from a Dynamic Island / notification deep link,
+        // `resumeActive()` was skipped while `navigationPath` was non-empty; re-probe LAN/route
+        // before refreshing the list so a background-staled socket cannot drop the new session.
+        if !settings.isDemoMode && (missingTarget || Date().timeIntervalSince(lastResumeTime) > 15.0) {
+            lastResumeTime = Date()
+            ConnectionManager.shared.ensureStarted()
+            ConnectionManager.shared.noteForegroundResume()
+            let switchedToLan = await ConnectionManager.shared.probeLanFastIfNeeded(timeout: 0.65)
+            if switchedToLan {
+                lastNotifiedRouteURL = normalizedCurrentRouteURL()
+                eventsClient.reconnect(onlyIfStarted: true)
+            }
+        }
+        await fetchConversations(isBackgroundPoll: true, bypassETag: missingTarget)
+    }
+
+    @MainActor
+    public func fetchConversations(isBackgroundPoll: Bool = false, bypassETag: Bool = false) async {
         if conversations.isEmpty {
             let drafts = cacheManager.loadLocalDraftConversations()
             let cached = cacheManager.loadConversations().filter { !$0.isSubagent && !$0.isDraft }
@@ -3615,6 +3646,8 @@ public final class ConversationListViewModel {
         }
         
         let startEpoch = GatewayRuntimeState.shared.epoch
+        conversationsFetchSeq &+= 1
+        let fetchSeq = conversationsFetchSeq
         let fetchStartedAt = Date()
         let shouldSyncAuxPrefs = !isBackgroundPoll
             || Date().timeIntervalSince(lastAuxPrefsSyncAt) >= Self.backgroundAuxSyncMinInterval
@@ -3628,10 +3661,11 @@ public final class ConversationListViewModel {
             }
             let fetchResult = try await apiClient.fetchConversationsConditional(
                 baseURL: url,
-                ifNoneMatch: conversations.isEmpty ? nil : conversationsListETag,
+                ifNoneMatch: (bypassETag || conversations.isEmpty) ? nil : conversationsListETag,
                 excludeArchived: !settings.isDemoMode
             )
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
+            guard fetchSeq >= lastAppliedFetchSeq else { return }
             var didMutateAuxiliaryState = false
             let wasSyncVisible = self.isSyncingLive || self.isRetryingSync || self.syncWarningMessage != nil
             if self.isSyncingLive { self.isSyncingLive = false; didMutateAuxiliaryState = true }
@@ -3639,6 +3673,7 @@ public final class ConversationListViewModel {
             let items: [ConversationItem]
             switch fetchResult {
             case .notModified(let etag, let archivedCount):
+                lastAppliedFetchSeq = fetchSeq
                 if let etag { conversationsListETag = etag }
                 if let archivedCount, self.serverArchivedCount != archivedCount { self.serverArchivedCount = archivedCount }
                 if self.syncWarningMessage != nil { self.clearSyncWarning() }
@@ -3650,6 +3685,7 @@ public final class ConversationListViewModel {
                 }
                 return
             case .loaded(let loadedItems, let etag, let partialNodes, let archivedCount):
+                lastAppliedFetchSeq = fetchSeq
                 conversationsListETag = etag
                 if let archivedCount {
                     if self.serverArchivedCount != archivedCount {
@@ -3711,12 +3747,13 @@ public final class ConversationListViewModel {
             anchorAndRegisterVisibleFolders(from: nonDraftEnriched)
             cacheManager.reconcilePinnedConversations(from: nonDraftEnriched)
             let sorted = sortItems(drafts + nonDraftEnriched)
-            let all = applyReorderBuffer(sorted: sorted, forceReorder: !isBackgroundPoll)
+            let all = applyReorderBuffer(sorted: sorted, forceReorder: !isBackgroundPoll || bypassETag)
             let wasLoading = self.isLoading
             if self.isLoading { self.isLoading = false }
             // Keep `conversations` in the same non-animated transaction when loading/sync flags also changed
             // so `ConversationListView`'s NavigationStack never processes split animated + non-animated passes.
             updateConversationsWithAnimation(all, allowAnimation: !didMutateAuxiliaryState && !wasLoading)
+            lastNetworkFetchCommitAt = CACurrentMediaTime()
             cacheManager.saveConversations(nonDraftEnriched)
             cacheManager.prewarmSessions(for: all.prefix(15).map(\.id))
             GatewayProfileStore.shared.updateActiveSummary(from: nonDraftEnriched)
@@ -3742,6 +3779,8 @@ public final class ConversationListViewModel {
                         excludeArchived: !settings.isDemoMode
                     )
                     guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
+                    guard fetchSeq >= lastAppliedFetchSeq else { return }
+                    lastAppliedFetchSeq = fetchSeq
                     let items: [ConversationItem]
                     var retryPartialNodes: [String] = []
                     switch retryResult {
@@ -3798,8 +3837,9 @@ public final class ConversationListViewModel {
                     )
                     anchorAndRegisterVisibleFolders(from: nonDraftEnriched)
                     let all = drafts + nonDraftEnriched
-                    let buffered = applyReorderBuffer(sorted: sortItems(all), forceReorder: !isBackgroundPoll)
+                    let buffered = applyReorderBuffer(sorted: sortItems(all), forceReorder: !isBackgroundPoll || bypassETag)
                     updateConversationsWithAnimation(buffered)
+                    lastNetworkFetchCommitAt = CACurrentMediaTime()
                     cacheManager.saveConversations(nonDraftEnriched)
                     cacheManager.prewarmSessions(for: all.prefix(15).map(\.id))
                     GatewayProfileStore.shared.updateActiveSummary(from: nonDraftEnriched)

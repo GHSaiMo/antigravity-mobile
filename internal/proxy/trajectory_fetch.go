@@ -1608,8 +1608,71 @@ func (p *Proxy) fetchCloudTrajectoryFallback(
 		defaultTrajCache.trajCacheMu.Unlock()
 	}
 
-	ClearExternallyEvictedCascade(cascadeID)
+	wasEvicted := ClearExternallyEvictedCascade(cascadeID)
+	p.noteLiveCascadeObserved(cascadeID, port, wasEvicted, &data)
 	return &data, nil
+}
+
+func isUpstreamTrajectorySubagent(data *upstreamTrajectoryResp) bool {
+	if data == nil || data.Trajectory.Metadata == nil {
+		return false
+	}
+	if strings.TrimSpace(data.Trajectory.Metadata.ParentConversationID) != "" {
+		return true
+	}
+	return data.Trajectory.Metadata.SubagentSpec != nil
+}
+
+// noteLiveCascadeObserved self-heals conversation list state when a direct upstream
+// GetCascadeTrajectory (200 OK) confirms a cascade is alive (for example when opening a
+// brand-new Desktop session from an iOS Dynamic Island / notification deep link):
+//   - If the fetched trajectory carries a newer annotations.title, patches summariesHub in-place.
+//   - If the cascade was under an external eviction guard (or its hub title changed), forces
+//     immediate list reconciliation and publishes an updated delta to sidebars.
+//   - If summariesHub is live yet missing this non-subagent cascade, triggers a rate-limited
+//     full reconcile against GetAllCascadeTrajectories so returning to the task list displays it.
+func (p *Proxy) noteLiveCascadeObserved(cascadeID string, port int, wasEvicted bool, data *upstreamTrajectoryResp) {
+	if p == nil || cascadeID == "" || IsDeletedCascade(cascadeID) {
+		return
+	}
+	titlePatched := false
+	if data != nil && data.Trajectory.Annotations != nil {
+		if t := strings.TrimSpace(data.Trajectory.Annotations.Title); t != "" && t != "未命名会话" {
+			setCachedCascadeTitle(cascadeID, t)
+			if p.summariesHub.PatchEntryTitle(port, cascadeID, t) {
+				titlePatched = true
+			}
+		}
+	}
+	if wasEvicted || titlePatched {
+		p.invalidateAllTrajectories()
+		p.notifyEnrichedListChanged()
+		return
+	}
+	if p.summariesHub.IsLive() && len(p.summariesHub.LookupRaw(cascadeID)) == 0 && !isUpstreamTrajectorySubagent(data) {
+		now := time.Now()
+		shouldReconcile := false
+		s := &p.allTrajectories
+		s.mu.Lock()
+		if s.liveHealCooldownAt == nil {
+			s.liveHealCooldownAt = make(map[string]time.Time)
+		}
+		if last, ok := s.liveHealCooldownAt[cascadeID]; !ok || now.Sub(last) >= 5*time.Second {
+			if len(s.liveHealCooldownAt) > 256 {
+				for k, ts := range s.liveHealCooldownAt {
+					if now.Sub(ts) >= 30*time.Second {
+						delete(s.liveHealCooldownAt, k)
+					}
+				}
+			}
+			s.liveHealCooldownAt[cascadeID] = now
+			shouldReconcile = true
+		}
+		s.mu.Unlock()
+		if shouldReconcile {
+			p.invalidateAllTrajectories()
+		}
+	}
 }
 
 const (
@@ -2178,7 +2241,8 @@ func (p *Proxy) fetchUpstreamTrajectoryFullUncached(ctx context.Context, cascade
 		defaultTrajCache.trajCacheMu.Unlock()
 	}
 
-	ClearExternallyEvictedCascade(cascadeID)
+	wasEvicted := ClearExternallyEvictedCascade(cascadeID)
+	p.noteLiveCascadeObserved(cascadeID, port, wasEvicted, &data)
 	return &data, nil
 }
 
@@ -2651,7 +2715,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		}
 	}
 
-	if zombies := filterDeletedZombieSummariesForDir(summaries, findExistingAntigravitySubPathInDirs(candidates, "conversations")); len(zombies) > 0 {
+	if zombies := p.filterDeletedZombieSummaries(summaries); len(zombies) > 0 {
 		p.evictExternallyDeletedCascades(zombies, true)
 	}
 

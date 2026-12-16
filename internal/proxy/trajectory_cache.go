@@ -415,19 +415,22 @@ func RecordExternallyEvictedCascade(cascadeID string) {
 
 // ClearExternallyEvictedCascade clears a short external-eviction guard when upstream confirms
 // the cascade is live again (e.g. a non-null JetboxSubscribeToSummaries update or 200 trajectory).
-func ClearExternallyEvictedCascade(cascadeID string) {
+// It reports true if an eviction entry was actively present and removed.
+func ClearExternallyEvictedCascade(cascadeID string) bool {
 	if cascadeID == "" {
-		return
+		return false
 	}
 	defaultTrajCache.deletedCascadesMu.RLock()
 	_, exists := defaultTrajCache.externallyEvicted[cascadeID]
 	defaultTrajCache.deletedCascadesMu.RUnlock()
 	if !exists {
-		return
+		return false
 	}
 	defaultTrajCache.deletedCascadesMu.Lock()
+	_, existed := defaultTrajCache.externallyEvicted[cascadeID]
 	delete(defaultTrajCache.externallyEvicted, cascadeID)
 	defaultTrajCache.deletedCascadesMu.Unlock()
+	return existed
 }
 
 // IsExternallyEvictedCascade reports whether cascadeID is currently under a short external-eviction guard.
