@@ -1,0 +1,1728 @@
+import AVFoundation
+import Observation
+import QuartzCore
+import SwiftUI
+
+
+/// Disables the iOS 27.1+ side vertical toolbar in two-column split layout so both side-by-side
+/// NavigationStacks share consistent horizontal top bars.
+struct DisableVerticalToolbarIfAvailable: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *) {
+            content.toolbarVerticalBehavior(.disabled)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+/// Floating pill shown when files await delivery from the Share Extension.
+/// Adjusts bottom clearance when iPhone Duo moves search into the trailing vertical bar,
+/// or on iOS 18 iPhone where `.searchable` renders under the top navigation bar.
+struct SharePendingDeliveryPill: View {
+    let fileCount: Int
+    let hasSharedText: Bool
+    let usesSplitLayout: Bool
+    let action: () -> Void
+
+    private var labelText: String {
+        if fileCount > 0 && hasSharedText {
+            return String(localized: "文本与 \(fileCount) 个文件待投递 · 选择去向", locale: AppUILanguage.westernDigitLocale)
+        }
+        if hasSharedText {
+            return String(localized: "分享文本待投递 · 选择去向")
+        }
+        return String(localized: "\(fileCount) 个文件待投递 · 选择去向", locale: AppUILanguage.westernDigitLocale)
+    }
+
+    private var defaultBottomPadding: CGFloat {
+        if #available(iOS 26.0, *) {
+            return 76
+        }
+        return usesSplitLayout ? 76 : 16
+    }
+
+    var body: some View {
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *) {
+            SharePendingDeliveryPillV27(labelText: labelText, action: action)
+        } else {
+            pillButton
+                .padding(.bottom, defaultBottomPadding)
+        }
+        #else
+        pillButton
+            .padding(.bottom, defaultBottomPadding)
+        #endif
+    }
+
+    private var pillButton: some View {
+        Button(action: action) {
+            Text(labelText)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 11)
+                .mgyGlassCapsule()
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+#if compiler(>=6.4.1)
+@available(iOS 27.1, *)
+struct SharePendingDeliveryPillV27: View {
+    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
+    let labelText: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(labelText)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 11)
+                .glassEffect(.regular.interactive(), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .padding(.bottom, toolbarVerticalEdge != nil ? 16 : 76)
+    }
+}
+#endif
+
+/// Row interactions: long-press native context menu with Pin, Mute, Rename, Archive, Copy Session ID, and Delete.
+struct RowActions: ViewModifier {
+    let isSplit: Bool
+    let item: ConversationItem
+    var onTogglePin: (() -> Void)? = nil
+    var onToggleMute: (() -> Void)? = nil
+    var onMoveToTop: (() -> Void)? = nil
+    var onMoveUp: (() -> Void)? = nil
+    var onMoveDown: (() -> Void)? = nil
+    var onRename: (() -> Void)? = nil
+    var onMoveToProject: (() -> Void)? = nil
+    var onArchive: (() -> Void)? = nil
+    var onToggleUnread: (() -> Void)? = nil
+    var onToggleIgnoreAttention: (() -> Void)? = nil
+    let onCopyId: () -> Void
+    let onDelete: () -> Void
+    
+    func body(content: Content) -> some View {
+        content.contextMenu {
+            if !item.isSideQuestion, let onTogglePin {
+                Button {
+                    onTogglePin()
+                } label: {
+                    Label(
+                        item.isPinned ? String(localized: "取消置顶") : String(localized: "置顶"),
+                        systemImage: item.isPinned ? "pin.slash" : "pin"
+                    )
+                }
+            }
+            if !item.isDraft && !item.isSideQuestion, let onToggleMute {
+                Button {
+                    onToggleMute()
+                } label: {
+                    Label(
+                        item.isMuted ? String(localized: "取消静音") : String(localized: "静音通知"),
+                        systemImage: item.isMuted ? "bell" : "bell.slash"
+                    )
+                }
+            }
+            if onMoveToTop != nil || onMoveUp != nil || onMoveDown != nil {
+                Section {
+                    if let onMoveToTop {
+                        Button(action: onMoveToTop) {
+                            Label(String(localized: "移至文件夹顶部"), systemImage: "arrow.up.to.line")
+                        }
+                    }
+                    if let onMoveUp {
+                        Button(action: onMoveUp) {
+                            Label(String(localized: "上移"), systemImage: "arrow.up")
+                        }
+                    }
+                    if let onMoveDown {
+                        Button(action: onMoveDown) {
+                            Label(String(localized: "下移"), systemImage: "arrow.down")
+                        }
+                    }
+                }
+            }
+            if !item.isDraft {
+                if !item.isSideQuestion, let onRename {
+                    Button {
+                        onRename()
+                    } label: {
+                        Label("重命名", systemImage: "pencil")
+                    }
+                }
+                if !item.isSideQuestion, let onMoveToProject {
+                    Button {
+                        onMoveToProject()
+                    } label: {
+                        Label(String(localized: "移至项目"), systemImage: "folder.badge.gearshape")
+                    }
+                }
+                if !item.isSideQuestion, let onArchive {
+                    Button {
+                        onArchive()
+                    } label: {
+                        Label(
+                            item.isArchived ? String(localized: "取消归档") : String(localized: "归档"),
+                            systemImage: item.isArchived ? "tray.and.arrow.up" : "archivebox"
+                        )
+                    }
+                }
+                if let onToggleUnread {
+                    Button {
+                        onToggleUnread()
+                    } label: {
+                        Label(
+                            item.isUnread ? String(localized: "标为已读") : String(localized: "标为未读"),
+                            systemImage: item.isUnread ? "envelope.open" : "envelope.badge"
+                        )
+                    }
+                }
+                if let onToggleIgnoreAttention {
+                    let isRestoring = item.attentionDismissed && !item.status.isError && !item.status.needsAction
+                    Button {
+                        onToggleIgnoreAttention()
+                    } label: {
+                        Label(
+                            isRestoring ? String(localized: "恢复提醒") : String(localized: "忽略"),
+                            systemImage: isRestoring ? "bell.badge" : "bell.slash"
+                        )
+                    }
+                }
+                if !item.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button {
+                        onCopyId()
+                    } label: {
+                        Label("复制会话 ID", systemImage: "doc.on.doc")
+                    }
+                }
+            }
+            Button(role: .destructive) {
+                onDelete()
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+        }
+    }
+}
+
+
+/// Show/hide button for the conversation list column, placed in the chat column's toolbar.
+struct SidebarToggleToolbarItem: ToolbarContent {
+    let isShown: Bool
+    let action: () -> Void
+    
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button(action: action) {
+                Image(systemName: "sidebar.leading")
+                    .font(.system(size: 16, weight: .semibold))
+            }
+            .accessibilityLabel(isShown ? String(localized: "收起侧栏") : String(localized: "展开侧栏"))
+        }
+    }
+}
+
+
+/// iPhone: the system search field (a Liquid Glass capsule at the bottom). On iPad the system moves it into
+/// the top toolbar, so the same bottom capsule is drawn by hand with the native glass effect.
+struct ConversationSearch: ViewModifier {
+    @Binding var text: String
+    let usesBottomCapsule: Bool
+    let bottomSafeArea: CGFloat
+    var filterName: String? = nil
+    var isSearchFocused: FocusState<Bool>.Binding
+    @Binding var isSearchPresented: Bool
+    var onBottomCapsuleAppear: (() -> Void)? = nil
+    @State private var isDockedKeyboardVisible: Bool = false
+    @State private var keyboardStateCoalescer = NextFrameCoalescer()
+
+    private var prompt: String {
+        if let filterName, !filterName.isEmpty {
+            return String(localized: "在「\(filterName)」中搜索...")
+        }
+        return String(localized: "搜索会话或工作区...")
+    }
+
+    private var capsuleBottomPadding: CGFloat {
+        ChatBottomBarLayout.bottomPadding(
+            outerBottomSafeArea: bottomSafeArea,
+            isDockedKeyboardVisible: isDockedKeyboardVisible
+        )
+    }
+    
+    func body(content: Content) -> some View {
+        if usesBottomCapsule {
+            content
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField(prompt, text: $text)
+                            .textFieldStyle(.plain)
+                            .focused(isSearchFocused)
+                            .submitLabel(.search)
+                            .autocorrectionDisabled()
+                            .onAppear {
+                                onBottomCapsuleAppear?()
+                            }
+                        if !text.isEmpty {
+                            Button { text = "" } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: 48)
+                    .mgyGlassCapsule()
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, capsuleBottomPadding)
+                }
+                .ignoresSafeArea(.container, edges: .bottom)
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notif in
+                    let docked = ChatBottomBarLayout.isKeyboardDocked(from: notif)
+                    if isDockedKeyboardVisible != docked {
+                        keyboardStateCoalescer.schedule {
+                            if isDockedKeyboardVisible != docked {
+                                isDockedKeyboardVisible = docked
+                            }
+                        }
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                    if isDockedKeyboardVisible {
+                        keyboardStateCoalescer.schedule {
+                            if isDockedKeyboardVisible {
+                                isDockedKeyboardVisible = false
+                            }
+                        }
+                    }
+                }
+        } else {
+            content.searchable(text: $text, isPresented: $isSearchPresented, prompt: prompt)
+        }
+    }
+}
+
+/// 原样复刻电脑端 (status-task-running) 终端指令动效指示器
+/// - 视口: 16x16
+/// - 提示符 >: M3.7 5.2L6.7 8L3.7 10.8 (strokeWidth 1.4, round cap/join)
+/// - 光标下划线 _: M8.3 10.8H12.3
+/// - 动画: 1.05s 周期, 0~55% 显示, 56~100% 隐藏
+struct TerminalRunningIndicator: View {
+    var size: CGFloat = 12
+    var color: Color = .green
+    
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.6)) { timeline in
+            let elapsed = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.05)
+            let isCaretVisible = elapsed <= 0.5775 // 55% of 1.05s
+            
+            Canvas { context, canvasSize in
+                let scale = canvasSize.width / 16.0
+                let stroke = StrokeStyle(lineWidth: 1.4 * scale, lineCap: .round, lineJoin: .round)
+                
+                // 1. 终端提示符 >
+                var prompt = Path()
+                prompt.move(to: CGPoint(x: 3.7 * scale, y: 5.2 * scale))
+                prompt.addLine(to: CGPoint(x: 6.7 * scale, y: 8.0 * scale))
+                prompt.addLine(to: CGPoint(x: 3.7 * scale, y: 10.8 * scale))
+                context.stroke(prompt, with: .color(color), style: stroke)
+                
+                // 2. 下划线光标 _
+                if isCaretVisible {
+                    var caret = Path()
+                    caret.move(to: CGPoint(x: 8.3 * scale, y: 10.8 * scale))
+                    caret.addLine(to: CGPoint(x: 12.3 * scale, y: 10.8 * scale))
+                    context.stroke(caret, with: .color(color), style: stroke)
+                }
+            }
+            .frame(width: size, height: size)
+        }
+    }
+}
+
+
+enum ConversationStatusBadgeStrings {
+    static var actionRequired: String {
+        switch AppUILanguage.current {
+        case .zhHans: return "待确认"
+        case .zhHant: return "待確認"
+        case .ja: return "確認待ち"
+        case .tr: return "Onay gerekli"
+        case .vi: return "Cần xác nhận"
+        case .ko: return "확인 필요"
+        case .ptBR: return "Ação necessária"
+        case .ru: return "Нужно действие"
+        case .es: return "Acción requerida"
+        case .de: return "Aktion nötig"
+        case .fr: return "Action requise"
+        case .id: return "Perlu tindakan"
+        case .th: return "ต้องดำเนินการ"
+        case .it: return "Azione richiesta"
+        case .pl: return "Wymagana akcja"
+        case .ar: return "إجراء مطلوب"
+        case .uk: return "Потрібна дія"
+        case .he: return "נדרשת פעולה"
+        case .ms: return "Perlu tindakan"
+        case .en: return "Action required"
+        }
+    }
+
+    static var actionShort: String {
+        switch AppUILanguage.current {
+        case .zhHans: return "待确认"
+        case .zhHant: return "待確認"
+        case .ja: return "確認待ち"
+        case .tr: return "İşlem"
+        case .vi: return "Duyệt"
+        case .ko: return "확인"
+        case .ptBR: return "Ação"
+        case .ru: return "Действие"
+        case .es: return "Acción"
+        case .de: return "Aktion"
+        case .fr: return "Action"
+        case .id: return "Tindakan"
+        case .th: return "รอยืนยัน"
+        case .it: return "Azione"
+        case .pl: return "Akcja"
+        case .ar: return "إجراء"
+        case .uk: return "Дія"
+        case .he: return "פעולה"
+        case .ms: return "Tindakan"
+        case .en: return "Action"
+        }
+    }
+
+    static var error: String {
+        switch AppUILanguage.current {
+        case .zhHans: return "异常"
+        case .zhHant: return "異常"
+        case .ja: return "エラー"
+        case .tr: return "Hata"
+        case .vi: return "Lỗi"
+        case .ko: return "오류"
+        case .ptBR: return "Erro"
+        case .ru: return "Ошибка"
+        case .es: return "Error"
+        case .de: return "Fehler"
+        case .fr: return "Erreur"
+        case .id: return "Error"
+        case .th: return "ผิดพลาด"
+        case .it: return "Errore"
+        case .pl: return "Błąd"
+        case .ar: return "خطأ"
+        case .uk: return "Помилка"
+        case .he: return "שגיאה"
+        case .ms: return "Ralat"
+        case .en: return "Error"
+        }
+    }
+
+    static var working: String {
+        switch AppUILanguage.current {
+        case .zhHans: return "运行中"
+        case .zhHant: return "執行中"
+        case .ja: return "実行中"
+        case .tr: return "Çalışıyor"
+        case .vi: return "Đang chạy"
+        case .ko: return "실행 중"
+        case .ptBR: return "Em execução"
+        case .ru: return "В работе"
+        case .es: return "En curso"
+        case .de: return "Aktiv"
+        case .fr: return "En cours"
+        case .id: return "Berjalan"
+        case .th: return "กำลังทำงาน"
+        case .it: return "In corso"
+        case .pl: return "W toku"
+        case .ar: return "قيد العمل"
+        case .uk: return "Працює"
+        case .he: return "בעבודה"
+        case .ms: return "Bekerja"
+        case .en: return "Working"
+        }
+    }
+
+    static var runningCommand: String {
+        switch AppUILanguage.current {
+        case .zhHans: return "执行命令"
+        case .zhHant: return "執行命令"
+        case .ja: return "コマンド実行中"
+        case .tr: return "Komut çalışıyor"
+        case .vi: return "Đang chạy lệnh"
+        case .ko: return "명령 실행 중"
+        case .ptBR: return "Executando comando"
+        case .ru: return "Выполняет команду"
+        case .es: return "Ejecutando comando"
+        case .de: return "Befehl läuft"
+        case .fr: return "Commande en cours"
+        case .id: return "Menjalankan perintah"
+        case .th: return "กำลังรันคำสั่ง"
+        case .it: return "Comando"
+        case .pl: return "Polecenie"
+        case .ar: return "تنفيذ أمر"
+        case .uk: return "Команда"
+        case .he: return "מריץ פקודה"
+        case .ms: return "Arahan"
+        case .en: return "Running command"
+        }
+    }
+
+    static var draft: String {
+        switch AppUILanguage.current {
+        case .zhHans, .zhHant: return "草稿"
+        case .ja: return "下書き"
+        case .tr: return "TASLAK"
+        case .vi: return "NHÁP"
+        case .ko: return "초안"
+        case .ptBR: return "RASCUNHO"
+        case .ru: return "ЧЕРНОВИК"
+        case .es: return "BORRADOR"
+        case .de: return "ENTWURF"
+        case .fr: return "BROUILLON"
+        case .id: return "DRAF"
+        case .th: return "ฉบับร่าง"
+        case .it: return "BOZZA"
+        case .pl: return "SZKIC"
+        case .ar: return "مسودة"
+        case .uk: return "ЧЕРНЕТКА"
+        case .he: return "טיוטה"
+        case .ms: return "DRAF"
+        case .en: return "DRAFT"
+        }
+    }
+
+    static var ignored: String {
+        switch AppUILanguage.current {
+        case .zhHans, .zhHant: return "已忽略"
+        case .ja: return "無視済み"
+        case .tr: return "Yoksayıldı"
+        case .vi: return "Đã bỏ qua"
+        case .ko: return "무시됨"
+        case .ptBR: return "Ignorado"
+        case .ru: return "Пропущено"
+        case .es: return "Ignorado"
+        case .de: return "Ignoriert"
+        case .fr: return "Ignoré"
+        case .id: return "Diabaikan"
+        case .th: return "ละเว้นแล้ว"
+        case .it: return "Ignorato"
+        case .pl: return "Zignorowano"
+        case .ar: return "مُتجاهَل"
+        case .uk: return "Ігноровано"
+        case .he: return "התעלמת"
+        case .ms: return "Diabaikan"
+        case .en: return "Ignored"
+        }
+    }
+
+    static var cancelled: String {
+        switch AppUILanguage.current {
+        case .zhHans, .zhHant: return "已中止"
+        case .ja: return "中断"
+        case .tr: return "Durduruldu"
+        case .vi: return "Đã dừng"
+        case .ko: return "중단됨"
+        case .ptBR: return "Parado"
+        case .ru: return "Остановлено"
+        case .es: return "Detenido"
+        case .de: return "Gestoppt"
+        case .fr: return "Arrêté"
+        case .id: return "Dihentikan"
+        case .th: return "หยุดแล้ว"
+        case .it: return "Fermato"
+        case .pl: return "Zatrzymano"
+        case .ar: return "متوقف"
+        case .uk: return "Зупинено"
+        case .he: return "נעצר"
+        case .ms: return "Dihentikan"
+        case .en: return "Stopped"
+        }
+    }
+
+    static func queued(_ count: Int) -> String {
+        switch AppUILanguage.current {
+        case .zhHans: return "队列 \(count)"
+        case .zhHant: return "佇列 \(count)"
+        case .ja: return "キュー \(count)"
+        case .tr: return "Sıra \(count)"
+        case .vi: return "Hàng đợi \(count)"
+        case .ko: return "대기열 \(count)"
+        case .ptBR: return "Fila \(count)"
+        case .ru: return "Очередь \(count)"
+        case .es: return "Cola \(count)"
+        case .de: return "Wartend \(count)"
+        case .fr: return "File \(count)"
+        case .id: return "Antrean \(count)"
+        case .th: return "คิว \(count)"
+        case .it: return "Coda \(count)"
+        case .pl: return "Kolejka \(count)"
+        case .ar: return "انتظار \(count)"
+        case .uk: return "Черга \(count)"
+        case .he: return "תור \(count)"
+        case .ms: return "Barisan \(count)"
+        case .en: return "Queue \(count)"
+        }
+    }
+
+    static func actionLabel(for kind: String?, short: Bool) -> String {
+        switch kind?.lowercased() {
+        case "approval":
+            switch AppUILanguage.current {
+            case .zhHans: return "待审批"
+            case .zhHant: return "待審批"
+            case .ja: return "承認待ち"
+            case .tr: return "Onay"
+            case .vi: return "Phê duyệt"
+            case .ko: return "승인"
+            case .ptBR: return "Aprovar"
+            case .ru: return "Одобрить"
+            case .es: return "Aprobar"
+            case .de: return "Freigeben"
+            case .fr: return "Approuver"
+            case .id: return "Setujui"
+            case .th: return "อนุมัติ"
+            case .it: return "Approva"
+            case .pl: return "Zatwierdź"
+            case .ar: return "موافقة"
+            case .uk: return "Схвалити"
+            case .he: return "אישור"
+            case .ms: return "Luluskan"
+            case .en: return "Approve"
+            }
+        case "question":
+            switch AppUILanguage.current {
+            case .zhHans, .zhHant: return "待回答"
+            case .ja: return "回答待ち"
+            case .tr: return "Soru"
+            case .vi: return "Câu hỏi"
+            case .ko: return "질문"
+            case .ptBR: return "Pergunta"
+            case .ru: return "Вопрос"
+            case .es: return "Pregunta"
+            case .de: return "Frage"
+            case .fr: return "Question"
+            case .id: return "Pertanyaan"
+            case .th: return "คำถาม"
+            case .it: return "Domanda"
+            case .pl: return "Pytanie"
+            case .ar: return "سؤال"
+            case .uk: return "Питання"
+            case .he: return "שאלה"
+            case .ms: return "Soalan"
+            case .en: return "Question"
+            }
+        case "proceed":
+            switch AppUILanguage.current {
+            case .zhHans: return short ? "待确认" : "待确认计划"
+            case .zhHant: return short ? "待確認" : "待確認計劃"
+            case .ja: return "計画確認"
+            case .tr: return "Plan"
+            case .vi: return "Xem kế hoạch"
+            case .ko: return "계획 확인"
+            case .ptBR: return "Revisar plano"
+            case .ru: return short ? "План" : "Проверить план"
+            case .es: return short ? "Plan" : "Revisar plan"
+            case .de: return short ? "Plan" : "Plan prüfen"
+            case .fr: return short ? "Plan" : "Voir le plan"
+            case .id: return short ? "Rencana" : "Tinjau rencana"
+            case .th: return short ? "แผน" : "ตรวจแผน"
+            case .it: return short ? "Piano" : "Rivedi piano"
+            case .pl: return short ? "Plan" : "Przejrzyj plan"
+            case .ar: return short ? "الخطة" : "مراجعة الخطة"
+            case .uk: return short ? "План" : "Огляд плану"
+            case .he: return short ? "תוכנית" : "בדיקת תוכנית"
+            case .ms: return short ? "Pelan" : "Semak Pelan"
+            case .en: return "Review Plan"
+            }
+        default:
+            return short ? actionShort : actionRequired
+        }
+    }
+}
+
+/// 独立弹窗呈现已归档会话：避免在主列表页原地切换上下文造成体验割裂。
+struct ArchivedConversationsModalSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let viewModel: ConversationListViewModel
+    let onOpenConversation: (ConversationItem) -> Void
+    @State private var searchText = ""
+    @State private var pendingDeleteItem: ConversationItem? = nil
+    @State private var selectedTab: ArchivedTab = .conversations
+
+    private enum ArchivedTab: Hashable {
+        case conversations
+        case projects
+    }
+
+    private var filteredProjects: [ProjectItem] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let all = viewModel.archivedProjects
+        guard !q.isEmpty else { return all }
+        return all.filter { p in
+            p.displayName.lowercased().contains(q)
+                || p.path.lowercased().contains(q)
+                || p.uri.lowercased().contains(q)
+        }
+    }
+
+    private var filteredItems: [ConversationItem] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let all = viewModel.archivedConversations
+        guard !q.isEmpty else { return all }
+        // Avoid hiding valid server-matched items (e.g. matched on summary/projectId/workspaceUri/disk title)
+        // once the paginated endpoint has returned results for this query.
+        if viewModel.isArchivedSearchServerMatched(for: q) {
+            return all
+        }
+        return all.filter { item in
+            item.title.lowercased().contains(q)
+                || item.workspaceName.lowercased().contains(q)
+                || item.id.lowercased().contains(q)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("", selection: $selectedTab) {
+                    Text(String(localized: "会话")).tag(ArchivedTab.conversations)
+                    Text(String(localized: "项目")).tag(ArchivedTab.projects)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 6)
+
+                Group {
+                    if selectedTab == .projects {
+                        if viewModel.isLoadingArchivedProjects && viewModel.archivedProjects.isEmpty {
+                            VStack(spacing: 12) {
+                                ProgressView()
+                                Text(String(localized: "正在加载已归档项目…"))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else if filteredProjects.isEmpty {
+                            ContentUnavailableView(
+                                searchText.isEmpty ? String(localized: "暂无已归档项目") : String(localized: "未找到匹配的已归档项目"),
+                                systemImage: searchText.isEmpty ? "archivebox" : "magnifyingglass"
+                            )
+                        } else {
+                            List {
+                                ForEach(filteredProjects) { proj in
+                                    HStack(alignment: .center, spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(proj.displayName)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            let subtitle = !proj.path.isEmpty ? proj.path : (proj.isVirtual ? String(localized: "虚拟项目") : proj.uri)
+                                            if !subtitle.isEmpty {
+                                                Text(subtitle)
+                                                    .font(.system(size: 12))
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
+                                        }
+                                        Spacer(minLength: 8)
+                                        if let pid = proj.rawId, !pid.isEmpty {
+                                            Button {
+                                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                                Task { _ = await viewModel.setProjectArchived(projectId: pid, archived: false) }
+                                            } label: {
+                                                Text(String(localized: "取消归档"))
+                                                    .font(.system(size: 12, weight: .semibold))
+                                                    .foregroundStyle(.primary.opacity(0.82))
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 5)
+                                                    .background(Color(uiColor: .secondarySystemFill), in: Capsule())
+                                            }
+                                            .buttonStyle(.borderless)
+                                        }
+                                    }
+                                    .padding(.vertical, 3)
+                                }
+                            }
+                            .listStyle(.insetGrouped)
+                        }
+                    } else if viewModel.isLoadingArchivedPage && viewModel.archivedConversations.isEmpty {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text(String(localized: "正在加载归档会话…"))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let err = viewModel.archivedErrorMessage, filteredItems.isEmpty {
+                    ContentUnavailableView {
+                        Label(String(localized: "加载归档会话失败"), systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(err)
+                    } actions: {
+                        Button(String(localized: "重试")) {
+                            Task { await viewModel.loadArchivedConversationsPage(reset: true, queryOverride: searchText) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                } else if filteredItems.isEmpty {
+                    ContentUnavailableView(
+                        searchText.isEmpty ? String(localized: "暂无归档会话") : String(localized: "未找到匹配的归档会话"),
+                        systemImage: searchText.isEmpty ? "archivebox" : "magnifyingglass",
+                        description: Text(searchText.isEmpty
+                            ? String(localized: "归档后的会话会收纳在这里，随时可一键恢复到主列表。")
+                            : String(localized: "尝试更换关键词，或向下加载更多已归档会话。"))
+                    )
+                } else {
+                    List {
+                        if let err = viewModel.archivedErrorMessage {
+                            HStack(spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                                Text(err)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                                Spacer(minLength: 4)
+                                Button(String(localized: "重试")) {
+                                    let shouldResetRetry = !viewModel.archivedHasMore || viewModel.archivedPageItems.isEmpty
+                                    Task { await viewModel.loadArchivedConversationsPage(reset: shouldResetRetry, queryOverride: searchText) }
+                                }
+                                .font(.caption.weight(.semibold))
+                            }
+                        }
+                        ForEach(filteredItems) { item in
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                onOpenConversation(item)
+                            } label: {
+                                HStack(alignment: .center, spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(item.title)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        HStack(spacing: 6) {
+                                            let wsArchived = item.isPureChat ? String(localized: "独立会话") : item.workspaceName
+                                            Text(wsArchived)
+                                                .font(.system(size: 12, design: workspaceDisplayFontDesign(for: wsArchived, preferDefault: item.isPureChat)))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                            if !item.relativeTimeString.isEmpty {
+                                                Text("· \(item.relativeTimeString)")
+                                                    .font(.system(size: 12))
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
+                                        }
+                                    }
+                                    Spacer(minLength: 8)
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        viewModel.toggleArchive(item: item)
+                                    } label: {
+                                        Text(String(localized: "取消归档"))
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(.primary.opacity(0.82))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(Color(uiColor: .secondarySystemFill), in: Capsule())
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                                .padding(.vertical, 3)
+                            }
+                            .buttonStyle(.plain)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    pendingDeleteItem = item
+                                } label: {
+                                    Label(String(localized: "删除"), systemImage: "trash")
+                                }
+                                Button {
+                                    viewModel.toggleArchive(item: item)
+                                } label: {
+                                    Label(String(localized: "取消归档"), systemImage: "tray.and.arrow.up")
+                                }
+                                .tint(.indigo)
+                            }
+                        }
+
+                        if viewModel.archivedHasMore || viewModel.isLoadingArchivedPage {
+                            HStack {
+                                Spacer()
+                                if viewModel.isLoadingArchivedPage {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Button {
+                                        Task { await viewModel.loadArchivedConversationsPage(reset: false, queryOverride: searchText) }
+                                    } label: {
+                                        Text(String(localized: "加载更多已归档会话 (\(viewModel.archivedConversations.count)/\(viewModel.archivedTotalCount))", locale: AppUILanguage.westernDigitLocale))
+                                            .font(.system(size: 12.5, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .onAppear {
+                                        Task { await viewModel.loadArchivedConversationsPage(reset: false, queryOverride: searchText) }
+                                    }
+                                }
+                                Spacer()
+                            }
+                            .listRowSeparator(.hidden)
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                }
+            }
+            }
+            .navigationTitle(
+                selectedTab == .projects
+                    ? String(localized: "已归档项目 (\(viewModel.archivedProjects.count))", locale: AppUILanguage.westernDigitLocale)
+                    : String(localized: "已归档会话 (\(max(viewModel.archivedCount, viewModel.archivedConversations.count)))", locale: AppUILanguage.westernDigitLocale)
+            )
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: selectedTab == .projects ? String(localized: "搜索已归档项目") : String(localized: "搜索归档会话")
+            )
+            .onChange(of: selectedTab) { _, newTab in
+                if newTab == .projects {
+                    Task { await viewModel.loadArchivedProjects() }
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(String(localized: "完成")) {
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .task(id: searchText) {
+                let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard viewModel.serverArchivedCount != nil else {
+                    viewModel.clearArchivedError()
+                    return
+                }
+                if !q.isEmpty {
+                    try? await Task.sleep(nanoseconds: 220_000_000)
+                    guard !Task.isCancelled else { return }
+                }
+                await viewModel.loadArchivedConversationsPage(reset: true, queryOverride: q)
+            }
+            .onDisappear {
+                viewModel.clearArchivedError()
+            }
+            .confirmationDialog(
+                String(localized: "确定永久删除此归档会话吗？"),
+                isPresented: Binding(
+                    get: { pendingDeleteItem != nil },
+                    set: { if !$0 { pendingDeleteItem = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: pendingDeleteItem
+            ) { item in
+                Button(String(localized: "删除"), role: .destructive) {
+                    pendingDeleteItem = nil
+                    Task { await viewModel.deleteConversation(item: item) }
+                }
+                Button(String(localized: "取消"), role: .cancel) {
+                    pendingDeleteItem = nil
+                }
+            }
+        }
+    }
+}
+
+enum ConversationRowConfirmation: Equatable {
+    case pin(ConversationItem)
+    case archive(ConversationItem)
+    case delete(ConversationItem)
+
+    var item: ConversationItem {
+        switch self {
+        case .pin(let item), .archive(let item), .delete(let item):
+            return item
+        }
+    }
+
+    var targetId: String { item.id }
+
+    var title: String {
+        switch self {
+        case .pin(let item):
+            return item.isPinned
+                ? String(localized: "确定取消置顶此会话吗？")
+                : String(localized: "确定置顶此会话吗？\n置顶后该会话将固定显示在会话列表顶部。")
+        case .archive(let item):
+            return item.isArchived
+                ? String(localized: "确定取消归档此会话吗？")
+                : String(localized: "确定归档此会话吗？\n归档后该会话将移入「已归档」，随时可查看或恢复。")
+        case .delete(let item):
+            return item.isDraft
+                ? String(localized: "确定删除此草稿会话吗？\n此操作将删除本地临时会话且无法撤销。")
+                : String(localized: "确定删除此会话吗？\n此操作将永久删除会话记录且无法撤销。")
+        }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        switch (lhs, rhs) {
+        case (.pin(let a), .pin(let b)):
+            return a.id == b.id && a.isPinned == b.isPinned
+        case (.archive(let a), .archive(let b)):
+            return a.id == b.id && a.isArchived == b.isArchived
+        case (.delete(let a), .delete(let b)):
+            return a.id == b.id && a.isDraft == b.isDraft
+        default:
+            return false
+        }
+    }
+}
+
+/// 行级统一确认弹窗修饰器：
+/// - 挂载在具体会话卡片 / 旁路子行上，确保 iOS 26/27 Liquid Glass 与 iPad 气泡精准锚定在被操作行旁（避免挂在 List 容器级时飘到顶部）；
+/// - 将置顶 / 归档 / 删除三类确认收敛为单一 `.confirmationDialog`，未激活行不触发本地化字符串查找，兼顾列表滚动性能。
+struct ConversationRowConfirmationDialogModifier: ViewModifier {
+    let confirmation: ConversationRowConfirmation?
+    let onDismiss: () -> Void
+    let onTogglePin: (ConversationItem) -> Void
+    let onToggleArchive: (ConversationItem) -> Void
+    let onDelete: (ConversationItem) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(
+                confirmation?.title ?? "",
+                isPresented: Binding(
+                    get: { confirmation != nil },
+                    set: { isPresented in
+                        if !isPresented {
+                            onDismiss()
+                        }
+                    }
+                ),
+                titleVisibility: .visible,
+                presenting: confirmation
+            ) { active in
+                switch active {
+                case .pin(let target):
+                    Button(target.isPinned ? String(localized: "取消置顶") : String(localized: "置顶会话")) {
+                        onDismiss()
+                        onTogglePin(target)
+                    }
+                case .archive(let target):
+                    Button(target.isArchived ? String(localized: "取消归档") : String(localized: "归档会话")) {
+                        onDismiss()
+                        onToggleArchive(target)
+                    }
+                case .delete(let target):
+                    Button("删除", role: .destructive) {
+                        onDismiss()
+                        onDelete(target)
+                    }
+                }
+                Button("取消", role: .cancel) {
+                    onDismiss()
+                }
+            }
+    }
+}
+
+typealias BranchAggregateStatus = ConversationListViewModel.BranchAggregateStatus
+
+
+/// 隔离观察 WorkspaceDrawerController 的轻量毛玻璃抽屉宿主（对齐全局 Liquid Glass 暗色分层设计语言）：
+/// - 抽屉拉出、滑动、收起过程中仅重绘本视图的 `.offset` 与遮罩透明度，`ConversationListView` 列表本体 0 次重绘；
+/// - 打开时快照工作区列表，避免拖动过程中 120Hz 重复分组计算；
+/// - 收起动画全程保持挂载直至完全归位后再释放。
+struct WorkspaceQuickDrawerHostView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Bindable var controller: WorkspaceDrawerController
+    let drawerWidth: CGFloat
+    let isGroupedByWorkspace: Bool
+    let loadSections: () -> [ConversationListViewModel.WorkspaceSection]
+    let areAllCollapsed: ([ConversationListViewModel.WorkspaceSection]) -> Bool
+    let aggregateStatus: ([ConversationListViewModel.BranchGroup]) -> (status: BranchAggregateStatus, unreadCount: Int, workingCount: Int)
+    let onToggleAllCollapse: ([ConversationListViewModel.WorkspaceSection]) -> Void
+    let onJumpToFolder: (ConversationListViewModel.WorkspaceSection) -> Void
+    let onStartNewConversation: (ConversationListViewModel.WorkspaceSection) -> Void
+
+    @State private var cachedSections: [ConversationListViewModel.WorkspaceSection] = []
+    @State private var closeDragStartProgress: CGFloat? = nil
+    @State private var isHorizontalClosingDrag: Bool? = nil
+
+    private var drawerShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: 0,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 26,
+            topTrailingRadius: 26,
+            style: .continuous
+        )
+    }
+
+    var body: some View {
+        Group {
+            if controller.isMounted {
+                let p = max(0, min(1, controller.progress))
+                let isRTL = layoutDirection == .rightToLeft
+                let slideOffset = (isRTL ? drawerWidth : -drawerWidth) * (1.0 - p)
+
+                ZStack(alignment: .leading) {
+                    Color.black
+                        .opacity((colorScheme == .dark ? 0.48 : 0.28) * Double(p))
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            controller.close(animated: true)
+                        }
+
+                    WorkspaceDrawerPanelContent(
+                        sections: cachedSections,
+                        isGroupedByWorkspace: isGroupedByWorkspace,
+                        allCollapsed: areAllCollapsed(cachedSections),
+                        aggregateStatus: aggregateStatus,
+                        onToggleAllCollapse: {
+                            onToggleAllCollapse(cachedSections)
+                            cachedSections = loadSections()
+                        },
+                        onClose: {
+                            controller.close(animated: true)
+                        },
+                        onJumpToFolder: onJumpToFolder,
+                        onStartNewConversation: onStartNewConversation
+                    )
+                    .frame(width: drawerWidth)
+                    .frame(maxHeight: .infinity)
+                    .background {
+                        ZStack {
+                            drawerShape
+                                .fill(.ultraThinMaterial)
+                            drawerShape
+                                .fill(
+                                    colorScheme == .dark
+                                        ? Color(red: 0.08, green: 0.085, blue: 0.105).opacity(0.82)
+                                        : Color(uiColor: .systemGroupedBackground).opacity(0.86)
+                                )
+                        }
+                    }
+                    .clipShape(drawerShape)
+                    .overlay {
+                        drawerShape
+                            .strokeBorder(
+                                colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.08),
+                                lineWidth: 0.8
+                            )
+                            .allowsHitTesting(false)
+                    }
+                    .shadow(color: Color.black.opacity(0.28 * Double(p)), radius: 22, x: isRTL ? -8 : 8, y: 0)
+                    .offset(x: slideOffset)
+                }
+                .allowsHitTesting(controller.isPresented || controller.isDragging)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 6)
+                        .onChanged { value in
+                            let closingDx = isRTL ? value.translation.width : -value.translation.width
+                            if isHorizontalClosingDrag == nil {
+                                let dx = abs(value.translation.width)
+                                let dy = abs(value.translation.height)
+                                if dx < 4 && dy < 4 { return }
+                                isHorizontalClosingDrag = (dx > dy * 1.15 && closingDx > 0)
+                                if isHorizontalClosingDrag == true {
+                                    closeDragStartProgress = controller.progress
+                                }
+                            }
+                            guard isHorizontalClosingDrag == true, let startP = closeDragStartProgress else { return }
+                            let deltaP = -closingDx / max(drawerWidth, 1)
+                            controller.updateDrag(progress: startP + deltaP)
+                        }
+                        .onEnded { value in
+                            let wasClosing = isHorizontalClosingDrag == true
+                            isHorizontalClosingDrag = nil
+                            closeDragStartProgress = nil
+                            guard wasClosing else { return }
+                            let closing = max(0, isRTL ? value.translation.width : -value.translation.width)
+                            let predictedClosing = max(0, isRTL ? value.predictedEndTranslation.width : -value.predictedEndTranslation.width)
+                            let shouldClose = closing > drawerWidth * 0.20 || predictedClosing > drawerWidth * 0.36
+                            controller.endDrag(shouldOpen: !shouldClose)
+                        }
+                )
+            }
+        }
+        .onChange(of: controller.isMounted) { _, mounted in
+            if mounted {
+                cachedSections = loadSections()
+            } else {
+                cachedSections = []
+                isHorizontalClosingDrag = nil
+                closeDragStartProgress = nil
+            }
+        }
+    }
+}
+
+struct WorkspaceDrawerPanelContent: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let sections: [ConversationListViewModel.WorkspaceSection]
+    let isGroupedByWorkspace: Bool
+    let allCollapsed: Bool
+    let aggregateStatus: ([ConversationListViewModel.BranchGroup]) -> (status: BranchAggregateStatus, unreadCount: Int, workingCount: Int)
+    let onToggleAllCollapse: () -> Void
+    let onClose: () -> Void
+    let onJumpToFolder: (ConversationListViewModel.WorkspaceSection) -> Void
+    let onStartNewConversation: (ConversationListViewModel.WorkspaceSection) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(sections.first?.groupBy.displayName ?? String(localized: "工作区"))
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.76)
+                    .allowsTightening(true)
+
+                Text("\(sections.count)")
+                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.08), in: Capsule())
+                    .fixedSize()
+
+                Spacer(minLength: 4)
+
+                if sections.count > 1 && isGroupedByWorkspace {
+                    Button(action: onToggleAllCollapse) {
+                        HStack(spacing: 4) {
+                            Image(systemName: allCollapsed ? MgySymbol.expandAll : MgySymbol.collapseAll)
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text(allCollapsed ? String(localized: "展开") : String(localized: "收起"))
+                                .font(.system(size: 11.5, weight: .medium))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.80)
+                                .allowsTightening(true)
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8.5)
+                        .padding(.vertical, 5)
+                        .background(Color.primary.opacity(0.07), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(Color.primary.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "关闭工作区抽屉"))
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(spacing: 7) {
+                    ForEach(sections) { section in
+                        let agg = aggregateStatus(section.groups)
+                        HStack(spacing: 8) {
+                            Button {
+                                onJumpToFolder(section)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .fill(
+                                                section.isPinned
+                                                    ? Color.orange.opacity(0.15)
+                                                    : Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06)
+                                            )
+                                            .frame(width: 30, height: 30)
+                                        Image(systemName: section.groupBy == .project ? (section.isPureChat ? "bubble.left.and.bubble.right.fill" : "folder.fill") : section.iconName)
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(section.isPinned ? Color.orange : Color.indigo)
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 4) {
+                                            if section.isPinned {
+                                                Image(systemName: "pin.fill")
+                                                    .font(.system(size: 9, weight: .bold))
+                                                    .foregroundStyle(.orange)
+                                            }
+                                            Text(section.title)
+                                                .font(.system(size: 14, weight: .semibold, design: workspaceDisplayFontDesign(for: section.title, preferDefault: section.isPureChat)))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            if section.isScheduledTask {
+                                                Image(systemName: "alarm")
+                                                    .font(.system(size: 10, weight: .semibold))
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        if let subtitle = section.subtitle, !subtitle.isEmpty {
+                                            Text(subtitle)
+                                                .font(.system(size: 10.5, design: .monospaced))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                                .truncationMode(.head)
+                                        }
+                                    }
+
+                                    Spacer(minLength: 4)
+
+                                    drawerStatusBadge(
+                                        status: agg.status,
+                                        unreadCount: agg.unreadCount,
+                                        workingCount: agg.workingCount
+                                    )
+
+                                    Text("\(section.totalConversationCount)")
+                                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 6.5)
+                                        .padding(.vertical, 2)
+                                        .background(Color.primary.opacity(0.07), in: Capsule())
+                                }
+                                .padding(.vertical, 9)
+                                .padding(.leading, 10)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if section.supportsProjectActions {
+                                Button {
+                                    onStartNewConversation(section)
+                                } label: {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 27, height: 27)
+                                        .background(Color.primary.opacity(0.07), in: Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.trailing, 9)
+                                .accessibilityLabel(String(localized: "在 \(section.title) 新建会话"))
+                            }
+                        }
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(
+                                    Color.primary.opacity(
+                                        section.isCollapsed
+                                            ? (colorScheme == .dark ? 0.035 : 0.03)
+                                            : (colorScheme == .dark ? 0.07 : 0.05)
+                                    )
+                                )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(
+                                    Color.primary.opacity(section.isCollapsed ? 0.04 : 0.08),
+                                    lineWidth: 0.7
+                                )
+                        )
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 16)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func drawerStatusBadge(status: BranchAggregateStatus, unreadCount: Int, workingCount: Int) -> some View {
+        switch status {
+        case .action:
+            Text(ConversationStatusBadgeStrings.actionShort)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundColor(.blue)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.blue.opacity(0.15), in: Capsule())
+        case .error:
+            Text(ConversationStatusBadgeStrings.error)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundColor(.red)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.red.opacity(0.15), in: Capsule())
+        case .working:
+            HStack(spacing: 3.5) {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 5.5, height: 5.5)
+                if workingCount > 1 {
+                    Text("\(workingCount)")
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundColor(.green)
+                }
+            }
+            .padding(.horizontal, workingCount > 1 ? 5.5 : 3)
+            .padding(.vertical, 2)
+            .background(Color.green.opacity(workingCount > 1 ? 0.14 : 0), in: Capsule())
+        case .draft:
+            Text(ConversationStatusBadgeStrings.draft)
+                .font(.system(size: 9.5, weight: .bold))
+                .foregroundColor(colorScheme == .dark ? .yellow : Color(red: 0.70, green: 0.43, blue: 0.0))
+                .padding(.horizontal, 5.5)
+                .padding(.vertical, 2)
+                .background(colorScheme == .dark ? Color.yellow.opacity(0.15) : Color.orange.opacity(0.14), in: Capsule())
+        case .unread:
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(Color.blue)
+                    .frame(width: 6, height: 6)
+                if unreadCount > 1 {
+                    Text("\(unreadCount)")
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.blue)
+                }
+            }
+            .padding(.horizontal, unreadCount > 1 ? 5.5 : 3)
+            .padding(.vertical, 2)
+            .background(Color.blue.opacity(unreadCount > 1 ? 0.12 : 0), in: Capsule())
+        case .none:
+            EmptyView()
+        }
+    }
+}
+
+/// 首页左上角「⚙」原生导航栏按钮：
+/// - 轻点：打开设置页
+/// - 长按（0.35s）：震动反馈，一键复制脱敏的现场诊断日志（含闪退堆栈、客户端与网关日志）。
+struct ToolbarSettingsControl: View {
+    let accessibilityLabel: String
+    let onTap: () -> Void
+    let onLongPress: () -> Void
+
+    var body: some View {
+        ToolbarIconActionControl(
+            systemImage: "gearshape",
+            symbolWeight: .medium,
+            accessibilityLabel: accessibilityLabel,
+            accessibilityHint: String(localized: "轻点打开设置，长按一键导出诊断报告 (.md)"),
+            onTap: onTap,
+            onLongPress: onLongPress
+        )
+    }
+}
+
+/// 首页右上角「+」原生导航栏按钮：
+/// - 轻点：走原有新建会话逻辑（选工作区或跟随当前筛选）
+/// - 长按（0.35s）：轻震反馈，直接跳过工作区选择弹窗，进入纯对话并默认唤起键盘。
+struct ToolbarNewChatControl: View {
+    let accessibilityLabel: String
+    let onTap: () -> Void
+    let onLongPress: () -> Void
+
+    var body: some View {
+        ToolbarIconActionControl(
+            systemImage: "plus",
+            symbolWeight: .semibold,
+            accessibilityLabel: accessibilityLabel,
+            accessibilityHint: String(localized: "轻点新建会话，长按直接发起纯对话"),
+            onTap: onTap,
+            onLongPress: onLongPress
+        )
+    }
+}
+
+/// 隔离大标题折叠与按压态：仅由工具栏中间 `CollapsedNavigationTitleView` 观察，
+/// 避免列表上下滑过大标题折叠阈值时触发整个 `ConversationListView` / `List` 重绘。
+@Observable
+@MainActor
+final class NavTitleCollapseState {
+    var isCollapsed: Bool = false
+    var isPressed: Bool = false
+}
+
+struct CollapsedNavigationTitleView: View {
+    let navTitleState: NavTitleCollapseState
+    let isMultiHost: Bool
+    let titleText: String
+    let hasPendingAction: Bool
+    let gatewayPickerState: GatewaySlidePickerState
+    let onTap: (CGRect, CGSize) -> Void
+    let canBeginLongPress: () -> Bool
+    let onLongPressBegan: (CGRect, CGSize) -> Void
+    let onLongPressChanged: (CGPoint) -> Void
+    let onLongPressEnded: () -> Void
+    let onLongPressCancelled: () -> Void
+    let canHorizontalSwipe: () -> Bool
+    let onHorizontalSwipe: (Int) -> Void
+
+    var body: some View {
+        let isCollapsed = navTitleState.isCollapsed
+        let isPressed = navTitleState.isPressed
+        HStack(spacing: 4) {
+            Text(titleText)
+                .font(.system(size: isMultiHost ? 16.5 : 17, weight: .semibold))
+                .foregroundColor(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if isMultiHost {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundColor(.secondary)
+                    .rotationEffect(.degrees(gatewayPickerState.isPresented ? 180 : 0))
+                    .animation(.spring(response: 0.25, dampingFraction: 0.82), value: gatewayPickerState.isPresented)
+                    .fixedSize()
+                if hasPendingAction {
+                    Circle()
+                        .fill(Color.orange)
+                        .frame(width: 5.5, height: 5.5)
+                        .fixedSize()
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(minWidth: 108, minHeight: 36)
+        .contentShape(Rectangle())
+        .opacity(isCollapsed ? ((isMultiHost && isPressed) ? 0.55 : 1) : 0)
+        .offset(y: isCollapsed ? 0 : 4)
+        .animation(.easeOut(duration: 0.16), value: isCollapsed)
+        .animation(.easeOut(duration: 0.10), value: isPressed)
+        .overlay {
+            CollapsedHostTitleGestureOverlay(
+                isEnabled: isCollapsed,
+                onPressChanged: { pressed in
+                    let effective = pressed && isMultiHost
+                    if navTitleState.isPressed != effective {
+                        navTitleState.isPressed = effective
+                    }
+                },
+                onTap: onTap,
+                canBeginLongPress: canBeginLongPress,
+                onLongPressBegan: onLongPressBegan,
+                onLongPressChanged: onLongPressChanged,
+                onLongPressEnded: onLongPressEnded,
+                onLongPressCancelled: onLongPressCancelled,
+                canHorizontalSwipe: canHorizontalSwipe,
+                onHorizontalSwipe: onHorizontalSwipe
+            )
+        }
+        .allowsHitTesting(isCollapsed)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isMultiHost ? .isButton : .isHeader)
+        .accessibilityHidden(!isCollapsed)
+        .accessibilityLabel(
+            isMultiHost
+                ? (hasPendingAction
+                    ? String(localized: "当前主机 \(titleText)，其他主机有待审批")
+                    : String(localized: "当前主机 \(titleText)"))
+                : "Multigravity"
+        )
+        .accessibilityHint(
+            isMultiHost
+                ? String(localized: "轻点展开主机切换面板，左右轻扫快速切换主机")
+                : ""
+        )
+    }
+}
+
+struct OptionalGlobalRectReporter: ViewModifier {
+    let isEnabled: Bool
+    let onChange: (CGRect) -> Void
+
+    func body(content: Content) -> some View {
+        content.background {
+            if isEnabled {
+                Color.clear
+                    .allowsHitTesting(false)
+                    .onGeometryChange(for: CGRect.self) { proxy in
+                        let r = proxy.frame(in: .global)
+                        return CGRect(
+                            x: r.origin.x.rounded(),
+                            y: r.origin.y.rounded(),
+                            width: r.size.width.rounded(),
+                            height: r.size.height.rounded()
+                        )
+                    } action: { newRect in
+                        onChange(newRect)
+                    }
+            }
+        }
+    }
+}
+
+enum RecentlyReturnedCardStyle {
+    static func surfaceOverlay(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color.white.opacity(0.075)
+            : Color.black.opacity(0.06)
+    }
+
+    static func borderColor(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color.white.opacity(0.16)
+            : Color.black.opacity(0.13)
+    }
+}
+
+struct RecentlyReturnedCardBorder: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    let isActive: Bool
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if isActive {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(RecentlyReturnedCardStyle.borderColor(for: colorScheme), lineWidth: 0.75)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+struct MoveConversationToProjectSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let conversation: ConversationItem
+    let onSelectProjectId: (String) -> Void
+
+    @State private var projects: [ProjectItem] = ProjectCacheManager.shared.loadProjects()
+    @State private var isLoading: Bool = false
+
+    private var currentProjectId: String {
+        (conversation.projectID ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var selectableProjects: [ProjectItem] {
+        projects.filter { project in
+            let rid = (project.rawId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return !rid.isEmpty && rid != "outside-of-project" && !project.archived
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !currentProjectId.isEmpty && currentProjectId != "outside-of-project" {
+                    Section {
+                        Button {
+                            onSelectProjectId("outside-of-project")
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "bubble.left.and.bubble.right")
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 22)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(String(localized: "移出项目"))
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundStyle(.primary)
+                                    Text(String(localized: "转为不关联项目的独立会话"))
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Section {
+                    if isLoading && selectableProjects.isEmpty {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text(String(localized: "正在加载项目列表..."))
+                                .font(.system(size: 14))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 16)
+                    } else if selectableProjects.isEmpty {
+                        Text(String(localized: "暂无可移入的项目"))
+                            .font(.system(size: 14))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 16)
+                    } else {
+                        ForEach(selectableProjects) { project in
+                            let pid = (project.rawId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                            let isCurrent = !currentProjectId.isEmpty && currentProjectId == pid
+                            Button {
+                                guard !isCurrent else {
+                                    dismiss()
+                                    return
+                                }
+                                onSelectProjectId(pid)
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: project.isCloud ? "cloud" : "folder")
+                                        .foregroundStyle(isCurrent ? Color.accentColor : Color.secondary)
+                                        .frame(width: 22)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(project.displayName)
+                                            .font(.system(size: 15, weight: isCurrent ? .semibold : .medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        if !project.path.isEmpty {
+                                            Text(project.path)
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                        }
+                                    }
+                                    Spacer(minLength: 8)
+                                    if isCurrent {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                } header: {
+                    Text(String(localized: "选择目标项目"))
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle(String(localized: "移至项目"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "取消")) {
+                        dismiss()
+                    }
+                }
+            }
+            .task {
+                isLoading = true
+                defer { isLoading = false }
+                if let url = AppSettings.shared.gatewayURL,
+                   let fetched = try? await APIClient.shared.fetchProjects(baseURL: url) {
+                    projects = fetched
+                    ProjectCacheManager.shared.saveProjects(fetched)
+                }
+            }
+        }
+    }
+}
