@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 data class HydratedDraftImage(
     val bytes: ByteArray,
@@ -116,6 +117,7 @@ class DraftSyncManager(
     )
 
     private val undoRestoreGraceUntilByScope = ConcurrentHashMap<String, Long>()
+    private val pendingForcePushCounts = ConcurrentHashMap<String, AtomicInteger>()
     private val postSendGuardUntilByScope = ConcurrentHashMap<String, Long>()
     private val lastSubmittedSnapshotByScope = ConcurrentHashMap<String, SubmittedDraftSnapshot>()
     private val serverSyncedTextHashByScope = ConcurrentHashMap<String, String>()
@@ -510,12 +512,12 @@ class DraftSyncManager(
         scopeKey: String,
         localId: String
     ): Boolean {
+        if (isInUndoRestoreGrace(scopeKey)) return true
         val localText = prefs.getDraftText(localId)
         val localFiles = prefs.loadDraftFiles(localId)
         val localImgMetas = prefs.loadDraftImageMetas(localId)
         val hasLocalContent = localText.isNotBlank() || localFiles.isNotEmpty() || localImgMetas.isNotEmpty() || prefs.hasDraftImages(localId)
         if (!hasLocalContent) return false
-        if (isInUndoRestoreGrace(scopeKey)) return true
         val localAttIds = buildSet {
             localImgMetas.mapNotNull { it.attachmentId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }
                 .forEach { add(it) }
@@ -676,10 +678,23 @@ class DraftSyncManager(
         }
     }
 
+    fun isInRestoreGrace(localId: String): Boolean {
+        val scopeKey = scopeKeyFor(localId) ?: return false
+        return isInUndoRestoreGrace(scopeKey)
+    }
+
     private fun isInUndoRestoreGrace(scopeKey: String): Boolean {
         val until = undoRestoreGraceUntilByScope[scopeKey] ?: return false
         if (System.currentTimeMillis() < until) return true
         undoRestoreGraceUntilByScope.remove(scopeKey, until)
+        return false
+    }
+
+    private fun hasLocalSyncedContent(localId: String): Boolean {
+        if (prefs.getDraftText(localId).isNotBlank()) return true
+        if (prefs.hasDraftImages(localId)) return true
+        if (prefs.loadDraftFiles(localId).isNotEmpty()) return true
+        if (prefs.loadDraftImageMetas(localId).isNotEmpty()) return true
         return false
     }
 
@@ -699,20 +714,30 @@ class DraftSyncManager(
         return dirtyScopes.contains(scopeKey) || (activeScopeKey == scopeKey && isComposerFocused)
     }
 
-    /** Marks a scope as freshly restored by Undo so stale `"sent"` tombstones cannot wipe the restored prompt. */
+    /**
+     * Marks a scope as freshly restored by Undo/Revert or Edit Queued Message so stale `"sent"`
+     * tombstones (including matching `sentTextHash` / `lastSubmittedSnapshot`) cannot wipe the restored prompt.
+     */
     fun markRestoredFromUndo(localId: String) {
         val scopeKey = scopeKeyFor(localId) ?: return
-        undoRestoreGraceUntilByScope[scopeKey] = System.currentTimeMillis() + 6_000L
+        undoRestoreGraceUntilByScope[scopeKey] = System.currentTimeMillis() + 8_000L
+        lastSubmittedSnapshotByScope.remove(scopeKey)
         debounceJobs.remove(scopeKey)?.cancel()
+        recordDirtyStartIfNeeded(scopeKey, forceRefresh = true)
         dirtyScopes.add(scopeKey)
         dismissConflict(scopeKey)
     }
 
-    /** Immediately force-pushes a prompt restored by Undo so the gateway clears any prior `"sent"` tombstone. */
+    /** Immediately force-pushes a prompt restored by Undo/Edit Queue so the gateway clears any prior `"sent"` tombstone. */
     fun forcePushRestoredDraft(localId: String) {
         val scopeKey = scopeKeyFor(localId) ?: return
-        undoRestoreGraceUntilByScope[scopeKey] = System.currentTimeMillis() + 6_000L
+        undoRestoreGraceUntilByScope[scopeKey] = System.currentTimeMillis() + 8_000L
+        lastSubmittedSnapshotByScope.remove(scopeKey)
+        recordDirtyStartIfNeeded(scopeKey, forceRefresh = true)
         dirtyScopes.add(scopeKey)
+        dismissConflict(scopeKey)
+        // Avoid pushing a destructive `clear = true` PUT when only local slash/context chips were restored.
+        if (!hasLocalSyncedContent(localId)) return
         flushScopeNow(localId, force = true)
     }
 
@@ -720,11 +745,22 @@ class DraftSyncManager(
         val scopeKey = scopeKeyFor(localId) ?: return
         debounceJobs.remove(scopeKey)?.cancel()
         if (!prefs.isPaired()) return
-        if (!force && _conflicts.value.containsKey(scopeKey)) return
+        val effectiveForce = force || isInUndoRestoreGrace(scopeKey)
+        if (!effectiveForce && _conflicts.value.containsKey(scopeKey)) return
+        if (effectiveForce && !hasLocalSyncedContent(localId) && !force) return
         val startEpoch = GatewayRuntimeState.epoch
+        val counter = if (effectiveForce) {
+            pendingForcePushCounts.computeIfAbsent(scopeKey) { AtomicInteger(0) }.also { it.incrementAndGet() }
+        } else {
+            null
+        }
         scope.launch {
-            if (GatewayRuntimeState.epoch != startEpoch) return@launch
-            pushScopeInternal(localId, scopeKey, force = force)
+            try {
+                if (GatewayRuntimeState.epoch != startEpoch) return@launch
+                pushScopeInternal(localId, scopeKey, force = effectiveForce)
+            } finally {
+                counter?.decrementAndGet()
+            }
         }
     }
 
@@ -1115,6 +1151,7 @@ class DraftSyncManager(
         localDirtyStartedAtMs.clear()
         shareProtectedScopes.clear()
         undoRestoreGraceUntilByScope.clear()
+        pendingForcePushCounts.clear()
         postSendGuardUntilByScope.clear()
         lastSubmittedSnapshotByScope.clear()
         serverSyncedTextHashByScope.clear()
@@ -1454,8 +1491,12 @@ class DraftSyncManager(
                 if (allowSentRebase && shouldPreserveActivelyTypedDraftAgainstSent(remote, sk, localId)) {
                     setScopeRev(sk, maxOf(getScopeRev(sk), remote.rev))
                     dirtyScopes.add(sk)
-                    if (!isInUndoRestoreGrace(sk)) {
-                        pushScopeLocked(localId, sk, force = false, allowSentRebase = false)
+                    if (hasLocalSyncedContent(localId)) {
+                        if (!isInUndoRestoreGrace(sk)) {
+                            pushScopeLocked(localId, sk, force = false, allowSentRebase = false)
+                        } else if ((pendingForcePushCounts[sk]?.get() ?: 0) <= 0) {
+                            pushScopeLocked(localId, sk, force = true, allowSentRebase = false)
+                        }
                     }
                     return
                 }
@@ -1594,6 +1635,14 @@ class DraftSyncManager(
                     sourceDeviceLabel = remote.updatedByDeviceLabel.trim()
                 )
             )
+            return
+        }
+
+        // Protect freshly restored drafts (Undo / Edit Queued Message) from being silently overwritten
+        // by a concurrent remote draft fetch before the force-push completes.
+        if (isInUndoRestoreGrace(sk)) {
+            setScopeRev(sk, maxOf(getScopeRev(sk), remote.rev))
+            dirtyScopes.add(sk)
             return
         }
 

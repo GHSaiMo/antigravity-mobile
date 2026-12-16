@@ -1315,8 +1315,16 @@ public final class ChatViewModel {
     
     struct QueuedMessageTombstone: Equatable, Sendable {
         let id: String?
+        let clientMessageId: String?
         let text: String
         let deletedAt: Date
+
+        init(id: String?, clientMessageId: String? = nil, text: String, deletedAt: Date) {
+            self.id = id
+            self.clientMessageId = clientMessageId
+            self.text = text
+            self.deletedAt = deletedAt
+        }
     }
     var deletedQueueItemTombstones: [QueuedMessageTombstone] = []
     var inFlightDeletingQueueIds: Set<String> = []

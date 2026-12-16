@@ -115,6 +115,77 @@ extension ChatViewModel {
         return serverQueue.first(where: { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedText })
     }
 
+    public static func isServerQueueItemId(_ id: String?) -> Bool {
+        guard let clean = id?.trimmingCharacters(in: .whitespacesAndNewlines), !clean.isEmpty else { return false }
+        return !clean.hasPrefix("queue-")
+    }
+
+    static func isQueuedItemTombstoned(
+        id: String,
+        clientMessageId: String?,
+        text: String,
+        tombstones: [QueuedMessageTombstone]
+    ) -> Bool {
+        guard !tombstones.isEmpty else { return false }
+        let cleanId = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanCid = clientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let normItem = normalizeForComparison(text)
+        let itemHasServerId = isServerQueueItemId(cleanId)
+
+        for tb in tombstones {
+            let tbId = tb.id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !tbId.isEmpty && tbId == cleanId {
+                return true
+            }
+            let tbCid = tb.clientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !tbCid.isEmpty && !cleanCid.isEmpty {
+                if tbCid == cleanCid {
+                    return true
+                }
+                // Provably distinct client submissions: never hide by text equality.
+                continue
+            }
+            if itemHasServerId && isServerQueueItemId(tbId) && tbId != cleanId {
+                // Provably distinct server queue entries: never hide by text equality.
+                continue
+            }
+            let normTb = normalizeForComparison(tb.text)
+            if !normItem.isEmpty && !normTb.isEmpty && normItem == normTb {
+                return true
+            }
+        }
+        return false
+    }
+
+    static func disarmMatchingTextTombstones(
+        _ tombstones: inout [QueuedMessageTombstone],
+        forText text: String
+    ) {
+        let norm = normalizeForComparison(text)
+        guard !norm.isEmpty else { return }
+        tombstones = tombstones.compactMap { tb in
+            guard normalizeForComparison(tb.text) == norm else { return tb }
+            let hasExactIdentity = isServerQueueItemId(tb.id)
+                || !(tb.clientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            guard hasExactIdentity else { return nil }
+            return QueuedMessageTombstone(
+                id: tb.id,
+                clientMessageId: tb.clientMessageId,
+                text: "",
+                deletedAt: tb.deletedAt
+            )
+        }
+    }
+
+    public static func mergeEditedQueuedText(existing: String, restored: String) -> String {
+        let existingTrimmed = existing.trimmingCharacters(in: .whitespacesAndNewlines)
+        let restoredTrimmed = restored.trimmingCharacters(in: .whitespacesAndNewlines)
+        if existingTrimmed.isEmpty { return restored }
+        if restoredTrimmed.isEmpty { return existing }
+        if existingTrimmed == restoredTrimmed { return existing }
+        return "\(existing)\n\(restored)"
+    }
+
     func syncQueuedMessages(serverQueue: [QueuedMessageItem]?) {
         let now = Date()
         // 1. Expire stale optimistic items older than 15 seconds
@@ -122,8 +193,7 @@ extension ChatViewModel {
         
         // 2. Expire stale tombstones older than 10 seconds
         deletedQueueItemTombstones.removeAll(where: { now.timeIntervalSince($0.deletedAt) > 10.0 })
-        let tombstoneIds = Set(deletedQueueItemTombstones.compactMap(\.id))
-        let tombstoneTexts = Set(deletedQueueItemTombstones.map { Self.normalizeForComparison($0.text) })
+        let activeTombstones = deletedQueueItemTombstones
         
         // 3. Identify user messages in the active conversation
         let userMessages = self.messages.filter { $0.isUser }
@@ -149,6 +219,10 @@ extension ChatViewModel {
             let inServer = serverQueue?.contains(where: {
                 // 网关把客户端 id 写进了消息 tags，服务端队列里能精确认出这一条
                 if let cid = opt.clientMessageId, !cid.isEmpty, $0.clientMessageId == cid { return true }
+                if let cid = opt.clientMessageId, !cid.isEmpty,
+                   let sCid = $0.clientMessageId, !sCid.isEmpty, cid != sCid {
+                    return false
+                }
                 if !normOpt.isEmpty {
                     return Self.normalizeForComparison($0.text) == normOpt
                 }
@@ -162,12 +236,24 @@ extension ChatViewModel {
                 clientMessageId: opt.clientMessageId,
                 userMessages: userMessages
             )
-            let isTombstoned = tombstoneIds.contains(opt.id) || (!normOpt.isEmpty && tombstoneTexts.contains(normOpt))
+            let isTombstoned = Self.isQueuedItemTombstoned(
+                id: opt.id,
+                clientMessageId: opt.clientMessageId,
+                text: opt.text,
+                tombstones: activeTombstones
+            )
             if inServer, let cid = opt.clientMessageId, !cid.isEmpty, self.confirmingQueueClientIds.contains(cid) {
                 self.markQueueItemDelivered(clientMessageId: cid)
             }
             if inChat {
-                self.deletedQueueItemTombstones.append(QueuedMessageTombstone(id: opt.id, text: trimmed, deletedAt: Date()))
+                self.deletedQueueItemTombstones.append(
+                    QueuedMessageTombstone(
+                        id: opt.id,
+                        clientMessageId: opt.clientMessageId,
+                        text: trimmed,
+                        deletedAt: Date()
+                    )
+                )
             }
             return inServer || inChat || isTombstoned
         }
@@ -205,7 +291,6 @@ extension ChatViewModel {
                     clientMessageId: rawItem.clientMessageId
                 )
                 let trimmed = sItem.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                let normItem = Self.normalizeForComparison(sItem.text)
                 let inChat = Self.isQueuedItemInMessages(
                     text: sItem.text,
                     media: sItem.media,
@@ -214,16 +299,27 @@ extension ChatViewModel {
                     clientMessageId: sItem.clientMessageId,
                     userMessages: userMessages
                 )
-                let isTombstoned = tombstoneIds.contains(sItem.id) || (!normItem.isEmpty && tombstoneTexts.contains(normItem))
+                let isTombstoned = Self.isQueuedItemTombstoned(
+                    id: sItem.id,
+                    clientMessageId: sItem.clientMessageId,
+                    text: sItem.text,
+                    tombstones: activeTombstones
+                )
                 if inChat {
-                    self.deletedQueueItemTombstones.append(QueuedMessageTombstone(id: sItem.id, text: trimmed, deletedAt: Date()))
+                    self.deletedQueueItemTombstones.append(
+                        QueuedMessageTombstone(
+                            id: sItem.id,
+                            clientMessageId: sItem.clientMessageId,
+                            text: Self.isServerQueueItemId(sItem.id) ? "" : trimmed,
+                            deletedAt: Date()
+                        )
+                    )
                 }
                 return (Self.isUserQueuedItem(sItem) && !inChat && !isTombstoned) ? sItem : nil
             }
         } else {
             baseQueue = self.queuedMessages.filter { qm in
                 let trimmed = qm.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                let normItem = Self.normalizeForComparison(qm.text)
                 let inChat = Self.isQueuedItemInMessages(
                     text: qm.text,
                     media: qm.media,
@@ -232,9 +328,21 @@ extension ChatViewModel {
                     clientMessageId: qm.clientMessageId,
                     userMessages: userMessages
                 )
-                let isTombstoned = tombstoneIds.contains(qm.id) || (!normItem.isEmpty && tombstoneTexts.contains(normItem))
+                let isTombstoned = Self.isQueuedItemTombstoned(
+                    id: qm.id,
+                    clientMessageId: qm.clientMessageId,
+                    text: qm.text,
+                    tombstones: activeTombstones
+                )
                 if inChat {
-                    self.deletedQueueItemTombstones.append(QueuedMessageTombstone(id: qm.id, text: trimmed, deletedAt: Date()))
+                    self.deletedQueueItemTombstones.append(
+                        QueuedMessageTombstone(
+                            id: qm.id,
+                            clientMessageId: qm.clientMessageId,
+                            text: Self.isServerQueueItemId(qm.id) ? "" : trimmed,
+                            deletedAt: Date()
+                        )
+                    )
                 }
                 return Self.isUserQueuedItem(qm) && !qm.id.hasPrefix("queue-") && !inChat && !isTombstoned
             }
@@ -243,11 +351,20 @@ extension ChatViewModel {
         // 6. Append unconfirmed optimistic items (not yet in server queue, not entered chat, not tombstoned)
         let remainingOptItems = pendingOptimisticQueueItems.compactMap { opt -> QueuedMessageItem? in
             let normOpt = Self.normalizeForComparison(opt.text)
-            if tombstoneIds.contains(opt.id) || (!normOpt.isEmpty && tombstoneTexts.contains(normOpt)) {
+            if Self.isQueuedItemTombstoned(
+                id: opt.id,
+                clientMessageId: opt.clientMessageId,
+                text: opt.text,
+                tombstones: activeTombstones
+            ) {
                 return nil
             }
             if baseQueue.contains(where: {
                 if let cid = opt.clientMessageId, !cid.isEmpty, $0.clientMessageId == cid { return true }
+                if let cid = opt.clientMessageId, !cid.isEmpty,
+                   let bCid = $0.clientMessageId, !bCid.isEmpty, cid != bCid {
+                    return false
+                }
                 if !normOpt.isEmpty {
                     return Self.normalizeForComparison($0.text) == normOpt
                 }
@@ -594,10 +711,6 @@ extension ChatViewModel {
             if isDraftSend {
                 clearCurrentDraftForSubmission()
             }
-            if !displayText.isEmpty {
-                self.deletedQueueItemTombstones.removeAll(where: { $0.text == displayText })
-            }
-            let mediaBase64 = sendImages.isEmpty ? nil : sendImages.map { $0.base64EncodedString() }
             let queueDisplayText: String = {
                 if !displayText.isEmpty { return displayText }
                 if let firstQuote = currentContextItems.first(where: \.isQuote) {
@@ -605,6 +718,10 @@ extension ChatViewModel {
                 }
                 return displayText
             }()
+            if !queueDisplayText.isEmpty {
+                Self.disarmMatchingTextTombstones(&self.deletedQueueItemTombstones, forText: queueDisplayText)
+            }
+            let mediaBase64 = sendImages.isEmpty ? nil : sendImages.map { $0.base64EncodedString() }
             // 同一个 uuid 既做本地乐观条目的 id，也随消息发给网关（写进 tags），之后在服务端队列里按它精确对应
             let queueClientMsgId = UUID().uuidString
             let queueItem = QueuedMessageItem(

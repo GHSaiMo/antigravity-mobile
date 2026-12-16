@@ -538,18 +538,15 @@ internal fun ChatViewModel.sendMessage(
     val canQueue = !forceImmediate && !isImmediateStrategy && isBusyOrQueued && cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")
 
     if (canQueue) {
-        val trimmed = displayText.trim()
-        if (trimmed.isNotEmpty()) {
-            val norm = normalizeForComparison(trimmed)
-            deletedQueueTombstones.removeAll { normalizeForComparison(it.text) == norm }
+        val queueDisplayText = displayText.ifBlank {
+            ctxItems.firstOrNull { it.isQuote }?.let { "“${it.quoteCompactPreview}”" } ?: displayText
+        }
+        if (queueDisplayText.isNotBlank()) {
+            disarmMatchingTextTombstones(deletedQueueTombstones, queueDisplayText)
         }
         val mediaBase64 = attachments.map { att ->
             Base64.encodeToString(att.byteArray, Base64.NO_WRAP)
         }.takeIf { it.isNotEmpty() }
-
-        val queueDisplayText = displayText.ifBlank {
-            ctxItems.firstOrNull { it.isQuote }?.let { "“${it.quoteCompactPreview}”" } ?: displayText
-        }
         // 同一个 uuid 既做本地乐观条目的 id，也随消息发给网关（写进 tags），之后在服务端队列里按它精确对应
         val queueClientMsgId = UUID.randomUUID().toString()
         val queueItem = QueuedMessageItem(

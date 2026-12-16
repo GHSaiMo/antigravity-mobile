@@ -133,6 +133,8 @@ public final class RoamingDraftSyncManager: ObservableObject {
     private var debounceTasksByScope: [String: Task<Void, Never>] = [:]
     private var inFlightPushScopes: Set<String> = []
     private var pendingRepushScopes: Set<String> = []
+    private var pendingForceRepushScopes: Set<String> = []
+    private var scheduledForcePushScopes: Set<String> = []
     private var inFlightImageUploads: [String: Task<RoamingDraftAttachment?, Never>] = [:]
     private var inFlightThumbDownloads: [String: Task<Data?, Never>] = [:]
     private var lastPushedSignatureByScope: [String: String] = [:]
@@ -237,6 +239,8 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
         inFlightPushScopes.removeAll()
         pendingRepushScopes.removeAll()
+        pendingForceRepushScopes.removeAll()
+        scheduledForcePushScopes.removeAll()
         dirtyScopes.removeAll()
         localEditGenByScope.removeAll()
         localDirtyStartedAtMsByScope.removeAll()
@@ -552,9 +556,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
         localKey: String,
         snapshot: LocalDraftSnapshot? = nil
     ) -> Bool {
+        if isWithinUndoRestoreGrace(scopeKey: scopeKey) { return true }
         let snap = snapshot ?? buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
         guard !snap.isEmpty else { return false }
-        if isWithinUndoRestoreGrace(scopeKey: scopeKey) { return true }
         if matchesLastSubmittedSnapshot(snap, scopeKey: scopeKey) { return false }
         let hasTombFingerprint = !tombstone.sentTextHash.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !tombstone.sentAttachmentIds.isEmpty
@@ -755,8 +759,13 @@ public final class RoamingDraftSyncManager: ObservableObject {
         debounceTasksByScope[scopeKey]?.cancel()
         debounceTasksByScope[scopeKey] = nil
         guard dirtyScopes.contains(scopeKey) else { return }
+        let shouldForce = isWithinUndoRestoreGrace(scopeKey: scopeKey)
+        if shouldForce {
+            let snap = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
+            guard snap.hasSyncedContent else { return }
+        }
         Task { @MainActor [weak self] in
-            await self?.pushDraft(scopeKey: scopeKey, force: false)
+            await self?.pushDraft(scopeKey: scopeKey, force: shouldForce)
         }
     }
 
@@ -825,6 +834,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
         }
         serverSyncedTextHashByScope.removeValue(forKey: scopeKey)
         serverSyncedAttIdsByScope.removeValue(forKey: scopeKey)
+        undoRestoreGraceUntilByScope.removeValue(forKey: scopeKey)
+        scheduledForcePushScopes.remove(scopeKey)
+        pendingForceRepushScopes.remove(scopeKey)
         debounceTasksByScope[scopeKey]?.cancel()
         debounceTasksByScope[scopeKey] = nil
         clearLocalDirtyTracking(scopeKey: scopeKey)
@@ -866,9 +878,10 @@ public final class RoamingDraftSyncManager: ObservableObject {
         guard let scopeKey = scopeKey?.trimmingCharacters(in: .whitespacesAndNewlines), !scopeKey.isEmpty else {
             return
         }
-        // If the user already started composing a brand-new follow-up message while this send was in-flight,
-        // DO NOT cancel their new draft sync or wipe their pending edits!
-        if hasNewLocalEditsSinceSend(scopeKey: scopeKey) {
+        // If the user already started composing a brand-new follow-up message or restored a draft
+        // (via Undo/Revert or Edit Queued Message) while this send was in-flight,
+        // DO NOT cancel their draft sync or wipe their pending edits!
+        if isWithinUndoRestoreGrace(scopeKey: scopeKey) || hasNewLocalEditsSinceSend(scopeKey: scopeKey) {
             return
         }
         debounceTasksByScope[scopeKey]?.cancel()
@@ -1442,30 +1455,57 @@ public final class RoamingDraftSyncManager: ObservableObject {
         }
     }
 
-    /// Protects a draft freshly restored by Undo/Revert against stale "sent" tombstones from the just-undone send,
-    /// and pushes it authoritatively with `force: true` so it never disappears ~1s later.
+    /// Protects a draft freshly restored by Undo/Revert or Edit Queued Message against stale "sent"
+    /// tombstones (including matching `sentTextHash` / `lastSubmittedSnapshot`), and pushes it
+    /// authoritatively with `force: true` so it never disappears when WS tombstones or debounced PUTs arrive.
     public func markRestoredFromUndo(localKey: String) {
         guard let scopeKey = Self.scopeKey(forLocalKey: localKey) else { return }
-        undoRestoreGraceUntilByScope[scopeKey] = Date().addingTimeInterval(6.0)
+        undoRestoreGraceUntilByScope[scopeKey] = Date().addingTimeInterval(8.0)
+        lastSubmittedSnapshotByScope.removeValue(forKey: scopeKey)
+        lastPushedSignatureByScope.removeValue(forKey: scopeKey)
         debounceTasksByScope.removeValue(forKey: scopeKey)?.cancel()
         pendingConflictByScope.removeValue(forKey: scopeKey)
+        recordDirtyStartIfNeeded(scopeKey: scopeKey, forceRefresh: true)
         localEditGenByScope[scopeKey] = (localEditGenByScope[scopeKey] ?? 0) &+ 1
         dirtyScopes.insert(scopeKey)
     }
 
     public func forcePushRestoredDraft(localKey: String) {
         guard let scopeKey = Self.scopeKey(forLocalKey: localKey) else { return }
-        undoRestoreGraceUntilByScope[scopeKey] = Date().addingTimeInterval(6.0)
+        undoRestoreGraceUntilByScope[scopeKey] = Date().addingTimeInterval(8.0)
+        lastSubmittedSnapshotByScope.removeValue(forKey: scopeKey)
+        lastPushedSignatureByScope.removeValue(forKey: scopeKey)
         debounceTasksByScope.removeValue(forKey: scopeKey)?.cancel()
+        pendingConflictByScope.removeValue(forKey: scopeKey)
+        recordDirtyStartIfNeeded(scopeKey: scopeKey, forceRefresh: true)
         dirtyScopes.insert(scopeKey)
-        Task { @MainActor [weak self] in
-            await self?.pushDraft(scopeKey: scopeKey, force: true)
+
+        // Avoid pushing a destructive `clear: true` PUT when the restored item only contains
+        // local composer tokens (e.g. slash-command-only queued item with empty text & no media).
+        let snap = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
+        guard snap.hasSyncedContent else { return }
+
+        if inFlightPushScopes.contains(scopeKey) {
+            pendingRepushScopes.insert(scopeKey)
+            pendingForceRepushScopes.insert(scopeKey)
+            return
         }
+        scheduledForcePushScopes.insert(scopeKey)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.scheduledForcePushScopes.remove(scopeKey)
+            await self.pushDraft(scopeKey: scopeKey, force: true)
+        }
+    }
+
+    public func isWithinRestoreGrace(localKey: String) -> Bool {
+        guard let scopeKey = Self.scopeKey(forLocalKey: localKey) else { return false }
+        return isWithinUndoRestoreGrace(scopeKey: scopeKey)
     }
 
     private func isWithinUndoRestoreGrace(scopeKey: String) -> Bool {
         guard let until = undoRestoreGraceUntilByScope[scopeKey] else { return false }
-        if Date() < until { return true }
+        if Date().timeIntervalSinceReferenceDate < until.timeIntervalSinceReferenceDate { return true }
         undoRestoreGraceUntilByScope.removeValue(forKey: scopeKey)
         return false
     }
@@ -1486,6 +1526,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
         if inFlightPushScopes.contains(scopeKey) {
             pendingRepushScopes.insert(scopeKey)
+            if force {
+                pendingForceRepushScopes.insert(scopeKey)
+            }
             return
         }
 
@@ -1572,8 +1615,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
         defer {
             inFlightPushScopes.remove(scopeKey)
             if pendingRepushScopes.remove(scopeKey) != nil {
+                let retryForce = pendingForceRepushScopes.remove(scopeKey) != nil
                 Task { @MainActor [weak self] in
-                    await self?.pushDraft(scopeKey: scopeKey, force: false)
+                    await self?.pushDraft(scopeKey: scopeKey, force: retryForce)
                 }
             }
         }
@@ -1693,6 +1737,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         namespace: String
     ) async {
         guard GatewayRuntimeState.shared.epoch == reqEpoch, storageNamespace == namespace else { return }
+
         let scopeKey = remote.scopeKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !scopeKey.isEmpty, let localKey = Self.localKey(forScopeKey: scopeKey) else { return }
 
@@ -1777,6 +1822,15 @@ public final class RoamingDraftSyncManager: ObservableObject {
             return
         }
 
+        // Protect freshly restored drafts (Undo / Edit Queued Message) from being overwritten
+        // by a concurrent remote draft fetch before the force-push completes.
+        if isWithinUndoRestoreGrace(scopeKey: scopeKey) {
+            revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
+            dirtyScopes.insert(scopeKey)
+            schedulePersistState()
+            return
+        }
+
         // Unfocused or clean scope: silently adopt remote draft + attachments + LocalDraftSession!
         await adoptRemoteDraftSilently(remote, localKey: localKey, baseURL: baseURL, reqEpoch: reqEpoch, namespace: namespace)
     }
@@ -1800,6 +1854,13 @@ public final class RoamingDraftSyncManager: ObservableObject {
         )
 
         guard GatewayRuntimeState.shared.epoch == reqEpoch, storageNamespace == namespace else { return }
+
+        if isWithinUndoRestoreGrace(scopeKey: scopeKey) {
+            revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
+            dirtyScopes.insert(scopeKey)
+            schedulePersistState()
+            return
+        }
 
         // Re-check focus/dirty after async thumbnail downloads so we never overwrite typing started mid-download.
         if (localEditGenByScope[scopeKey] ?? 0) != editGenBeforeDownload,
@@ -1943,7 +2004,20 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
                 dirtyScopes.insert(scopeKey)
                 schedulePersistState()
-                if !isWithinUndoRestoreGrace(scopeKey: scopeKey) {
+                guard currentSnap.hasSyncedContent else { return }
+                if isWithinUndoRestoreGrace(scopeKey: scopeKey) {
+                    if inFlightPushScopes.contains(scopeKey) {
+                        pendingRepushScopes.insert(scopeKey)
+                        pendingForceRepushScopes.insert(scopeKey)
+                    } else if !scheduledForcePushScopes.contains(scopeKey) {
+                        scheduledForcePushScopes.insert(scopeKey)
+                        Task { @MainActor [weak self] in
+                            guard let self else { return }
+                            self.scheduledForcePushScopes.remove(scopeKey)
+                            await self.pushDraft(scopeKey: scopeKey, force: true, allowSentRebase: false)
+                        }
+                    }
+                } else {
                     Task { @MainActor [weak self] in
                         await self?.pushDraft(scopeKey: scopeKey, force: false, allowSentRebase: false)
                     }

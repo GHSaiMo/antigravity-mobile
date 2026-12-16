@@ -7287,6 +7287,79 @@ const LocalQueueManager = {
     return false;
   },
 
+  _isServerQueueId(id) {
+    const clean = String(id || "").trim();
+    return Boolean(clean && !clean.startsWith("queue-"));
+  },
+
+  _isItemTombstoned(item) {
+    const list = this.deletedTombstones;
+    if (!Array.isArray(list) || list.length === 0 || !item) return false;
+    const cleanId = String(item.id || "").trim();
+    const cleanCid = String(item.clientMessageId || "").trim();
+    const normItem = this.normalizeForComparison(item.text);
+    const itemHasServerId = this._isServerQueueId(cleanId);
+
+    for (const tb of list) {
+      if (!tb) continue;
+      const tbId = String(tb.id || "").trim();
+      if (tbId && tbId === cleanId) return true;
+      const tbCid = String(tb.clientMessageId || "").trim();
+      if (tbCid && cleanCid) {
+        if (tbCid === cleanCid) return true;
+        // Provably distinct client submissions: never hide by text equality.
+        continue;
+      }
+      if (itemHasServerId && this._isServerQueueId(tbId) && tbId !== cleanId) {
+        // Provably distinct server queue entries: never hide by text equality.
+        continue;
+      }
+      const normTb = this.normalizeForComparison(tb.text);
+      if (normItem && normTb && normItem === normTb) return true;
+    }
+    return false;
+  },
+
+  _disarmMatchingTextTombstones(text) {
+    if (!Array.isArray(this.deletedTombstones) || this.deletedTombstones.length === 0) return;
+    const norm = this.normalizeForComparison(text);
+    if (!norm) return;
+    const next = [];
+    for (const tb of this.deletedTombstones) {
+      if (!tb) continue;
+      if (this.normalizeForComparison(tb.text) !== norm) {
+        next.push(tb);
+        continue;
+      }
+      const hasExactIdentity = this._isServerQueueId(tb.id) || Boolean(String(tb.clientMessageId || "").trim());
+      if (hasExactIdentity) {
+        next.push({ ...tb, text: "" });
+      }
+    }
+    this.deletedTombstones = next;
+  },
+
+  _extractGatewayAttachmentId(rawUrl) {
+    const m = String(rawUrl || "").trim().match(/\/api\/v1\/attachments\/([^/?#]+)/i);
+    if (!m || !m[1]) return "";
+    try {
+      return decodeURIComponent(m[1]).trim().toLowerCase();
+    } catch (_) {
+      return String(m[1]).trim().toLowerCase();
+    }
+  },
+
+  _mergeEditedText(existing, restored) {
+    const cur = String(existing || "");
+    const next = String(restored || "");
+    const curTrim = cur.trim();
+    const nextTrim = next.trim();
+    if (!curTrim) return next;
+    if (!nextTrim) return cur;
+    if (curTrim === nextTrim) return cur;
+    return `${cur}\n${next}`;
+  },
+
   syncFromServer(serverQueue, currentStepsOrMessages = []) {
     const userItems = [];
     if (Array.isArray(currentStepsOrMessages)) {
@@ -7305,8 +7378,6 @@ const LocalQueueManager = {
 
     const now = Date.now();
     this.deletedTombstones = (this.deletedTombstones || []).filter(t => (now - t.deletedAt) < 10000);
-    const tombstoneIds = new Set(this.deletedTombstones.filter(t => t.id).map(t => t.id));
-    const tombstoneTexts = new Set(this.deletedTombstones.map(t => this.normalizeForComparison(t.text)));
 
     const isUserMsg = (txt, item) => {
       const t = (txt || '').trim();
@@ -7319,9 +7390,14 @@ const LocalQueueManager = {
     };
 
     const optMediaByCid = new Map();
+    const optImageUrlsByCid = new Map();
     for (const existing of this.queue) {
-      if (existing && existing.clientMessageId && Array.isArray(existing.media) && existing.media.length > 0) {
+      if (!existing || !existing.clientMessageId) continue;
+      if (Array.isArray(existing.media) && existing.media.length > 0) {
         optMediaByCid.set(existing.clientMessageId, existing.media);
+      }
+      if (Array.isArray(existing.imageUrls) && existing.imageUrls.length > 0) {
+        optImageUrlsByCid.set(existing.clientMessageId, existing.imageUrls);
       }
     }
 
@@ -7330,12 +7406,16 @@ const LocalQueueManager = {
         if (!it.id || !it.id.startsWith('queue-')) return false;
         if (now - new Date(it.createdAt).getTime() >= 15000) return false;
         const norm = this.normalizeForComparison(it.text);
-        if (tombstoneIds.has(it.id) || (norm && tombstoneTexts.has(norm))) return false;
+        if (this._isItemTombstoned(it)) return false;
         if (this.isQueuedItemInMessages(it, userItems)) {
-          this.deletedTombstones.push({ id: it.id, text: it.text, deletedAt: now });
+          this.deletedTombstones.push({ id: it.id, clientMessageId: it.clientMessageId || undefined, text: it.text, deletedAt: now });
           return false;
         }
-        if (serverQueue.some(s => (it.clientMessageId && s.clientMessageId === it.clientMessageId) || (norm && this.normalizeForComparison(s.text) === norm))) {
+        if (serverQueue.some(s => {
+          if (it.clientMessageId && s.clientMessageId === it.clientMessageId) return true;
+          if (it.clientMessageId && s.clientMessageId && s.clientMessageId !== it.clientMessageId) return false;
+          return Boolean(norm && this.normalizeForComparison(s.text) === norm);
+        })) {
           if (it.clientMessageId && this._confirmingUploads?.has(it.clientMessageId)) {
             this.markDelivered(it.clientMessageId);
           }
@@ -7349,21 +7429,28 @@ const LocalQueueManager = {
           const preservedMedia = (!raw.media || raw.media.length === 0) && raw.clientMessageId
             ? optMediaByCid.get(raw.clientMessageId)
             : raw.media;
+          const preservedImageUrls = (!raw.imageUrls || raw.imageUrls.length === 0) && raw.clientMessageId
+            ? optImageUrlsByCid.get(raw.clientMessageId)
+            : raw.imageUrls;
           return {
             id: raw.id || `server-${Date.now()}`,
             text: raw.text,
             clientMessageId: raw.clientMessageId || undefined,
             media: preservedMedia,
-            imageUrls: raw.imageUrls,
+            imageUrls: preservedImageUrls,
             createdAt: raw.createdAt || new Date().toISOString()
           };
         })
         .filter(item => {
-          const norm = this.normalizeForComparison(item.text);
           if (!isUserMsg(item.text, item)) return false;
-          if (tombstoneIds.has(item.id) || (norm && tombstoneTexts.has(norm))) return false;
+          if (this._isItemTombstoned(item)) return false;
           if (this.isQueuedItemInMessages(item, userItems)) {
-            this.deletedTombstones.push({ id: item.id, text: item.text, deletedAt: now });
+            this.deletedTombstones.push({
+              id: item.id,
+              clientMessageId: item.clientMessageId || undefined,
+              text: this._isServerQueueId(item.id) ? "" : item.text,
+              deletedAt: now
+            });
             return false;
           }
           return true;
@@ -7372,11 +7459,15 @@ const LocalQueueManager = {
       this.queue = [...baseQueue, ...pendingOpt];
     } else {
       this.queue = this.queue.filter(item => {
-        const norm = this.normalizeForComparison(item.text);
         if (!isUserMsg(item.text, item)) return false;
-        if (tombstoneIds.has(item.id) || (norm && tombstoneTexts.has(norm))) return false;
+        if (this._isItemTombstoned(item)) return false;
         if (this.isQueuedItemInMessages(item, userItems)) {
-          this.deletedTombstones.push({ id: item.id, text: item.text, deletedAt: now });
+          this.deletedTombstones.push({
+            id: item.id,
+            clientMessageId: item.clientMessageId || undefined,
+            text: this._isServerQueueId(item.id) ? "" : item.text,
+            deletedAt: now
+          });
           return false;
         }
         return true;
@@ -7385,18 +7476,20 @@ const LocalQueueManager = {
     this.save();
   },
 
-  enqueue(text, clientMessageId = null, media = null) {
+  enqueue(text, clientMessageId = null, media = null, imageUrls = null) {
     const t = (text || '').trim();
     const cleanMedia = Array.isArray(media) && media.length > 0 ? media : undefined;
-    if (!t && !cleanMedia) return null;
-    if (this.deletedTombstones && t) {
-      this.deletedTombstones = this.deletedTombstones.filter(it => (it.text || '').trim() !== t);
+    const cleanImageUrls = Array.isArray(imageUrls) && imageUrls.length > 0 ? imageUrls : undefined;
+    if (!t && !cleanMedia && !cleanImageUrls) return null;
+    if (t) {
+      this._disarmMatchingTextTombstones(t);
     }
     const item = {
       id: `queue-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       text: t,
       clientMessageId: clientMessageId || undefined,
       media: cleanMedia,
+      imageUrls: cleanImageUrls,
       createdAt: new Date().toISOString()
     };
     this.queue.push(item);
@@ -7429,7 +7522,8 @@ const LocalQueueManager = {
       this.deletedTombstones = this.deletedTombstones || [];
       this.deletedTombstones.push({
         id: item.id,
-        text: (item.text || '').trim(),
+        clientMessageId: item.clientMessageId || undefined,
+        text: this._isServerQueueId(item.id) ? "" : (item.text || '').trim(),
         deletedAt: Date.now()
       });
     }
@@ -7455,10 +7549,11 @@ const LocalQueueManager = {
             const serverQueue = await this._fetchServerQueuedMessages(targetCascadeId);
             const match = this._findServerQueueItem(serverQueue, item);
             if (match && match.id && !match.id.startsWith("queue-")) {
-              if (this.deletedTombstones) {
+              if (this.deletedTombstones && activeCascadeId === targetCascadeId) {
                 this.deletedTombstones.push({
                   id: match.id,
-                  text: (item.text || '').trim(),
+                  clientMessageId: match.clientMessageId || item.clientMessageId || undefined,
+                  text: "",
                   deletedAt: Date.now()
                 });
               }
@@ -7815,26 +7910,161 @@ const LocalQueueManager = {
   edit(id) {
     const item = this.queue.find(it => it.id === id);
     if (!item) return;
+
+    const scopeKey = typeof getActiveDraftScopeKey === "function"
+      ? getActiveDraftScopeKey()
+      : (activeCascadeId ? window.MgyDraftsSync?.scopeForConversation?.(activeCascadeId) : "");
+    // 1. Arm draft tombstone protection BEFORE removing from queue or mutating composer,
+    //    so a delayed WS "sent" tombstone (or superseded_by_sent PUT) cannot wipe the restored draft.
+    if (scopeKey) {
+      window.MgyDraftsSync?.markRestoredFromUndo?.(scopeKey);
+    }
+
     this.remove(id);
 
+    // 2. Non-destructively merge slash commands without clobbering existing composer selections.
     const split = typeof splitLeadingSlashCommands === "function"
       ? splitLeadingSlashCommands(item.text || "")
       : { commands: [], rest: item.text || "" };
     if (split.commands.length > 0 && typeof slashState !== "undefined") {
-      slashState.selected = [...split.commands];
+      const existing = Array.isArray(slashState.selected) ? slashState.selected : [];
+      const seen = new Set(existing.map((c) => String(c?.name || "").toLowerCase()));
+      const mergedSlashes = [...existing];
+      for (const cmd of split.commands) {
+        const key = String(cmd?.name || "").toLowerCase();
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          mergedSlashes.push(cmd);
+        }
+      }
+      slashState.selected = mergedSlashes;
       slashState.cascadeId = typeof currentSlashSessionKey === "function" ? currentSlashSessionKey() : activeCascadeId;
       if (typeof renderSlashChip === "function") renderSlashChip();
     }
 
-    const inputEl = document.getElementById("chat-input");
-    if (inputEl) {
-      inputEl.value = split.rest;
-      inputEl.style.height = "auto";
-      inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + "px";
-      inputEl.focus();
-      const isRunning = isCascadeRunning(activeCascadeId);
-      updateChatControls(isRunning, null, false);
+    // 3. Non-destructively restore queued images (gateway /api/v1/attachments/<id> or inline base64).
+    let restoredMediaCount = 0;
+    if (typeof pendingImages !== "undefined" && Array.isArray(pendingImages)) {
+      const existingAttIds = new Set(
+        pendingImages.map((img) => String(img?.attachmentId || "").trim().toLowerCase()).filter(Boolean)
+      );
+      const existingBase64 = new Set(
+        pendingImages.map((img) => String(img?.base64Data || "").trim()).filter(Boolean)
+      );
+      const maxTotal = (typeof MAX_ATTACHMENTS_PER_MESSAGE === "number" ? MAX_ATTACHMENTS_PER_MESSAGE : 24);
+      const currentAttCount = typeof pendingAttachments !== "undefined" && Array.isArray(pendingAttachments)
+        ? pendingAttachments.length
+        : 0;
+      const cleanUrls = this._filterImageUrls(item.imageUrls);
+      for (const rawUrl of cleanUrls) {
+        if (pendingImages.length + currentAttCount >= maxTotal) break;
+        const attId = this._extractGatewayAttachmentId(rawUrl);
+        if (!attId || existingAttIds.has(attId)) continue;
+        existingAttIds.add(attId);
+        pendingImages.push({
+          id: attId,
+          attachmentId: attId,
+          name: `${attId}.jpg`,
+          mimeType: "image/jpeg",
+          sizeBytes: 0,
+          sha256: "",
+          gatewayPath: "",
+          estimatedTokens: 0,
+          base64Data: "",
+          previewUrl: "",
+          thumbUrl: `/api/v1/attachments/${encodeURIComponent(attId)}?preview=thumb`,
+          uploading: false,
+        });
+        restoredMediaCount++;
+      }
+      if (restoredMediaCount === 0 && Array.isArray(item.media) && item.media.length > 0) {
+        for (let idx = 0; idx < item.media.length; idx++) {
+          if (pendingImages.length + currentAttCount >= maxTotal) break;
+          const raw = String(item.media[idx] || "").trim();
+          if (!raw) continue;
+          const isDataUrl = /^data:/i.test(raw);
+          const b64 = isDataUrl ? raw.split(",").slice(1).join(",") : raw;
+          if (!b64 || existingBase64.has(b64)) continue;
+          existingBase64.add(b64);
+          const mimeMatch = isDataUrl ? raw.match(/^data:([^;]+);/i) : null;
+          const mimeType = mimeMatch && mimeMatch[1] ? mimeMatch[1] : "image/jpeg";
+          pendingImages.push({
+            id: `queue-img-${Date.now()}-${idx}`,
+            attachmentId: "",
+            name: `image_${idx + 1}.jpg`,
+            mimeType,
+            sizeBytes: Math.floor((b64.length * 3) / 4),
+            base64Data: b64,
+            dataUrl: isDataUrl ? raw : `data:${mimeType};base64,${b64}`,
+            previewUrl: "",
+            thumbUrl: "",
+            uploading: false,
+          });
+          restoredMediaCount++;
+        }
+      }
+      if (restoredMediaCount > 0 && typeof renderImagePreviews === "function") {
+        renderImagePreviews();
+      }
     }
+
+    // 4. Non-destructively merge text into composer (and expanded textarea if open),
+    //    then persist to MgyDraftsSync and force-push so any prior "sent" tombstone is cleared.
+    const inputEl = document.getElementById("chat-input");
+    const expOverlay = document.getElementById("composer-expand-overlay");
+    const expInput = document.getElementById("composer-expand-textarea");
+    const isExpOpen = Boolean(expOverlay && expInput && !expOverlay.classList.contains("hidden"));
+    const baseText = isExpOpen ? expInput.value : (inputEl ? inputEl.value : "");
+    const nextText = this._mergeEditedText(baseText, split.rest);
+
+    if (inputEl) {
+      inputEl.value = nextText;
+      inputEl.style.height = "auto";
+      if (nextText) {
+        inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + "px";
+      }
+    }
+    if (isExpOpen && expInput) {
+      expInput.value = nextText;
+    }
+
+    if (typeof draftDebounceTimer !== "undefined") {
+      clearTimeout(draftDebounceTimer);
+    }
+    if (scopeKey && window.MgyDraftsSync) {
+      const descriptors = typeof collectDescriptorsFromMediaLists === "function"
+        ? collectDescriptorsFromMediaLists(
+            typeof pendingImages !== "undefined" ? pendingImages : [],
+            typeof pendingAttachments !== "undefined" ? pendingAttachments : []
+          )
+        : [];
+      const meta = typeof getActiveDraftMeta === "function" ? getActiveDraftMeta(scopeKey) : null;
+      if (nextText.trim() || descriptors.length > 0) {
+        const patch = { text: nextText, attachments: descriptors };
+        if (meta && typeof meta === "object") {
+          if (typeof meta.workspaceUri === "string") patch.workspaceUri = meta.workspaceUri;
+          if (typeof meta.workspaceName === "string") patch.workspaceName = meta.workspaceName;
+          if (typeof meta.title === "string") patch.title = meta.title;
+        }
+        window.MgyDraftsSync.updateDraft(scopeKey, patch, { immediate: false });
+        window.MgyDraftsSync.forcePushRestoredDraft(scopeKey);
+      }
+    } else if (activeCascadeId && typeof DraftManager !== "undefined" && typeof DraftManager.set === "function") {
+      DraftManager.set(activeCascadeId, nextText);
+    }
+
+    const focusTarget = isExpOpen && expInput ? expInput : inputEl;
+    if (focusTarget) {
+      try {
+        focusTarget.focus();
+        const len = focusTarget.value.length;
+        focusTarget.setSelectionRange?.(len, len);
+      } catch (_) {}
+    }
+    const isRunning = isCascadeRunning(activeCascadeId);
+    updateChatControls(isRunning, null, false);
+    window.Phase3?.syncExpandInputButton?.();
+    window.Phase3?.syncHoldVoiceUi?.();
   },
 
   managedQueueEnabled: false,

@@ -502,3 +502,352 @@ test("iOS, Android, and Web side-branch insert paths remove 1600-char cap and sy
 
   assert.ok(!webV233.includes("slice(0, 1600)"), "Web insertBranchConclusionToParent must not truncate at 1600");
 });
+
+function extractLocalQueueManagerBlock() {
+  const chatSrc = fs.readFileSync(path.join(__dirname, "js/chat.js"), "utf8");
+  const start = chatSrc.indexOf("const LocalQueueManager = {");
+  const endMarker = chatSrc.indexOf("\n};", start);
+  const end = endMarker > start ? endMarker + 3 : -1;
+  assert.ok(start > 0 && end > start, "expected LocalQueueManager block in web/js/chat.js");
+  return chatSrc.slice(start, end) + "\nthis.LocalQueueManager = LocalQueueManager;";
+}
+
+function loadLocalQueueManagerSandbox({ draftsSync, initialInput = "", initialSlashes = [], initialImages = [] } = {}) {
+  const block = extractLocalQueueManagerBlock();
+  const localMap = new Map();
+  const rpcCalls = [];
+  const fakeChatInput = {
+    value: initialInput,
+    style: { height: "" },
+    scrollHeight: 60,
+    focused: false,
+    selectionStart: 0,
+    selectionEnd: 0,
+    focus() { this.focused = true; },
+    setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; },
+  };
+  const fakeExpOverlay = { classList: { contains: () => true } };
+  const slashState = { selected: [...initialSlashes], cascadeId: "cas-q-1" };
+  const pendingImages = [...initialImages];
+  const pendingAttachments = [];
+  let renderImagePreviewCalls = 0;
+  let renderSlashChipCalls = 0;
+
+  const ctx = {
+    console,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    JSON,
+    RegExp,
+    encodeURIComponent,
+    decodeURIComponent,
+    setTimeout,
+    clearTimeout,
+    localStorage: {
+      getItem: (k) => (localMap.has(k) ? localMap.get(k) : null),
+      setItem: (k, v) => localMap.set(k, String(v)),
+      removeItem: (k) => localMap.delete(k),
+    },
+    activeCascadeId: "cas-q-1",
+    draftDebounceTimer: 0,
+    slashState,
+    pendingImages,
+    pendingAttachments,
+    MAX_ATTACHMENTS_PER_MESSAGE: 24,
+    getActiveDraftScopeKey: () => "conv:cas-q-1",
+    getActiveDraftMeta: () => ({ workspaceUri: "", workspaceName: "" }),
+    currentSlashSessionKey: () => "cas-q-1",
+    splitLeadingSlashCommands: (raw) => {
+      const s = String(raw || "");
+      const m = s.match(/^\/([a-z0-9_-]+)(?:\s+([\s\S]*))?$/i);
+      if (!m) return { commands: [], rest: s };
+      return { commands: [{ name: m[1], title: m[1] }], rest: m[2] || "" };
+    },
+    renderSlashChip: () => { renderSlashChipCalls++; },
+    renderImagePreviews: () => { renderImagePreviewCalls++; },
+    collectDescriptorsFromMediaLists: (imgs, atts) =>
+      [...(imgs || []), ...(atts || [])]
+        .filter((x) => x && x.attachmentId)
+        .map((x) => ({
+          attachmentId: x.attachmentId,
+          kind: x.kind || "image",
+          filename: x.name || x.attachmentId,
+          mimeType: x.mimeType || "image/jpeg",
+          sizeBytes: x.sizeBytes || 0,
+        })),
+    isCascadeRunning: () => true,
+    updateChatControls: () => {},
+    rpc: async (method, payload, headers) => {
+      rpcCalls.push({ method, payload, headers });
+      return {};
+    },
+    document: {
+      getElementById: (id) => {
+        if (id === "chat-input") return fakeChatInput;
+        if (id === "composer-expand-overlay") return fakeExpOverlay;
+        return null;
+      },
+    },
+    Phase3: { syncExpandInputButton: () => {}, syncHoldVoiceUi: () => {} },
+    window: null,
+  };
+  ctx.window = ctx;
+  ctx.MgyDraftsSync = draftsSync;
+  vm.runInNewContext(block, ctx, { filename: "web/js/chat.js#LocalQueueManager" });
+  return {
+    lqm: ctx.LocalQueueManager,
+    fakeChatInput,
+    slashState,
+    pendingImages,
+    rpcCalls,
+    getRenderImagePreviewCalls: () => renderImagePreviewCalls,
+    getRenderSlashChipCalls: () => renderSlashChipCalls,
+  };
+}
+
+test("LocalQueueManager.edit arms restore grace, force-pushes draft, and survives matching WS sent tombstone & in-flight superseded_by_sent", async () => {
+  let putIndex = 0;
+  let releaseFirstPut = null;
+  const firstPutGate = new Promise((resolve) => { releaseFirstPut = resolve; });
+  const msgText = "帮我查一下队列编辑丢失的问题";
+
+  const { api: draftsSync, fetchCalls, flushZeroTimers } = loadDraftsSyncSandbox({
+    fetchHandler: async (url, init) => {
+      if (init.method === "PUT") {
+        putIndex++;
+        const body = JSON.parse(init.body);
+        if (putIndex === 1 && !body.force) {
+          // Simulate an earlier non-force PUT still in flight that returns superseded_by_sent
+          await firstPutGate;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              status: "superseded_by_sent",
+              globalRev: 2,
+              draft: {
+                scopeKey: body.scopeKey,
+                rev: 2,
+                globalRev: 2,
+                deleted: true,
+                deletedReason: "sent",
+                sentTextHash: goHashDraftText(msgText),
+                sentAttachmentIds: [],
+                updatedAtMs: Date.now(),
+                updatedByDeviceId: "gateway",
+              },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            status: "ok",
+            globalRev: 3,
+            draft: {
+              scopeKey: body.scopeKey,
+              rev: Math.max(body.baseRev + 1, 3),
+              globalRev: 3,
+              text: body.text,
+              attachments: body.attachments || [],
+              deleted: false,
+              updatedAtMs: Date.now(),
+              updatedByDeviceId: body.deviceId,
+            },
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ globalRev: 1, drafts: {} }) };
+    },
+  });
+
+  const { lqm, fakeChatInput } = loadLocalQueueManagerSandbox({ draftsSync });
+  draftsSync.setActiveComposerProvider(() => ({
+    scopeKey: "conv:cas-q-1",
+    focused: fakeChatInput.focused,
+    text: fakeChatInput.value,
+  }));
+
+  let remoteDeletedEvents = 0;
+  draftsSync.subscribe((ev) => {
+    if (ev?.type === "remote_deleted") {
+      remoteDeletedEvents++;
+      fakeChatInput.value = "";
+    }
+  });
+
+  // 1. Simulate queueing msgText: markSentLocal records lastSubmittedSnapshot with exact hash(msgText).
+  draftsSync.updateText("conv:cas-q-1", msgText, null, { immediate: false });
+  draftsSync.pushScope("conv:cas-q-1", { force: false }); // leaves PUT #1 in flight!
+  draftsSync.markSentLocal("conv:cas-q-1", { text: msgText, attachmentIds: [] });
+  lqm.init("cas-q-1");
+  const localId = lqm.enqueue(msgText, "cid-edit-1");
+
+  // 2. User taps Edit on the queued message while PUT #1 is still in flight.
+  lqm.edit(localId);
+  assert.equal(fakeChatInput.value, msgText, "queued text must backfill into composer");
+  assert.equal(lqm.queue.length, 0, "edited item must be removed from queue");
+  assert.equal(draftsSync.isInRestoreGrace("conv:cas-q-1"), true, "restore grace must be armed");
+
+  // 3. Delayed WS sent tombstone with IDENTICAL sentTextHash arrives immediately after Edit!
+  draftsSync.handleWSEvent({
+    scopeKey: "conv:cas-q-1",
+    rev: 2,
+    globalRev: 2,
+    deleted: true,
+    deletedReason: "sent",
+    updatedByDeviceId: "gateway",
+    sentTextHash: goHashDraftText(msgText),
+    sentAttachmentIds: [],
+  });
+
+  assert.equal(remoteDeletedEvents, 0, "matching WS sent tombstone must NOT trigger remote_deleted wipe");
+  assert.equal(fakeChatInput.value, msgText, "composer text must survive matching WS sent tombstone");
+  assert.equal(draftsSync.getDraft("conv:cas-q-1")?.text, msgText, "draft store must keep restored text");
+
+  // 4. Release in-flight PUT #1 (returns superseded_by_sent) and flush force repush timers.
+  releaseFirstPut();
+  await new Promise((r) => setTimeout(r, 15));
+  await flushZeroTimers();
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.equal(remoteDeletedEvents, 0, "superseded_by_sent from in-flight PUT must NOT wipe restored composer");
+  assert.equal(fakeChatInput.value, msgText, "composer text must stay intact after superseded_by_sent");
+  const forcePuts = fetchCalls.filter((c) => c.init.method === "PUT" && c.body?.force === true);
+  assert.ok(forcePuts.length >= 1, "must issue authoritative force:true PUT for restored draft");
+  assert.equal(forcePuts[forcePuts.length - 1].body.text, msgText);
+});
+
+test("LocalQueueManager.edit non-destructively merges existing text, slash commands, and images (and skips empty force-push for slash-only)", async () => {
+  const { api: draftsSync, fetchCalls } = loadDraftsSyncSandbox({
+    fetchHandler: async (url, init) => {
+      if (init.method === "PUT") {
+        const body = JSON.parse(init.body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            status: "ok",
+            globalRev: 2,
+            draft: { scopeKey: body.scopeKey, rev: 2, globalRev: 2, text: body.text, attachments: body.attachments || [], deleted: false },
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ globalRev: 1, drafts: {} }) };
+    },
+  });
+
+  const { lqm, fakeChatInput, slashState, pendingImages } = loadLocalQueueManagerSandbox({
+    draftsSync,
+    initialInput: "已有未发送草稿",
+    initialSlashes: [{ name: "plan", title: "plan" }],
+    initialImages: [{ id: "0123456789abcdef", attachmentId: "0123456789abcdef", name: "old.jpg", mimeType: "image/jpeg", uploading: false }],
+  });
+
+  lqm.init("cas-q-1");
+  lqm.queue = [{
+    id: "mgyq-42",
+    text: "/review 请顺便检查竞态",
+    clientMessageId: "cid-42",
+    imageUrls: ["/api/v1/attachments/fedcba9876543210"],
+    createdAt: new Date().toISOString(),
+  }];
+
+  lqm.edit("mgyq-42");
+
+  assert.equal(fakeChatInput.value, "已有未发送草稿\n请顺便检查竞态", "must append restored text instead of clobbering existing draft");
+  assert.deepEqual(Array.from(slashState.selected, (s) => s.name), ["plan", "review"], "must merge slash commands without overwriting");
+  assert.deepEqual(Array.from(pendingImages, (i) => i.attachmentId), ["0123456789abcdef", "fedcba9876543210"], "must merge restored gateway image attachment");
+  const forcePut = fetchCalls.find((c) => c.init.method === "PUT" && c.body?.force === true);
+  assert.ok(forcePut, "expected force:true PUT with merged draft");
+  assert.equal(forcePut.body.text, "已有未发送草稿\n请顺便检查竞态");
+  assert.deepEqual(Array.from(forcePut.body.attachments, (a) => a.attachmentId), ["0123456789abcdef", "fedcba9876543210"]);
+
+  // Slash-only queued item into an empty composer must NOT send a destructive clear:true PUT.
+  const ds2 = loadDraftsSyncSandbox();
+  const sb2 = loadLocalQueueManagerSandbox({ draftsSync: ds2.api, initialInput: "" });
+  sb2.lqm.init("cas-q-1");
+  sb2.lqm.queue = [{ id: "mgyq-slash", text: "/compact", clientMessageId: "cid-slash", createdAt: new Date().toISOString() }];
+  sb2.lqm.edit("mgyq-slash");
+  assert.deepEqual(Array.from(sb2.slashState.selected, (s) => s.name), ["compact"]);
+  assert.equal(sb2.fakeChatInput.value, "");
+  assert.equal(ds2.fetchCalls.filter((c) => c.init.method === "PUT").length, 0, "slash-only edit into empty composer must not send clear:true PUT");
+});
+
+test("LocalQueueManager 10s tombstones never hide unchanged re-enqueued item after Edit while still suppressing stale old server item", () => {
+  const { api: draftsSync } = loadDraftsSyncSandbox();
+  const { lqm } = loadLocalQueueManagerSandbox({ draftsSync });
+  lqm.init("cas-q-1");
+
+  // 1. Server-confirmed item A is edited -> tombstoned by server ID & clientMessageId.
+  lqm.queue = [{
+    id: "mgyq-old-1",
+    text: "Fix Bug",
+    clientMessageId: "cid-old-1",
+    createdAt: new Date().toISOString(),
+  }];
+  lqm.edit("mgyq-old-1");
+  assert.equal(lqm.queue.length, 0);
+
+  // 2. User immediately re-enqueues identical (or case/whitespace-varied) text with a new clientMessageId.
+  const newLocalId = lqm.enqueue("  fix  bug ", "cid-new-2");
+  assert.ok(newLocalId);
+
+  // 3. Server poll returns BOTH stale old mgyq-old-1 (delete still in flight) AND brand-new mgyq-new-2!
+  lqm.syncFromServer([
+    { id: "mgyq-old-1", text: "Fix Bug", clientMessageId: "cid-old-1" },
+    { id: "mgyq-new-2", text: "fix  bug", clientMessageId: "cid-new-2" },
+  ], []);
+
+  assert.equal(lqm.queue.length, 1, "stale deleted item must stay suppressed while re-enqueued item stays visible");
+  assert.equal(lqm.queue[0].id, "mgyq-new-2");
+  assert.equal(lqm.queue[0].clientMessageId, "cid-new-2");
+
+  // 4. Legacy gateway scenario (optimistic delete followed by immediate unchanged re-enqueue with no server clientMessageId).
+  const sbLegacy = loadLocalQueueManagerSandbox({ draftsSync });
+  sbLegacy.lqm.init("cas-q-1");
+  const opt1 = sbLegacy.lqm.enqueue("继续", "cid-leg-1");
+  sbLegacy.lqm.edit(opt1);
+  // Before re-enqueue, stale legacy server echo (without clientMessageId) is suppressed by text fallback.
+  sbLegacy.lqm.syncFromServer([{ id: "srv-leg-1", text: "继续" }], []);
+  assert.equal(sbLegacy.lqm.queue.length, 0);
+
+  // User re-enqueues "继续" -> text fallback on old tombstone is disarmed while exact cid-leg-1 stays tombstoned.
+  sbLegacy.lqm.enqueue("继续", "cid-leg-2");
+  sbLegacy.lqm.syncFromServer([{ id: "srv-leg-2", text: "继续" }], []);
+  assert.equal(sbLegacy.lqm.queue.length, 1, "re-enqueued legacy item must NOT be hidden by 10s text tombstone");
+  assert.equal(sbLegacy.lqm.queue[0].id, "srv-leg-2");
+});
+
+test("iOS and Android queue-edit paths wire restore grace, forcePushRestoredDraft, local persistence, and safe tombstone guards", () => {
+  const iosActions = fs.readFileSync(path.join(repoRoot, "ios/Multigravity/ViewModels/ChatViewModel+QueueActions.swift"), "utf8");
+  const iosSync = fs.readFileSync(path.join(repoRoot, "ios/Multigravity/Services/RoamingDraftSyncManager.swift"), "utf8");
+  const iosQueueSync = fs.readFileSync(path.join(repoRoot, "ios/Multigravity/ViewModels/ChatViewModel+QueueSync.swift"), "utf8");
+  const androidQueue = fs.readFileSync(path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/ui/viewmodel/ChatViewModelQueue.kt"), "utf8");
+  const androidDrafts = fs.readFileSync(path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/data/service/DraftSyncManager.kt"), "utf8");
+  const androidVm = fs.readFileSync(path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/ui/viewmodel/ChatViewModel.kt"), "utf8");
+
+  // iOS editQueuedMessage protections
+  assert.ok(iosActions.includes("self.markDraftMutated()"), "iOS editQueuedMessage must call markDraftMutated()");
+  assert.ok(iosActions.includes("RoamingDraftSyncManager.shared.markRestoredFromUndo(localKey: activeDraftKey)"), "iOS editQueuedMessage must arm markRestoredFromUndo");
+  assert.ok(iosActions.includes("RoamingDraftSyncManager.shared.forcePushRestoredDraft(localKey: activeDraftKey)"), "iOS editQueuedMessage must call forcePushRestoredDraft");
+  assert.ok(iosActions.includes("self.saveCurrentDraft(includeImages: true)"), "iOS editQueuedMessage must immediately persist local draft");
+  assert.ok(iosActions.includes("Self.mergeEditedQueuedText"), "iOS editQueuedMessage must non-destructively merge existing inputText");
+  assert.ok(iosSync.includes("pendingForceRepushScopes"), "iOS RoamingDraftSyncManager must preserve force flag across in-flight pushes");
+  assert.ok(iosQueueSync.includes("disarmMatchingTextTombstones"), "iOS queue enqueue must disarm normalized text tombstones");
+
+  // Android editQueuedMessage protections
+  assert.ok(androidQueue.includes("draftSyncManager?.markRestoredFromUndo(cascadeId)"), "Android editQueuedMessage must arm markRestoredFromUndo");
+  assert.ok(androidQueue.includes("draftSyncManager?.forcePushRestoredDraft(cascadeId)"), "Android editQueuedMessage must call forcePushRestoredDraft");
+  assert.ok(androidQueue.includes("mergeEditedQueuedText"), "Android editQueuedMessage must non-destructively merge existing inputText");
+  assert.ok(androidDrafts.includes("fun isInRestoreGrace("), "Android DraftSyncManager must expose isInRestoreGrace");
+  assert.ok(androidVm.includes("draftSyncManager?.isInRestoreGrace(update.localCascadeId) != true"), "Android ChatViewModel must ignore buffered Cleared/Adopted events during restore grace");
+});

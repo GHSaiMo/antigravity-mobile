@@ -1216,8 +1216,13 @@ func isRecentlyDispatchedLocked(cascadeID string, item QueuedMessageItem, now ti
 		if item.ID != "" && m.ID == item.ID {
 			return true
 		}
-		if itemCID != "" && m.ClientMessageID != "" && m.ClientMessageID == itemCID {
-			return true
+		if itemCID != "" && m.ClientMessageID != "" {
+			if m.ClientMessageID == itemCID {
+				return true
+			}
+			// Provably distinct client submissions: never hide a newly re-queued message
+			// just because an earlier dispatched entry happened to share identical text.
+			continue
 		}
 		if norm != "" && m.NormText != "" && norm == m.NormText {
 			return true

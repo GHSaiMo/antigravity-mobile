@@ -381,3 +381,229 @@ func TestFilterQueuedMessagesAgainstTrajectory_DistinctClientIDsNotHidden(t *tes
 		t.Fatalf("distinct clientMessageId queued item must NOT be falsely hidden; matching clientMessageId must be filtered. got %+v", filtered)
 	}
 }
+
+func TestInFlightQueuedSendSupersededByEditDoesNotTombstoneRestoredDraft(t *testing.T) {
+	origDelays := supersedeProbeDelays
+	supersedeProbeDelays = []time.Duration{10 * time.Millisecond, 25 * time.Millisecond}
+	defer func() { supersedeProbeDelays = origDelays }()
+
+	_, _ = setupIsolatedDraftEnv(t)
+
+	sendEntered := make(chan struct{})
+	releaseSend := make(chan struct{})
+	var mu sync.Mutex
+	var deletedIDs []string
+	var pendingLanded bool
+
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+			close(sendEntered)
+			<-releaseSend
+			mu.Lock()
+			pendingLanded = true
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte("{}"))
+		case strings.HasSuffix(r.URL.Path, "/StreamAgentStateUpdates"):
+			mu.Lock()
+			landed := pendingLanded
+			mu.Unlock()
+			var pending []map[string]any
+			if landed {
+				pending = []map[string]any{
+					{
+						"id":               "srv-edit-race-88",
+						"sender":           "user",
+						"stepPayload":      realQueuedStepPayload,
+						"deliveryStrategy": "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE",
+					},
+				}
+			}
+			frame, _ := json.Marshal(map[string]any{
+				"update": map[string]any{
+					"conversationId":       "cas-edit-race",
+					"pendingAgentMessages": pending,
+				},
+			})
+			w.Header().Set("Content-Type", "application/connect+json")
+			w.Write(encodeConnectEnvelope(frame))
+		case strings.HasSuffix(r.URL.Path, "/DeleteAgentMessage"):
+			var body struct {
+				MessageID string `json:"messageId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			deletedIDs = append(deletedIDs, body.MessageID)
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte("{}"))
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer upstream.Close()
+
+	p := NewProxy(inspector.NewInspector(5 * time.Second))
+	p.updateUpstream(inspector.InstanceInfo{Port: upstream.Listener.Addr().(*net.TCPAddr).Port, CSRFToken: "tok", IsHealthy: true})
+
+	cascadeID := "cas-edit-race"
+	scopeKey := "conv:" + cascadeID
+	msgText := "排队消息C"
+
+	// 1. Start slow WHEN_IDLE queued send with clientMessageId "test-C" (matches realQueuedStepPayload).
+	sendDone := make(chan int, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+			strings.NewReader(`{"cascadeId":"`+cascadeID+`","items":[{"text":"`+msgText+`"}],"deliveryStrategy":2,"draftScopeKey":"`+scopeKey+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Client-Message-Id", "test-C")
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		sendDone <- rec.Code
+	}()
+
+	<-sendEntered
+
+	// 2. While the queued send is still in flight upstream, user taps Edit:
+	//    client sends DeleteAgentMessage (superseding "test-C") and force-pushes the restored draft.
+	delReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/DeleteAgentMessage",
+		strings.NewReader(`{"messageId":"","recipient":"`+cascadeID+`"}`))
+	delReq.Header.Set("Content-Type", "application/json")
+	delReq.Header.Set(headerSupersedesClientMsgID, "test-C")
+	delRec := httptest.NewRecorder()
+	p.ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("delete status = %d, body = %s", delRec.Code, delRec.Body.String())
+	}
+
+	putRec := doDraftPut(t, p, map[string]any{
+		"scopeKey":    scopeKey,
+		"baseRev":     0,
+		"deviceId":    "ios-1",
+		"deviceLabel": "iPhone",
+		"text":        msgText,
+		"force":       true,
+	})
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("force-push restored draft status = %d, body = %s", putRec.Code, putRec.Body.String())
+	}
+
+	// 3. Release the in-flight upstream SendUserCascadeMessage.
+	close(releaseSend)
+	if code := <-sendDone; code != http.StatusOK {
+		t.Fatalf("in-flight send status = %d", code)
+	}
+
+	// 4. Restored draft MUST remain live (not tombstoned by the late superseded send).
+	draftsMu.Lock()
+	stored := cloneDraft(draftsStore[scopeKey])
+	draftsMu.Unlock()
+	if stored == nil || stored.Deleted || stored.Text != msgText {
+		t.Fatalf("expected restored draft to remain live with text %q, got %+v", msgText, stored)
+	}
+
+	// 5. Late-landed upstream queued item MUST be cleaned up.
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(deletedIDs)
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(deletedIDs) == 0 || deletedIDs[0] != "srv-edit-race-88" {
+		t.Fatalf("expected late superseded upstream queued item srv-edit-race-88 deleted, got %v", deletedIDs)
+	}
+}
+
+func TestForcePushRestoredDraftOverwritesSentTombstone(t *testing.T) {
+	p, _ := setupIsolatedDraftEnv(t)
+	cid := "cas-force-restore"
+	scopeKey := "conv:" + cid
+	msgText := "排查队列编辑消失问题"
+
+	// 1. Seed draft at rev=1, then send/enqueue to create sent tombstone at rev=2 with SentTextHash.
+	if rec := doDraftPut(t, p, map[string]any{
+		"scopeKey":    scopeKey,
+		"baseRev":     0,
+		"deviceId":    "ios-1",
+		"deviceLabel": "iPhone",
+		"text":        msgText,
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("seed draft status=%d", rec.Code)
+	}
+	p.MarkDraftSentFromPayload(cid, []byte(`{"cascadeId":"`+cid+`","items":[{"text":"`+msgText+`"}]}`), scopeKey)
+
+	// 2. Non-force PUT with stale baseRev=1 is rejected as superseded_by_sent carrying SentTextHash.
+	staleRec := doDraftPut(t, p, map[string]any{
+		"scopeKey":    scopeKey,
+		"baseRev":     1,
+		"deviceId":    "ios-1",
+		"deviceLabel": "iPhone",
+		"text":        msgText,
+		"force":       false,
+	})
+	var staleResp struct {
+		Status string        `json:"status"`
+		Draft  *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(staleRec.Body.Bytes(), &staleResp); err != nil {
+		t.Fatalf("decode staleResp: %v", err)
+	}
+	if staleResp.Status != "superseded_by_sent" || staleResp.Draft == nil || staleResp.Draft.SentTextHash != hashDraftText(msgText) {
+		t.Fatalf("expected superseded_by_sent with SentTextHash, got %+v", staleResp)
+	}
+
+	// 3. Authoritative force-push from editQueuedMessage overwrites the sent tombstone cleanly.
+	forceRec := doDraftPut(t, p, map[string]any{
+		"scopeKey":    scopeKey,
+		"baseRev":     1,
+		"deviceId":    "ios-1",
+		"deviceLabel": "iPhone",
+		"text":        msgText,
+		"force":       true,
+	})
+	var forceResp struct {
+		Status string        `json:"status"`
+		Draft  *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(forceRec.Body.Bytes(), &forceResp); err != nil {
+		t.Fatalf("decode forceResp: %v", err)
+	}
+	if forceResp.Status != "ok" || forceResp.Draft == nil || forceResp.Draft.Deleted || forceResp.Draft.Text != msgText || forceResp.Draft.Rev != 3 {
+		t.Fatalf("expected live restored draft at rev=3, got %+v", forceResp)
+	}
+}
+
+func TestRecentlyDispatchedDistinctClientIDNotHidden(t *testing.T) {
+	p := &Proxy{}
+	cid := "cas-redispatch-distinct"
+
+	queueCoordMu.Lock()
+	recentlyDispatchedMap[cid] = []dispatchedQueueMarker{{
+		ID:              "mgyq-old",
+		ClientMessageID: "cid-old",
+		NormText:        normalizeTextForComparison("继续"),
+		DispatchedAt:    time.Now(),
+	}}
+	queueCoordMu.Unlock()
+	defer func() {
+		queueCoordMu.Lock()
+		delete(recentlyDispatchedMap, cid)
+		queueCoordMu.Unlock()
+	}()
+
+	upstream := []QueuedMessageItem{
+		{ID: "srv-old-copy", ClientMessageID: "cid-old", Text: "继续"},
+		{ID: "srv-new-reenqueue", ClientMessageID: "cid-new", Text: "继续"},
+	}
+	merged := p.MergeWithManagedQueuedMessages(cid, upstream)
+	if len(merged) != 1 || merged[0].ID != "srv-new-reenqueue" {
+		t.Fatalf("expected distinct clientMessageId item srv-new-reenqueue preserved and cid-old filtered, got %+v", merged)
+	}
+}

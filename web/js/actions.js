@@ -626,7 +626,10 @@ async function sendMessage(options = null) {
     const firstQuoteLabel = firstQuote ? `“${String(firstQuote.label || firstQuote.content || "").trim().slice(0, 64)}”` : "";
     const qLabel = displayText || firstQuoteLabel || (attachmentsToSend.length ? `[${attachmentsToSend.length} 个附件]` : (imagesToSend.length ? `[${imagesToSend.length} 张图片]` : ""));
     const qMedia = imagesToSend.length > 0 ? imagesToSend.map(img => img.base64Data).filter(Boolean) : null;
-    const queuedLocalId = LocalQueueManager.enqueue(qLabel, queueClientMsgId, qMedia);
+    const qImageUrls = mediaAttachmentIds.length > 0
+      ? mediaAttachmentIds.map(id => `/api/v1/attachments/${encodeURIComponent(id)}`)
+      : null;
+    const queuedLocalId = LocalQueueManager.enqueue(qLabel, queueClientMsgId, qMedia, qImageUrls);
     const abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     LocalQueueManager.registerInFlight(queueClientMsgId, abortCtrl);
     updateChatControls(true, null, false);

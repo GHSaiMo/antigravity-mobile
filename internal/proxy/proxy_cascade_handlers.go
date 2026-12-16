@@ -912,6 +912,16 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		// hold WHEN_IDLE messages in disk-backed managed queue so they can be merged (or sent sequentially)
 		// when the agent goes idle, and ACK immediately without blocking the client on slow upstream waits.
 		if shouldHoldInManagedQueue(p, cascadeID, rawMap, queueAware) {
+			if clientMsgID != "" && p.isClientMessageSuperseded(clientMsgID) {
+				cleanupStagedMediaPaths(rawMap)
+				upstreamSucceeded = true
+				slog.Info(fmt.Sprintf("[Proxy] Dropped superseded managed-queue SendUserCascadeMessage via clientMsgID: %s", clientMsgID))
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Length", "2")
+				w.WriteHeader(http.StatusOK)
+				w.Write([]byte("{}"))
+				return
+			}
 			p.EnqueueManagedQueueItemWithMediaIDsAndLang(cascadeID, clientMsgID, targetModel, rawMap, hydratedMediaIDs, resolveRequestUILang(r))
 			p.MarkDraftSentFromPayloadWithMediaIDs(cascadeID, bodyBytes, hydratedMediaIDs, draftScopeKey)
 			upstreamSucceeded = true
@@ -922,6 +932,17 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			w.Write([]byte("{}"))
 			return
 		}
+	}
+
+	if clientMsgID != "" && p.isClientMessageSuperseded(clientMsgID) {
+		cleanupStagedMediaPaths(rawMap)
+		upstreamSucceeded = true
+		slog.Info(fmt.Sprintf("[Proxy] Dropped superseded SendUserCascadeMessage before upstream dispatch: %s", clientMsgID))
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", "2")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("{}"))
+		return
 	}
 
 	if cascadeID == "" && len(bodyBytes) > 0 {
@@ -993,7 +1014,15 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			p.RemoveManagedQueueItem(cascadeID, supersedesMsgID, supersedesClientID)
 			p.cleanupSupersededQueuedMessage(cascadeID, supersedesMsgID, supersedesClientID, port, token)
 		}
-		p.MarkDraftSentFromPayloadWithMediaIDs(cascadeID, dispatchBody, hydratedMediaIDs, draftScopeKey)
+		if clientMsgID != "" && p.isClientMessageSuperseded(clientMsgID) {
+			// This queued send was edited/deleted/promoted while the upstream call was already in flight:
+			// do NOT emit a late "sent" draft tombstone (which would wipe the restored composer draft),
+			// and clean up the late-landed upstream queued item.
+			p.RemoveManagedQueueItem(cascadeID, "", clientMsgID)
+			p.cleanupSupersededQueuedMessage(cascadeID, "", clientMsgID, port, token)
+		} else {
+			p.MarkDraftSentFromPayloadWithMediaIDs(cascadeID, dispatchBody, hydratedMediaIDs, draftScopeKey)
+		}
 		p.notifyStreamTouch(cascadeID)
 	}
 

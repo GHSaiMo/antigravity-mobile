@@ -1,11 +1,13 @@
 package com.antigravity.mobile.ui.viewmodel
 
+import android.net.Uri
 import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import java.util.UUID
 
 internal data class MergedQueueAttachmentLabels(
     val image: String,
@@ -62,10 +64,105 @@ internal fun ChatViewModel.isUserQueuedItem(item: QueuedMessageItem): Boolean {
     return true
 }
 
-internal fun ChatViewModel.normalizeForComparison(text: String): String {
+internal fun normalizeQueueTextForComparison(text: String): String {
     return text.filter { c ->
         !c.isWhitespace() && !c.isISOControl() && c != '\u200B' && c != '\uFEFF' && c != '\u3000'
     }.lowercase()
+}
+
+internal fun ChatViewModel.normalizeForComparison(text: String): String =
+    normalizeQueueTextForComparison(text)
+
+internal fun isServerQueueItemId(id: String?): Boolean {
+    val clean = id?.trim().orEmpty()
+    return clean.isNotEmpty() && !clean.startsWith("queue-")
+}
+
+internal fun isQueuedItemTombstoned(
+    id: String,
+    clientMessageId: String?,
+    text: String,
+    tombstones: List<QueuedMessageTombstone>
+): Boolean {
+    if (tombstones.isEmpty()) return false
+    val cleanId = id.trim()
+    val cleanCid = clientMessageId?.trim().orEmpty()
+    val normItem = normalizeQueueTextForComparison(text)
+    val itemHasServerId = isServerQueueItemId(cleanId)
+
+    for (tb in tombstones) {
+        val tbId = tb.id?.trim().orEmpty()
+        if (tbId.isNotEmpty() && tbId == cleanId) {
+            return true
+        }
+        val tbCid = tb.clientMessageId?.trim().orEmpty()
+        if (tbCid.isNotEmpty() && cleanCid.isNotEmpty()) {
+            if (tbCid == cleanCid) {
+                return true
+            }
+            // Provably distinct client submissions: never hide by text equality.
+            continue
+        }
+        if (itemHasServerId && isServerQueueItemId(tbId) && tbId != cleanId) {
+            // Provably distinct server queue entries: never hide by text equality.
+            continue
+        }
+        val normTb = normalizeQueueTextForComparison(tb.text)
+        if (normItem.isNotEmpty() && normTb.isNotEmpty() && normItem == normTb) {
+            return true
+        }
+    }
+    return false
+}
+
+internal fun disarmMatchingTextTombstones(
+    tombstones: MutableList<QueuedMessageTombstone>,
+    text: String
+) {
+    val norm = normalizeQueueTextForComparison(text)
+    if (norm.isEmpty()) return
+    val updated = tombstones.mapNotNull { tb ->
+        if (normalizeQueueTextForComparison(tb.text) != norm) {
+            tb
+        } else {
+            val hasExactIdentity = isServerQueueItemId(tb.id) || !tb.clientMessageId.isNullOrBlank()
+            if (hasExactIdentity) tb.copy(text = "") else null
+        }
+    }
+    tombstones.clear()
+    tombstones.addAll(updated)
+}
+
+internal fun mergeEditedQueuedText(existing: String, restored: String): String {
+    val existingTrimmed = existing.trim()
+    val restoredTrimmed = restored.trim()
+    if (existingTrimmed.isEmpty()) return restored
+    if (restoredTrimmed.isEmpty()) return existing
+    if (existingTrimmed == restoredTrimmed) return existing
+    return "$existing\n$restored"
+}
+
+private fun matchesOptimisticQueueItem(
+    opt: PendingOptimisticQueueItem,
+    target: QueuedMessageItem,
+    trimmedText: String
+): Boolean {
+    if (opt.id == target.id) return true
+    val optCid = opt.clientMessageId?.trim().orEmpty()
+    val targetCid = target.clientMessageId?.trim().orEmpty()
+    if (optCid.isNotEmpty() && targetCid.isNotEmpty()) {
+        return optCid == targetCid
+    }
+    return trimmedText.isNotEmpty() &&
+        normalizeQueueTextForComparison(opt.text) == normalizeQueueTextForComparison(trimmedText)
+}
+
+private val QUEUE_ATTACHMENT_ID_REGEX = Regex("/api/v1/attachments/([^/?#]+)", RegexOption.IGNORE_CASE)
+
+private fun extractGatewayAttachmentIdFromUrl(rawUrl: String): String? {
+    val match = QUEUE_ATTACHMENT_ID_REGEX.find(rawUrl.trim()) ?: return null
+    val raw = match.groupValues.getOrNull(1)?.trim().orEmpty()
+    return raw.lowercase().takeIf { it.isNotEmpty() }
 }
 
 internal fun ChatViewModel.isQueuedItemInMessages(
@@ -127,8 +224,7 @@ internal fun ChatViewModel.syncQueuedMessages(
 
     // 2. Expire stale tombstones older than 10 seconds
     deletedQueueTombstones.removeAll { now - it.deletedAt > 10_000L }
-    val tombstoneIds = deletedQueueTombstones.mapNotNull { it.id }.toSet()
-    val tombstoneTexts = deletedQueueTombstones.map { normalizeForComparison(it.text) }.toSet()
+    val activeTombstones = deletedQueueTombstones.toList()
 
     // 3. Identify user messages in the active conversation
     val msgSource = currentMessages ?: _uiState.value.messages
@@ -160,6 +256,7 @@ internal fun ChatViewModel.syncQueuedMessages(
             when {
                 // 网关把客户端 id 写进了消息 tags，服务端队列里能精确认出这一条
                 !opt.clientMessageId.isNullOrEmpty() && s.clientMessageId == opt.clientMessageId -> true
+                !opt.clientMessageId.isNullOrEmpty() && !s.clientMessageId.isNullOrEmpty() && s.clientMessageId != opt.clientMessageId -> false
                 normOpt.isNotEmpty() -> normalizeForComparison(s.text) == normOpt
                 else -> s.id == opt.id
             }
@@ -172,12 +269,24 @@ internal fun ChatViewModel.syncQueuedMessages(
             clientMessageId = opt.clientMessageId,
             userMessages = userMessages
         )
-        val isTombstoned = tombstoneIds.contains(opt.id) || (normOpt.isNotEmpty() && tombstoneTexts.contains(normOpt))
+        val isTombstoned = isQueuedItemTombstoned(
+            id = opt.id,
+            clientMessageId = opt.clientMessageId,
+            text = opt.text,
+            tombstones = activeTombstones
+        )
         if (inServer && !opt.clientMessageId.isNullOrEmpty() && _uiState.value.confirmingQueueClientIds.contains(opt.clientMessageId)) {
             markQueueItemDelivered(opt.clientMessageId)
         }
         if (inChat) {
-            deletedQueueTombstones.add(QueuedMessageTombstone(id = opt.id, text = trimmed, deletedAt = now))
+            deletedQueueTombstones.add(
+                QueuedMessageTombstone(
+                    id = opt.id,
+                    text = trimmed,
+                    deletedAt = now,
+                    clientMessageId = opt.clientMessageId
+                )
+            )
         }
         inServer || inChat || isTombstoned
     }
@@ -192,7 +301,6 @@ internal fun ChatViewModel.syncQueuedMessages(
                 rawItem
             }
             val trimmed = sItem.text.trim()
-            val normItem = normalizeForComparison(sItem.text)
             val inChat = isQueuedItemInMessages(
                 text = sItem.text,
                 media = sItem.media,
@@ -201,16 +309,27 @@ internal fun ChatViewModel.syncQueuedMessages(
                 clientMessageId = sItem.clientMessageId,
                 userMessages = userMessages
             )
-            val isTombstoned = tombstoneIds.contains(sItem.id) || (normItem.isNotEmpty() && tombstoneTexts.contains(normItem))
+            val isTombstoned = isQueuedItemTombstoned(
+                id = sItem.id,
+                clientMessageId = sItem.clientMessageId,
+                text = sItem.text,
+                tombstones = activeTombstones
+            )
             if (inChat) {
-                deletedQueueTombstones.add(QueuedMessageTombstone(id = sItem.id, text = trimmed, deletedAt = now))
+                deletedQueueTombstones.add(
+                    QueuedMessageTombstone(
+                        id = sItem.id,
+                        text = if (isServerQueueItemId(sItem.id)) "" else trimmed,
+                        deletedAt = now,
+                        clientMessageId = sItem.clientMessageId
+                    )
+                )
             }
             if (isUserQueuedItem(sItem) && !inChat && !isTombstoned) sItem else null
         }
     } else {
         _uiState.value.queuedMessages.filter { qm ->
             val trimmed = qm.text.trim()
-            val normItem = normalizeForComparison(qm.text)
             val inChat = isQueuedItemInMessages(
                 text = qm.text,
                 media = qm.media,
@@ -219,9 +338,21 @@ internal fun ChatViewModel.syncQueuedMessages(
                 clientMessageId = qm.clientMessageId,
                 userMessages = userMessages
             )
-            val isTombstoned = tombstoneIds.contains(qm.id) || (normItem.isNotEmpty() && tombstoneTexts.contains(normItem))
+            val isTombstoned = isQueuedItemTombstoned(
+                id = qm.id,
+                clientMessageId = qm.clientMessageId,
+                text = qm.text,
+                tombstones = activeTombstones
+            )
             if (inChat) {
-                deletedQueueTombstones.add(QueuedMessageTombstone(id = qm.id, text = trimmed, deletedAt = now))
+                deletedQueueTombstones.add(
+                    QueuedMessageTombstone(
+                        id = qm.id,
+                        text = if (isServerQueueItemId(qm.id)) "" else trimmed,
+                        deletedAt = now,
+                        clientMessageId = qm.clientMessageId
+                    )
+                )
             }
             isUserQueuedItem(qm) && !qm.id.startsWith("queue-") && !inChat && !isTombstoned
         }
@@ -230,12 +361,19 @@ internal fun ChatViewModel.syncQueuedMessages(
     // 6. Append unconfirmed optimistic items (not yet in server queue, not entered chat, not tombstoned)
     val remainingOptItems = pendingOptimisticQueueItems.mapNotNull { opt ->
         val normOpt = normalizeForComparison(opt.text)
-        if (tombstoneIds.contains(opt.id) || (normOpt.isNotEmpty() && tombstoneTexts.contains(normOpt))) {
+        if (isQueuedItemTombstoned(
+                id = opt.id,
+                clientMessageId = opt.clientMessageId,
+                text = opt.text,
+                tombstones = activeTombstones
+            )
+        ) {
             return@mapNotNull null
         }
         if (baseQueue.any { b ->
             when {
                 !opt.clientMessageId.isNullOrEmpty() && b.clientMessageId == opt.clientMessageId -> true
+                !opt.clientMessageId.isNullOrEmpty() && !b.clientMessageId.isNullOrEmpty() && b.clientMessageId != opt.clientMessageId -> false
                 normOpt.isNotEmpty() -> normalizeForComparison(b.text) == normOpt
                 else -> b.id == opt.id
             }
@@ -278,9 +416,14 @@ internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
     val prevIsRunning = _uiState.value.isRunning
     val prevIsAwaiting = _uiState.value.isAwaitingResponse
     val prevAwaitingStartedAtMs = awaitingStartedAtMs
-    val tombstone = QueuedMessageTombstone(id = item.id, text = trimmedText, deletedAt = now)
+    val tombstone = QueuedMessageTombstone(
+        id = item.id,
+        text = if (isServerQueueItemId(item.id)) "" else trimmedText,
+        deletedAt = now,
+        clientMessageId = item.clientMessageId
+    )
     deletedQueueTombstones.add(tombstone)
-    pendingOptimisticQueueItems.removeAll { it.id == item.id || (trimmedText.isNotEmpty() && normalizeForComparison(it.text) == normalizeForComparison(trimmedText)) }
+    pendingOptimisticQueueItems.removeAll { matchesOptimisticQueueItem(it, item, trimmedText) }
     _uiState.value = _uiState.value.copy(
         queuedMessages = _uiState.value.queuedMessages.filter { it.id != item.id }
     )
@@ -476,11 +619,16 @@ internal fun ChatViewModel.sendAllQueuedMergedNow() {
     items.forEach { it ->
         cancelInFlightQueueUpload(it.clientMessageId)
         val trimmed = it.text.trim()
-        val tb = QueuedMessageTombstone(id = it.id, text = trimmed, deletedAt = now)
+        val tb = QueuedMessageTombstone(
+            id = it.id,
+            text = if (isServerQueueItemId(it.id)) "" else trimmed,
+            deletedAt = now,
+            clientMessageId = it.clientMessageId
+        )
         addedTombstones.add(tb)
         deletedQueueTombstones.add(tb)
         pendingOptimisticQueueItems.removeAll { opt ->
-            opt.id == it.id || (trimmed.isNotEmpty() && normalizeForComparison(opt.text) == normalizeForComparison(trimmed))
+            matchesOptimisticQueueItem(opt, it, trimmed)
         }
     }
     _uiState.value = _uiState.value.copy(queuedMessages = emptyList())
@@ -668,30 +816,124 @@ internal fun ChatViewModel.editQueuedMessage(item: QueuedMessageItem) {
     val trimmedText = item.text.trim()
     val now = System.currentTimeMillis()
 
-    deletedQueueTombstones.add(QueuedMessageTombstone(id = item.id, text = trimmedText, deletedAt = now))
-    pendingOptimisticQueueItems.removeAll { it.id == item.id || (trimmedText.isNotEmpty() && normalizeForComparison(it.text) == normalizeForComparison(trimmedText)) }
+    // 1. Arm draft restore grace BEFORE mutating composer or issuing remote delete, so neither a
+    //    delayed/buffered RemoteDraftUpdate.Cleared nor a sent tombstone matching sentTextHash wipes it.
+    if (cascadeId.isNotBlank()) {
+        draftSyncManager?.markRestoredFromUndo(cascadeId)
+    }
+
+    deletedQueueTombstones.add(
+        QueuedMessageTombstone(
+            id = item.id,
+            text = if (isServerQueueItemId(item.id)) "" else trimmedText,
+            deletedAt = now,
+            clientMessageId = item.clientMessageId
+        )
+    )
+    pendingOptimisticQueueItems.removeAll { matchesOptimisticQueueItem(it, item, trimmedText) }
     _uiState.value = _uiState.value.copy(
         queuedMessages = _uiState.value.queuedMessages.filter { it.id != item.id }
     )
     _scrollToBottomTrigger.value++
     saveSessionToCache()
 
+    // 2. Non-destructively backfill text, slash commands, and images into the composer.
     val (slashes, rest) = SlashCommandFilter.splitLeadingCommands(item.text, _uiState.value.slashCommands)
-    onInputTextChanged(rest)
-    if (slashes.isNotEmpty()) {
-        _uiState.value = _uiState.value.copy(selectedSlashCommands = slashes)
+    val mergedText = mergeEditedQueuedText(_inputText.value, rest)
+    onInputTextChanged(mergedText)
+    val mergedSlashes = if (slashes.isNotEmpty()) {
+        val cur = _uiState.value.selectedSlashCommands
+        val existingNames = cur.map { it.name.lowercase() }.toSet()
+        cur + slashes.filter { it.name.lowercase() !in existingNames }
+    } else {
+        _uiState.value.selectedSlashCommands
     }
-    if (!item.media.isNullOrEmpty()) {
-        val attachments = item.media.mapNotNull { decodeBase64ToAttachment(it) }
-        if (attachments.isNotEmpty()) {
-            _uiState.value = _uiState.value.copy(selectedImages = attachments)
-            if (cascadeId.isNotBlank()) {
-                prefs?.saveDraftImages(cascadeId, attachments.map { it.byteArray })
-                prefs?.saveDraftImageMetas(cascadeId, attachments.map { it.toPersistedMeta() })
-                attachments.forEach { att ->
-                    draftSyncManager?.uploadDraftImageEagerly(cascadeId, att.byteArray, att.mimeType)
+    val decodedInlineImages = item.media?.mapNotNull { decodeBase64ToAttachment(it) }.orEmpty()
+    val mergedImages = if (decodedInlineImages.isNotEmpty()) {
+        val cur = _uiState.value.selectedImages
+        val seenShas = cur.map { img ->
+            img.sha256.ifBlank { if (img.byteArray.isNotEmpty()) DraftSyncHelpers.sha256Hex(img.byteArray) else "" }
+        }.filter { it.isNotEmpty() }.toMutableSet()
+        val combined = cur.toMutableList()
+        for (att in decodedInlineImages) {
+            val sha = att.sha256.ifBlank { if (att.byteArray.isNotEmpty()) DraftSyncHelpers.sha256Hex(att.byteArray) else "" }
+            if (sha.isEmpty() || seenShas.add(sha)) {
+                combined.add(att.copy(sha256 = sha))
+            }
+        }
+        combined.take(10)
+    } else {
+        _uiState.value.selectedImages
+    }
+
+    _uiState.value = _uiState.value.copy(
+        selectedSlashCommands = mergedSlashes,
+        selectedImages = mergedImages,
+        focusInputTrigger = _uiState.value.focusInputTrigger + 1
+    )
+
+    if (decodedInlineImages.isNotEmpty() && cascadeId.isNotBlank()) {
+        prefs?.saveDraftImages(cascadeId, mergedImages.map { it.byteArray })
+        prefs?.saveDraftImageMetas(cascadeId, mergedImages.map { it.toPersistedMeta() })
+        decodedInlineImages.forEach { att ->
+            draftSyncManager?.uploadDraftImageEagerly(cascadeId, att.byteArray, att.mimeType)
+        }
+    }
+
+    // 3. Authoritatively force-push the restored draft so the gateway clears any prior "sent" tombstone.
+    if (cascadeId.isNotBlank() &&
+        (mergedText.isNotBlank() || mergedImages.isNotEmpty() || _uiState.value.selectedFiles.isNotEmpty())
+    ) {
+        draftSyncManager?.forcePushRestoredDraft(cascadeId)
+    }
+
+    // 4. Fallback image hydration when gateway stripped inline base64 and only returned /api/v1/attachments/<id>.
+    val attachmentIdsToHydrate = if (decodedInlineImages.isEmpty()) {
+        item.filteredImageUrls.mapNotNull { extractGatewayAttachmentIdFromUrl(it) }
+    } else {
+        emptyList()
+    }
+    if (attachmentIdsToHydrate.isNotEmpty() && cascadeId.isNotBlank()) {
+        viewModelScope.launch {
+            val fetched = mutableListOf<AttachmentImage>()
+            for (attId in attachmentIdsToHydrate) {
+                val bytes = apiClient.fetchAttachmentBytes(attId, previewThumb = false).getOrNull()
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val sha = DraftSyncHelpers.sha256Hex(bytes)
+                    fetched.add(
+                        AttachmentImage(
+                            id = UUID.randomUUID().toString(),
+                            uri = Uri.EMPTY,
+                            bitmap = null,
+                            byteArray = bytes,
+                            mimeType = "image/jpeg",
+                            attachmentId = attId,
+                            sha256 = sha,
+                            sizeBytes = bytes.size.toLong(),
+                            isThumbOnly = false
+                        )
+                    )
                 }
             }
+            if (fetched.isEmpty() || _uiState.value.cascadeId != cascadeId) return@launch
+            draftSyncManager?.markRestoredFromUndo(cascadeId)
+            val cur = _uiState.value.selectedImages
+            val seenAttIds = cur.mapNotNull { it.attachmentId?.lowercase() }.toMutableSet()
+            val seenShas = cur.map { it.sha256.ifBlank { DraftSyncHelpers.sha256Hex(it.byteArray) } }.toMutableSet()
+            val next = cur.toMutableList()
+            for (img in fetched) {
+                val aid = img.attachmentId?.lowercase()
+                val dupById = aid != null && !seenAttIds.add(aid)
+                val dupBySha = img.sha256.isNotEmpty() && !seenShas.add(img.sha256)
+                if (!dupById && !dupBySha) {
+                    next.add(img)
+                }
+            }
+            val capped = next.take(10)
+            _uiState.value = _uiState.value.copy(selectedImages = capped)
+            prefs?.saveDraftImages(cascadeId, capped.map { it.byteArray })
+            prefs?.saveDraftImageMetas(cascadeId, capped.map { it.toPersistedMeta() })
+            draftSyncManager?.forcePushRestoredDraft(cascadeId)
         }
     }
 
@@ -714,7 +956,16 @@ internal fun ChatViewModel.editQueuedMessage(item: QueuedMessageItem) {
                     val match = findServerQueueItem(res.queuedMessages, item, trimmedText)
                     if (match != null) {
                         targetMsgId = match.id
-                        deletedQueueTombstones.add(QueuedMessageTombstone(id = match.id, text = trimmedText, deletedAt = System.currentTimeMillis()))
+                        if (_uiState.value.cascadeId == cascadeId) {
+                            deletedQueueTombstones.add(
+                                QueuedMessageTombstone(
+                                    id = match.id,
+                                    text = "",
+                                    deletedAt = System.currentTimeMillis(),
+                                    clientMessageId = match.clientMessageId ?: item.clientMessageId
+                                )
+                            )
+                        }
                         inFlightDeletingQueueIds.add(match.id)
                     }
                 }
@@ -741,8 +992,15 @@ internal fun ChatViewModel.deleteQueuedMessage(item: QueuedMessageItem) {
     val trimmedText = item.text.trim()
     val now = System.currentTimeMillis()
 
-    deletedQueueTombstones.add(QueuedMessageTombstone(id = item.id, text = trimmedText, deletedAt = now))
-    pendingOptimisticQueueItems.removeAll { it.id == item.id || (trimmedText.isNotEmpty() && normalizeForComparison(it.text) == normalizeForComparison(trimmedText)) }
+    deletedQueueTombstones.add(
+        QueuedMessageTombstone(
+            id = item.id,
+            text = if (isServerQueueItemId(item.id)) "" else trimmedText,
+            deletedAt = now,
+            clientMessageId = item.clientMessageId
+        )
+    )
+    pendingOptimisticQueueItems.removeAll { matchesOptimisticQueueItem(it, item, trimmedText) }
     _uiState.value = _uiState.value.copy(
         queuedMessages = _uiState.value.queuedMessages.filter { it.id != item.id }
     )
@@ -768,7 +1026,16 @@ internal fun ChatViewModel.deleteQueuedMessage(item: QueuedMessageItem) {
                     val match = findServerQueueItem(res.queuedMessages, item, trimmedText)
                     if (match != null) {
                         targetMsgId = match.id
-                        deletedQueueTombstones.add(QueuedMessageTombstone(id = match.id, text = trimmedText, deletedAt = System.currentTimeMillis()))
+                        if (_uiState.value.cascadeId == cascadeId) {
+                            deletedQueueTombstones.add(
+                                QueuedMessageTombstone(
+                                    id = match.id,
+                                    text = "",
+                                    deletedAt = System.currentTimeMillis(),
+                                    clientMessageId = match.clientMessageId ?: item.clientMessageId
+                                )
+                            )
+                        }
                         inFlightDeletingQueueIds.add(match.id)
                     }
                 }

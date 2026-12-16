@@ -395,6 +395,7 @@
   const remoteTimers = new Map(); // scopeKey -> timerId
   const inFlightPushes = new Set(); // scopeKey
   const repushNeeded = new Set(); // scopeKey
+  const repushForceNeeded = new Set(); // scopeKey
   let supportsCloudDraftSend = false;
   let supportsBtwMediaAttachmentIds = false;
   const undoGraceByScope = new Map(); // scopeKey -> expiresAtMs
@@ -487,9 +488,9 @@
   }
 
   function shouldPreserveLocalDraftAgainstSentTombstone(scopeKey, tombstone) {
+    if (isInUndoGrace(scopeKey)) return true;
     const snap = getLiveDraftSnapshot(scopeKey);
     if (!snap.hasContent) return false;
-    if (isInUndoGrace(scopeKey)) return true;
     if (matchesLastSubmittedSnapshot(scopeKey, snap)) return false;
     const hasTombFingerprint = Boolean(
       String(tombstone?.sentTextHash || "").trim() ||
@@ -532,23 +533,33 @@
   function markRestoredFromUndo(scopeKeyRaw) {
     const scopeKey = normalizeScopeKey(scopeKeyRaw);
     if (!scopeKey) return;
-    undoGraceByScope.set(scopeKey, Date.now() + 6000);
+    undoGraceByScope.set(scopeKey, Date.now() + 8000);
+    lastSubmittedSnapshotByScope.delete(scopeKey);
     cancelRemotePush(scopeKey);
     conflicts.delete(scopeKey);
+    bumpSeq(scopeKey);
   }
 
   function forcePushRestoredDraft(scopeKeyRaw) {
     const scopeKey = normalizeScopeKey(scopeKeyRaw);
     if (!scopeKey) return null;
-    undoGraceByScope.set(scopeKey, Date.now() + 6000);
+    undoGraceByScope.set(scopeKey, Date.now() + 8000);
+    lastSubmittedSnapshotByScope.delete(scopeKey);
     cancelRemotePush(scopeKey);
+    conflicts.delete(scopeKey);
     const entry = store.drafts[scopeKey];
-    if (entry) {
-      entry.deleted = false;
-      entry.deletedReason = "";
-      entry.dirty = true;
-      entry.clearPending = false;
-      persistLocalNow();
+    if (!entry || !hasDraftContent(entry)) {
+      return null;
+    }
+    entry.deleted = false;
+    entry.deletedReason = "";
+    entry.dirty = true;
+    entry.clearPending = false;
+    persistLocalNow();
+    if (inFlightPushes.has(scopeKey)) {
+      repushNeeded.add(scopeKey);
+      repushForceNeeded.add(scopeKey);
+      return null;
     }
     return pushScope(scopeKey, { force: true });
   }
@@ -966,6 +977,7 @@
     }
     lastSyncedStateByScope.delete(scopeKey);
     undoGraceByScope.delete(scopeKey);
+    repushForceNeeded.delete(scopeKey);
     cancelRemotePush(scopeKey);
     conflicts.delete(scopeKey);
     const seq = bumpSeq(scopeKey);
@@ -1119,8 +1131,17 @@
         entry.dirty = true;
         entry.clearPending = false;
         persistLocalNow();
-        if (!isInUndoGrace(scopeKey)) {
-          setTimeout(() => pushScope(scopeKey, { force: false, allowSentRebase: false }), 0);
+        if (hasDraftContent(entry)) {
+          if (isInUndoGrace(scopeKey)) {
+            if (inFlightPushes.has(scopeKey)) {
+              repushNeeded.add(scopeKey);
+              repushForceNeeded.add(scopeKey);
+            } else {
+              setTimeout(() => pushScope(scopeKey, { force: true, allowSentRebase: false }), 0);
+            }
+          } else {
+            setTimeout(() => pushScope(scopeKey, { force: false, allowSentRebase: false }), 0);
+          }
         }
         return;
       }
@@ -1220,6 +1241,15 @@
     const hasUnsyncedLocalEdits = Boolean(local && (local.dirty || local.clearPending)) ||
       (isActiveScope && liveText !== (local && !local.deleted ? local.text : ""));
 
+    if (isInUndoGrace(scopeKey)) {
+      if (local && remote.rev > (local.rev || 0)) {
+        local.rev = remote.rev;
+        local.dirty = true;
+        persistLocalNow();
+      }
+      return;
+    }
+
     // Rule 4 (Focus Protection):
     // - If composer is NOT focused AND no unsynced local edits -> apply silently!
     // - If composer IS focused AND has NO unsynced local edits (e.g. cursor auto-focused empty box) -> apply silently!
@@ -1253,6 +1283,7 @@
 
     if (inFlightPushes.has(scopeKey) && !keepalive) {
       repushNeeded.add(scopeKey);
+      if (force) repushForceNeeded.add(scopeKey);
       return null;
     }
 
@@ -1434,9 +1465,14 @@
           inFlightPushes.delete(scopeKey);
           if (repushNeeded.has(scopeKey)) {
             repushNeeded.delete(scopeKey);
+            const needsForce = repushForceNeeded.delete(scopeKey);
             const cur = store.drafts[scopeKey];
             if (cur && (cur.dirty || cur.clearPending)) {
-              scheduleRemotePush(scopeKey);
+              if (needsForce) {
+                setTimeout(() => pushScope(scopeKey, { force: true }), 0);
+              } else {
+                scheduleRemotePush(scopeKey);
+              }
             }
           }
         }
@@ -1769,6 +1805,7 @@
     pullingPromise = null;
     inFlightPushes.clear();
     repushNeeded.clear();
+    repushForceNeeded.clear();
     for (const tid of remoteTimers.values()) clearTimeout(tid);
     remoteTimers.clear();
     if (localPersistTimer) {
@@ -1888,6 +1925,10 @@
     markSentLocal,
     markRestoredFromUndo,
     forcePushRestoredDraft,
+    isInRestoreGrace: (scopeKeyRaw) => {
+      const sk = normalizeScopeKey(scopeKeyRaw);
+      return sk ? isInUndoGrace(sk) : false;
+    },
     deleteDraft,
     flushScope,
     flushAll,

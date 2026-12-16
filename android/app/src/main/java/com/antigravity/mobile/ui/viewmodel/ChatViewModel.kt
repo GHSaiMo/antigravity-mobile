@@ -88,7 +88,8 @@ data class PendingOptimisticQueueItem(
 data class QueuedMessageTombstone(
     val id: String?,
     val text: String,
-    val deletedAt: Long = System.currentTimeMillis()
+    val deletedAt: Long = System.currentTimeMillis(),
+    val clientMessageId: String? = null
 )
 
 @androidx.compose.runtime.Immutable
@@ -674,7 +675,7 @@ class ChatViewModel(
                     val currentCid = _uiState.value.cascadeId
                     when (update) {
                         is RemoteDraftUpdate.Adopted -> {
-                            if (currentCid == update.localCascadeId) {
+                            if (currentCid == update.localCascadeId && draftSyncManager?.isInRestoreGrace(update.localCascadeId) != true) {
                                 _inputText.value = update.text
                                 val existingByAttId = _uiState.value.selectedImages
                                     .mapNotNull { img -> img.attachmentId?.lowercase()?.let { id -> id to img } }
@@ -712,7 +713,7 @@ class ChatViewModel(
                             }
                         }
                         is RemoteDraftUpdate.Cleared -> {
-                            if (currentCid == update.localCascadeId) {
+                            if (currentCid == update.localCascadeId && draftSyncManager?.isInRestoreGrace(update.localCascadeId) != true) {
                                 _inputText.value = ""
                                 _uiState.value = _uiState.value.copy(
                                     selectedImages = emptyList(),
