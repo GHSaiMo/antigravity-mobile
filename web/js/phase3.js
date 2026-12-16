@@ -4391,11 +4391,12 @@
         e.preventDefault();
         const raw = link.getAttribute("href") || "";
         const rest = raw.replace(/^sidecar:\/\//i, "").replace(/^\/+/, "");
-        const slashIdx = rest.indexOf("/");
-        const sid = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
-        const sub = slashIdx >= 0 ? rest.slice(slashIdx) : "/";
+        const sepIdx = rest.search(/[/?#]/);
+        const sid = sepIdx >= 0 ? rest.slice(0, sepIdx) : rest;
+        const sub = sepIdx >= 0 ? (rest[sepIdx] === "/" ? rest.slice(sepIdx) : "/" + rest.slice(sepIdx)) : "/";
         if (!sid || sid === "." || sid === ".." || !/^[A-Za-z0-9_.-]+$/.test(sid)) return;
-        if (sid.toLowerCase() === "swarm" || sub.toLowerCase().includes("swarm_board")) {
+        const lowerSid = sid.toLowerCase();
+        if (lowerSid === "swarm" || lowerSid === "swarm_board") {
           if (typeof SwarmManager !== "undefined" && SwarmManager.toggleSwarmModal) {
             SwarmManager.toggleSwarmModal(true);
             return;
@@ -4418,6 +4419,26 @@
         } catch (_) {
           return;
         }
+        for (const k of Array.from(normSub.searchParams.keys())) {
+          const lk = k.toLowerCase();
+          if (lk === "mgy_cascade" || lk === "mgy_theme") {
+            normSub.searchParams.delete(k);
+          }
+        }
+        const rawCid = typeof activeCascadeId === "string" ? activeCascadeId.trim() : "";
+        const cid = rawCid &&
+          !(typeof this.isDraftConversation === "function" && this.isDraftConversation()) &&
+          !(typeof this.isDraftSession === "function" && this.isDraftSession())
+          ? rawCid
+          : "";
+        if (cid) {
+          normSub.searchParams.set("mgy_cascade", cid);
+        }
+        const themeAttr = document.documentElement && typeof document.documentElement.getAttribute === "function"
+          ? document.documentElement.getAttribute("data-theme")
+          : null;
+        const isLight = themeAttr === "light" || (!themeAttr && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: light)").matches);
+        normSub.searchParams.set("mgy_theme", isLight ? "light" : "dark");
         const basePrefix = `/gateway/sidecar-ui/${encodeURIComponent(sid)}/`;
         const targetUrl = `/gateway/sidecar-ui/${encodeURIComponent(sid)}${normSub.pathname}${normSub.search}${normSub.hash}`;
         try {

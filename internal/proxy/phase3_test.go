@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -1119,6 +1121,264 @@ func TestHandleSidecarUI_HardeningFollowUp(t *testing.T) {
 	p.HandleSidecarUI(recDirectB, httptest.NewRequest(http.MethodGet, "/gateway/sidecar-ui/plugin-b/panel/", nil))
 	if recDirectB.Code != http.StatusOK || recDirectB.Body.String() != "sidecar-b-ok" {
 		t.Fatalf("direct proxy to newly started sidecar failed: status=%d body=%q", recDirectB.Code, recDirectB.Body.String())
+	}
+}
+
+func TestHandleSidecarUI_SidecarSDKContextBridgeAndParamLifecycle(t *testing.T) {
+	invalidateSidecarUICache()
+	invalidateWorkspaceRootsCache()
+	t.Cleanup(func() {
+		invalidateSidecarUICache()
+		invalidateWorkspaceRootsCache()
+	})
+
+	home := testutil.TempHome(t)
+	wsDir := filepath.Join(home, "my repo", "demo workspace")
+	if err := os.MkdirAll(wsDir, 0o755); err != nil {
+		t.Fatalf("mkdir temp workspace: %v", err)
+	}
+	resolvedWsDir := evalSymlinksExistingPrefix(wsDir)
+	expectedWsURI := localDirToFileURI(resolvedWsDir)
+	if !strings.HasPrefix(expectedWsURI, "file:///") || !strings.Contains(expectedWsURI, "my%20repo/demo%20workspace") {
+		t.Fatalf("unexpected localDirToFileURI output: %q", expectedWsURI)
+	}
+	// Cross-platform localDirToFileURI coverage (POSIX spaces + Windows drive paths).
+	if got := localDirToFileURI("/Users/foo/my repo"); got != "file:///Users/foo/my%20repo" {
+		t.Fatalf("posix localDirToFileURI=%q", got)
+	}
+	if got := localDirToFileURI(`C:\Users\foo\my repo`); got != "file:///C:/Users/foo/my%20repo" {
+		t.Fatalf("windows localDirToFileURI=%q", got)
+	}
+
+	const validCascadeUUID = "550e8400-e29b-41d4-a716-446655440000"
+	const emptyWsCascadeUUID = "660e8400-e29b-41d4-a716-446655440001"
+
+	var lastQuery url.Values
+	sidecarSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lastQuery = r.URL.Query()
+		if lastQuery.Get("token") != "upstream-sidecar-secret" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/app.js" {
+			w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("console.log('ok');"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; frame-ancestors 'none'")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`<!doctype html><html><head><meta charset="utf-8"><script src="/preload.js"></script></head><body>panel</body></html>`))
+	}))
+	defer sidecarSrv.Close()
+	sidecarPort := sidecarSrv.Listener.Addr().(*net.TCPAddr).Port
+
+	trajCalls := 0
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetSidecars"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"sidecars": []map[string]interface{}{
+					{
+						"sidecarId": "demo-plugin/panel",
+						"status":    "SIDECAR_STATUS_RUNNING",
+						"webPort":   sidecarPort,
+						"baseUrl":   "http://127.0.0.1:" + strconv.Itoa(sidecarPort) + "?token=upstream-sidecar-secret",
+					},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			trajCalls++
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"trajectorySummaries": map[string]interface{}{
+					validCascadeUUID: map[string]interface{}{
+						"workspaces": []map[string]interface{}{
+							{"workspaceFolderAbsoluteUri": expectedWsURI},
+						},
+					},
+					emptyWsCascadeUUID: map[string]interface{}{
+						"workspaces": []map[string]interface{}{},
+					},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	// 1. /_port/<port> 307 redirect strips ticket while preserving mgy_cascade, mgy_theme, and plugin params.
+	recPort := httptest.NewRecorder()
+	p.HandleSidecarUI(recPort, httptest.NewRequest(
+		http.MethodGet,
+		"/gateway/sidecar-ui/_port/"+strconv.Itoa(sidecarPort)+"?ticket=t1&mgy_cascade="+validCascadeUUID+"&mgy_theme=dark&tab=2",
+		nil,
+	))
+	if recPort.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("_port status=%d, want 307", recPort.Code)
+	}
+	portLoc, err := url.Parse(recPort.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("parse _port Location: %v", err)
+	}
+	if portLoc.Path != "/gateway/sidecar-ui/demo-plugin/panel/" {
+		t.Fatalf("_port Location path=%q, want /gateway/sidecar-ui/demo-plugin/panel/", portLoc.Path)
+	}
+	portQ := portLoc.Query()
+	if portQ.Get("ticket") != "" || portQ.Get("mgy_cascade") != validCascadeUUID || portQ.Get("mgy_theme") != "dark" || portQ.Get("tab") != "2" {
+		t.Fatalf("_port Location query mismatch: %v", portQ)
+	}
+
+	// 2. Bare /gateway/sidecar-ui/demo-plugin/panel (no trailing slash) 307 redirect strips ticket and preserves mgy_*.
+	recBare := httptest.NewRecorder()
+	p.HandleSidecarUI(recBare, httptest.NewRequest(
+		http.MethodGet,
+		"/gateway/sidecar-ui/demo-plugin/panel?ticket=t1&mgy_cascade="+validCascadeUUID+"&mgy_theme=dark",
+		nil,
+	))
+	if recBare.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("bare path status=%d, want 307", recBare.Code)
+	}
+	bareLoc, err := url.Parse(recBare.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("parse bare Location: %v", err)
+	}
+	if bareLoc.Path != "/gateway/sidecar-ui/demo-plugin/panel/" {
+		t.Fatalf("bare Location path=%q, want /gateway/sidecar-ui/demo-plugin/panel/", bareLoc.Path)
+	}
+	bareQ := bareLoc.Query()
+	if bareQ.Get("ticket") != "" || bareQ.Get("mgy_cascade") != validCascadeUUID || bareQ.Get("mgy_theme") != "dark" {
+		t.Fatalf("bare Location query mismatch: %v", bareQ)
+	}
+
+	// 3. Static JS asset skips workspace lookup and strips mgy_cascade/mgy_theme before reaching upstream.
+	trajCallsBeforeJS := trajCalls
+	recJS := httptest.NewRecorder()
+	p.HandleSidecarUI(recJS, httptest.NewRequest(
+		http.MethodGet,
+		"/gateway/sidecar-ui/demo-plugin/panel/app.js?ticket=t1&mgy_cascade="+validCascadeUUID+"&mgy_theme=dark&tab=2",
+		nil,
+	))
+	if recJS.Code != http.StatusOK {
+		t.Fatalf("js asset status=%d, want 200", recJS.Code)
+	}
+	if trajCalls != trajCallsBeforeJS {
+		t.Fatalf("non-HTML asset should not trigger workspace resolution, trajCalls delta=%d", trajCalls-trajCallsBeforeJS)
+	}
+	if lastQuery.Has("mgy_cascade") || lastQuery.Has("mgy_theme") || lastQuery.Has("ticket") {
+		t.Fatalf("gateway-only params leaked to upstream on static asset: %v", lastQuery)
+	}
+	if lastQuery.Get("tab") != "2" || lastQuery.Get("token") != "upstream-sidecar-secret" {
+		t.Fatalf("expected plugin tab & upstream token preserved, got %v", lastQuery)
+	}
+
+	// 4. Proxied HTML strips mgy_* before reaching upstream, resolves workspace server-side,
+	//    injects context + theme variables, and updates CSP SHA-256 hash to match exact script bytes.
+	recHTML := httptest.NewRecorder()
+	p.HandleSidecarUI(recHTML, httptest.NewRequest(
+		http.MethodGet,
+		"/gateway/sidecar-ui/demo-plugin/panel/?ticket=t1&mgy_cascade="+validCascadeUUID+"&mgy_theme=dark&MGY_THEME=light&tab=2",
+		nil,
+	))
+	if recHTML.Code != http.StatusOK {
+		t.Fatalf("html status=%d, want 200 body=%q", recHTML.Code, recHTML.Body.String())
+	}
+	if lastQuery.Has("mgy_cascade") || lastQuery.Has("mgy_theme") || lastQuery.Has("MGY_THEME") || lastQuery.Has("ticket") {
+		t.Fatalf("gateway-only params leaked to upstream HTML request: %v", lastQuery)
+	}
+	if lastQuery.Get("tab") != "2" || lastQuery.Get("token") != "upstream-sidecar-secret" {
+		t.Fatalf("expected tab=2 and upstream token preserved, got %v", lastQuery)
+	}
+
+	htmlBody := recHTML.Body.String()
+	const openTag = `<script data-mgy-sidecar-base>`
+	startIdx := strings.Index(htmlBody, openTag)
+	if startIdx < 0 {
+		t.Fatalf("expected %s in rewritten HTML", openTag)
+	}
+	innerStart := startIdx + len(openTag)
+	endRel := strings.Index(htmlBody[innerStart:], `</script>`)
+	if endRel < 0 {
+		t.Fatalf("expected closing </script> for injected shim")
+	}
+	injectedScript := htmlBody[innerStart : innerStart+endRel]
+
+	if !strings.Contains(injectedScript, expectedWsURI) {
+		t.Fatalf("expected server-resolved workspace URI %q in injected shim, got %q", expectedWsURI, injectedScript)
+	}
+	if !strings.Contains(injectedScript, validCascadeUUID) {
+		t.Fatalf("expected cascadeId %q in injected shim", validCascadeUUID)
+	}
+	if !strings.Contains(injectedScript, `"theme":"dark"`) || !strings.Contains(injectedScript, `"--background":"#09090b"`) || !strings.Contains(injectedScript, `"color-scheme":"dark"`) {
+		t.Fatalf("expected dark theme variables in injected shim")
+	}
+	if strings.Contains(strings.ToLower(injectedScript), "</script><script>") {
+		t.Fatalf("unescaped closing script tag found in shim")
+	}
+
+	sum := sha256.Sum256([]byte(injectedScript))
+	wantCSPHash := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	gotCSP := recHTML.Header().Get("Content-Security-Policy")
+	if !strings.Contains(gotCSP, wantCSPHash) {
+		t.Fatalf("CSP header %q does not contain exact injected shim hash %s", gotCSP, wantCSPHash)
+	}
+
+	// 5. Script-closing / HTML-comment / JS line-separator payloads are strictly JSON-escaped.
+	evilJS := buildSidecarSDKBridgeJS(&sidecarSDKBridgeContext{
+		CascadeID:     "cid-safe",
+		HasCascade:    true,
+		WorkspaceURIs: []string{"file:///tmp/</script><script>alert(1)</script><!--\u2028\u2029"},
+		Theme:         "dark",
+		CSSVars:       sidecarThemeCSSVariables("dark"),
+	})
+	if strings.Contains(strings.ToLower(evilJS), "</script>") || strings.Contains(evilJS, "<!--") {
+		t.Fatalf("bridge JS must escape </script> and <!--, got %q", evilJS)
+	}
+	if !strings.Contains(evilJS, `\u003c/script\u003e\u003cscript\u003ealert(1)\u003c/script\u003e\u003c!--`) {
+		t.Fatalf("expected < and > escaped as \\u003c/\\u003e, got %q", evilJS)
+	}
+	if strings.ContainsRune(evilJS, '\u2028') || strings.ContainsRune(evilJS, '\u2029') ||
+		!strings.Contains(evilJS, `\u2028`) || !strings.Contains(evilJS, `\u2029`) {
+		t.Fatalf("expected U+2028/U+2029 escaped as literal \\u2028/\\u2029")
+	}
+
+	// 6. Valid cascade with no associated workspaces still injects hasCascade:true and empty uris:[].
+	recEmptyWs := httptest.NewRecorder()
+	p.HandleSidecarUI(recEmptyWs, httptest.NewRequest(
+		http.MethodGet,
+		"/gateway/sidecar-ui/demo-plugin/panel/?mgy_cascade="+emptyWsCascadeUUID,
+		nil,
+	))
+	if recEmptyWs.Code != http.StatusOK {
+		t.Fatalf("empty workspace html status=%d, want 200", recEmptyWs.Code)
+	}
+	if !strings.Contains(recEmptyWs.Body.String(), `"hasCascade":true,"uris":[]`) {
+		t.Fatalf("expected empty non-null uris array for workspace-less cascade, got %q", recEmptyWs.Body.String())
+	}
+
+	// 7. Malformed mgy_cascade (traversal or illegal chars) and spoofed ?workspace=/etc are rejected.
+	for _, badQuery := range []string{
+		"mgy_cascade=../../etc/passwd&workspace=/etc",
+		"mgy_cascade=bad.cascade.id&workspace=/etc",
+		"workspace=/etc",
+	} {
+		recBad := httptest.NewRecorder()
+		p.HandleSidecarUI(recBad, httptest.NewRequest(
+			http.MethodGet,
+			"/gateway/sidecar-ui/demo-plugin/panel/?"+badQuery,
+			nil,
+		))
+		if recBad.Code != http.StatusOK {
+			t.Fatalf("bad query %q status=%d, want 200", badQuery, recBad.Code)
+		}
+		badBody := recBad.Body.String()
+		if strings.Contains(badBody, "__ANTIGRAVITY_SIDECAR_CONFIG__") ||
+			strings.Contains(badBody, "file:///etc") ||
+			strings.Contains(badBody, "workspace-change") {
+			t.Fatalf("gateway must ignore invalid mgy_cascade / spoofed workspace for %q, got %q", badQuery, badBody)
+		}
 	}
 }
 

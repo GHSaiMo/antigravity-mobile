@@ -2329,7 +2329,9 @@ private val SIDECAR_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 internal fun buildSafeSidecarGatewayUrl(
     baseUrl: String,
     rawSidecarUrl: String,
-    ticket: String? = null
+    ticket: String? = null,
+    mgyCascade: String? = null,
+    mgyTheme: String? = null
 ): String? {
     val cleanBase = baseUrl.trim().trimEnd('/')
     if (cleanBase.isEmpty() ||
@@ -2376,17 +2378,39 @@ internal fun buildSafeSidecarGatewayUrl(
         .append(pathPart)
 
     val cleanTicket = ticket?.trim()?.takeIf { it.isNotEmpty() }
-    val encodedTicket = cleanTicket?.let { java.net.URLEncoder.encode(it, "UTF-8") }
-    when {
-        !queryPart.isNullOrEmpty() && encodedTicket != null -> {
-            sb.append('?').append(queryPart).append("&ticket=").append(encodedTicket)
+    val cleanCascade = mgyCascade?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanTheme = mgyTheme?.trim()?.takeIf { it.isNotEmpty() }
+    val hasInjectedParams = cleanTicket != null || cleanCascade != null || cleanTheme != null
+
+    val queryItems = mutableListOf<String>()
+    if (!queryPart.isNullOrEmpty()) {
+        if (hasInjectedParams) {
+            for (item in queryPart.split('&')) {
+                if (item.isEmpty()) continue
+                val rawKey = item.substringBefore('=')
+                val decodedKey = runCatching {
+                    URLDecoder.decode(rawKey.replace("+", "%2B"), "UTF-8")
+                }.getOrDefault(rawKey).trim().lowercase()
+                if (decodedKey == "ticket" || decodedKey == "mgy_cascade" || decodedKey == "mgy_theme") {
+                    continue
+                }
+                queryItems.add(item)
+            }
+        } else {
+            queryItems.add(queryPart)
         }
-        !queryPart.isNullOrEmpty() -> {
-            sb.append('?').append(queryPart)
-        }
-        encodedTicket != null -> {
-            sb.append("?ticket=").append(encodedTicket)
-        }
+    }
+    if (cleanCascade != null) {
+        queryItems.add("mgy_cascade=" + java.net.URLEncoder.encode(cleanCascade, "UTF-8"))
+    }
+    if (cleanTheme != null) {
+        queryItems.add("mgy_theme=" + java.net.URLEncoder.encode(cleanTheme, "UTF-8"))
+    }
+    if (cleanTicket != null) {
+        queryItems.add("ticket=" + java.net.URLEncoder.encode(cleanTicket, "UTF-8"))
+    }
+    if (queryItems.isNotEmpty()) {
+        sb.append('?').append(queryItems.joinToString("&"))
     }
     if (fragment != null) {
         sb.append('#').append(fragment)
