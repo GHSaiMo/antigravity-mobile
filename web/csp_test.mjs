@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -347,7 +348,7 @@ test("error_diagnostics.js renders zero onclick attributes and dispatches action
 });
 
 test("media.js delegates thumbnail load/error, mermaid/code/carousel clicks, and sandboxes iframe via embed_sandbox.html", () => {
-  const mediaSrc = fs.readFileSync(path.join(__dirname, "js", "media.js"), "utf8");
+  const mediaSrc = readBundledAsset(path.join(__dirname, "js", "media.js"));
   const docListeners = [];
   const winListeners = [];
 

@@ -1,0 +1,1393 @@
+function initConversationCardDelegation() {
+  const listEl = document.getElementById("conversations-list");
+  if (!listEl || convDelegationInitialized) return;
+  convDelegationInitialized = true;
+
+  // Intent-driven prefetch on tap/pointerdown and desktop pointer hover (90ms debounce)
+  let hoverPrefetchTimer = null;
+  listEl.addEventListener("pointerdown", (e) => {
+    const wrapper = e.target.closest?.(".conv-card-wrapper[data-id]");
+    const cid = wrapper?.getAttribute("data-id");
+    if (cid) prefetchConversationOnIntent(cid);
+  }, { passive: true });
+  listEl.addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const wrapper = e.target.closest?.(".conv-card-wrapper[data-id]");
+    const cid = wrapper?.getAttribute("data-id");
+    if (!cid) return;
+    clearTimeout(hoverPrefetchTimer);
+    hoverPrefetchTimer = setTimeout(() => prefetchConversationOnIntent(cid), 90);
+  }, { passive: true });
+
+  listEl.addEventListener("touchstart", (e) => {
+    if (e.touches.length > 1) return;
+    if (e.target.closest(".conv-card-delete-btn") || e.target.closest(".conv-card-archive-btn") || e.target.closest(".conv-card-unread-btn") || e.target.closest(".roaming-draft-delete-btn") || e.target.closest(".roaming-draft-card")) return;
+    const card = e.target.closest(".conv-card");
+    if (!card) return;
+    const wrapper = card.closest(".conv-card-wrapper");
+    if (!wrapper) return;
+    const id = wrapper.getAttribute("data-id");
+
+    const startX = e.touches[0].clientX;
+    const startY = e.touches[0].clientY;
+
+    card.classList.remove("swiping");
+    wrapper.classList.remove("swiping");
+
+    const longPressTimer = setTimeout(() => {
+      if (activeTouchState && !activeTouchState.hasMoved && !activeTouchState.isDragging &&
+          Math.hypot(activeTouchState.currentX - startX, activeTouchState.currentY - startY) < 10) {
+        activeTouchState.hasTriggeredLongPress = true;
+        triggerHaptic("medium");
+        const title = card.getAttribute("data-title") || "会话";
+        if (window.Phase4?.openConvContextMenu) {
+          window.Phase4.openConvContextMenu(id, title);
+        } else if (typeof window.ensureLazyFeature === "function") {
+          window.ensureLazyFeature("phase4").then((ok) => {
+            if (ok && window.Phase4?.openConvContextMenu) {
+              window.Phase4.openConvContextMenu(id, title);
+            } else if (!wrapper.classList.contains("is-side-question") && !currentTrajectories?.[id]?.isSideQuestion) {
+              openRenameAlert(id, title);
+            }
+          });
+        } else if (!wrapper.classList.contains("is-side-question") && !currentTrajectories?.[id]?.isSideQuestion) {
+          openRenameAlert(id, title);
+        }
+      }
+    }, 450);
+
+    activeTouchState = {
+      card,
+      wrapper,
+      id,
+      startX,
+      startY,
+      currentX: startX,
+      currentY: startY,
+      isDragging: false,
+      isHorizontal: null,
+      hasMoved: false,
+      longPressTimer,
+      hasTriggeredLongPress: false,
+      touchStartTime: Date.now()
+    };
+  }, { passive: true });
+
+  listEl.addEventListener("touchmove", (e) => {
+    if (!activeTouchState) return;
+    const { card, wrapper, startX, startY } = activeTouchState;
+    activeTouchState.currentX = e.touches[0].clientX;
+    activeTouchState.currentY = e.touches[0].clientY;
+    const dx = activeTouchState.currentX - startX;
+    const dy = activeTouchState.currentY - startY;
+
+    if (!activeTouchState.hasMoved && (Math.abs(dx) > 7 || Math.abs(dy) > 7)) {
+      activeTouchState.hasMoved = true;
+      clearTimeout(activeTouchState.longPressTimer);
+    }
+
+    if (activeTouchState.isHorizontal === null && activeTouchState.hasMoved) {
+      activeTouchState.isHorizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
+      if (!activeTouchState.isHorizontal) {
+        clearTimeout(activeTouchState.longPressTimer);
+      }
+    }
+
+    if (activeTouchState.isHorizontal) {
+      clearTimeout(activeTouchState.longPressTimer);
+      closeOtherCards(card);
+      activeTouchState.isDragging = true;
+      card.classList.add("swiping");
+      wrapper.classList.add("swiping");
+
+      const isEmbeddedBranch = wrapper.classList.contains("is-branch-embedded");
+      const isSideCard = wrapper.classList.contains("is-side-question");
+      const swipeMax = isEmbeddedBranch ? 52 : (isSideCard ? 68 : 128);
+      const isAlreadySwiped = card.classList.contains("swiped");
+      const baseOffset = isAlreadySwiped ? -swipeMax : 0;
+      let newX = baseOffset + dx;
+
+      if (newX > 0) {
+        newX = newX * 0.2;
+      } else if (newX < -swipeMax) {
+        newX = -swipeMax + (newX + swipeMax) * 0.25;
+      }
+      card.style.transform = `translateX(${newX}px)`;
+    }
+  }, { passive: true });
+
+  const cancelActiveTouch = () => {
+    if (!activeTouchState) return;
+    clearTimeout(activeTouchState.longPressTimer);
+    activeTouchState.card.classList.remove("swiping");
+    activeTouchState.wrapper.classList.remove("swiping");
+    activeTouchState = null;
+  };
+
+  listEl.addEventListener("touchcancel", cancelActiveTouch);
+
+  listEl.addEventListener("touchend", () => {
+    if (!activeTouchState) return;
+    const { card, wrapper, id, startX, currentX, isDragging, isHorizontal, hasMoved,
+            hasTriggeredLongPress, touchStartTime, longPressTimer } = activeTouchState;
+    clearTimeout(longPressTimer);
+    card.classList.remove("swiping");
+    wrapper.classList.remove("swiping");
+
+    if (hasTriggeredLongPress) {
+      activeTouchState = null;
+      return;
+    }
+
+    if (isDragging && isHorizontal) {
+      const dx = currentX - startX;
+      const isEmbeddedBranch = wrapper.classList.contains("is-branch-embedded");
+      const isSideCard = wrapper.classList.contains("is-side-question");
+      const swipeMax = isEmbeddedBranch ? 52 : (isSideCard ? 68 : 128);
+      const openThreshold = isEmbeddedBranch ? -24 : (isSideCard ? -32 : -44);
+      const isAlreadySwiped = card.classList.contains("swiped");
+      if (isAlreadySwiped) {
+        if (dx > 25) {
+          closeCard(card);
+        } else {
+          card.style.transform = `translateX(-${swipeMax}px)`;
+          card.classList.add("swiped");
+          wrapper.classList.add("swiped");
+        }
+      } else {
+        if (dx < openThreshold) {
+          card.style.transform = `translateX(-${swipeMax}px)`;
+          card.classList.add("swiped");
+          wrapper.classList.add("swiped");
+          triggerHaptic("light");
+        } else {
+          closeCard(card);
+        }
+      }
+      activeTouchState = null;
+      return;
+    }
+
+    activeTouchState = null;
+
+    if (hasMoved) return;
+    if (Date.now() - touchStartTime > 600) return;
+
+    touchHandled = true;
+    setTimeout(() => { touchHandled = false; }, 400);
+
+    if (card.classList.contains("swiped")) {
+      closeCard(card);
+      return;
+    }
+
+    const anySwiped = document.querySelectorAll(".conv-card.swiped, .conv-card-wrapper.swiped");
+    if (anySwiped.length > 0) {
+      closeOtherCards();
+      return;
+    }
+
+    closeOtherCards();
+    triggerHaptic("selection");
+    navigateTo(`#c=${id}`);
+  });
+
+  listEl.addEventListener("click", (e) => {
+    const branchToggleBtn = e.target.closest(".conv-branch-toggle-btn");
+    if (branchToggleBtn) {
+      e.stopPropagation();
+      closeOtherCards();
+      triggerHaptic("light");
+      const parentId = branchToggleBtn.getAttribute("data-branch-parent");
+      const hasAction = branchToggleBtn.getAttribute("data-has-action") === "1";
+      const q = (document.getElementById("conv-search")?.value || "").toLowerCase().trim();
+      const isSearching = Boolean(q) || activeStatusFilter !== "all";
+      if (parentId) {
+        toggleBranchGroup(parentId, hasAction, isSearching);
+        const drawer = branchToggleBtn.closest(".conv-branch-drawer");
+        if (drawer) {
+          const nowExpanded = isBranchGroupExpanded(parentId, hasAction, isSearching);
+          drawer.classList.toggle("is-expanded", nowExpanded);
+          branchToggleBtn.setAttribute("aria-expanded", nowExpanded ? "true" : "false");
+          const bodyEl = drawer.querySelector(":scope > .conv-branch-drawer-body");
+          if (bodyEl) {
+            bodyEl.inert = !nowExpanded;
+          }
+        } else {
+          renderConversationList(currentTrajectories || {}, { forceReorder: false });
+        }
+      }
+      return;
+    }
+    const ignoreBtn = e.target.closest("[data-conv-ignore]");
+    if (ignoreBtn) {
+      e.stopPropagation();
+      triggerHaptic("light");
+      const cid = ignoreBtn.getAttribute("data-conv-ignore");
+      const kind = ignoreBtn.getAttribute("data-conv-ignore-kind") || "all";
+      const steps = Number(ignoreBtn.getAttribute("data-conv-ignore-steps") || 0) || 0;
+      dismissConversationAttention(cid, kind, steps, false);
+      return;
+    }
+    const restoreBtn = e.target.closest("[data-conv-restore]");
+    if (restoreBtn) {
+      e.stopPropagation();
+      triggerHaptic("light");
+      const cid = restoreBtn.getAttribute("data-conv-restore");
+      dismissConversationAttention(cid, "all", 0, true);
+      return;
+    }
+    const overflowBtn = e.target.closest("[data-ws-overflow-toggle]");
+    if (overflowBtn) {
+      e.stopPropagation();
+      const fk = overflowBtn.getAttribute("data-ws-overflow-toggle");
+      if (fk) {
+        if (expandedOverflowWsFolders.has(fk)) expandedOverflowWsFolders.delete(fk);
+        else expandedOverflowWsFolders.add(fk);
+        renderConversationList(currentTrajectories || {}, { forceReorder: false });
+      }
+      return;
+    }
+    const filterPillBtn = e.target.closest(".conv-filter-pill");
+    if (filterPillBtn) {
+      e.stopPropagation();
+      const mode = filterPillBtn.getAttribute("data-conv-filter") || "all";
+      activeStatusFilter = (activeStatusFilter === mode && mode !== "all") ? "all" : mode;
+      showStarredOnly = activeStatusFilter === "starred";
+      showDraftsOnly = false;
+      showArchivedOnly = false;
+      renderConversationList(currentTrajectories || {}, { forceReorder: true });
+      return;
+    }
+    const openArchBtn = e.target.closest(".conv-open-archived-btn");
+    if (openArchBtn) {
+      e.stopPropagation();
+      openArchivedConversationsModal();
+      return;
+    }
+    const loadMoreArchBtn = e.target.closest(".conv-load-more-archived-btn");
+    if (loadMoreArchBtn) {
+      e.stopPropagation();
+      loadArchivedConversationsPage(false);
+      return;
+    }
+    const exitArchBtn = e.target.closest(".conv-exit-archived-btn");
+    if (exitArchBtn) {
+      e.stopPropagation();
+      showArchivedOnly = false;
+      renderConversationList(currentTrajectories || {}, { forceReorder: true });
+      return;
+    }
+    const draftDelBtn = e.target.closest(".roaming-draft-delete-btn");
+    if (draftDelBtn) {
+      e.stopPropagation();
+      triggerHaptic("medium");
+      const scopeKey = draftDelBtn.getAttribute("data-draft-delete");
+      if (scopeKey && window.MgyDraftsSync) {
+        const wasActive = typeof getActiveDraftScopeKey === "function" && getActiveDraftScopeKey() === scopeKey;
+        window.MgyDraftsSync.deleteDraft(scopeKey, { reason: "deleted", force: true });
+        if (wasActive) {
+          if (typeof clearPendingMedia === "function") clearPendingMedia();
+          navigateTo("#");
+        }
+      }
+      return;
+    }
+    const roamingDraftCard = e.target.closest(".roaming-draft-card");
+    if (roamingDraftCard) {
+      e.stopPropagation();
+      closeOtherCards();
+      triggerHaptic("selection");
+      const scopeKey = roamingDraftCard.getAttribute("data-draft-scope");
+      if (scopeKey && typeof openRoamingDraft === "function") {
+        openRoamingDraft(scopeKey);
+      }
+      return;
+    }
+    const unreadBtn = e.target.closest(".conv-card-unread-btn");
+    if (unreadBtn) {
+      e.stopPropagation();
+      triggerHaptic("light");
+      const id = unreadBtn.getAttribute("data-id") || unreadBtn.closest(".conv-card-wrapper")?.getAttribute("data-id");
+      const isCurrentlyUnread = unreadBtn.getAttribute("data-unread") === "1";
+      if (id) setConversationUnread(id, !isCurrentlyUnread);
+      return;
+    }
+    const archiveBtn = e.target.closest(".conv-card-archive-btn");
+    if (archiveBtn) {
+      e.stopPropagation();
+      triggerHaptic("medium");
+      const id = archiveBtn.getAttribute("data-id") || archiveBtn.closest(".conv-card-wrapper")?.getAttribute("data-id");
+      const isCurrentlyArchived = archiveBtn.getAttribute("data-archived") === "1";
+      if (id) openArchiveActionSheet(id, !isCurrentlyArchived);
+      return;
+    }
+    const deleteBtn = e.target.closest(".conv-card-delete-btn");
+    if (deleteBtn) {
+      e.stopPropagation();
+      triggerHaptic("medium");
+      const id = deleteBtn.getAttribute("data-id") || deleteBtn.closest(".conv-card-wrapper")?.getAttribute("data-id");
+      if (id) openDeleteActionSheet(id);
+      return;
+    }
+
+    if (touchHandled) return;
+    const card = e.target.closest(".conv-card");
+    if (!card) return;
+    const wrapper = card.closest(".conv-card-wrapper");
+    const id = wrapper?.getAttribute("data-id");
+    if (!id) return;
+
+    if (card.classList.contains("swiped")) {
+      closeCard(card);
+      return;
+    }
+    const anySwiped = document.querySelectorAll(".conv-card.swiped, .conv-card-wrapper.swiped");
+    if (anySwiped.length > 0) {
+      closeOtherCards();
+      return;
+    }
+    closeOtherCards();
+    triggerHaptic("selection");
+    navigateTo(`#c=${id}`);
+  });
+
+  listEl.addEventListener("contextmenu", (e) => {
+    const card = e.target.closest(".conv-card");
+    if (!card || card.classList.contains("roaming-draft-card")) return;
+    const wrapper = card.closest(".conv-card-wrapper");
+    const id = wrapper?.getAttribute("data-id");
+    if (!id) return;
+    e.preventDefault();
+    const title = card.getAttribute("data-title") || "会话";
+    if (window.Phase4?.openConvContextMenu) {
+      window.Phase4.openConvContextMenu(id, title);
+    } else if (typeof window.ensureLazyFeature === "function") {
+      window.ensureLazyFeature("phase4").then((ok) => {
+        if (ok && window.Phase4?.openConvContextMenu) {
+          window.Phase4.openConvContextMenu(id, title);
+        } else if (!wrapper?.classList.contains("is-side-question") && !currentTrajectories?.[id]?.isSideQuestion) {
+          openRenameAlert(id, title);
+        }
+      });
+    } else if (!wrapper?.classList.contains("is-side-question") && !currentTrajectories?.[id]?.isSideQuestion) {
+      openRenameAlert(id, title);
+    }
+  });
+}
+
+function scrollAndHighlightMovedFolder(listEl, folderKey) {
+  if (!listEl || !folderKey) return;
+  const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+    ? CSS.escape(folderKey)
+    : folderKey.replace(/"/g, '\\"');
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const target = listEl.querySelector(`.conv-ws-folder[data-ws-folder-key="${escaped}"]`);
+      if (!target) return;
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.classList.add("is-reorder-highlight");
+      setTimeout(() => target.classList.remove("is-reorder-highlight"), 1150);
+    });
+  });
+}
+
+function reorderWorkspaceFolderKeys(listEl, fromKey, toKeyOrDelta) {
+  if (!listEl || !fromKey) return false;
+  listEl.classList.remove("is-folder-drag-collapsing");
+  const pinnedSet = new Set(gatewayOrderState.pinnedFolderIds || []);
+  const isPinned = pinnedSet.has(fromKey);
+  const peerKeys = Array.from(listEl.querySelectorAll(".conv-ws-folder[data-ws-folder-key]"))
+    .map((el) => el.getAttribute("data-ws-folder-key"))
+    .filter((k) => Boolean(k) && pinnedSet.has(k) === isPinned);
+  const fromIdx = peerKeys.indexOf(fromKey);
+  if (fromIdx < 0) return false;
+  const toIdx = typeof toKeyOrDelta === "number"
+    ? fromIdx + toKeyOrDelta
+    : peerKeys.indexOf(toKeyOrDelta);
+  if (toIdx < 0 || toIdx >= peerKeys.length || toIdx === fromIdx) return false;
+  peerKeys.splice(fromIdx, 1);
+  peerKeys.splice(toIdx, 0, fromKey);
+  gatewayOrderState.folderOrderAnchored = true;
+  gatewayOrderState.customFolderOrder = mergeRelativeOrderList(gatewayOrderState.customFolderOrder, peerKeys);
+  gatewayOrderState.pinnedFolderIds = orderIdsByReference(gatewayOrderState.pinnedFolderIds, gatewayOrderState.customFolderOrder);
+  pushGatewayOrderPatch({
+    folderOrderAnchored: true,
+    customFolderOrder: gatewayOrderState.customFolderOrder,
+    pinnedFolderIds: gatewayOrderState.pinnedFolderIds,
+  });
+  dragPayload = null;
+  pendingListRenderAfterDrag = null;
+  renderConversationList(currentTrajectories || {}, { forceReorder: true });
+  scrollAndHighlightMovedFolder(listEl, fromKey);
+  return true;
+}
+
+function toggleWorkspaceFolderPin(key) {
+  if (!key) return;
+  const set = new Set(gatewayOrderState.pinnedFolderIds || []);
+  if (set.has(key)) set.delete(key);
+  else set.add(key);
+  gatewayOrderState.pinnedFolderIds = orderIdsByReference(Array.from(set), gatewayOrderState.customFolderOrder);
+  pushGatewayOrderPatch({ pinnedFolderIds: gatewayOrderState.pinnedFolderIds });
+  dragPayload = null;
+  pendingListRenderAfterDrag = null;
+  renderConversationList(currentTrajectories || {}, { forceReorder: true });
+}
+
+function openWorkspaceFolderActionSheet(listEl, key, name) {
+  if (!window.MgyDialog?.actionSheet || !listEl || !key) return;
+  const pinnedSet = new Set(gatewayOrderState.pinnedFolderIds || []);
+  const isPinned = pinnedSet.has(key);
+  const peerKeys = Array.from(listEl.querySelectorAll(".conv-ws-folder[data-ws-folder-key]"))
+    .map((el) => el.getAttribute("data-ws-folder-key"))
+    .filter((k) => Boolean(k) && pinnedSet.has(k) === isPinned);
+  const idx = peerKeys.indexOf(key);
+  const _t = (s) => (typeof t === "function" ? t(s) : s);
+  const actions = [];
+  if (idx > 0) actions.push({ id: "up", label: _t("上移工作区") });
+  if (idx >= 0 && idx < peerKeys.length - 1) actions.push({ id: "down", label: _t("下移工作区") });
+  actions.push({ id: "pin", label: _t(isPinned ? "取消置顶工作区" : "置顶工作区") });
+  window.MgyDialog.actionSheet({
+    title: name || key,
+    subtitle: _t(isPinned ? "已置顶工作区" : "工作区排序与管理"),
+    actions,
+  }).then((choice) => {
+    if (choice === "up") reorderWorkspaceFolderKeys(listEl, key, -1);
+    else if (choice === "down") reorderWorkspaceFolderKeys(listEl, key, 1);
+    else if (choice === "pin") toggleWorkspaceFolderPin(key);
+  });
+}
+
+function bindConversationDragAndFolderControls(listEl) {
+  if (!listEl || listEl.__dragFolderDelegated) return;
+  listEl.__dragFolderDelegated = true;
+
+  let suppressClickAfterLongPress = false;
+  let lpTimer = null;
+  let lpStartX = 0;
+  let lpStartY = 0;
+  const clearLP = () => {
+    if (lpTimer) {
+      clearTimeout(lpTimer);
+      lpTimer = null;
+    }
+  };
+
+  // Delegated folder pin, folder toggle, long-press action sheet & contextmenu (O(1) listeners total)
+  listEl.addEventListener("touchstart", (e) => {
+    const head = e.target.closest?.("[data-ws-folder-toggle]");
+    if (!head || e.target.closest?.("[data-ws-folder-pin]") || e.touches.length !== 1) return;
+    suppressClickAfterLongPress = false;
+    lpStartX = e.touches[0].clientX;
+    lpStartY = e.touches[0].clientY;
+    clearLP();
+    const key = head.getAttribute("data-ws-folder-toggle");
+    const name = head.getAttribute("data-ws-folder-name") || "";
+    lpTimer = setTimeout(() => {
+      lpTimer = null;
+      suppressClickAfterLongPress = true;
+      openWorkspaceFolderActionSheet(listEl, key, name);
+    }, 480);
+  }, { passive: true });
+
+  listEl.addEventListener("touchmove", (e) => {
+    if (!lpTimer || e.touches.length !== 1) return;
+    if (Math.hypot(e.touches[0].clientX - lpStartX, e.touches[0].clientY - lpStartY) > 10) {
+      clearLP();
+    }
+  }, { passive: true });
+  listEl.addEventListener("touchend", clearLP, { passive: true });
+  listEl.addEventListener("touchcancel", clearLP, { passive: true });
+
+  listEl.addEventListener("contextmenu", (e) => {
+    const head = e.target.closest?.("[data-ws-folder-toggle]");
+    if (!head || e.target.closest?.("[data-ws-folder-pin]")) return;
+    e.preventDefault();
+    openWorkspaceFolderActionSheet(
+      listEl,
+      head.getAttribute("data-ws-folder-toggle"),
+      head.getAttribute("data-ws-folder-name") || ""
+    );
+  });
+
+  listEl.addEventListener("click", (e) => {
+    const pinBtn = e.target.closest?.("[data-ws-folder-pin]");
+    if (pinBtn) {
+      e.stopPropagation();
+      toggleWorkspaceFolderPin(pinBtn.getAttribute("data-ws-folder-pin"));
+      return;
+    }
+    const head = e.target.closest?.("[data-ws-folder-toggle]");
+    if (!head) return;
+    if (suppressClickAfterLongPress) {
+      suppressClickAfterLongPress = false;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    const key = head.getAttribute("data-ws-folder-toggle");
+    if (!key) return;
+    const currentlyCollapsed = isWsFolderCollapsed(key);
+    setWsFolderCollapsed(key, !currentlyCollapsed);
+    persistCollapsedWsFolders();
+    renderConversationList(currentTrajectories || {}, { forceReorder: false });
+  });
+
+  // Delegated drag-and-drop for both folders and conversations
+  listEl.addEventListener("dragstart", (e) => {
+    const slot = e.target.closest?.(".conv-draggable-slot[data-drag-conv-id]");
+    if (slot) {
+      e.stopPropagation();
+      dragPayload = {
+        type: "conv",
+        id: slot.getAttribute("data-drag-conv-id"),
+        folderKey: slot.getAttribute("data-drag-folder-key") || "__flat__",
+      };
+      slot.classList.add("is-dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", dragPayload.id || "");
+      }
+      return;
+    }
+    const head = e.target.closest?.(".conv-ws-folder-head");
+    const sec = head?.closest?.(".conv-ws-folder[data-ws-folder-key]");
+    if (!head || !sec) return;
+    if (e.target.closest?.("[data-ws-folder-pin]")) {
+      e.preventDefault();
+      return;
+    }
+    const folderKey = sec.getAttribute("data-ws-folder-key");
+    dragPayload = { type: "folder", key: folderKey };
+    sec.classList.add("is-dragging");
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", folderKey || "");
+    }
+    requestAnimationFrame(() => {
+      if (dragPayload && dragPayload.type === "folder") {
+        listEl.classList.add("is-folder-drag-collapsing");
+      }
+    });
+  });
+
+  listEl.addEventListener("dragend", (e) => {
+    const slot = e.target.closest?.(".conv-draggable-slot[data-drag-conv-id]");
+    if (slot) {
+      slot.classList.remove("is-dragging");
+      listEl.querySelectorAll(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
+      flushPendingListRenderAfterDrag();
+      return;
+    }
+    const sec = e.target.closest?.(".conv-ws-folder[data-ws-folder-key]");
+    const folderKey = sec?.getAttribute("data-ws-folder-key") || dragPayload?.key || "";
+    const hadDragCollapse = listEl.classList.contains("is-folder-drag-collapsing");
+    listEl.classList.remove("is-folder-drag-collapsing");
+    sec?.classList.remove("is-dragging");
+    listEl.querySelectorAll(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
+    flushPendingListRenderAfterDrag();
+    if (hadDragCollapse && folderKey) {
+      scrollAndHighlightMovedFolder(listEl, folderKey);
+    }
+  });
+
+  listEl.addEventListener("dragover", (e) => {
+    if (!dragPayload) return;
+    if (dragPayload.type === "conv") {
+      const slot = e.target.closest?.(".conv-draggable-slot[data-drag-conv-id]");
+      if (!slot) return;
+      if ((slot.getAttribute("data-drag-folder-key") || "__flat__") !== dragPayload.folderKey) return;
+      const targetId = slot.getAttribute("data-drag-conv-id");
+      if (!targetId || targetId === dragPayload.id) return;
+      const fromPinned = Boolean(currentTrajectories?.[dragPayload.id]?.annotations?.pinned);
+      const targetPinned = Boolean(currentTrajectories?.[targetId]?.annotations?.pinned);
+      if (fromPinned !== targetPinned) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      slot.classList.add("is-drop-target");
+      return;
+    }
+    if (dragPayload.type === "folder") {
+      const sec = e.target.closest?.(".conv-ws-folder[data-ws-folder-key]");
+      if (!sec) return;
+      const folderKey = sec.getAttribute("data-ws-folder-key");
+      if (!folderKey || folderKey === dragPayload.key) return;
+      const pinnedSet = new Set(gatewayOrderState.pinnedFolderIds || []);
+      if (pinnedSet.has(dragPayload.key) !== pinnedSet.has(folderKey)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      sec.classList.add("is-drop-target");
+    }
+  });
+
+  listEl.addEventListener("dragleave", (e) => {
+    if (!dragPayload) return;
+    const targetEl = dragPayload.type === "conv"
+      ? e.target.closest?.(".conv-draggable-slot[data-drag-conv-id]")
+      : e.target.closest?.(".conv-ws-folder[data-ws-folder-key]");
+    if (!targetEl) return;
+    if (e.relatedTarget && targetEl.contains(e.relatedTarget)) return;
+    targetEl.classList.remove("is-drop-target");
+  });
+
+  listEl.addEventListener("drop", (e) => {
+    if (!dragPayload) return;
+    if (dragPayload.type === "conv") {
+      const slot = e.target.closest?.(".conv-draggable-slot[data-drag-conv-id]");
+      if (!slot) return;
+      const folderKey = slot.getAttribute("data-drag-folder-key") || "__flat__";
+      if (folderKey !== dragPayload.folderKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      slot.classList.remove("is-drop-target");
+      const targetId = slot.getAttribute("data-drag-conv-id");
+      const fromId = dragPayload.id;
+      if (!fromId || !targetId || fromId === targetId) {
+        flushPendingListRenderAfterDrag();
+        return;
+      }
+      const fromPinned = Boolean(currentTrajectories?.[fromId]?.annotations?.pinned);
+      const targetPinned = Boolean(currentTrajectories?.[targetId]?.annotations?.pinned);
+      if (fromPinned !== targetPinned) {
+        flushPendingListRenderAfterDrag();
+        return;
+      }
+      const siblings = Array.from(slot.parentElement?.querySelectorAll(":scope > .conv-draggable-slot[data-drag-conv-id]") || [])
+        .map((el) => el.getAttribute("data-drag-conv-id"))
+        .filter((cid) => Boolean(cid) && Boolean(currentTrajectories?.[cid]?.annotations?.pinned) === targetPinned);
+      const fromIdx = siblings.indexOf(fromId);
+      const toIdx = siblings.indexOf(targetId);
+      if (fromIdx < 0 || toIdx < 0) {
+        flushPendingListRenderAfterDrag();
+        return;
+      }
+      siblings.splice(fromIdx, 1);
+      siblings.splice(toIdx, 0, fromId);
+      if (targetPinned) {
+        gatewayOrderState.pinnedConversationOrder = mergeRelativeOrderList(gatewayOrderState.pinnedConversationOrder, siblings);
+        pushGatewayOrderPatch({ pinnedConversationOrder: gatewayOrderState.pinnedConversationOrder });
+      } else {
+        const merged = mergeRelativeOrderList(gatewayOrderState.customConversationOrder?.[folderKey] || [], siblings);
+        gatewayOrderState.customConversationOrder = {
+          ...(gatewayOrderState.customConversationOrder || {}),
+          [folderKey]: merged,
+        };
+        if (getConversationSortOrder() !== "created") {
+          setConversationSortOrder("created", true);
+        }
+        pushGatewayOrderPatch({
+          orderMode: "creation",
+          customConversationOrder: gatewayOrderState.customConversationOrder,
+        });
+      }
+      dragPayload = null;
+      pendingListRenderAfterDrag = null;
+      renderConversationList(currentTrajectories || {}, { forceReorder: true });
+      return;
+    }
+    if (dragPayload.type === "folder") {
+      const sec = e.target.closest?.(".conv-ws-folder[data-ws-folder-key]");
+      if (!sec) return;
+      const folderKey = sec.getAttribute("data-ws-folder-key");
+      e.preventDefault();
+      sec.classList.remove("is-drop-target");
+      const fromKey = dragPayload.key;
+      if (!fromKey || !folderKey || fromKey === folderKey) {
+        flushPendingListRenderAfterDrag();
+        return;
+      }
+      const pinnedSet = new Set(gatewayOrderState.pinnedFolderIds || []);
+      if (pinnedSet.has(fromKey) !== pinnedSet.has(folderKey)) {
+        flushPendingListRenderAfterDrag();
+        return;
+      }
+      reorderWorkspaceFolderKeys(listEl, fromKey, folderKey);
+    }
+  });
+}
+
+const archivedProjectsState = {
+  items: [],
+  loading: false,
+  loaded: false,
+  tab: "conversations",
+};
+
+async function loadArchivedProjectsList() {
+  archivedProjectsState.loading = true;
+  try {
+    const resp = await fetch("/gateway/projects?archived=only", { credentials: "same-origin" });
+    if (resp.ok) {
+      const data = await resp.json();
+      archivedProjectsState.items = Array.isArray(data) ? data : [];
+    } else {
+      archivedProjectsState.items = [];
+    }
+    archivedProjectsState.loaded = true;
+  } catch (_) {
+    archivedProjectsState.items = [];
+  } finally {
+    archivedProjectsState.loading = false;
+  }
+}
+
+function openArchivedConversationsModal(initialTab = "conversations") {
+  const _tr = (s) => (typeof t === "function" ? t(s) : s);
+  archivedProjectsState.tab = initialTab === "projects" ? "projects" : "conversations";
+  let modal = document.getElementById("mgy-archived-modal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "mgy-archived-modal";
+    modal.className = "mgy-archived-modal hidden";
+    modal.innerHTML = `
+      <div class="mgy-archived-dialog" role="dialog" aria-modal="true">
+        <div class="mgy-archived-header">
+          <h3 class="mgy-archived-title"></h3>
+          <button type="button" class="mgy-archived-close" aria-label="${escapeHtml(_tr("关闭"))}">✕</button>
+        </div>
+        <div class="mgy-archived-tabs" role="tablist">
+          <button type="button" class="mgy-archived-tab active" data-arch-tab="conversations">${escapeHtml(_tr("会话"))}</button>
+          <button type="button" class="mgy-archived-tab" data-arch-tab="projects">${escapeHtml(_tr("项目"))}</button>
+        </div>
+        <div class="mgy-archived-search-wrap">
+          <input type="search" class="mgy-archived-search" placeholder="${escapeHtml(_tr("搜索归档会话"))}" />
+        </div>
+        <div class="mgy-archived-list"></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    const closeModal = () => {
+      clearTimeout(archivedPageState.modalTimer);
+      modal.classList.add("hidden");
+    };
+    modal.querySelector(".mgy-archived-close")?.addEventListener("click", closeModal);
+    modal.addEventListener("click", (ev) => {
+      if (ev.target === modal) closeModal();
+    });
+    modal.querySelectorAll("[data-arch-tab]").forEach((tabBtn) => {
+      tabBtn.addEventListener("click", () => {
+        const nextTab = tabBtn.getAttribute("data-arch-tab") === "projects" ? "projects" : "conversations";
+        if (archivedProjectsState.tab === nextTab) return;
+        archivedProjectsState.tab = nextTab;
+        renderArchivedConversationsModalBody();
+        if (nextTab === "projects") {
+          loadArchivedProjectsList().then(() => renderArchivedConversationsModalBody()).catch(() => {});
+        }
+      });
+    });
+    modal.querySelector(".mgy-archived-search")?.addEventListener("input", () => {
+      renderArchivedConversationsModalBody();
+      if (archivedProjectsState.tab === "conversations" && serverArchivedCount !== null) {
+        clearTimeout(archivedPageState.modalTimer);
+        const modalQuery = String(modal.querySelector(".mgy-archived-search")?.value || "").trim();
+        archivedPageState.modalTimer = setTimeout(() => {
+          loadArchivedConversationsPage(true, modalQuery)
+            .then(() => renderArchivedConversationsModalBody())
+            .catch(() => {});
+        }, 220);
+      }
+    });
+  }
+  const searchInp = modal.querySelector(".mgy-archived-search");
+  if (searchInp) searchInp.value = "";
+  modal.classList.remove("hidden");
+  renderArchivedConversationsModalBody();
+  if (archivedProjectsState.tab === "projects") {
+    loadArchivedProjectsList().then(() => renderArchivedConversationsModalBody()).catch(() => {});
+  } else if (serverArchivedCount !== null) {
+    loadArchivedConversationsPage(true, "").then(() => renderArchivedConversationsModalBody()).catch(() => {});
+  }
+}
+
+function renderArchivedConversationsModalBody() {
+  const modal = document.getElementById("mgy-archived-modal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  const _tr = (s) => (typeof t === "function" ? t(s) : s);
+  const activeTab = archivedProjectsState.tab === "projects" ? "projects" : "conversations";
+  modal.querySelectorAll("[data-arch-tab]").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-arch-tab") === activeTab);
+  });
+  const searchInp = modal.querySelector(".mgy-archived-search");
+  if (searchInp) {
+    searchInp.placeholder = _tr(activeTab === "projects" ? "搜索已归档项目" : "搜索归档会话");
+  }
+  const rawModalQ = String(searchInp?.value || "").trim();
+  const q = rawModalQ.toLowerCase();
+  const titleEl = modal.querySelector(".mgy-archived-title");
+  const listEl = modal.querySelector(".mgy-archived-list");
+  if (!listEl) return;
+
+  if (activeTab === "projects") {
+    const allProjs = archivedProjectsState.items || [];
+    const filteredProjs = q
+      ? allProjs.filter((p) => {
+          const nm = String(p.alias || p.name || "").toLowerCase();
+          const pt = String(p.path || p.uri || "").toLowerCase();
+          return nm.includes(q) || pt.includes(q);
+        })
+      : allProjs;
+    if (titleEl) titleEl.textContent = _tr("已归档项目") + ` (${allProjs.length})`;
+    if (archivedProjectsState.loading && allProjs.length === 0) {
+      listEl.innerHTML = `<div class="loading-state" style="padding:28px 12px;"><div class="ios-spinner"></div><p>${escapeHtml(_tr("正在加载已归档项目…"))}</p></div>`;
+      return;
+    }
+    if (filteredProjs.length === 0) {
+      listEl.innerHTML = `<div class="empty-state" style="padding:28px 12px;"><p>${escapeHtml(_tr(q ? "未找到匹配的已归档项目" : "暂无已归档项目"))}</p></div>`;
+      return;
+    }
+    listEl.innerHTML = filteredProjs.map((p) => {
+      const idEsc = escapeHtml(p.id || "");
+      const name = p.alias || p.name || p.id || "";
+      const meta = p.path || (p.isVirtual ? _tr("虚拟项目") : p.uri || "");
+      return `
+        <div class="mgy-archived-row">
+          <div class="mgy-archived-row-main">
+            <div class="mgy-archived-row-title" data-i18n-skip="1">${escapeHtml(name)}</div>
+            <div class="mgy-archived-row-meta" data-i18n-skip="1">${escapeHtml(meta)}</div>
+          </div>
+          <button type="button" class="mgy-archived-unarchive-btn" data-arch-proj-restore="${idEsc}">${escapeHtml(_tr("取消归档"))}</button>
+        </div>
+      `;
+    }).join("");
+    listEl.querySelectorAll("[data-arch-proj-restore]").forEach((btn) => {
+      btn.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const pid = btn.getAttribute("data-arch-proj-restore");
+        if (!pid) return;
+        btn.disabled = true;
+        try {
+          const res = await fetch("/gateway/projects/archive", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: pid, archived: false }),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          archivedProjectsState.items = archivedProjectsState.items.filter((x) => x.id !== pid);
+          renderArchivedConversationsModalBody();
+          if (typeof fetchNewProjects === "function") fetchNewProjects();
+          if (typeof loadConversations === "function") loadConversations();
+          showToast?.(_tr("已取消归档项目"));
+        } catch (_) {
+          btn.disabled = false;
+          showToast?.(_tr("取消归档项目失败"));
+        }
+      });
+    });
+    return;
+  }
+
+  const localArchived = Object.entries(currentTrajectories || {})
+    .filter(([, info]) => !isSubagentSummary(info) && !info?.isSideQuestion && Boolean(info?.annotations?.archived))
+    .map(([id, info]) => ({ id, ...info }));
+  const source = (serverArchivedCount !== null) ? archivedPageState.items : localArchived;
+  const isServerQueryMatched = serverArchivedCount !== null && q.length > 0 && archivedPageState.completedQuery.toLowerCase() === q;
+  const filtered = (q && !isServerQueryMatched)
+    ? source.filter((it) => {
+        const title = formatConversationTitle(it.annotations, it.summary, "").toLowerCase();
+        const ws = String(it.workspaceName || it.workspaceUris?.[0] || "").toLowerCase();
+        return title.includes(q) || ws.includes(q) || String(it.id || "").toLowerCase().includes(q);
+      })
+    : source;
+  const totalCount = Math.max(serverArchivedCount ?? 0, source.length);
+  if (titleEl) titleEl.textContent = _tr(`已归档会话 (${totalCount})`);
+  if (archivedPageState.loading && source.length === 0) {
+    listEl.innerHTML = `<div class="loading-state" style="padding:28px 12px;"><div class="ios-spinner"></div><p>${escapeHtml(_tr("正在加载归档会话…"))}</p></div>`;
+    return;
+  }
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="empty-state" style="padding:28px 12px;"><p>${escapeHtml(_tr(q ? "未找到匹配的归档会话" : "暂无已归档会话"))}</p></div>`;
+    return;
+  }
+  const rowsHtml = filtered.map((it) => {
+    const idEsc = escapeHtml(it.id || "");
+    const title = formatConversationTitle(it.annotations, it.summary, _tr("未命名会话"));
+    const rawWs = it.workspaceName || it.workspaceUris?.[0]?.split("/").filter(Boolean).pop() || "";
+    const wsLabel = (!rawWs || rawWs === "Chat") ? _tr("对话") : rawWs;
+    const rel = formatRelativeTime(it.lastModifiedTime);
+    return `
+      <div class="mgy-archived-row" data-arch-open="${idEsc}" data-arch-title="${escapeHtml(title)}">
+        <div class="mgy-archived-row-main">
+          <div class="mgy-archived-row-title" data-i18n-skip="1">${escapeHtml(title)}</div>
+          <div class="mgy-archived-row-meta">${escapeHtml(rel ? `${wsLabel} · ${rel}` : wsLabel)}</div>
+        </div>
+        <button type="button" class="mgy-archived-unarchive-btn" data-arch-unarchive="${idEsc}">${escapeHtml(_tr("取消归档"))}</button>
+      </div>
+    `;
+  }).join("");
+  const loadMoreHtml = (serverArchivedCount !== null && archivedPageState.hasMore)
+    ? `<button type="button" class="mgy-archived-more-btn">${escapeHtml(_tr(`加载更多已归档会话 (${archivedPageState.items.length}/${archivedPageState.total})`))}</button>`
+    : "";
+  listEl.innerHTML = rowsHtml + loadMoreHtml;
+  listEl.querySelectorAll("[data-arch-open]").forEach((row) => {
+    row.addEventListener("click", (ev) => {
+      if (ev.target.closest("[data-arch-unarchive]")) return;
+      const cid = row.getAttribute("data-arch-open");
+      modal.classList.add("hidden");
+      if (cid) navigateTo(`#c=${encodeURIComponent(cid)}`);
+    });
+  });
+  listEl.querySelectorAll("[data-arch-unarchive]").forEach((btn) => {
+    btn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const cid = btn.getAttribute("data-arch-unarchive");
+      if (!cid) return;
+      await toggleArchiveConversation(cid, false);
+      archivedPageState.items = archivedPageState.items.filter((x) => x.id !== cid);
+      if (typeof archivedPageState.total === "number" && archivedPageState.total > 0) {
+        archivedPageState.total -= 1;
+      }
+      if (typeof serverArchivedCount === "number" && serverArchivedCount > 0) {
+        serverArchivedCount -= 1;
+      }
+      renderArchivedConversationsModalBody();
+    });
+  });
+  listEl.querySelector(".mgy-archived-more-btn")?.addEventListener("click", () => {
+    const modalQuery = String(modal.querySelector(".mgy-archived-search")?.value || "").trim();
+    loadArchivedConversationsPage(false, modalQuery).then(() => renderArchivedConversationsModalBody()).catch(() => {});
+  });
+}
+
+function attachConversationCardInteractions() {
+  initConversationCardDelegation();
+}
+
+// --- Delete Conversation ActionSheet ---
+
+let pendingDeleteCascadeId = null;
+
+function openDeleteActionSheet(id) {
+  pendingDeleteCascadeId = id;
+  const sheet = document.getElementById("actionsheet-delete");
+  if (sheet) sheet.classList.remove("hidden");
+}
+
+// --- Archive / Unarchive Conversation ActionSheet ---
+
+let pendingArchiveCascadeId = null;
+let pendingArchiveTargetState = true;
+
+function openArchiveActionSheet(id, willArchive) {
+  if (!id || currentTrajectories?.[id]?.isSideQuestion) return;
+  closeOtherCards();
+  pendingArchiveCascadeId = id;
+  pendingArchiveTargetState = !!willArchive;
+  const sheet = document.getElementById("actionsheet-archive");
+  const titleEl = document.getElementById("actionsheet-archive-title");
+  const subtitleEl = document.getElementById("actionsheet-archive-subtitle");
+  const confirmBtn = document.getElementById("btn-actionsheet-archive-confirm");
+  if (titleEl) {
+    titleEl.textContent = pendingArchiveTargetState
+      ? "确定归档此会话吗？"
+      : "确定取消归档此会话吗？";
+  }
+  if (subtitleEl) {
+    if (pendingArchiveTargetState) {
+      subtitleEl.textContent = "归档后该会话将移入「已归档」，随时可查看或恢复。";
+      subtitleEl.classList.remove("hidden");
+    } else {
+      subtitleEl.textContent = "";
+      subtitleEl.classList.add("hidden");
+    }
+  }
+  if (confirmBtn) {
+    confirmBtn.textContent = pendingArchiveTargetState ? "归档会话" : "取消归档";
+  }
+  if (sheet) {
+    if (window.I18n && typeof window.I18n.translateDOM === "function") {
+      window.I18n.translateDOM(sheet, true);
+    }
+    sheet.classList.remove("hidden");
+  }
+}
+
+function closeArchiveActionSheet() {
+  pendingArchiveCascadeId = null;
+  const sheet = document.getElementById("actionsheet-archive");
+  if (sheet) sheet.classList.add("hidden");
+}
+
+async function confirmArchiveConversation() {
+  const id = pendingArchiveCascadeId;
+  const willArchive = pendingArchiveTargetState;
+  closeArchiveActionSheet();
+  if (!id) return;
+  await toggleArchiveConversation(id, willArchive);
+}
+
+async function toggleArchiveConversation(id, archived) {
+  if (!id || currentTrajectories?.[id]?.isSideQuestion) return;
+  if (lastReturnedCascadeId === id) {
+    lastReturnedCascadeId = "";
+    syncReturnedConversationCard();
+  }
+  closeOtherCards();
+  const prev = currentTrajectories?.[id]?.annotations?.archived;
+  if (serverArchivedCount !== null) {
+    serverArchivedCount = Math.max(0, serverArchivedCount + (archived ? 1 : -1));
+  }
+  if (archived) {
+    const existing = currentTrajectories?.[id];
+    if (existing) {
+      if (!existing.annotations) existing.annotations = {};
+      existing.annotations.archived = true;
+      if (serverArchivedCount !== null) {
+        archivedPageState.items = [{ id, ...existing }, ...archivedPageState.items.filter((x) => x.id !== id)];
+        delete currentTrajectories[id];
+      }
+    }
+  } else {
+    const restored = archivedPageState.items.find((x) => x.id === id) || currentTrajectories?.[id];
+    archivedPageState.items = archivedPageState.items.filter((x) => x.id !== id);
+    if (restored && currentTrajectories) {
+      const copy = { ...restored, annotations: { ...(restored.annotations || {}), archived: false } };
+      delete copy.id;
+      currentTrajectories[id] = copy;
+    }
+  }
+  renderConversationList(currentTrajectories || {}, { forceReorder: true });
+  try {
+    await rpc("UpdateConversationAnnotations", {
+      cascadeIds: [id],
+      annotations: { archived },
+      mergeAnnotations: true,
+    });
+    showToast?.(archived ? "已归档会话" : "已取消归档");
+  } catch (err) {
+    console.error("Failed to update archive state:", err);
+    if (currentTrajectories && currentTrajectories[id]?.annotations) {
+      currentTrajectories[id].annotations.archived = prev;
+      renderConversationList(currentTrajectories, { forceReorder: true });
+    }
+    showToast?.("归档操作失败", 2600);
+  }
+}
+
+function closeDeleteActionSheet() {
+  pendingDeleteCascadeId = null;
+  const sheet = document.getElementById("actionsheet-delete");
+  if (sheet) sheet.classList.add("hidden");
+}
+
+async function confirmDeleteConversation() {
+  const id = pendingDeleteCascadeId;
+  closeDeleteActionSheet();
+  if (!id) return;
+  if (lastReturnedCascadeId === id) {
+    lastReturnedCascadeId = "";
+    syncReturnedConversationCard();
+  }
+
+  const safeIdSel = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : escapeHtml(id);
+  const wrapper = document.querySelector(`.conv-card-wrapper[data-id="${safeIdSel}"]`);
+  if (wrapper) {
+    wrapper.classList.add("deleting");
+    setTimeout(() => wrapper.remove(), 280);
+  }
+
+  delete currentTrajectories[id];
+  delete sessionStepsCache[id];
+  PersistentStepsCache.delete(id);
+  const lruIdx = sessionStepsLRU.indexOf(id);
+  if (lruIdx !== -1) sessionStepsLRU.splice(lruIdx, 1);
+  DraftManager.clear(id);
+
+  try {
+    await rpc("DeleteCascadeTrajectory", { cascadeId: id });
+    triggerHaptic("heavy");
+  } catch (err) {
+    console.error("Failed to delete conversation on server:", err);
+    loadConversations();
+  }
+}
+
+// --- Rename Conversation Alert Dialog ---
+
+let pendingRenameCascadeId = null;
+
+function openRenameAlert(id, currentTitle) {
+  if (!id || currentTrajectories?.[id]?.isSideQuestion) return;
+  pendingRenameCascadeId = id;
+  const overlay = document.getElementById("alert-rename");
+  const input = document.getElementById("input-rename-title");
+  if (input) {
+    input.value = currentTitle || "";
+  }
+  if (overlay) overlay.classList.remove("hidden");
+  setTimeout(() => {
+    input?.focus();
+    input?.select();
+  }, 60);
+}
+
+function closeRenameAlert() {
+  pendingRenameCascadeId = null;
+  const overlay = document.getElementById("alert-rename");
+  if (overlay) overlay.classList.add("hidden");
+}
+
+async function submitRenameConversation() {
+  const id = pendingRenameCascadeId;
+  const input = document.getElementById("input-rename-title");
+  const newTitle = input?.value?.trim();
+  closeRenameAlert();
+
+  if (!id || !newTitle || currentTrajectories?.[id]?.isSideQuestion) return;
+
+  if (currentTrajectories[id]) {
+    if (!currentTrajectories[id].annotations) currentTrajectories[id].annotations = {};
+    currentTrajectories[id].annotations.title = newTitle;
+  }
+  const safeIdSel = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : escapeHtml(id);
+  const titleEl = document.querySelector(`.conv-card[data-id="${safeIdSel}"] .conv-title-text`)
+    || document.querySelector(`.conv-card[data-id="${safeIdSel}"] .conv-title`);
+  if (titleEl) titleEl.textContent = newTitle;
+  const cardEl = document.querySelector(`.conv-card[data-id="${safeIdSel}"]`);
+  if (cardEl) cardEl.setAttribute("data-title", newTitle);
+
+  try {
+    await rpc("UpdateConversationAnnotations", {
+      cascadeIds: [id],
+      annotations: { title: newTitle },
+      mergeAnnotations: true,
+    });
+    triggerHaptic("success");
+  } catch (err) {
+    console.error("Failed to rename conversation:", err);
+    loadConversations();
+  }
+}
+
+// --- iOS Pull-to-Refresh Gesture ---
+
+function initPullToRefresh() {
+  const listEl = document.getElementById("conversations-scroll-wrap") || document.getElementById("conversations-list");
+  const refreshBar = document.getElementById("pull-refresh-bar");
+  if (!listEl || !refreshBar) return;
+
+  let startY = 0;
+  let isPulling = false;
+  let pullDistance = 0;
+
+  // Intent-driven prefetch on tap/pointerdown and desktop pointer hover (90ms debounce)
+  let hoverPrefetchTimer = null;
+  listEl.addEventListener("pointerdown", (e) => {
+    const wrapper = e.target.closest?.(".conv-card-wrapper[data-id]");
+    const cid = wrapper?.getAttribute("data-id");
+    if (cid) prefetchConversationOnIntent(cid);
+  }, { passive: true });
+  listEl.addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const wrapper = e.target.closest?.(".conv-card-wrapper[data-id]");
+    const cid = wrapper?.getAttribute("data-id");
+    if (!cid) return;
+    clearTimeout(hoverPrefetchTimer);
+    hoverPrefetchTimer = setTimeout(() => prefetchConversationOnIntent(cid), 90);
+  }, { passive: true });
+
+  listEl.addEventListener("touchstart", (e) => {
+    if (listEl.scrollTop <= 0) {
+      startY = e.touches[0].clientY;
+      isPulling = true;
+      pullDistance = 0;
+    } else {
+      isPulling = false;
+    }
+  }, { passive: true });
+
+  listEl.addEventListener("touchmove", (e) => {
+    if (!isPulling) return;
+    const currentY = e.touches[0].clientY;
+    const dy = currentY - startY;
+
+    if (dy > 0 && listEl.scrollTop <= 0) {
+      pullDistance = Math.min(75, dy * 0.45);
+      refreshBar.classList.add("pulling");
+      refreshBar.style.height = `${pullDistance}px`;
+      refreshBar.style.opacity = `${Math.min(1, pullDistance / 35)}`;
+      refreshBar.style.transform = `translateY(${pullDistance - 22}px)`;
+    } else {
+      pullDistance = 0;
+      refreshBar.style.height = "0";
+      refreshBar.style.opacity = "0";
+    }
+  }, { passive: true });
+
+  listEl.addEventListener("touchend", async () => {
+    if (!isPulling) return;
+    isPulling = false;
+    refreshBar.classList.remove("pulling");
+
+    if (pullDistance >= 40) {
+      refreshBar.classList.add("refreshing");
+      refreshBar.style.height = "48px";
+      refreshBar.style.opacity = "1";
+      refreshBar.style.transform = "translateY(0)";
+      triggerHaptic("light");
+
+      try {
+        await loadConversations();
+      } finally {
+        setTimeout(() => {
+          refreshBar.classList.remove("refreshing");
+          refreshBar.style.height = "0";
+          refreshBar.style.opacity = "0";
+        }, 260);
+      }
+    } else {
+      refreshBar.style.height = "0";
+      refreshBar.style.opacity = "0";
+    }
+  });
+}
+
+// --- iOS Edge Swipe Back Gesture ---
+
+function initEdgeSwipeBack() {
+  const chatView = document.getElementById("view-chat");
+  const convView = document.getElementById("view-conversations");
+  if (!chatView || !convView) return;
+
+  let startX = 0;
+  let startY = 0;
+  let currentX = 0;
+  let isSwiping = false;
+  let isHorizontal = null;
+  let startTime = 0;
+  let rafId = 0;
+  let pendingDx = 0;
+
+  const applyFrame = () => {
+    rafId = 0;
+    const clampedX = Math.max(0, pendingDx);
+    chatView.style.transform = `translate3d(${clampedX}px, 0, 0)`;
+    const progress = Math.min(1, clampedX / Math.max(1, window.innerWidth));
+    const convOffset = -28 + progress * 28;
+    convView.style.transform = `translate3d(${convOffset}%, 0, 0)`;
+  };
+
+  window.addEventListener("touchstart", (e) => {
+    if (window.innerWidth >= 900) return;
+    if ((!activeCascadeId && !activeDraftSession) || e.touches.length > 1) return;
+    if (e.target && typeof e.target.closest === "function" && e.target.closest("textarea, input, select, [contenteditable], .textfield-wrapper, .quick-actions-chips")) {
+      return;
+    }
+    const touchX = e.touches[0].clientX;
+    // Widen edge trigger zone slightly (44px) for effortless thumb reach
+    if (touchX <= 44) {
+      startX = touchX;
+      startY = e.touches[0].clientY;
+      currentX = startX;
+      isSwiping = true;
+      isHorizontal = null;
+      startTime = Date.now();
+    }
+  }, { passive: true });
+
+  window.addEventListener("touchmove", (e) => {
+    if (!isSwiping) return;
+    currentX = e.touches[0].clientX;
+    const currentY = e.touches[0].clientY;
+    const dx = currentX - startX;
+    const dy = currentY - startY;
+
+    if (isHorizontal === null && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
+      isHorizontal = Math.abs(dx) > Math.abs(dy) && dx > 0;
+      if (isHorizontal) {
+        chatView.classList.add("is-swiping");
+        convView.classList.add("is-swiping");
+        chatView.style.willChange = "transform";
+        convView.style.willChange = "transform";
+      } else {
+        isSwiping = false;
+        return;
+      }
+    }
+
+    if (isHorizontal) {
+      if (e.cancelable) e.preventDefault();
+      pendingDx = dx;
+      if (!rafId) rafId = requestAnimationFrame(applyFrame);
+    }
+  }, { passive: false });
+
+  const finishEdgeSwipe = () => {
+    if (!isSwiping) return;
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    const didSwipeHorizontally = isHorizontal === true;
+    isSwiping = false;
+    isHorizontal = null;
+    if (!didSwipeHorizontally) return;
+
+    chatView.classList.remove("is-swiping");
+    convView.classList.remove("is-swiping");
+
+    const dx = currentX - startX;
+    const elapsed = Math.max(16, Date.now() - startTime);
+    const velocity = dx / elapsed;
+
+    if (dx > window.innerWidth * 0.3 || (velocity > 0.32 && dx > 34)) {
+      chatView.style.transition = "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)";
+      convView.style.transition = "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)";
+      chatView.style.transform = "translate3d(100%, 0, 0)";
+      convView.style.transform = "translate3d(0, 0, 0)";
+
+      triggerHaptic("light");
+
+      setTimeout(() => {
+        // Navigate FIRST before clearing inline transform to eliminate 1-frame snap-back flash
+        navigateTo(SubagentManager.backHash());
+        requestAnimationFrame(() => {
+          chatView.style.transition = "";
+          convView.style.transition = "";
+          chatView.style.transform = "";
+          convView.style.transform = "";
+          chatView.style.willChange = "";
+          convView.style.willChange = "";
+        });
+      }, 220);
+    } else {
+      chatView.style.transition = "transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)";
+      convView.style.transition = "transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)";
+      chatView.style.transform = "translate3d(0, 0, 0)";
+      convView.style.transform = "translate3d(-28%, 0, 0)";
+
+      setTimeout(() => {
+        chatView.style.transition = "";
+        convView.style.transition = "";
+        chatView.style.transform = "";
+        convView.style.transform = "";
+        chatView.style.willChange = "";
+        convView.style.willChange = "";
+      }, 200);
+    }
+  };
+
+  window.addEventListener("touchend", finishEdgeSwipe, { passive: true });
+  window.addEventListener("touchcancel", finishEdgeSwipe, { passive: true });
+}
+
+// --- iOS Virtual Viewport & Keyboard Handling ---
+
+function isKeyboardInputTarget(el) {
+  if (!el || el === document.body || el === document.documentElement) return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName;
+  if (tag === "TEXTAREA") return !el.readOnly && !el.disabled;
+  if (tag === "INPUT") {
+    const type = (el.type || "text").toLowerCase();
+    const nonTextTypes = new Set([
+      "button", "checkbox", "color", "file", "hidden",
+      "image", "radio", "range", "reset", "submit"
+    ]);
+    return !nonTextTypes.has(type) && !el.readOnly && !el.disabled;
+  }
+  return false;
+}
+

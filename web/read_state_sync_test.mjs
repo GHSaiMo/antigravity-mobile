@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -6,8 +7,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const navSrc = fs.readFileSync(path.join(__dirname, "js/nav.js"), "utf8");
-const chatSrc = fs.readFileSync(path.join(__dirname, "js/chat.js"), "utf8");
+const navSrc = readBundledAsset(path.join(__dirname, "js/nav.js"));
+const chatSrc = readBundledAsset(path.join(__dirname, "js/chat.js"));
 
 function extractMarkConversationAsRead() {
   const start = navSrc.indexOf("const lastReadReportedByCascade = new Map();");

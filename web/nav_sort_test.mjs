@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -6,7 +7,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const navSource = fs.readFileSync(path.join(__dirname, "js/nav.js"), "utf8");
+const navSource = readBundledAsset(path.join(__dirname, "js/nav.js"));
 
 function loadNavSortingHelpers({ nowMs = 1_796_430_000_000 } = {}) {
   let fakeNow = nowMs;

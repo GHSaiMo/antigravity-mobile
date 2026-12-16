@@ -14,7 +14,9 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"path"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,8 +24,54 @@ import (
 )
 
 //go:generate python3 ../scripts/sync-web-i18n-gz.py
-//go:embed index.html style.css js i18n/*.json.gz manifest.json manifest-zh-hant.json manifest-en.json manifest-ja.json manifest-tr.json manifest-vi.json manifest-ko.json manifest-pt-br.json manifest-ru.json manifest-es.json manifest-de.json manifest-fr.json manifest-id.json manifest-th.json manifest-it.json manifest-pl.json manifest-ar.json manifest-uk.json manifest-he.json manifest-ms.json sw.js icons mermaid.min.js favicon.ico
+//go:embed index.html css js i18n/*.json.gz manifest.json manifest-zh-hant.json manifest-en.json manifest-ja.json manifest-tr.json manifest-vi.json manifest-ko.json manifest-pt-br.json manifest-ru.json manifest-es.json manifest-de.json manifest-fr.json manifest-id.json manifest-th.json manifest-it.json manifest-pl.json manifest-ar.json manifest-uk.json manifest-he.json manifest-ms.json sw.js icons mermaid.min.js favicon.ico
 var staticFiles embed.FS
+
+type bundledAssetSpec struct {
+	dir string
+	ext string
+}
+
+// bundledAssets maps logical single-URL web assets (served to browsers with zero
+// extra HTTP requests and unchanged SW/HTML references) to their modular fragment
+// directories, concatenated in ASCII lexicographical order byte-for-byte.
+var bundledAssets = map[string]bundledAssetSpec{
+	"style.css":    {dir: "css", ext: ".css"},
+	"js/chat.js":   {dir: "js/chat", ext: ".js"},
+	"js/nav.js":    {dir: "js/nav", ext: ".js"},
+	"js/media.js":  {dir: "js/media", ext: ".js"},
+	"js/init.js":   {dir: "js/init", ext: ".js"},
+	"js/phase3.js": {dir: "js/phase3", ext: ".js"},
+}
+
+func readEmbeddedAsset(assetPath string) ([]byte, error) {
+	if spec, ok := bundledAssets[assetPath]; ok {
+		entries, err := staticFiles.ReadDir(spec.dir)
+		if err != nil {
+			return nil, err
+		}
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), spec.ext) {
+				names = append(names, e.Name())
+			}
+		}
+		if len(names) == 0 {
+			return nil, fs.ErrNotExist
+		}
+		sort.Strings(names)
+		var buf bytes.Buffer
+		for _, name := range names {
+			chunk, err := staticFiles.ReadFile(path.Join(spec.dir, name))
+			if err != nil {
+				return nil, err
+			}
+			buf.Write(chunk)
+		}
+		return buf.Bytes(), nil
+	}
+	return staticFiles.ReadFile(assetPath)
+}
 
 var gzipPool = sync.Pool{
 	New: func() interface{} {
@@ -322,7 +370,7 @@ func loadAsset(path string) (*staticAsset, bool) {
 	if ok {
 		return a, true
 	}
-	raw, err := staticFiles.ReadFile(path)
+	raw, err := readEmbeddedAsset(path)
 	var preGz []byte
 	precompressed := false
 	if err != nil {
@@ -393,7 +441,7 @@ func (a *staticAsset) identityBytes() []byte {
 		if a.raw != nil {
 			return a.raw
 		}
-		if plain, err := staticFiles.ReadFile(a.name); err == nil {
+		if plain, err := readEmbeddedAsset(a.name); err == nil {
 			return plain
 		}
 		return nil
@@ -423,7 +471,7 @@ func (a *staticAsset) gzipped() []byte {
 		src := a.raw
 		if src == nil {
 			var err error
-			src, err = staticFiles.ReadFile(a.name)
+			src, err = readEmbeddedAsset(a.name)
 			if err != nil || len(src) < 1024 {
 				return
 			}

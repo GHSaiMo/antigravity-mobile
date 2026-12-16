@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -1038,7 +1039,7 @@ test("fork/alias dynamic rules, context-overflow notice, and .monospaced explici
   assert.ok(htmlSource.includes("使用代理时请开启 TUN 模式"), "zh-CN index.html troubleshooting tip must stay intact");
 
   // 4. Zero-LTR-regression Arabic RTL & Bidi technical isolation CSS contract
-  const cssSource = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+  const cssSource = readBundledAsset(path.join(__dirname, "style.css"));
   const rtlSectionIdx = cssSource.indexOf("Arabic RTL Layout Mirroring & Mandatory Bidi Technical Isolation");
   assert.ok(rtlSectionIdx > 0, "web/style.css must include scoped Arabic RTL section");
   const rtlTail = cssSource.slice(rtlSectionIdx);
@@ -1077,14 +1078,14 @@ test("fork/alias dynamic rules, context-overflow notice, and .monospaced explici
   const swarmSrc = fs.readFileSync(path.join(__dirname, "js", "swarm.js"), "utf8");
   assert.ok(!swarmSrc.includes('">动态:'), "swarm.js must not leak raw Chinese 动态: label in member cards");
   assert.ok(swarmSrc.includes("const phaseText = swarmBrief.phase ? tr(swarmBrief.phase)"), "swarm.js must translate swarmBrief.phase before joining title");
-  const navSrc = fs.readFileSync(path.join(__dirname, "js", "nav.js"), "utf8");
+  const navSrc = readBundledAsset(path.join(__dirname, "js", "nav.js"));
   assert.ok(navSrc.includes('<bdi dir="ltr">${escapeHtml(m[1])}</bdi>'), "nav.js launchpad must Bidi-isolate leading /command prefixes");
 
   // 5. Built-in Workflow Templates canonical localization (Issue #182) & Voice-call bubble duration rules
   const wfSrc = fs.readFileSync(path.join(__dirname, "js", "workflows.js"), "utf8");
   assert.ok(wfSrc.includes("function localizeWorkflowTemplateField("), "workflows.js must expose localizeWorkflowTemplateField");
   assert.ok(wfSrc.includes("function canonicalizeWorkflowTemplateForSave("), "workflows.js must expose canonicalizeWorkflowTemplateForSave");
-  const chatSrc = fs.readFileSync(path.join(__dirname, "js", "chat.js"), "utf8");
+  const chatSrc = readBundledAsset(path.join(__dirname, "js", "chat.js"));
   assert.ok(chatSrc.includes("function formatWebVoiceDuration("), "chat.js must localize voice-call durations via formatWebVoiceDuration");
   assert.ok(chatSrc.includes('tr("通话摘要")'), "chat.js voice bubble must translate 通话摘要 inside data-i18n-skip");
 
@@ -1146,7 +1147,7 @@ test("fork/alias dynamic rules, context-overflow notice, and .monospaced explici
   assert.ok(chatSrc.includes("findFirstAttachmentHeaderRange(rawText)"), "chat.js merged queue dispatch must split multi-locale attachment headers");
   const subagentsSrc = fs.readFileSync(path.join(__dirname, "js", "subagents.js"), "utf8");
   assert.ok(subagentsSrc.includes('tr("关停子代理失败：")'), "subagents.js must localize kill error prefix");
-  const phase3Src = fs.readFileSync(path.join(__dirname, "js", "phase3.js"), "utf8");
+  const phase3Src = readBundledAsset(path.join(__dirname, "js", "phase3.js"));
   assert.ok(phase3Src.includes('trNarr("🔊 正在播报…")'), "phase3.js narration bar must localize speaking label");
   assert.ok(phase3Src.includes('t("🔊 正在合成语音…")'), "phase3.js narration bar must localize synthesizing label");
 });

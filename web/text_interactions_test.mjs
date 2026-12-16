@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -9,7 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const moduleSrc = fs.readFileSync(path.join(__dirname, "js", "shared", "text_interactions.js"), "utf8");
 const mgyDialogSrc = fs.readFileSync(path.join(__dirname, "js", "shared", "mgy_dialog.js"), "utf8");
 const msgmenuSrc = fs.readFileSync(path.join(__dirname, "js", "msgmenu.js"), "utf8");
-const styleSrc = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+const styleSrc = readBundledAsset(path.join(__dirname, "style.css"));
 
 function makeClassList(initial = []) {
   const set = new Set(initial);

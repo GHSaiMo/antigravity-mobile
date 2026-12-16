@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -9,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const e2eeSource = fs.readFileSync(path.join(__dirname, "js", "e2ee.js"), "utf8");
 const swSource = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
-const mediaSource = fs.readFileSync(path.join(__dirname, "js", "media.js"), "utf8");
+const mediaSource = readBundledAsset(path.join(__dirname, "js", "media.js"));
 const sandboxHtml = fs.readFileSync(path.join(__dirname, "js", "embed_sandbox.html"), "utf8");
 
 function makeE2EESandbox({
@@ -688,13 +689,13 @@ test("phase4.js applies post-upgrade &refresh=1 status and closes leaked remote 
 });
 
 test("chat/nav/actions/msgmenu/core/cockpit/phase3 race & lifecycle hardening guards remain intact", () => {
-  const chatSrc = fs.readFileSync(path.join(__dirname, "js", "chat.js"), "utf8");
-  const navSrc = fs.readFileSync(path.join(__dirname, "js", "nav.js"), "utf8");
+  const chatSrc = readBundledAsset(path.join(__dirname, "js", "chat.js"));
+  const navSrc = readBundledAsset(path.join(__dirname, "js", "nav.js"));
   const actionsSrc = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
   const msgmenuSrc = fs.readFileSync(path.join(__dirname, "js", "msgmenu.js"), "utf8");
   const coreSrc = fs.readFileSync(path.join(__dirname, "js", "core.js"), "utf8");
   const cockpitSrc = fs.readFileSync(path.join(__dirname, "js", "cockpit.js"), "utf8");
-  const phase3Src = fs.readFileSync(path.join(__dirname, "js", "phase3.js"), "utf8");
+  const phase3Src = readBundledAsset(path.join(__dirname, "js", "phase3.js"));
 
   // chat.js: loadChat staleness guard, scheduleRenderMessages cascadeId tag, closeActiveWs streamWsSeq bump, loadEarlierSteps anchor & loading reset, VoiceCallManager _callSeq
   assert.match(chatSrc, /const data = await rpc\("GetCascadeTrajectory", \{ cascadeId \}\);\s*if \(activeCascadeId !== cascadeId\) return;/);
@@ -1018,7 +1019,7 @@ test("SEC-02/SEC-04 hub_devices.js sanitizes tampered localStorage URLs and powe
 });
 
 test("SEC-02/SEC-03/PERF-04 phase3.js blocks sidecar traversal, cross-server MCP host bypass, context flooding, and stale subagent fetch", async () => {
-  const phase3Src = fs.readFileSync(path.join(__dirname, "js", "phase3.js"), "utf8");
+  const phase3Src = readBundledAsset(path.join(__dirname, "js", "phase3.js"));
   const msgListeners = [];
   const fetchCalls = [];
   const postedToFrame = [];

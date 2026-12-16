@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -219,5 +220,51 @@ func TestHandlerNosniffVaryDedupAndAcceptEncodingQValue(t *testing.T) {
 	}
 	if varyCount != 1 {
 		t.Fatalf("expected single Vary: Accept-Encoding token, got %d (%v)", varyCount, wRec.Header().Values("Vary"))
+	}
+}
+
+func TestBundledWebAssetsServeAndValidate(t *testing.T) {
+	h := Handler()
+	targets := []struct {
+		urlPath     string
+		wantCT      string
+		checkSyntax bool
+	}{
+		{"/style.css", "text/css", false},
+		{"/js/chat.js", "javascript", true},
+		{"/js/nav.js", "javascript", true},
+		{"/js/media.js", "javascript", true},
+		{"/js/init.js", "javascript", true},
+		{"/js/phase3.js", "javascript", true},
+	}
+
+	nodeBin, _ := exec.LookPath("node")
+	tmpDir := t.TempDir()
+
+	for _, tc := range targets {
+		rec := get(t, h, tc.urlPath+"?v=1", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s: status=%d, want 200", tc.urlPath, rec.Code)
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.Contains(strings.ToLower(ct), tc.wantCT) {
+			t.Fatalf("GET %s: Content-Type=%q, want containing %q", tc.urlPath, ct, tc.wantCT)
+		}
+		if rec.Body.Len() < 10_000 {
+			t.Fatalf("GET %s: unexpectedly short bundled payload (%d bytes)", tc.urlPath, rec.Body.Len())
+		}
+		gzRec := get(t, h, tc.urlPath+"?v=1", map[string]string{"Accept-Encoding": "gzip"})
+		if gzRec.Code != http.StatusOK || gzRec.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatalf("gzip GET %s: status=%d enc=%q", tc.urlPath, gzRec.Code, gzRec.Header().Get("Content-Encoding"))
+		}
+		if tc.checkSyntax && nodeBin != "" {
+			p := filepath.Join(tmpDir, filepath.Base(tc.urlPath))
+			if err := os.WriteFile(p, rec.Body.Bytes(), 0o600); err != nil {
+				t.Fatalf("write temp %s: %v", tc.urlPath, err)
+			}
+			out, err := exec.Command(nodeBin, "--check", p).CombinedOutput()
+			if err != nil {
+				t.Fatalf("node --check failed for bundled %s: %v\n%s", tc.urlPath, err, string(out))
+			}
+		}
 	}
 }

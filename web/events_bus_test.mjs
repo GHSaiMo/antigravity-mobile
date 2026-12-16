@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -9,7 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const eventsBusSrc = fs.readFileSync(path.join(__dirname, "js/shared/events_bus.js"), "utf8");
 const browserAlertsSrc = fs.readFileSync(path.join(__dirname, "js/shared/browser_alerts.js"), "utf8");
 const phase4Src = fs.readFileSync(path.join(__dirname, "js/phase4.js"), "utf8");
-const initSrc = fs.readFileSync(path.join(__dirname, "js/init.js"), "utf8");
+const initSrc = readBundledAsset(path.join(__dirname, "js/init.js"));
 const cockpitSrc = fs.readFileSync(path.join(__dirname, "js/cockpit.js"), "utf8");
 
 function loadEventsBusFactory() {

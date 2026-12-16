@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -8,7 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
 test("v2.41 MCP App CSP allows wasm-unsafe-eval without unsafe-eval across Web, iOS, and Android", () => {
-  const webMedia = fs.readFileSync(path.join(repoRoot, "web/js/media.js"), "utf8");
+  const webMedia = readBundledAsset(path.join(repoRoot, "web/js/media.js"));
   const iosEmbed = fs.readFileSync(path.join(repoRoot, "ios/Multigravity/Views/AgentEmbedView.swift"), "utf8");
   const androidHelper = fs.readFileSync(
     path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/ui/components/GenerativeUIHtmlHelper.kt"),
@@ -30,12 +31,12 @@ test("v2.41 MCP App CSP allows wasm-unsafe-eval without unsafe-eval across Web, 
 });
 
 test("v2.41 inline widget quote bridge, Swarm stuck status, streaming toolCalls, and plugin updates wiring", () => {
-  const webMedia = fs.readFileSync(path.join(repoRoot, "web/js/media.js"), "utf8");
+  const webMedia = readBundledAsset(path.join(repoRoot, "web/js/media.js"));
   assert.match(webMedia, /mgy:embed-quote-add/);
   assert.match(webMedia, /buildSandboxIframeQuoteBridgeJs/);
   assert.match(webMedia, /window\.Phase3\.addQuote/);
 
-  const webChat = fs.readFileSync(path.join(repoRoot, "web/js/chat.js"), "utf8");
+  const webChat = readBundledAsset(path.join(repoRoot, "web/js/chat.js"));
   assert.match(webChat, /plannerToolCalls/);
   assert.match(webChat, /prefix:\s*"Preparing"/);
 
@@ -43,7 +44,7 @@ test("v2.41 inline widget quote bridge, Swarm stuck status, streaming toolCalls,
   assert.match(webSwarm, /m\.status === "error" \|\| m\.status === "stuck"/);
   assert.match(webSwarm, /st === "error" \|\| st === "stuck"/);
 
-  const webPhase3 = fs.readFileSync(path.join(repoRoot, "web/js/phase3.js"), "utf8");
+  const webPhase3 = readBundledAsset(path.join(repoRoot, "web/js/phase3.js"));
   assert.match(webPhase3, /\/gateway\/plugins\/updates\/dismiss/);
   assert.match(webPhase3, /isUpgrade:\s*true/);
   assert.match(webPhase3, /!hasErr && running && sc\.nextRunAt/);

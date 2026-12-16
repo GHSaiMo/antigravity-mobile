@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import { webcrypto } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -7,7 +8,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const readWeb = (...segs) => fs.readFileSync(path.join(__dirname, ...segs), "utf8");
+const readWeb = (...segs) => readBundledAsset(path.join(__dirname, ...segs));
 
 test("AUDIT-SEC-01: media.js blocks tab/CR/LF protocol-relative URL bypasses, sanitizes icon names, guards prototype lookups, caps markdown recursion, and deduplicates Mermaid renders", async () => {
   const mediaSource = readWeb("js", "media.js");

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -10,7 +11,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const pushChannelsSource = fs.readFileSync(path.join(__dirname, "js/push_channels.js"), "utf8");
 const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-const styleCss = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+const styleCss = readBundledAsset(path.join(__dirname, "style.css"));
 
 function plain(val) {
   return JSON.parse(JSON.stringify(val));
@@ -653,7 +654,7 @@ test("init() defers network fetch when Alerts subpage is hidden on boot", async 
 });
 
 test("mute_app_push_when_external_active toggle is opt-in, hidden by default for legacy gateways, and wired via PushAlertPrefs", () => {
-  const initSource = fs.readFileSync(path.join(__dirname, "js/init.js"), "utf8");
+  const initSource = readBundledAsset(path.join(__dirname, "js/init.js"));
 
   // HTML structure inside #settings-sub-alerts
   const alertsStart = indexHtml.indexOf('id="settings-sub-alerts"');
