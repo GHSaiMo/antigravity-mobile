@@ -2294,6 +2294,7 @@ class MainActivity : ComponentActivity() {
         if (::connectionManager.isInitialized && ::prefs.isInitialized) {
             connectionManager.setAppForeground(true, prefs)
         }
+        com.antigravity.mobile.ui.util.VoiceCallManager.getInstance(applicationContext).onAppForegrounded()
         if (::chatViewModel.isInitialized) {
             val onChatRoute = isChatCurrentlyVisible()
             if (onChatRoute) {
@@ -2351,6 +2352,9 @@ class MainActivity : ComponentActivity() {
         com.antigravity.mobile.data.service.DiagnosticLogStore.markForegroundActive(applicationContext, false)
         if (::connectionManager.isInitialized) {
             connectionManager.setAppForeground(false)
+        }
+        if (!isChangingConfigurations) {
+            com.antigravity.mobile.ui.util.VoiceCallManager.getInstance(applicationContext).onAppBackgrounded()
         }
         if (::chatViewModel.isInitialized && !isChangingConfigurations) {
             val onChatRoute = isChatCurrentlyVisible()

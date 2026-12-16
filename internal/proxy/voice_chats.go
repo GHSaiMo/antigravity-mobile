@@ -861,12 +861,19 @@ func mergeVoiceChatsIntoDetails(details *TrajectoryDetails, chats []upstreamVoic
 // and reports whether the frame carries dialogue/status activity (status, transcript, user speech,
 // or ask_question_progress) so the gateway can wake subscribed cascade streams during an active call.
 func inspectVoiceServerFrame(frame []byte) (cascadeID string, hasDialogueActivity bool) {
+	cascadeID, hasDialogueActivity, _ = inspectVoiceServerFrameEx(frame)
+	return cascadeID, hasDialogueActivity
+}
+
+// inspectVoiceServerFrameEx extends inspectVoiceServerFrame to also report whether the frame
+// carries non-empty upstream voice_audio (field 1) PCM bytes.
+func inspectVoiceServerFrameEx(frame []byte) (cascadeID string, hasDialogueActivity bool, hasAudio bool) {
 	i := 0
 	n := len(frame)
 	for i < n {
 		tag, next := readProtoVarint(frame, i)
 		if next <= i {
-			return cascadeID, hasDialogueActivity
+			return cascadeID, hasDialogueActivity, hasAudio
 		}
 		i = next
 		fieldNum := tag >> 3
@@ -875,27 +882,31 @@ func inspectVoiceServerFrame(frame []byte) (cascadeID string, hasDialogueActivit
 		case 0:
 			_, next = readProtoVarint(frame, i)
 			if next <= i {
-				return cascadeID, hasDialogueActivity
+				return cascadeID, hasDialogueActivity, hasAudio
 			}
 			i = next
 		case 1:
 			if i+8 > n {
-				return cascadeID, hasDialogueActivity
+				return cascadeID, hasDialogueActivity, hasAudio
 			}
 			i += 8
 		case 5:
 			if i+4 > n {
-				return cascadeID, hasDialogueActivity
+				return cascadeID, hasDialogueActivity, hasAudio
 			}
 			i += 4
 		case 2:
 			length, next := readProtoVarint(frame, i)
 			if next <= i || length > uint64(n-next) {
-				return cascadeID, hasDialogueActivity
+				return cascadeID, hasDialogueActivity, hasAudio
 			}
 			sub := frame[next : next+int(length)]
 			i = next + int(length)
 			switch fieldNum {
+			case 1: // voice_audio (24kHz PCM16LE)
+				if len(sub) > 0 {
+					hasAudio = true
+				}
 			case 2: // status (SessionStatus)
 				hasDialogueActivity = true
 				if cid := extractVoiceSessionStatusCascadeID(sub); cid != "" {
@@ -905,10 +916,10 @@ func inspectVoiceServerFrame(frame []byte) (cascadeID string, hasDialogueActivit
 				hasDialogueActivity = true
 			}
 		default:
-			return cascadeID, hasDialogueActivity
+			return cascadeID, hasDialogueActivity, hasAudio
 		}
 	}
-	return cascadeID, hasDialogueActivity
+	return cascadeID, hasDialogueActivity, hasAudio
 }
 
 func extractVoiceSessionStatusCascadeID(sub []byte) string {

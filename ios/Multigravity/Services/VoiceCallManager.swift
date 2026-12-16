@@ -552,6 +552,14 @@ public final class VoiceCallManager {
         case ai
     }
 
+    public struct VoiceTaskReport: Equatable, Sendable {
+        public let eventType: String
+        public let title: String
+        public let summary: String
+        public let stepCount: Int
+        public let cascadeId: String
+    }
+
     public static let supportedSpeeds: [Double] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
     /// 网关在检测到上游 /voice/ws 返回 HTTP 404（例如 agy CLI remote-control serve 模式）时下发的失败码。
     public static let failureReasonRelayDisabled: Int = 100
@@ -602,9 +610,193 @@ public final class VoiceCallManager {
     @ObservationIgnored private var agentSpeakingDecayTask: Task<Void, Never>?
     @ObservationIgnored private var connectionWatchdogTask: Task<Void, Never>?
 
+    // Background grace (~25s without UIBackgroundModes audio), anti-bleed auto-mute,
+    // audio interruption recovery, and gateway fallback task report narration.
+    @ObservationIgnored private var activeModelIdOrEnum: String?
+    @ObservationIgnored private var activeBaseURL: URL?
+    @ObservationIgnored private var isAppInBackground: Bool = false
+    @ObservationIgnored private var autoMutedForBackground: Bool = false
+    @ObservationIgnored private var preBackgroundMicMuted: Bool = false
+    @ObservationIgnored private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    @ObservationIgnored private var pendingResumeContext: (cascadeId: String, modelIdOrEnum: String?, baseURL: URL, suspendedAt: Date)?
+    @ObservationIgnored private var fallbackNarrationPlayer: NarrationAudioPlayer?
+    @ObservationIgnored private var lifecycleObserversInstalled: Bool = false
+
     @ObservationIgnored private let audioQueue = DispatchQueue(label: "com.antigravity.mobile.voice.audio", qos: .userInteractive)
 
-    private init() {}
+    private init() {
+        installLifecycleAndAudioObservers()
+    }
+
+    private func installLifecycleAndAudioObservers() {
+        guard !lifecycleObserversInstalled else { return }
+        lifecycleObserversInstalled = true
+
+        let nc = NotificationCenter.default
+        nc.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleDidEnterBackground()
+            }
+        }
+        nc.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleWillEnterForeground()
+            }
+        }
+        nc.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            let typeVal = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let optionsVal = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt
+            MainActor.assumeIsolated {
+                self?.handleAudioSessionInterruption(typeRaw: typeVal, optionsRaw: optionsVal)
+            }
+        }
+        nc.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            let reasonVal = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            MainActor.assumeIsolated {
+                self?.handleAudioRouteChange(reasonRaw: reasonVal)
+            }
+        }
+    }
+
+    private func handleDidEnterBackground() {
+        guard isInCall else { return }
+        isAppInBackground = true
+        preBackgroundMicMuted = isMicMuted
+        if !isMicMuted {
+            autoMutedForBackground = true
+            isMicMuted = true
+            audioEngine?.inputNode.isVoiceProcessingInputMuted = true
+        } else {
+            autoMutedForBackground = false
+        }
+        beginBackgroundGraceTaskIfNeeded()
+    }
+
+    private func handleWillEnterForeground() {
+        endBackgroundTaskIfNeeded()
+        let wasBg = isAppInBackground
+        isAppInBackground = false
+
+        if isInCall {
+            if wasBg && autoMutedForBackground {
+                isMicMuted = preBackgroundMicMuted
+                audioEngine?.inputNode.isVoiceProcessingInputMuted = isMicMuted
+                autoMutedForBackground = false
+            }
+            if audioEngine?.isRunning != true {
+                recoverAudioEngineAfterInterruption()
+            }
+            return
+        }
+
+        if let resume = pendingResumeContext {
+            pendingResumeContext = nil
+            // Only auto-resume if the user returned within a brief switch (<= 45s after OS background expiration).
+            if Date().timeIntervalSince(resume.suspendedAt) <= 45 {
+                startCall(
+                    cascadeId: resume.cascadeId,
+                    modelIdOrEnum: resume.modelIdOrEnum,
+                    baseURL: resume.baseURL
+                )
+            }
+        }
+    }
+
+    private func beginBackgroundGraceTaskIfNeeded() {
+        guard backgroundTaskID == .invalid else { return }
+        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "MultigravityVoiceCallGrace") { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.isInCall, let url = self.activeBaseURL {
+                    self.pendingResumeContext = (
+                        cascadeId: self.activeCascadeId,
+                        modelIdOrEnum: self.activeModelIdOrEnum,
+                        baseURL: url,
+                        suspendedAt: Date()
+                    )
+                    self.endCall(preserveFailure: false, keepPendingResume: true)
+                }
+                self.endBackgroundTaskIfNeeded()
+            }
+        }
+    }
+
+    private func endBackgroundTaskIfNeeded() {
+        guard backgroundTaskID != .invalid else { return }
+        let id = backgroundTaskID
+        backgroundTaskID = .invalid
+        UIApplication.shared.endBackgroundTask(id)
+    }
+
+    private func handleAudioSessionInterruption(typeRaw: UInt?, optionsRaw: UInt?) {
+        guard isInCall, let typeRaw, let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
+        switch type {
+        case .began:
+            playerNode?.pause()
+            audioEngine?.inputNode.isVoiceProcessingInputMuted = true
+        case .ended:
+            if !isAppInBackground {
+                recoverAudioEngineAfterInterruption()
+            }
+        @unknown default:
+            break
+        }
+    }
+
+    private func handleAudioRouteChange(reasonRaw: UInt?) {
+        guard isInCall, let reasonRaw, let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw) else { return }
+        switch reason {
+        case .newDeviceAvailable, .oldDeviceUnavailable, .categoryChange:
+            if !isAppInBackground && audioEngine?.isRunning != true {
+                recoverAudioEngineAfterInterruption()
+            }
+        default:
+            break
+        }
+    }
+
+    private func recoverAudioEngineAfterInterruption() {
+        guard isInCall else { return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(
+                .playAndRecord,
+                mode: .voiceChat,
+                options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP]
+            )
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+            if let engine = audioEngine {
+                if !engine.isRunning {
+                    engine.prepare()
+                    try engine.start()
+                }
+                engine.inputNode.isVoiceProcessingInputMuted = isMicMuted
+                if let player = playerNode, !player.isPlaying {
+                    player.play()
+                }
+            } else {
+                try setupAudioEngine()
+            }
+        } catch {
+            print("[VoiceCall] Audio recovery after interruption failed: \(error)")
+        }
+    }
 
     // MARK: - Public Controls
 
@@ -632,6 +824,14 @@ public final class VoiceCallManager {
         isSocketReady = false
         lastFailureReasonCode = 0
         activeCascadeId = cascadeId
+        activeModelIdOrEnum = modelIdOrEnum
+        activeBaseURL = serverURL
+        pendingResumeContext = nil
+        isAppInBackground = (UIApplication.shared.applicationState == .background)
+        autoMutedForBackground = false
+        preBackgroundMicMuted = false
+        fallbackNarrationPlayer?.stop()
+        endBackgroundTaskIfNeeded()
         isInCall = true
         UIApplication.shared.isIdleTimerDisabled = true
         callState = .connecting
@@ -673,12 +873,24 @@ public final class VoiceCallManager {
     }
 
     public func endCall(preserveFailure: Bool = false) {
+        endCall(preserveFailure: preserveFailure, keepPendingResume: false)
+    }
+
+    private func endCall(preserveFailure: Bool, keepPendingResume: Bool) {
         let wasInCall = isInCall
         UIApplication.shared.isIdleTimerDisabled = false
         isIntentionallyClosed = true
         socketGeneration &+= 1
         playbackGeneration &+= 1
         isSocketReady = false
+        isAppInBackground = false
+        autoMutedForBackground = false
+        preBackgroundMicMuted = false
+        if !keepPendingResume {
+            pendingResumeContext = nil
+        }
+        fallbackNarrationPlayer?.stop()
+        endBackgroundTaskIfNeeded()
 
         jitterFlushTask?.cancel()
         jitterFlushTask = nil
@@ -749,6 +961,7 @@ public final class VoiceCallManager {
 
     public func toggleMicMute() {
         isMicMuted.toggle()
+        autoMutedForBackground = false
         audioEngine?.inputNode.isVoiceProcessingInputMuted = isMicMuted
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
@@ -756,6 +969,9 @@ public final class VoiceCallManager {
     public func toggleSpeakerMute() {
         isSpeakerMuted.toggle()
         playerNode?.volume = isSpeakerMuted ? 0.0 : 1.0
+        if isSpeakerMuted {
+            fallbackNarrationPlayer?.stop()
+        }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
@@ -1438,6 +1654,9 @@ public final class VoiceCallManager {
 
                 switch fieldNumber {
                 case 1: // voice_audio (24kHz PCM16LE)
+                    if fallbackNarrationPlayer?.isPlaying == true {
+                        fallbackNarrationPlayer?.stop()
+                    }
                     enqueuePCM24k(subSlice)
                 case 2: // status (SessionStatus)
                     handleSessionStatus(subSlice)
@@ -1453,6 +1672,8 @@ public final class VoiceCallManager {
                     clearPlaybackQueue()
                 case 11: // ask_question_progress (Antigravity 2.31+)
                     NotificationCenter.default.post(name: .voiceAskQuestionProgress, object: nil, userInfo: ["data": subSlice])
+                case 15: // gateway-originated VoiceTaskReport fallback
+                    handleVoiceTaskReport(subSlice)
                 default:
                     break
                 }
@@ -1531,6 +1752,120 @@ public final class VoiceCallManager {
         default:
             break
         }
+    }
+
+    private func handleVoiceTaskReport(_ data: Data) {
+        guard isInCall, !isSpeakerMuted, !isAgentSpeaking else { return }
+        let report = Self.decodeVoiceTaskReport(data)
+        let spoken = Self.formatVoiceTaskReportSpeech(report)
+        guard !spoken.isEmpty else { return }
+
+        updateLiveTranscript(text: spoken, role: .ai)
+        isAgentSpeaking = true
+        let gen = socketGeneration
+        let player = fallbackNarrationPlayer ?? {
+            let p = NarrationAudioPlayer()
+            fallbackNarrationPlayer = p
+            return p
+        }()
+        player.play(
+            text: spoken,
+            baseURL: activeBaseURL,
+            duckOthers: true,
+            preserveVoiceSession: true
+        ) { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.socketGeneration == gen else { return }
+                if self.pendingPlaybackBuffers == 0 {
+                    self.isAgentSpeaking = false
+                }
+            }
+        }
+    }
+
+    public static func decodeVoiceTaskReport(_ data: Data) -> VoiceTaskReport {
+        let bytes = [UInt8](data)
+        var offset = 0
+        var eventType = ""
+        var title = ""
+        var summary = ""
+        var stepCount = 0
+        var cascadeId = ""
+
+        while offset < bytes.count {
+            guard let tag = readVarint(bytes, offset: &offset) else { break }
+            let field = Int(tag >> 3)
+            let wt = Int(tag & 0x07)
+            switch wt {
+            case 0:
+                if let v = readVarint(bytes, offset: &offset), field == 4 {
+                    stepCount = Int(truncatingIfNeeded: v)
+                }
+            case 1:
+                guard bytes.count - offset >= 8 else {
+                    return VoiceTaskReport(eventType: eventType, title: title, summary: summary, stepCount: stepCount, cascadeId: cascadeId)
+                }
+                offset += 8
+            case 5:
+                guard bytes.count - offset >= 4 else {
+                    return VoiceTaskReport(eventType: eventType, title: title, summary: summary, stepCount: stepCount, cascadeId: cascadeId)
+                }
+                offset += 4
+            case 2:
+                guard let lenU64 = readVarint(bytes, offset: &offset),
+                      let len = Int(exactly: lenU64),
+                      len >= 0,
+                      len <= bytes.count - offset else {
+                    return VoiceTaskReport(eventType: eventType, title: title, summary: summary, stepCount: stepCount, cascadeId: cascadeId)
+                }
+                let str = String(data: Data(bytes[offset..<(offset + len)]), encoding: .utf8) ?? ""
+                offset += len
+                switch field {
+                case 1: eventType = str
+                case 2: title = str
+                case 3: summary = str
+                case 5: cascadeId = str
+                default: break
+                }
+            default:
+                return VoiceTaskReport(eventType: eventType, title: title, summary: summary, stepCount: stepCount, cascadeId: cascadeId)
+            }
+        }
+        return VoiceTaskReport(
+            eventType: eventType,
+            title: title,
+            summary: summary,
+            stepCount: stepCount,
+            cascadeId: cascadeId
+        )
+    }
+
+    public static func formatVoiceTaskReportSpeech(_ report: VoiceTaskReport) -> String {
+        let lead: String
+        switch report.eventType.lowercased() {
+        case "completed":
+            lead = String(localized: "任务已完成")
+        case "failed":
+            lead = String(localized: "执行失败")
+        case "action":
+            lead = String(localized: "需要用户审批")
+        case "proceed":
+            lead = String(localized: "方案已就绪，请审批")
+        default:
+            return ""
+        }
+        let cleanTitle = report.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSummary = report.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isCJK = (AppUILanguage.current == .zhHans || AppUILanguage.current == .zhHant || AppUILanguage.current == .ja)
+        let sep = isCJK ? "，" : ". "
+        var parts = [lead]
+        if !cleanTitle.isEmpty && !cleanSummary.localizedCaseInsensitiveContains(cleanTitle) {
+            parts.append(cleanTitle)
+        }
+        if !cleanSummary.isEmpty {
+            parts.append(cleanSummary)
+        }
+        return parts.joined(separator: sep)
     }
 
     private static func extractFirstStringField(_ data: Data) -> String? {

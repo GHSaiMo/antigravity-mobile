@@ -3,13 +3,18 @@ package com.antigravity.mobile.ui.util
 import com.antigravity.mobile.ui.util.loc
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.synthesizeNarrationAudio
@@ -453,14 +458,23 @@ class AudioDictationManager(private val apiClient: ApiClient) {
     }
 }
 
-class NarrationAudioPlayer(private val context: Context, private val apiClient: ApiClient) {
+class NarrationAudioPlayer(private val context: Context, private val apiClient: ApiClient?) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var mediaPlayer: MediaPlayer? = null
     private var currentTempFile: File? = null
     private var tts: TextToSpeech? = null
     private var playJob: Job? = null
+    private var duckFocusRequest: AudioFocusRequest? = null
+    private var activeOnFinished: (() -> Unit)? = null
     @Volatile private var playGeneration: Long = 0L
+
+    private val assistantAttributes: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
 
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
@@ -468,15 +482,27 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
     private val _statusLabel = MutableStateFlow("")
     val statusLabel: StateFlow<String> = _statusLabel.asStateFlow()
 
-    fun play(text: String) {
+    fun play(text: String, duckOthers: Boolean = false, onFinished: (() -> Unit)? = null) {
         val cleaned = text.trim()
-        if (cleaned.isEmpty()) return
+        if (cleaned.isEmpty()) {
+            onFinished?.invoke()
+            return
+        }
         stop()
         val gen = ++playGeneration
+        activeOnFinished = onFinished
         _isPlaying.value = true
         _statusLabel.value = "正在合成语音…".loc
+        if (duckOthers) {
+            requestDuckAudioFocus()
+        }
         playJob = scope.launch {
-            val res = apiClient.synthesizeNarrationAudio(cleaned)
+            val client = apiClient
+            val res = if (client != null) {
+                client.synthesizeNarrationAudio(cleaned)
+            } else {
+                Result.failure(IllegalStateException("No ApiClient"))
+            }
             if (gen != playGeneration) return@launch
             res.onSuccess { bytes ->
                 var tmpFile: File? = null
@@ -488,6 +514,9 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
                         try {
                             file.writeBytes(bytes)
                             player = MediaPlayer().apply {
+                                if (duckOthers) {
+                                    setAudioAttributes(assistantAttributes)
+                                }
                                 setDataSource(file.absolutePath)
                                 prepare()
                             }
@@ -517,7 +546,7 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
                     mp.setOnErrorListener { _, _, _ ->
                         if (gen == playGeneration) {
                             releaseMediaOnly()
-                            speakWithSystemTts(cleaned, gen)
+                            speakWithSystemTts(cleaned, gen, duckOthers)
                         }
                         true
                     }
@@ -539,14 +568,48 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
                         withContext(NonCancellable + Dispatchers.IO) { runCatching { orphanFile.delete() } }
                     }
                     if (gen == playGeneration) {
-                        speakWithSystemTts(cleaned, gen)
+                        speakWithSystemTts(cleaned, gen, duckOthers)
                     }
                 }
             }.onFailure {
                 if (gen == playGeneration) {
-                    speakWithSystemTts(cleaned, gen)
+                    speakWithSystemTts(cleaned, gen, duckOthers)
                 }
             }
+        }
+    }
+
+    private fun requestDuckAudioFocus() {
+        val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        abandonDuckAudioFocus()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(assistantAttributes)
+                    .setAcceptsDelayedFocusGain(false)
+                    .setWillPauseWhenDucked(false)
+                    .build()
+                am.requestAudioFocus(req)
+                duckFocusRequest = req
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun abandonDuckAudioFocus() {
+        val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                duckFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+                duckFocusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(null)
+            }
+        } catch (_: Exception) {
+            duckFocusRequest = null
         }
     }
 
@@ -566,7 +629,7 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
         }
     }
 
-    private fun speakWithSystemTts(text: String, expectedGen: Long) {
+    private fun speakWithSystemTts(text: String, expectedGen: Long, duckOthers: Boolean = false) {
         if (expectedGen != playGeneration) return
         _statusLabel.value = "系统朗读中".loc
         var engine: TextToSpeech? = null
@@ -577,6 +640,28 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
                 return@TextToSpeech
             }
             if (status == TextToSpeech.SUCCESS) {
+                if (duckOthers) {
+                    runCatching { engine?.setAudioAttributes(assistantAttributes) }
+                }
+                engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) = Unit
+                    override fun onDone(utteranceId: String?) {
+                        scope.launch {
+                            if (expectedGen == playGeneration) stop()
+                        }
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        scope.launch {
+                            if (expectedGen == playGeneration) stop()
+                        }
+                    }
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        scope.launch {
+                            if (expectedGen == playGeneration) stop()
+                        }
+                    }
+                })
                 engine?.language = when (L10n.currentLang) {
                     L10n.AppLang.ZH -> Locale.SIMPLIFIED_CHINESE
                     L10n.AppLang.ZH_HANT -> Locale.TRADITIONAL_CHINESE
@@ -599,9 +684,11 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
                     L10n.AppLang.MS -> Locale.forLanguageTag("ms-MY")
                     L10n.AppLang.EN -> Locale.US
                 }
-                engine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "narration")
+                engine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "narration_$expectedGen")
             } else {
-                stop()
+                scope.launch {
+                    if (expectedGen == playGeneration) stop()
+                }
             }
         }
         tts = engine
@@ -617,8 +704,12 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
             tts?.shutdown()
         } catch (_: Exception) {}
         tts = null
+        abandonDuckAudioFocus()
         _isPlaying.value = false
         _statusLabel.value = ""
+        val cb = activeOnFinished
+        activeOnFinished = null
+        cb?.invoke()
     }
 
     fun dispose() {

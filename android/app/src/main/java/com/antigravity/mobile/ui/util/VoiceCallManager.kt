@@ -19,10 +19,12 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.CloudflareOptimizedDns
 import com.antigravity.mobile.data.service.E2eeWebSocketHelper
 import com.antigravity.mobile.data.service.LanCleartextSecurityInterceptor
 import com.antigravity.mobile.data.service.PreferencesManager
+import com.antigravity.mobile.data.service.VoiceCallForegroundService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,6 +66,20 @@ enum class VoiceTranscriptRole {
     USER,
     AI
 }
+
+enum class VoiceAudioMode {
+    FOREGROUND_CALL,
+    BACKGROUND_STANDBY,
+    BACKGROUND_SPEAKING
+}
+
+data class VoiceTaskReport(
+    val eventType: String = "",
+    val title: String = "",
+    val summary: String = "",
+    val stepCount: Int = 0,
+    val cascadeId: String = ""
+)
 
 data class VoiceFailureEvent(
     val reasonCode: Int = 0,
@@ -121,6 +137,70 @@ class VoiceCallManager(private val context: Context) {
                 }
             }
             return null
+        }
+
+        internal fun decodeVoiceTaskReport(bytes: ByteArray): VoiceTaskReport {
+            val idx = intArrayOf(0)
+            var eventType = ""
+            var title = ""
+            var summary = ""
+            var stepCount = 0
+            var cascadeId = ""
+            while (idx[0] < bytes.size) {
+                val tag = readVarint(bytes, idx) ?: break
+                val field = (tag ushr 3).toInt()
+                val wt = (tag and 0x07L).toInt()
+                when (wt) {
+                    0 -> {
+                        val v = readVarint(bytes, idx)?.toInt() ?: break
+                        if (field == 4) stepCount = v
+                    }
+                    1 -> idx[0] += 8
+                    5 -> idx[0] += 4
+                    2 -> {
+                        val rawLen = readVarint(bytes, idx) ?: break
+                        if (rawLen < 0L || rawLen > (bytes.size - idx[0]).toLong()) break
+                        val len = rawLen.toInt()
+                        val str = bytes.copyOfRange(idx[0], idx[0] + len).toString(Charsets.UTF_8)
+                        idx[0] += len
+                        when (field) {
+                            1 -> eventType = str
+                            2 -> title = str
+                            3 -> summary = str
+                            5 -> cascadeId = str
+                        }
+                    }
+                    else -> break
+                }
+            }
+            return VoiceTaskReport(
+                eventType = eventType,
+                title = title,
+                summary = summary,
+                stepCount = stepCount,
+                cascadeId = cascadeId
+            )
+        }
+
+        internal fun formatVoiceTaskReportSpeech(report: VoiceTaskReport): String {
+            val lead = when (report.eventType.lowercase()) {
+                "completed" -> "任务已完成".loc
+                "failed" -> "执行失败".loc
+                "action" -> "需要用户审批".loc
+                "proceed" -> "方案已就绪，请审批".loc
+                else -> return ""
+            }
+            val cleanTitle = report.title.trim()
+            val cleanSummary = report.summary.trim()
+            val sep = if (L10n.isChinese) "，" else ". "
+            val parts = mutableListOf(lead)
+            if (cleanTitle.isNotEmpty() && !cleanSummary.contains(cleanTitle, ignoreCase = true)) {
+                parts.add(cleanTitle)
+            }
+            if (cleanSummary.isNotEmpty()) {
+                parts.add(cleanSummary)
+            }
+            return parts.joinToString(sep)
         }
 
         /** 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前语言选择 zh / en / ja，三端保持一致）。 */
@@ -836,7 +916,21 @@ class VoiceCallManager(private val context: Context) {
     private var audioPipelineActive = false
     @Volatile
     private var hasAudioFocus = false
+    @Volatile
+    private var hasDuckAudioFocus = false
+    @Volatile
+    private var isAppBackgrounded = false
+    @Volatile
+    private var audioMode = VoiceAudioMode.FOREGROUND_CALL
+    @Volatile
+    private var autoMutedForBackground = false
+    @Volatile
+    private var preBackgroundMicMuted = false
+    private var audioTrackUsesAssistant = false
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var duckAudioFocusRequest: AudioFocusRequest? = null
+    private var duckReleaseJob: Job? = null
+    private var fallbackNarrationPlayer: NarrationAudioPlayer? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioTrackLock = Any()
@@ -849,11 +943,18 @@ class VoiceCallManager(private val context: Context) {
             .build()
     }
 
+    private val assistantAudioAttributes: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
+
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasAudioFocus = true
-                if (audioPipelineActive && _isInCall.value) {
+                if (audioPipelineActive && _isInCall.value && !isAppBackgrounded) {
                     ioScope.launch { restoreActiveAudioState() }
                 }
             }
@@ -918,6 +1019,13 @@ class VoiceCallManager(private val context: Context) {
         _isAgentSpeaking.value = false
         _liveTranscriptText.value = ""
         _soundLevels.value = List(18) { 0.12f }
+        isAppBackgrounded = false
+        audioMode = VoiceAudioMode.FOREGROUND_CALL
+        autoMutedForBackground = false
+        preBackgroundMicMuted = false
+        duckReleaseJob?.cancel()
+        duckReleaseJob = null
+        fallbackNarrationPlayer?.stop()
 
         synchronized(jitterLock) {
             jitterFlushJob?.cancel()
@@ -934,6 +1042,7 @@ class VoiceCallManager(private val context: Context) {
             return false
         }
 
+        syncForegroundServiceNotification()
         connectWebSocket(baseUrl, cascadeId, modelIdOrEnum, deviceToken, callGen = gen)
         startDurationTimer()
         return true
@@ -966,8 +1075,15 @@ class VoiceCallManager(private val context: Context) {
         transcriptClearJob = null
         agentSpeakingDecayJob?.cancel()
         agentSpeakingDecayJob = null
+        duckReleaseJob?.cancel()
+        duckReleaseJob = null
         micCaptureJob?.cancel()
         micCaptureJob = null
+        fallbackNarrationPlayer?.stop()
+        isAppBackgrounded = false
+        audioMode = VoiceAudioMode.FOREGROUND_CALL
+        autoMutedForBackground = false
+        preBackgroundMicMuted = false
 
         try {
             webSocket?.close(1000, "User hang up")
@@ -981,6 +1097,7 @@ class VoiceCallManager(private val context: Context) {
         val endedDurSec = _durationSeconds.value.coerceAtLeast(1)
 
         teardownAudioPipeline()
+        VoiceCallForegroundService.stop(context)
 
         _isInCall.value = false
         _isAgentSpeaking.value = false
@@ -1023,6 +1140,8 @@ class VoiceCallManager(private val context: Context) {
     /** Releases owned coroutines and active call resources for non-singleton instances. */
     fun release() {
         endCall()
+        fallbackNarrationPlayer?.dispose()
+        fallbackNarrationPlayer = null
         onCascadeBound = null
         scope.cancel()
         ioScope.cancel()
@@ -1031,7 +1150,19 @@ class VoiceCallManager(private val context: Context) {
     }
 
     fun toggleMicMute() {
-        _isMicMuted.value = !_isMicMuted.value
+        val nextMuted = !_isMicMuted.value
+        _isMicMuted.value = nextMuted
+        autoMutedForBackground = false
+        if (isAppBackgrounded && audioPipelineActive && _isInCall.value) {
+            ioScope.launch {
+                if (nextMuted) {
+                    synchronized(audioRecordLock) { releaseAudioRecordLocked() }
+                } else {
+                    recreateAudioRecord()
+                }
+            }
+        }
+        syncForegroundServiceNotification()
     }
 
     fun toggleSpeakerMute() {
@@ -1042,17 +1173,70 @@ class VoiceCallManager(private val context: Context) {
                 audioTrack?.setVolume(if (next) 0f else 1f)
             } catch (_: Exception) {}
         }
+        if (next) {
+            fallbackNarrationPlayer?.stop()
+        }
+    }
+
+    fun isBackgroundStandbyActive(): Boolean = isAppBackgrounded && _isInCall.value
+
+    /**
+     * 应用切入后台（如切换至抖音等影音 App）时调用：
+     * 1. 自动静音麦克风（记住用户原静音态），物理停采 AudioRecord 彻底防外放窜音；
+     * 2. 释放通讯音频焦点并切回 MODE_NORMAL，让视频/蓝牙 A2DP 恢复完整音质；
+     * 3. 通过 direct 变体前台服务保持 /voice/ws 长连，待 AI 汇报时再短时压低混音播报。
+     */
+    fun onAppBackgrounded() {
+        if (!_isInCall.value || !audioPipelineActive) return
+        if (isAppBackgrounded) return
+        isAppBackgrounded = true
+        preBackgroundMicMuted = _isMicMuted.value
+        if (!_isMicMuted.value) {
+            autoMutedForBackground = true
+            _isMicMuted.value = true
+        } else {
+            autoMutedForBackground = false
+        }
+        ioScope.launch {
+            enterBackgroundStandbyAudio()
+        }
+        syncForegroundServiceNotification()
     }
 
     /**
-     * 应用从后台/其他媒体 App（如 YouTube）切回前台时调用：
-     * 重新申请语音焦点、恢复 MODE_IN_COMMUNICATION 与首选外放/耳机路由，并重建失效的音轨/录音器。
+     * 应用从后台/其他媒体 App（如抖音、YouTube）切回前台时调用：
+     * 自动恢复退后台前的麦克风状态，重新申请语音焦点、恢复 MODE_IN_COMMUNICATION 与首选外放/耳机路由。
      */
-    fun onForegroundResumed() {
+    fun onAppForegrounded() {
         if (!_isInCall.value || !audioPipelineActive) return
+        val wasBg = isAppBackgrounded
+        isAppBackgrounded = false
+        if (wasBg && autoMutedForBackground) {
+            _isMicMuted.value = preBackgroundMicMuted
+            autoMutedForBackground = false
+        }
+        duckReleaseJob?.cancel()
+        duckReleaseJob = null
         ioScope.launch {
             restoreActiveAudioState()
         }
+        syncForegroundServiceNotification()
+    }
+
+    /** Alias preserved for legacy callers (e.g. ChatScreen lifecycle observer). */
+    fun onForegroundResumed() {
+        onAppForegrounded()
+    }
+
+    private fun syncForegroundServiceNotification() {
+        if (!_isInCall.value) return
+        VoiceCallForegroundService.startOrUpdate(
+            context = context,
+            cascadeId = activeCascadeId,
+            isMicMuted = _isMicMuted.value,
+            isBackgroundStandby = isAppBackgrounded,
+            isAgentSpeaking = _isAgentSpeaking.value
+        )
     }
 
     fun cyclePlaybackSpeed() {
@@ -1100,6 +1284,81 @@ class VoiceCallManager(private val context: Context) {
         } catch (_: Exception) {}
     }
 
+    private fun requestDuckAudioFocus(audioManager: AudioManager) {
+        if (hasDuckAudioFocus && duckAudioFocusRequest != null) return
+        try {
+            duckAudioFocusRequest?.let { existing ->
+                try {
+                    audioManager.abandonAudioFocusRequest(existing)
+                } catch (_: Exception) {}
+            }
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(assistantAudioAttributes)
+                .setAcceptsDelayedFocusGain(false)
+                .setWillPauseWhenDucked(false)
+                .build()
+            val result = audioManager.requestAudioFocus(req)
+            duckAudioFocusRequest = req
+            hasDuckAudioFocus = (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        } catch (e: Exception) {
+            Log.w("VoiceCallManager", "Duck AudioFocus request failed: ${e.message}")
+        }
+    }
+
+    private fun abandonDuckAudioFocus(audioManager: AudioManager) {
+        val req = duckAudioFocusRequest ?: return
+        duckAudioFocusRequest = null
+        hasDuckAudioFocus = false
+        try {
+            audioManager.abandonAudioFocusRequest(req)
+        } catch (_: Exception) {}
+    }
+
+    private fun enterBackgroundStandbyAudio() {
+        if (!audioPipelineActive || !_isInCall.value || !isAppBackgrounded) return
+        audioMode = VoiceAudioMode.BACKGROUND_STANDBY
+        synchronized(audioRecordLock) {
+            releaseAudioRecordLocked()
+        }
+        synchronized(audioTrackLock) {
+            releaseAudioTrackLocked()
+        }
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audioManager.clearCommunicationDevice()
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.isSpeakerphoneOn = false
+            }
+        } catch (_: Exception) {}
+        try {
+            audioManager.mode = AudioManager.MODE_NORMAL
+        } catch (_: Exception) {}
+        abandonVoiceAudioFocus(audioManager)
+        abandonDuckAudioFocus(audioManager)
+    }
+
+    private fun scheduleDuckRelease(callGen: Long) {
+        duckReleaseJob?.cancel()
+        duckReleaseJob = ioScope.launch {
+            delay(1_500L)
+            if (callGen != callGeneration || !audioPipelineActive || !_isInCall.value || !isAppBackgrounded) return@launch
+            if (fallbackNarrationPlayer?.isPlaying?.value == true) return@launch
+            audioMode = VoiceAudioMode.BACKGROUND_STANDBY
+            synchronized(audioTrackLock) {
+                if (audioTrackUsesAssistant) {
+                    releaseAudioTrackLocked()
+                }
+            }
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            if (am != null) {
+                abandonDuckAudioFocus(am)
+            }
+            syncForegroundServiceNotification()
+        }
+    }
+
     private fun applyPreferredAudioRoute(audioManager: AudioManager, track: AudioTrack?) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -1140,7 +1399,7 @@ class VoiceCallManager(private val context: Context) {
         }
         val callback = object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
-                if (!audioPipelineActive || !_isInCall.value || !hasAudioFocus) return
+                if (!audioPipelineActive || !_isInCall.value || !hasAudioFocus || isAppBackgrounded) return
                 if (addedDevices.any { it.isSink }) {
                     synchronized(audioTrackLock) {
                         applyPreferredAudioRoute(audioManager, audioTrack)
@@ -1149,7 +1408,7 @@ class VoiceCallManager(private val context: Context) {
             }
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
-                if (!audioPipelineActive || !_isInCall.value || !hasAudioFocus) return
+                if (!audioPipelineActive || !_isInCall.value || !hasAudioFocus || isAppBackgrounded) return
                 if (removedDevices.any { it.isSink }) {
                     synchronized(audioTrackLock) {
                         applyPreferredAudioRoute(audioManager, audioTrack)
@@ -1236,7 +1495,10 @@ class VoiceCallManager(private val context: Context) {
         }
     }
 
-    private fun createAndStartAudioTrackLocked(audioManager: AudioManager?): AudioTrack {
+    private fun createAndStartAudioTrackLocked(
+        audioManager: AudioManager?,
+        useAssistantAttrs: Boolean = false
+    ): AudioTrack {
         releaseAudioTrackLocked()
         val minOutBuf = AudioTrack.getMinBufferSize(
             PLAYBACK_SAMPLE_RATE,
@@ -1244,8 +1506,9 @@ class VoiceCallManager(private val context: Context) {
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(PLAYBACK_SAMPLE_RATE * 2 / 2) // 500ms headroom for jitter tolerance
 
+        val attrs = if (useAssistantAttrs) assistantAudioAttributes else voiceAudioAttributes
         val track = AudioTrack.Builder()
-            .setAudioAttributes(voiceAudioAttributes)
+            .setAudioAttributes(attrs)
             .setAudioFormat(
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -1257,12 +1520,13 @@ class VoiceCallManager(private val context: Context) {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 
-        if (audioManager != null) {
+        if (!useAssistantAttrs && audioManager != null) {
             applyPreferredAudioRoute(audioManager, track)
         }
         track.setVolume(if (_isSpeakerMuted.value) 0f else 1f)
         track.play()
         audioTrack = track
+        audioTrackUsesAssistant = useAssistantAttrs
         return track
     }
 
@@ -1273,6 +1537,7 @@ class VoiceCallManager(private val context: Context) {
             audioTrack?.release()
         } catch (_: Exception) {}
         audioTrack = null
+        audioTrackUsesAssistant = false
     }
 
     private fun recreateAudioRecord() {
@@ -1288,8 +1553,10 @@ class VoiceCallManager(private val context: Context) {
     }
 
     private fun restoreActiveAudioState() {
-        if (!audioPipelineActive || !_isInCall.value) return
+        if (!audioPipelineActive || !_isInCall.value || isAppBackgrounded) return
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        audioMode = VoiceAudioMode.FOREGROUND_CALL
+        abandonDuckAudioFocus(audioManager)
         requestVoiceAudioFocus(audioManager)
         try {
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
@@ -1297,11 +1564,11 @@ class VoiceCallManager(private val context: Context) {
             Log.w("VoiceCallManager", "Failed to restore MODE_IN_COMMUNICATION: ${e.message}")
         }
         synchronized(audioTrackLock) {
-            if (!audioPipelineActive || !_isInCall.value) return@synchronized
+            if (!audioPipelineActive || !_isInCall.value || isAppBackgrounded) return@synchronized
             val track = audioTrack
-            if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
+            if (track == null || track.state != AudioTrack.STATE_INITIALIZED || audioTrackUsesAssistant) {
                 try {
-                    createAndStartAudioTrackLocked(audioManager)
+                    createAndStartAudioTrackLocked(audioManager, useAssistantAttrs = false)
                 } catch (e: Exception) {
                     Log.w("VoiceCallManager", "AudioTrack restore failed: ${e.message}")
                 }
@@ -1315,7 +1582,7 @@ class VoiceCallManager(private val context: Context) {
                 } catch (e: Exception) {
                     Log.w("VoiceCallManager", "AudioTrack resume failed, recreating: ${e.message}")
                     try {
-                        createAndStartAudioTrackLocked(audioManager)
+                        createAndStartAudioTrackLocked(audioManager, useAssistantAttrs = false)
                     } catch (_: Exception) {}
                 }
             }
@@ -1326,7 +1593,7 @@ class VoiceCallManager(private val context: Context) {
                 rec.state != AudioRecord.STATE_INITIALIZED ||
                 rec.recordingState != AudioRecord.RECORDSTATE_RECORDING
         }
-        if (needRecordRecovery) {
+        if (needRecordRecovery && !isAppBackgrounded) {
             recreateAudioRecord()
         }
     }
@@ -1374,6 +1641,21 @@ class VoiceCallManager(private val context: Context) {
             val silenceBuf = ByteArray(CHUNK_BYTES)
             var consecutiveErrors = 0
             while (isActive && _isInCall.value && audioPipelineActive) {
+                // In background standby with mic muted, keep hardware AudioRecord released so external
+                // video/media playback never bleeds into the microphone or drops Bluetooth A2DP, while
+                // keeping the upstream /voice/ws cadence alive with 40ms zero PCM frames.
+                if (isAppBackgrounded && _isMicMuted.value) {
+                    if (!_isAgentSpeaking.value) {
+                        pushSoundLevel(0.10f)
+                    }
+                    if (isSocketReady) {
+                        val protoFrame = encodeMicAudioFrame(silenceBuf)
+                        webSocket?.send(protoFrame.toByteString())
+                    }
+                    delay(40)
+                    continue
+                }
+
                 val managed = synchronized(audioRecordLock) {
                     val m = managedAudioRecord
                     if (m != null && !m.releasePending && !m.released && m.record.state == AudioRecord.STATE_INITIALIZED) {
@@ -1385,7 +1667,7 @@ class VoiceCallManager(private val context: Context) {
                 }
                 if (managed == null) {
                     delay(150)
-                    if (isActive && _isInCall.value && audioPipelineActive) {
+                    if (isActive && _isInCall.value && audioPipelineActive && (!isAppBackgrounded || !_isMicMuted.value)) {
                         recreateAudioRecord()
                     }
                     continue
@@ -1428,7 +1710,7 @@ class VoiceCallManager(private val context: Context) {
                 if (fatalReadError) {
                     consecutiveErrors++
                     delay((150L * consecutiveErrors).coerceAtMost(1000L))
-                    if (isActive && _isInCall.value && audioPipelineActive) {
+                    if (isActive && _isInCall.value && audioPipelineActive && (!isAppBackgrounded || !_isMicMuted.value)) {
                         recreateAudioRecord()
                     }
                     continue
@@ -1487,6 +1769,7 @@ class VoiceCallManager(private val context: Context) {
                 audioManager.mode = AudioManager.MODE_NORMAL
             } catch (_: Exception) {}
             abandonVoiceAudioFocus(audioManager)
+            abandonDuckAudioFocus(audioManager)
         }
     }
 
@@ -1601,8 +1884,15 @@ class VoiceCallManager(private val context: Context) {
     private fun enqueuePcm24k(pcmBytes: ByteArray) {
         if (pcmBytes.isEmpty()) return
         val gen = callGeneration
+        if (fallbackNarrationPlayer?.isPlaying?.value == true) {
+            scope.launch { fallbackNarrationPlayer?.stop() }
+        }
         val level = computePcm16Rms(pcmBytes, gain = 4.5f).coerceIn(0.16f, 1.0f)
+        val wasSpeaking = _isAgentSpeaking.value
         _isAgentSpeaking.value = true
+        if (!wasSpeaking) {
+            syncForegroundServiceNotification()
+        }
         pushSoundLevel(level)
 
         var drainBuffered = false
@@ -1647,6 +1937,7 @@ class VoiceCallManager(private val context: Context) {
                 isJitterBuffering = true
             }
             _isAgentSpeaking.value = false
+            syncForegroundServiceNotification()
         }
     }
 
@@ -1679,10 +1970,21 @@ class VoiceCallManager(private val context: Context) {
     private fun writePcmToTrackLocked(pcmBytes: ByteArray) {
         if (!audioPipelineActive || !_isInCall.value || pcmBytes.isEmpty()) return
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val wantAssistant = isAppBackgrounded
+        if (wantAssistant) {
+            if (audioMode != VoiceAudioMode.BACKGROUND_SPEAKING) {
+                audioMode = VoiceAudioMode.BACKGROUND_SPEAKING
+                if (audioManager != null) {
+                    requestDuckAudioFocus(audioManager)
+                }
+                syncForegroundServiceNotification()
+            }
+            scheduleDuckRelease(callGeneration)
+        }
         var track = audioTrack
-        if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
+        if (track == null || track.state != AudioTrack.STATE_INITIALIZED || audioTrackUsesAssistant != wantAssistant) {
             track = try {
-                createAndStartAudioTrackLocked(audioManager)
+                createAndStartAudioTrackLocked(audioManager, useAssistantAttrs = wantAssistant)
             } catch (e: Exception) {
                 Log.w("VoiceCallManager", "AudioTrack lazy init failed: ${e.message}")
                 return
@@ -1695,13 +1997,13 @@ class VoiceCallManager(private val context: Context) {
             val written = track.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
             if (written == AudioTrack.ERROR_DEAD_OBJECT || written == AudioTrack.ERROR_INVALID_OPERATION) {
                 Log.w("VoiceCallManager", "AudioTrack write error ($written), recreating playback track")
-                val recovered = createAndStartAudioTrackLocked(audioManager)
+                val recovered = createAndStartAudioTrackLocked(audioManager, useAssistantAttrs = wantAssistant)
                 recovered.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
             }
         } catch (e: Exception) {
             Log.w("VoiceCallManager", "AudioTrack write exception: ${e.message}")
             try {
-                val recovered = createAndStartAudioTrackLocked(audioManager)
+                val recovered = createAndStartAudioTrackLocked(audioManager, useAssistantAttrs = wantAssistant)
                 recovered.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
             } catch (_: Exception) {}
         }
@@ -1944,9 +2246,37 @@ class VoiceCallManager(private val context: Context) {
                         11 -> extractFirstStringField(slice)?.let {
                             Log.d("VoiceCallManager", "AskQuestion progress: $it")
                         }
+                        15 -> handleVoiceTaskReport(slice, callGen)
                     }
                 }
                 else -> return
+            }
+        }
+    }
+
+    private fun handleVoiceTaskReport(bytes: ByteArray, callGen: Long) {
+        val report = decodeVoiceTaskReport(bytes)
+        val spoken = formatVoiceTaskReportSpeech(report)
+        if (spoken.isBlank()) return
+        scope.launch {
+            if (callGen != callGeneration || !_isInCall.value || _isSpeakerMuted.value || _isAgentSpeaking.value) {
+                return@launch
+            }
+            updateLiveTranscript(spoken, VoiceTranscriptRole.AI)
+            _isAgentSpeaking.value = true
+            syncForegroundServiceNotification()
+            val player = fallbackNarrationPlayer ?: NarrationAudioPlayer(
+                context = context.applicationContext,
+                apiClient = ApiClient.defaultInstance
+            ).also { fallbackNarrationPlayer = it }
+            player.play(spoken, duckOthers = true) {
+                if (callGen == callGeneration) {
+                    _isAgentSpeaking.value = false
+                    syncForegroundServiceNotification()
+                    if (!isAppBackgrounded && audioPipelineActive && _isInCall.value) {
+                        ioScope.launch { restoreActiveAudioState() }
+                    }
+                }
             }
         }
     }
@@ -1991,6 +2321,7 @@ class VoiceCallManager(private val context: Context) {
         if (returnedCascadeId.isNotEmpty() && returnedCascadeId != activeCascadeId) {
             activeCascadeId = returnedCascadeId
             _activeCallCascadeId.value = returnedCascadeId
+            syncForegroundServiceNotification()
             scope.launch {
                 if (callGen != callGeneration) return@launch
                 onCascadeBound?.invoke(returnedCascadeId)

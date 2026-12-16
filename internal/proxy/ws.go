@@ -892,10 +892,12 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 // wsProxyHeartbeatInterval controls the server-side WS proxy ping cadence (overridable in tests).
 var wsProxyHeartbeatInterval = 20 * time.Second
 
-// wsConnWriter coordinates write deadlines and heartbeat pings on a single *websocket.Conn
-// so 5s ping WriteControl calls never race with or shorten active streaming frame write
-// deadlines (e.g. 10s per chunk) on slow relay links.
+// wsConnWriter coordinates write deadlines, concurrent frame writes, and heartbeat pings on a
+// single *websocket.Conn so concurrent writers (e.g. upstream voice relay + gateway fallback
+// task reports) and 5s ping WriteControl calls never race or shorten active write deadlines.
+// Lock order: always acquire frameMu before mu.
 type wsConnWriter struct {
+	frameMu      sync.Mutex
 	mu           sync.Mutex
 	conn         *websocket.Conn
 	chunkTimeout time.Duration
@@ -908,6 +910,7 @@ func newWSConnWriter(conn *websocket.Conn, chunkTimeout time.Duration) *wsConnWr
 }
 
 func (cw *wsConnWriter) BeginWrite() {
+	cw.frameMu.Lock()
 	cw.mu.Lock()
 	cw.writingFrame = true
 	_ = cw.conn.SetWriteDeadline(time.Now().Add(cw.chunkTimeout))
@@ -926,6 +929,7 @@ func (cw *wsConnWriter) EndWrite(writeOK bool) {
 	needPing := cw.pingPending && writeOK
 	cw.pingPending = false
 	cw.mu.Unlock()
+	cw.frameMu.Unlock()
 	if needPing {
 		_ = cw.SendPing(5 * time.Second)
 	}
@@ -953,6 +957,8 @@ func (cw *wsConnWriter) SendPing(timeout time.Duration) error {
 }
 
 func (cw *wsConnWriter) WriteClose(code int, text string, timeout time.Duration) error {
+	cw.frameMu.Lock()
+	defer cw.frameMu.Unlock()
 	cw.mu.Lock()
 	defer cw.mu.Unlock()
 	return cw.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, text), time.Now().Add(timeout))
@@ -1344,6 +1350,9 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 	voiceClientWriter := newWSConnWriter(clientConn, 10*time.Second)
 	voiceUpstreamWriter := newWSConnWriter(upstreamConn, 10*time.Second)
 
+	voiceSess := p.registerVoiceSession(effectiveCascadeID, voiceClientWriter)
+	defer p.unregisterVoiceSession(voiceSess)
+
 	safeGo("voiceWS.heartbeat", func() {
 		interval := wsProxyHeartbeatInterval
 		if interval <= 0 {
@@ -1411,10 +1420,14 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 			upstreamConn.SetReadDeadline(time.Now().Add(voiceWSTimeout))
 			if msgType == websocket.BinaryMessage && len(data) > 0 {
-				boundCID, hasActivity := inspectVoiceServerFrame(data)
+				boundCID, hasActivity, hasAudio := inspectVoiceServerFrameEx(data)
+				if hasAudio {
+					p.noteVoiceSessionServerAudio(voiceSess, time.Now())
+				}
 				cid := getEffectiveCascadeID()
 				if boundCID != "" && boundCID != cid {
 					cid = setEffectiveCascadeID(boundCID)
+					p.rebindVoiceSession(voiceSess, cid)
 					ClearTrajectoryCache(cid)
 					ClearVoiceChatsCache(cid)
 					MarkCascadeMutated(cid, 8*time.Second)

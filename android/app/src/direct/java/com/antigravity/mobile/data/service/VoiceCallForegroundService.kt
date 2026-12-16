@@ -1,0 +1,327 @@
+package com.antigravity.mobile.data.service
+
+import android.Manifest
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.antigravity.mobile.MainActivity
+import com.antigravity.mobile.R
+import com.antigravity.mobile.ui.util.VoiceCallManager
+import com.antigravity.mobile.ui.util.loc
+
+/**
+ * Direct-flavor Foreground Service that keeps active real-time voice calls (/voice/ws)
+ * alive while the user switches to another app (e.g., watching short videos), exposing
+ * silent ongoing notification controls for quick mic mute/unmute and hang-up.
+ *
+ * Strictly isolated to the `direct` flavor; `play` ships a zero-permission no-op shim.
+ */
+class VoiceCallForegroundService : Service() {
+
+    @Volatile
+    private var isInForeground: Boolean = false
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        NotificationChannelManager.createNotificationChannels(applicationContext)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action ?: ACTION_START_OR_UPDATE
+        when (action) {
+            ACTION_STOP -> {
+                if (!isInForeground) {
+                    // Satisfy Android's startForeground contract if invoked via startForegroundService
+                    // right before the call ended.
+                    val fallback = buildCallNotification(
+                        cascadeId = "",
+                        isMicMuted = true,
+                        isBackgroundStandby = true,
+                        isAgentSpeaking = false
+                    )
+                    promoteForegroundIfPossible(fallback)
+                }
+                stopForegroundAndSelf(startId)
+                return START_NOT_STICKY
+            }
+            ACTION_TOGGLE_MIC -> {
+                val mgr = VoiceCallManager.getInstance(applicationContext)
+                if (mgr.isInCall.value) {
+                    mgr.toggleMicMute()
+                    val notif = buildCallNotification(
+                        cascadeId = mgr.activeCallCascadeId.value,
+                        isMicMuted = mgr.isMicMuted.value,
+                        isBackgroundStandby = mgr.isBackgroundStandbyActive(),
+                        isAgentSpeaking = mgr.isAgentSpeaking.value
+                    )
+                    postOrPromoteNotification(notif)
+                } else {
+                    stopForegroundAndSelf(startId)
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_END_CALL -> {
+                VoiceCallManager.getInstance(applicationContext).endCall()
+                stopForegroundAndSelf(startId)
+                return START_NOT_STICKY
+            }
+        }
+
+        val cascadeId = intent?.getStringExtra(EXTRA_CASCADE_ID).orEmpty()
+        val isMicMuted = intent?.getBooleanExtra(EXTRA_MIC_MUTED, false) ?: false
+        val isBackgroundStandby = intent?.getBooleanExtra(EXTRA_BG_STANDBY, false) ?: false
+        val isAgentSpeaking = intent?.getBooleanExtra(EXTRA_AGENT_SPEAKING, false) ?: false
+
+        val notif = buildCallNotification(
+            cascadeId = cascadeId,
+            isMicMuted = isMicMuted,
+            isBackgroundStandby = isBackgroundStandby,
+            isAgentSpeaking = isAgentSpeaking
+        )
+
+        if (!VoiceCallManager.getInstance(applicationContext).isInCall.value) {
+            // Fast hang-up race: satisfy startForeground briefly before stopping.
+            promoteForegroundIfPossible(notif)
+            stopForegroundAndSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        if (!postOrPromoteNotification(notif)) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun postOrPromoteNotification(notification: Notification): Boolean {
+        if (isInForeground) {
+            try {
+                NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, notification)
+                return true
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Failed to update voice call notification: ${e.message}")
+                return false
+            }
+        }
+        return promoteForegroundIfPossible(notification)
+    }
+
+    private fun promoteForegroundIfPossible(notification: Notification): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val hasMicPerm = ContextCompat.checkSelfPermission(
+                    applicationContext,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                val fgsType = if (hasMicPerm) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                }
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            isInForeground = true
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to promote VoiceCallForegroundService: ${e.message}")
+            false
+        }
+    }
+
+    private fun buildCallNotification(
+        cascadeId: String,
+        isMicMuted: Boolean,
+        isBackgroundStandby: Boolean,
+        isAgentSpeaking: Boolean
+    ): Notification {
+        val contentIntent = Intent(applicationContext, MainActivity::class.java).apply {
+            if (cascadeId.isNotBlank()) {
+                action = Intent.ACTION_VIEW
+                data = Uri.parse("antigravity://cascade/$cascadeId")
+            }
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val openPendingIntent = PendingIntent.getActivity(
+            applicationContext,
+            NOTIFICATION_ID,
+            contentIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val toggleMicIntent = Intent(applicationContext, VoiceCallForegroundService::class.java).apply {
+            action = ACTION_TOGGLE_MIC
+        }
+        val toggleMicPendingIntent = PendingIntent.getService(
+            applicationContext,
+            NOTIFICATION_ID + 1,
+            toggleMicIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val endCallIntent = Intent(applicationContext, VoiceCallForegroundService::class.java).apply {
+            action = ACTION_END_CALL
+        }
+        val endCallPendingIntent = PendingIntent.getService(
+            applicationContext,
+            NOTIFICATION_ID + 2,
+            endCallIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = "实时语音对话".loc
+        val body = when {
+            isAgentSpeaking -> "语音播报中...".loc
+            isMicMuted && isBackgroundStandby -> "静音麦克风".loc
+            isMicMuted -> "静音麦克风".loc
+            else -> "语音通话".loc
+        }
+        val micActionLabel = if (isMicMuted) "取消静音麦克风".loc else "静音麦克风".loc
+        val hangupActionLabel = "挂断实时语音通话".loc
+
+        return NotificationCompat.Builder(applicationContext, NotificationChannelManager.liveActivityChannelId())
+            .setContentTitle(title)
+            .setContentText(body)
+            .setSubText("Multigravity")
+            .setSmallIcon(R.drawable.ic_stat_antigravity)
+            .setColor(0xFF4F46E5.toInt())
+            .setContentIntent(openPendingIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(0, micActionLabel, toggleMicPendingIntent)
+            .addAction(0, hangupActionLabel, endCallPendingIntent)
+            .build()
+    }
+
+    private fun stopForegroundAndSelf(startId: Int? = null) {
+        val wasForeground = isInForeground
+        isInForeground = false
+        if (wasForeground) {
+            try {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            } catch (e: Exception) {
+                Log.w(TAG, "stopForeground failed: ${e.message}")
+            }
+        }
+        try {
+            NotificationManagerCompat.from(applicationContext).cancel(NOTIFICATION_ID)
+        } catch (_: Exception) {}
+        try {
+            if (startId != null) {
+                stopSelfResult(startId)
+            } else {
+                stopSelf()
+            }
+        } catch (_: Exception) {}
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "VoiceCallForegroundService timed out (startId=$startId, fgsType=$fgsType); stopping")
+        stopForegroundAndSelf(startId)
+    }
+
+    override fun onDestroy() {
+        isInForeground = false
+        if (instance === this) {
+            instance = null
+        }
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        private const val TAG = "VoiceCallFGS"
+        private const val NOTIFICATION_ID = 1102
+        const val ACTION_START_OR_UPDATE = "com.antigravity.mobile.action.VOICE_CALL_START_OR_UPDATE"
+        const val ACTION_TOGGLE_MIC = "com.antigravity.mobile.action.VOICE_CALL_TOGGLE_MIC"
+        const val ACTION_END_CALL = "com.antigravity.mobile.action.VOICE_CALL_END"
+        const val ACTION_STOP = "com.antigravity.mobile.action.VOICE_CALL_STOP"
+        const val EXTRA_CASCADE_ID = "extra_cascade_id"
+        const val EXTRA_MIC_MUTED = "extra_mic_muted"
+        const val EXTRA_BG_STANDBY = "extra_bg_standby"
+        const val EXTRA_AGENT_SPEAKING = "extra_agent_speaking"
+
+        @Volatile
+        private var instance: VoiceCallForegroundService? = null
+
+        val isRunning: Boolean
+            get() = instance?.isInForeground == true
+
+        fun startOrUpdate(
+            context: Context,
+            cascadeId: String,
+            isMicMuted: Boolean,
+            isBackgroundStandby: Boolean,
+            isAgentSpeaking: Boolean
+        ): Boolean {
+            val appContext = context.applicationContext
+            val running = instance
+            if (running != null && running.isInForeground) {
+                val notif = running.buildCallNotification(
+                    cascadeId = cascadeId,
+                    isMicMuted = isMicMuted,
+                    isBackgroundStandby = isBackgroundStandby,
+                    isAgentSpeaking = isAgentSpeaking
+                )
+                return running.postOrPromoteNotification(notif)
+            }
+
+            // Never attempt to cold-start a microphone FGS when already in background (Android 14+ throws).
+            if (isBackgroundStandby) {
+                return false
+            }
+
+            val intent = Intent(appContext, VoiceCallForegroundService::class.java).apply {
+                action = ACTION_START_OR_UPDATE
+                putExtra(EXTRA_CASCADE_ID, cascadeId)
+                putExtra(EXTRA_MIC_MUTED, isMicMuted)
+                putExtra(EXTRA_BG_STANDBY, isBackgroundStandby)
+                putExtra(EXTRA_AGENT_SPEAKING, isAgentSpeaking)
+            }
+            return try {
+                ContextCompat.startForegroundService(appContext, intent)
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to start VoiceCallForegroundService: ${e.message}")
+                false
+            }
+        }
+
+        fun stop(context: Context) {
+            val running = instance
+            if (running != null) {
+                running.stopForegroundAndSelf()
+                return
+            }
+            try {
+                NotificationManagerCompat.from(context.applicationContext).cancel(NOTIFICATION_ID)
+            } catch (_: Exception) {}
+        }
+    }
+}

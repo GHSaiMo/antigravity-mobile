@@ -333,6 +333,9 @@ type Proxy struct {
 	wsConns       map[*websocket.Conn]struct{}
 	wsConnDevices map[*websocket.Conn]string
 
+	// Active /voice/ws sessions indexed by cascadeID for fallback task completion reporting
+	voiceSessions voiceSessionRegistry
+
 	// Serializes asynchronous reactive-hub upstream connect/disconnect transitions so a delayed
 	// port=0 teardown cannot clobber a newer reconnect.
 	hubTransitionMu        sync.Mutex

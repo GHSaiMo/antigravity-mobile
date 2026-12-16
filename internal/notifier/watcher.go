@@ -314,6 +314,37 @@ func (w *Watcher) dispatchLiveUpdate(details *proxy.TrajectoryDetails) {
 	w.notifier.EmitLiveUpdate(details)
 }
 
+// emitVoiceTaskReport schedules a fallback spoken report on any active /voice/ws session for
+// cascadeID when the session reaches a terminal or approval state.
+func (w *Watcher) emitVoiceTaskReport(cascadeID, eventType, title, fallbackTitle, summary string, totalSteps int, dedupKey string) {
+	if w == nil || w.proxy == nil || !proxy.IsVoiceCallActive(cascadeID) {
+		return
+	}
+	redacted := w.notifier != nil && w.notifier.Redacted()
+	cleanTitle := ""
+	cleanSummary := ""
+	if !redacted {
+		resolvedTitle := strings.TrimSpace(title)
+		if resolvedTitle == "" || resolvedTitle == MsgUntitledSession {
+			resolvedTitle = strings.TrimSpace(fallbackTitle)
+		}
+		if t := SanitizePushText(resolvedTitle); t != "" && t != MsgUntitledSession {
+			cleanTitle = t
+		}
+		if s := SanitizePushText(strings.TrimSpace(summary)); s != "" {
+			cleanSummary = s
+		}
+	}
+	w.proxy.NotifyVoiceTaskEvent(proxy.VoiceTaskReportEvent{
+		CascadeID: cascadeID,
+		EventType: eventType,
+		Title:     cleanTitle,
+		Summary:   cleanSummary,
+		StepCount: totalSteps,
+		DedupKey:  dedupKey,
+	})
+}
+
 // Start initiates the background monitoring loop in a separate goroutine.
 func (w *Watcher) Start(ctx context.Context) {
 	w.mu.RLock()
@@ -691,7 +722,8 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		watchPendingApproval := prevPendingKey != "" &&
 			(prevPendingSince.IsZero() || now.Sub(prevPendingSince) <= pendingApprovalPollTTL || status != prevStatus || steps != prevSteps)
 
-		needsDetail := (hasAlert || hasLive || hasCacheAudit) &&
+		hasVoice := proxy.IsVoiceCallActive(id)
+		needsDetail := (hasAlert || hasLive || hasCacheAudit || hasVoice) &&
 			(status == "CASCADE_RUN_STATUS_RUNNING" ||
 				(prevStatus == "CASCADE_RUN_STATUS_RUNNING" && status != "CASCADE_RUN_STATUS_RUNNING") ||
 				wasWaitingBg ||
@@ -1077,9 +1109,10 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 				if hasLive {
 					w.dispatchLiveUpdate(details)
 				}
-				if hasAlert && now.After(job.cooldownUntil) {
-					if hasActiveInteraction(details) {
-						cid, dTitle, pi := id, details.Title, details.PendingInteraction
+				if hasActiveInteraction(details) {
+					cid, dTitle, pi := id, details.Title, details.PendingInteraction
+					w.emitVoiceTaskReport(cid, "action", dTitle, title, proxy.ExtractVoiceActionSummary(pi), details.TotalSteps, approvalKeyForDetails(details))
+					if hasAlert && now.After(job.cooldownUntil) {
 						pState := prev
 						_ = w.dispatchAlert(func() {
 							if nErr := w.notifier.NotifyAction(cid, dTitle, pi); nErr != nil {
@@ -1089,8 +1122,11 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 							}
 						})
 					}
-					if details.CanProceed && !details.ProceedDismissed {
-						cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+				}
+				if details.CanProceed && !details.ProceedDismissed {
+					cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+					w.emitVoiceTaskReport(cid, "proceed", dTitle, title, "", totalSteps, approvalKeyForDetails(details))
+					if hasAlert && now.After(job.cooldownUntil) {
 						pState := prev
 						_ = w.dispatchAlert(func() {
 							if nErr := w.notifier.NotifyProceed(cid, dTitle, totalSteps); nErr != nil {
@@ -1243,6 +1279,11 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								enqueued = false
 							}
 						}
+						if isFailed {
+							w.emitVoiceTaskReport(cid, "failed", dTitle, title, "", st, fmt.Sprintf("failed:%d", st))
+						} else {
+							w.emitVoiceTaskReport(cid, "completed", dTitle, title, "", st, fmt.Sprintf("completed:%d", st))
+						}
 						if !enqueued {
 							runningCount++
 							continue
@@ -1280,8 +1321,10 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						}
 					}
 				} else if hasActiveInteraction(details) {
-					setPending(approvalKeyForDetails(details))
+					appKey := approvalKeyForDetails(details)
+					setPending(appKey)
 					cid, dTitle, pi := id, details.Title, details.PendingInteraction
+					w.emitVoiceTaskReport(cid, "action", dTitle, title, proxy.ExtractVoiceActionSummary(pi), details.TotalSteps, appKey)
 					if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyAction(cid, dTitle, pi) }) {
 						enqueued = false
 					}
@@ -1289,8 +1332,10 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						w.dispatchLiveUpdate(details)
 					}
 				} else if hasActiveProceed(details) {
-					setPending(approvalKeyForDetails(details))
+					appKey := approvalKeyForDetails(details)
+					setPending(appKey)
 					cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+					w.emitVoiceTaskReport(cid, "proceed", dTitle, title, "", totalSteps, appKey)
 					if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyProceed(cid, dTitle, totalSteps) }) {
 						enqueued = false
 					}
@@ -1305,6 +1350,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					nextSwarmIdleSince = time.Time{}
 					if !isChild {
 						cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+						w.emitVoiceTaskReport(cid, "failed", dTitle, title, proxy.ExtractVoiceCompletionSummary(details), totalSteps, fmt.Sprintf("failed:%d", totalSteps))
 						if hasAlert && !w.dispatchAlert(func() {
 							if dismissKey != "" {
 								_ = w.notifier.NotifyDismissApproval(cid, dismissKey)
@@ -1346,6 +1392,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						nextSwarmIdleSince = time.Time{}
 						if !isChild {
 							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+							w.emitVoiceTaskReport(cid, "completed", dTitle, title, proxy.ExtractVoiceCompletionSummary(details), totalSteps, fmt.Sprintf("completed:%d", totalSteps))
 							if hasAlert && !w.dispatchAlert(func() {
 								if dismissKey != "" {
 									_ = w.notifier.NotifyDismissApproval(cid, dismissKey)
@@ -1401,8 +1448,10 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 							}
 						}
 					} else if hasActiveInteraction(details) {
-						setPending(approvalKeyForDetails(details))
+						appKey := approvalKeyForDetails(details)
+						setPending(appKey)
 						cid, dTitle, pi := id, details.Title, details.PendingInteraction
+						w.emitVoiceTaskReport(cid, "action", dTitle, title, proxy.ExtractVoiceActionSummary(pi), details.TotalSteps, appKey)
 						if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyAction(cid, dTitle, pi) }) {
 							enqueued = false
 						}
@@ -1410,8 +1459,10 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 							w.dispatchLiveUpdate(details)
 						}
 					} else if hasActiveProceed(details) {
-						setPending(approvalKeyForDetails(details))
+						appKey := approvalKeyForDetails(details)
+						setPending(appKey)
 						cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+						w.emitVoiceTaskReport(cid, "proceed", dTitle, title, "", totalSteps, appKey)
 						if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyProceed(cid, dTitle, totalSteps) }) {
 							enqueued = false
 						}
@@ -1423,6 +1474,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						setPending("")
 						if !isChild {
 							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+							w.emitVoiceTaskReport(cid, "failed", dTitle, title, proxy.ExtractVoiceCompletionSummary(details), totalSteps, fmt.Sprintf("failed:%d", totalSteps))
 							if hasAlert && !w.dispatchAlert(func() {
 								if dismissKey != "" {
 									_ = w.notifier.NotifyDismissApproval(cid, dismissKey)
@@ -1445,6 +1497,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						setPending("")
 						if !isChild {
 							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+							w.emitVoiceTaskReport(cid, "completed", dTitle, title, proxy.ExtractVoiceCompletionSummary(details), totalSteps, fmt.Sprintf("completed:%d", totalSteps))
 							if hasAlert && !w.dispatchAlert(func() {
 								if dismissKey != "" {
 									_ = w.notifier.NotifyDismissApproval(cid, dismissKey)
@@ -1542,12 +1595,16 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					if hasLive {
 						w.dispatchLiveUpdate(details)
 					}
-					if hasAlert && now.After(job.cooldownUntil) {
-						if hasActiveInteraction(details) {
-							cid, dTitle, pi := id, details.Title, details.PendingInteraction
+					if hasActiveInteraction(details) {
+						cid, dTitle, pi := id, details.Title, details.PendingInteraction
+						w.emitVoiceTaskReport(cid, "action", dTitle, title, proxy.ExtractVoiceActionSummary(pi), details.TotalSteps, curPendingKey)
+						if hasAlert && now.After(job.cooldownUntil) {
 							_ = w.dispatchAlert(func() { _ = w.notifier.NotifyAction(cid, dTitle, pi) })
-						} else if hasActiveProceed(details) {
-							cid, dTitle, st := id, details.Title, details.TotalSteps
+						}
+					} else if hasActiveProceed(details) {
+						cid, dTitle, st := id, details.Title, details.TotalSteps
+						w.emitVoiceTaskReport(cid, "proceed", dTitle, title, "", st, curPendingKey)
+						if hasAlert && now.After(job.cooldownUntil) {
 							_ = w.dispatchAlert(func() { _ = w.notifier.NotifyProceed(cid, dTitle, st) })
 						}
 					}
@@ -1576,12 +1633,16 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 				curPendingKey := approvalKeyForDetails(details)
 				if curPendingKey != "" && curPendingKey != job.prevPendingApprovalKey {
 					setPending(curPendingKey)
-					if hasAlert && now.After(job.cooldownUntil) {
-						if hasActiveInteraction(details) {
-							cid, dTitle, pi := id, details.Title, details.PendingInteraction
+					if hasActiveInteraction(details) {
+						cid, dTitle, pi := id, details.Title, details.PendingInteraction
+						w.emitVoiceTaskReport(cid, "action", dTitle, title, proxy.ExtractVoiceActionSummary(pi), details.TotalSteps, curPendingKey)
+						if hasAlert && now.After(job.cooldownUntil) {
 							_ = w.dispatchAlert(func() { _ = w.notifier.NotifyAction(cid, dTitle, pi) })
-						} else if hasActiveProceed(details) {
-							cid, dTitle, st := id, details.Title, details.TotalSteps
+						}
+					} else if hasActiveProceed(details) {
+						cid, dTitle, st := id, details.Title, details.TotalSteps
+						w.emitVoiceTaskReport(cid, "proceed", dTitle, title, "", st, curPendingKey)
+						if hasAlert && now.After(job.cooldownUntil) {
 							_ = w.dispatchAlert(func() { _ = w.notifier.NotifyProceed(cid, dTitle, st) })
 						}
 					}

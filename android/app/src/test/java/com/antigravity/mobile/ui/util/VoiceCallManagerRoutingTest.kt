@@ -102,4 +102,32 @@ class VoiceCallManagerRoutingTest {
             )
         )
     }
+
+    @Test
+    fun decodesVoiceTaskReportAndFormatsSpeech() {
+        // Encode VoiceTaskReport { event_type="completed"(1), title="Build APK"(2), summary="All tests green"(3), step_count=12(4), cascade_id="cid-1"(5) }
+        val payload = byteArrayOf(
+            0x0A, 9, *("completed".toByteArray(Charsets.UTF_8)),
+            0x12, 9, *("Build APK".toByteArray(Charsets.UTF_8)),
+            0x1A, 15, *("All tests green".toByteArray(Charsets.UTF_8)),
+            0x20, 12,
+            0x2A, 5, *("cid-1".toByteArray(Charsets.UTF_8))
+        )
+        val report = VoiceCallManager.decodeVoiceTaskReport(payload)
+        assertEquals("completed", report.eventType)
+        assertEquals("Build APK", report.title)
+        assertEquals("All tests green", report.summary)
+        assertEquals(12, report.stepCount)
+        assertEquals("cid-1", report.cascadeId)
+
+        L10n.setLanguagePreference("zh")
+        try {
+            val zhSpeech = VoiceCallManager.formatVoiceTaskReportSpeech(report)
+            assertTrue("Expected Chinese lead-in, got: $zhSpeech", zhSpeech.startsWith("任务已完成"))
+            assertTrue("Expected title in speech, got: $zhSpeech", zhSpeech.contains("Build APK"))
+            assertTrue("Expected summary in speech, got: $zhSpeech", zhSpeech.contains("All tests green"))
+        } finally {
+            L10n.setLanguagePreference("system")
+        }
+    }
 }

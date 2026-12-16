@@ -828,15 +828,28 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
     private var audioPlayer: AVAudioPlayer?
     private var synthesizer: AVSpeechSynthesizer?
     private var playTask: Task<Void, Never>?
+    private var preserveVoiceSession: Bool = false
+    private var onFinishedCallback: (() -> Void)?
 
     public override init() {
         super.init()
     }
 
-    public func play(text: String, baseURL: URL?) {
+    public func play(
+        text: String,
+        baseURL: URL?,
+        duckOthers: Bool = false,
+        preserveVoiceSession: Bool = false,
+        onFinished: (() -> Void)? = nil
+    ) {
         let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty else { return }
+        guard !cleaned.isEmpty else {
+            onFinished?()
+            return
+        }
         stop()
+        self.preserveVoiceSession = preserveVoiceSession
+        self.onFinishedCallback = onFinished
         isPlaying = true
         statusLabel = String(localized: "正在合成语音…")
 
@@ -846,8 +859,11 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
                let audioData = try? await APIClient.shared.synthesizeNarrationAudio(text: cleaned, baseURL: baseURL),
                !Task.isCancelled {
                 do {
-                    try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-                    try AVAudioSession.sharedInstance().setActive(true)
+                    if !preserveVoiceSession {
+                        let opts: AVAudioSession.CategoryOptions = duckOthers ? [.duckOthers] : []
+                        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: opts)
+                        try AVAudioSession.sharedInstance().setActive(true)
+                    }
                     let player = try AVAudioPlayer(data: audioData)
                     player.delegate = self
                     self.audioPlayer = player
@@ -859,13 +875,17 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
                 }
             }
             if !Task.isCancelled {
-                self.speakWithSystemTTS(cleaned)
+                self.speakWithSystemTTS(cleaned, duckOthers: duckOthers, preserveVoiceSession: preserveVoiceSession)
             }
         }
     }
 
     public func stop() {
         let wasActive = isPlaying || audioPlayer != nil || synthesizer != nil
+        let shouldDeactivate = wasActive && !preserveVoiceSession
+        let callback = onFinishedCallback
+        onFinishedCallback = nil
+        preserveVoiceSession = false
         playTask?.cancel()
         playTask = nil
         audioPlayer?.stop()
@@ -874,9 +894,10 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
         synthesizer = nil
         isPlaying = false
         statusLabel = ""
-        if wasActive {
+        if shouldDeactivate {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
+        callback?()
     }
 
     private static func preferredTTSLanguageCode() -> String {
@@ -928,10 +949,13 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
         }
     }
 
-    private func speakWithSystemTTS(_ text: String) {
+    private func speakWithSystemTTS(_ text: String, duckOthers: Bool = false, preserveVoiceSession: Bool = false) {
         statusLabel = String(localized: "系统朗读中")
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        if !preserveVoiceSession {
+            let opts: AVAudioSession.CategoryOptions = duckOthers ? [.duckOthers] : []
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: opts)
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
         let synth = AVSpeechSynthesizer()
         synth.delegate = self
         let utterance = AVSpeechUtterance(string: text)
