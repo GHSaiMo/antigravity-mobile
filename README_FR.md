@@ -5,12 +5,14 @@
 </p>
 
 > [!WARNING]
-> ⚠️ **Attention — Avis de compatibilité Antigravity `2.41.1`**  
-> Après la mise à jour d'Antigravity vers **`2.41.1`**, le gateway stable `v1.3.5` peut rencontrer deux problèmes de compatibilité :
-> 1. **Textes d'interface vides sur Desktop Web** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)) : la nouvelle route `/i18n/*.json` entre en conflit avec l'ancien gestionnaire du gateway ;
-> 2. **Boucle d'erreurs `Model unavailable` / `API error` avec Orchestrator sur Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)) : la CLI utilise désormais un routage Orchestrator géré côté serveur lors du passage de la planification à l'exécution.
+> ⚠️ **Attention — Avis de compatibilité avec Antigravity `2.41.1` / `agy CLI v1.5.32+`**  
+> Après la mise à jour d'Antigravity vers **`2.41.1`** (et **`agy CLI v1.5.32+`**), les utilisateurs de la version stable `v1.3.5` peuvent rencontrer les problèmes de compatibilité ou d'interface suivants :
+> 1. **Textes vides dans l'interface Desktop Web** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)) : la nouvelle route `/i18n/*.json` en amont entre en conflit avec l'ancienne passerelle ;
+> 2. **Boucles d'erreurs `Model unavailable` / `API error` avec Orchestrator sur Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)) : la CLI en amont est passée au routage Orchestrator géré côté serveur lors du passage à l'exécution ;
+> 3. **Incompatibilité HTTP/HTTPS et blocage sur `ls_not_ready` avec Antigravity CLI `v1.5.32+` (dont Linux headless)** ([#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)) : `agy` ne lie plus d'écouteur HTTPS local (`httpsPort: 0`, HTTP simple `httpPort` uniquement), empêchant les anciennes passerelles `mgy` (HTTPS uniquement) de joindre le serveur de langage ;
+> 4. **Sauts ou ancrage imprécis en bas de conversation sur iOS** : difficulté ponctuelle à défiler tout en bas lors du recalcul de longues conversations, du chargement de médias ou de la synchronisation en direct.
 >
-> 👉 **Solution temporaire** : Si vous rencontrez l'un de ces problèmes, exécutez `mgy update --beta` sur votre hôte (ou `mgy update --beta -force` si vous aviez déjà installé un build antérieur de `v1.3.6-beta.2`) pour passer au **[canal Beta (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** puis redémarrez `mgy` (aucune mise à jour de l'app mobile requise). **Si vous n'êtes pas pressé ou non concerné, vous pouvez attendre la sortie de la version stable `v1.3.6` une fois les tests terminés** (les utilisateurs Beta pourront revenir en stable via `mgy update` dès sa publication).
+> 👉 **Solution temporaire** : Si vous rencontrez l'un des problèmes de compatibilité de passerelle (1–3), exécutez `mgy update --beta` sur votre hôte/serveur pour passer au dernier **[canal Beta (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** puis redémarrez `mgy` (aucune mise à jour de l'app mobile requise pour la passerelle seule ; si vous rencontrez aussi le souci de défilement iOS, installez la dernière bêta via **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** ou l'APK Beta sur Android). **Si vous n'êtes pas concerné ou pas pressé, vous pouvez attendre la version stable `v1.3.6` une fois les tests terminés** (les utilisateurs Beta pourront revenir en stable via `mgy update`).
 
 <!-- -->
 

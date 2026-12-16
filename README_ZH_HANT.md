@@ -5,12 +5,14 @@
 </p>
 
 > [!WARNING]
-> ⚠️ **Attention · Antigravity `2.41.1` 相容性提示**  
-> 上游 Antigravity 更新至 **`2.41.1`** 後，使用 `v1.3.5` 正式版閘道可能會遇到以下兩個相容性問題：
+> ⚠️ **Attention · Antigravity `2.41.1` / `agy CLI v1.5.32+` 相容性提示**  
+> 上游 Antigravity 更新至 **`2.41.1`**（及 **`agy CLI v1.5.32+`**）後，使用 `v1.3.5` 正式版可能會遇到以下相容性或體驗問題：
 > 1. **桌面網頁端 UI 文字大面積空白**（[#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)）：上游前端 `/i18n/*.json` 路由與舊版閘道衝突；
-> 2. **Antigravity CLI 使用 Orchestrator 模型反覆出現 `Model unavailable` / `API error`**（[#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)）：上游 CLI 調整了伺服器端託管 Orchestrator 介面策略，切入執行階段時觸發報錯迴圈。
+> 2. **Antigravity CLI 使用 Orchestrator 模型反覆出現 `Model unavailable` / `API error`**（[#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)）：上游 CLI 調整了伺服器端託管 Orchestrator 介面策略，切入執行階段時觸發報錯迴圈；
+> 3. **Antigravity CLI `v1.5.32+`（含 Linux 無頭模式）HTTP/HTTPS 協定不一致並卡在 `ls_not_ready`**（[#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)）：上游 `agy` 停用了本機 HTTPS 監聽（`httpsPort: 0`，改用純 HTTP `httpPort`），導致舊版 `mgy` 僅以 HTTPS 探測與連線而無法連上語言服務；
+> 4. **iOS 對話頁偶發無法滑到底部、跳動或定位偏移**：長對話排版、媒體載入與即時同步時可能出現底部錨定異常。
 >
-> 👉 **暫時解決方案**：如已遇到上述問題，可在電腦端執行 `mgy update --beta`（若先前已安裝早期 `v1.3.6-beta.2` 版本，請執行 `mgy update --beta -force`）將閘道升級至最新 **[Beta 通道 (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** 並重啟 `mgy` 即可解決（無需更新手機 App）。**如果不著急或尚未遇到上述問題，可安心等待測試完成後發佈的 `v1.3.6` 正式版**（已切換 Beta 的使用者屆時執行 `mgy update` 即可無縫切回正式版）。
+> 👉 **暫時解決方案**：如已遇到上述閘道相容問題（1–3），可在電腦或伺服器端執行 `mgy update --beta` 將閘道升級至最新 **[Beta 通道 (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** 並重啟 `mgy` 即可解決（僅閘道問題無需更新手機 App；若同時遇到 iOS 捲底跳動等問題，可前往 **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** 升級最新測試版，Android 使用者可安裝 Beta 通道 APK）。**如果不著急或尚未遇到上述問題，可安心等待測試完成後發佈的 `v1.3.6` 正式版**（已切換 Beta 的使用者屆時執行 `mgy update` 即可無縫切回正式版）。
 
 <!-- -->
 

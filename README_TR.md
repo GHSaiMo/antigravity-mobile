@@ -5,12 +5,14 @@
 </p>
 
 > [!WARNING]
-> ⚠️ **Attention — Antigravity `2.41.1` Uyumluluk Bildirimi**  
-> Antigravity **`2.41.1`** sürümüne güncellendikten sonra kararlı `v1.3.5` gateway sürümünde iki uyumluluk sorunu görülebilir:
-> 1. **Desktop Web arayüzünde boş görünen UI metinleri** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): upstream'in yeni `/i18n/*.json` rotası eski gateway işleyicisiyle çakışıyor;
-> 2. **Antigravity CLI üzerinde Orchestrator modeliyle `Model unavailable` / `API error` döngüsü** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): upstream CLI, planlamadan yürütmeye geçişte sunucu tarafından yönetilen yalın Orchestrator yönlendirmesine geçti.
+> ⚠️ **Attention — Antigravity `2.41.1` / `agy CLI v1.5.32+` Uyumluluk Bildirimi**  
+> Yukarı akış Antigravity **`2.41.1`** (ve **`agy CLI v1.5.32+`**) sürümüne güncellendikten sonra kararlı `v1.3.5` sürümünde şu uyumluluk veya arayüz sorunları yaşanabilir:
+> 1. **Desktop Web arayüzünde geniş çaplı boş metinler** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): yukarı akışın yeni `/i18n/*.json` yolu eski ağ geçidiyle çakışır;
+> 2. **Antigravity CLI'da Orchestrator ile tekrarlayan `Model unavailable` / `API error` döngüleri** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): yukarı akış CLI, planlamadan yürütmeye geçerken sunucu yönetimli Orchestrator yönlendirmesine geçti;
+> 3. **Antigravity CLI `v1.5.32+` (başsız Linux dahil) üzerinde HTTP/HTTPS protokol uyumsuzluğu ve `ls_not_ready` kopmaları** ([#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)): yukarı akış `agy` yerel HTTPS dinleyicisini kapattığı için (`httpsPort: 0`, yalnızca düz HTTP `httpPort`) sadece HTTPS kullanan eski `mgy` sürümleri dil sunucusuna bağlanamaz;
+> 4. **iOS sohbet ekranında en alta kaydıramama, sıçrama veya konum kayması**: uzun sohbet yeniden düzenlemesi, medya yükleme veya canlı senkronizasyon sırasında alt sabitleme sapabilir.
 >
-> 👉 **Geçici Çözüm**: Bu sorunlardan biriyle karşılaşıyorsanız bilgisayarınızda `mgy update --beta` (daha önce erken bir `v1.3.6-beta.2` derlemesi kurduysanız `mgy update --beta -force`) komutunu çalıştırıp en güncel **[Beta kanalına (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** geçin ve `mgy`'yi yeniden başlatın (mobil uygulamayı güncellemek gerekmez). **Aceleniz yoksa veya bu sorunları yaşamıyorsanız testler tamamlandığında yayımlanacak `v1.3.6` kararlı sürümünü bekleyebilirsiniz** (Beta kullanıcıları sonrasında `mgy update` ile sorunsuz biçimde kararlı kanala dönebilir).
+> 👉 **Geçici Çözüm**: Ağ geçidi uyumluluk sorunlarından (1–3) birini yaşıyorsanız, bilgisayarınızda/sunucunuzda `mgy update --beta` komutunu çalıştırarak en son **[Beta kanalına (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** yükseltin ve `mgy`'yi yeniden başlatın (yalnızca ağ geçidi sorunları için mobil uygulamayı güncellemeniz gerekmez; iOS kaydırma sorununu da yaşıyorsanız **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** üzerinden son beta sürümü veya Android'de Beta APK'yı kurabilirsiniz). **Aceleniz yoksa veya sorun yaşamıyorsanız testler tamamlandığında çıkacak `v1.3.6` kararlı sürümünü bekleyebilirsiniz** (Beta kullanıcıları yayınlandıktan sonra `mgy update` ile kararlı sürüme dönebilir).
 
 <!-- -->
 

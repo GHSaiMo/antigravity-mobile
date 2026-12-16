@@ -5,12 +5,14 @@
 </p>
 
 > [!WARNING]
-> ⚠️ **Attention — Lưu ý tương thích với Antigravity `2.41.1`**  
-> Sau khi cập nhật Antigravity lên **`2.41.1`**, người dùng gateway bản ổn định `v1.3.5` có thể gặp hai lỗi tương thích:
+> ⚠️ **Attention — Lưu ý tương thích với Antigravity `2.41.1` / `agy CLI v1.5.32+`**  
+> Sau khi cập nhật Antigravity lên **`2.41.1`** (và **`agy CLI v1.5.32+`**), người dùng bản ổn định `v1.3.5` có thể gặp các lỗi tương thích hoặc hiển thị sau:
 > 1. **Chữ giao diện Desktop Web bị trống diện rộng** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): đường dẫn `/i18n/*.json` mới của upstream xung đột với gateway cũ;
-> 2. **Vòng lặp lỗi `Model unavailable` / `API error` khi dùng Orchestrator trên Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): CLI upstream đã chuyển sang định tuyến Orchestrator gốc do máy chủ quản lý khi chuyển từ lập kế hoạch sang thực thi.
+> 2. **Vòng lặp lỗi `Model unavailable` / `API error` khi dùng Orchestrator trên Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): CLI upstream đã chuyển sang định tuyến Orchestrator do máy chủ quản lý khi chuyển từ lập kế hoạch sang thực thi;
+> 3. **Lệch giao thức HTTP/HTTPS & kẹt `ls_not_ready` trên Antigravity CLI `v1.5.32+` (bao gồm Linux không giao diện)** ([#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)): `agy` upstream đã ngừng mở cổng HTTPS cục bộ (`httpsPort: 0`, chỉ dùng HTTP `httpPort`), khiến `mgy` cũ chỉ dò HTTPS không thể kết nối tới language server;
+> 4. **Lệch vị trí cuộn cuối trang hoặc giật nhảy trong khung chat iOS**: đôi khi không cuộn xuống hết đáy hoặc bị nhảy vị trí khi hội thoại dài tải lại bố cục, tải media hoặc đồng bộ trực tiếp.
 >
-> 👉 **Cách khắc phục tạm thời**: Nếu bạn gặp một trong hai lỗi trên, hãy chạy `mgy update --beta` trên máy chủ (hoặc `mgy update --beta -force` nếu đã cài bản `v1.3.6-beta.2` trước đó) để nâng cấp lên **[kênh Beta mới nhất (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** rồi khởi động lại `mgy` (không cần cập nhật ứng dụng di động). **Nếu không vội hoặc chưa gặp lỗi, bạn có thể yên tâm chờ bản chính thức `v1.3.6` sau khi hoàn tất kiểm thử** (người dùng Beta sau đó chỉ cần chạy `mgy update` để quay lại kênh ổn định).
+> 👉 **Cách khắc phục tạm thời**: Nếu bạn gặp các lỗi tương thích gateway (1–3), hãy chạy `mgy update --beta` trên máy chủ để nâng cấp lên **[kênh Beta mới nhất (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** rồi khởi động lại `mgy` (chỉ lỗi gateway thì không cần cập nhật ứng dụng di động; nếu gặp thêm lỗi cuộn trên iOS, hãy cài bản beta mới nhất qua **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** hoặc tải APK kênh Beta trên Android). **Nếu không vội hoặc chưa gặp lỗi, bạn có thể yên tâm chờ bản chính thức `v1.3.6` sau khi hoàn tất kiểm thử** (người dùng Beta sau đó chỉ cần chạy `mgy update` để quay lại kênh ổn định).
 
 <!-- -->
 

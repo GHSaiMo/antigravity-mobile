@@ -5,12 +5,14 @@
 </p>
 
 > [!WARNING]
-> ⚠️ **Attention — تنبيه توافق مع Antigravity `2.41.1`**  
-> بعد تحديث Antigravity إلى الإصدار **`2.41.1`**، قد يواجه مستخدمو بوابة الإصدار المستقر `v1.3.5` مشكلتين في التوافق:
+> ⚠️ **Attention — تنبيه توافق مع Antigravity `2.41.1` / `agy CLI v1.5.32+`**  
+> بعد تحديث Antigravity إلى الإصدار **`2.41.1`** (و **`agy CLI v1.5.32+`**)، قد يواجه مستخدمو الإصدار المستقر `v1.3.5` مشكلات التوافق أو الواجهة التالية:
 > 1. **ظهور نصوص واجهة Desktop Web فارغة على نطاق واسع** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): تعارض مسار `/i18n/*.json` الجديد في المنبع مع معالج البوابة السابق؛
-> 2. **تكرار أخطاء `Model unavailable` / `API error` عند استخدام Orchestrator في Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): انتقل المنبع في CLI إلى توجيه Orchestrator الأساسي المُدار من الخادم عند الانتقال من التخطيط إلى التنفيذ.
+> 2. **تكرار أخطاء `Model unavailable` / `API error` عند استخدام Orchestrator في Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): انتقل المنبع في CLI إلى توجيه Orchestrator المُدار من الخادم عند الانتقال من التخطيط إلى التنفيذ؛
+> 3. **عدم تطابق بروتوكول HTTP/HTTPS والتوقف عند `ls_not_ready` في Antigravity CLI `v1.5.32+` (بما في ذلك Linux بدون واجهة)** ([#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)): أوقف `agy` في المنبع منفذ HTTPS المحلي (`httpsPort: 0` مع الاكتفاء بـ HTTP `httpPort`)، مما يمنع إصدارات `mgy` الأقدم (HTTPS فقط) من الاتصال بخادم اللغة؛
+> 4. **قفز التمرير أو عدم دقة التثبيت أسفل المحادثة على iOS**: صعوبة عرضية في التمرير إلى الأسفل تماماً أو اهتزاز الموضع أثناء إعادة تنسيق المحادثات الطويلة أو تحميل الوسائط أو المزامنة اللحظية.
 >
-> 👉 **حل مؤقت**: إذا واجهت أياً من هاتين المشكلتين، شغّل `mgy update --beta` على جهازك (أو `mgy update --beta -force` إذا كنت قد ثبّت بناءً سابقاً من `v1.3.6-beta.2`) للترقية إلى أحدث **[قناة Beta (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** ثم أعد تشغيل `mgy` (لا حاجة لتحديث تطبيق الجوال). **إذا لم تكن مستعجلاً أو لم تتأثر بالمشكلة، يمكنك الانتظار حتى إطلاق الإصدار المستقر `v1.3.6` بعد اكتمال الاختبارات** (ويمكن لمستخدمي Beta العودة بسهولة عبر `mgy update` فور صدوره).
+> 👉 **حل مؤقت**: إذا واجهت أياً من مشكلات توافق البوابة (1–3)، شغّل `mgy update --beta` على جهازك أو خادمك للترقية إلى أحدث **[قناة Beta (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** ثم أعد تشغيل `mgy` (لا حاجة لتحديث تطبيق الجوال لإصلاحات البوابة وحدها؛ وإذا كنت تواجه أيضاً مشكلة التمرير على iOS، يمكنك تثبيت أحدث نسخة تجريبية عبر **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** أو حزمة Beta APK على Android). **إذا لم تكن مستعجلاً أو لم تتأثر بالمشكلة، يمكنك الانتظار حتى إطلاق الإصدار المستقر `v1.3.6` بعد اكتمال الاختبارات** (ويمكن لمستخدمي Beta العودة بسهولة عبر `mgy update` فور صدوره).
 
 <!-- -->
 

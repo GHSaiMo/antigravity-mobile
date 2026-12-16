@@ -5,12 +5,14 @@
 </p>
 
 > [!WARNING]
-> ⚠️ **Attention — הודעת תאימות עבור Antigravity `2.41.1`**  
-> לאחר עדכון Antigravity לגרסה **`2.41.1`**, משתמשים בשער הגרסה היציבה `v1.3.5` עלולים להיתקל בשתי בעיות תאימות:
-> 1. **טקסטים ריקים ברחבי ממשק ה-Desktop Web** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): נתיב ה-`/i18n/*.json` החדש מהמקור מתנגש עם הטיפול הקודם בשער;
-> 2. **לולאת שגיאות `Model unavailable` / `API error` עם Orchestrator ב-Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): ה-CLI המקורי עבר לניתוב Orchestrator בסיסי המנוהל בצד השרת במעבר מתכנון לביצוע.
+> ⚠️ **Attention — הודעת תאימות ל-Antigravity `2.41.1` / `agy CLI v1.5.32+`**  
+> לאחר עדכון Antigravity לגרסה **`2.41.1`** (ו-**`agy CLI v1.5.32+`**), משתמשי הגרסה היציבה `v1.3.5` עלולים להיתקל בבעיות התאימות או הממשק הבאות:
+> 1. **טקסט ממשק ריק נרחב ב-Desktop Web** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): הנתיב החדש `/i18n/*.json` ב-upstream מתנגש עם ה-gateway הקודם;
+> 2. **לולאות שגיאה חוזרות של `Model unavailable` / `API error` עם Orchestrator ב-Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): ה-CLI ב-upstream עבר לניתוב Orchestrator מנוהל-שרת במעבר מתכנון לביצוע;
+> 3. **אי-תאימות פרוטוקול HTTP/HTTPS ותקיעה על `ls_not_ready` ב-Antigravity CLI `v1.5.32+` (כולל Linux ללא ממשק גרפי)** ([#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)): `agy` הפסיק לפתוח מאזין HTTPS מקומי (`httpsPort: 0`, HTTP רגיל `httpPort` בלבד), כך שגרסאות `mgy` ישנות (HTTPS בלבד) נכשלות בחיבור לשרת השפה;
+> 4. **קפיצות או עיגון לא מדויק בתחתית הצ'אט ב-iOS**: קושי מזדמן לגלול עד הסוף או תזוזת מיקום בעת שיחות ארוכות, טעינת מדיה או סנכרון חי.
 >
-> 👉 **פתרון זמני**: אם נתקלתם באחת הבעיות האלו, הריצו `mgy update --beta` במחשב המארח (או `mgy update --beta -force` אם כבר התקנתם גרסת `v1.3.6-beta.2` מוקדמת יותר) כדי לעדכן אל **[ערוץ ה-Beta העדכני (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** ואתחלו את `mgy` (אין צורך בעדכון אפליקציית המובייל). **אם אינכם ממהרים או לא מושפעים, ניתן להמתין לשחרור הגרסה היציבה `v1.3.6` עם סיום הבדיקות** (משתמשי Beta יוכלו לחזור לגרסה היציבה בקלות באמצעות `mgy update`).
+> 👉 **פתרון זמני**: אם נתקלת באחת מבעיות התאימות של ה-gateway (1–3), הרץ `mgy update --beta` במחשב/שרת כדי לשדרג ל-**[ערוץ ה-Beta העדכני (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** והפעל מחדש את `mgy` (אין צורך לעדכן את האפליקציה לתיקוני gateway בלבד; אם נתקלת גם בבעיית הגלילה ב-iOS, ניתן להתקין את גרסת הבטא האחרונה דרך **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** או להוריד את Beta APK ב-Android). **אם אינך ממהר או לא הושפעת, ניתן להמתין לגרסה היציבה `v1.3.6` עם סיום הבדיקות** (משתמשי Beta יוכלו לחזור ליציבה באמצעות `mgy update`).
 
 <!-- -->
 

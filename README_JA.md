@@ -5,12 +5,14 @@
 </p>
 
 > [!WARNING]
-> ⚠️ **Attention — Antigravity `2.41.1` 互換性のお知らせ**  
-> 上流の Antigravity を **`2.41.1`** へ更新した後、安定版 `v1.3.5` ゲートウェイで次の 2 件の互換性問題が発生する場合があります：
-> 1. **デスクトップ Web UI の文字が広範囲で空白になる**（[#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)）：上流の `/i18n/*.json` ルートが旧ゲートウェイと競合するため；
-> 2. **Antigravity CLI で Orchestrator モデル使用時に `Model unavailable` / `API error` がループする**（[#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)）：上流 CLI がサーバー管理の標準 Orchestrator ルーティングへ変更されたため。
+> ⚠️ **Attention — Antigravity `2.41.1` / `agy CLI v1.5.32+` 互換性のお知らせ**  
+> 上流の Antigravity を **`2.41.1`**（および **`agy CLI v1.5.32+`**）に更新した後、安定版 `v1.3.5` では以下の互換性や表示の問題が発生する場合があります：
+> 1. **デスクトップ Web 画面で UI テキストが広範囲に空白になる**（[#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)）：上流の新しい `/i18n/*.json` ルートと旧ゲートウェイが競合します；
+> 2. **Antigravity CLI で Orchestrator モデル使用時に `Model unavailable` / `API error` が繰り返される**（[#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)）：上流 CLI がサーバー管理の Orchestrator ルーティングへ移行した影響で、実行フェーズ切り替え時にエラーが発生します；
+> 3. **Antigravity CLI `v1.5.32+`（Linux ヘッドレス環境含む）で HTTP/HTTPS 方式が不一致となり `ls_not_ready` のまま接続できない**（[#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)）：上流の `agy` がローカル HTTPS リスナーを廃止（`httpsPort: 0`、HTTP `httpPort` のみ）したため、HTTPS のみ検出・接続する旧 `mgy` では言語サーバーに接続できません；
+> 4. **iOS チャット画面で最下部までスクロールできない・ジャンプする・位置がずれる**：長い会話やメディア読み込み、リアルタイム同期時に下部アンカーが不安定になることがあります。
 >
-> 👉 **一時的な対処方法**：上記の現象が出ている場合は、PC で `mgy update --beta`（初期の `v1.3.6-beta.2` を既に導入済みの場合は `mgy update --beta -force`）を実行して最新の **[Beta チャンネル (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** へ更新し、`mgy` を再起動してください（モバイルアプリの更新は不要です）。**お急ぎでない場合や問題が発生していない場合は、テスト完了後に公開予定の `v1.3.6` 正式版をお待ちください**（Beta へ切り替えた方も、`v1.3.6` リリース後に `mgy update` でシームレスに正式版へ戻せます）。
+> 👉 **一時的な対処法**：ゲートウェイ側の互換性問題（1〜3）が発生している場合は、ホストまたはサーバーで `mgy update --beta` を実行して最新の **[Beta チャンネル (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** に更新し、`mgy` を再起動してください（ゲートウェイのみの問題であればモバイルアプリの更新は不要です。iOS のスクロール問題もある場合は **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** から最新ベータ版を導入するか、Android は Beta チャンネルの APK をご利用ください）。**お急ぎでない場合や問題が出ていない場合は、テスト完了後に公開予定の安定版 `v1.3.6` をお待ちください**（Beta 利用中の方もリリース後に `mgy update` で安定版へ戻せます）。
 
 <!-- -->
 

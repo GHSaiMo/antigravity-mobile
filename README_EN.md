@@ -5,12 +5,14 @@
 </p>
 
 > [!WARNING]
-> ⚠️ **Attention — Antigravity `2.41.1` Compatibility Notice**  
-> After updating upstream Antigravity to **`2.41.1`**, users on the stable `v1.3.5` gateway may run into two compatibility issues:
+> ⚠️ **Attention — Antigravity `2.41.1` / `agy CLI v1.5.32+` Compatibility Notice**  
+> After updating upstream Antigravity to **`2.41.1`** (and **`agy CLI v1.5.32+`**), users on the stable `v1.3.5` release may run into the following compatibility or UI issues:
 > 1. **Blank UI text across Desktop Web** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): upstream's new `/i18n/*.json` route collides with the gateway's older `/i18n/` handler;
-> 2. **Repeated `Model unavailable` / `API error` loops with Orchestrator on Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): upstream CLI switched to server-managed bare Orchestrator routing when handing off from planning to execution.
+> 2. **Repeated `Model unavailable` / `API error` loops with Orchestrator on Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): upstream CLI switched to server-managed bare Orchestrator routing when handing off from planning to execution;
+> 3. **HTTP/HTTPS protocol mismatch & `ls_not_ready` disconnects on Antigravity CLI `v1.5.32+` (including headless Linux)** ([#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)): upstream `agy` stopped binding a local HTTPS listener (`httpsPort: 0`, plain HTTP `httpPort` only), breaking older `mgy` gateways that only probe and connect over HTTPS;
+> 4. **iOS chat bottom scroll jumping or inaccurate bottom anchoring**: occasional scroll jitter or inability to reach the bottom during long-chat reflow, media loading, or live sync.
 >
-> 👉 **Temporary Workaround**: If you are hitting either issue, run `mgy update --beta` on your host (or `mgy update --beta -force` if you already installed an earlier `v1.3.6-beta.2` build) to upgrade to the latest **[Beta channel (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** and restart `mgy` — no mobile app update needed. **If you are unaffected or not in a hurry, you can wait for the upcoming `v1.3.6` stable release** once testing completes (Beta users can return to stable anytime via `mgy update` after `v1.3.6` ships).
+> 👉 **Temporary Workaround**: If you are hitting any of the gateway compatibility issues (1–3), run `mgy update --beta` on your host/server to upgrade to the latest **[Beta channel (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** and restart `mgy` (no mobile app update required for gateway-only fixes; if you also experience the iOS bottom-scroll issue, install the latest beta via **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)**, or grab the Beta APK on Android). **If you are unaffected or not in a hurry, you can wait for the upcoming `v1.3.6` stable release** once testing completes (Beta users can return to stable anytime via `mgy update` after `v1.3.6` ships).
 
 <!-- -->
 

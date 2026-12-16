@@ -5,12 +5,14 @@
 </p>
 
 > [!WARNING]
-> ⚠️ **Attention — Pemberitahuan Kompatibilitas Antigravity `2.41.1`**  
-> Setelah memperbarui Antigravity ke **`2.41.1`**, pengguna gateway stabil `v1.3.5` mungkin mengalami dua masalah kompatibilitas:
-> 1. **Teks UI Desktop Web tampak kosong secara luas** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): rute `/i18n/*.json` baru dari upstream bentrok dengan handler gateway versi lama;
-> 2. **Loop berulang `Model unavailable` / `API error` saat memakai Orchestrator di Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): CLI upstream beralih ke perutean Orchestrator dasar yang dikelola server saat beralih dari perencanaan ke eksekusi.
+> ⚠️ **Attention — Pemberitahuan Kompatibilitas Antigravity `2.41.1` / `agy CLI v1.5.32+`**  
+> Setelah memperbarui Antigravity ke **`2.41.1`** (dan **`agy CLI v1.5.32+`**), pengguna rilis stabil `v1.3.5` mungkin mengalami masalah kompatibilitas atau UI berikut:
+> 1. **Teks UI Desktop Web kosong secara luas** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): rute `/i18n/*.json` baru dari upstream bentrok dengan gateway lama;
+> 2. **Loop error `Model unavailable` / `API error` dengan Orchestrator di Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): CLI upstream beralih ke perutean Orchestrator yang dikelola server saat berpindah dari perencanaan ke eksekusi;
+> 3. **Ketidakcocokan protokol HTTP/HTTPS & macet di `ls_not_ready` pada Antigravity CLI `v1.5.32+` (termasuk Linux headless)** ([#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)): `agy` upstream berhenti membuka listener HTTPS lokal (`httpsPort: 0`, hanya HTTP biasa `httpPort`), sehingga `mgy` lama yang hanya memeriksa HTTPS gagal terhubung ke language server;
+> 4. **Scroll bagian bawah chat iOS melompat atau tidak akurat**: sesekali sulit digulir sampai paling bawah atau posisi bergeser saat reflow percakapan panjang, pemuatan media, atau sinkronisasi langsung.
 >
-> 👉 **Solusi Sementara**: Jika mengalami salah satu masalah di atas, jalankan `mgy update --beta` di komputer host (atau `mgy update --beta -force` jika sebelumnya sudah memasang build awal `v1.3.6-beta.2`) untuk beralih ke **[kanal Beta terbaru (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** lalu mulai ulang `mgy` (tidak perlu memperbarui aplikasi seluler). **Jika tidak terburu-buru atau tidak terdampak, Anda dapat menunggu rilis stabil `v1.3.6` setelah pengujian selesai** (pengguna Beta nantinya dapat kembali ke kanal stabil dengan `mgy update`).
+> 👉 **Solusi Sementara**: Jika Anda mengalami masalah kompatibilitas gateway (1–3), jalankan `mgy update --beta` di komputer/server Anda untuk memperbarui ke **[saluran Beta terbaru (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** lalu mulai ulang `mgy` (tidak perlu memperbarui aplikasi seluler untuk perbaikan gateway saja; jika juga mengalami masalah scroll iOS, pasang beta terbaru via **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** atau APK Beta di Android). **Jika tidak terpengaruh atau tidak terburu-buru, Anda dapat menunggu rilis stabil `v1.3.6` setelah pengujian selesai** (pengguna Beta dapat kembali ke stabil kapan saja dengan `mgy update`).
 
 <!-- -->
 

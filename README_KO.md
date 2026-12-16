@@ -5,12 +5,14 @@
 </p>
 
 > [!WARNING]
-> ⚠️ **Attention — Antigravity `2.41.1` 호환성 안내**  
-> 상위 Antigravity를 **`2.41.1`**로 업데이트한 뒤 `v1.3.5` 정식 게이트웨이에서 아래 두 가지 호환성 문제가 발생할 수 있습니다:
-> 1. **데스크톱 웹 UI 텍스트 대량 공백 현상** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): 상위 `/i18n/*.json` 라우트가 구버전 게이트웨이와 충돌함;
-> 2. **Antigravity CLI에서 Orchestrator 모델 사용 시 `Model unavailable` / `API error` 반복 루프** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): 상위 CLI가 서버 관리형 기본 Orchestrator 라우팅으로 정책을 변경함.
+> ⚠️ **Attention — Antigravity `2.41.1` / `agy CLI v1.5.32+` 호환성 안내**  
+> 업스트림 Antigravity를 **`2.41.1`**(및 **`agy CLI v1.5.32+`**)로 업데이트한 후 안정화 버전 `v1.3.5`에서 다음과 같은 호환성 또는 UI 문제가 발생할 수 있습니다:
+> 1. **데스크톱 웹 UI 텍스트가 광범위하게 비어 보임** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): 업스트림의 새 `/i18n/*.json` 경로가 구버전 게이트웨이와 충돌합니다;
+> 2. **Antigravity CLI에서 Orchestrator 모델 사용 시 `Model unavailable` / `API error` 반복** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): 업스트림 CLI가 계획에서 실행으로 전환할 때 서버 관리형 Orchestrator 라우팅으로 변경되었습니다;
+> 3. **Antigravity CLI `v1.5.32+`(헤드리스 Linux 포함)에서 HTTP/HTTPS 프로토콜 불일치 및 `ls_not_ready` 멈춤** ([#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)): 업스트림 `agy`가 로컬 HTTPS 리스너를 중단하고(`httpsPort: 0`, 일반 HTTP `httpPort`만 사용) HTTPS만 탐색·연결하는 구버전 `mgy`가 언어 서버에 연결하지 못합니다;
+> 4. **iOS 채팅 하단 스크롤 튐·고정 불일치**: 긴 대화 레이아웃 갱신, 미디어 로딩 또는 실시간 동기화 중 맨 아래로 스크롤되지 않거나 위치가 튈 수 있습니다.
 >
-> 👉 **임시 해결 방법**: 위 문제를 겪고 계시다면 호스트 PC에서 `mgy update --beta`(기존 `v1.3.6-beta.2` 초기 빌드를 이미 설치한 경우 `mgy update --beta -force`)를 실행해 최신 **[Beta 채널(`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**로 업데이트한 뒤 `mgy`를 재시작해 주세요(모바일 앱 업데이트 불필요). **급하지 않거나 문제가 없는 경우 테스트 완료 후 출시될 `v1.3.6` 정식 버전을 기다리셔도 됩니다**(Beta 사용자도 정식 출시 후 `mgy update`로 매끄럽게 정식 채널로 복귀할 수 있습니다).
+> 👉 **임시 해결 방법**: 게이트웨이 호환성 문제(1–3)를 겪고 있다면 호스트/서버에서 `mgy update --beta`를 실행해 최신 **[Beta 채널 (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**로 업그레이드한 뒤 `mgy`를 재시작하세요(게이트웨이 문제만 해당할 경우 모바일 앱 업데이트 불필요; iOS 스크롤 문제도 겪고 있다면 **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)**에서 최신 베타를 설치하거나 Android Beta APK를 이용하세요). **급하지 않거나 문제가 없다면 테스트 완료 후 출시될 `v1.3.6` 정식 버전을 기다려 주세요**(Beta 사용자는 출시 후 `mgy update`로 언제든 안정화 채널로 복귀할 수 있습니다).
 
 <!-- -->
 

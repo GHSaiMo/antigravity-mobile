@@ -5,12 +5,14 @@
 </p>
 
 > [!WARNING]
-> ⚠️ **Attention — Notis Keserasian Antigravity `2.41.1`**  
-> Selepas mengemas kini Antigravity kepada **`2.41.1`**, pengguna gerbang stabil `v1.3.5` mungkin menghadapi dua isu keserasian:
-> 1. **Teks UI Desktop Web menjadi kosong secara meluas** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): laluan baharu `/i18n/*.json` daripada upstream bercanggah dengan pengendali gerbang terdahulu;
-> 2. **Gelung ralat `Model unavailable` / `API error` berulang dengan Orchestrator pada Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): CLI upstream beralih kepada penghalaan Orchestrator asas yang diurus pelayan apabila beralih daripada perancangan kepada pelaksanaan.
+> ⚠️ **Attention — Notis Keserasian Antigravity `2.41.1` / `agy CLI v1.5.32+`**  
+> Selepas mengemas kini Antigravity kepada **`2.41.1`** (dan **`agy CLI v1.5.32+`**), pengguna versi stabil `v1.3.5` mungkin menghadapi isu keserasian atau antara muka berikut:
+> 1. **Teks UI Desktop Web kosong secara meluas** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): laluan `/i18n/*.json` baharu daripada upstream bertembung dengan get laluan lama;
+> 2. **Gelung ralat `Model unavailable` / `API error` dengan Orchestrator pada Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): CLI upstream beralih kepada penghalaan Orchestrator diurus pelayan apabila bertukar daripada perancangan ke pelaksanaan;
+> 3. **Ketidakpadanan protokol HTTP/HTTPS & tersekat pada `ls_not_ready` di Antigravity CLI `v1.5.32+` (termasuk Linux tanpa paparan)** ([#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)): `agy` upstream berhenti membuka pendengar HTTPS tempatan (`httpsPort: 0`, hanya HTTP biasa `httpPort`), menyebabkan `mgy` lama (HTTPS sahaja) gagal menyambung ke pelayan bahasa;
+> 4. **Skrol bahagian bawah sembang iOS melompat atau tidak tepat**: kesukaran sekali-sekala untuk skrol ke paling bawah atau posisi beralih semasa susun semula sembang panjang, pemuatan media atau penyegerakan langsung.
 >
-> 👉 **Penyelesaian Sementara**: Jika anda mengalami mana-mana isu ini, jalankan `mgy update --beta` pada komputer hos anda (atau `mgy update --beta -force` jika sudah memasang binaan awal `v1.3.6-beta.2`) untuk naik taraf ke **[saluran Beta terkini (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** dan mulakan semula `mgy` (tidak perlu mengemas kini aplikasi mudah alih). **Jika tidak tergesa-gesa atau tidak terjejas, anda boleh menunggu keluaran stabil `v1.3.6` selepas ujian selesai** (pengguna Beta boleh kembali ke saluran stabil dengan `mgy update` apabila `v1.3.6` dilancarkan).
+> 👉 **Penyelesaian Sementara**: Jika anda menghadapi isu keserasian get laluan (1–3), jalankan `mgy update --beta` pada hos/pelayan anda untuk menaik taraf ke **[saluran Beta terkini (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** dan mulakan semula `mgy` (tidak perlu mengemas kini aplikasi mudah alih bagi pembaikan get laluan sahaja; jika anda turut mengalami isu skrol iOS, pasang versi beta terkini melalui **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** atau muat turun APK Beta di Android). **Jika tidak terjejas atau tidak tergesa-gesa, anda boleh menunggu keluaran stabil `v1.3.6` selepas ujian selesai** (pengguna Beta boleh kembali ke saluran stabil dengan `mgy update`).
 
 <!-- -->
 

@@ -5,12 +5,14 @@
 </p>
 
 > [!WARNING]
-> ⚠️ **Attention — Informacja o kompatybilności z Antigravity `2.41.1`**  
-> Po aktualizacji Antigravity do wersji **`2.41.1`** w stabilnej bramce `v1.3.5` mogą wystąpić dwa problemy ze zgodnością:
-> 1. **Puste etykiety tekstu w interfejsie Desktop Web** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): nowa ścieżka `/i18n/*.json` z upstreamu koliduje ze starszą obsługą w bramce;
-> 2. **Pętla błędów `Model unavailable` / `API error` dla modelu Orchestrator w Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): upstream CLI przeszedł na zarządzane po stronie serwera trasowanie bazowego Orchestrator przy przejściu z planowania do wykonania.
+> ⚠️ **Attention — Informacja o zgodności z Antigravity `2.41.1` / `agy CLI v1.5.32+`**  
+> Po aktualizacji Antigravity do wersji **`2.41.1`** (oraz **`agy CLI v1.5.32+`**) użytkownicy stabilnego wydania `v1.3.5` mogą napotkać następujące problemy ze zgodnością lub interfejsem:
+> 1. **Puste teksty interfejsu w Desktop Web** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): nowa trasa `/i18n/*.json` w upstream koliduje ze starszą bramką;
+> 2. **Powtarzające się błędy `Model unavailable` / `API error` z Orchestrator w Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): upstream CLI przeszedł na zarządzany przez serwer routing Orchestrator przy przejściu do wykonania;
+> 3. **Niezgodność protokołów HTTP/HTTPS i zawieszenie na `ls_not_ready` w Antigravity CLI `v1.5.32+` (w tym headless Linux)** ([#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)): upstream `agy` przestał otwierać lokalny listener HTTPS (`httpsPort: 0`, tylko zwykły HTTP `httpPort`), przez co starsze bramki `mgy` (tylko HTTPS) nie mogą połączyć się z serwerem języka;
+> 4. **Skakanie lub niedokładne przewijanie do dołu czatu na iOS**: sporadyczny problem z dotarciem na sam dół lub utratą pozycji podczas przeliczania długich rozmów, ładowania mediów czy synchronizacji na żywo.
 >
-> 👉 **Tymczasowe rozwiązanie**: Jeśli napotykasz któryś z tych problemów, uruchom na hoście `mgy update --beta` (lub `mgy update --beta -force`, jeśli masz już wcześniejszą kompilację `v1.3.6-beta.2`), aby zaktualizować bramkę do najnowszego **[kanału Beta (`v1.3.6-beta.2`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**, i zrestartuj `mgy` (aktualizacja aplikacji mobilnej nie jest wymagana). **Jeśli Ci się nie spieszy lub problem Cię nie dotyczy, możesz poczekać na stabilne wydanie `v1.3.6` po zakończeniu testów** (użytkownicy Beta wrócą potem na kanał stabilny poleceniem `mgy update`).
+> 👉 **Tymczasowe obejście**: Jeśli doświadczasz problemów ze zgodnością bramki (1–3), uruchom na hoście/serwerze `mgy update --beta`, aby zaktualizować do najnowszego **[kanału Beta (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**, i zrestartuj `mgy` (dla samych poprawek bramki aktualizacja aplikacji mobilnej nie jest wymagana; jeśli dotyczy Cię też problem z przewijaniem na iOS, zainstaluj najnowszą betę przez **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** lub Beta APK na Androidzie). **Jeśli nie jest to pilne lub problem Cię nie dotyczy, możesz spokojnie poczekać na stabilne wydanie `v1.3.6` po zakończeniu testów** (użytkownicy Beta wrócą na kanał stabilny poleceniem `mgy update`).
 
 <!-- -->
 
