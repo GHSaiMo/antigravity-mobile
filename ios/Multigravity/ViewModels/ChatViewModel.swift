@@ -2450,9 +2450,15 @@ public final class ChatViewModel {
             return messages.contains(where: { $0.id == targetMessageId })
         }
         // 等待可能正在进行中的单页加载收尾，避免并发重复拉取
-        for _ in 0..<25 where isLoadingOlder {
+        let startEpoch = GatewayRuntimeState.shared.epoch
+        let targetCascadeId = self.cascadeId
+        while isLoadingOlder {
+            guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch,
+                  self.cascadeId == targetCascadeId else { return false }
             try? await Task.sleep(nanoseconds: 40_000_000)
         }
+        guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch,
+              self.cascadeId == targetCascadeId else { return false }
         if messages.contains(where: { $0.id == targetMessageId }) {
             return true
         }
@@ -2469,18 +2475,18 @@ public final class ChatViewModel {
         let rawTarget = max(0, targetOffset ?? 0)
         let desiredStart = rawTarget <= 15 ? 0 : rawTarget
 
-        let startEpoch = GatewayRuntimeState.shared.epoch
-        let targetCascadeId = self.cascadeId
         isLoadingOlder = true
         defer { isLoadingOlder = false }
 
         var lastResult: FetchMessagesResult? = nil
         do {
-            for _ in 0..<12 {
-                guard GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
+            // Older gateways may only return 50 messages per page. The offset
+            // must strictly decrease, so even 1000+ messages can be traversed.
+            while hasMore {
+                let previousOffset = nextOffset
+                guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
                     return false
                 }
-                guard hasMore else { break }
                 if messages.contains(where: { $0.id == targetMessageId }) { break }
                 let effectiveFrom = (nextOffset <= desiredStart) ? 0 : desiredStart
 
@@ -2491,7 +2497,7 @@ public final class ChatViewModel {
                     fromOffset: effectiveFrom,
                     baseURL: url
                 )
-                guard GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
+                guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
                     return false
                 }
                 lastResult = result
@@ -2517,11 +2523,12 @@ public final class ChatViewModel {
                 }
 
                 let hasEarliest = self.messages.contains(where: { self.extractStepIndex(from: $0) == 0 })
-                if !result.hasMore || uniqueOlder.isEmpty || result.nextOffset <= 0 || hasEarliest {
+                if !result.hasMore || result.nextOffset <= 0 || hasEarliest {
                     self.hasMore = false
                     self.nextOffset = 0
                     break
                 } else {
+                    guard result.nextOffset < previousOffset else { break }
                     self.hasMore = result.hasMore
                     self.nextOffset = result.nextOffset
                 }
@@ -2552,7 +2559,7 @@ public final class ChatViewModel {
             // 保留已成功补齐的部分历史，静默退出加载态
         }
 
-        return messages.contains(where: { $0.id == targetMessageId }) || !hasMore
+        return messages.contains(where: { $0.id == targetMessageId })
     }
 
     /// 评估本轮会话状态翻转是否构成「前台亲眼见证 Agent 顺利交付」或「点开完成推送验收结果」的正向爽点，

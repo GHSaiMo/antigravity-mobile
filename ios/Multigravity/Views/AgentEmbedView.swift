@@ -3,6 +3,10 @@ import Foundation
 import UIKit
 import WebKit
 
+extension EnvironmentValues {
+    @Entry var chatGestureActive = false
+}
+
 // MARK: - In-Memory Cache for Agent Embed HTML Content
 
 public struct AgentEmbedMcpContext: Sendable, Equatable {
@@ -96,6 +100,8 @@ public struct AgentEmbedView: View {
     @State private var mcpContext: AgentEmbedMcpContext? = nil
     @State private var isLoading: Bool = false
     @State private var errorMessage: String? = nil
+    @Environment(\.chatGestureActive) private var chatGestureActive
+    @State private var deferredHeight: CGFloat?
     @State private var embedHeight: CGFloat = 340
     @State private var detectedTitle: String? = nil
     @State private var isFullscreen: Bool = false
@@ -236,11 +242,18 @@ public struct AgentEmbedView: View {
                         boundCascadeId: currentCascadeId ?? "",
                         mcpContext: mcpContext,
                         onHeightChange: { height in
-                            // Clamp inline height between 160 and 520
-                            let target = max(160, min(height, 520))
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                self.embedHeight = target
+                            guard height.isFinite, height > 0 else { return }
+                            let target = max(160, min(height, 520)).rounded(.up)
+                            if chatGestureActive {
+                                deferredHeight = target
+                                return
                             }
+                            guard target != embedHeight else { return }
+                            // A web layout pass isn't a user expansion. Animating it feeds
+                            // intermediate viewport sizes back into ResizeObserver.
+                            var transaction = Transaction(animation: nil)
+                            transaction.disablesAnimations = true
+                            withTransaction(transaction) { embedHeight = target }
                         },
                         onTitleDetected: { title in
                             if let title, !title.isEmpty, self.detectedTitle == nil {
@@ -254,6 +267,12 @@ public struct AgentEmbedView: View {
                         } : nil
                     )
                     .frame(height: embedHeight)
+                    .onChange(of: chatGestureActive) { _, active in
+                        if !active, let deferredHeight {
+                            embedHeight = deferredHeight
+                            self.deferredHeight = nil
+                        }
+                    }
                     .frame(maxWidth: .infinity)
                     
                     // Subtle hint pill if scrollable or for fullscreen
@@ -1827,18 +1846,19 @@ private enum AgentEmbedHTMLBuilder {
             document.addEventListener('gesturechange', function(e) { e.preventDefault(); }, { passive: false });
             document.addEventListener('gestureend', function(e) { e.preventDefault(); });
 
+            var lastHeight = 0;
             function reportSize() {
               try {
                 var body = document.body;
                 var html = document.documentElement;
                 if (!body) return;
-                var card = body.firstElementChild || body;
-                var rect = card.getBoundingClientRect();
-                var h = Math.ceil(rect.height || card.scrollHeight || 0) + 16;
-                if (!h || h < 80) {
-                  h = Math.max(body.scrollHeight, body.offsetHeight, html.clientHeight, html.scrollHeight, html.offsetHeight);
-                }
-                if (h > 0 && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.agentEmbedSize) {
+                // Measure the document's content, including siblings, without a
+                // clientHeight floor that would prevent it from shrinking again.
+                var rect = body.getBoundingClientRect();
+                var bottom = rect.bottom + window.scrollY + parseFloat(getComputedStyle(html).paddingBottom || 0);
+                var h = Math.ceil(Math.max(bottom, rect.top + window.scrollY + body.scrollHeight));
+                if (h > 0 && h !== lastHeight && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.agentEmbedSize) {
+                  lastHeight = h;
                   window.webkit.messageHandlers.agentEmbedSize.postMessage({ height: h });
                 }
               } catch(e) {}
@@ -1856,21 +1876,21 @@ private enum AgentEmbedHTMLBuilder {
               } catch(e) {}
             }
 
-            if (document.readyState === 'complete' || document.readyState === 'interactive') {
+            // This script is injected into <head>, before document.body exists.
+            function observeContent() {
               reportSize();
               reportTitle();
+              if (window.ResizeObserver && document.body) {
+                var observer = new ResizeObserver(reportSize);
+                observer.observe(document.body);
+              }
+            }
+            if (document.readyState === 'loading') {
+              document.addEventListener('DOMContentLoaded', observeContent, { once: true });
             } else {
-              window.addEventListener('DOMContentLoaded', function() { reportSize(); reportTitle(); });
-              window.addEventListener('load', function() { reportSize(); reportTitle(); });
+              observeContent();
             }
-
-            if (window.ResizeObserver && document.body) {
-              var ro = new ResizeObserver(function() { reportSize(); });
-              ro.observe(document.body);
-            }
-            setTimeout(reportSize, 120);
-            setTimeout(reportSize, 400);
-            setTimeout(reportSize, 1200);
+            window.addEventListener('load', reportSize, { once: true });
           })();
         </script>
         """

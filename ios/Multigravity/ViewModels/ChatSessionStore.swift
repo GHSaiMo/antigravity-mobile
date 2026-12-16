@@ -16,13 +16,11 @@ public final class ChatSessionStore {
     struct RetainedSession {
         let viewModel: ChatViewModel
         let scrollHUD: ChatScrollHUDState
-        let useLazyMessagesStack: Bool
     }
 
     private struct Entry {
         let viewModel: ChatViewModel
         var scrollHUD: ChatScrollHUDState
-        var useLazyMessagesStack: Bool
         var mountCount: Int = 0
         var cleanupTask: Task<Void, Never>? = nil
         var deferredGraceNanoseconds: UInt64 = 250_000_000
@@ -43,8 +41,7 @@ public final class ChatSessionStore {
         guard !sessionKey.isEmpty, let entry = entries[sessionKey] else { return nil }
         return RetainedSession(
             viewModel: entry.viewModel,
-            scrollHUD: entry.scrollHUD,
-            useLazyMessagesStack: entry.useLazyMessagesStack
+            scrollHUD: entry.scrollHUD
         )
     }
 
@@ -55,19 +52,10 @@ public final class ChatSessionStore {
         return entry.scrollHUD === scrollHUD
     }
 
-    func updateUseLazyMessagesStack(_ useLazy: Bool, for sessionKey: String) {
-        guard !sessionKey.isEmpty, var entry = entries[sessionKey] else { return }
-        if entry.useLazyMessagesStack != useLazy {
-            entry.useLazyMessagesStack = useLazy
-            entries[sessionKey] = entry
-        }
-    }
-
     func markMounted(
         sessionKey: String,
         viewModel: ChatViewModel,
-        scrollHUD: ChatScrollHUDState,
-        useLazyMessagesStack: Bool
+        scrollHUD: ChatScrollHUDState
     ) {
         guard !sessionKey.isEmpty else { return }
         if var existing = entries[sessionKey],
@@ -76,7 +64,6 @@ public final class ChatSessionStore {
             existing.cleanupTask = nil
             existing.deferredCleanup = nil
             existing.scrollHUD = scrollHUD
-            existing.useLazyMessagesStack = useLazyMessagesStack
             existing.mountCount += 1
             entries[sessionKey] = existing
             return
@@ -85,7 +72,6 @@ public final class ChatSessionStore {
         entries[sessionKey] = Entry(
             viewModel: viewModel,
             scrollHUD: scrollHUD,
-            useLazyMessagesStack: useLazyMessagesStack,
             mountCount: 1,
             cleanupTask: nil
         )

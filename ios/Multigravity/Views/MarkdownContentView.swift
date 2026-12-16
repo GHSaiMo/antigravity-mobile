@@ -90,15 +90,10 @@ public struct MarkdownContentView: View {
         isStreaming: Bool,
         allowLazyBlockStack: Bool
     ) -> Bool {
-        if isShareExport || isStreaming { return false }
-        if allowLazyBlockStack && (blockCount > 12 || utf16Count > 16_000) {
-            return true
-        }
-        // Keep ordinary structured chat replies (even 24-60 block reports / daily digests) in a
-        // deterministic VStack so outer ScrollView height estimation never lands mid-bubble or
-        // overshoots on entry. Reserve nested LazyVStack strictly for extreme torture payloads
-        // (e.g. 80KB-110KB dumps) where Retina backing-store memory becomes the primary risk.
-        return utf16Count >= 80_000 || (utf16Count >= 48_000 && blockCount >= 64)
+        // A chat row must have the same height at both ends of a long reply.
+        // Only standalone document viewers own their scroll view and can opt in.
+        return allowLazyBlockStack && !isShareExport && !isStreaming
+            && (blockCount > 12 || utf16Count > 16_000)
     }
 
     private var shouldUseLazyBlockStack: Bool {
@@ -150,16 +145,10 @@ public struct MarkdownContentView: View {
         let lastBlockID = isStreaming ? blocks.last?.id : nil
         Group {
             if shouldUseLazyBlockStack {
-                if markdownAllowLazyBlockStack {
-                    LazyVStack(alignment: .leading, spacing: markdownBlockSpacing) {
-                        renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
-                    }
-                    .scrollTargetLayout()
-                } else {
-                    LazyVStack(alignment: .leading, spacing: markdownBlockSpacing) {
-                        renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
-                    }
+                LazyVStack(alignment: .leading, spacing: markdownBlockSpacing) {
+                    renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
                 }
+                .scrollTargetLayout()
             } else {
                 VStack(alignment: .leading, spacing: markdownBlockSpacing) {
                     renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)

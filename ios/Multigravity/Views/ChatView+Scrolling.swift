@@ -87,8 +87,8 @@ extension ChatView {
     /// 铁律：
     /// 1. 仅在用户**本次亲手手动滑动/跳轮打断跟底**（`mode == .userBrowsing && hasUserManuallyScrolledThisVisit`）
     ///    且底层 `UIScrollView` 仍挂载在活跃窗口上（`sv.window != nil`）时，才写入书签；
-    /// 2. 自动跟底态绝不写入任何书签（彻底杜绝因布局测高/异步图片/LazyVStack 偏移产生的幽灵书签）；
-    /// 3. LazyVStack 下仅从当前已挂载（`materializedMessageIds`）的行中选取锚点，杜绝读到离屏陈旧坐标跳回早期消息。
+    /// 2. 自动跟底态绝不写入任何书签（彻底杜绝因布局测高/异步图片/布局偏移产生的幽灵书签）；
+    /// 3. 仅从当前已挂载且存在真实坐标的行中选取锚点，杜绝读到离屏陈旧坐标跳回早期消息。
     func captureLiveBookmarkIfNeeded(allowWhenNotSettled: Bool = false) {
         let cid = viewModel.cascadeId
         guard hasInitiallyAligned,
@@ -124,44 +124,8 @@ extension ChatView {
             return
         }
 
-        let originY = scrollHUD.bottomPinner?.contentOriginYInScrollView() ?? 0
-        let visibleTopContentY = sv.contentOffset.y + sv.adjustedContentInset.top - originY
-        let rendered = visibleRenderedMessages
-
-        var topAnchor: (id: String, span: RowVerticalSpan)? = nil
-        var nearestFallback: (id: String, span: RowVerticalSpan, dist: CGFloat)? = nil
-        for msg in rendered {
-            if useLazyMessagesStack && !scrollHUD.materializedMessageIds.contains(msg.id) {
-                continue
-            }
-            guard let span = scrollHUD.liveRowSpan(for: msg.id) else { continue }
-            if span.maxY > visibleTopContentY + 4 {
-                if let existing = topAnchor {
-                    if span.minY < existing.span.minY {
-                        topAnchor = (msg.id, span)
-                    }
-                } else {
-                    topAnchor = (msg.id, span)
-                }
-            }
-            let d = abs(span.minY - visibleTopContentY)
-            if nearestFallback == nil || d < nearestFallback!.dist {
-                nearestFallback = (msg.id, span, d)
-            }
-        }
-
-        if let chosen = topAnchor ?? nearestFallback.map({ ($0.id, $0.span) }) {
-            let exactOffsetFromTop = chosen.span.minY - visibleTopContentY
-            let rowHeight = max(chosen.span.maxY - chosen.span.minY, 40)
-            let clampedOffset = min(max(exactOffsetFromTop, -rowHeight), sv.bounds.height)
-            ChatScrollBookmarkStore.shared.save(
-                ChatScrollBookmark(
-                    anchorMessageId: chosen.id,
-                    offsetFromTop: clampedOffset,
-                    fallbackContentOffsetY: sv.contentOffset.y
-                ),
-                for: cid
-            )
+        if let bookmark = scrollHUD.peekLiveBookmark(for: visibleRenderedMessages) {
+            ChatScrollBookmarkStore.shared.save(bookmark, for: cid)
         }
     }
 
@@ -174,17 +138,6 @@ extension ChatView {
         guard !preserveScrollOnReturn,
               !scrollHUD.hasUserManuallyScrolledThisVisit,
               !scrollHUD.isUserDragging else {
-            return
-        }
-
-        // 进场若需从 VStack 升级为 LazyVStack，先完成容器切换再执行落位，
-        // 杜绝 onAppear 与 isLoading / messages.last?.id 并发竞态导致先在 VStack 标定 hasInitiallyAligned 再切容器重跳。
-        if !hasInitiallyAligned && !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages) {
-            useLazyMessagesStack = true
-            sessionStore.updateUseLazyMessagesStack(true, for: sessionKey)
-            DispatchQueue.main.async {
-                commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: isPostNetworkRefresh)
-            }
             return
         }
 
@@ -225,9 +178,7 @@ extension ChatView {
                 offsetFromTop: 8,
                 isUnreadReplyStart: true
             )
-            if scrollHUD.lastAppliedEntryAnchorId != agentId {
-                scrollHUD.hasTriggeredLazyAnchorWake = false
-            }
+            focusMessageId = agentId
             hasInitiallyAligned = true
 
             if let pinner = scrollHUD.bottomPinner, pinner.applyPendingAnchorIfReady() {
@@ -235,13 +186,8 @@ extension ChatView {
                 return
             }
 
-            if useLazyMessagesStack && !scrollHUD.hasTriggeredLazyAnchorWake {
-                scrollHUD.hasTriggeredLazyAnchorWake = true
-                scrollHUD.markProgrammaticScroll(duration: 0.2)
-                proxy.scrollTo(agentId, anchor: .top)
-            }
-
         case .bookmark(let bm):
+            focusMessageId = bm.anchorMessageId
             scrollHUD.mode = .userBrowsing
             scrollHUD.entryPhase = .anchoringTarget
             scrollHUD.pendingAnchor = ChatPendingAnchor(
@@ -256,15 +202,9 @@ extension ChatView {
                 return
             }
 
-            // LazyVStack 场景下若锚点尚未实例化，用 SwiftUI 唤醒该行一次；该行回报静态坐标后立即由单一控制器精确锁位。
-            if useLazyMessagesStack && !scrollHUD.hasTriggeredLazyAnchorWake {
-                scrollHUD.hasTriggeredLazyAnchorWake = true
-                scrollHUD.markProgrammaticScroll(duration: 0.2)
-                proxy.scrollTo(bm.anchorMessageId, anchor: .top)
-            }
-
         case .bottom:
-            scrollHUD.mode = .followingBottom
+            focusMessageId = nil
+            scrollHUD.enterFollowingBottom()
             scrollHUD.pendingAnchor = nil
             scrollHUD.isNearBottom = true
             hasInitiallyAligned = true
@@ -275,46 +215,11 @@ extension ChatView {
                 scrollHUD.beginBottomEntrySettle(maxDuration: 0.65)
             }
             hideStepperImmediately()
-            let isBottomReady = scrollHUD.isBottomAnchorMaterialized
-                || scrollHUD.isLastRowMaterialized(
-                    lastMessageId: viewModel.messages.last?.id,
-                    useLazyStack: useLazyMessagesStack
-                )
+            let isBottomReady = scrollHUD.includesTail
             if !isPostNetworkRefresh || !isBottomReady || liveDistanceFromBottom() > 1 {
                 scrollToBottom(proxy: proxy, animated: false)
             }
-            if useLazyMessagesStack {
-                scheduleLazyBottomEntryVerify(proxy: proxy)
-            }
-        }
-    }
 
-    /// LazyVStack 进场落底的单次安全校验（替代仅挂在 onAppear 的遗漏路径）：
-    /// 若 LazyVStack 在首帧测高展开后将末行或 BOTTOM_ANCHOR 顶出视口，静默贴回最底部；用户触屏立即取消。
-    func scheduleLazyBottomEntryVerify(proxy: ScrollViewProxy) {
-        scrollHUD.entryHealTask?.cancel()
-        scrollHUD.entryHealTask = Task { @MainActor in
-            for delayNs: UInt64 in [140_000_000, 380_000_000] {
-                try? await Task.sleep(nanoseconds: delayNs)
-                guard !Task.isCancelled,
-                      useLazyMessagesStack,
-                      scrollHUD.isAutoFollowing,
-                      !scrollHUD.hasUserManuallyScrolledThisVisit,
-                      !scrollHUD.isUserDragging,
-                      !preserveScrollOnReturn else {
-                    return
-                }
-                let lastId = viewModel.messages.last?.id
-                let isBottomReady = scrollHUD.isBottomAnchorMaterialized
-                    || scrollHUD.isLastRowMaterialized(lastMessageId: lastId, useLazyStack: true)
-                if !isBottomReady {
-                    healUnmaterializedBottom(proxy: proxy)
-                } else if liveDistanceFromBottom() > 4 {
-                    scrollToBottom(proxy: proxy, animated: false)
-                } else {
-                    return
-                }
-            }
         }
     }
 
@@ -384,11 +289,7 @@ extension ChatView {
         }
 
         let isContentFittingNow = isScrollContentFitting()
-        let isLastRowReadyNow = scrollHUD.isBottomAnchorMaterialized
-            || scrollHUD.isLastRowMaterialized(
-                lastMessageId: viewModel.messages.last?.id,
-                useLazyStack: useLazyMessagesStack
-            )
+        let isLastRowReadyNow = scrollHUD.includesTail
         let distNow = liveDistanceFromBottom()
         let isNearBottomNow = isContentFittingNow || (isLastRowReadyNow && distNow <= 72)
 
@@ -452,6 +353,10 @@ extension ChatView {
     // MARK: - Unified Bottom Scroll Entry Point
 
     func scrollToBottom(proxy: ScrollViewProxy, animated: Bool = true) {
+        guard scrollHUD.isAutoFollowing, !scrollHUD.isUserDragging,
+              scrollHUD.underlyingScrollView?.isTracking != true,
+              scrollHUD.underlyingScrollView?.isDragging != true,
+              scrollHUD.underlyingScrollView?.isDecelerating != true else { return }
         let isThinkingActive = (viewModel.isAwaitingResponse || viewModel.isRunning) && (viewModel.messages.last?.isToolBatch != true)
         // 空会话且无活跃思考卡片时，无需强行滚动到底部，避免 emptyStateView 被挤出视口顶部
         if viewModel.messages.isEmpty && !isThinkingActive {
@@ -461,15 +366,11 @@ extension ChatView {
         if let sv = scrollHUD.underlyingScrollView, sv.bounds.height > 1 {
             let minY = -sv.adjustedContentInset.top
             let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
-            let isBottomReady = scrollHUD.isBottomAnchorMaterialized
-                || scrollHUD.isLastRowMaterialized(
-                    lastMessageId: viewModel.messages.last?.id,
-                    useLazyStack: useLazyMessagesStack
-                )
+            let isBottomReady = scrollHUD.includesTail
 
             // 仅在非进场期且末行已挂载时才把 maxY <= minY + 1 视为“内容完整容纳在视口内”，
-            // 避免刚切换 LazyVStack 或刚填充消息、contentSize 尚未更新时误短路跳过 proxy.scrollTo。
-            if maxY <= minY + 1 && scrollHUD.entryPhase == .settled && (!useLazyMessagesStack || isBottomReady) {
+            // 避免刚切换渲染范围或填充消息、contentSize 尚未更新时误短路跳过 proxy.scrollTo。
+            if maxY <= minY + 1 && scrollHUD.entryPhase == .settled && isBottomReady {
                 return
             }
 
@@ -479,7 +380,7 @@ extension ChatView {
             }
 
             // VStack 主路径统一由唯一控制器 `bottomPinner` 驱动，绝不与 SwiftUI `proxy.scrollTo` 双向抢方向盘
-            if !useLazyMessagesStack, let pinner = scrollHUD.bottomPinner {
+            if let pinner = scrollHUD.bottomPinner {
                 if !animated && maxY > minY + 1 {
                     _ = pinner.snapToBottomImmediately()
                     return
@@ -500,7 +401,6 @@ extension ChatView {
                 }
             }
         } else if scrollHUD.entryPhase == .settled
-            && !useLazyMessagesStack
             && scrollHUD.messagesContentHeight > 0
             && currentViewportHeight > 0
             && scrollHUD.messagesContentHeight <= currentViewportHeight {
@@ -572,7 +472,7 @@ extension ChatView {
         scrollToBottom(proxy: proxy, animated: false)
     }
 
-    /// 长会话里 LazyVStack 用估算高度滚到底，随后真实行高落定，偏移可能停在内容末尾之后导致底部留白。
+    /// 内容收缩后，偏移可能短暂超过新底部边界。
     /// 统一使用 ScrollGeometry 同源的越界量，且严格限定仅在自动跟底态且滚动已静止时执行底部贴合。
     func scheduleOvershootHeal(overshoot: CGFloat, proxy: ScrollViewProxy) {
         guard scrollHUD.isAutoFollowing, !preserveScrollOnReturn else {
@@ -597,87 +497,4 @@ extension ChatView {
         }
     }
 
-    /// 超长会话（LazyVStack）程序化滚到底后，底部的行有时不被创建，整屏空白。
-    /// 稳定后若最后一行仍未出现，先滚到最后一行再贴底，逼它创建。
-    func healUnmaterializedBottom(proxy: ScrollViewProxy) {
-        guard useLazyMessagesStack,
-              scrollHUD.isAutoFollowing,
-              !scrollHUD.isUserDragging,
-              !scrollHUD.isScrollMoving,
-              !preserveScrollOnReturn,
-              let lastId = viewModel.messages.last?.id,
-              !scrollHUD.isLastRowMaterialized(lastMessageId: lastId, useLazyStack: true) else { return }
-        scrollHUD.markProgrammaticScroll()
-        proxy.scrollTo(lastId, anchor: .bottom)
-        DispatchQueue.main.async {
-            scrollToBottom(proxy: proxy, animated: false)
-        }
-    }
-
-    /// 会话中途在 LazyVStack 里翻阅超长气泡后，若出现极端偏移失步导致真正零行挂载（整屏纯白），
-    /// 仅在 `materializedMessageIds.isEmpty` 时才执行就地自愈，绝不因静态坐标偏差误将用户弹回早期历史消息。
-    func scheduleMidScrollBlankHealIfNeeded(proxy: ScrollViewProxy, viewportHeight: CGFloat) {
-        guard useLazyMessagesStack,
-              hasInitiallyAligned,
-              !preserveScrollOnReturn,
-              !viewModel.isLoading,
-              !viewModel.messages.isEmpty,
-              !scrollHUD.isUserDragging,
-              !scrollHUD.isScrollMoving,
-              targetScrollTurnId == nil else {
-            scrollHUD.midScrollBlankHealTask?.cancel()
-            scrollHUD.midScrollBlankHealTask = nil
-            return
-        }
-        // 自动跟底态仅检查底部是否挂载；手动浏览态仅在真正零行挂载时才触发，彻底杜绝误弹到旧消息
-        let needsHealNow: Bool = {
-            if scrollHUD.isAutoFollowing {
-                let lastId = viewModel.messages.last?.id
-                return !scrollHUD.isBottomAnchorMaterialized
-                    && !scrollHUD.isLastRowMaterialized(lastMessageId: lastId, useLazyStack: true)
-            }
-            return scrollHUD.materializedMessageIds.isEmpty
-        }()
-        guard needsHealNow else {
-            scrollHUD.midScrollBlankHealTask?.cancel()
-            scrollHUD.midScrollBlankHealTask = nil
-            return
-        }
-        guard scrollHUD.midScrollBlankHealTask == nil else { return }
-        scrollHUD.midScrollBlankHealTask = Task { @MainActor in
-            defer { scrollHUD.midScrollBlankHealTask = nil }
-            try? await Task.sleep(nanoseconds: 200_000_000)
-            guard !Task.isCancelled,
-                  useLazyMessagesStack,
-                  hasInitiallyAligned,
-                  !preserveScrollOnReturn,
-                  !viewModel.isLoading,
-                  !viewModel.messages.isEmpty,
-                  !scrollHUD.isUserDragging,
-                  !scrollHUD.isScrollMoving,
-                  targetScrollTurnId == nil else { return }
-            let now = Date()
-            guard now.timeIntervalSince(scrollHUD.lastMidBlankHealAt) >= 1.2 else { return }
-
-            if scrollHUD.isAutoFollowing {
-                let lastId = viewModel.messages.last?.id
-                guard !scrollHUD.isBottomAnchorMaterialized
-                    && !scrollHUD.isLastRowMaterialized(lastMessageId: lastId, useLazyStack: true) else { return }
-                scrollHUD.lastMidBlankHealAt = now
-                if let lastId {
-                    scrollHUD.markProgrammaticScroll()
-                    proxy.scrollTo(lastId, anchor: .bottom)
-                }
-                DispatchQueue.main.async {
-                    scrollToBottom(proxy: proxy, animated: false)
-                }
-            } else if scrollHUD.materializedMessageIds.isEmpty,
-                      let anchorId = scrollHUD.lastKnownVisibleMessageId,
-                      viewModel.messages.contains(where: { $0.id == anchorId }) {
-                scrollHUD.lastMidBlankHealAt = now
-                scrollHUD.markProgrammaticScroll()
-                proxy.scrollTo(anchorId, anchor: .center)
-            }
-        }
-    }
 }

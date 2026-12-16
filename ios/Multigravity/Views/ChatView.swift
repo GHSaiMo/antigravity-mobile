@@ -19,8 +19,9 @@ public struct ChatView: View {
     @State var scrollHUD: ChatScrollHUDState
     @State var stickyCollapseTracker = ChatStickyCollapseTracker()
     @State var currentViewportHeight: CGFloat = 0
-    /// 锁定当前会话列表容器类型（VStack vs LazyVStack），避免流式跨过阈值瞬间整棵子树与 WKWebView 被销毁重建。
-    @State var useLazyMessagesStack = false
+    /// Message at the center of the rendered history. nil follows the latest slice.
+    @State var focusMessageId: String? = nil
+    @State var gestureWindow: ChatMessageWindow?
     /// 区分首进 `.task` 与子页面返回触发的 `.onAppear`，避免首进时与 `resumeActiveSession()` 重复拉取和重连流。
     @State var hasStartedInitialTask = false
     @State var showCameraPicker = false
@@ -161,8 +162,7 @@ public struct ChatView: View {
             let restoredBookmark: ChatScrollBookmark? = {
                 guard retained.scrollHUD.mode == .userBrowsing else { return nil }
                 if let live = retained.scrollHUD.peekLiveBookmark(
-                    for: retained.viewModel.messages,
-                    useLazyStack: retained.useLazyMessagesStack
+                    for: retained.viewModel.messages
                 ) {
                     return live
                 }
@@ -183,6 +183,7 @@ public struct ChatView: View {
                 return nil
             }()
             _entryBookmark = State(initialValue: restoredBookmark)
+            _focusMessageId = State(initialValue: restoredBookmark?.anchorMessageId)
             _initialKeyboardLatch = State(initialValue: false)
             let freshHUD = ChatScrollHUDState()
             freshHUD.prepareForFreshVisit(
@@ -194,7 +195,6 @@ public struct ChatView: View {
             _viewModel = State(initialValue: retained.viewModel)
             _scrollHUD = State(initialValue: freshHUD)
             _hasInitiallyAligned = State(initialValue: false)
-            _useLazyMessagesStack = State(initialValue: retained.useLazyMessagesStack)
             return
         }
 
@@ -206,6 +206,7 @@ public struct ChatView: View {
             && conversation.status != .running
             && conversation.isUnread
         _entryBookmark = State(initialValue: resolvedBookmark)
+        _focusMessageId = State(initialValue: resolvedBookmark?.anchorMessageId)
         _entryIsUnread = State(initialValue: resolvedIsUnread)
         self.restoredFromSessionStore = false
         let initialHUD = ChatScrollHUDState()
@@ -237,7 +238,6 @@ public struct ChatView: View {
                     conversationStatus: conversation.status
                 )
                 _viewModel = State(initialValue: vm)
-                _useLazyMessagesStack = State(initialValue: Self.shouldUseLazyStack(for: vm.messages))
                 if resolvedBookmark == nil && !resolvedIsUnread && !vm.messages.isEmpty {
                     initialHUD.entryPhase = .settlingBottom
                 }
@@ -267,34 +267,12 @@ public struct ChatView: View {
                 initialBranchOrigin: seededBranchOrigin
             )
             _viewModel = State(initialValue: vm)
-            _useLazyMessagesStack = State(initialValue: Self.shouldUseLazyStack(for: vm.messages))
             if resolvedBookmark == nil && !resolvedIsUnread && !vm.messages.isEmpty {
                 initialHUD.entryPhase = .settlingBottom
             }
         }
     }
 
-    /// 根据实际渲染消息数与正文字符数判定是否启用 LazyVStack：
-    /// 折叠态工具批次在 AccordionRevealContainer 下为 O(1) 单行视图，且富文本/表格均已做内存缓存；
-    /// 常规尾窗（15–30 条，即便包含单条超长回复）保持确定性零估算误差的 VStack，避免少量消息误入 LazyVStack
-    /// 引发按单条巨型气泡外推全表高度（70k–270k pt）及滚回时整表塌陷，仅超长历史或超大文本会话启用 LazyVStack。
-    static func shouldUseLazyStack(for messages: [ChatMessage]) -> Bool {
-        if messages.count > 60 {
-            return true
-        }
-        guard messages.count > 30 else {
-            return false
-        }
-        var totalChars = 0
-        for msg in messages {
-            totalChars += msg.content.count
-            if totalChars > 150_000 {
-                return true
-            }
-        }
-        return false
-    }
-    
     public init(draftSession: LocalDraftSession, sessionStore: ChatSessionStore? = nil, linkMonitor: ConversationEventsClient? = nil) {
         let resolvedStore = sessionStore ?? ChatSessionStore.shared
         self.initialConversation = nil
@@ -312,11 +290,11 @@ public struct ChatView: View {
             let restoredBookmark: ChatScrollBookmark? = {
                 guard retained.scrollHUD.mode == .userBrowsing else { return nil }
                 return retained.scrollHUD.peekLiveBookmark(
-                    for: retained.viewModel.messages,
-                    useLazyStack: retained.useLazyMessagesStack
+                    for: retained.viewModel.messages
                 )
             }()
             _entryBookmark = State(initialValue: restoredBookmark)
+            _focusMessageId = State(initialValue: restoredBookmark?.anchorMessageId)
             _initialKeyboardLatch = State(initialValue: false)
             let freshHUD = ChatScrollHUDState()
             freshHUD.prepareForFreshVisit(
@@ -328,7 +306,6 @@ public struct ChatView: View {
             _viewModel = State(initialValue: retained.viewModel)
             _scrollHUD = State(initialValue: freshHUD)
             _hasInitiallyAligned = State(initialValue: false)
-            _useLazyMessagesStack = State(initialValue: retained.useLazyMessagesStack)
         } else {
             self.restoredFromSessionStore = false
             self.shouldAutoFocus = true
@@ -1463,10 +1440,7 @@ public struct ChatView: View {
                         }
                     },
                     onJumpToBottom: {
-                        let lastTurn = viewModel.turns.last?.turnIndex ?? 1
-                        scrollHUD.lockedTurnIndex = nil
-                        scrollHUD.currentVisibleTurnIndex = lastTurn
-                        targetScrollTurnId = "BOTTOM_ANCHOR"
+                        forceJumpToBottom()
                     }
                 )
                 .onAppear {
@@ -1874,8 +1848,7 @@ public struct ChatView: View {
         sessionStore.markMounted(
             sessionKey: sessionKey,
             viewModel: viewModel,
-            scrollHUD: scrollHUD,
-            useLazyMessagesStack: useLazyMessagesStack
+            scrollHUD: scrollHUD
         )
         scrollHUD.viewLifecycleEpoch &+= 1
         if isPoppingBack { isPoppingBack = false }

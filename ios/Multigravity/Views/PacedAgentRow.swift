@@ -122,7 +122,7 @@ struct PacedAgentRow<Content: View>: View {
     var body: some View {
         let full = message.content
         let totalUTF8 = full.utf8.count
-        let isPacing = shownUTF8 >= 0 && shownUTF8 < totalUTF8
+        let isPacing = isActive && shownUTF8 >= 0 && shownUTF8 < totalUTF8
         let visible: ChatMessage = {
             guard isPacing else { return message }
             let endIdx = Self.clampedCharacterIndex(utf8Offset: shownUTF8, in: full)
@@ -141,11 +141,11 @@ struct PacedAgentRow<Content: View>: View {
                 driver.isDisappeared = true
                 driver.isSnapScheduled = false
                 driver.onTick = nil
+                if driver.isRunning { scrollHUD.isPacingActive = false }
                 driver.stop()
                 driver.byteCarry = 0
                 driver.latestContent = ""
                 driver.targetUTF8 = 0
-                scrollHUD.isPacingActive = false
                 if shownUTF8 != -1 {
                     DispatchQueue.main.async {
                         if driver.isDisappeared && shownUTF8 != -1 {
@@ -176,6 +176,18 @@ struct PacedAgentRow<Content: View>: View {
         driver.isDisappeared = false
         driver.latestContent = full
         driver.targetUTF8 = totalUTF8
+        // History corrections and cache -> live snapshots are complete replacements.
+        // Only the active streaming reply owns the display link and scroll pacing.
+        if !isActive {
+            if driver.isRunning {
+                driver.stop()
+                driver.onTick = nil
+                scrollHUD.isPacingActive = false
+            }
+            if shownUTF8 != totalUTF8 { scheduleSnapShownToTarget() }
+            driver.byteCarry = 0
+            return
+        }
         if initial || shownUTF8 < 0 {
             // 首次出现（含历史加载、列表回收后重现）直接显示完整内容，只对之后的增长做节奏控制。
             // 注意：`shownUTF8 < 0` 时 `isPacing` 已为 false，首帧直接渲染全文，无需同帧同步写 `@State`。
