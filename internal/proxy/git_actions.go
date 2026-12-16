@@ -719,7 +719,7 @@ func (p *Proxy) fetchWorkspaceGitHubPullRequests(parent context.Context, repoRoo
 		return target, nil
 	}
 
-	rpcURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetGitHubPullRequests", port)
+	rpcURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetGitHubPullRequests")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rpcURL, bytes.NewReader(payload))
 	if err != nil {
 		return target, nil
@@ -1356,7 +1356,7 @@ func (p *Proxy) HandleGitHubPullRequests(w http.ResponseWriter, r *http.Request)
 			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 			defer cancel()
 			rpcBody, _ := json.Marshal(map[string]interface{}{"pullRequests": missing})
-			rpcURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetGitHubPullRequests", port)
+			rpcURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetGitHubPullRequests")
 			if httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, rpcURL, bytes.NewReader(rpcBody)); err == nil {
 				httpReq.Header.Set("Content-Type", "application/json")
 				httpReq.Header.Set("Connect-Protocol-Version", "1")

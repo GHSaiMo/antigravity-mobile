@@ -2112,7 +2112,7 @@ func (p *Proxy) dispatchEntriesToUpstream(cascadeID string, toSend []managedQueu
 	// so large video/media sends or yielding turns do not time out prematurely and double-deliver.
 	ctx, cancel := context.WithTimeout(context.Background(), sendUserCascadeUpstreamTimeout)
 	defer cancel()
-	sendURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", port)
+	sendURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sendURL, bytes.NewReader(bodyBytes))
 	if err != nil {
 		p.retryOrDropInFlightEntries(cascadeID, toSend, err.Error())

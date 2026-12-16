@@ -396,7 +396,7 @@ func (h *reactiveAgentStateHub) streamOnce(
 	reqBytes := append([]byte(nil), buf.Bytes()...)
 	PutSmallBuffer(buf)
 
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/StreamAgentStateUpdates", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/StreamAgentStateUpdates")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reqBytes))
 	if err != nil {
 		return 0, true
@@ -1460,7 +1460,7 @@ func (h *reactiveSummariesHub) run(ctx context.Context, p *Proxy, expectedPort i
 
 func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy, port int, token string, gen uint64) (frames int, supported bool) {
 	reqBytes := encodeConnectEnvelope([]byte("{}"))
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/JetboxSubscribeToSummaries", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/JetboxSubscribeToSummaries")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reqBytes))
 	if err != nil {
 		return 0, true
@@ -1828,7 +1828,7 @@ func (p *Proxy) probeRemoteBackend(ctx context.Context, port int, token, backend
 	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	payload, _ := json.Marshal(map[string]string{"backend": backend})
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/ListProjects", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/ListProjects")
 	req, err := http.NewRequestWithContext(probeCtx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return false, false, false
@@ -1976,7 +1976,7 @@ func (h *reactiveSummariesHub) runRemoteBackend(ctx context.Context, p *Proxy, e
 func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p *Proxy, port int, token string, gen uint64, backend string) (frames int, outcome remoteStreamOutcome) {
 	reqPayload, _ := json.Marshal(map[string]string{"backend": backend})
 	reqBytes := encodeConnectEnvelope(reqPayload)
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/JetboxSubscribeToSummaries", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/JetboxSubscribeToSummaries")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reqBytes))
 	if err != nil {
 		return 0, remoteStreamRetry

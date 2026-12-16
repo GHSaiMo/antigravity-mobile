@@ -189,15 +189,17 @@ type Proxy struct {
 	longClient   *http.Client // 60s timeout, for large data transfers
 	streamClient *http.Client // 0 timeout, for long-lived ConnectRPC streaming subscriptions
 
-	mu                 sync.RWMutex
-	activeProxy        *httputil.ReverseProxy
-	activePort         int
-	activeToken        string
-	dataDirScope       inspector.TargetScope
-	activeDataDir      string
-	lastConnectedPID   int
-	lastConnectedPort  int
-	lastConnectedToken string
+	mu                  sync.RWMutex
+	activeProxy         *httputil.ReverseProxy
+	activePort          int
+	activeScheme        string
+	activeToken         string
+	dataDirScope        inspector.TargetScope
+	activeDataDir       string
+	lastConnectedPID    int
+	lastConnectedPort   int
+	lastConnectedScheme string
+	lastConnectedToken  string
 	modelsWarmCancel   context.CancelFunc
 	notifier           NotificationSink
 	gatewayID          string
@@ -533,6 +535,60 @@ func (p *Proxy) ActiveUpstream() (int, string) {
 	return p.activePort, p.activeToken
 }
 
+// ActiveUpstreamScheme returns the negotiated transport scheme ("https" or "http") of the active upstream.
+func (p *Proxy) ActiveUpstreamScheme() string {
+	if p == nil {
+		return "https"
+	}
+	p.mu.RLock()
+	scheme := p.activeScheme
+	if scheme == "" {
+		scheme = p.lastConnectedScheme
+	}
+	p.mu.RUnlock()
+	return inspector.NormalizeScheme(scheme)
+}
+
+func (p *Proxy) upstreamSchemeForPort(port int) string {
+	if p == nil {
+		return "https"
+	}
+	p.mu.RLock()
+	activePort := p.activePort
+	activeScheme := p.activeScheme
+	lastPort := p.lastConnectedPort
+	lastScheme := p.lastConnectedScheme
+	p.mu.RUnlock()
+	if port > 0 && port == activePort && activeScheme != "" {
+		return inspector.NormalizeScheme(activeScheme)
+	}
+	if port > 0 && port == lastPort && lastScheme != "" {
+		return inspector.NormalizeScheme(lastScheme)
+	}
+	if activeScheme != "" {
+		return inspector.NormalizeScheme(activeScheme)
+	}
+	return "https"
+}
+
+// UpstreamBaseURL returns "https://127.0.0.1:<port>" or "http://127.0.0.1:<port>" matching the
+// negotiated transport scheme of the upstream language_server.
+func (p *Proxy) UpstreamBaseURL(port int) string {
+	return fmt.Sprintf("%s://127.0.0.1:%d", p.upstreamSchemeForPort(port), port)
+}
+
+func (p *Proxy) upstreamURL(port int, path string) string {
+	return p.UpstreamBaseURL(port) + path
+}
+
+func (p *Proxy) upstreamWSURL(port int, path string) string {
+	wsScheme := "wss"
+	if p.upstreamSchemeForPort(port) == "http" {
+		wsScheme = "ws"
+	}
+	return fmt.Sprintf("%s://127.0.0.1:%d%s", wsScheme, port, path)
+}
+
 // IsActiveUpstream reports whether (port, token) still matches the currently connected upstream.
 func (p *Proxy) IsActiveUpstream(port int, token string) bool {
 	if port <= 0 {
@@ -824,7 +880,7 @@ func (p *Proxy) GetActiveUserStatusContext(ctx context.Context) (email string, n
 	}
 	p.userStatusMu.RUnlock()
 
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetUserStatus", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetUserStatus")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader("{}"))
 	if err != nil {
 		return "", "", err
@@ -1421,6 +1477,7 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 		p.modelsWarmCancel = nil
 		p.activeProxy = nil
 		p.activePort = 0
+		p.activeScheme = ""
 		p.activeToken = ""
 		p.mu.Unlock()
 		if prevWarmCancel != nil {
@@ -1453,7 +1510,8 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 
 	p.mu.Lock()
 
-	targetURL, _ := url.Parse(fmt.Sprintf("https://127.0.0.1:%d", info.Port))
+	scheme := info.UpstreamScheme()
+	targetURL, _ := url.Parse(fmt.Sprintf("%s://127.0.0.1:%d", scheme, info.Port))
 	rp := httputil.NewSingleHostReverseProxy(targetURL)
 	if p.transport != nil {
 		rp.Transport = p.transport
@@ -1557,20 +1615,23 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 		return nil
 	}
 
-	prevPort, prevToken := p.activePort, p.activeToken
+	prevPort, prevScheme, prevToken := p.activePort, p.activeScheme, p.activeToken
 	wasEverConnected := p.lastConnectedPort != 0
 	sameProcessInstance := p.lastConnectedPort == port &&
+		inspector.NormalizeScheme(p.lastConnectedScheme) == scheme &&
 		p.lastConnectedToken == token &&
 		(info.PID == 0 || p.lastConnectedPID == 0 || p.lastConnectedPID == info.PID)
-	upstreamSwitched := prevPort != 0 && (prevPort != port || prevToken != token)
+	upstreamSwitched := prevPort != 0 && (prevPort != port || inspector.NormalizeScheme(prevScheme) != scheme || prevToken != token)
 	reconnectedNewInstance := wasEverConnected && !sameProcessInstance
-	endpointChanged := prevPort != port || prevToken != token
+	endpointChanged := prevPort != port || inspector.NormalizeScheme(prevScheme) != scheme || prevToken != token
 
 	p.activeProxy = rp
 	p.activePort = port
+	p.activeScheme = scheme
 	p.activeToken = token
 	p.lastConnectedPID = info.PID
 	p.lastConnectedPort = port
+	p.lastConnectedScheme = scheme
 	p.lastConnectedToken = token
 	var (
 		prevWarmCancel context.CancelFunc
@@ -1626,7 +1687,7 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 		p.scheduleUpstreamHubTransition(port, true, !sameProcessInstance)
 	}
 	if verboseRPC {
-		slog.Info(fmt.Sprintf("[Proxy] Updated upstream proxy to 127.0.0.1:%d", port))
+		slog.Info(fmt.Sprintf("[Proxy] Updated upstream proxy to %s://127.0.0.1:%d", scheme, port))
 	}
 
 	// 升级自检：读取这个实例的二进制方法清单，判断哪些功能可用（后台执行，不阻塞切换）

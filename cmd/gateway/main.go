@@ -5893,7 +5893,7 @@ func fetchLiveQuota(p *proxy.Proxy, logWarn bool) (*cockpit.AccountQuota, string
 		close(fl.done)
 	}()
 
-	fetched, err := fetcher(cockpit.LiveQuotaClient(), fmt.Sprintf("https://127.0.0.1:%d", port), token)
+	fetched, err := fetcher(cockpit.LiveQuotaClient(), p.UpstreamBaseURL(port), token)
 	if err != nil {
 		if logWarn {
 			slog.Warn("[Cockpit] live quota unavailable", "err", err)
@@ -6640,7 +6640,7 @@ func buildRouterWithOptions(
 			return
 		}
 
-		claimRes, err := claimBankedQuotaResetFn(r.Context(), nil, fmt.Sprintf("https://127.0.0.1:%d", port), token, resetID, requestID)
+		claimRes, err := claimBankedQuotaResetFn(r.Context(), nil, qp.UpstreamBaseURL(port), token, resetID, requestID)
 		if err != nil {
 			status, code, msg := classifyBankedResetClaimError(err)
 			slog.Warn("[Cockpit] ClaimBankedQuotaReset failed", "code", code, "status", status, "err", err)

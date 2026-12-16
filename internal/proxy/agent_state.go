@@ -853,7 +853,7 @@ func (p *Proxy) fetchUpstreamPendingMessagesPair(cascadeID string, port int, tok
 	payload := append([]byte(nil), buf.Bytes()...)
 	PutSmallBuffer(buf)
 
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/StreamAgentStateUpdates", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/StreamAgentStateUpdates")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

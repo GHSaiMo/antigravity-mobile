@@ -975,7 +975,7 @@ func (r *modelRegistry) endRefresh(ch chan struct{}, clearAttemptOnCancel bool) 
 
 // fetchUpstreamModels queries GetAvailableModels.
 func (p *Proxy) fetchUpstreamModels(ctx context.Context, port int, token string) (*upstreamModelList, error) {
-	apiURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetAvailableModels", port)
+	apiURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetAvailableModels")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, strings.NewReader("{}"))
 	if err != nil {
 		return nil, err
@@ -1120,7 +1120,7 @@ func (p *Proxy) warmLiveModels() {
 // "orchestrator-model-roles"). Errors are non-fatal: older language_server versions or
 // accounts without the flag simply keep the raw GetAvailableModels orchestrator rows.
 func (p *Proxy) fetchOrchestratorRoles(ctx context.Context, port int, token string) (*orchestratorRoles, error) {
-	apiURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetMendelFlags", port)
+	apiURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetMendelFlags")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, strings.NewReader("{}"))
 	if err != nil {
 		return nil, err

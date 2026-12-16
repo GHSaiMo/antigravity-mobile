@@ -2414,7 +2414,7 @@ func (p *Proxy) sendCascadeTextMessage(ctx context.Context, cascadeID, text stri
 		return err
 	}
 
-	msgURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", port)
+	msgURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage")
 	msgReq, err := http.NewRequestWithContext(ctx, http.MethodPost, msgURL, strings.NewReader(string(msgBytes)))
 	if err != nil {
 		return err

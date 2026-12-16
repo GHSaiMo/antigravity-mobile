@@ -313,7 +313,7 @@ func (p *Proxy) FetchGlobalBackgroundTasks(ctx context.Context, port int, token 
 }
 
 func (p *Proxy) callListBackgroundTasksUpstream(ctx context.Context, port int, token string) ([]GlobalBackgroundTaskItem, error) {
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/ListBackgroundTasks", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/ListBackgroundTasks")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader("{}"))
 	if err != nil {
 		return nil, err

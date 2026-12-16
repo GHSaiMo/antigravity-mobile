@@ -64,7 +64,7 @@ func (p *Proxy) callServiceRPC(ctx context.Context, client *http.Client, service
 		}
 	}
 
-	endpoint := fmt.Sprintf("https://127.0.0.1:%d/%s/%s", port, strings.Trim(service, "/"), strings.TrimLeft(method, "/"))
+	endpoint := p.upstreamURL(port, "/"+strings.Trim(service, "/")+"/"+strings.TrimLeft(method, "/"))
 	doOnce := func() (*http.Response, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 		if err != nil {
@@ -1504,7 +1504,7 @@ func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJo
 		}
 		binary.BigEndian.PutUint32(envBuf.Bytes()[1:5], uint32(envBuf.Len()-5))
 
-		endpoint := fmt.Sprintf("https://127.0.0.1:%d/%s/ConnectRemote", port, svcRemoting)
+		endpoint := fmt.Sprintf("%s/%s/ConnectRemote", p.UpstreamBaseURL(port), svcRemoting)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(envBuf.Bytes()))
 		if err != nil {
 			return nil, err

@@ -1109,7 +1109,7 @@ func (p *Proxy) fetchAllTrajectoriesComplete(ctx context.Context, port int, toke
 }
 
 func (p *Proxy) fetchAllTrajectoriesUpstream(ctx context.Context, port int, token string) ([]byte, error) {
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader("{}"))
 	if err != nil {
 		return nil, err

@@ -533,7 +533,7 @@ func (p *Proxy) callForceStopCascadeTree(ctx context.Context, conversationID str
 		ctx = context.Background()
 	}
 	body, _ := json.Marshal(map[string]string{"conversationId": conversationID})
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/ForceStopCascadeTree", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/ForceStopCascadeTree")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(string(body)))
 	if err != nil {
 		return nil, err

@@ -306,7 +306,7 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 		return
 	}
 	startGen := desktopStaticCacheGen.Load()
-	targetURL := fmt.Sprintf("https://127.0.0.1:%d/main.js", port)
+	targetURL := p.upstreamURL(port, "/main.js")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
@@ -352,7 +352,7 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 		p.authStatusCacheMu.RLock()
 		authGen := p.authStatusCacheGen
 		p.authStatusCacheMu.RUnlock()
-		authURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetAuthStatus", port)
+		authURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetAuthStatus")
 		authCtx, authCancel := context.WithTimeout(context.Background(), 15*time.Second)
 		authReq, err := http.NewRequestWithContext(authCtx, http.MethodPost, authURL, strings.NewReader("{}"))
 		if err == nil {
@@ -398,7 +398,7 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 		p.nuxCacheMu.RLock()
 		nuxGen := p.nuxCacheGen
 		p.nuxCacheMu.RUnlock()
-		nuxURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeNuxes", port)
+		nuxURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetCascadeNuxes")
 		nuxCtx, nuxCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer nuxCancel()
 		nuxReq, err := http.NewRequestWithContext(nuxCtx, http.MethodPost, nuxURL, strings.NewReader("{}"))
@@ -3136,7 +3136,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	desktopIndexCacheMu.RUnlock()
 
-	targetURL := fmt.Sprintf("https://127.0.0.1:%d/", port)
+	targetURL := p.upstreamURL(port, "/")
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, targetURL, nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

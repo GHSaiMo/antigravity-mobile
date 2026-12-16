@@ -85,7 +85,7 @@ func (p *Proxy) callUpstreamRPCWithClient(ctx context.Context, client *http.Clie
 		}
 	}
 
-	endpoint := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/%s", port, method)
+	endpoint := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/"+method)
 	doOnce := func() (*http.Response, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 		if err != nil {

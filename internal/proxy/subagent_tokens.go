@@ -4,7 +4,6 @@ import (
 	"antigravity-mobile/internal/cockpit"
 	"bytes"
 	"context"
-	"fmt"
 	"math"
 	"net/http"
 	"os"
@@ -391,7 +390,7 @@ func (p *Proxy) fetchSubagentLiveUsageCtx(ctx context.Context, subID string, por
 		payload := append([]byte(nil), buf.Bytes()...)
 		PutSmallBuffer(buf)
 
-		url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata", port)
+		url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata")
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 		if err != nil {
 			return nil, generatorMetaSummary{}, false
@@ -582,7 +581,7 @@ func (p *Proxy) resolveSubagentRuntimeModelLive(subID string, isRunning bool, al
 
 	ctx, cancel := context.WithTimeout(context.Background(), subagentLiveModelRPCTimeout)
 	defer cancel()
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return staleModel

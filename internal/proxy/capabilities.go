@@ -260,28 +260,32 @@ func defaultProbeVoiceRelay(client *http.Client, port int, csrfToken string) voi
 	if client == nil || port <= 0 {
 		return voiceRelayUnknown
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
+	for _, scheme := range []string{"https", "http"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s://127.0.0.1:%d/voice/health", scheme, port), nil)
+		if err != nil {
+			cancel()
+			continue
+		}
+		if csrfToken != "" {
+			req.Header.Set("x-codeium-csrf-token", csrfToken)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			cancel()
+			continue
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+		cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("https://127.0.0.1:%d/voice/health", port), nil)
-	if err != nil {
+		if resp.StatusCode == http.StatusNotFound {
+			return voiceRelayDisabled
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			return voiceRelayEnabled
+		}
 		return voiceRelayUnknown
-	}
-	if csrfToken != "" {
-		req.Header.Set("x-codeium-csrf-token", csrfToken)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return voiceRelayUnknown
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	_ = resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return voiceRelayDisabled
-	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return voiceRelayEnabled
 	}
 	return voiceRelayUnknown
 }

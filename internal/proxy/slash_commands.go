@@ -200,7 +200,7 @@ func (p *Proxy) fetchSlashCommands(ctx context.Context, port int, token string) 
 	cfg := applyModelToCascadeConfig(nil, enum, name)
 	body, _ := json.Marshal(map[string]interface{}{"cascadeConfig": cfg})
 
-	apiURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetSlashCommands", port)
+	apiURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetSlashCommands")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, strings.NewReader(string(body)))
 	if err != nil {
 		return nil, err

@@ -822,34 +822,40 @@ func queryLiveUserEmail(port int, csrf string) (string, error) {
 	if port <= 0 {
 		return "", fmt.Errorf("invalid language_server port %d", port)
 	}
-	endpoint := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetUserStatus", port)
-	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader("{}"))
-	if err != nil {
-		return "", err
+	var lastErr error
+	for _, scheme := range []string{"https", "http"} {
+		endpoint := fmt.Sprintf("%s://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetUserStatus", scheme, port)
+		req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader("{}"))
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Connect-Protocol-Version", "1")
+		if csrf != "" {
+			req.Header.Set("x-codeium-csrf-token", csrf)
+		}
+		resp, err := liveUserHTTPClient.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return "", fmt.Errorf("GetUserStatus status %d", resp.StatusCode)
+		}
+		var data struct {
+			UserStatus struct {
+				Email string `json:"email"`
+			} `json:"userStatus"`
+		}
+		if err := json.Unmarshal(body, &data); err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(data.UserStatus.Email), nil
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Connect-Protocol-Version", "1")
-	if csrf != "" {
-		req.Header.Set("x-codeium-csrf-token", csrf)
-	}
-	resp, err := liveUserHTTPClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("GetUserStatus status %d", resp.StatusCode)
-	}
-	var data struct {
-		UserStatus struct {
-			Email string `json:"email"`
-		} `json:"userStatus"`
-	}
-	if err := json.Unmarshal(body, &data); err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(data.UserStatus.Email), nil
+	return "", lastErr
 }
 
 func liveUserEmail() (string, error) {
@@ -876,13 +882,14 @@ func liveUserEmail() (string, error) {
 
 	// 2. Probe live daemon discovery candidates ({hub,ls}_*.json; dead PIDs already filtered).
 	for _, cand := range inspector.DiscoverDaemonCandidates() {
-		if cand.HTTPSPort <= 0 || tried[cand.HTTPSPort] {
+		port, _ := cand.EffectiveEndpoint()
+		if port <= 0 || tried[port] {
 			continue
 		}
-		tried[cand.HTTPSPort] = true
-		email, err := queryLiveUserEmailFn(cand.HTTPSPort, cand.CSRFToken)
+		tried[port] = true
+		email, err := queryLiveUserEmailFn(port, cand.CSRFToken)
 		if err == nil {
-			cacheFoundLS(cand.HTTPSPort, cand.CSRFToken)
+			cacheFoundLS(port, cand.CSRFToken)
 			return email, nil
 		}
 		lastErr = err
@@ -969,9 +976,10 @@ func lookupLanguageServer() (int, string, error) {
 	// Fast path 1: check daemon discovery files across ~/.gemini/antigravity/daemon and
 	// ~/.gemini/antigravity-cli/daemon (filtered by process exclusion rules, dead-PID check & prioritized).
 	for _, cand := range inspector.DiscoverDaemonCandidates() {
-		if IsCockpitListening(cand.HTTPSPort, 300*time.Millisecond) {
-			cacheFoundLS(cand.HTTPSPort, cand.CSRFToken)
-			return cand.HTTPSPort, cand.CSRFToken, nil
+		port, _ := cand.EffectiveEndpoint()
+		if port > 0 && IsCockpitListening(port, 300*time.Millisecond) {
+			cacheFoundLS(port, cand.CSRFToken)
+			return port, cand.CSRFToken, nil
 		}
 	}
 

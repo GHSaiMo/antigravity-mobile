@@ -78,7 +78,7 @@ func (p *Proxy) GetRevertPreviewContext(ctx context.Context, cascadeID string, m
 		targetIndex = *targetIndexOverride
 	}
 
-	apiURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetRevertPreview", port)
+	apiURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetRevertPreview")
 	reqPayload, _ := json.Marshal(map[string]interface{}{
 		"cascadeId": cascadeID,
 		"stepIndex": targetIndex,
@@ -250,7 +250,7 @@ func (p *Proxy) ExecuteRevertContext(ctx context.Context, cascadeID string, mess
 		return targetIndex, err
 	}
 
-	apiURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/RevertToCascadeStep", port)
+	apiURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/RevertToCascadeStep")
 
 	// Build overrideConfig to supply plannerConfig.planModel and plannerConfig.requestedModel
 	// which upstream RevertToCascadeStep strictly requires, without clobbering an existing model
@@ -361,7 +361,7 @@ func (p *Proxy) cancelBeforeRevert(parentCtx context.Context, client *http.Clien
 	ctx, cancel := context.WithTimeout(parentCtx, 2500*time.Millisecond)
 	defer cancel()
 
-	cancelURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/CancelCascadeInvocation", port)
+	cancelURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/CancelCascadeInvocation")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cancelURL, bytes.NewReader(cancelPayload))
 	if err != nil {
 		return

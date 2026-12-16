@@ -156,7 +156,7 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 		hasEnabled bool
 	}
 	fetchUpstreamJSON := func(method string) ([]byte, bool) {
-		u := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/%s", port, method)
+		u := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/"+method)
 		reqUp, err := http.NewRequestWithContext(r.Context(), http.MethodPost, u, strings.NewReader("{}"))
 		if err != nil {
 			return nil, false
@@ -950,7 +950,7 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	}
 	bodyBytes, _ := json.Marshal(installPayload)
 
-	installURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/InstallCustomization", port)
+	installURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/InstallCustomization")
 	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, installURL, bytes.NewReader(bodyBytes))
 	if err != nil {
 		writeJSONError(w, "failed to build request: "+err.Error(), http.StatusInternalServerError)
@@ -1077,7 +1077,7 @@ func (p *Proxy) HandleRevokePluginPermissionGrant(w http.ResponseWriter, r *http
 	}
 	bodyBytes, _ := json.Marshal(payload)
 
-	revokeURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/RevokePluginPermissionGrant", port)
+	revokeURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/RevokePluginPermissionGrant")
 	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, revokeURL, bytes.NewReader(bodyBytes))
 	if err != nil {
 		writeJSONError(w, "failed to build request: "+err.Error(), http.StatusInternalServerError)
@@ -1153,7 +1153,7 @@ func (p *Proxy) HandleDismissPluginUpdates(w http.ResponseWriter, r *http.Reques
 	}
 
 	bodyBytes, _ := json.Marshal(map[string]interface{}{"ids": ids})
-	dismissURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/DismissMarketplacePluginUpdates", port)
+	dismissURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/DismissMarketplacePluginUpdates")
 	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, dismissURL, bytes.NewReader(bodyBytes))
 	if err != nil {
 		writeJSONError(w, "failed to build request: "+err.Error(), http.StatusInternalServerError)

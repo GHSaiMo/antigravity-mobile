@@ -1343,7 +1343,7 @@ func (p *Proxy) fetchOfficialProjects(port int, token string, sessionStats map[s
 	// absent from app_storage.json are still fetched via ReadProjects.
 	if port > 0 && p != nil {
 		lCtx, lCancel := context.WithTimeout(context.Background(), 2*time.Second)
-		lReq, lErr := http.NewRequestWithContext(lCtx, http.MethodPost, fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/ListProjects", port), strings.NewReader("{}"))
+		lReq, lErr := http.NewRequestWithContext(lCtx, http.MethodPost, p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/ListProjects"), strings.NewReader("{}"))
 		if lErr == nil {
 			lReq.Header.Set("Content-Type", "application/json")
 			lReq.Header.Set("Connect-Protocol-Version", "1")
@@ -1379,7 +1379,7 @@ func (p *Proxy) fetchOfficialProjects(port int, token string, sessionStats map[s
 
 	// If upstream connected, call ReadProjects RPC
 	if port > 0 {
-		readURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/ReadProjects", port)
+		readURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/ReadProjects")
 		reqBody, _ := json.Marshal(map[string]interface{}{"ids": order})
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -1945,7 +1945,7 @@ func (p *Proxy) fetchCloudProjects(port int, token string) []ProjectItem {
 	defer cancel()
 
 	listReqBody, _ := json.Marshal(map[string]string{"backend": cloudBackend})
-	listURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/ListProjects", port)
+	listURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/ListProjects")
 	listReq, err := http.NewRequestWithContext(ctx, http.MethodPost, listURL, bytes.NewReader(listReqBody))
 	if err != nil {
 		return nil
@@ -1986,7 +1986,7 @@ func (p *Proxy) fetchCloudProjects(port int, token string) []ProjectItem {
 	}
 
 	readReqBody, _ := json.Marshal(map[string]interface{}{"ids": ids})
-	readURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/ReadProjects", port)
+	readURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/ReadProjects")
 	readReq, err := http.NewRequestWithContext(ctx, http.MethodPost, readURL, bytes.NewReader(readReqBody))
 	if err != nil {
 		return nil

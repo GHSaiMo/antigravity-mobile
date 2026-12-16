@@ -254,7 +254,7 @@ func (p *Proxy) deleteUpstreamAgentMessage(ctx context.Context, cascadeID, messa
 	if err != nil {
 		return false, err
 	}
-	delURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/DeleteAgentMessage", port)
+	delURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/DeleteAgentMessage")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, delURL, bytes.NewReader(payload))
 	if err != nil {
 		return false, err
@@ -1166,7 +1166,7 @@ func (p *Proxy) setCascadePlanExecuteAnnotation(cascadeID string, port int, toke
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	annURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations", port)
+	annURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, annURL, bytes.NewReader(payload))
 	if err != nil {
 		return false
@@ -2216,7 +2216,7 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/HandleCascadeUserInteraction", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/HandleCascadeUserInteraction")
 	upstreamReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, url, bytes.NewReader(bodyBytes))
 	if err != nil {
 		writeJSONError(w, "failed to create upstream request: "+err.Error(), http.StatusInternalServerError)

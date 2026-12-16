@@ -240,7 +240,7 @@ func (p *Proxy) HandleTerminalStream(w http.ResponseWriter, r *http.Request) {
 	frame, _ := buildConnectFrame(map[string]interface{}{
 		"terminalId": terminalID,
 	})
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/StreamTerminalOutput", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/StreamTerminalOutput")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(frame))
 	if err != nil {
 		return
@@ -626,7 +626,7 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 		"mimeType":   mimeType,
 		"continuous": true,
 	})
-	streamURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/StreamAudioTranscription", port)
+	streamURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/StreamAudioTranscription")
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, streamURL, bytes.NewReader(frame))
 	if err != nil {
 		log.Printf("[Dictate] ❌ 创建上游流式请求失败: %v", err)
@@ -1036,7 +1036,7 @@ func (p *Proxy) tryUpstreamNarration(parent context.Context, text string) ([]byt
 	if err != nil {
 		return nil, ""
 	}
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/StartNarration", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/StartNarration")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(frame))
 	if err != nil {
 		return nil, ""

@@ -15,6 +15,7 @@ type DaemonDirStatus struct {
 	Running   bool
 	PID       int
 	HTTPSPort int
+	HTTPPort  int
 	LSVersion string
 }
 
@@ -74,7 +75,10 @@ func ProbeDaemonDir(agDataDir string) DaemonDirStatus {
 				continue
 			}
 			var d daemonDiscoveryInfo
-			if err := json.Unmarshal(raw, &d); err != nil || d.PID <= 0 || d.HTTPSPort <= 0 || d.HTTPSPort > 65535 {
+			if err := json.Unmarshal(raw, &d); err != nil || d.PID <= 0 {
+				continue
+			}
+			if d.HTTPSPort < 0 || d.HTTPSPort > 65535 || d.HTTPPort < 0 || d.HTTPPort > 65535 || (d.HTTPSPort == 0 && d.HTTPPort == 0) {
 				continue
 			}
 			d.CSRFToken = ""
@@ -99,6 +103,7 @@ func ProbeDaemonDir(agDataDir string) DaemonDirStatus {
 			Running:   true,
 			PID:       e.info.PID,
 			HTTPSPort: e.info.HTTPSPort,
+			HTTPPort:  e.info.HTTPPort,
 			LSVersion: strings.TrimSpace(e.info.LSVersion),
 		}
 	}

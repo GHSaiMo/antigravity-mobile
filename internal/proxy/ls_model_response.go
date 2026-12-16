@@ -1247,7 +1247,7 @@ func (p *Proxy) CallLSModelResponseStream(
 		binary.BigEndian.PutUint32(framed[1:5], uint32(len(payloadBytes)))
 		copy(framed[5:], payloadBytes)
 
-		streamURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/StreamModelResponse", port)
+		streamURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/StreamModelResponse")
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, streamURL, bytes.NewReader(framed))
 		if err != nil {
 			return err

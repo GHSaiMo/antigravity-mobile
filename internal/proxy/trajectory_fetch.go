@@ -46,7 +46,7 @@ func (p *Proxy) CancelCascadeStepContext(ctx context.Context, cascadeID string, 
 	payload := append([]byte(nil), buf.Bytes()...)
 	PutSmallBuffer(buf)
 
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/CancelCascadeSteps", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/CancelCascadeSteps")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return err
@@ -365,7 +365,7 @@ func (p *Proxy) LoadTrajectoryContext(ctx context.Context, cascadeID string, por
 		return fmt.Errorf("cloud cascade %s is not stored on local disk", cascadeID)
 	}
 
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/LoadTrajectory", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/LoadTrajectory")
 	payload, _ := json.Marshal(map[string]string{"cascadeId": cascadeID})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
@@ -1359,7 +1359,7 @@ func (p *Proxy) fetchUpstreamConversationMetadata(
 		ctx = context.Background()
 	}
 	payload, _ := json.Marshal(map[string]string{"conversationId": cascadeID})
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetConversationMetadata", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetConversationMetadata")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
@@ -2043,7 +2043,7 @@ func (p *Proxy) fetchUpstreamTrajectoryFullUncached(ctx context.Context, cascade
 	buf.WriteString(`}`)
 	payload := append([]byte(nil), buf.Bytes()...)
 	PutSmallBuffer(buf)
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeTrajectory", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetCascadeTrajectory")
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
@@ -2360,7 +2360,7 @@ func (p *Proxy) fetchUpstreamTrajectoryStepsPage(
 	payload := append([]byte(nil), buf.Bytes()...)
 	PutSmallBuffer(buf)
 
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeTrajectorySteps", port)
+	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetCascadeTrajectorySteps")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
@@ -3181,7 +3181,7 @@ func (p *Proxy) fetchUpstreamGeneratorMetadataContext(ctx context.Context, casca
 		payload := append([]byte(nil), buf.Bytes()...)
 		PutSmallBuffer(buf)
 
-		url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata", port)
+		url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata")
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 		if err != nil {
 			return nil, generatorMetaSummary{}, false

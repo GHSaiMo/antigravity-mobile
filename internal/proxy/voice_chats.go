@@ -329,7 +329,7 @@ func (p *Proxy) fetchUpstreamVoiceChats(ctx context.Context, cascadeID string, p
 		reqCtx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
 		defer cancel()
 
-		endpoint := fmt.Sprintf("https://127.0.0.1:%d/voice/chats?conversation_id=%s", port, url.QueryEscape(cid))
+		endpoint := p.upstreamURL(port, "/voice/chats?conversation_id="+url.QueryEscape(cid))
 		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
 		if err != nil {
 			return nil, err

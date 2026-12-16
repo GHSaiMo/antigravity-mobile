@@ -63,7 +63,7 @@ func (p *Proxy) callUpstreamGetChapterTitles(ctx context.Context, cascadeID stri
 		return nil, err
 	}
 
-	rpcURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetChapterTitles", port)
+	rpcURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetChapterTitles")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rpcURL, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
