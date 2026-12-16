@@ -605,15 +605,27 @@ extension ChatView {
                 guard targetStdPath == baseStdPath || targetStdPath.hasPrefix(baseStdPath + "/") else {
                     return .handled
                 }
-                if let query = url.query, !query.isEmpty, var comps = URLComponents(url: target, resolvingAgainstBaseURL: false) {
-                    comps.percentEncodedQuery = query
+                if let srcComps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                   var comps = URLComponents(url: target, resolvingAgainstBaseURL: false) {
+                    if let query = srcComps.percentEncodedQuery, !query.isEmpty {
+                        comps.percentEncodedQuery = query
+                    }
+                    if let fragment = srcComps.percentEncodedFragment, !fragment.isEmpty {
+                        comps.percentEncodedFragment = fragment
+                    }
                     if let full = comps.url { target = full }
                 }
                 let effectiveLight: Bool = {
                     if let cs = AppSettings.shared.colorScheme {
                         return cs == .light
                     }
-                    return UITraitCollection.current.userInterfaceStyle == .light
+                    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    let activeScene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+                    let windowStyle = (activeScene?.windows.first(where: \.isKeyWindow) ?? activeScene?.windows.first)?.traitCollection.userInterfaceStyle
+                    let resolvedStyle = (windowStyle != nil && windowStyle != .unspecified)
+                        ? windowStyle!
+                        : UITraitCollection.current.userInterfaceStyle
+                    return resolvedStyle == .light
                 }()
                 let mgyTheme = effectiveLight ? "light" : "dark"
                 let trimmedCascadeId = viewModel.cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)

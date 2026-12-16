@@ -3073,7 +3073,7 @@ test("phase3.js bindSidecarLinks narrows Swarm match to exact sidecarId and inje
   const nonSwarmCases = [
     { href: "sidecar://other-plugin/xswarm_board/", sid: "other-plugin", path: "/gateway/sidecar-ui/other-plugin/xswarm_board/" },
     { href: "sidecar://my-plugin/swarm_board/", sid: "my-plugin", path: "/gateway/sidecar-ui/my-plugin/swarm_board/" },
-    { href: "sidecar://demo/panel?from=swarm_board&mgy_cascade=evil&mgy_theme=light", sid: "demo", path: "/gateway/sidecar-ui/demo/panel" },
+    { href: "sidecar://demo/panel?from=swarm_board&mgy_cascade=evil&mgy_theme=light&ticket=fake&TICKET=fake2", sid: "demo", path: "/gateway/sidecar-ui/demo/panel" },
     { href: "sidecar://demo?from=swarm_board", sid: "demo", path: "/gateway/sidecar-ui/demo/" },
   ];
   const swarmBefore = swarmCalls.length;
@@ -3086,21 +3086,33 @@ test("phase3.js bindSidecarLinks narrows Swarm match to exact sidecarId and inje
     assert.equal(parsed.pathname, tc.path);
     assert.equal(parsed.searchParams.get("mgy_cascade"), "550e8400-e29b-41d4-a716-446655440000");
     assert.equal(parsed.searchParams.get("mgy_theme"), "dark");
+    assert.equal(parsed.searchParams.get("ticket"), null, "spoofed ticket must be stripped before opening sidecar sheet");
+    assert.equal(parsed.searchParams.get("TICKET"), null, "uppercase spoofed TICKET must be stripped");
     if (tc.href.includes("from=swarm_board")) {
       assert.equal(parsed.searchParams.get("from"), "swarm_board");
     }
   }
 
-  // 3. Light theme & draft conversation omit mgy_cascade and set mgy_theme=light
+  // 3. Light theme & draft conversation (including local_draft_* prefix) omit mgy_cascade and set mgy_theme=light
   themeAttr = "light";
   ctx.activeCascadeId = "";
   ctx.activeDraftSession = { isPure: true };
-  clickLink("sidecar://demo/panel?mgy_cascade=spoofed&tab=3");
+  clickLink("sidecar://demo/panel?mgy_cascade=spoofed&ticket=spoofed&tab=3");
   const draftOpened = openedSheets[openedSheets.length - 1];
   const draftParsed = new URL(draftOpened.url, "https://app.example.com");
   assert.equal(draftParsed.searchParams.get("mgy_cascade"), null);
+  assert.equal(draftParsed.searchParams.get("ticket"), null);
   assert.equal(draftParsed.searchParams.get("mgy_theme"), "light");
   assert.equal(draftParsed.searchParams.get("tab"), "3");
+
+  ctx.activeDraftSession = null;
+  ctx.activeCascadeId = "local_draft_123";
+  clickLink("sidecar://demo/panel?mgy_cascade=spoofed&tab=4");
+  const localDraftOpened = openedSheets[openedSheets.length - 1];
+  const localDraftParsed = new URL(localDraftOpened.url, "https://app.example.com");
+  assert.equal(localDraftParsed.searchParams.get("mgy_cascade"), null);
+  assert.equal(localDraftParsed.searchParams.get("mgy_theme"), "light");
+  assert.equal(localDraftParsed.searchParams.get("tab"), "4");
 });
 
 test("sidecar SDK context bridge integrates with preload.js across top-level window, mobile sheet iframe, and desktop workbench yield", async () => {
@@ -3165,7 +3177,7 @@ test("sidecar SDK context bridge integrates with preload.js across top-level win
     })();
   `;
 
-  async function runScenario({ isTopLevel, frameElement, parentPathname, existingConfig }) {
+  async function runScenario({ isTopLevel, frameElement, parentPathname, existingConfig, preloadSrc = mockPreloadJS, beforeDomContentLoaded }) {
     const cssProps = new Map();
     const docListeners = new Map();
     const winListeners = new Map();
@@ -3239,7 +3251,12 @@ test("sidecar SDK context bridge integrates with preload.js across top-level win
     vm.runInContext(fullShim, sandbox, { filename: "sidecar-bridge-shim.js" });
     const cssPropsBeforePreload = new Map(cssProps);
     // 2. Plugin's /preload.js executes next
-    vm.runInContext(mockPreloadJS, sandbox, { filename: "preload.js" });
+    vm.runInContext(preloadSrc, sandbox, { filename: "preload.js" });
+    // 2.5 Optional module/defer script executing strictly BEFORE DOMContentLoaded
+    let preDomResult;
+    if (typeof beforeDomContentLoaded === "function") {
+      preDomResult = await beforeDomContentLoaded(sandbox);
+    }
     // 3. DOMContentLoaded fires once document scripts finish
     sandbox.document.readyState = "interactive";
     for (const fn of docListeners.get("DOMContentLoaded") || []) {
@@ -3247,11 +3264,20 @@ test("sidecar SDK context bridge integrates with preload.js across top-level win
     }
     await new Promise((r) => setTimeout(r, 15));
 
-    return { sandbox, cssProps, cssPropsBeforePreload, postedMessages, winListeners };
+    return { sandbox, cssProps, cssPropsBeforePreload, postedMessages, winListeners, preDomResult };
   }
 
   // Scenario 1: Top-level window (iOS SFSafariViewController / Android Custom Tabs)
-  const top = await runScenario({ isTopLevel: true });
+  // Must also resolve workspace URIs for ESM/defer scripts calling getWorkspaceUris() BEFORE DOMContentLoaded.
+  const top = await runScenario({
+    isTopLevel: true,
+    beforeDomContentLoaded: async (sb) => Array.from(await sb.sidecar.getWorkspaceUris()),
+  });
+  assert.deepEqual(
+    top.preDomResult,
+    ["file:///Users/demo/my%20repo"],
+    "top-level module/defer script calling getWorkspaceUris() before DOMContentLoaded must receive workspace URIs"
+  );
   assert.equal(top.cssPropsBeforePreload.get("--background"), "#09090b", "CSS vars must apply synchronously before preload.js");
   assert.equal(top.cssPropsBeforePreload.get("color-scheme"), "dark");
   assert.equal(top.sandbox.__ANTIGRAVITY_SIDECAR_CONFIG__.remoteHost, true);
@@ -3266,6 +3292,21 @@ test("sidecar SDK context bridge integrates with preload.js across top-level win
   assert.ok(themeMsg, "expected theme-change postMessage in top-level window");
   assert.equal(themeMsg.targetOrigin, "https://app.example.com");
   assert.equal(themeMsg.data.payload.theme, "dark");
+
+  // Scenario 1b: Top-level window where preload.js assigns window.sidecar = {} then attaches getWorkspaceUris
+  const topIncremental = await runScenario({
+    isTopLevel: true,
+    preloadSrc: `
+      window.sidecar = {};
+      window.sidecar.getWorkspaceUris = function () { return Promise.resolve([]); };
+    `,
+    beforeDomContentLoaded: async (sb) => Array.from(await sb.sidecar.getWorkspaceUris()),
+  });
+  assert.deepEqual(
+    topIncremental.preDomResult,
+    ["file:///Users/demo/my%20repo"],
+    "top-level incrementally attached window.sidecar.getWorkspaceUris must be wrapped before DOMContentLoaded"
+  );
 
   // Scenario 2: Mobile Web Sheet iframe (#sidecar-web-frame inside parent pathname "/")
   const sheet = await runScenario({

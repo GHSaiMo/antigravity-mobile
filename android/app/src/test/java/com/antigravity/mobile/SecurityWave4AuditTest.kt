@@ -221,6 +221,15 @@ class SecurityWave4AuditTest {
                 mgyTheme = "dark"
             )
         )
+
+        // 4. Even when all injected params are null, spoofed mgy_cascade/mgy_theme/ticket are still stripped
+        assertEquals(
+            "https://gw.example.com/gateway/sidecar-ui/demo-plugin/panel?tab=3#sec",
+            buildSafeSidecarGatewayUrl(
+                baseUrl = base,
+                rawSidecarUrl = "sidecar://demo-plugin/panel?mgy_cascade=evil&mgy_theme=dark&ticket=fake&tab=3#sec"
+            )
+        )
     }
 
     // --- 4. RelayPoolResolver host_template Trust-Suffix Validation ---

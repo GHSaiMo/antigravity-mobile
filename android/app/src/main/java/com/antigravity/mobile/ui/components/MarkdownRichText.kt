@@ -2380,24 +2380,19 @@ internal fun buildSafeSidecarGatewayUrl(
     val cleanTicket = ticket?.trim()?.takeIf { it.isNotEmpty() }
     val cleanCascade = mgyCascade?.trim()?.takeIf { it.isNotEmpty() }
     val cleanTheme = mgyTheme?.trim()?.takeIf { it.isNotEmpty() }
-    val hasInjectedParams = cleanTicket != null || cleanCascade != null || cleanTheme != null
 
     val queryItems = mutableListOf<String>()
     if (!queryPart.isNullOrEmpty()) {
-        if (hasInjectedParams) {
-            for (item in queryPart.split('&')) {
-                if (item.isEmpty()) continue
-                val rawKey = item.substringBefore('=')
-                val decodedKey = runCatching {
-                    URLDecoder.decode(rawKey.replace("+", "%2B"), "UTF-8")
-                }.getOrDefault(rawKey).trim().lowercase()
-                if (decodedKey == "ticket" || decodedKey == "mgy_cascade" || decodedKey == "mgy_theme") {
-                    continue
-                }
-                queryItems.add(item)
+        for (item in queryPart.split('&')) {
+            if (item.isEmpty()) continue
+            val rawKey = item.substringBefore('=')
+            val decodedKey = runCatching {
+                URLDecoder.decode(rawKey.replace("+", "%2B"), "UTF-8")
+            }.getOrDefault(rawKey).trim().lowercase()
+            if (decodedKey == "ticket" || decodedKey == "mgy_cascade" || decodedKey == "mgy_theme") {
+                continue
             }
-        } else {
-            queryItems.add(queryPart)
+            queryItems.add(item)
         }
     }
     if (cleanCascade != null) {

@@ -4421,12 +4421,13 @@
         }
         for (const k of Array.from(normSub.searchParams.keys())) {
           const lk = k.toLowerCase();
-          if (lk === "mgy_cascade" || lk === "mgy_theme") {
+          if (lk === "mgy_cascade" || lk === "mgy_theme" || lk === "ticket") {
             normSub.searchParams.delete(k);
           }
         }
         const rawCid = typeof activeCascadeId === "string" ? activeCascadeId.trim() : "";
-        const cid = rawCid &&
+        const isDraftCid = !rawCid || rawCid.startsWith("local_draft_") || rawCid.startsWith("draft_");
+        const cid = !isDraftCid &&
           !(typeof this.isDraftConversation === "function" && this.isDraftConversation()) &&
           !(typeof this.isDraftSession === "function" && this.isDraftSession())
           ? rawCid
