@@ -272,6 +272,12 @@ public final class PendingOptimisticSendStore {
     }
 }
 
+/// Bottom edge of the last dynamic Markdown block above the reader in this row.
+struct ChatMediaAnchor: Equatable {
+    let blockID: String
+    let bottomFromTop: CGFloat
+}
+
 /// 内存级会话阅读位置书签（仅在本次 App 运行期间有效；切换网关或重启 App 后清空）。
 /// 仅在用户主动离开底部停留时存储；处于底部、回底或发送消息后直接移除（无书签即默认落底）。
 public struct ChatScrollBookmark: Equatable {
@@ -279,7 +285,8 @@ public struct ChatScrollBookmark: Equatable {
     public let anchorMessageId: String
     /// 锚点消息顶边相对可见视口顶边（扣除 adjustedContentInset.top 后）的偏移量（pt；负值表示已滚入该消息内部）。
     public let offsetFromTop: CGFloat
-    /// 辅助内容偏移兜底（仅用于 LazyVStack 尚未挂载目标行时的首步唤醒）。
+    var mediaAnchor: ChatMediaAnchor?
+    /// Legacy absolute offset. Restoration uses the message and its inline content.
     public let fallbackContentOffsetY: CGFloat?
 
     public init(

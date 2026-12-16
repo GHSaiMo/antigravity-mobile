@@ -318,6 +318,7 @@ extension ChatView {
     }
 
     private func messagesScrollCore(proxy: ScrollViewProxy, viewportWidth: CGFloat, viewportHeight: CGFloat) -> some View {
+        let window = messageWindow
         let resolvedListWidth = horizontalSizeClass == .regular ? min(viewportWidth, chatReadableMaxWidth) : viewportWidth
         let agentMarkdownWidth = max(resolvedListWidth - 88, 200)
         let isSyncingCachedChat = !viewModel.messages.isEmpty
@@ -327,7 +328,7 @@ extension ChatView {
             && !viewModel.syncFailureWhileCached
             && !viewModel.hasActiveSendDelivery
         return ScrollView(.vertical, showsIndicators: true) {
-            messagesList(proxy: proxy, viewportHeight: viewportHeight)
+            messagesList(proxy: proxy, viewportHeight: viewportHeight, window: window)
                 .environment(\.markdownAvailableWidth, agentMarkdownWidth)
                 .environment(\.chatGestureActive, gestureWindow != nil)
                 .frame(width: resolvedListWidth)
@@ -341,12 +342,14 @@ extension ChatView {
                         preserveScrollOnReturn: preserveScrollOnReturn,
                         isKeyboardActive: isInputFocused || isDockedKeyboardVisible,
                         hasScrollableContent: !viewModel.messages.isEmpty || shouldShowThinkingBubble,
-                        includesTail: messageWindow.atEnd,
+                        includesTail: window.atEnd,
                         onAttachScrollView: {
                             ensureFreshVisitPrepared()
                         },
                         onUserTouchScrollBegan: {
-                            if gestureWindow == nil { gestureWindow = messageWindow }
+                            // The pan recognizer has already cleared the reading anchor.
+                            // Freeze exactly the rows that were rendered before the touch.
+                            if gestureWindow == nil { gestureWindow = window }
                             if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
                                 activeTurnJumpTask?.cancel()
                                 activeTurnJumpTask = nil
@@ -533,9 +536,7 @@ extension ChatView {
         if hasInitiallyAligned && !preserveScrollOnReturn && scrollHUD.entryPhase == .settled {
             if !scrollHUD.isAutoFollowing, scrollHUD.readingAnchor == nil,
                let bookmark = scrollHUD.peekLiveBookmark(for: visibleRenderedMessages) {
-                scrollHUD.readingAnchor = ChatPendingAnchor(
-                    messageId: bookmark.anchorMessageId, offsetFromTop: bookmark.offsetFromTop, isUnreadReplyStart: false
-                )
+                scrollHUD.readingAnchor = ChatPendingAnchor(bookmark: bookmark)
             }
             scrollHUD.bottomPinner?.scheduleReadingAlignment()
             captureLiveBookmarkIfNeeded()
@@ -848,7 +849,13 @@ extension ChatView {
         // A short unread reply or keyboard resize can resume following from
         // UIKit. An old focus must never hold subsequent replies off screen.
         let followsTail = hasInitiallyAligned && scrollHUD.isAutoFollowing
-        return ChatMessageWindow(rows, centeredOn: followsTail ? nil : focusMessageId)
+        return ChatMessageWindow(
+            rows, centeredOn: followsTail ? nil : focusMessageId,
+            retaining: followsTail ? nil : scrollHUD.readingAnchor?.messageId,
+            thinking: shouldShowThinkingBubble
+                ? .init(focus: viewModel.activeFocus, startedAt: viewModel.activeFocusStartedAt)
+                : nil
+        )
     }
 
     /// Refill on idle, retaining the same on-screen row and offset. Never shift
@@ -870,8 +877,7 @@ extension ChatView {
     }
 
     @ViewBuilder
-    func messagesList(proxy: ScrollViewProxy, viewportHeight: CGFloat) -> some View {
-        let window = messageWindow
+    func messagesList(proxy: ScrollViewProxy, viewportHeight: CGFloat, window: ChatMessageWindow) -> some View {
         let lastId = viewModel.messages.last?.id
         let isStreamingOrRunning = viewModel.isRunning || viewModel.isAwaitingResponse
         // Default-expand the LAST step_plan card on entry (whether running or completed)
@@ -1084,13 +1090,13 @@ extension ChatView {
                 .id("LIVE_VOICE_CALL_BUBBLE")
             }
             
-            if window.atEnd && shouldShowThinkingBubble {
+            if let thinking = window.thinking {
                 MessageTimestampSwipeOffsetContainer(
                     revealState: scrollHUD.timestampReveal,
                     offsetFactor: MessageTimestampRevealState.leftPaddedFactor,
                     content: AgentThinkingBubbleView(
-                        focusText: viewModel.activeFocus,
-                        startedAt: viewModel.activeFocusStartedAt
+                        focusText: thinking.focus,
+                        startedAt: thinking.startedAt
                     )
                 )
                     .id("THINKING_INDICATOR")
@@ -1194,6 +1200,7 @@ extension ChatView {
             }
         )
         .equatable()
+        .environment(\.chatReadingRow, ChatReadingRow(messageId: message.id, hud: scrollHUD))
         .modifier(LiveRowEntranceModifier(
             animate: !message.isUser
                 && hasInitiallyAligned
@@ -1345,9 +1352,7 @@ extension ChatView {
             await viewModel.loadOlderMessages(beforeApplyPrepend: {
                 guard !scrollHUD.isAutoFollowing, !scrollHUD.isUserDragging, !scrollHUD.isScrollMoving,
                       let bookmark = scrollHUD.peekLiveBookmark(for: visibleRenderedMessages) else { return }
-                scrollHUD.readingAnchor = ChatPendingAnchor(
-                    messageId: bookmark.anchorMessageId, offsetFromTop: bookmark.offsetFromTop, isUnreadReplyStart: false
-                )
+                scrollHUD.readingAnchor = ChatPendingAnchor(bookmark: bookmark)
                 focusMessageId = bookmark.anchorMessageId
             })
         }

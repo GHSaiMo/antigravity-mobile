@@ -31,6 +31,20 @@ struct ChatPendingAnchor: Equatable {
     let offsetFromTop: CGFloat
     /// 是否是「新未读 Agent 回复开头」（短回复自然贴底时自动切回跟底态，且不写入书签）。
     let isUnreadReplyStart: Bool
+    var mediaAnchor: ChatMediaAnchor?
+}
+
+extension ChatPendingAnchor {
+    init(bookmark: ChatScrollBookmark) {
+        self.init(messageId: bookmark.anchorMessageId, offsetFromTop: bookmark.offsetFromTop,
+                  isUnreadReplyStart: false, mediaAnchor: bookmark.mediaAnchor)
+    }
+
+    var bookmark: ChatScrollBookmark {
+        var result = ChatScrollBookmark(anchorMessageId: messageId, offsetFromTop: offsetFromTop)
+        result.mediaAnchor = mediaAnchor
+        return result
+    }
 }
 
 /// 进场目标位置（三档极简确定性规则）：
@@ -107,6 +121,7 @@ final class ChatScrollHUDState {
     /// 各消息行挂载的轻量 UIKit 位置探针：按需直接用 `UIView.convert(_:to:)` 读取坐标，
     /// 彻底避免在 `LazyVStack` 每一行挂载 SwiftUI `.onGeometryChange` 引发同帧几何循环告警。
     @ObservationIgnored var rowProbeViews: [String: WeakUIViewBox] = [:]
+    @ObservationIgnored let mediaProbes = NSHashTable<ChatMediaFrameProbe.Marker>.weakObjects()
     /// Monotonic appear/disappear counter guarding deferred disappear resets against rapid re-appear.
     @ObservationIgnored var viewLifecycleEpoch: UInt64 = 0
     /// Non-observed flag set synchronously when leaving ChatView for a subpage (e.g. subagent)
@@ -128,7 +143,8 @@ final class ChatScrollHUDState {
     }
     @ObservationIgnored var isUserDragging: Bool = false
     @ObservationIgnored var isScrollMoving: Bool = false
-    @ObservationIgnored var isPacingActive: Bool = false
+    @ObservationIgnored weak var activePacer: PacedDisplayLinkDriver?
+    var isPacingActive: Bool { activePacer?.isRunning == true }
     @ObservationIgnored var includesTail = true
 
     /// Strictly read-only snapshot of the current visible anchor message and top offset.
@@ -138,10 +154,7 @@ final class ChatScrollHUDState {
         guard mode == .userBrowsing else { return nil }
         if !hasUserManuallyScrolledThisVisit && !hasAppliedEntryAnchorOnce {
             if let pending = pendingAnchor {
-                return ChatScrollBookmark(
-                    anchorMessageId: pending.messageId,
-                    offsetFromTop: pending.offsetFromTop
-                )
+                return pending.bookmark
             }
             return nil
         }
@@ -182,11 +195,25 @@ final class ChatScrollHUDState {
             let exactOffsetFromTop = chosen.span.minY - visibleTopContentY
             let rowHeight = max(chosen.span.maxY - chosen.span.minY, 40)
             let clampedOffset = min(max(exactOffsetFromTop, -rowHeight), sv.bounds.height)
-            return ChatScrollBookmark(
+            var bookmark = ChatScrollBookmark(
                 anchorMessageId: chosen.id,
                 offsetFromTop: clampedOffset,
                 fallbackContentOffsetY: sv.contentOffset.y
             )
+            // A row's top stays fixed when a web view or image inside it grows.
+            // Only use a block already fully above the viewport. A block below
+            // the reader (or the one being viewed) must not push the text away.
+            if clampedOffset < 0 {
+                let top = sv.contentOffset.y + sv.adjustedContentInset.top
+                for marker in mediaProbes.allObjects where marker.messageId == chosen.id {
+                    guard let bottom = marker.bottom(in: sv) else { continue }
+                    let offset = bottom - top
+                    guard offset <= 0, offset >= clampedOffset,
+                          offset > (bookmark.mediaAnchor?.bottomFromTop ?? -.greatestFiniteMagnitude) else { continue }
+                    bookmark.mediaAnchor = ChatMediaAnchor(blockID: marker.blockID, bottomFromTop: offset)
+                }
+            }
+            return bookmark
         }
         return nil
     }
@@ -237,11 +264,7 @@ final class ChatScrollHUDState {
         } else if let bm = bookmark {
             mode = .userBrowsing
             entryPhase = .anchoringTarget
-            pendingAnchor = ChatPendingAnchor(
-                messageId: bm.anchorMessageId,
-                offsetFromTop: bm.offsetFromTop,
-                isUnreadReplyStart: false
-            )
+            pendingAnchor = ChatPendingAnchor(bookmark: bm)
             isNearBottom = false
         } else {
             mode = .followingBottom
@@ -733,9 +756,21 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                   let sv = scrollView, sv.window != nil,
                   let row = scrollHUD.rowProbeViews[anchor.messageId]?.view,
                   row.window === sv.window, row.isDescendant(of: sv), row.bounds.height > 0 else { return }
-            let top = row.convert(row.bounds, to: sv).minY
-            let offset = max(anchor.offsetFromTop, 1 - row.bounds.height)
-            _ = applyClampedOffsetY(top - offset - sv.adjustedContentInset.top)
+            let rect = row.convert(row.bounds, to: sv)
+            _ = applyClampedOffsetY(targetOffset(for: anchor, row: rect, in: sv))
+        }
+
+        private func targetOffset(for anchor: ChatPendingAnchor, row: CGRect, in sv: UIScrollView) -> CGFloat {
+            var top = row.minY - anchor.offsetFromTop
+            if let media = anchor.mediaAnchor {
+                for marker in scrollHUD.mediaProbes.allObjects
+                    where marker.messageId == anchor.messageId && marker.blockID == media.blockID {
+                    guard let bottom = marker.bottom(in: sv), bottom >= row.minY, bottom <= row.maxY + 1 else { continue }
+                    top = bottom - media.bottomFromTop
+                    break
+                }
+            }
+            return min(top, row.maxY - 1) - sv.adjustedContentInset.top
         }
 
         func schedulePendingAnchorApply() {
@@ -782,7 +817,8 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             let originY = contentOriginYInScrollView()
             let minY = -sv.adjustedContentInset.top
             let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
-            let desiredY = originY + span.minY - anchor.offsetFromTop - sv.adjustedContentInset.top
+            let row = CGRect(x: 0, y: originY + span.minY, width: 0, height: span.maxY - span.minY)
+            let desiredY = targetOffset(for: anchor, row: row, in: sv)
             let clamped = min(max(desiredY, minY), maxY)
             stopAllAnimations()
             let offsetDelta = abs(sv.contentOffset.y - clamped)
@@ -1567,6 +1603,61 @@ struct ChatScrollMetrics: Equatable {
     let viewportHeight: CGFloat
     let contentHeight: CGFloat
     let overshoot: CGFloat
+}
+
+struct ChatReadingRow {
+    let messageId: String
+    weak var hud: ChatScrollHUDState?
+}
+
+extension EnvironmentValues {
+    @Entry var chatReadingRow: ChatReadingRow? = nil
+}
+
+/// Only dynamic blocks need a marker. Keep the same UIKit coordinate system as
+/// the row probes, without registering every paragraph of a long reply.
+struct ChatMediaFrameProbe: UIViewRepresentable {
+    let row: ChatReadingRow
+    let blockID: String
+
+    func makeUIView(context: Context) -> Marker {
+        let marker = Marker()
+        marker.isUserInteractionEnabled = false
+        return marker
+    }
+
+    func updateUIView(_ marker: Marker, context: Context) {
+        if marker.hud !== row.hud {
+            marker.hud?.mediaProbes.remove(marker)
+            marker.hud = row.hud
+            row.hud?.mediaProbes.add(marker)
+        }
+        marker.messageId = row.messageId
+        marker.blockID = blockID
+    }
+
+    static func dismantleUIView(_ marker: Marker, coordinator: ()) {
+        marker.hud?.mediaProbes.remove(marker)
+    }
+
+    final class Marker: UIView {
+        weak var hud: ChatScrollHUDState?
+        var messageId = ""
+        var blockID = ""
+
+        func bottom(in sv: UIScrollView) -> CGFloat? {
+            guard window != nil, bounds.height > 0, isDescendant(of: sv) else { return nil }
+            return convert(bounds, to: sv).maxY
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if let hud, hud.readingAnchor?.messageId == messageId,
+               hud.readingAnchor?.mediaAnchor?.blockID == blockID {
+                hud.bottomPinner?.scheduleReadingAlignment()
+            }
+        }
+    }
 }
 
 /// 零 SwiftUI AttributeGraph 几何开销的消息行位置探针：

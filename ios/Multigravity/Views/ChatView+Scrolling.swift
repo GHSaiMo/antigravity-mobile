@@ -190,11 +190,7 @@ extension ChatView {
             focusMessageId = bm.anchorMessageId
             scrollHUD.mode = .userBrowsing
             scrollHUD.entryPhase = .anchoringTarget
-            scrollHUD.pendingAnchor = ChatPendingAnchor(
-                messageId: bm.anchorMessageId,
-                offsetFromTop: bm.offsetFromTop,
-                isUnreadReplyStart: false
-            )
+            scrollHUD.pendingAnchor = ChatPendingAnchor(bookmark: bm)
             hasInitiallyAligned = true
 
             if let pinner = scrollHUD.bottomPinner, pinner.applyPendingAnchorIfReady() {

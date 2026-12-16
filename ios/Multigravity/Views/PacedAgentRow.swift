@@ -8,10 +8,14 @@ import UIKit
 private struct PacedAgentSyncBridge: UIViewRepresentable {
     let full: String
     let totalUTF8: Int
+    let isActive: Bool
+    let hold: Bool
     let onGrowSync: (String, Int) -> Void
 
     final class ProbeView: UIView {
         var lastUTF8: Int = -1
+        var wasActive = false
+        var wasHeld = false
     }
 
     func makeUIView(context: Context) -> ProbeView {
@@ -22,19 +26,20 @@ private struct PacedAgentSyncBridge: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
-        if uiView.lastUTF8 < 0 {
-            uiView.lastUTF8 = totalUTF8
-        } else if uiView.lastUTF8 != totalUTF8 {
-            uiView.lastUTF8 = totalUTF8
-            onGrowSync(full, totalUTF8)
-        }
+        // A stream can finish or a drag can begin without another byte arriving.
+        let changed = uiView.lastUTF8 != totalUTF8 || uiView.wasActive != isActive || uiView.wasHeld != hold
+        let initial = uiView.lastUTF8 < 0
+        uiView.lastUTF8 = totalUTF8
+        uiView.wasActive = isActive
+        uiView.wasHeld = hold
+        if !initial && changed { onGrowSync(full, totalUTF8) }
     }
 }
 
 /// 对齐屏幕 VSync（60Hz）的时间驱动节拍器，替代不稳定的 `Task.sleep(33ms)`，
 /// 按真实经过时间 `dt` 积分推进字符，避免 120Hz ProMotion 屏幕上的拍点漂移与顿挫。
 @MainActor
-private final class PacedDisplayLinkDriver: NSObject {
+final class PacedDisplayLinkDriver: NSObject {
     private final class WeakProxy: NSObject {
         weak var owner: PacedDisplayLinkDriver?
         init(_ owner: PacedDisplayLinkDriver) { self.owner = owner }
@@ -56,6 +61,7 @@ private final class PacedDisplayLinkDriver: NSObject {
     var byteCarry: Double = 0
     var isSnapScheduled: Bool = false
     var isDisappeared: Bool = false
+    var wasStreaming = false
     var onTick: ((Double) -> Void)?
 
     deinit {
@@ -82,6 +88,8 @@ private final class PacedDisplayLinkDriver: NSObject {
     func stop() {
         displayLink?.invalidate()
         displayLink = nil
+        onTick = nil
+        byteCarry = 0
         lastTimestamp = 0
     }
 
@@ -113,6 +121,7 @@ struct PacedAgentRow<Content: View>: View {
 
     @State private var shownUTF8: Int = -1
     @State private var driver = PacedDisplayLinkDriver()
+    @Environment(\.chatGestureActive) private var chatGestureActive
 
     /// 积压追平时间常数（秒）：越大越平缓；配合上下限速度曲线消除 250ms 网络分包导致的忽快忽慢。
     private static var catchUpHorizonSeconds: Double { 0.44 }
@@ -122,16 +131,17 @@ struct PacedAgentRow<Content: View>: View {
     var body: some View {
         let full = message.content
         let totalUTF8 = full.utf8.count
-        let isPacing = isActive && shownUTF8 >= 0 && shownUTF8 < totalUTF8
+        let streaming = chatGestureActive && shownUTF8 >= 0 ? driver.wasStreaming : isActive
+        let isPacing = streaming && shownUTF8 >= 0 && shownUTF8 < totalUTF8
         let visible: ChatMessage = {
             guard isPacing else { return message }
             let endIdx = Self.clampedCharacterIndex(utf8Offset: shownUTF8, in: full)
             return message.withContent(String(full[..<endIdx]))
         }()
-        content(visible, isActive || isPacing)
+        content(visible, streaming)
             .onAppear { sync(full: full, totalUTF8: totalUTF8, initial: true) }
             .background(
-                PacedAgentSyncBridge(full: full, totalUTF8: totalUTF8) { newFull, newTotal in
+                PacedAgentSyncBridge(full: full, totalUTF8: totalUTF8, isActive: isActive, hold: chatGestureActive) { newFull, newTotal in
                     sync(full: newFull, totalUTF8: newTotal, initial: false)
                 }
                 .allowsHitTesting(false)
@@ -140,10 +150,7 @@ struct PacedAgentRow<Content: View>: View {
             .onDisappear {
                 driver.isDisappeared = true
                 driver.isSnapScheduled = false
-                driver.onTick = nil
-                if driver.isRunning { scrollHUD.isPacingActive = false }
                 driver.stop()
-                driver.byteCarry = 0
                 driver.latestContent = ""
                 driver.targetUTF8 = 0
                 if shownUTF8 != -1 {
@@ -176,16 +183,18 @@ struct PacedAgentRow<Content: View>: View {
         driver.isDisappeared = false
         driver.latestContent = full
         driver.targetUTF8 = totalUTF8
+        // The message slice is frozen while panning. Also pause bytes already
+        // queued on the display link, then resume at the same prefix on idle.
+        if chatGestureActive && !initial && shownUTF8 >= 0 {
+            driver.stop()
+            return
+        }
+        driver.wasStreaming = isActive
         // History corrections and cache -> live snapshots are complete replacements.
         // Only the active streaming reply owns the display link and scroll pacing.
         if !isActive {
-            if driver.isRunning {
-                driver.stop()
-                driver.onTick = nil
-                scrollHUD.isPacingActive = false
-            }
+            driver.stop()
             if shownUTF8 != totalUTF8 { scheduleSnapShownToTarget() }
-            driver.byteCarry = 0
             return
         }
         if initial || shownUTF8 < 0 {
@@ -205,7 +214,7 @@ struct PacedAgentRow<Content: View>: View {
         guard shownUTF8 < totalUTF8 else { return }
         guard !driver.isRunning else { return }
 
-        scrollHUD.isPacingActive = true
+        scrollHUD.activePacer = driver
         driver.onTick = { dt in
             let currentFull = driver.latestContent
             let liveTarget = currentFull.utf8.count
@@ -213,9 +222,6 @@ struct PacedAgentRow<Content: View>: View {
             let backlog = liveTarget - shownUTF8
             if backlog <= 0 {
                 driver.stop()
-                driver.onTick = nil
-                scrollHUD.isPacingActive = false
-                driver.byteCarry = 0
                 return
             }
 
@@ -241,9 +247,6 @@ struct PacedAgentRow<Content: View>: View {
             }
             if shownUTF8 >= liveTarget {
                 driver.stop()
-                driver.onTick = nil
-                scrollHUD.isPacingActive = false
-                driver.byteCarry = 0
             }
         }
         driver.start()

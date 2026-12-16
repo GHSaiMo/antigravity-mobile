@@ -202,11 +202,13 @@ public struct MarkdownContentView: View {
                     shareExportPlaceholder(String(localized: "Mermaid 图表，请在 App 中查看"))
                 } else {
                     MermaidDiagramView(code: code, isStreaming: isStreamingTail)
+                        .background(ChatMediaMarker(id: block.id, source: code))
                 }
             } else if primaryLang == "math" || primaryLang == "katex" {
                 switch LaTeXDocumentConverter.classifyLatexCodeBlock(code) {
                 case .pureFormula(let latex):
                     MathBlockView(latex: latex, bodyScale: bodyScale, isStreaming: isStreamingTail)
+                        .background(ChatMediaMarker(id: block.id, source: latex))
                 case .documentWithMath:
                     if isShareExport {
                         let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count
@@ -278,6 +280,7 @@ public struct MarkdownContentView: View {
             
         case .mathBlock(_, let latex):
             MathBlockView(latex: latex, bodyScale: bodyScale, isStreaming: isStreamingTail)
+                .background(ChatMediaMarker(id: block.id, source: latex))
             
         case .table(_, let headers, let rows, let alignments):
             let columns = max(headers.count, rows.map(\.count).max() ?? 0)
@@ -304,12 +307,14 @@ public struct MarkdownContentView: View {
             
         case .image(_, let alt, let url):
             markdownImageView(alt: alt, urlString: url)
+                .background(ChatMediaMarker(id: block.id, source: url))
             
         case .agentEmbed(_, let src):
             if isShareExport {
                 shareExportPlaceholder(String(localized: "交互内容，请在 App 中查看"))
             } else {
                 AgentEmbedView(src: src)
+                    .background(ChatMediaMarker(id: block.id, source: src))
             }
 
         case .pluginCard(_, let catalogId):
@@ -317,6 +322,7 @@ public struct MarkdownContentView: View {
                 shareExportPlaceholder(String(localized: "推荐插件：\(catalogId)，请在 App 中查看"))
             } else {
                 PluginCardBlockView(catalogId: catalogId, conversationId: currentCascadeId)
+                    .background(ChatMediaMarker(id: block.id, source: catalogId))
             }
             
         case .carousel(_, let slides):
@@ -326,7 +332,23 @@ public struct MarkdownContentView: View {
                 MarkdownCarouselView(slides: slides, onImageTap: { url in
                     handleImageTap(url: url)
                 })
+                .background(ChatMediaMarker(id: block.id, source: "carousel"))
             }
+        }
+    }
+}
+
+private struct ChatMediaMarker: View {
+    let id: String
+    let source: String
+    @Environment(\.chatReadingRow) private var row
+    @Environment(\.isShareExport) private var isShareExport
+
+    var body: some View {
+        if let row, !isShareExport {
+            // Block ordinals can repeat between inline thinking and the answer.
+            // Bookmarks are process-local and need not retain URLs or large bodies.
+            ChatMediaFrameProbe(row: row, blockID: "\(id):\(source.hashValue)")
         }
     }
 }

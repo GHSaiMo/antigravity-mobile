@@ -171,10 +171,7 @@ public struct ChatView: View {
                     return stored
                 }
                 if let pending = retained.scrollHUD.pendingAnchor {
-                    return ChatScrollBookmark(
-                        anchorMessageId: pending.messageId,
-                        offsetFromTop: pending.offsetFromTop
-                    )
+                    return pending.bookmark
                 }
                 if !retained.scrollHUD.isNearBottom,
                    let anchorId = retained.scrollHUD.lastAppliedEntryAnchorId {

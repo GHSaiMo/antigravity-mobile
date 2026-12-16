@@ -101,7 +101,7 @@ public struct AgentEmbedView: View {
     @State private var isLoading: Bool = false
     @State private var errorMessage: String? = nil
     @Environment(\.chatGestureActive) private var chatGestureActive
-    @State private var deferredHeight: CGFloat?
+    @State private var heldHeight: CGFloat?
     @State private var embedHeight: CGFloat = 340
     @State private var detectedTitle: String? = nil
     @State private var isFullscreen: Bool = false
@@ -230,7 +230,7 @@ public struct AgentEmbedView: View {
                         .buttonStyle(.plain)
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 140)
+                    .frame(height: heldHeight ?? 140)
                     .background(Color(uiColor: .secondarySystemBackground).opacity(0.3))
                 } else if let html = htmlContent {
                     AgentEmbedWebView(
@@ -244,10 +244,6 @@ public struct AgentEmbedView: View {
                         onHeightChange: { height in
                             guard height.isFinite, height > 0 else { return }
                             let target = max(160, min(height, 520)).rounded(.up)
-                            if chatGestureActive {
-                                deferredHeight = target
-                                return
-                            }
                             guard target != embedHeight else { return }
                             // A web layout pass isn't a user expansion. Animating it feeds
                             // intermediate viewport sizes back into ResizeObserver.
@@ -266,13 +262,7 @@ public struct AgentEmbedView: View {
                             addQuoteFromEmbed?(snippet)
                         } : nil
                     )
-                    .frame(height: embedHeight)
-                    .onChange(of: chatGestureActive) { _, active in
-                        if !active, let deferredHeight {
-                            embedHeight = deferredHeight
-                            self.deferredHeight = nil
-                        }
-                    }
+                    .frame(height: heldHeight ?? embedHeight)
                     .frame(maxWidth: .infinity)
                     
                     // Subtle hint pill if scrollable or for fullscreen
@@ -307,7 +297,16 @@ public struct AgentEmbedView: View {
                             .foregroundColor(.secondary)
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 160)
+                    .frame(height: heldHeight ?? 160)
+                }
+            }
+            // Hold the footprint across loading, error and web content states,
+            // including a first response that arrives while the user is swiping.
+            .onChange(of: chatGestureActive, initial: true) { _, active in
+                if active {
+                    heldHeight = errorMessage != nil ? 140 : (htmlContent == nil ? 160 : embedHeight)
+                } else {
+                    heldHeight = nil
                 }
             }
         }

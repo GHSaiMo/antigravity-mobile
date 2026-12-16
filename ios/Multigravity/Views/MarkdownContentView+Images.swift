@@ -304,6 +304,8 @@ struct CachedMarkdownAsyncImageView: View {
     let onFailure: (String) -> AnyView
 
     @Environment(\.isShareExport) private var isShareExport
+    @Environment(\.chatGestureActive) private var chatGestureActive
+    @State private var holdPlaceholder = false
     @State private var uiImage: UIImage?
     @State private var isLoading = false
     @State private var hasFailed = false
@@ -338,7 +340,7 @@ struct CachedMarkdownAsyncImageView: View {
 
     var body: some View {
         Group {
-            if let uiImage {
+            if let uiImage, !holdPlaceholder {
                 Button {
                     onTap(url)
                 } label: {
@@ -359,7 +361,7 @@ struct CachedMarkdownAsyncImageView: View {
                     onTap(url)
                 }
                 .accessibilityLabel(alt.isEmpty ? String(localized: "图片") : alt)
-            } else if hasFailed {
+            } else if hasFailed && !holdPlaceholder {
                 onFailure(alt)
             } else {
                 ProgressView()
@@ -368,6 +370,11 @@ struct CachedMarkdownAsyncImageView: View {
                         await loadImage()
                     }
             }
+        }
+        // Let the request finish, but keep its original footprint until the
+        // gesture and deceleration finish. Never hide an already visible image.
+        .onChange(of: chatGestureActive, initial: true) { _, active in
+            holdPlaceholder = active && uiImage == nil && !hasFailed
         }
         .onAppear {
             if uiImage == nil && !hasFailed,

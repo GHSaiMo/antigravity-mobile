@@ -30,10 +30,28 @@ enum ChatMessageWindowTests {
 
         let large = String(repeating: "高度变化", count: 10_000)
         let heavy = rows.map { ChatMessage(id: $0.id, content: large) }
+        let thinking = ChatMessageWindow.Thinking(focus: "working", startedAt: nil)
+        let held = ChatMessageWindow(rows, centeredOn: nil, thinking: thinking)
+        precondition(held.thinking?.focus == "working")
+        precondition(ChatMessageWindow(rows, centeredOn: "step-598", thinking: thinking).thinking == nil)
+        precondition(ChatMessageWindow(rows, centeredOn: nil).thinking == nil)
         precondition(ChatMessageWindow(heavy, centeredOn: "step-600").rows.count == 3)
         traverse(heavy)
         let mixed = rows.enumerated().map { $0.offset.isMultiple(of: 17) ? heavy[$0.offset] : $0.element }
         traverse(mixed)
+        // The current reader and the previous chapter target often differ by
+        // a few rows. Either side can grow past the budget during live sync.
+        for direction in [-1, 1] {
+            var updated = rows
+            let id = rows[598 + direction * 6].id
+            updated[598 + direction * 3] = heavy[598 + direction * 3]
+            let previous = ChatMessageWindow(updated, centeredOn: "step-598")
+            precondition(!previous.contains(id))
+            let current = ChatMessageWindow(updated, centeredOn: "step-598", retaining: id)
+            precondition(current.contains(id) && current.rows.count <= ChatMessageWindow.capacity)
+            let missing = ChatMessageWindow(updated, centeredOn: "step-598", retaining: "deleted")
+            precondition(missing.rows.indices == previous.rows.indices)
+        }
         let original = ChatMessageWindow(rows, centeredOn: "step-600")
         let prepended = ChatMessageWindow([ChatMessage(id: "older", content: "")] + rows, centeredOn: "step-600")
         precondition(original.rows.map(\.id) == prepended.rows.map(\.id))

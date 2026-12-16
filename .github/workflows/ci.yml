@@ -225,6 +225,13 @@ jobs:
         if: needs.changes.outputs.ios == 'true'
         run: bash scripts/test-ios-share-extension.sh
 
+      - name: Run chat window regression tests
+        if: needs.changes.outputs.ios == 'true'
+        run: |
+          swiftc -parse-as-library ios/Multigravity/Views/ChatMessageWindow.swift \
+            ios/Tests/ChatMessageWindowTests.swift -o "$RUNNER_TEMP/chat-window-tests"
+          "$RUNNER_TEMP/chat-window-tests"
+
       - name: Build iOS (unsigned)
         if: needs.changes.outputs.ios == 'true'
         run: |
