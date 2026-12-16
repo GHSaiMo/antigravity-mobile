@@ -812,16 +812,42 @@ struct ShareExtensionTestRunner {
             expect(writtenFiles.isEmpty, "no secret file copied via parent symlink")
         }
 
-        // 25. REGRESSION: safeURL(from:) rejects uninitialized NSURL(dataRepresentation:) from binary zip bytes
-        // without crashing in URL._forceBridgeFromObjectiveC (`-[NSURL isFileReferenceURL]: object was not initialized`).
-        await runTest("25. safeURL rejects uninitialized NSURL from binary zip bytes without crashing") {
-            let zipBytes = makeSampleZipData(tag: "uninit-nsurl")
-            let badNSURL = NSURL(dataRepresentation: zipBytes, relativeTo: nil)
-            expect(SharePayloadExtractor.safeURL(from: badNSURL) == nil, "uninitialized NSURL must return nil safely")
+        // 25. REGRESSION: raw binary zip bytes registered under public.url must be classified as
+        // non-URL binary data (never passed to loadObject(ofClass: URL.self) — which crashes on
+        // macOS 26 / iOS 26 with `object was not initialized` — and never misparsed as a web URL).
+        await runTest("25. Raw binary zip under public.url is rejected without loadObject crash or fake web URL") {
+            let env = try makeTempSandbox()
+            defer { try? FileManager.default.removeItem(at: env.root) }
+
+            let zipBytes = makeSampleZipData(tag: "binary-public-url")
+            let provider = NSItemProvider()
+            provider.registerDataRepresentation(forTypeIdentifier: UTType.url.identifier, visibility: .all) { completion in
+                completion(zipBytes, nil)
+                return nil
+            }
+
+            let loaded = await SharePayloadExtractor.loadURL(
+                provider: provider,
+                typeIdentifier: UTType.url.identifier
+            )
+            expect(loaded == nil, "binary zip bytes under public.url must not parse as a URL, got \(String(describing: loaded))")
+
+            var idx = 0
+            let result = await SharePayloadExtractor.extractProvider(
+                provider,
+                filesDir: env.filesDir,
+                fileIndex: &idx,
+                canAddFile: true,
+                config: makeConfig(forbiddenDir: env.forbiddenDir)
+            )
+            if case .text(_, let url) = result, url != nil {
+                expect(false, "binary zip bytes must not be misclassified as a web URL: \(result)")
+            }
 
             let goodNSURL = NSURL(fileURLWithPath: "/tmp/valid_archive.zip")
             let bridged = SharePayloadExtractor.safeURL(from: goodNSURL)
             expect(bridged?.isFileURL == true && bridged?.lastPathComponent == "valid_archive.zip", "valid NSURL bridges cleanly: \(String(describing: bridged))")
+            expect(SharePayloadExtractor.safeURL(from: "not-a-url" as NSString) == nil, "non-NSURL object returns nil")
         }
 
         // 26. REGRESSION: raw binary zip registered via registerDataRepresentation under public.file-url
