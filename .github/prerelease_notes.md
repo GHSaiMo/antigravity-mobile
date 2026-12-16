@@ -1,20 +1,25 @@
-> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.6-beta.4`**
+> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.6-beta.5`**
 >
 > - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（仅面向尝鲜与验证用户，**不会推送给正式版用户**；`mgy update`、正式版 Android 应用内检查更新、Homebrew 与 WinGet 均自动跳过测试版）。
-> - **桌面网关更新至 `v1.3.6-beta.4`**：
+> - **桌面网关更新至 `v1.3.6-beta.5`**：
 >   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.6` 正式版后运行 `mgy update` 即可无缝升回正式版）
 >   - 首次一键安装（macOS / Linux）：`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.6-beta.4.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=88`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
-> - **iOS 测试与自签安装**（`1.3.6 Build 102`，**最低支持系统降至 iOS 17.0+**）：
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.6-beta.5.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=89`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
+> - **iOS 测试与自签安装**（`1.3.6 Build 104`，**最低支持系统降至 iOS 17.0+**）：
 >   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（带完整 APNs 与灵动岛）；
->   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.6-beta.4-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
+>   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.6-beta.5-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
 
 ---
 
 ## 🇨🇳 简体中文更新说明（较 `v1.3.5` 正式版新增）
 
-### ✨ `v1.3.6-beta.4` 新增亮点（较 `beta.3`）
+### ✨ `v1.3.6-beta.5` 新增亮点（较 `beta.4`）
+
+- **适配 Antigravity CLI `v1.5.32+` 纯 HTTP 上游（Refs #180）**：针对 `agy CLI v1.5.32`（`language_server 2.41.1`）移除 HTTPS 监听（`httpsPort: 0`、仅暴露 `httpPort`）导致的 `ls_not_ready` 阻断，网关实例发现、反向代理、RPC、WebSocket（严格保持 loopback-only）、语音探测及账号/额度查询全面升级为 HTTP/HTTPS 双协议自适应（优先 HTTPS，失败或无 HTTPS 端口时自动无缝回落 HTTP，完全兼容旧版 IDE/CLI）。
+- **修复全端编辑排队消息时概率丢失（Go / Web / iOS / Android）**：为排队消息编辑补齐跨端漫游草稿墓碑保护（Roaming Draft Tombstone Protection）与队列回填竞态防护，彻底消除编辑队列中消息时被旧草稿覆盖或回填丢失的问题。
+
+### 🛰️ `v1.3.6-beta.4` 核心亮点（已包含）
 
 - **语音通话后台保活、媒体压低混音与任务完成语音播报兜底**：Android Direct 版新增语音通话前台保活服务，iOS / Android 与网关协同支持后台通话保活、外部媒体压低混音（Ducking）与任务完成语音播报回退，边切出去看其他内容也能持续跟进任务完成语音播报（iOS 保持零 `audio` 后台权限声明）。
 - **iOS 行内媒体与流式更新期阅读位置锚定再加固**：在动态 Markdown 块（图片/内嵌/思考块）下方稳固文字阅读锚点、邻近块增高时保留当前可见消息，并在手指拖拽期间暂缓流式播放、图片占位与思考行高度抖动，同时将 `ChatMessageWindowTests` 纳入 iOS CI。
@@ -92,9 +97,9 @@
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.3.6-beta.4`
-- **Android**：`1.3.6-beta.4`（`versionCode 88`）
-- **iOS**：`1.3.6`（Build `102`，`MGYReleaseVersion = 1.3.6-beta.4`，最低支持 iOS 17.0）
+- **桌面/服务端网关 `mgy`**：`1.3.6-beta.5`
+- **Android**：`1.3.6-beta.5`（`versionCode 89`）
+- **iOS**：`1.3.6`（Build `104`，`MGYReleaseVersion = 1.3.6-beta.5`，最低支持 iOS 17.0）
 - **Web / PWA**：Service Worker `v201`
 
 ---
@@ -103,10 +108,15 @@
 
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and stable in-app updaters).
 > - **Gateway CLI**: run `mgy update --beta` (run `mgy update` once `v1.3.6` Stable ships to return seamlessly to Stable).
-> - **Android**: install `Multigravity-v1.3.6-beta.4.apk` below (same private release signing key, `versionCode=88`; beta builds auto-track rolling betas in-app and return to Stable automatically).
-> - **iOS (`1.3.6 Build 102`, now supporting iOS 17.0+)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.6-beta.4-unsigned.ipa` below.
+> - **Android**: install `Multigravity-v1.3.6-beta.5.apk` below (same private release signing key, `versionCode=89`; beta builds auto-track rolling betas in-app and return to Stable automatically).
+> - **iOS (`1.3.6 Build 104`, now supporting iOS 17.0+)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.6-beta.5-unsigned.ipa` below.
 
-### ✨ Highlights New in `v1.3.6-beta.4` (Since `beta.3`)
+### ✨ Highlights New in `v1.3.6-beta.5` (Since `beta.4`)
+
+- **Support Plain HTTP Upstreams for Antigravity CLI `v1.5.32+` (Refs #180)**: `agy CLI v1.5.32` (`language_server 2.41.1`) stopped binding an HTTPS listener (`httpsPort: 0`, `httpPort` only), causing gateways to stall on `ls_not_ready`. Updated daemon discovery, reverse proxy, RPCs, loopback-restricted WebSockets (`ws://` / `wss://`), voice relay probes, and live account/quota queries to auto-adapt between HTTPS and plain HTTP with full backward compatibility for older IDE/CLI versions.
+- **Protect Edited Queued Messages Across All Clients (Go / Web / iOS / Android)**: Added roaming draft tombstone protection and queue backfill race guards across Gateway, Web, iOS, and Android so editing a queued message can no longer be overwritten or dropped.
+
+### 🛰️ Highlights Included from `v1.3.6-beta.4`
 
 - **Background Voice Call Keep-Alive, Media Ducking & Completion Voice Report**: Added Android Direct foreground voice call keep-alive service plus coordinated Gateway / iOS / Android background call keep-alive, media ducking, and task-completion voice report fallback (keeping iOS `UIBackgroundModes` strictly `remote-notification` only).
 - **Further iOS Reading Position Hardening Through Inline Media & Streaming**: Anchors text below dynamic Markdown blocks, retains visible messages as neighbors grow, and holds stream playback, image placeholders, and thinking rows during active drag gestures (with `ChatMessageWindowTests` now running in iOS CI).
@@ -184,7 +194,7 @@
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.3.6-beta.4`
-- **Android**: `1.3.6-beta.4` (`versionCode 88`)
-- **iOS**: `1.3.6` (Build `102`, `MGYReleaseVersion = 1.3.6-beta.4`, iOS 17.0+)
+- **Gateway `mgy`**: `1.3.6-beta.5`
+- **Android**: `1.3.6-beta.5` (`versionCode 89`)
+- **iOS**: `1.3.6` (Build `104`, `MGYReleaseVersion = 1.3.6-beta.5`, iOS 17.0+)
 - **Web / PWA**: Service Worker `v201`
