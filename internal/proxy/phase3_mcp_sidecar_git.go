@@ -1056,13 +1056,20 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 	proxyTarget.RawQuery = ""
 	basePrefix := "/gateway/sidecar-ui/" + matchedID
 
+	rawMgyCascade := strings.TrimSpace(r.URL.Query().Get("mgy_cascade"))
+	validMgyCascade := ""
+	if rawMgyCascade != "" && cascadeIDRe.MatchString(rawMgyCascade) {
+		validMgyCascade = rawMgyCascade
+	}
+	validMgyTheme := normalizeSidecarTheme(r.URL.Query().Get("mgy_theme"))
+
 	rp := httputil.NewSingleHostReverseProxy(&proxyTarget)
 	rp.Transport = sidecarLoopbackTransport
 	rp.FlushInterval = -1
 	origDirector := rp.Director
 	rp.Director = func(req *http.Request) {
 		clientQuery := req.URL.Query()
-		stripSidecarSensitiveQueryParams(clientQuery)
+		stripSidecarGatewayOnlyQueryParams(clientQuery)
 		for k, vals := range upstreamQuery {
 			clientQuery.Del(k)
 			for _, v := range vals {
@@ -1150,7 +1157,15 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 			resp.StatusCode >= 200 && resp.StatusCode < 300 &&
 			resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusResetContent &&
 			strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") {
-			injectedShimHash = rewriteSidecarHTMLResponse(resp, basePrefix)
+			var bridgeCtx *sidecarSDKBridgeContext
+			if validMgyCascade != "" || validMgyTheme != "" {
+				reqCtx := r.Context()
+				if resp.Request != nil && resp.Request.Context() != nil {
+					reqCtx = resp.Request.Context()
+				}
+				bridgeCtx = p.buildSidecarSDKBridgeContext(reqCtx, validMgyCascade, validMgyTheme)
+			}
+			injectedShimHash = rewriteSidecarHTMLResponseWithContext(resp, basePrefix, bridgeCtx)
 		}
 
 		// Preserve all non-framing upstream CSP restrictions (sandbox, script-src, connect-src, etc.)
@@ -1288,6 +1303,10 @@ type readCloserChain struct {
 // transparently when mounted under /gateway/sidecar-ui/<sidecarID>/.
 // Returns the "sha256-..." CSP hash of the injected inline shim when rewriting occurred, or "".
 func rewriteSidecarHTMLResponse(resp *http.Response, basePrefix string) string {
+	return rewriteSidecarHTMLResponseWithContext(resp, basePrefix, nil)
+}
+
+func rewriteSidecarHTMLResponseWithContext(resp *http.Response, basePrefix string, bridgeCtx *sidecarSDKBridgeContext) string {
 	if resp == nil || resp.Body == nil {
 		return ""
 	}
@@ -1354,6 +1373,9 @@ func rewriteSidecarHTMLResponse(resp *http.Response, basePrefix string) string {
 		quotedPrefix = strconv.Quote(basePrefix)
 	}
 	shimCode := `(function(){var P=` + quotedPrefix + `;function isAbsOrProtoRel(u){return /^(?:https?:)?\/\//i.test(u);}function isSamePath(u){return typeof u==="string"&&u.indexOf("/")===0&&u.indexOf("//")!==0;}function vBase(){var lp=location.pathname||"/";var vp="/";if(lp===P||lp.indexOf(P+"/")===0)vp=lp.slice(P.length)||"/";return "https://sidecar.invalid"+vp+(location.search||"");}function rw(u){if(typeof u!=="string")return u;if(isSamePath(u)){if(u.indexOf("/gateway/sidecar-ui/")===0)return u;try{var rp=new URL(u,"https://sidecar.invalid");return P+rp.pathname+rp.search+rp.hash;}catch(_){return P+u;}}try{var p=new URL(u,location.href);if(p.protocol!=="http:"&&p.protocol!=="https:")return u;if(p.origin===location.origin){if(!isAbsOrProtoRel(u.trim())){var vp=new URL(u,vBase());return P+vp.pathname+vp.search+vp.hash;}if(p.pathname.indexOf("/")===0&&p.pathname.indexOf("/gateway/sidecar-ui/")!==0)return P+p.pathname+p.search+p.hash;return p.pathname+p.search+p.hash;}}catch(_){}return u;}function rwWs(u){var s=String(u);try{var p=new URL(s,location.href);if(p.protocol==="http:")p.protocol="ws:";else if(p.protocol==="https:")p.protocol="wss:";if((p.protocol==="ws:"||p.protocol==="wss:")&&p.host===location.host){var path;if(!/^(?:(?:wss?|https?):)?\/\//i.test(s.trim())&&!isSamePath(s)){var vp=new URL(s,vBase());path=P+vp.pathname;}else if(p.pathname.indexOf("/gateway/sidecar-ui/")===0){path=p.pathname;}else{path=P+(p.pathname.indexOf("/")===0?p.pathname:"/"+p.pathname);}return {url:p.protocol+"//"+p.host+path+p.search+p.hash,sameHost:true};}return {url:p.href,sameHost:false};}catch(_){return {url:s,sameHost:false};}}function e2eeParent(){try{if(window.parent&&window.parent!==window&&window.parent.__MGY_E2EE__&&typeof window.parent.__MGY_E2EE__.isRelayOrigin==="function"&&window.parent.__MGY_E2EE__.isRelayOrigin())return window.parent;}catch(_){}return null;}function normHeaders(h){var o={},km={};function add(k,v){var ks=String(k),vs=String(v),lk=ks.toLowerCase();if(Object.prototype.hasOwnProperty.call(km,lk)){o[km[lk]]=o[km[lk]]+", "+vs;}else{km[lk]=ks;o[ks]=vs;}}if(!h)return o;if(Array.isArray(h)){for(var j=0;j<h.length;j++){if(h[j]&&h[j].length>=2)add(h[j][0],h[j][1]);}return o;}try{if(typeof Headers!=="undefined"&&h instanceof Headers){h.forEach(function(v,k){add(k,v);});return o;}}catch(_){}if(typeof h==="object"){for(var k in h){if(Object.prototype.hasOwnProperty.call(h,k))add(k,h[k]);}}return o;}function isEventStreamAccept(h){if(!h||typeof h!=="object")return false;for(var k in h){if(Object.prototype.hasOwnProperty.call(h,k)&&k.toLowerCase()==="accept"){if(String(h[k]||"").toLowerCase().indexOf("text/event-stream")>=0)return true;}}return false;}if(typeof window.fetch==="function"){var bf=window.fetch.bind(window);window.fetch=function(i,n){var isReq=!!(i&&typeof Request!=="undefined"&&i instanceof Request);var raw=typeof i==="string"?i:(isReq?i.url:(i&&typeof i.href==="string"?i.href:String(i)));var url=rw(raw);var ep=e2eeParent();if(ep&&typeof ep.fetch==="function"&&isSamePath(url)){var opts=Object.assign({},n||{});if(isReq){if(!opts.method&&i.method)opts.method=i.method;if(!opts.headers&&i.headers)opts.headers=normHeaders(i.headers);else if(opts.headers)opts.headers=normHeaders(opts.headers);if(opts.signal===undefined&&i.signal)opts.signal=i.signal;var effM=String(opts.method||"GET").toUpperCase();if(opts.body===undefined&&effM!=="GET"&&effM!=="HEAD"){return i.clone().arrayBuffer().then(function(buf){opts.body=new Uint8Array(buf);return ep.fetch(url,opts);});}}else if(opts.headers){opts.headers=normHeaders(opts.headers);}var effM2=String(opts.method||"GET").toUpperCase();if(effM2==="GET"&&url.indexOf("/gateway/sidecar-ui/")===0&&isEventStreamAccept(opts.headers)&&ep.__MGY_E2EE__&&typeof ep.__MGY_E2EE__.fetchSidecarStream==="function"){return ep.__MGY_E2EE__.fetchSidecarStream(url,opts,window);}return ep.fetch(url,opts);}if(typeof i==="string"){i=url;}else if(isReq&&url!==i.url){i=new Request(url,i);}else if(!isReq&&i&&typeof i.href==="string"&&url!==raw){i=url;}return bf(i,n);};}if(typeof XMLHttpRequest!=="undefined"){var XP=XMLHttpRequest.prototype,bo=XP.open,bs=XP.send,ba=XP.abort,bsh=XP.setRequestHeader,bgh=XP.getResponseHeader,bgah=XP.getAllResponseHeaders;var roProps=["readyState","status","statusText","responseURL","response","responseText"];XP.open=function(m,u,asyncFlag){for(var idx=0;idx<roProps.length;idx++){try{delete this[roProps[idx]];}catch(_){}}var a=Array.prototype.slice.call(arguments);var rawU=typeof u==="string"?u:(u&&typeof u.href==="string"?u.href:null);var nu=rawU!==null?rw(rawU):u;if(rawU!==null)a[1]=nu;this.__mgyXhr={method:String(m||"GET").toUpperCase(),url:String(nu||""),async:asyncFlag!==false,headers:{},headerKeys:{},respHeaders:null,ac:null,inFlight:false,aborted:false};return bo.apply(this,a);};XP.abort=function(){var meta=this.__mgyXhr;if(meta&&meta.inFlight){meta.aborted=true;meta.inFlight=false;if(meta.ac){try{meta.ac.abort();}catch(_){}meta.ac=null;}else{var xhr=this;try{Object.defineProperty(xhr,"readyState",{configurable:true,get:function(){return 4;}});}catch(_){}var fireA=function(evName){try{xhr.dispatchEvent(new Event(evName));}catch(_){var fn=xhr["on"+evName];if(typeof fn==="function"){try{fn.call(xhr,new Event(evName));}catch(_){}}}};fireA("readystatechange");fireA("abort");fireA("loadend");}return;}return ba.apply(this,arguments);};XP.setRequestHeader=function(k,v){if(this.__mgyXhr){var ks=String(k),vs=String(v),lk=ks.toLowerCase();if(Object.prototype.hasOwnProperty.call(this.__mgyXhr.headerKeys,lk)){var orig=this.__mgyXhr.headerKeys[lk];this.__mgyXhr.headers[orig]=this.__mgyXhr.headers[orig]+", "+vs;}else{this.__mgyXhr.headerKeys[lk]=ks;this.__mgyXhr.headers[ks]=vs;}}return bsh.apply(this,arguments);};XP.getResponseHeader=function(k){if(this.__mgyXhr&&this.__mgyXhr.respHeaders){var v=this.__mgyXhr.respHeaders.get(k);return v===null?null:v;}return bgh.apply(this,arguments);};XP.getAllResponseHeaders=function(){if(this.__mgyXhr&&this.__mgyXhr.respHeaders){var lines=[];this.__mgyXhr.respHeaders.forEach(function(v,k){lines.push(k+": "+v);});return lines.join("\r\n");}return bgah.apply(this,arguments);};XP.send=function(body){var meta=this.__mgyXhr,ep=e2eeParent();if(meta&&meta.async&&ep&&typeof ep.fetch==="function"&&isSamePath(meta.url)){var xhr=this;var setRo=function(p,v){try{Object.defineProperty(xhr,p,{configurable:true,get:function(){return v;}});}catch(_){}};var fire=function(evName){try{xhr.dispatchEvent(new Event(evName));}catch(_){var fn=xhr["on"+evName];if(typeof fn==="function"){try{fn.call(xhr,new Event(evName));}catch(_){}}}};var opts={method:meta.method,headers:meta.headers};meta.inFlight=true;if(typeof AbortController!=="undefined"){meta.ac=new AbortController();opts.signal=meta.ac.signal;}if(body!==undefined&&body!==null&&meta.method!=="GET"&&meta.method!=="HEAD")opts.body=body;ep.fetch(meta.url,opts).then(function(res){if(meta.aborted)return;meta.respHeaders=res.headers;setRo("status",res.status);setRo("statusText",res.statusText||"");setRo("responseURL",res.url||meta.url);var rt=xhr.responseType||"";var readP=rt==="arraybuffer"?res.arrayBuffer():(rt==="blob"?res.blob():res.text());return readP.then(function(data){if(meta.aborted)return;meta.inFlight=false;meta.ac=null;if(rt==="json"){var parsed=null;try{parsed=JSON.parse(data);}catch(_){}setRo("response",parsed);}else{setRo("response",data);}if(rt===""||rt==="text")setRo("responseText",String(data));setRo("readyState",4);fire("readystatechange");fire("load");fire("loadend");});}).catch(function(){meta.inFlight=false;meta.ac=null;setRo("readyState",4);fire("readystatechange");fire(meta.aborted?"abort":"error");fire("loadend");});return;}return bs.apply(this,arguments);};}if(typeof EventSource!=="undefined"){var BE=EventSource;var WE=function(u,o){var nu=rw(String(u));var ep=e2eeParent();if(ep&&isSamePath(nu)&&nu.indexOf("/gateway/sidecar-ui/")===0&&ep.__MGY_E2EE__&&typeof ep.__MGY_E2EE__.createSidecarEventSource==="function"){return ep.__MGY_E2EE__.createSidecarEventSource(nu,o,window);}return new BE(nu,o);};WE.prototype=BE.prototype;WE.CONNECTING=BE.CONNECTING!==undefined?BE.CONNECTING:0;WE.OPEN=BE.OPEN!==undefined?BE.OPEN:1;WE.CLOSED=BE.CLOSED!==undefined?BE.CLOSED:2;window.EventSource=WE;}if(typeof WebSocket!=="undefined"){var BW=WebSocket;var WW=function(u,pr){var r=rwWs(u);var ep=e2eeParent();var Ctor=(r.sameHost&&ep&&typeof ep.WebSocket==="function")?ep.WebSocket:BW;return pr!==undefined?new Ctor(r.url,pr):new Ctor(r.url);};WW.prototype=BW.prototype;WW.CONNECTING=BW.CONNECTING!==undefined?BW.CONNECTING:0;WW.OPEN=BW.OPEN!==undefined?BW.OPEN:1;WW.CLOSED=BW.CLOSED!==undefined?BW.CLOSED:3;WW.CLOSING=BW.CLOSING!==undefined?BW.CLOSING:2;window.WebSocket=WW;}})();`
+	if bridgeJS := buildSidecarSDKBridgeJS(bridgeCtx); bridgeJS != "" {
+		shimCode += bridgeJS
+	}
 	shim := `<script data-mgy-sidecar-base>` + shimCode + `</script>`
 	sum := sha256.Sum256([]byte(shimCode))
 	shimHash := "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
@@ -1399,6 +1421,144 @@ func stripSidecarSensitiveQueryParams(q url.Values) bool {
 		}
 	}
 	return changed
+}
+
+func stripSidecarGatewayOnlyQueryParams(q url.Values) bool {
+	changed := stripSidecarSensitiveQueryParams(q)
+	for k := range q {
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "mgy_cascade", "mgy_theme":
+			q.Del(k)
+			changed = true
+		}
+	}
+	return changed
+}
+
+func normalizeSidecarTheme(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "dark":
+		return "dark"
+	case "light":
+		return "light"
+	default:
+		return ""
+	}
+}
+
+func localDirToFileURI(dir string) string {
+	clean := strings.TrimSpace(dir)
+	if clean == "" {
+		return ""
+	}
+	slashed := filepath.ToSlash(clean)
+	// Windows drive letter: "C:\foo" or "C:/foo" -> "/C:/foo"
+	if len(slashed) >= 2 && ((slashed[0] >= 'A' && slashed[0] <= 'Z') || (slashed[0] >= 'a' && slashed[0] <= 'z')) && slashed[1] == ':' {
+		slashed = "/" + strings.ReplaceAll(slashed, `\`, "/")
+	}
+	if !strings.HasPrefix(slashed, "/") {
+		return ""
+	}
+	u := &url.URL{Scheme: "file", Path: slashed}
+	return u.String()
+}
+
+type sidecarSDKBridgeContext struct {
+	CascadeID     string            `json:"cid,omitempty"`
+	HasCascade    bool              `json:"hasCascade,omitempty"`
+	WorkspaceURIs []string          `json:"uris"`
+	Theme         string            `json:"theme,omitempty"`
+	CSSVars       map[string]string `json:"cssVars,omitempty"`
+}
+
+func sidecarThemeCSSVariables(theme string) map[string]string {
+	switch theme {
+	case "dark":
+		return map[string]string{
+			"--background":         "#09090b",
+			"--foreground":         "#fafafa",
+			"--card":               "#111114",
+			"--card-foreground":    "#fafafa",
+			"--popover":            "#111114",
+			"--popover-foreground": "#fafafa",
+			"--muted":              "#18181b",
+			"--muted-foreground":   "#a1a1aa",
+			"--accent":             "#18181b",
+			"--accent-foreground":  "#fafafa",
+			"--border":             "#27272a",
+			"--input":              "#27272a",
+			"--ring":               "#6366f1",
+			"color-scheme":         "dark",
+		}
+	case "light":
+		return map[string]string{
+			"--background":         "#ffffff",
+			"--foreground":         "#09090b",
+			"--card":               "#ffffff",
+			"--card-foreground":    "#09090b",
+			"--popover":            "#ffffff",
+			"--popover-foreground": "#09090b",
+			"--muted":              "#f4f4f5",
+			"--muted-foreground":   "#71717a",
+			"--accent":             "#f4f4f5",
+			"--accent-foreground":  "#09090b",
+			"--border":             "#e4e4e7",
+			"--input":              "#e4e4e7",
+			"--ring":               "#4f46e5",
+			"color-scheme":         "light",
+		}
+	default:
+		return nil
+	}
+}
+
+func (p *Proxy) buildSidecarSDKBridgeContext(ctx context.Context, cascadeID, theme string) *sidecarSDKBridgeContext {
+	if cascadeID == "" && theme == "" {
+		return nil
+	}
+	bridge := &sidecarSDKBridgeContext{
+		WorkspaceURIs: []string{},
+	}
+	if cascadeID != "" {
+		bridge.CascadeID = cascadeID
+		bridge.HasCascade = true
+		dirs := p.resolveCascadeWorkspaceDirs(ctx, cascadeID)
+		if len(dirs) > 0 {
+			seen := make(map[string]struct{}, len(dirs))
+			uris := make([]string, 0, len(dirs))
+			for _, dir := range dirs {
+				if uri := localDirToFileURI(dir); uri != "" {
+					if _, dup := seen[uri]; dup {
+						continue
+					}
+					seen[uri] = struct{}{}
+					uris = append(uris, uri)
+				}
+			}
+			bridge.WorkspaceURIs = uris
+		}
+	}
+	if theme != "" {
+		bridge.Theme = theme
+		bridge.CSSVars = sidecarThemeCSSVariables(theme)
+	}
+	return bridge
+}
+
+func buildSidecarSDKBridgeJS(ctx *sidecarSDKBridgeContext) string {
+	if ctx == nil || (!ctx.HasCascade && ctx.Theme == "") {
+		return ""
+	}
+	payload := *ctx
+	if payload.WorkspaceURIs == nil {
+		payload.WorkspaceURIs = []string{}
+	}
+	rawJSON, err := json.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+	safeJSON := strings.ReplaceAll(strings.ReplaceAll(string(rawJSON), "\u2028", `\u2028`), "\u2029", `\u2029`)
+	return `(function(){var C=` + safeJSON + `;var isFramed=false;try{isFramed=!!(window.parent&&window.parent!==window);}catch(_){return;}if(isFramed){try{var fe=window.frameElement;var pp=String((window.parent.location&&window.parent.location.pathname)||"");if(!fe||fe.id!=="sidecar-web-frame"||/^\/desktop(?:\/|$)/i.test(pp))return;}catch(_){return;}}if(C.cid){try{window.__ANTIGRAVITY_SIDECAR_CONFIG__=Object.assign({conversationId:C.cid,remoteHost:true},window.__ANTIGRAVITY_SIDECAR_CONFIG__||{});}catch(_){}}function applyVars(){if(C.cssVars&&typeof document!=="undefined"&&document.documentElement&&document.documentElement.style){try{var st=document.documentElement.style,ks=Object.keys(C.cssVars);for(var i=0;i<ks.length;i++){st.setProperty(ks[i],C.cssVars[ks[i]]);}}catch(_){}}}applyVars();var latestUris=Array.isArray(C.uris)?C.uris.slice():[];if(C.hasCascade&&!isFramed&&typeof window.addEventListener==="function"){window.addEventListener("message",function(ev){try{if(typeof location!=="undefined"&&location&&location.origin&&location.origin!=="null"&&(!ev||ev.origin!==location.origin))return;var d=ev&&ev.data;if(d&&d.type==="workspace-change"&&d.payload&&Array.isArray(d.payload.workspaceUris)){latestUris=d.payload.workspaceUris.slice();}}catch(_){}});}var patchedApi=null;function wrapSidecar(api){if(!C.hasCascade||isFramed||!api||(typeof api!=="object"&&typeof api!=="function"))return api;if(patchedApi===api)return api;try{if(window.parent===window&&typeof api.getWorkspaceUris==="function"){var wrapped=function(){return Promise.resolve(latestUris.slice());};try{api.getWorkspaceUris=wrapped;}catch(_){try{Object.defineProperty(api,"getWorkspaceUris",{configurable:true,writable:true,value:wrapped});}catch(_2){}}if(api.getWorkspaceUris===wrapped){patchedApi=api;}}}catch(_){}return api;}if(C.hasCascade&&!isFramed){try{var curSidecar=window.sidecar;if(curSidecar)wrapSidecar(curSidecar);var scDesc=Object.getOwnPropertyDescriptor(window,"sidecar");if(!scDesc||scDesc.configurable!==false){var storedSidecar=curSidecar;Object.defineProperty(window,"sidecar",{configurable:true,enumerable:true,get:function(){return wrapSidecar(storedSidecar);},set:function(v){storedSidecar=wrapSidecar(v);}});}}catch(_){}}function patchApi(){if(!C.hasCascade||isFramed)return;try{wrapSidecar(window.sidecar);}catch(_){}}function deliver(){applyVars();patchApi();var targetOrigin=(typeof location!=="undefined"&&location&&location.origin&&location.origin!=="null")?location.origin:"*";if(C.theme&&typeof window.postMessage==="function"){try{window.postMessage({type:"theme-change",payload:{theme:C.theme,cssVariables:C.cssVars||{}}},targetOrigin);}catch(_){}}if(C.hasCascade&&typeof window.postMessage==="function"){try{window.postMessage({type:"workspace-change",payload:{workspaceUris:latestUris.slice()}},targetOrigin);}catch(_){}}}if(typeof document!=="undefined"&&document.readyState==="loading"&&typeof document.addEventListener==="function"){document.addEventListener("DOMContentLoaded",deliver,{once:true});}else{setTimeout(deliver,0);}if(typeof window.addEventListener==="function"){window.addEventListener("pageshow",function(ev){if(ev&&ev.persisted)deliver();});}})();`
 }
 
 func (p *Proxy) listSidecarTargets(ctx context.Context, forceRefresh bool) ([]cachedSidecarTarget, bool) {

@@ -574,7 +574,8 @@ extension ChatView {
             }
             if !sidecarId.isEmpty, let gwURL = AppSettings.shared.gatewayURL {
                 let relPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                if sidecarId.lowercased() == "swarm" || relPath.lowercased().contains("swarm_board") {
+                let lowerSidecarId = sidecarId.lowercased()
+                if lowerSidecarId == "swarm" || lowerSidecarId == "swarm_board" {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     showSwarmSheet = true
                     return .handled
@@ -604,21 +605,48 @@ extension ChatView {
                 guard targetStdPath == baseStdPath || targetStdPath.hasPrefix(baseStdPath + "/") else {
                     return .handled
                 }
-                if let query = url.query, !query.isEmpty, var comps = URLComponents(url: target, resolvingAgainstBaseURL: false) {
-                    comps.percentEncodedQuery = query
+                if let srcComps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                   var comps = URLComponents(url: target, resolvingAgainstBaseURL: false) {
+                    if let query = srcComps.percentEncodedQuery, !query.isEmpty {
+                        comps.percentEncodedQuery = query
+                    }
+                    if let fragment = srcComps.percentEncodedFragment, !fragment.isEmpty {
+                        comps.percentEncodedFragment = fragment
+                    }
                     if let full = comps.url { target = full }
                 }
+                let effectiveLight: Bool = {
+                    if let cs = AppSettings.shared.colorScheme {
+                        return cs == .light
+                    }
+                    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    let activeScene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+                    let windowStyle = (activeScene?.windows.first(where: \.isKeyWindow) ?? activeScene?.windows.first)?.traitCollection.userInterfaceStyle
+                    let resolvedStyle = (windowStyle != nil && windowStyle != .unspecified)
+                        ? windowStyle!
+                        : UITraitCollection.current.userInterfaceStyle
+                    return resolvedStyle == .light
+                }()
+                let mgyTheme = effectiveLight ? "light" : "dark"
+                let trimmedCascadeId = viewModel.cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+                let mgyCascade: String? = (!viewModel.isDraftConversation && !trimmedCascadeId.isEmpty) ? trimmedCascadeId : nil
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 Task { @MainActor in
+                    let ticket = try? await APIClient.shared.fetchWSTicket(baseURL: gwURL)
                     var finalTarget = target
-                    if let ticket = try? await APIClient.shared.fetchWSTicket(baseURL: gwURL),
-                       var comps = URLComponents(url: target, resolvingAgainstBaseURL: false) {
+                    if var comps = URLComponents(url: target, resolvingAgainstBaseURL: false) {
                         var items = comps.queryItems ?? []
-                        items.removeAll { $0.name == "ticket" }
-                        items.append(URLQueryItem(name: "ticket", value: ticket))
+                        items.removeAll { ["ticket", "mgy_cascade", "mgy_theme"].contains($0.name.lowercased()) }
+                        if let mgyCascade {
+                            items.append(URLQueryItem(name: "mgy_cascade", value: mgyCascade))
+                        }
+                        items.append(URLQueryItem(name: "mgy_theme", value: mgyTheme))
+                        if let ticket, !ticket.isEmpty {
+                            items.append(URLQueryItem(name: "ticket", value: ticket))
+                        }
                         comps.queryItems = items
-                        if let authedURL = comps.url {
-                            finalTarget = authedURL
+                        if let resolvedURL = comps.url {
+                            finalTarget = resolvedURL
                         }
                     }
                     viewModel.openInAppBrowser(url: finalTarget)

@@ -182,6 +182,56 @@ class SecurityWave4AuditTest {
         assertNull(buildSafeSidecarGatewayUrl("javascript://evil", "sidecar://plugin/index.html", "tok"))
     }
 
+    @Test
+    fun buildSafeSidecarGatewayUrl_injectsTrustedContextParamsBeforeFragmentAndOverridesSpoofed() {
+        val base = "https://gw.example.com/"
+
+        // 1. Appends mgy_cascade, mgy_theme, and ticket before #fragment
+        assertEquals(
+            "https://gw.example.com/gateway/sidecar-ui/demo-plugin/view?tab=1&mgy_cascade=cid-123&mgy_theme=dark&ticket=tok%2B1#sec",
+            buildSafeSidecarGatewayUrl(
+                baseUrl = base,
+                rawSidecarUrl = "sidecar://demo-plugin/view?tab=1#sec",
+                ticket = "tok+1",
+                mgyCascade = "cid-123",
+                mgyTheme = "dark"
+            )
+        )
+
+        // 2. Spoofed mgy_cascade, mgy_theme, and ticket in raw link are stripped and replaced while keeping plugin params
+        assertEquals(
+            "https://gw.example.com/gateway/sidecar-ui/demo-plugin/panel?tab=1&view=aux&mgy_cascade=real-cid&mgy_theme=light&ticket=real-tok#top",
+            buildSafeSidecarGatewayUrl(
+                baseUrl = base,
+                rawSidecarUrl = "sidecar://demo-plugin/panel?mgy_cascade=evil&mgy_theme=bad&MGY_CASCADE=evil2&ticket=fake&tab=1&view=aux#top",
+                ticket = "real-tok",
+                mgyCascade = "real-cid",
+                mgyTheme = "light"
+            )
+        )
+
+        // 3. Draft conversation (mgyCascade == null) still strips spoofed mgy_cascade while setting mgy_theme before #fragment
+        assertEquals(
+            "https://gw.example.com/gateway/sidecar-ui/demo-plugin/panel?tab=2&mgy_theme=dark#end",
+            buildSafeSidecarGatewayUrl(
+                baseUrl = base,
+                rawSidecarUrl = "sidecar://demo-plugin/panel?mgy_cascade=spoofed&tab=2#end",
+                ticket = null,
+                mgyCascade = null,
+                mgyTheme = "dark"
+            )
+        )
+
+        // 4. Even when all injected params are null, spoofed mgy_cascade/mgy_theme/ticket are still stripped
+        assertEquals(
+            "https://gw.example.com/gateway/sidecar-ui/demo-plugin/panel?tab=3#sec",
+            buildSafeSidecarGatewayUrl(
+                baseUrl = base,
+                rawSidecarUrl = "sidecar://demo-plugin/panel?mgy_cascade=evil&mgy_theme=dark&ticket=fake&tab=3#sec"
+            )
+        )
+    }
+
     // --- 4. RelayPoolResolver host_template Trust-Suffix Validation ---
 
     @Test

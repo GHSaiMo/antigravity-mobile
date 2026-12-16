@@ -2467,7 +2467,7 @@ fun ChatScreen(
         if (lower.startsWith("sidecar://")) {
             val rest = clean.substring("sidecar://".length).trimStart('/')
             val sidecarId = rest.substringBefore('/').substringBefore('?').substringBefore('#').trim()
-            if (sidecarId.equals("swarm", ignoreCase = true) || rest.contains("swarm_board", ignoreCase = true)) {
+            if (sidecarId.equals("swarm", ignoreCase = true) || sidecarId.equals("swarm_board", ignoreCase = true)) {
                 haptic.light()
                 showSwarmSheet = true
             } else if (sidecarId.lowercase() in setOf("dashboard", "automations", "sidecars", "schedule", "schedules")) {
@@ -2476,13 +2476,25 @@ fun ChatScreen(
                 showMcpSkillsSheet = true
             } else if (rest.isNotEmpty()) {
                 val base = viewModel.apiClient.currentBaseUrl?.trimEnd('/').orEmpty()
-                val safeUnauthed = com.antigravity.mobile.ui.components.buildSafeSidecarGatewayUrl(base, clean)
+                val mgyCascade = effectiveCascadeId.trim().takeIf { it.isNotEmpty() && !isDraftCascadeId(it) }
+                val mgyTheme = if (colors.isDark) "dark" else "light"
+                val safeUnauthed = com.antigravity.mobile.ui.components.buildSafeSidecarGatewayUrl(
+                    base,
+                    clean,
+                    mgyCascade = mgyCascade,
+                    mgyTheme = mgyTheme
+                )
                 if (safeUnauthed != null) {
                     haptic.light()
                     coroutineScope.launch {
                         val ticket = viewModel.apiClient.getWsTicket().getOrNull()
-                        val authedUrl = com.antigravity.mobile.ui.components.buildSafeSidecarGatewayUrl(base, clean, ticket)
-                            ?: safeUnauthed
+                        val authedUrl = com.antigravity.mobile.ui.components.buildSafeSidecarGatewayUrl(
+                            base,
+                            clean,
+                            ticket = ticket,
+                            mgyCascade = mgyCascade,
+                            mgyTheme = mgyTheme
+                        ) ?: safeUnauthed
                         com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(context, authedUrl)
                     }
                 }

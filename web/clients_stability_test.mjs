@@ -2990,3 +2990,345 @@ test("VOC-20261213-06: /btw lightweight model candidates & model override withou
   assert.equal(fetchCalls[0].body.model, "gemini-4-carbon-low");
   assert.equal(sandbox.activeModel, "gemini-pro-orchestrator-neon", "main conversation activeModel must remain untouched");
 });
+
+test("phase3.js bindSidecarLinks narrows Swarm match to exact sidecarId and injects trusted mgy_cascade/mgy_theme", () => {
+  const phase3Src = fs.readFileSync(path.join(__dirname, "js", "phase3.js"), "utf8");
+  const clickListeners = [];
+  const swarmCalls = [];
+  const openedSheets = [];
+  let themeAttr = "dark";
+
+  const ctx = {
+    window: {
+      addEventListener: () => {},
+      matchMedia: () => ({ matches: false }),
+    },
+    document: {
+      readyState: "loading",
+      documentElement: {
+        getAttribute: (name) => (name === "data-theme" ? themeAttr : null),
+      },
+      addEventListener: (ev, fn) => {
+        if (ev === "click") clickListeners.push(fn);
+      },
+      getElementById: () => null,
+      querySelectorAll: () => [],
+    },
+    location: { origin: "https://app.example.com", host: "app.example.com", protocol: "https:" },
+    navigator: { language: "en-US" },
+    Intl,
+    URL,
+    URLSearchParams,
+    encodeURIComponent,
+    decodeURIComponent,
+    escapeHtml: (s) => String(s ?? ""),
+    activeCascadeId: "550e8400-e29b-41d4-a716-446655440000",
+    activeDraftSession: null,
+    SwarmManager: {
+      toggleSwarmModal: (open) => swarmCalls.push(open),
+    },
+    console,
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+  };
+  ctx.window.window = ctx.window;
+  vm.runInNewContext(phase3Src, ctx, { filename: "web/js/phase3.js#sidecar-links" });
+  const p3 = ctx.window.Phase3;
+  p3.openSidecarSheet = (sid, url) => openedSheets.push({ sid, url });
+  p3.bindSidecarLinks();
+  assert.equal(clickListeners.length, 1);
+
+  const clickLink = (href) => {
+    let prevented = false;
+    const fakeAnchor = { getAttribute: (k) => (k === "href" ? href : null) };
+    clickListeners[0]({
+      preventDefault: () => { prevented = true; },
+      target: {
+        closest: (sel) => (sel === 'a[href^="sidecar://"]' ? fakeAnchor : null),
+      },
+    });
+    assert.equal(prevented, true, `expected preventDefault for ${href}`);
+  };
+
+  // 1. Exact swarm / swarm_board sidecarId triggers native Swarm modal
+  for (const swarmHref of [
+    "sidecar://swarm/swarm_board/",
+    "sidecar://swarm",
+    "sidecar://swarm_board/",
+    "sidecar://SWARM_BOARD?tab=1",
+  ]) {
+    const before = swarmCalls.length;
+    clickLink(swarmHref);
+    assert.equal(swarmCalls.length, before + 1, `expected SwarmManager.toggleSwarmModal(true) for ${swarmHref}`);
+    assert.equal(swarmCalls[swarmCalls.length - 1], true);
+  }
+  assert.equal(openedSheets.length, 0);
+
+  // 2. Third-party plugins containing "swarm_board" in path or query must NOT trigger SwarmManager
+  const nonSwarmCases = [
+    { href: "sidecar://other-plugin/xswarm_board/", sid: "other-plugin", path: "/gateway/sidecar-ui/other-plugin/xswarm_board/" },
+    { href: "sidecar://my-plugin/swarm_board/", sid: "my-plugin", path: "/gateway/sidecar-ui/my-plugin/swarm_board/" },
+    { href: "sidecar://demo/panel?from=swarm_board&mgy_cascade=evil&mgy_theme=light&ticket=fake&TICKET=fake2", sid: "demo", path: "/gateway/sidecar-ui/demo/panel" },
+    { href: "sidecar://demo?from=swarm_board", sid: "demo", path: "/gateway/sidecar-ui/demo/" },
+  ];
+  const swarmBefore = swarmCalls.length;
+  for (const tc of nonSwarmCases) {
+    clickLink(tc.href);
+    assert.equal(swarmCalls.length, swarmBefore, `must not intercept ${tc.href} into Swarm modal`);
+    const opened = openedSheets[openedSheets.length - 1];
+    assert.equal(opened.sid, tc.sid);
+    const parsed = new URL(opened.url, "https://app.example.com");
+    assert.equal(parsed.pathname, tc.path);
+    assert.equal(parsed.searchParams.get("mgy_cascade"), "550e8400-e29b-41d4-a716-446655440000");
+    assert.equal(parsed.searchParams.get("mgy_theme"), "dark");
+    assert.equal(parsed.searchParams.get("ticket"), null, "spoofed ticket must be stripped before opening sidecar sheet");
+    assert.equal(parsed.searchParams.get("TICKET"), null, "uppercase spoofed TICKET must be stripped");
+    if (tc.href.includes("from=swarm_board")) {
+      assert.equal(parsed.searchParams.get("from"), "swarm_board");
+    }
+  }
+
+  // 3. Light theme & draft conversation (including local_draft_* prefix) omit mgy_cascade and set mgy_theme=light
+  themeAttr = "light";
+  ctx.activeCascadeId = "";
+  ctx.activeDraftSession = { isPure: true };
+  clickLink("sidecar://demo/panel?mgy_cascade=spoofed&ticket=spoofed&tab=3");
+  const draftOpened = openedSheets[openedSheets.length - 1];
+  const draftParsed = new URL(draftOpened.url, "https://app.example.com");
+  assert.equal(draftParsed.searchParams.get("mgy_cascade"), null);
+  assert.equal(draftParsed.searchParams.get("ticket"), null);
+  assert.equal(draftParsed.searchParams.get("mgy_theme"), "light");
+  assert.equal(draftParsed.searchParams.get("tab"), "3");
+
+  ctx.activeDraftSession = null;
+  ctx.activeCascadeId = "local_draft_123";
+  clickLink("sidecar://demo/panel?mgy_cascade=spoofed&tab=4");
+  const localDraftOpened = openedSheets[openedSheets.length - 1];
+  const localDraftParsed = new URL(localDraftOpened.url, "https://app.example.com");
+  assert.equal(localDraftParsed.searchParams.get("mgy_cascade"), null);
+  assert.equal(localDraftParsed.searchParams.get("mgy_theme"), "light");
+  assert.equal(localDraftParsed.searchParams.get("tab"), "4");
+});
+
+test("sidecar SDK context bridge integrates with preload.js across top-level window, mobile sheet iframe, and desktop workbench yield", async () => {
+  const goSrc = fs.readFileSync(path.join(__dirname, "../internal/proxy/phase3_mcp_sidecar_git.go"), "utf8");
+  const shimMatch = goSrc.match(/shimCode := `([^`]+)` \+ quotedPrefix \+ `([^`]+)`/);
+  assert.ok(shimMatch, "expected shimCode template in phase3_mcp_sidecar_git.go");
+  const bridgeMatch = goSrc.match(/return `(\(function\(\)\{var C=)` \+ safeJSON \+ `([^`]+)`/);
+  assert.ok(bridgeMatch, "expected buildSidecarSDKBridgeJS template in phase3_mcp_sidecar_git.go");
+
+  const bridgePayload = {
+    cid: "550e8400-e29b-41d4-a716-446655440000",
+    hasCascade: true,
+    uris: ["file:///Users/demo/my%20repo"],
+    theme: "dark",
+    cssVars: {
+      "--background": "#09090b",
+      "--foreground": "#fafafa",
+      "color-scheme": "dark",
+    },
+  };
+  const baseShim = shimMatch[1] + JSON.stringify("/gateway/sidecar-ui/demo-plugin/panel") + shimMatch[2];
+  const bridgeJS = bridgeMatch[1] + JSON.stringify(bridgePayload) + bridgeMatch[2];
+  const fullShim = baseShim + bridgeJS;
+
+  // Faithful simulation of Antigravity's official sidecar_sdk/preload.js behavior
+  const mockPreloadJS = `
+    (function () {
+      var cfg = window.__ANTIGRAVITY_SIDECAR_CONFIG__ || {};
+      var currentWorkspaceUris = [];
+      var hasInitialWorkspace = false;
+      var wsListeners = new Set();
+      var resolveInitial;
+      var initialWorkspacePromise = new Promise(function (r) { resolveInitial = r; });
+
+      window.addEventListener("message", function (ev) {
+        var d = ev && ev.data;
+        if (!d || typeof d !== "object") return;
+        if (d.type === "workspace-change" && d.payload && Array.isArray(d.payload.workspaceUris)) {
+          currentWorkspaceUris = d.payload.workspaceUris.slice();
+          hasInitialWorkspace = true;
+          resolveInitial(currentWorkspaceUris.slice());
+          wsListeners.forEach(function (cb) { cb(currentWorkspaceUris.slice()); });
+        }
+      });
+
+      window.sidecar = {
+        conversationId: cfg.conversationId || null,
+        getWorkspaceUris: function () {
+          if (window.parent === window) {
+            return Promise.resolve([]);
+          }
+          return hasInitialWorkspace ? Promise.resolve(currentWorkspaceUris.slice()) : initialWorkspacePromise;
+        },
+        onWorkspaceChange: function (cb) {
+          wsListeners.add(cb);
+          if (hasInitialWorkspace) {
+            Promise.resolve().then(function () { cb(currentWorkspaceUris.slice()); });
+          }
+          return function () { wsListeners.delete(cb); };
+        },
+      };
+    })();
+  `;
+
+  async function runScenario({ isTopLevel, frameElement, parentPathname, existingConfig, preloadSrc = mockPreloadJS, beforeDomContentLoaded }) {
+    const cssProps = new Map();
+    const docListeners = new Map();
+    const winListeners = new Map();
+    const postedMessages = [];
+
+    const sandbox = {
+      console,
+      URL,
+      URLSearchParams,
+      Headers,
+      Request,
+      Response,
+      Uint8Array,
+      Event,
+      EventTarget,
+      AbortController,
+      Promise,
+      Set,
+      Object,
+      Array,
+      String,
+      setTimeout,
+      clearTimeout,
+      location: {
+        href: "https://app.example.com/gateway/sidecar-ui/demo-plugin/panel/",
+        origin: "https://app.example.com",
+        host: "app.example.com",
+        pathname: "/gateway/sidecar-ui/demo-plugin/panel/",
+        search: "",
+      },
+      document: {
+        readyState: "loading",
+        documentElement: {
+          style: {
+            setProperty: (k, v) => cssProps.set(k, v),
+          },
+        },
+        addEventListener: (ev, fn) => {
+          if (!docListeners.has(ev)) docListeners.set(ev, []);
+          docListeners.get(ev).push(fn);
+        },
+      },
+      fetch: () => Promise.resolve(new Response("ok")),
+      addEventListener: (ev, fn) => {
+        if (!winListeners.has(ev)) winListeners.set(ev, []);
+        winListeners.get(ev).push(fn);
+      },
+      postMessage: (data, targetOrigin) => {
+        postedMessages.push({ data, targetOrigin });
+        queueMicrotask(() => {
+          for (const fn of winListeners.get("message") || []) {
+            fn({ data, origin: sandbox.location.origin, source: sandbox.window });
+          }
+        });
+      },
+    };
+    if (existingConfig) {
+      sandbox.__ANTIGRAVITY_SIDECAR_CONFIG__ = existingConfig;
+    }
+    sandbox.window = sandbox;
+    if (isTopLevel) {
+      sandbox.parent = sandbox;
+      sandbox.frameElement = null;
+    } else {
+      sandbox.parent = { location: { pathname: parentPathname } };
+      sandbox.frameElement = frameElement;
+    }
+
+    vm.createContext(sandbox);
+    // 1. Gateway-injected <script data-mgy-sidecar-base> executes first in <head>
+    vm.runInContext(fullShim, sandbox, { filename: "sidecar-bridge-shim.js" });
+    const cssPropsBeforePreload = new Map(cssProps);
+    // 2. Plugin's /preload.js executes next
+    vm.runInContext(preloadSrc, sandbox, { filename: "preload.js" });
+    // 2.5 Optional module/defer script executing strictly BEFORE DOMContentLoaded
+    let preDomResult;
+    if (typeof beforeDomContentLoaded === "function") {
+      preDomResult = await beforeDomContentLoaded(sandbox);
+    }
+    // 3. DOMContentLoaded fires once document scripts finish
+    sandbox.document.readyState = "interactive";
+    for (const fn of docListeners.get("DOMContentLoaded") || []) {
+      fn();
+    }
+    await new Promise((r) => setTimeout(r, 15));
+
+    return { sandbox, cssProps, cssPropsBeforePreload, postedMessages, winListeners, preDomResult };
+  }
+
+  // Scenario 1: Top-level window (iOS SFSafariViewController / Android Custom Tabs)
+  // Must also resolve workspace URIs for ESM/defer scripts calling getWorkspaceUris() BEFORE DOMContentLoaded.
+  const top = await runScenario({
+    isTopLevel: true,
+    beforeDomContentLoaded: async (sb) => Array.from(await sb.sidecar.getWorkspaceUris()),
+  });
+  assert.deepEqual(
+    top.preDomResult,
+    ["file:///Users/demo/my%20repo"],
+    "top-level module/defer script calling getWorkspaceUris() before DOMContentLoaded must receive workspace URIs"
+  );
+  assert.equal(top.cssPropsBeforePreload.get("--background"), "#09090b", "CSS vars must apply synchronously before preload.js");
+  assert.equal(top.cssPropsBeforePreload.get("color-scheme"), "dark");
+  assert.equal(top.sandbox.__ANTIGRAVITY_SIDECAR_CONFIG__.remoteHost, true);
+  assert.equal(top.sandbox.sidecar.conversationId, bridgePayload.cid);
+  const topUris = await top.sandbox.sidecar.getWorkspaceUris();
+  assert.deepEqual(Array.from(topUris), ["file:///Users/demo/my%20repo"]);
+  const wsEvents = [];
+  top.sandbox.sidecar.onWorkspaceChange((u) => wsEvents.push(Array.from(u)));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(wsEvents, [["file:///Users/demo/my%20repo"]]);
+  const themeMsg = top.postedMessages.find((m) => m.data?.type === "theme-change");
+  assert.ok(themeMsg, "expected theme-change postMessage in top-level window");
+  assert.equal(themeMsg.targetOrigin, "https://app.example.com");
+  assert.equal(themeMsg.data.payload.theme, "dark");
+
+  // Scenario 1b: Top-level window where preload.js assigns window.sidecar = {} then attaches getWorkspaceUris
+  const topIncremental = await runScenario({
+    isTopLevel: true,
+    preloadSrc: `
+      window.sidecar = {};
+      window.sidecar.getWorkspaceUris = function () { return Promise.resolve([]); };
+    `,
+    beforeDomContentLoaded: async (sb) => Array.from(await sb.sidecar.getWorkspaceUris()),
+  });
+  assert.deepEqual(
+    topIncremental.preDomResult,
+    ["file:///Users/demo/my%20repo"],
+    "top-level incrementally attached window.sidecar.getWorkspaceUris must be wrapped before DOMContentLoaded"
+  );
+
+  // Scenario 2: Mobile Web Sheet iframe (#sidecar-web-frame inside parent pathname "/")
+  const sheet = await runScenario({
+    isTopLevel: false,
+    frameElement: { id: "sidecar-web-frame" },
+    parentPathname: "/",
+  });
+  assert.equal(sheet.sandbox.sidecar.conversationId, bridgePayload.cid);
+  const sheetUris = await sheet.sandbox.sidecar.getWorkspaceUris();
+  assert.deepEqual(Array.from(sheetUris), ["file:///Users/demo/my%20repo"]);
+  assert.ok(sheet.postedMessages.some((m) => m.data?.type === "theme-change"));
+  assert.ok(sheet.postedMessages.some((m) => m.data?.type === "workspace-change"));
+
+  // Scenario 3: Desktop Workbench iframe (parent pathname "/desktop/") automatically yields
+  const desktop = await runScenario({
+    isTopLevel: false,
+    frameElement: { id: "sidecar-web-frame" },
+    parentPathname: "/desktop/",
+    existingConfig: { conversationId: "desktop-owned-cid", remoteHost: false },
+  });
+  assert.equal(desktop.sandbox.__ANTIGRAVITY_SIDECAR_CONFIG__.conversationId, "desktop-owned-cid");
+  assert.equal(desktop.sandbox.__ANTIGRAVITY_SIDECAR_CONFIG__.remoteHost, false);
+  assert.equal(desktop.cssProps.size, 0, "desktop workbench iframe must not mutate CSS vars");
+  assert.equal(desktop.postedMessages.length, 0, "desktop workbench iframe must not emit duplicate postMessage events");
+});
