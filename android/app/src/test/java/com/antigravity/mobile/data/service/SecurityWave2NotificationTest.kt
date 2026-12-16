@@ -1,6 +1,9 @@
 package com.antigravity.mobile.data.service
 
+import com.antigravity.mobile.data.model.ApprovalPreviewDetails
+import com.antigravity.mobile.data.model.InteractionQuestion
 import com.antigravity.mobile.data.model.InteractionSubmitRequest
+import com.antigravity.mobile.data.model.PendingInteraction
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -235,5 +238,57 @@ class SecurityWave2NotificationTest {
                 deeplink = "antigravity://quota/cas_123"
             )
         )
+    }
+
+    @Test
+    fun inAppReviewGuards_blockQuickActionsForQuestionsAndForms() {
+        // Categories / types requiring in-app review must suppress lock-screen Allow/Reject actions
+        assertTrue(NotificationActionReceiver.requiresInAppReview("ask_question"))
+        assertTrue(NotificationActionReceiver.requiresInAppReview("ASK_QUESTION"))
+        assertTrue(NotificationActionReceiver.requiresInAppReview("workflow_approval"))
+        assertTrue(NotificationActionReceiver.requiresInAppReview("elicitation"))
+        assertTrue(NotificationActionReceiver.requiresInAppReview("unknown_kind", hasQuestions = true))
+        assertFalse(NotificationActionReceiver.requiresInAppReview("run_command"))
+        assertFalse(NotificationActionReceiver.requiresInAppReview("permission"))
+        assertFalse(NotificationActionReceiver.requiresInAppReview("file_permission"))
+        assertFalse(NotificationActionReceiver.requiresInAppReview(null))
+
+        // ask_question & elicitation must also block background Reject so mis-taps cannot auto-skip
+        assertTrue(NotificationActionReceiver.shouldBlockBackgroundReject("ask_question"))
+        assertTrue(NotificationActionReceiver.shouldBlockBackgroundReject("elicitation"))
+        assertTrue(NotificationActionReceiver.shouldBlockBackgroundReject("custom", hasQuestions = true))
+        assertFalse(NotificationActionReceiver.shouldBlockBackgroundReject("run_command"))
+        assertFalse(NotificationActionReceiver.shouldBlockBackgroundReject("workflow_approval"))
+        assertFalse(NotificationActionReceiver.shouldBlockBackgroundReject(null))
+
+        // Messaging service review-only classification handles both dedicated category and type fallback
+        assertTrue(AntigravityMessagingService.isReviewOnlyNotificationCategory("antigravity_action_review", null))
+        assertTrue(AntigravityMessagingService.isReviewOnlyNotificationCategory("antigravity_action", "ask_question"))
+        assertTrue(AntigravityMessagingService.isReviewOnlyNotificationCategory("antigravity_action", "workflow_approval"))
+        assertTrue(AntigravityMessagingService.isReviewOnlyNotificationCategory("antigravity_action", "elicitation"))
+        assertFalse(AntigravityMessagingService.isReviewOnlyNotificationCategory("antigravity_action", "run_command"))
+        assertFalse(AntigravityMessagingService.isReviewOnlyNotificationCategory("antigravity_action_high", "run_command"))
+        assertFalse(AntigravityMessagingService.isReviewOnlyNotificationCategory("antigravity_complete", null))
+
+        // PendingInteraction model helpers align with gateway schema (title-first summary, ask_question never high-risk)
+        val questionInteraction = PendingInteraction(
+            type = "ask_question",
+            title = "选择数据库方案",
+            approvalPreview = ApprovalPreviewDetails(riskLevel = "high"),
+            questions = listOf(InteractionQuestion(question = "选择数据库方案"))
+        )
+        assertTrue(questionInteraction.requiresInAppReview)
+        assertFalse(questionInteraction.isHighRiskApproval)
+        assertEquals("选择数据库方案", questionInteraction.notificationSummaryText)
+
+        val highRiskCmd = PendingInteraction(
+            type = "run_command",
+            title = "",
+            target = "rm -rf /tmp/demo",
+            approvalPreview = ApprovalPreviewDetails(riskLevel = "high")
+        )
+        assertFalse(highRiskCmd.requiresInAppReview)
+        assertTrue(highRiskCmd.isHighRiskApproval)
+        assertEquals("rm -rf /tmp/demo", highRiskCmd.notificationSummaryText)
     }
 }

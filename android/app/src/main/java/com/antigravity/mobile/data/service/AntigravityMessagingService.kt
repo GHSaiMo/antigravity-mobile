@@ -127,8 +127,11 @@ class AntigravityMessagingService : FirebaseMessagingService() {
         )
 
         val lowerCat = category.lowercase()
+        val interactionType = data["interactionType"]?.trim()?.lowercase().orEmpty()
         val isHighRiskApproval = lowerCat == "antigravity_action_high"
-        val isStandardApproval = lowerCat == "antigravity_action" || lowerCat == "antigravity_proceed"
+        val isReviewOnlyApproval = isReviewOnlyNotificationCategory(lowerCat, interactionType)
+        val isStandardApproval = !isReviewOnlyApproval &&
+            (lowerCat == "antigravity_action" || lowerCat == "antigravity_proceed")
 
         val publicNotif = NotificationCompat.Builder(applicationContext, channelId)
             .setContentTitle("Multigravity")
@@ -187,8 +190,18 @@ class AntigravityMessagingService : FirebaseMessagingService() {
         ) {
             return
         }
+        if (isAction || isError) {
+            DiagnosticLogStore.record(
+                "Push",
+                "fcm cat=${lowerCat.ifBlank { "-" }} type=${interactionType.ifBlank { "-" }} cid=${cascadeId?.take(8) ?: "-"} step=${expectedStepIndex ?: -1} reviewOnly=$isReviewOnlyApproval"
+            )
+        }
         if (!cascadeId.isNullOrBlank()) {
-            if (isStandardApproval) {
+            if (isReviewOnlyApproval) {
+                // Interactive questions / workflow reviews / elicitations must open the app;
+                // never attach background Allow/Reject actions to the notification banner.
+                builder.addAction(0, "打开核验".loc, pendingIntent)
+            } else if (isStandardApproval) {
                 builder.addAction(
                     NotificationActionReceiver.buildAuthenticatedAction(
                         title = "允许".loc,
@@ -251,6 +264,21 @@ class AntigravityMessagingService : FirebaseMessagingService() {
     companion object {
         private val ALLOWED_PUSH_DEEPLINK_SCHEMES = setOf("antigravity", "multigravity")
         private val ALLOWED_PUSH_DEEPLINK_HOSTS = setOf("cascade", "session", "quota", "conversations", "home")
+
+        /**
+         * Returns true when a push notification represents an interaction that must be reviewed
+         * inside the app (e.g. ask_question / workflow_approval / elicitation) and must never
+         * attach quick Allow/Reject notification action buttons.
+         */
+        internal fun isReviewOnlyNotificationCategory(
+            category: String?,
+            interactionType: String? = null
+        ): Boolean {
+            if (category?.trim()?.equals("antigravity_action_review", ignoreCase = true) == true) {
+                return true
+            }
+            return NotificationActionReceiver.requiresInAppReview(interactionType)
+        }
 
         /**
          * Restricts untrusted remote FCM `deeplink` / `url` values strictly to internal navigation

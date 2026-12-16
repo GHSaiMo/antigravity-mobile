@@ -917,6 +917,7 @@ func matchesChannelEvents(ch PushChannel, payload PushPayload) bool {
 					strings.EqualFold(ev, "proceed") ||
 					strings.EqualFold(ev, "antigravity_action") ||
 					strings.EqualFold(ev, "antigravity_action_high") ||
+					strings.EqualFold(ev, "antigravity_action_review") ||
 					strings.EqualFold(ev, "antigravity_proceed") {
 					return true
 				}
@@ -951,7 +952,7 @@ func eventGroupForPayload(payload PushPayload) string {
 
 func eventGroupForCategory(category string) string {
 	switch strings.ToLower(strings.TrimSpace(category)) {
-	case "antigravity_action", "antigravity_action_high":
+	case "antigravity_action", "antigravity_action_high", "antigravity_action_review":
 		return "action"
 	case "antigravity_proceed":
 		return "proceed"

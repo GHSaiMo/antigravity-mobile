@@ -33,6 +33,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val gatewayId = intent.getStringExtra(EXTRA_GATEWAY_ID)?.trim()?.takeIf { it.isNotBlank() }
         val expectedStepIndex = intent.getIntExtra(EXTRA_EXPECTED_STEP_INDEX, UNSET_STEP_INDEX).takeIf { it >= 0 }
         val appContext = context.applicationContext
+        DiagnosticLogStore.record(
+            "NotifAction",
+            "onReceive action=${action.substringAfterLast('.')} cid=${cascadeId.take(8)} alertId=$alertNotifId expectedStep=${expectedStepIndex ?: -1}"
+        )
         val pendingResult = goAsync()
 
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
@@ -80,8 +84,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                 return@withTimeout
                             }
                             val kind = interaction.type.lowercase()
-                            val isHighRisk = interaction.approvalPreview?.riskLevel.equals("high", ignoreCase = true)
-                            if (isHighRisk || kind == "ask_question" || kind == "workflow_approval" || kind == "elicitation" || !interaction.questions.isNullOrEmpty()) {
+                            val isHighRisk = interaction.isHighRiskApproval
+                            if (isHighRisk || requiresInAppReview(kind, !interaction.questions.isNullOrEmpty())) {
+                                DiagnosticLogStore.record(
+                                    "NotifAction",
+                                    "blocked_approve cid=${cascadeId.take(8)} step=${interaction.stepIndex} kind=$kind highRisk=$isHighRisk"
+                                )
                                 val promptMsg = if (isHighRisk) {
                                     "高危操作，请打开 App 核验后再允许".loc
                                 } else {
@@ -97,7 +105,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     isOptimisticStart = false,
                                     baselineStepCount = snap.totalSteps,
                                     isHighRiskAction = isHighRisk,
-                                    pendingStepIndex = interaction.stepIndex
+                                    pendingStepIndex = interaction.stepIndex,
+                                    pendingActionKind = interaction.type
                                 )
                                 if (isHighRisk) {
                                     val reviewLink = AntigravityMessagingService.appendGatewayQueryParam(
@@ -123,6 +132,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
                             } ?: interaction.options.firstOrNull()
                             val optId = approveOpt?.id ?: interaction.defaultOptionId ?: "1"
                             val scopeVal = approveOpt?.scope ?: 1
+                            DiagnosticLogStore.record(
+                                "NotifAction",
+                                "submit_approve cid=${cascadeId.take(8)} step=${interaction.stepIndex} kind=$kind opt=$optId"
+                            )
                             val submitRes = if (targetCtx != null) {
                                 apiClient.submitInteraction(
                                     cascadeId = cascadeId,
@@ -137,6 +150,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     target = interaction.target,
                                     questionResponses = null,
                                     expectedStepIndex = expectedStepIndex,
+                                    source = "android_notif_approve",
                                     context = targetCtx
                                 )
                             } else {
@@ -152,7 +166,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     skipped = false,
                                     target = interaction.target,
                                     questionResponses = null,
-                                    expectedStepIndex = expectedStepIndex
+                                    expectedStepIndex = expectedStepIndex,
+                                    source = "android_notif_approve"
                                 )
                             }
                             if (submitRes.isSuccess) {
@@ -252,7 +267,32 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                 )
                                 return@withTimeout
                             }
+                            val kind = interaction.type.lowercase()
+                            if (shouldBlockBackgroundReject(kind, !interaction.questions.isNullOrEmpty())) {
+                                DiagnosticLogStore.record(
+                                    "NotifAction",
+                                    "blocked_reject cid=${cascadeId.take(8)} step=${interaction.stepIndex} kind=$kind"
+                                )
+                                liveMgr.startOrUpdateActivity(
+                                    title = snap.title.orEmpty(),
+                                    cascadeId = cascadeId,
+                                    status = "WAITING_APPROVAL",
+                                    stepCount = snap.totalSteps.coerceAtLeast(1),
+                                    latestAction = "请打开 App 查看完整详情并确认".loc,
+                                    hasPendingAction = true,
+                                    isOptimisticStart = false,
+                                    baselineStepCount = snap.totalSteps,
+                                    isHighRiskAction = false,
+                                    pendingStepIndex = interaction.stepIndex,
+                                    pendingActionKind = interaction.type
+                                )
+                                return@withTimeout
+                            }
                             val denyOpt = interaction.options.firstOrNull { it.isDeny == true || it.id == "5" }
+                            DiagnosticLogStore.record(
+                                "NotifAction",
+                                "submit_reject cid=${cascadeId.take(8)} step=${interaction.stepIndex} kind=$kind opt=${denyOpt?.id ?: ""} skipped=${denyOpt == null}"
+                            )
                             val submitRes = if (targetCtx != null) {
                                 apiClient.submitInteraction(
                                     cascadeId = cascadeId,
@@ -267,6 +307,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     target = interaction.target,
                                     questionResponses = null,
                                     expectedStepIndex = expectedStepIndex,
+                                    source = "android_notif_reject",
                                     context = targetCtx
                                 )
                             } else {
@@ -282,7 +323,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     skipped = denyOpt == null,
                                     target = interaction.target,
                                     questionResponses = null,
-                                    expectedStepIndex = expectedStepIndex
+                                    expectedStepIndex = expectedStepIndex,
+                                    source = "android_notif_reject"
                                 )
                             }
                             if (submitRes.isSuccess) {
@@ -447,6 +489,32 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val EXTRA_GATEWAY_ID = "extra_gateway_id"
         const val EXTRA_EXPECTED_STEP_INDEX = "extra_expected_step_index"
         const val UNSET_STEP_INDEX = -1
+
+        /**
+         * Returns true when a pending interaction requires in-app review (multi-choice questions,
+         * dynamic workflow script review, or MCP form elicitation) and therefore must never
+         * expose or execute lock-screen quick Allow actions.
+         */
+        internal fun requiresInAppReview(kind: String?, hasQuestions: Boolean = false): Boolean {
+            if (hasQuestions) return true
+            return when (kind?.trim()?.lowercase()) {
+                "ask_question", "workflow_approval", "elicitation" -> true
+                else -> false
+            }
+        }
+
+        /**
+         * Returns true when a pending interaction has no binary Reject/Deny semantics
+         * (e.g. ask_question / elicitation) and must not be silently cancelled/skipped
+         * from a notification shade Reject action.
+         */
+        internal fun shouldBlockBackgroundReject(kind: String?, hasQuestions: Boolean = false): Boolean {
+            if (hasQuestions) return true
+            return when (kind?.trim()?.lowercase()) {
+                "ask_question", "elicitation" -> true
+                else -> false
+            }
+        }
 
         /**
          * Returns true when a notification action was bound to a specific [expectedStepIndex]

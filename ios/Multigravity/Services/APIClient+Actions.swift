@@ -419,12 +419,16 @@ extension APIClient {
         skipped: Bool = false,
         target: String? = nil,
         questionResponses: [QuestionResponse]? = nil,
+        source: String? = nil,
         baseURL: URL
     ) async throws {
         let endpoint = baseURL.appendingPathComponent("gateway/cascade/interaction")
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let cleanSource = source?.trimmingCharacters(in: .whitespacesAndNewlines), !cleanSource.isEmpty {
+            request.setValue(cleanSource, forHTTPHeaderField: "X-Mgy-Interaction-Source")
+        }
         request.timeoutInterval = 10
         
         let payload = InteractionSubmitRequest(

@@ -940,8 +940,10 @@ internal fun ChatViewModel.initSession(
                     if (isRunning) {
                         val stepCount = mergedMsgs.count { !it.isUser }
                         val planFocusSummary = buildPlanOrFocusAction(payload.activePlan, payload.activeFocus)
+                        val pi = payload.pendingInteraction
                         val latestAction = when {
-                            payload.pendingInteraction != null -> payload.pendingInteraction.prompt ?: "需要审批操作".loc
+                            pi != null -> pi.notificationSummaryText
+                                ?: if (pi.type.equals("ask_question", ignoreCase = true)) "询问用户".loc else "需要审批操作".loc
                             activeRunningTasks.hasBlockingTasks -> activeRunningTasks.blockingTasks.firstOrNull()?.displayCommand?.ifBlank { "正在执行后台任务...".loc } ?: "正在执行后台任务...".loc
                             !planFocusSummary.isNullOrBlank() -> planFocusSummary
                             lastMsg?.toolCalls?.isNotEmpty() == true -> "正在执行: ".loc + com.antigravity.mobile.ui.util.ToolLocalization.localizedName(lastMsg.toolCalls.lastOrNull()?.name ?: "操作".loc)
@@ -954,10 +956,11 @@ internal fun ChatViewModel.initSession(
                             stepCount = maxOf(1, stepCount),
                             latestAction = latestAction,
                             runningTaskCount = activeRunningTasks.blockingTasks.size,
-                            hasPendingAction = payload.pendingInteraction != null,
+                            hasPendingAction = pi != null,
                             isOptimisticStart = !statusRunning,
-                            isHighRiskAction = payload.pendingInteraction?.approvalPreview?.riskLevel.equals("high", ignoreCase = true),
-                            pendingStepIndex = payload.pendingInteraction?.stepIndex
+                            isHighRiskAction = pi?.isHighRiskApproval == true,
+                            pendingStepIndex = pi?.stepIndex,
+                            pendingActionKind = pi?.type
                         )
                         ensureRunningFallbackPolling()
                     } else if (wasRunning || liveActivityManager?.hasNotification(cascadeId) == true) {
@@ -1424,8 +1427,10 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                 if (isRunning) {
                     val stepCount = msgs.count { !it.isUser }
                     val planFocusSummary = buildPlanOrFocusAction(payload.activePlan, payload.activeFocus)
+                    val pi = payload.pendingInteraction
                     val latestAction = when {
-                        payload.pendingInteraction != null -> payload.pendingInteraction.prompt ?: "需要审批操作".loc
+                        pi != null -> pi.notificationSummaryText
+                            ?: if (pi.type.equals("ask_question", ignoreCase = true)) "询问用户".loc else "需要审批操作".loc
                         activeRunningTasks.hasBlockingTasks -> activeRunningTasks.blockingTasks.firstOrNull()?.displayCommand?.ifBlank { "正在执行后台任务...".loc } ?: "正在执行后台任务...".loc
                         !planFocusSummary.isNullOrBlank() -> planFocusSummary
                         lastMsg?.toolCalls?.isNotEmpty() == true -> "正在执行: ".loc + com.antigravity.mobile.ui.util.ToolLocalization.localizedName(lastMsg.toolCalls.lastOrNull()?.name ?: "操作".loc)
@@ -1439,10 +1444,11 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                         stepCount = maxOf(1, stepCount),
                         latestAction = latestAction,
                         runningTaskCount = activeRunningTasks.blockingTasks.size,
-                        hasPendingAction = payload.pendingInteraction != null,
+                        hasPendingAction = pi != null,
                         isOptimisticStart = !statusRunning,
-                        isHighRiskAction = payload.pendingInteraction?.approvalPreview?.riskLevel.equals("high", ignoreCase = true),
-                        pendingStepIndex = payload.pendingInteraction?.stepIndex
+                        isHighRiskAction = pi?.isHighRiskApproval == true,
+                        pendingStepIndex = pi?.stepIndex,
+                        pendingActionKind = pi?.type
                     )
                     ensureRunningFallbackPolling()
                 } else if (wasRunning || liveActivityManager?.hasNotification(_uiState.value.cascadeId) == true) {
@@ -1579,8 +1585,10 @@ internal fun ChatViewModel.refresh(onComplete: (() -> Unit)? = null) {
                         if (isRunning) {
                             val stepCount = msgs.count { !it.isUser }
                             val planFocusSummary = buildPlanOrFocusAction(payload.activePlan, payload.activeFocus)
+                            val pi = payload.pendingInteraction
                             val latestAction = when {
-                                payload.pendingInteraction != null -> payload.pendingInteraction.prompt ?: "需要审批操作".loc
+                                pi != null -> pi.notificationSummaryText
+                                    ?: if (pi.type.equals("ask_question", ignoreCase = true)) "询问用户".loc else "需要审批操作".loc
                                 activeRunningTasks.hasBlockingTasks -> activeRunningTasks.blockingTasks.firstOrNull()?.displayCommand?.ifBlank { "正在执行后台任务...".loc } ?: "正在执行后台任务...".loc
                                 !planFocusSummary.isNullOrBlank() -> planFocusSummary
                                 lastMsg?.toolCalls?.isNotEmpty() == true -> "正在执行: ".loc + com.antigravity.mobile.ui.util.ToolLocalization.localizedName(lastMsg.toolCalls.lastOrNull()?.name ?: "操作".loc)
@@ -1594,10 +1602,11 @@ internal fun ChatViewModel.refresh(onComplete: (() -> Unit)? = null) {
                                 stepCount = maxOf(1, stepCount),
                                 latestAction = latestAction,
                                 runningTaskCount = activeRunningTasks.blockingTasks.size,
-                                hasPendingAction = payload.pendingInteraction != null,
+                                hasPendingAction = pi != null,
                                 isOptimisticStart = !statusRunning,
-                                isHighRiskAction = payload.pendingInteraction?.approvalPreview?.riskLevel.equals("high", ignoreCase = true),
-                                pendingStepIndex = payload.pendingInteraction?.stepIndex
+                                isHighRiskAction = pi?.isHighRiskApproval == true,
+                                pendingStepIndex = pi?.stepIndex,
+                                pendingActionKind = pi?.type
                             )
                             ensureRunningFallbackPolling()
                         } else if (wasRunning || liveActivityManager?.hasNotification(cid) == true) {

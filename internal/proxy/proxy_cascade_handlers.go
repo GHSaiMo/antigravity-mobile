@@ -2246,6 +2246,46 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 	}
 	drainResponseBody(resp.Body)
 
+	expectedStep := -1
+	if req.ExpectedStepIndex != nil {
+		expectedStep = *req.ExpectedStepIndex
+	}
+	interactionSource := strings.TrimSpace(r.Header.Get("X-Mgy-Interaction-Source"))
+	if len(interactionSource) > 48 {
+		interactionSource = interactionSource[:48]
+	}
+	interactionSource = strings.Map(func(ch rune) rune {
+		if ch >= 0x20 && ch <= 0x7e {
+			return ch
+		}
+		return -1
+	}, interactionSource)
+	if interactionSource == "" {
+		ua := strings.ToLower(strings.TrimSpace(r.UserAgent()))
+		switch {
+		case strings.Contains(ua, "android") || strings.Contains(ua, "okhttp"):
+			interactionSource = "android"
+		case strings.Contains(ua, "cfnetwork") || strings.Contains(ua, "darwin") || strings.Contains(ua, "ios"):
+			interactionSource = "ios"
+		case strings.Contains(ua, "mozilla"):
+			interactionSource = "web"
+		default:
+			interactionSource = "unknown"
+		}
+	}
+	slog.Info("[Proxy] ✅ HandleCascadeUserInteraction submitted",
+		"cascadeId", shortCascadeID(req.CascadeID),
+		"step", req.StepIndex,
+		"expectedStep", expectedStep,
+		"type", req.Type,
+		"optionId", req.OptionID,
+		"allow", req.Allow,
+		"skipped", req.Skipped,
+		"responses", len(req.QuestionResponses),
+		"hasWriteIn", strings.TrimSpace(req.WriteInResponse) != "",
+		"source", interactionSource,
+	)
+
 	// Invalidate cache immediately so next poll and stream capture the new active state
 	ClearAttentionDismissed(req.CascadeID, "interaction")
 	ClearTrajectoryCache(req.CascadeID)

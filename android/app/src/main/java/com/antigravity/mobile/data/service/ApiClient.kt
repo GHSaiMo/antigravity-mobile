@@ -2658,7 +2658,8 @@ class ApiClient(
         skipped: Boolean = false,
         target: String? = null,
         questionResponses: List<QuestionResponse>? = null,
-        expectedStepIndex: Int? = null
+        expectedStepIndex: Int? = null,
+        source: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/gateway/cascade/interaction"
@@ -2680,9 +2681,12 @@ class ApiClient(
         val bodyStr = reqObj.toWireJson(json)
 
         try {
-            val req = buildAuthorizedRequest(url)
+            val reqBuilder = buildAuthorizedRequest(url)
                 .post(bodyStr.toRequestBody(jsonMediaType))
-                .build()
+            source?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                reqBuilder.header("X-Mgy-Interaction-Source", it)
+            }
+            val req = reqBuilder.build()
 
             client.newCall(req).await().use { response ->
                 if (response.isSuccessful) {
@@ -4065,6 +4069,7 @@ class ApiClient(
         target: String? = null,
         questionResponses: List<QuestionResponse>? = null,
         expectedStepIndex: Int? = null,
+        source: String? = null,
         context: GatewayRequestContext
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val candidates = candidateUrlsFor(context)
@@ -4086,9 +4091,12 @@ class ApiClient(
         var lastErr: Exception? = null
         for (base in candidates) {
             try {
-                val req = buildContextRequest("$base/gateway/cascade/interaction", context)
+                val reqBuilder = buildContextRequest("$base/gateway/cascade/interaction", context)
                     .post(bodyStr.toRequestBody(jsonMediaType))
-                    .build()
+                source?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                    reqBuilder.header("X-Mgy-Interaction-Source", it)
+                }
+                val req = reqBuilder.build()
                 client.newCall(req).await().use { resp ->
                     if (resp.isSuccessful) return@withContext Result.success(Unit)
                     lastErr = RuntimeException("HTTP ${resp.code}")

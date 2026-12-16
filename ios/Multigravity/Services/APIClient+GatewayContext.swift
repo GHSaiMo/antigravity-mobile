@@ -65,6 +65,7 @@ extension APIClient {
         skipped: Bool,
         target: String?,
         questionResponses: [QuestionResponse]?,
+        source: String? = nil,
         context: GatewayRequestContext
     ) async throws {
         let candidates = context.candidateURLs(
@@ -110,6 +111,9 @@ extension APIClient {
             var req = URLRequest(url: baseURL.appendingPathComponent("gateway/cascade/interaction"))
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if let cleanSource = source?.trimmingCharacters(in: .whitespacesAndNewlines), !cleanSource.isEmpty {
+                req.setValue(cleanSource, forHTTPHeaderField: "X-Mgy-Interaction-Source")
+            }
             req.httpBody = bodyData
             req.timeoutInterval = NetworkTransport.isLanOnlyHost(baseURL.host ?? "") ? 2.5 : 10.0
 

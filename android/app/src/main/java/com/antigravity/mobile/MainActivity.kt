@@ -1981,6 +1981,10 @@ class MainActivity : ComponentActivity() {
             }?.trim('/')
 
             if (!cascadeId.isNullOrBlank() && CacheManager.isValidCascadeId(cascadeId)) {
+                com.antigravity.mobile.data.service.DiagnosticLogStore.record(
+                    "DeepLink",
+                    "open host=$host cid=${cascadeId.take(8)} action=${uri.getQueryParameter("action") ?: "-"} step=${uri.getQueryParameter("step") ?: "-"}"
+                )
                 switchGatewayIfNeeded(gwParam, fallbackCascadeId = cascadeId)
                 navigateToCascade(cascadeId)
             }

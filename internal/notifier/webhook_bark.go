@@ -175,7 +175,7 @@ func pushStatusIconKind(category string) string {
 	switch strings.ToLower(strings.TrimSpace(category)) {
 	case "antigravity_complete", "push_test":
 		return "success"
-	case "antigravity_action", "antigravity_proceed":
+	case "antigravity_action", "antigravity_action_review", "antigravity_proceed":
 		return "action"
 	case "quota_alert":
 		return "quota"
@@ -217,7 +217,7 @@ func resolveBarkLevelAndSound(payload PushPayload) (level, sound string) {
 	switch strings.ToLower(strings.TrimSpace(payload.Category)) {
 	case "antigravity_action_high", "antigravity_error", "cockpit_alert":
 		return "timeSensitive", "suspense"
-	case "antigravity_action", "antigravity_proceed", "task_stall_alert", "antigravity_stall", "cache_miss_alert":
+	case "antigravity_action", "antigravity_action_review", "antigravity_proceed", "task_stall_alert", "antigravity_stall", "cache_miss_alert":
 		return "timeSensitive", "alarm"
 	case "quota_alert":
 		if strings.EqualFold(payload.Level, "timeSensitive") || (payload.Meta != nil && payload.Meta.QuotaLevel == "critical") {
@@ -315,7 +315,7 @@ func buildBarkMarkdown(payload PushPayload, lang string, redacted bool) string {
 	cat := strings.ToLower(strings.TrimSpace(payload.Category))
 
 	switch cat {
-	case "antigravity_action", "antigravity_action_high":
+	case "antigravity_action", "antigravity_action_high", "antigravity_action_review":
 		if cat == "antigravity_action_high" || (meta != nil && meta.RiskLevel == "high") {
 			badge := "**" + msgRiskHighLabelFor(lang) + "**"
 			if !redacted && meta != nil && len(meta.RiskReasons) > 0 {

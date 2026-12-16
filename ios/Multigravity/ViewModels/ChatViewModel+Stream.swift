@@ -862,6 +862,7 @@ extension ChatViewModel {
                 skipped: false,
                 target: target ?? interaction.target,
                 questionResponses: questionResponses,
+                source: "ios_card_submit",
                 baseURL: url
             )
             
@@ -906,6 +907,7 @@ extension ChatViewModel {
                 skipped: true,
                 target: interaction.target,
                 questionResponses: questionResponses,
+                source: "ios_card_skip",
                 baseURL: url
             )
             

@@ -107,4 +107,95 @@ func TestNotifyAction_NonHighRiskKeepsStandardTitle(t *testing.T) {
 	if sent[1].Title != MsgTitleQuestion {
 		t.Fatalf("ask_question title = %q, want %q", sent[1].Title, MsgTitleQuestion)
 	}
+	if sent[1].Category != "antigravity_action_review" {
+		t.Fatalf("ask_question category = %q, want antigravity_action_review", sent[1].Category)
+	}
+}
+
+func TestNotifyAction_InAppReviewInteractionsUseReviewCategoryAndKeepActionRouting(t *testing.T) {
+	prevLang := i18n.GetLang()
+	t.Cleanup(func() { i18n.SetLang(prevLang) })
+	i18n.SetLang("zh")
+
+	sender := &mockSender{}
+	n := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)
+
+	cases := []struct {
+		name string
+		pi   *proxy.PendingInteraction
+	}{
+		{
+			name: "ask_question",
+			pi: &proxy.PendingInteraction{
+				Type:      "ask_question",
+				Title:     "Which deployment strategy?",
+				StepIndex: 1,
+				Questions: []proxy.InteractionQuestion{{Question: "Which deployment strategy?"}},
+			},
+		},
+		{
+			name: "workflow_approval",
+			pi: &proxy.PendingInteraction{
+				Type:      "workflow_approval",
+				Title:     "Run fan-out workflow",
+				StepIndex: 2,
+			},
+		},
+		{
+			name: "elicitation",
+			pi: &proxy.PendingInteraction{
+				Type:      "elicitation",
+				Title:     "Provide MCP form input",
+				StepIndex: 3,
+			},
+		},
+		{
+			name: "questions_fallback_without_type",
+			pi: &proxy.PendingInteraction{
+				Type:      "",
+				Title:     "Choose option",
+				StepIndex: 4,
+				Questions: []proxy.InteractionQuestion{{Question: "Choose option"}},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		if err := n.NotifyAction("cid-"+tc.name, "Session "+tc.name, tc.pi); err != nil {
+			t.Fatalf("NotifyAction(%s) failed: %v", tc.name, err)
+		}
+	}
+
+	sent := sender.snapshot()
+	if len(sent) != len(cases) {
+		t.Fatalf("expected %d pushes, got %d", len(cases), len(sent))
+	}
+	for i, tc := range cases {
+		p := sent[i]
+		if p.Category != "antigravity_action_review" {
+			t.Errorf("%s: Category = %q, want antigravity_action_review", tc.name, p.Category)
+		}
+		if !isApprovalPushCategory(p.Category) {
+			t.Errorf("%s: isApprovalPushCategory(%q) = false, want true", tc.name, p.Category)
+		}
+		if got := classifyFCMSoundGroup(p); got != fcmGroupAction {
+			t.Errorf("%s: classifyFCMSoundGroup = %q, want %q", tc.name, got, fcmGroupAction)
+		}
+		if got := resolveAlertSound(APNsAlertTarget{SoundAction: "electronic"}, p); got != "electronic.caf" {
+			t.Errorf("%s: resolveAlertSound = %q, want electronic.caf", tc.name, got)
+		}
+		if got := eventGroupForCategory(p.Category); got != "action" {
+			t.Errorf("%s: eventGroupForCategory = %q, want action", tc.name, got)
+		}
+		if got := pushStatusIconKind(p.Category); got != "action" {
+			t.Errorf("%s: pushStatusIconKind = %q, want action", tc.name, got)
+		}
+		if got := feishuCardTemplate(p); got != "orange" {
+			t.Errorf("%s: feishuCardTemplate = %q, want orange", tc.name, got)
+		}
+		lvl, snd := resolveBarkLevelAndSound(p)
+		if lvl != "timeSensitive" || snd != "alarm" {
+			t.Errorf("%s: resolveBarkLevelAndSound = (%q, %q), want (timeSensitive, alarm)", tc.name, lvl, snd)
+		}
+	}
 }

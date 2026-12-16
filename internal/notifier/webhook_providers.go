@@ -40,7 +40,7 @@ func feishuCardTemplate(payload PushPayload) string {
 	switch cat {
 	case "antigravity_action_high", "antigravity_error", "task_stall_alert", "antigravity_stall", "cache_miss_alert", "cockpit_alert":
 		return "red"
-	case "antigravity_action":
+	case "antigravity_action", "antigravity_action_review":
 		return "orange"
 	case "antigravity_complete":
 		return "green"

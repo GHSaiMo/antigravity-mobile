@@ -4,6 +4,7 @@ import com.antigravity.mobile.ui.util.loc
 import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.*
 import com.antigravity.mobile.data.service.AppReviewManager
+import com.antigravity.mobile.data.service.DiagnosticLogStore
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
@@ -21,6 +22,11 @@ internal fun ChatViewModel.submitInteraction(
     val isDeny = selectedOpt?.isDeny == true || (isPermissionType && (optionId == "5" || optionId == "__write_in__"))
     val allow = !isDeny
 
+    DiagnosticLogStore.record(
+        "Interaction",
+        "submit cid=${cascadeId.take(8)} step=${interaction.stepIndex} type=${interaction.type} opt=$optionId allow=$allow qCount=${questionResponses?.size ?: 0} hasWriteIn=${!writeInText.isNullOrBlank()}"
+    )
+
     viewModelScope.launch {
         val submitRes = apiClient.submitInteraction(
             cascadeId = cascadeId,
@@ -33,7 +39,8 @@ internal fun ChatViewModel.submitInteraction(
             writeInResponse = writeInText ?: "",
             skipped = false,
             target = target ?: interaction.target,
-            questionResponses = questionResponses
+            questionResponses = questionResponses,
+            source = "android_card_submit"
         )
         if (submitRes.isSuccess) {
             if (allow) AppReviewManager.recordInAppApprovalSucceeded(cascadeId)
@@ -51,6 +58,10 @@ internal fun ChatViewModel.submitInteraction(
 internal fun ChatViewModel.skipInteraction(questionResponses: List<QuestionResponse>? = null) {
     val interaction = _uiState.value.pendingInteraction ?: return
     val cascadeId = _uiState.value.cascadeId
+    DiagnosticLogStore.record(
+        "Interaction",
+        "skip cid=${cascadeId.take(8)} step=${interaction.stepIndex} type=${interaction.type} qCount=${questionResponses?.size ?: 0}"
+    )
     viewModelScope.launch {
         apiClient.submitInteraction(
             cascadeId = cascadeId,
@@ -63,7 +74,8 @@ internal fun ChatViewModel.skipInteraction(questionResponses: List<QuestionRespo
             writeInResponse = "",
             skipped = true,
             target = interaction.target,
-            questionResponses = questionResponses
+            questionResponses = questionResponses,
+            source = "android_card_skip"
         )
         liveActivityManager?.dismissAlert(cascadeId)
         if (_uiState.value.cascadeId != cascadeId) return@launch

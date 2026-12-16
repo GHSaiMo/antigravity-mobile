@@ -94,7 +94,28 @@ data class PendingInteraction(
     val prompt: String? = null,
     val command: String? = null,
     val reason: String? = null
-)
+) {
+    /**
+     * True for interactive steps that require answering questions, reviewing workflow scripts,
+     * or filling forms inside the app — never safe for lock-screen quick Allow/Deny buttons.
+     */
+    val requiresInAppReview: Boolean
+        get() = when (type.trim().lowercase()) {
+            "ask_question", "workflow_approval", "elicitation" -> true
+            else -> !questions.isNullOrEmpty()
+        }
+
+    /** True for genuine high-risk approval previews (ask_question never escalates to high-risk). */
+    val isHighRiskApproval: Boolean
+        get() = approvalPreview?.riskLevel.equals("high", ignoreCase = true) &&
+            !type.equals("ask_question", ignoreCase = true)
+
+    /** Best concise text for notification/Live Activity subtitle fallback. */
+    val notificationSummaryText: String?
+        get() = title.trim().takeIf { it.isNotEmpty() }
+            ?: prompt?.trim()?.takeIf { it.isNotEmpty() }
+            ?: target?.trim()?.takeIf { it.isNotEmpty() }
+}
 
 @Serializable
 data class InteractionSubmitRequest(

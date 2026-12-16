@@ -477,6 +477,11 @@ func (f *FCMClient) sendOneRelay(
 		if gwLabel != "" {
 			data["gatewayLabel"] = gwLabel
 		}
+		if !redact && payload.Meta != nil && isApprovalPushCategory(payload.Category) {
+			if it := strings.TrimSpace(payload.Meta.EventType); it != "" {
+				data["interactionType"] = it
+			}
+		}
 
 		collapseKey := ""
 		if cascadeID != "" {
@@ -789,6 +794,11 @@ func (f *FCMClient) sendOne(
 		if gwLabel != "" {
 			data["gatewayLabel"] = gwLabel
 		}
+		if !redact && payload.Meta != nil && isApprovalPushCategory(payload.Category) {
+			if it := strings.TrimSpace(payload.Meta.EventType); it != "" {
+				data["interactionType"] = it
+			}
+		}
 
 		fcmMsg = FCMPayload{
 			To:       deviceToken,
@@ -936,7 +946,7 @@ type resolvedFCMSound struct {
 // configurable notification sound groups ("complete", "action", "error"), mirroring apns.go.
 func classifyFCMSoundGroup(payload PushPayload) string {
 	switch strings.ToLower(strings.TrimSpace(payload.Category)) {
-	case "antigravity_action", "antigravity_action_high", "antigravity_proceed":
+	case "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_proceed":
 		return fcmGroupAction
 	case "antigravity_error", "antigravity_stall", "cockpit_alert", "task_stall_alert", "cache_miss_alert":
 		return fcmGroupError

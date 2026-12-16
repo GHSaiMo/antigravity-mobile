@@ -249,11 +249,22 @@ func (n *Notifier) SetDesktopPresenceDetector(detector *DesktopPresenceDetector)
 
 func isApprovalPushCategory(category string) bool {
 	switch category {
-	case "antigravity_action", "antigravity_action_high", "antigravity_proceed":
+	case "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_proceed":
 		return true
 	default:
 		return false
 	}
+}
+
+func requiresInAppReviewInteraction(pi *proxy.PendingInteraction) bool {
+	if pi == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(pi.Type)) {
+	case "ask_question", "workflow_approval", "elicitation":
+		return true
+	}
+	return len(pi.Questions) > 0
 }
 
 func (n *Notifier) shouldSuppressForDesktopActive(payload PushPayload, forwardedFromNode bool) (bool, time.Duration, int) {
@@ -1041,7 +1052,7 @@ func emitWebAlertIfNeeded(webSink func(kind, cascadeID, title, body string), pay
 	switch payload.Category {
 	case "antigravity_complete":
 		webKind = "done"
-	case "antigravity_action", "antigravity_action_high", "antigravity_proceed":
+	case "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_proceed":
 		webKind = "action"
 	case "antigravity_error", "antigravity_stall", "task_stall_alert":
 		webKind = "error"
@@ -1252,8 +1263,15 @@ func (n *Notifier) NotifyAction(cascadeID, title string, pi *proxy.PendingIntera
 		return nt, nb
 	}
 
+	requiresReview := requiresInAppReviewInteraction(&piCopy)
 	category := "antigravity_action"
-	if isHighRisk || redacted {
+	if isHighRisk {
+		category = "antigravity_action_high"
+	} else if requiresReview {
+		// Interactions that require answering questions, filling forms, or reviewing
+		// workflow scripts must open the app and never expose lock-screen Allow/Deny buttons.
+		category = "antigravity_action_review"
+	} else if redacted {
 		category = "antigravity_action_high"
 	}
 	notifTitle, notifBody := buildActionCopy("")

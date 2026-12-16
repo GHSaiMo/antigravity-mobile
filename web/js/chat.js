@@ -1181,7 +1181,10 @@ async function handleInteractionSubmit(isSkip) {
 
     const res = await fetch("/gateway/cascade/interaction", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Mgy-Interaction-Source": isSkip ? "web_card_skip" : "web_card_submit"
+      },
       body: JSON.stringify(payload)
     });
 
@@ -1246,7 +1249,10 @@ async function handleInteractionSubmitDirect(optionId, writeInText) {
   try {
     const res = await fetch("/gateway/cascade/interaction", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Mgy-Interaction-Source": "web_card_direct"
+      },
       body: JSON.stringify(payload)
     });
     if (!res.ok) {

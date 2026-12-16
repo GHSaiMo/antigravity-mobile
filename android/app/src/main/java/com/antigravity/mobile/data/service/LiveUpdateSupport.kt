@@ -238,6 +238,7 @@ object LiveUpdateSupport {
         isHighRiskAction: Boolean,
         cascadeId: String,
         pendingStepIndex: Int?,
+        pendingActionKind: String? = null,
         showStopButton: Boolean = true,
         showApprovalButtons: Boolean = true
     ): Notification {
@@ -289,8 +290,19 @@ object LiveUpdateSupport {
             builder.setPublicVersion(publicVersion)
         }
 
+        val isReviewOnlyAction = NotificationActionReceiver.requiresInAppReview(pendingActionKind)
         if (hasPendingAction) {
-            if (showApprovalButtons) {
+            if (isReviewOnlyAction && !isHighRiskAction) {
+                // Multi-choice questions / workflow reviews / elicitations must open the app;
+                // never expose background Allow/Reject actions on promoted Live Updates / Now Bar.
+                builder.addAction(
+                    NotificationActionReceiver.buildPlatformAuthenticatedAction(
+                        title = "打开核验".loc,
+                        pendingIntent = contentIntent,
+                        requireAuthentication = false
+                    )
+                )
+            } else if (showApprovalButtons) {
                 if (isHighRiskAction) {
                     builder.addAction(
                         NotificationActionReceiver.buildPlatformAuthenticatedAction(

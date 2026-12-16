@@ -151,6 +151,7 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
                         skipped: false,
                         target: interaction.target,
                         questionResponses: nil,
+                        source: "ios_live_approve",
                         context: targetCtx
                     )
                 } else if let baseURL = AppSettings.shared.serverURL {
@@ -167,6 +168,7 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
                         skipped: false,
                         target: interaction.target,
                         questionResponses: nil,
+                        source: "ios_live_approve",
                         baseURL: baseURL
                     )
                 }
@@ -356,6 +358,24 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
                 }
                 return .result()
             }
+            // 多题问答与表单交互不支持锁屏后台静默拒绝/跳过，避免误触自动确认或跳过问题
+            let kind = interaction.type.lowercased()
+            if kind == "ask_question" || kind == "elicitation" || (interaction.questions?.isEmpty == false) {
+                if ActivityManager.shared.hasActiveActivity(for: cascadeId) {
+                    ActivityManager.shared.updateActivity(
+                        cascadeId: cascadeId,
+                        title: snap.title,
+                        status: "WAITING_APPROVAL",
+                        stepCount: max(1, snap.totalSteps),
+                        latestAction: String(localized: "请打开 App 查看完整详情并确认"),
+                        hasPendingAction: true,
+                        pendingStepIndex: interaction.stepIndex,
+                        pendingActionKind: interaction.type
+                    )
+                    await ActivityManager.shared.flushPendingOperations(for: cascadeId)
+                }
+                return .result()
+            }
             let denyOpt = interaction.options.first(where: { $0.isDeny == true || $0.id == "5" })
             let resolvedExpectedStep = expectedStepIndex >= 0 ? expectedStepIndex : nil
             do {
@@ -373,6 +393,7 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
                         skipped: denyOpt == nil,
                         target: interaction.target,
                         questionResponses: nil,
+                        source: "ios_live_reject",
                         context: targetCtx
                     )
                 } else if let baseURL = AppSettings.shared.serverURL {
@@ -389,6 +410,7 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
                         skipped: denyOpt == nil,
                         target: interaction.target,
                         questionResponses: nil,
+                        source: "ios_live_reject",
                         baseURL: baseURL
                     )
                 }

@@ -89,6 +89,10 @@ class NotificationSoundChannelTest {
         )
         assertEquals(
             AlertSoundCategory.ACTION,
+            NotificationSoundOption.classifyAlertCategory("antigravity_action_review", "timeSensitive")
+        )
+        assertEquals(
+            AlertSoundCategory.ACTION,
             NotificationSoundOption.classifyAlertCategory("antigravity_proceed", "active")
         )
 

@@ -342,7 +342,7 @@ public final class PushNotificationManager: NSObject {
             return .success
         case "antigravity_error", "task_stall_alert":
             return .error
-        case "antigravity_action", "antigravity_action_high", "antigravity_proceed":
+        case "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_proceed":
             return .warning
         default:
             return nil
@@ -400,6 +400,7 @@ public final class PushNotificationManager: NSObject {
 
     public static let categoryAction = "antigravity_action"
     public static let categoryActionHigh = "antigravity_action_high"
+    public static let categoryActionReview = "antigravity_action_review"
     public static let categoryProceed = "antigravity_proceed"
     public static let categoryComplete = "antigravity_complete"
     public static let categoryError = "antigravity_error"
@@ -455,6 +456,14 @@ public final class PushNotificationManager: NSObject {
             intentIdentifiers: [],
             options: []
         )
+        // Interactive questions / workflow reviews / elicitations must be handled inside the app:
+        // expose only a foreground "Review in App" action with zero Allow/Deny buttons.
+        let reviewOnlyApprovalCategory = UNNotificationCategory(
+            identifier: Self.categoryActionReview,
+            actions: [reviewAction],
+            intentIdentifiers: [],
+            options: []
+        )
         let proceedCategory = UNNotificationCategory(
             identifier: Self.categoryProceed,
             actions: [proceedAction, viewPlanAction],
@@ -465,6 +474,7 @@ public final class PushNotificationManager: NSObject {
         UNUserNotificationCenter.current().setNotificationCategories([
             standardApprovalCategory,
             highRiskApprovalCategory,
+            reviewOnlyApprovalCategory,
             proceedCategory,
         ])
     }
@@ -814,6 +824,7 @@ public final class PushNotificationManager: NSObject {
                 let lower = rawCat.lowercased()
                 guard lower == Self.categoryAction
                     || lower == Self.categoryActionHigh
+                    || lower == Self.categoryActionReview
                     || lower == Self.categoryProceed else {
                     return nil
                 }
@@ -1328,7 +1339,7 @@ public final class PushNotificationManager: NSObject {
                             expectedStepIndex: interaction.stepIndex,
                             title: isHighRisk ? String(localized: "🚨 高危操作审批") : String(localized: "⚠️ Antigravity 需要审批"),
                             body: isHighRisk ? String(localized: "高危操作，请打开 App 核验后再允许") : String(localized: "请打开 App 查看完整详情并确认"),
-                            categoryIdentifier: isHighRisk ? Self.categoryActionHigh : Self.categoryAction
+                            categoryIdentifier: isHighRisk ? Self.categoryActionHigh : Self.categoryActionReview
                         )
                         return
                     }
@@ -1350,6 +1361,7 @@ public final class PushNotificationManager: NSObject {
                         skipped: false,
                         target: interaction.target,
                         questionResponses: nil,
+                        source: "ios_notif_approve",
                         context: targetCtx
                     )
                     AppReviewManager.shared.recordBackgroundDelight(.remoteQuickApproval, cascadeId: cid)
@@ -1396,6 +1408,19 @@ public final class PushNotificationManager: NSObject {
                         )
                         return
                     }
+                    // Interactive questions / forms have no binary Deny semantics; never silently cancel/skip them from a notification action.
+                    let kind = interaction.type.lowercased()
+                    if kind == "ask_question" || kind == "elicitation" || !(interaction.questions ?? []).isEmpty {
+                        await postLocalQuickActionNotice(
+                            cascadeId: cid,
+                            gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
+                            expectedStepIndex: interaction.stepIndex,
+                            title: String(localized: "⚠️ Antigravity 需要审批"),
+                            body: String(localized: "请打开 App 查看完整详情并确认"),
+                            categoryIdentifier: Self.categoryActionReview
+                        )
+                        return
+                    }
                     let denyOpt = interaction.options.first(where: { $0.isDeny == true || $0.id == "5" })
                     try await api.submitInteraction(
                         cascadeId: cid,
@@ -1410,6 +1435,7 @@ public final class PushNotificationManager: NSObject {
                         skipped: denyOpt == nil,
                         target: interaction.target,
                         questionResponses: nil,
+                        source: "ios_notif_reject",
                         context: targetCtx
                     )
                 } else if snap.canProceed {
