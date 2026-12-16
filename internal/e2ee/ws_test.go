@@ -213,3 +213,124 @@ func TestHandleWS_DisconnectDeviceAndAllWS(t *testing.T) {
 		t.Fatalf("expected CloseGoingAway (1001) on Shutdown, got %v", shutdownErr)
 	}
 }
+
+func TestLocalWSOrigin(t *testing.T) {
+	cases := []struct {
+		addr string
+		want string
+	}{
+		{"", ""},
+		{"   ", ""},
+		{"127.0.0.1:58900", "https://127.0.0.1:58900"},
+		{"[::1]:58900", "https://[::1]:58900"},
+		{"::1", "https://[::1]"},
+		{"localhost:58900", "https://localhost:58900"},
+		{"192.168.1.50:58900", "https://192.168.1.50:58900"},
+		{"127.0.0.1:80", "https://127.0.0.1:80"},
+		{"127.0.0.1:443", "https://127.0.0.1:443"},
+	}
+	for _, tc := range cases {
+		if got := localWSOrigin(tc.addr); got != tc.want {
+			t.Errorf("localWSOrigin(%q) = %q, want %q", tc.addr, got, tc.want)
+		}
+	}
+}
+
+func TestHandleWS_NormalizesOriginAndStripsSecFetchForBrowserUA(t *testing.T) {
+	key := make([]byte, KeySize)
+	for i := range key {
+		key[i] = byte(i + 29)
+	}
+	const (
+		devID = "dev-browser-origin"
+		tok   = "tok-browser-origin"
+		ua    = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+	)
+
+	gotHeaders := make(chan http.Header, 1)
+	gotHosts := make(chan string, 1)
+	inner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHeaders <- r.Header.Clone()
+		gotHosts <- r.Host
+		up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+		conn, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _, _ = conn.ReadMessage()
+	}))
+	defer inner.Close()
+	localAddr := strings.TrimPrefix(inner.URL, "http://")
+
+	h := &Handler{
+		LookupKey: func(id string) ([]byte, bool) {
+			return key, id == devID
+		},
+		ValidateToken: func(raw string) (string, bool) {
+			if raw == tok {
+				return devID, true
+			}
+			return "", false
+		},
+		LocalWSAddr: func() string { return localAddr },
+	}
+
+	outerSrv := httptest.NewServer(http.HandlerFunc(h.HandleWS))
+	defer outerSrv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(outerSrv.URL, "http") + "/api/v1/e2ee/ws?d=" + devID
+	outerHdr := http.Header{
+		"User-Agent":     []string{ua},
+		"Origin":         []string{"https://r-demo.multigravity.app"},
+		"Sec-Fetch-Site": []string{"same-origin"},
+		"Sec-Fetch-Mode": []string{"websocket"},
+		"Sec-Fetch-Dest": []string{"empty"},
+	}
+	c, _, err := websocket.DefaultDialer.Dial(wsURL, outerHdr)
+	if err != nil {
+		t.Fatalf("dial outer ws: %v", err)
+	}
+	defer c.Close()
+
+	// Even if Frame 0 attempts to pass untrusted Origin / Sec-Fetch-* headers, HandleWS MUST strip
+	// them and stamp the canonical localAddr Origin while preserving browser User-Agent.
+	openRaw, _ := json.Marshal(WSOpenFrame{
+		Path: "/connect-websocket",
+		Headers: map[string]string{
+			"Authorization":  "Bearer " + tok,
+			"Origin":         "https://evil.example",
+			"Sec-Fetch-Site": "cross-site",
+			"Sec-Fetch-Mode": "websocket",
+			"Sec-Fetch-Dest": "websocket",
+		},
+	})
+	frame0, err := Encrypt(key, openRaw, FrameAAD(devID, "ws-open"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.WriteMessage(websocket.BinaryMessage, frame0); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case hdr := <-gotHeaders:
+		host := <-gotHosts
+		wantOrigin := "https://" + localAddr
+		if got := hdr.Get("Origin"); got != wantOrigin {
+			t.Fatalf("inner Origin = %q, want %q (host=%q)", got, wantOrigin, host)
+		}
+		if got := hdr.Get("User-Agent"); got != ua {
+			t.Fatalf("inner User-Agent = %q, want %q", got, ua)
+		}
+		if hdr.Get("Sec-Fetch-Site") != "" || hdr.Get("Sec-Fetch-Mode") != "" || hdr.Get("Sec-Fetch-Dest") != "" {
+			t.Fatalf("inner Sec-Fetch-* headers leaked: site=%q mode=%q dest=%q",
+				hdr.Get("Sec-Fetch-Site"), hdr.Get("Sec-Fetch-Mode"), hdr.Get("Sec-Fetch-Dest"))
+		}
+		if got := hdr.Get("X-Forwarded-Proto"); got != "https" {
+			t.Fatalf("inner X-Forwarded-Proto = %q, want https", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for inner WS headers")
+	}
+}

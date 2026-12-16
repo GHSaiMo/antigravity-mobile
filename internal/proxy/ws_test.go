@@ -204,6 +204,34 @@ func TestCheckWebSocketOrigin_BrowserProtection(t *testing.T) {
 	if CheckWebSocketOrigin(reqBrowserUntrustedOrigin) {
 		t.Errorf("expected rejection for untrusted Origin")
 	}
+
+	// 5. Browser UA without Origin and without Sec-Fetch-* -> Still rejected (direct CSWSH protection)
+	reqBrowserUAOnly := httptest.NewRequest(http.MethodGet, "/connect-websocket", nil)
+	reqBrowserUAOnly.Host = "127.0.0.1:58900"
+	reqBrowserUAOnly.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36")
+	if CheckWebSocketOrigin(reqBrowserUAOnly) {
+		t.Errorf("expected rejection for direct browser UA missing Origin")
+	}
+
+	// 6. IPv4 & IPv6 loopback synthetic https:// origins (as stamped by E2EE HandleWS) -> Allowed
+	for _, host := range []string{"127.0.0.1:58900", "[::1]:58900", "localhost:58900", "192.168.1.50:58900", "[fd00::1]:58900"} {
+		req := httptest.NewRequest(http.MethodGet, "/connect-websocket", nil)
+		req.Host = host
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36")
+		req.Header.Set("Origin", "https://"+host)
+		if !CheckWebSocketOrigin(req) {
+			t.Errorf("expected acceptance for matching https Origin on %s", host)
+		}
+	}
+
+	// 7. Cross-port IPv6 loopback -> Still rejected
+	reqIPv6CrossPort := httptest.NewRequest(http.MethodGet, "/connect-websocket", nil)
+	reqIPv6CrossPort.Host = "[::1]:58900"
+	reqIPv6CrossPort.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")
+	reqIPv6CrossPort.Header.Set("Origin", "https://[::1]:3000")
+	if CheckWebSocketOrigin(reqIPv6CrossPort) {
+		t.Errorf("expected rejection for cross-port IPv6 loopback Origin")
+	}
 }
 
 func TestWebSocketPermessageDeflateNegotiation(t *testing.T) {

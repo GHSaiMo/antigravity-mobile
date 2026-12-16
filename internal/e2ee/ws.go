@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -203,7 +204,8 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if lower == "host" || lower == "upgrade" || lower == "connection" ||
-			strings.HasPrefix(lower, "sec-websocket-") || isRestrictedInnerHeader(lower) {
+			lower == "origin" || strings.HasPrefix(lower, "sec-websocket-") ||
+			strings.HasPrefix(lower, "sec-fetch-") || isRestrictedInnerHeader(lower) {
 			continue
 		}
 		if hasTicketOnly && (lower == "cookie" || lower == "authorization") {
@@ -244,6 +246,13 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		innerHeaders.Set("X-Forwarded-For", peerIP)
 	}
 	innerHeaders.Set("X-Forwarded-Proto", "https")
+	// Frame 0 has already authenticated this device's E2EE key and credential.
+	// Explicitly stamp a canonical same-origin Origin matching localAddr so propagated
+	// browser User-Agents satisfy internal CheckWebSocketOrigin / CookieWSOriginOK
+	// checks without weakening direct (non-E2EE) CSWSH protection.
+	if origin := localWSOrigin(localAddr); origin != "" {
+		innerHeaders.Set("Origin", origin)
+	}
 
 	dialer := websocket.Dialer{
 		HandshakeTimeout: 10 * time.Second,
@@ -546,4 +555,19 @@ func stripSidecarSessionCookie(rawCookie string) string {
 		kept = append(kept, c.Name+"="+c.Value)
 	}
 	return strings.Join(kept, "; ")
+}
+
+// localWSOrigin returns a canonical same-origin Origin header matching Gorilla WebSocket's
+// Host header when HandleWS dials ws://<localAddr>. Using https:// aligns with the
+// X-Forwarded-Proto: https header injected by HandleWS so both proxy.CheckWebSocketOrigin
+// and auth.CookieWSOriginOK accept authenticated E2EE sessions across IPv4 and IPv6.
+func localWSOrigin(localAddr string) string {
+	addr := strings.TrimSpace(localAddr)
+	if addr == "" {
+		return ""
+	}
+	if ip := net.ParseIP(addr); ip != nil && ip.To4() == nil {
+		return "https://[" + addr + "]"
+	}
+	return "https://" + addr
 }

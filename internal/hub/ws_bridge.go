@@ -41,9 +41,7 @@ var hubWSUpgrader = websocket.Upgrader{
 	WriteBufferSize:   32 << 10,
 	WriteBufferPool:   hubWSWriteBufferPool,
 	EnableCompression: true,
-	CheckOrigin: func(r *http.Request) bool {
-		return proxy.IsAllowedOrigin(r.Header.Get("Origin"), r.Host)
-	},
+	CheckOrigin:       proxy.CheckWebSocketOrigin,
 }
 
 func isWebSocketUpgrade(r *http.Request) bool {

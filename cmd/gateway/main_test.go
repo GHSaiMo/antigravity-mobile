@@ -1813,3 +1813,297 @@ func TestI18nRouteSeparationDesktopAndPWA(t *testing.T) {
 		t.Errorf("GET /mgy-i18n/en.json?v=22 Cache-Control=%q, want immutable", cc)
 	}
 }
+
+func TestE2EE_BrowserWS_ConnectWebSocketAndEvents(t *testing.T) {
+	tmp := testutil.TempHome(t)
+
+	// Mock upstream Antigravity language_server (/connect-websocket over loopback WSS).
+	mockUpstreamUpgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	mockLS := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/connect-websocket" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("x-codeium-csrf-token") != "csrf-e2ee-ws" {
+			http.Error(w, "bad csrf", http.StatusForbidden)
+			return
+		}
+		conn, err := mockUpstreamUpgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for {
+			mt, msg, rErr := conn.ReadMessage()
+			if rErr != nil {
+				return
+			}
+			if wErr := conn.WriteMessage(mt, append([]byte("upstream:"), msg...)); wErr != nil {
+				return
+			}
+		}
+	}))
+	defer mockLS.Close()
+	lsPort := mockLS.Listener.Addr().(*net.TCPAddr).Port
+
+	authStore, err := auth.NewAuthStore(filepath.Join(tmp, "devices.json"))
+	if err != nil {
+		t.Fatalf("NewAuthStore: %v", err)
+	}
+	t.Cleanup(authStore.Close)
+
+	key := make([]byte, e2ee.KeySize)
+	for i := range key {
+		key[i] = byte(i + 37)
+	}
+	const (
+		devID     = "dev-e2ee-browser-ws"
+		devTok    = "tok-e2ee-browser-ws"
+		browserUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+	)
+	if err := authStore.AddDevice(auth.PairedDevice{
+		DeviceID:   devID,
+		DeviceName: "Chrome Browser",
+		Platform:   "web",
+		TokenHash:  auth.HashToken(devTok),
+		E2EEReady:  true,
+		E2EEKeyB64: base64.RawURLEncoding.EncodeToString(key),
+		CreatedAt:  time.Now(),
+	}); err != nil {
+		t.Fatalf("AddDevice: %v", err)
+	}
+
+	insp := staticHealthyInspector{
+		info: &inspector.InstanceInfo{
+			PID:          8842,
+			Port:         lsPort,
+			CSRFToken:    "csrf-e2ee-ws",
+			DiscoveredAt: time.Now(),
+			IsHealthy:    true,
+		},
+	}
+	p := proxy.NewProxy(insp)
+	t.Cleanup(p.Shutdown)
+	pm := auth.NewPairingManager()
+	authHandler := auth.NewAuthHandler(authStore, pm, "127.0.0.1", 58900, false)
+	t.Cleanup(authHandler.Close)
+
+	var localWSAddr string
+	router := buildRouterWithOptions(authStore, authHandler, p, insp, time.Now(), web.Handler(), auth.AuthPolicy{TunnelEnabled: true}, routerOptions{
+		LocalWSAddr: func() string { return localWSAddr },
+	})
+
+	// Local loopback gateway server (serves /connect-websocket, /gateway/events, etc. with real CheckWebSocketOrigin).
+	localSrv := httptest.NewServer(router)
+	defer localSrv.Close()
+	localWSAddr = strings.TrimPrefix(localSrv.URL, "http://")
+
+	// Public relay ingress server (enforces RelayGuardMiddleware + WithRelayTransport).
+	relaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e2ee.RelayGuardMiddleware(router).ServeHTTP(w, r.WithContext(e2ee.WithRelayTransport(r.Context())))
+	}))
+	defer relaySrv.Close()
+
+	dialE2EEBrowser := func(t *testing.T, openFrame e2ee.WSOpenFrame) *websocket.Conn {
+		t.Helper()
+		outerURL := "ws" + strings.TrimPrefix(relaySrv.URL, "http") + "/api/v1/e2ee/ws?d=" + devID
+		outerHdr := http.Header{
+			"User-Agent":     []string{browserUA},
+			"Origin":         []string{"https://r-0353c891.hk1.multigravity.app"},
+			"Sec-Fetch-Mode": []string{"websocket"},
+			"Sec-Fetch-Site": []string{"same-origin"},
+		}
+		conn, _, err := websocket.DefaultDialer.Dial(outerURL, outerHdr)
+		if err != nil {
+			t.Fatalf("dial outer E2EE WS: %v", err)
+		}
+		openRaw, err := json.Marshal(openFrame)
+		if err != nil {
+			_ = conn.Close()
+			t.Fatalf("marshal open frame: %v", err)
+		}
+		enc0, err := e2ee.Encrypt(key, openRaw, e2ee.FrameAAD(devID, "ws-open"))
+		if err != nil {
+			_ = conn.Close()
+			t.Fatalf("encrypt open frame: %v", err)
+		}
+		if err := conn.WriteMessage(websocket.BinaryMessage, enc0); err != nil {
+			_ = conn.Close()
+			t.Fatalf("write open frame: %v", err)
+		}
+		return conn
+	}
+
+	// 1. Browser via E2EE relay -> /connect-websocket (Desktop Workbench) succeeds without 1008.
+	t.Run("e2ee_browser_connect_websocket", func(t *testing.T) {
+		conn := dialE2EEBrowser(t, e2ee.WSOpenFrame{
+			Path: "/connect-websocket",
+			Headers: map[string]string{
+				"Authorization":  "Bearer " + devTok,
+				"Origin":         "https://evil.example",
+				"Sec-Fetch-Site": "cross-site",
+			},
+		})
+		defer conn.Close()
+
+		probe := append([]byte{byte(websocket.TextMessage)}, []byte("mendel-flags-probe")...)
+		encProbe, err := e2ee.Encrypt(key, probe, e2ee.FrameAAD(devID, "ws-c2s"))
+		if err != nil {
+			t.Fatalf("encrypt probe: %v", err)
+		}
+		if err := conn.WriteMessage(websocket.BinaryMessage, encProbe); err != nil {
+			t.Fatalf("write probe: %v", err)
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		mt, encReply, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("read /connect-websocket reply (regression if close 1008): %v", err)
+		}
+		if mt != websocket.BinaryMessage {
+			t.Fatalf("reply msgType = %d, want binary", mt)
+		}
+		plainReply, err := e2ee.Decrypt(key, encReply, e2ee.FrameAAD(devID, "ws-s2c"))
+		if err != nil {
+			t.Fatalf("decrypt reply: %v", err)
+		}
+		if len(plainReply) < 1 || string(plainReply[1:]) != "upstream:mendel-flags-probe" {
+			t.Fatalf("unexpected /connect-websocket reply: %q", string(plainReply))
+		}
+	})
+
+	// 2. Browser via E2EE relay -> /gateway/events (PWA event stream) succeeds without 1008.
+	t.Run("e2ee_browser_gateway_events", func(t *testing.T) {
+		conn := dialE2EEBrowser(t, e2ee.WSOpenFrame{
+			Path:    "/gateway/events",
+			Headers: map[string]string{"Authorization": "Bearer " + devTok},
+		})
+		defer conn.Close()
+
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		mt, encFrame, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("read /gateway/events hello (regression if close 1008): %v", err)
+		}
+		if mt != websocket.BinaryMessage {
+			t.Fatalf("events frame msgType = %d, want binary", mt)
+		}
+		plain, err := e2ee.Decrypt(key, encFrame, e2ee.FrameAAD(devID, "ws-s2c"))
+		if err != nil {
+			t.Fatalf("decrypt events hello: %v", err)
+		}
+		if len(plain) < 1 || !strings.Contains(string(plain[1:]), `"type":"hello"`) {
+			t.Fatalf("expected hello frame from /gateway/events, got %q", string(plain))
+		}
+	})
+
+	// 3. Browser via E2EE relay using same-device Cookie auth -> passes both CookieWSOriginOK and CheckWebSocketOrigin.
+	t.Run("e2ee_browser_cookie_auth_events", func(t *testing.T) {
+		conn := dialE2EEBrowser(t, e2ee.WSOpenFrame{
+			Path: "/gateway/events",
+			Headers: map[string]string{
+				"Cookie":         "agy_dt=" + devTok,
+				"Origin":         "https://evil.example",
+				"Sec-Fetch-Site": "cross-site",
+			},
+		})
+		defer conn.Close()
+
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		_, encFrame, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("read cookie-auth /gateway/events hello: %v", err)
+		}
+		plain, err := e2ee.Decrypt(key, encFrame, e2ee.FrameAAD(devID, "ws-s2c"))
+		if err != nil {
+			t.Fatalf("decrypt cookie-auth hello: %v", err)
+		}
+		if len(plain) < 1 || !strings.Contains(string(plain[1:]), `"type":"hello"`) {
+			t.Fatalf("expected hello frame for cookie-auth E2EE WS, got %q", string(plain))
+		}
+	})
+
+	// 4. Direct (non-E2EE) browser requests with Mozilla/ UA and missing Origin MUST STILL be rejected with 403.
+	t.Run("direct_browser_missing_origin_still_rejected_403", func(t *testing.T) {
+		for _, path := range []string{"/connect-websocket", "/gateway/events"} {
+			directURL := "ws" + strings.TrimPrefix(localSrv.URL, "http") + path
+			hdr := http.Header{
+				"Authorization": []string{"Bearer " + devTok},
+				"User-Agent":    []string{browserUA},
+			}
+			c, resp, err := websocket.DefaultDialer.Dial(directURL, hdr)
+			if c != nil {
+				_ = c.Close()
+			}
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			if err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
+				status := 0
+				if resp != nil {
+					status = resp.StatusCode
+				}
+				t.Fatalf("direct browser without Origin on %s: got status=%d err=%v, want 403", path, status, err)
+			}
+		}
+	})
+
+	// 5. Direct (non-E2EE) browser requests with untrusted Origin MUST STILL be rejected with 403.
+	t.Run("direct_browser_untrusted_origin_still_rejected_403", func(t *testing.T) {
+		for _, path := range []string{"/connect-websocket", "/gateway/events"} {
+			directURL := "ws" + strings.TrimPrefix(localSrv.URL, "http") + path
+			hdr := http.Header{
+				"Authorization": []string{"Bearer " + devTok},
+				"User-Agent":    []string{browserUA},
+				"Origin":        []string{"https://evil.example"},
+			}
+			c, resp, err := websocket.DefaultDialer.Dial(directURL, hdr)
+			if c != nil {
+				_ = c.Close()
+			}
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			if err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
+				status := 0
+				if resp != nil {
+					status = resp.StatusCode
+				}
+				t.Fatalf("direct browser with untrusted Origin on %s: got status=%d err=%v, want 403", path, status, err)
+			}
+		}
+	})
+
+	// 6. IPv6 loopback [::1] LocalWSAddr E2EE browser WS succeeds when host supports IPv6 loopback.
+	t.Run("e2ee_browser_ipv6_loopback", func(t *testing.T) {
+		ln6, err := net.Listen("tcp6", "[::1]:0")
+		if err != nil {
+			t.Skipf("IPv6 loopback unavailable in this test environment: %v", err)
+		}
+		srv6 := &http.Server{Handler: router}
+		go func() { _ = srv6.Serve(ln6) }()
+		defer srv6.Close()
+
+		prevAddr := localWSAddr
+		localWSAddr = ln6.Addr().String()
+		defer func() { localWSAddr = prevAddr }()
+
+		conn := dialE2EEBrowser(t, e2ee.WSOpenFrame{
+			Path:    "/gateway/events",
+			Headers: map[string]string{"Authorization": "Bearer " + devTok},
+		})
+		defer conn.Close()
+
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		_, encFrame, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("IPv6 loopback E2EE browser WS failed: %v", err)
+		}
+		plain, err := e2ee.Decrypt(key, encFrame, e2ee.FrameAAD(devID, "ws-s2c"))
+		if err != nil {
+			t.Fatalf("decrypt IPv6 hello: %v", err)
+		}
+		if len(plain) < 1 || !strings.Contains(string(plain[1:]), `"type":"hello"`) {
+			t.Fatalf("expected hello frame over IPv6 loopback, got %q", string(plain))
+		}
+	})
+}

@@ -168,6 +168,35 @@ func TestHubWSBridge_EchoesNegotiatedSubprotocol(t *testing.T) {
 	if got := conn.Subprotocol(); got != "mgy-v1" {
 		t.Fatalf("negotiated subprotocol = %q, want mgy-v1", got)
 	}
+
+	// Direct browser UA missing Origin MUST be rejected with 403 by hubWSUpgrader.
+	_, respNoOrig, errNoOrig := dialer.Dial(wsURL, http.Header{
+		"User-Agent": []string{"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0"},
+	})
+	if respNoOrig != nil && respNoOrig.Body != nil {
+		_ = respNoOrig.Body.Close()
+	}
+	if errNoOrig == nil || respNoOrig == nil || respNoOrig.StatusCode != http.StatusForbidden {
+		status := 0
+		if respNoOrig != nil {
+			status = respNoOrig.StatusCode
+		}
+		t.Fatalf("direct browser UA without Origin to hub WS: got status=%d err=%v, want 403", status, errNoOrig)
+	}
+
+	// Browser UA with matching same-origin https:// Origin (as stamped by E2EE HandleWS) MUST succeed.
+	hubHost := strings.TrimPrefix(hubSrv.URL, "http://")
+	connBrowserOK, respOK, errOK := dialer.Dial(wsURL, http.Header{
+		"User-Agent": []string{"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0"},
+		"Origin":     []string{"https://" + hubHost},
+	})
+	if respOK != nil && respOK.Body != nil {
+		_ = respOK.Body.Close()
+	}
+	if errOK != nil {
+		t.Fatalf("browser UA with matching Origin to hub WS failed: %v", errOK)
+	}
+	_ = connBrowserOK.Close()
 	if err := conn.WriteMessage(websocket.TextMessage, []byte("ping")); err != nil {
 		t.Fatalf("write: %v", err)
 	}
