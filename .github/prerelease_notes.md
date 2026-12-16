@@ -1,20 +1,31 @@
-> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.6-beta.3`**
+> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.6-beta.4`**
 >
 > - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（仅面向尝鲜与验证用户，**不会推送给正式版用户**；`mgy update`、正式版 Android 应用内检查更新、Homebrew 与 WinGet 均自动跳过测试版）。
-> - **桌面网关更新至 `v1.3.6-beta.3`**：
+> - **桌面网关更新至 `v1.3.6-beta.4`**：
 >   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.6` 正式版后运行 `mgy update` 即可无缝升回正式版）
 >   - 首次一键安装（macOS / Linux）：`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.6-beta.3.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=87`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
-> - **iOS 测试与自签安装**（`1.3.6 Build 100`，**最低支持系统降至 iOS 17.0+**）：
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.6-beta.4.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=88`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
+> - **iOS 测试与自签安装**（`1.3.6 Build 102`，**最低支持系统降至 iOS 17.0+**）：
 >   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（带完整 APNs 与灵动岛）；
->   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.6-beta.3-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
+>   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.6-beta.4-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
 
 ---
 
 ## 🇨🇳 简体中文更新说明（较 `v1.3.5` 正式版新增）
 
-### ✨ `v1.3.6-beta.3` 新增亮点（较 `beta.2`）
+### ✨ `v1.3.6-beta.4` 新增亮点（较 `beta.3`）
+
+- **语音通话后台保活、媒体压低混音与任务完成语音播报兜底**：Android Direct 版新增语音通话前台保活服务，iOS / Android 与网关协同支持后台通话保活、外部媒体压低混音（Ducking）与任务完成语音播报回退，边切出去看其他内容也能持续跟进任务完成语音播报（iOS 保持零 `audio` 后台权限声明）。
+- **iOS 行内媒体与流式更新期阅读位置锚定再加固**：在动态 Markdown 块（图片/内嵌/思考块）下方稳固文字阅读锚点、邻近块增高时保留当前可见消息，并在手指拖拽期间暂缓流式播放、图片占位与思考行高度抖动，同时将 `ChatMessageWindowTests` 纳入 iOS CI。
+- **支持 Power Tools 切号后端 & macOS Keychain 写入升级**：网关与 Cockpit 扩展支持 Power Tools 账号切换后端，并升级 macOS 钥匙串凭据写入稳定性。
+- **Sidecar SDK 运行时上下文桥接与 Swarm 路由收窄（PR #179，感谢 `@Apparux`）**：网关、Web、iOS、Android 协同收窄 `sidecar://` Swarm 匹配规则、桥接 `sidecar_sdk` 运行时上下文（含 DOMContentLoaded 前工作区 URI 钩子与客户端参数/凭据注入防护）。
+- **核心兼容性修复**：
+  - 修复 E2EE 公网中继浏览器 WebSocket 因转发 UA 缺失 `Origin` 触发 `403 / 1008` 秒断，并统一 Hub CSWSH 校验；
+  - iOS / Android / 网关协同支持 Markdown 图片路径中的空格与成对括号；
+  - 中文 README 生态区新增社区桌面客户端 Multigravity Desktop。
+
+### 🛰️ `v1.3.6-beta.3` 核心亮点（已包含）
 
 - **彻底修复 iOS 长会话异常上滚与拖拽弹跳**：重构长聊天窗口有界切片测量（`ChatMessageWindow`），在布局重排与流式更新期间稳定锚定当前阅读位置、手势拖拽期间延后内嵌卡片高度变动，并补齐历史分页追踪直至定位目标消息，消除停留底部或手指拖动查看时偶发向上跳回早期消息的问题。
 - **彻底修复桌面端新建并改名会话在移动端任务列表不可见**：
@@ -81,9 +92,9 @@
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.3.6-beta.3`
-- **Android**：`1.3.6-beta.3`（`versionCode 87`）
-- **iOS**：`1.3.6`（Build `100`，`MGYReleaseVersion = 1.3.6-beta.3`，最低支持 iOS 17.0）
+- **桌面/服务端网关 `mgy`**：`1.3.6-beta.4`
+- **Android**：`1.3.6-beta.4`（`versionCode 88`）
+- **iOS**：`1.3.6`（Build `102`，`MGYReleaseVersion = 1.3.6-beta.4`，最低支持 iOS 17.0）
 - **Web / PWA**：Service Worker `v201`
 
 ---
@@ -92,10 +103,21 @@
 
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and stable in-app updaters).
 > - **Gateway CLI**: run `mgy update --beta` (run `mgy update` once `v1.3.6` Stable ships to return seamlessly to Stable).
-> - **Android**: install `Multigravity-v1.3.6-beta.3.apk` below (same private release signing key, `versionCode=87`; beta builds auto-track rolling betas in-app and return to Stable automatically).
-> - **iOS (`1.3.6 Build 100`, now supporting iOS 17.0+)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.6-beta.3-unsigned.ipa` below.
+> - **Android**: install `Multigravity-v1.3.6-beta.4.apk` below (same private release signing key, `versionCode=88`; beta builds auto-track rolling betas in-app and return to Stable automatically).
+> - **iOS (`1.3.6 Build 102`, now supporting iOS 17.0+)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.6-beta.4-unsigned.ipa` below.
 
-### ✨ Highlights New in `v1.3.6-beta.3` (Since `beta.2`)
+### ✨ Highlights New in `v1.3.6-beta.4` (Since `beta.3`)
+
+- **Background Voice Call Keep-Alive, Media Ducking & Completion Voice Report**: Added Android Direct foreground voice call keep-alive service plus coordinated Gateway / iOS / Android background call keep-alive, media ducking, and task-completion voice report fallback (keeping iOS `UIBackgroundModes` strictly `remote-notification` only).
+- **Further iOS Reading Position Hardening Through Inline Media & Streaming**: Anchors text below dynamic Markdown blocks, retains visible messages as neighbors grow, and holds stream playback, image placeholders, and thinking rows during active drag gestures (with `ChatMessageWindowTests` now running in iOS CI).
+- **Power Tools Account Switching Backend & macOS Keychain Upgrade**: Added support for the Power Tools account switching backend in Cockpit/Gateway alongside upgraded macOS Keychain writes.
+- **Sidecar SDK Runtime Context Bridge & Narrowed Swarm Routing (PR #179, thanks `@Apparux`)**: Narrowed `sidecar://` Swarm URL matching and bridged `sidecar_sdk` runtime context (including pre-DOMContentLoaded workspace URI hook and client param/ticket stripping guards) across Gateway, Web, iOS, and Android.
+- **Key Compatibility Fixes**:
+  - Normalized loopback `Origin` for browser E2EE WebSockets and aligned Hub CSWSH checks to eliminate `403 / 1008` immediate disconnects over the E2EE relay;
+  - Supported spaces and balanced parentheses in Markdown image paths across iOS, Android, and Gateway;
+  - Added community Multigravity Desktop entry to the Chinese README.
+
+### 🛰️ Highlights Included from `v1.3.6-beta.3`
 
 - **Fixed iOS Long-Chat Upward Scroll Jumps & Drag Reflow Bounce**: Reworked long-chat rendering with bounded message window slices (`ChatMessageWindow`), preserved the active reading anchor across relayouts, deferred embed height changes during active gestures, and followed legacy pagination until the target message is resolved.
 - **Fixed Desktop-Created & Renamed Conversations Missing from Mobile Task List**:
@@ -162,7 +184,7 @@
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.3.6-beta.3`
-- **Android**: `1.3.6-beta.3` (`versionCode 87`)
-- **iOS**: `1.3.6` (Build `100`, `MGYReleaseVersion = 1.3.6-beta.3`, iOS 17.0+)
+- **Gateway `mgy`**: `1.3.6-beta.4`
+- **Android**: `1.3.6-beta.4` (`versionCode 88`)
+- **iOS**: `1.3.6` (Build `102`, `MGYReleaseVersion = 1.3.6-beta.4`, iOS 17.0+)
 - **Web / PWA**: Service Worker `v201`
