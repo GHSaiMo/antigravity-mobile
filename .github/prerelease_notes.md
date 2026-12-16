@@ -1,20 +1,34 @@
-> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.6-beta.2`**
+> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.6-beta.3`**
 >
 > - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（仅面向尝鲜与验证用户，**不会推送给正式版用户**；`mgy update`、正式版 Android 应用内检查更新、Homebrew 与 WinGet 均自动跳过测试版）。
-> - **桌面网关更新至 `v1.3.6-beta.2`**：
+> - **桌面网关更新至 `v1.3.6-beta.3`**：
 >   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.6` 正式版后运行 `mgy update` 即可无缝升回正式版）
 >   - 首次一键安装（macOS / Linux）：`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.6-beta.2.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=86`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
-> - **iOS 测试与自签安装**（`1.3.6 Build 99`，**最低支持系统降至 iOS 17.0+**）：
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.6-beta.3.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=87`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
+> - **iOS 测试与自签安装**（`1.3.6 Build 100`，**最低支持系统降至 iOS 17.0+**）：
 >   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（带完整 APNs 与灵动岛）；
->   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.6-beta.2-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
+>   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.6-beta.3-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
 
 ---
 
 ## 🇨🇳 简体中文更新说明（较 `v1.3.5` 正式版新增）
 
-### ✨ `v1.3.6-beta.2` 新增亮点（较 `beta.1`）
+### ✨ `v1.3.6-beta.3` 新增亮点（较 `beta.2`）
+
+- **彻底修复 iOS 长会话异常上滚与拖拽弹跳**：重构长聊天窗口有界切片测量（`ChatMessageWindow`），在布局重排与流式更新期间稳定锚定当前阅读位置、手势拖拽期间延后内嵌卡片高度变动，并补齐历史分页追踪直至定位目标消息，消除停留底部或手指拖动查看时偶发向上跳回早期消息的问题。
+- **彻底修复桌面端新建并改名会话在移动端任务列表不可见**：
+  - 网关侧修复 `isRawSummaryFresher` 等步数/等时间戳对账丢弃桌面端 `annotations.title` 重命名的问题，`computeEnrichSig` 始终纳入磁盘 `.pbtxt` 标题；`.pbtxt` 监听不再被移动端防回弹误伤；僵尸会话过滤前对磁盘 `.pb` 做直接 `os.Stat` 复核防 3 秒缓存误杀；从灵动岛直达单会话 `200 OK` 时自动补丁 `summariesHub` 标题并自愈触发列表对账；
+  - iOS 侧加固从灵动岛/通知直达会话返回列表时的路由探活、绕过旧 ETag 强制刷新与单调序号防旧缓存倒灌。
+- **修复 iOS 26 / macOS 26 分享扩展（ShareExtension）二进制文件闪退**：避免对通过 `public.file-url` / `public.url` 提供二进制文件载荷的第三方 App（如压缩包）直接调用 `loadObject(ofClass: URL.self)` 触发系统底层 `NSURL` 未初始化崩溃，并新增 27 项全量回归测试。
+- **Wave 5 全栈安全、并发与生命周期深度加固（Go / Web / iOS / Android）**：
+  - **Go 网关 / Hub / Cockpit / 脚本**：加固 E2EE 身份校验与 `ForceE2EE` 代理信任、WS 查询参数鉴权、Hub 队列溢出与 `securefile` TOCTOU、Cockpit 命令行防伪造、Proxy/Inspector 与注入脚本安全边界，以及 Cloudflare Tunnel 失败关闭与服务脚本加固；
+  - **Web / PWA（SW `v201`）**：加固 E2EE 指纹固定、媒体/内嵌沙箱边界与异步生命周期竞态；
+  - **iOS**：加固 ShareExtension 符号链接/父目录 `F_GETPATH` 描述符核验、深链与文件预览安全、网关 Epoch 隔离及流式/媒体/录音生命周期；
+  - **Android**：加固媒体下载鉴权、凭据清理、平板分屏草稿晋升、前台服务与通知生命周期收尾，并修复全屏大爆炸（Big Bang）弹窗刘海溢出与底部安全区留白；
+  - **引导与文档**：优化 20 语种 `README` 与 iOS/Android 引导页 `install.md` 链接空格分隔，方便一键识别与复制。
+
+### 🛰️ `v1.3.6-beta.2` 核心亮点（已包含）
 
 - **Android 平板自适应双栏分屏布局（#174）**：宽屏 Android 平板自动启用「左侧会话工作区栏 + 右侧常驻聊天区」双栏分屏体验，支持手动切换单双栏与顶栏折叠边栏，手机竖屏维持原有单栏零侵入。
 - **三端按需远程启动 Antigravity 入口（#173）**：Android、iOS、Web 在「设置 → 连接状态与诊断」及首页有缓存时的同步失败提示条中，仅当电脑端未就绪且支持远程拉起时按需提供一键启动 Antigravity / CLI 入口，连接正常时零界面噪音。
@@ -67,10 +81,10 @@
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.3.6-beta.2`
-- **Android**：`1.3.6-beta.2`（`versionCode 86`）
-- **iOS**：`1.3.6`（Build `99`，`MGYReleaseVersion = 1.3.6-beta.2`，最低支持 iOS 17.0）
-- **Web / PWA**：Service Worker `v200`
+- **桌面/服务端网关 `mgy`**：`1.3.6-beta.3`
+- **Android**：`1.3.6-beta.3`（`versionCode 87`）
+- **iOS**：`1.3.6`（Build `100`，`MGYReleaseVersion = 1.3.6-beta.3`，最低支持 iOS 17.0）
+- **Web / PWA**：Service Worker `v201`
 
 ---
 
@@ -78,10 +92,24 @@
 
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and stable in-app updaters).
 > - **Gateway CLI**: run `mgy update --beta` (run `mgy update` once `v1.3.6` Stable ships to return seamlessly to Stable).
-> - **Android**: install `Multigravity-v1.3.6-beta.2.apk` below (same private release signing key, `versionCode=86`; beta builds auto-track rolling betas in-app and return to Stable automatically).
-> - **iOS (`1.3.6 Build 99`, now supporting iOS 17.0+)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.6-beta.2-unsigned.ipa` below.
+> - **Android**: install `Multigravity-v1.3.6-beta.3.apk` below (same private release signing key, `versionCode=87`; beta builds auto-track rolling betas in-app and return to Stable automatically).
+> - **iOS (`1.3.6 Build 100`, now supporting iOS 17.0+)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.6-beta.3-unsigned.ipa` below.
 
-### ✨ Highlights New in `v1.3.6-beta.2` (Since `beta.1`)
+### ✨ Highlights New in `v1.3.6-beta.3` (Since `beta.2`)
+
+- **Fixed iOS Long-Chat Upward Scroll Jumps & Drag Reflow Bounce**: Reworked long-chat rendering with bounded message window slices (`ChatMessageWindow`), preserved the active reading anchor across relayouts, deferred embed height changes during active gestures, and followed legacy pagination until the target message is resolved.
+- **Fixed Desktop-Created & Renamed Conversations Missing from Mobile Task List**:
+  - **Gateway**: Preserved desktop `annotations.title` renames on equal-step/equal-mtime snapshot reconciles (`isRawSummaryFresher`), always included `.pbtxt` titles in `computeEnrichSig`, decoupled `.pbtxt` title/read sync from mobile focus anti-reflection, added direct `os.Stat` verification against stale 3s disk zombie caches, and added live `200 OK` trajectory self-healing into `summariesHub` when opened via Dynamic Island;
+  - **iOS**: Added post-chat return route probing, ETag bypass when the returned conversation is missing from the list, monotonic fetch sequence guards, and stale disk-cache overwrite protection.
+- **Fixed iOS 26 / macOS 26 ShareExtension Crash on Binary File Payloads**: Prevented `NSItemProvider.loadObject(ofClass: URL.self)` from crashing in `-[NSURL isFileReferenceURL]: object was not initialized` when third-party apps pass raw binary archives under `public.file-url` / `public.url` (backed by 27 regression tests).
+- **Wave 5 Full-Stack Security, Concurrency & Lifecycle Hardening (Go / Web / iOS / Android)**:
+  - **Go Gateway / Cockpit / Infra**: Hardened E2EE identity & `ForceE2EE` proxy trust, WebSocket query auth, Hub overflow & `securefile` TOCTOU, Cockpit cmdline spoof guards, proxy/inspector/embedded desktop JS, fail-closed Cloudflare tunnel lookup, and service scripts;
+  - **Web / PWA (`SW v201`)**: Hardened E2EE pinning, media/embed sandbox boundaries, and async lifecycle races;
+  - **iOS**: Hardened ShareExtension `F_GETPATH` fd checks for direct & parent-directory symlinks, deep-link/file-preview security, gateway epoch isolation, and stream/media/audio lifecycle teardown;
+  - **Android**: Hardened media download auth, credential clearing, tablet split draft promotion, notification/foreground-service teardown, and fixed Big Bang fullscreen dialog display-cutout overflow and bottom bar insets;
+  - **Onboarding & Docs**: Separated `install.md` URL with spaces across iOS, Android, and all 20-locale READMEs for clean tapping and copying.
+
+### 🛰️ Highlights Included from `v1.3.6-beta.2`
 
 - **Android Adaptive Two-Pane Tablet Split Layout (#174)**: Wide-screen Android tablets now support a native sidebar + persistent chat split layout with collapsible sidebar toggle and preference control, keeping compact phones unchanged.
 - **On-Demand Remote Antigravity Launch Across Android, iOS & Web (#173)**: Surfaces a one-tap "Launch Antigravity on PC / CLI" action inside Connection Diagnostics and the cached-list sync warning banner only when the host is offline and remotely launchable — zero extra UI noise while connected.
@@ -134,7 +162,7 @@
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.3.6-beta.2`
-- **Android**: `1.3.6-beta.2` (`versionCode 86`)
-- **iOS**: `1.3.6` (Build `99`, `MGYReleaseVersion = 1.3.6-beta.2`, iOS 17.0+)
-- **Web / PWA**: Service Worker `v200`
+- **Gateway `mgy`**: `1.3.6-beta.3`
+- **Android**: `1.3.6-beta.3` (`versionCode 87`)
+- **iOS**: `1.3.6` (Build `100`, `MGYReleaseVersion = 1.3.6-beta.3`, iOS 17.0+)
+- **Web / PWA**: Service Worker `v201`
