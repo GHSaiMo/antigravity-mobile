@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -1111,4 +1112,181 @@ func TestV239_RemoteToolsHandlers_SuccessAndUnsupportedFallback(t *testing.T) {
 			t.Fatalf("expected graceful unsupported:true, got code=%d body=%s", rec.Code, rec.Body.String())
 		}
 	})
+}
+
+func TestStandalonePromotedSideTrajectoryPreservesTitleAndAllowsRename(t *testing.T) {
+	testutil.TempHome(t)
+	forkLineageMu.Lock()
+	forkLineageCache = nil
+	forkLineagePath = ""
+	forkLineageMu.Unlock()
+	defaultSummaryEnrichment.ResetForTest("")
+
+	const parentID = "0209385b-dc33-4de1-b603-cb5e47a3acf1"
+	const childID = "d358a6fb-a75e-4e7c-8cb8-4cbc2f36c498"
+
+	t.Cleanup(func() {
+		defaultBtwTracker.remove(childID)
+		ClearTrajectoryCache(childID)
+		ClearTrajectoryCache(parentID)
+		defaultSummaryEnrichment.ResetForTest("")
+		invalidateRawSummaryParsedCache(parentID, childID)
+	})
+
+	childTitle := "概念的起源"
+	childSteps := 49
+	childModTime := "2026-12-16T14:30:45Z"
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			var body struct {
+				CascadeID string `json:"cascadeId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body.CascadeID == childID {
+				_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + childID + `","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","parentReferences":[{"conversationId":"` + parentID + `","trajectoryType":"CORTEX_TRAJECTORY_TYPE_CASCADE","stepIndex":1,"referenceType":"CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"}],"steps":[{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Parent Q"}]}},{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Parent A"}},{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"fork_notice","message":"<fork_notice>\nThis conversation was branched from a previous conversation (ID: ` + parentID + `).\n</fork_notice>"}},{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"发散一下"}]}},{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"好的"}}]}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + body.CascadeID + `","steps":[]}}`))
+		case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+			var body struct {
+				CascadeIDs  []string `json:"cascadeIds"`
+				Annotations struct {
+					Title string `json:"title"`
+				} `json:"annotations"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			for _, id := range body.CascadeIDs {
+				if id == childID && strings.TrimSpace(body.Annotations.Title) != "" {
+					childTitle = strings.TrimSpace(body.Annotations.Title)
+				}
+			}
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			payload := map[string]interface{}{
+				"trajectorySummaries": map[string]interface{}{
+					parentID: map[string]interface{}{
+						"status":           "CASCADE_RUN_STATUS_IDLE",
+						"stepCount":        32,
+						"summary":          "概念的起源",
+						"trajectoryType":   "CORTEX_TRAJECTORY_TYPE_CASCADE",
+						"lastModifiedTime": "2026-11-28T15:08:56Z",
+						"annotations": map[string]interface{}{
+							"title":                  "概念的起源",
+							"archived":               true,
+							"sideQuestionCascadeIds": []string{childID},
+							"sideQuestionTitles": map[string]string{
+								childID: "Brainstorming Ideas",
+							},
+						},
+					},
+					childID: map[string]interface{}{
+						"status":           "CASCADE_RUN_STATUS_IDLE",
+						"stepCount":        childSteps,
+						"summary":          "概念的起源",
+						"trajectoryType":   "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION",
+						"lastModifiedTime": childModTime,
+						"annotations": map[string]interface{}{
+							"title":    childTitle,
+							"archived": false,
+						},
+					},
+				},
+			}
+			_ = json.NewEncoder(w).Encode(payload)
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	fetchChildSummary := func() map[string]interface{} {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+		req.Header.Set("X-Client-Type", "android")
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GetAllCascadeTrajectories failed: %d %s", rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode GetAllCascadeTrajectories: %v", err)
+		}
+		child := resp.TrajectorySummaries[childID]
+		if child == nil {
+			t.Fatalf("expected child %q in summaries, got %+v", childID, resp.TrajectorySummaries)
+		}
+		return child
+	}
+
+	// 1. Opening /gateway/cascade/messages parses the legacy fork_notice trajectory as standalone (IsSideQuestion=false)
+	msgRec := httptest.NewRecorder()
+	p.ServeHTTP(msgRec, httptest.NewRequest(http.MethodGet, "/gateway/cascade/messages?cascadeId="+childID, nil))
+	if msgRec.Code != http.StatusOK {
+		t.Fatalf("messages failed: %d %s", msgRec.Code, msgRec.Body.String())
+	}
+	var msgResp CascadeMessagesResponse
+	if err := json.Unmarshal(msgRec.Body.Bytes(), &msgResp); err != nil {
+		t.Fatal(err)
+	}
+	if msgResp.BranchOrigin == nil || msgResp.BranchOrigin.IsSideQuestion || msgResp.BranchOrigin.ParentCascadeID != parentID {
+		t.Fatalf("expected standalone non-side BranchOrigin pointing to %q, got %+v", parentID, msgResp.BranchOrigin)
+	}
+
+	// 2. GetAllCascadeTrajectories must NOT overwrite child's own title with archived parent's "Brainstorming Ideas"
+	childSum := fetchChildSummary()
+	if childSum["isSideQuestion"] == true {
+		t.Fatalf("standalone legacy fork must not be marked isSideQuestion=true: %+v", childSum)
+	}
+	ann, _ := childSum["annotations"].(map[string]interface{})
+	if got, _ := ann["title"].(string); got != "概念的起源" {
+		t.Fatalf("expected own title %q, got %q (summary=%v)", "概念的起源", got, childSum["summary"])
+	}
+
+	// 3. Renaming via UpdateConversationAnnotations must persist and stay visible on subsequent list refreshes
+	renameRec := httptest.NewRecorder()
+	renameReq := httptest.NewRequest(
+		http.MethodPost,
+		"/api/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations",
+		strings.NewReader(`{"cascadeIds":["`+childID+`"],"annotations":{"title":"语言与概念颗粒度"},"mergeAnnotations":true}`),
+	)
+	p.ServeHTTP(renameRec, renameReq)
+	if renameRec.Code != http.StatusOK {
+		t.Fatalf("rename failed: %d %s", renameRec.Code, renameRec.Body.String())
+	}
+
+	renamedSum := fetchChildSummary()
+	if renamedSum["isSideQuestion"] == true {
+		t.Fatalf("renamed standalone cascade must not revert to isSideQuestion=true: %+v", renamedSum)
+	}
+	renamedAnn, _ := renamedSum["annotations"].(map[string]interface{})
+	if got, _ := renamedAnn["title"].(string); got != "语言与概念颗粒度" {
+		t.Fatalf("expected renamed title %q, got %q (summary=%v)", "语言与概念颗粒度", got, renamedSum["summary"])
+	}
+
+	// 4. Even after new steps advance stepCount/lastModifiedTime (causing GetFresh miss) and trajCache is cold,
+	// monotonic standalone knowledge must keep the custom title and non-side classification.
+	ClearTrajectoryCache(childID)
+	childSteps = 51
+	childModTime = "2026-12-17T08:00:00Z"
+	p.invalidateAllTrajectories()
+
+	advancedSum := fetchChildSummary()
+	if advancedSum["isSideQuestion"] == true {
+		t.Fatalf("standalone cascade regressed to isSideQuestion=true after stepCount advance: %+v", advancedSum)
+	}
+	advancedAnn, _ := advancedSum["annotations"].(map[string]interface{})
+	if got, _ := advancedAnn["title"].(string); got != "语言与概念颗粒度" {
+		t.Fatalf("renamed title clobbered after stepCount advance: got %q, want %q", got, "语言与概念颗粒度")
+	}
+
+	// 5. collectSideQuestionEntries on parent must not list the known standalone child as an active /btw branch.
+	port, token := p.ActiveUpstream()
+	if sides := p.collectSideQuestionEntries(context.Background(), parentID, port, token); len(sides) != 0 {
+		t.Fatalf("expected 0 active side questions on parent for known standalone child, got %+v", sides)
+	}
 }

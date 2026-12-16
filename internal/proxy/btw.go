@@ -186,9 +186,17 @@ func (t *btwTracker) snapshotAll() map[string]BtwSideQuestionEntry {
 	return out
 }
 
+// isKnownStandaloneCascade reports whether a cascade is known to be a standalone forked or
+// promoted conversation—either via persisted fork_lineage.json or via a previously parsed
+// non-side-question BranchOrigin in summary_enrichment.json (e.g. Desktop-promoted or legacy
+// fork_notice cascades whose upstream trajectoryType remained SIDE_QUESTION).
+func isKnownStandaloneCascade(id string) bool {
+	return isTrackedStandaloneFork(id) || defaultSummaryEnrichment.HasKnownStandaloneOrigin(id)
+}
+
 // isSideQuestionTrajectoryMap returns true when a GetAllCascadeTrajectories entry is a /btw side question.
 func isSideQuestionTrajectoryMap(s map[string]interface{}, id string) bool {
-	if isTrackedStandaloneFork(id) {
+	if isKnownStandaloneCascade(id) {
 		return false
 	}
 	if tt, _ := s["trajectoryType"].(string); tt != "" {
@@ -1951,7 +1959,7 @@ func (p *Proxy) collectSideQuestionEntries(ctx context.Context, parentID string,
 	items := make([]BtwSideQuestionEntry, 0, len(tracked))
 	seen := make(map[string]int, len(tracked))
 	for _, it := range tracked {
-		if IsDeletedCascade(it.CascadeID) || isTrackedStandaloneFork(it.CascadeID) {
+		if IsDeletedCascade(it.CascadeID) || isKnownStandaloneCascade(it.CascadeID) {
 			continue
 		}
 		seen[it.CascadeID] = len(items)
@@ -1974,7 +1982,7 @@ func (p *Proxy) collectSideQuestionEntries(ctx context.Context, parentID string,
 		parentSideSet := make(map[string]bool)
 		if parentSum, ok := parsed.Summaries[parentID]; ok {
 			for _, sid := range parentSum.Annotations.SideQuestionCascadeIDs {
-				if sid == "" || IsDeletedCascade(sid) || isTrackedStandaloneFork(sid) {
+				if sid == "" || IsDeletedCascade(sid) || isKnownStandaloneCascade(sid) {
 					continue
 				}
 				parentSideSet[sid] = true
@@ -2011,7 +2019,7 @@ func (p *Proxy) collectSideQuestionEntries(ctx context.Context, parentID string,
 			filtered := items[:0]
 			for _, it := range items {
 				sideSum, hasSum := parsed.Summaries[it.CascadeID]
-				if isTrackedStandaloneFork(it.CascadeID) || (hasSum && sideSum.TrajectoryType != "" && sideSum.TrajectoryType != "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION") {
+				if isKnownStandaloneCascade(it.CascadeID) || (hasSum && sideSum.TrajectoryType != "" && sideSum.TrajectoryType != "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION") {
 					defaultBtwTracker.remove(it.CascadeID)
 					continue
 				}

@@ -4465,6 +4465,18 @@ internal fun mergeUpsertedConversation(old: ConversationItem, item: Conversation
         !item.actionKind.isNullOrBlank() -> item.actionKind.trim()
         else -> old.actionKind
     }
+    val hasExplicitStandaloneOrigin = !item.isSideQuestion &&
+        (item.forkStepIndex == -1 || !item.branchParentId.isNullOrBlank())
+    val mergedIsSideQuestion = when {
+        item.isSideQuestion -> true
+        hasExplicitStandaloneOrigin -> false
+        else -> old.isSideQuestion
+    }
+    val mergedForkStepIndex = if (hasExplicitStandaloneOrigin) {
+        item.forkStepIndex ?: -1
+    } else {
+        item.forkStepIndex ?: old.forkStepIndex
+    }
     return old.copy(
         title = if (item.title.isNotBlank() && item.title != "未命名会话".loc && item.title != "会话详情".loc) item.title else old.title,
         status = mergedStatus,
@@ -4478,10 +4490,10 @@ internal fun mergeUpsertedConversation(old: ConversationItem, item: Conversation
         hasSwarm = mergedHasSwarm,
         swarmWorkingCount = mergedSwarmWorkingCount,
         swarmTotalMembers = mergedSwarmTotalMembers,
-        isSideQuestion = old.isSideQuestion || item.isSideQuestion,
-        branchParentId = old.branchParentId?.takeIf { it.isNotBlank() } ?: item.branchParentId,
-        branchParentTitle = old.branchParentTitle?.takeIf { it.isNotBlank() } ?: item.branchParentTitle,
-        forkStepIndex = old.forkStepIndex ?: item.forkStepIndex,
+        isSideQuestion = mergedIsSideQuestion,
+        branchParentId = item.branchParentId?.takeIf { it.isNotBlank() } ?: old.branchParentId,
+        branchParentTitle = item.branchParentTitle?.takeIf { it.isNotBlank() } ?: old.branchParentTitle,
+        forkStepIndex = mergedForkStepIndex,
         actionKind = mergedActionKind,
         isCloud = old.isCloud || item.isCloud
     )

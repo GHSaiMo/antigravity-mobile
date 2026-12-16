@@ -81,7 +81,7 @@ func (p *archivedSummaryProbe) isSubagent() bool {
 }
 
 func (p *archivedSummaryProbe) isSideQuestion(id string) bool {
-	if isTrackedStandaloneFork(id) {
+	if isKnownStandaloneCascade(id) {
 		return false
 	}
 	if p.IsSideQuestion || defaultBtwTracker.isSideQuestion(id) {

@@ -166,6 +166,61 @@ class ConversationStatusSyncTest {
     }
 
     @Test
+    fun `mergeUpsertedConversation clears stale isSideQuestion when incoming item has explicit standalone origin`() {
+        val oldStaleSide = ConversationItem(
+            id = "d358a6fb-a75e-4e7c-8cb8-4cbc2f36c498",
+            title = "Brainstorming Ideas",
+            status = ConversationStatus.IDLE,
+            isSideQuestion = true,
+            branchParentId = "0209385b-dc33-4de1-b603-cb5e47a3acf1",
+            branchParentTitle = "概念的起源",
+            forkStepIndex = 1
+        )
+        val incomingStandalone = ConversationItem(
+            id = "d358a6fb-a75e-4e7c-8cb8-4cbc2f36c498",
+            title = "概念的起源",
+            status = ConversationStatus.IDLE,
+            isSideQuestion = false,
+            branchParentId = "0209385b-dc33-4de1-b603-cb5e47a3acf1",
+            branchParentTitle = "概念的起源",
+            forkStepIndex = -1
+        )
+
+        val merged = mergeUpsertedConversation(oldStaleSide, incomingStandalone)
+        assertFalse("Explicit standalone origin must clear stale isSideQuestion", merged.isSideQuestion)
+        assertEquals("概念的起源", merged.title)
+        assertEquals(-1, merged.forkStepIndex)
+        assertEquals("0209385b-dc33-4de1-b603-cb5e47a3acf1", merged.branchParentId)
+    }
+
+    @Test
+    fun `mergeUpsertedConversation preserves isSideQuestion when incoming item has unloaded branch origin`() {
+        val oldActiveSide = ConversationItem(
+            id = "side-active-1",
+            title = "旁路提问",
+            status = ConversationStatus.IDLE,
+            isSideQuestion = true,
+            branchParentId = "parent-1",
+            branchParentTitle = "主会话",
+            forkStepIndex = 4
+        )
+        val incomingWithoutOrigin = ConversationItem(
+            id = "side-active-1",
+            title = "旁路提问",
+            status = ConversationStatus.RUNNING,
+            isSideQuestion = false,
+            branchParentId = null,
+            branchParentTitle = null,
+            forkStepIndex = null
+        )
+
+        val merged = mergeUpsertedConversation(oldActiveSide, incomingWithoutOrigin)
+        assertTrue("Active side question should keep isSideQuestion while branchOrigin is still unloaded", merged.isSideQuestion)
+        assertEquals("parent-1", merged.branchParentId)
+        assertEquals(4, merged.forkStepIndex)
+    }
+
+    @Test
     fun `currentConversationItem reflects running tasks, subagents, swarm, and actionKind accurately`() {
         val (chatVm, _, cleanup) = createHarness("chat-current-item")
         try {

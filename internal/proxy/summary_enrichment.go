@@ -307,6 +307,45 @@ func (s *SummaryEnrichmentStore) SetFetchedAtForTest(cid string, t time.Time) {
 	}
 }
 
+// GetKnownStandaloneOrigin returns a copy of the cached BranchOrigin when this cascade was
+// previously parsed as a standalone (non-side-question) forked/promoted conversation.
+// Standalone promotion is monotonic: even if stepCount/modTime advances and GetFresh misses,
+// a standalone conversation must never regress into side-question classification or have its
+// title clobbered by a stale parent sideQuestionTitles entry.
+func (s *SummaryEnrichmentStore) GetKnownStandaloneOrigin(cid string) (*SideQuestionOrigin, bool) {
+	if cid == "" {
+		return nil, false
+	}
+	s.mu.RLock()
+	path := s.resolvePathLocked()
+	if s.loadedPath == path {
+		entry, ok := s.entries[cid]
+		s.mu.RUnlock()
+		if !ok || entry.BranchOrigin == nil || entry.BranchOrigin.IsSideQuestion {
+			return nil, false
+		}
+		cp := *entry.BranchOrigin
+		return &cp, true
+	}
+	s.mu.RUnlock()
+
+	s.ensureLoaded()
+	s.mu.RLock()
+	entry, ok := s.entries[cid]
+	s.mu.RUnlock()
+	if !ok || entry.BranchOrigin == nil || entry.BranchOrigin.IsSideQuestion {
+		return nil, false
+	}
+	cp := *entry.BranchOrigin
+	return &cp, true
+}
+
+// HasKnownStandaloneOrigin reports whether cid is persisted/cached with a non-side-question BranchOrigin.
+func (s *SummaryEnrichmentStore) HasKnownStandaloneOrigin(cid string) bool {
+	_, ok := s.GetKnownStandaloneOrigin(cid)
+	return ok
+}
+
 // GetFresh returns the cached enrichment if it still matches the live upstream summary's
 // (stepCount, lastModifiedTime, rawStatus). Idle entries never expire on a 60s wall clock.
 func (s *SummaryEnrichmentStore) GetFresh(cid string, stepCount int, modTime string, rawStatus string) (SummaryEnrichment, bool) {
@@ -451,7 +490,6 @@ func (s *SummaryEnrichmentStore) RecordFromDetails(
 
 	s.ensureLoaded()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
 
 	prev, existed := s.entries[cid]
@@ -462,11 +500,17 @@ func (s *SummaryEnrichmentStore) RecordFromDetails(
 		next.RawStatus = prev.RawStatus
 	}
 
+	becameStandalone := next.BranchOrigin != nil && !next.BranchOrigin.IsSideQuestion &&
+		(!existed || prev.BranchOrigin == nil || prev.BranchOrigin.IsSideQuestion)
+
 	var listChanged bool
 	if existed {
 		listChanged = !prev.listSignalsEqual(next, wasUntitled)
 	} else {
 		listChanged = next.hasListVisibleSignal(wasUntitled)
+	}
+	if becameStandalone {
+		listChanged = true
 	}
 	// Cloud summaries omit stepCount from upstream JetboxSubscribeToSummaries; once we backfill
 	// a non-zero TotalSteps from GetConversationMetadata/GetCascadeTrajectorySteps, surface the change.
@@ -483,6 +527,10 @@ func (s *SummaryEnrichmentStore) RecordFromDetails(
 	if !existed || listChanged || prev.StepCount != next.StepCount || prev.LastModifiedTime != next.LastModifiedTime {
 		s.version++
 		s.scheduleFlushLocked()
+	}
+	s.mu.Unlock()
+	if becameStandalone {
+		invalidateRawSummaryParsedCache(cid)
 	}
 	return listChanged
 }

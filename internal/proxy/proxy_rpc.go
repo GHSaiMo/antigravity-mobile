@@ -1469,6 +1469,10 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				h.str(forkRec.ParentCascadeID)
 				h.str(forkRec.ParentTitle)
 				h.str(forkRec.PromotedFromCascadeID)
+			} else if standaloneOrigin, hasStandalone := defaultSummaryEnrichment.GetKnownStandaloneOrigin(id); hasStandalone {
+				h.u8(2)
+				h.str(standaloneOrigin.ParentCascadeID)
+				h.str(standaloneOrigin.ParentTitle)
 			} else {
 				h.u8(0)
 			}
@@ -1650,6 +1654,49 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		}
 	}
 
+	type savedSideOrigTitle struct {
+		annTitle string
+		summary  string
+	}
+	origSideTitles := make(map[string]savedSideOrigTitle)
+	restoreDemotedSideTitle := func(cid string, s map[string]interface{}) {
+		orig, ok := origSideTitles[cid]
+		if !ok || s == nil || s["isSideQuestion"] == true {
+			return
+		}
+		delete(origSideTitles, cid)
+		restoredAnn := SanitizeTitle(orig.annTitle)
+		if restoredAnn == "" {
+			if diskTitle := strings.TrimSpace(readAnnotationFieldsInDirs(annHomeCandidates, cid).title); diskTitle != "" && diskTitle != "未命名会话" {
+				restoredAnn = SanitizeTitle(diskTitle)
+			}
+		}
+		restoredSum := SanitizeTitle(orig.summary)
+		ann, _ := s["annotations"].(map[string]interface{})
+		if ann == nil {
+			ann = make(map[string]interface{})
+		}
+		if restoredAnn != "" {
+			ann["title"] = restoredAnn
+			s["annotations"] = ann
+			if restoredSum != "" {
+				s["summary"] = restoredSum
+			} else {
+				s["summary"] = restoredAnn
+			}
+			setCachedCascadeTitle(cid, restoredAnn)
+		} else if restoredSum != "" {
+			ann["title"] = restoredSum
+			s["annotations"] = ann
+			s["summary"] = restoredSum
+			setCachedCascadeTitle(cid, restoredSum)
+		} else {
+			delete(ann, "title")
+			s["annotations"] = ann
+			delete(s, "summary")
+		}
+	}
+
 	var keptSideQuestionIDs []string
 	var forkedStandaloneIDs []string
 	untitledIDs := make(map[string]bool)
@@ -1684,6 +1731,19 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			if sqTitle := sideTitleByID[id]; sqTitle != "" {
 				cleanSQ := SanitizeTitle(sqTitle)
 				if cleanSQ != "" {
+					var prevAnnTitle, prevSummary string
+					if ann, ok := s["annotations"].(map[string]interface{}); ok && ann != nil {
+						if t, ok := ann["title"].(string); ok {
+							prevAnnTitle = strings.TrimSpace(t)
+						}
+					}
+					if sm, ok := s["summary"].(string); ok {
+						prevSummary = strings.TrimSpace(sm)
+					}
+					origSideTitles[id] = savedSideOrigTitle{
+						annTitle: prevAnnTitle,
+						summary:  prevSummary,
+					}
 					ann, _ := s["annotations"].(map[string]interface{})
 					if ann == nil {
 						ann = make(map[string]interface{})
@@ -1711,6 +1771,18 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				}
 				if cur, _ := s["branchParentTitle"].(string); cur == "" && forkRec.ParentTitle != "" {
 					s["branchParentTitle"] = forkRec.ParentTitle
+				}
+				s["forkStepIndex"] = -1
+				forkedStandaloneIDs = append(forkedStandaloneIDs, id)
+			}
+		} else if standaloneOrigin, hasStandalone := defaultSummaryEnrichment.GetKnownStandaloneOrigin(id); hasStandalone {
+			delete(s, "isSideQuestion")
+			if standaloneOrigin.ParentCascadeID != "" && standaloneOrigin.ParentCascadeID != id {
+				if cur, _ := s["branchParentId"].(string); cur == "" {
+					s["branchParentId"] = standaloneOrigin.ParentCascadeID
+				}
+				if cur, _ := s["branchParentTitle"].(string); cur == "" && standaloneOrigin.ParentTitle != "" {
+					s["branchParentTitle"] = standaloneOrigin.ParentTitle
 				}
 				s["forkStepIndex"] = -1
 				forkedStandaloneIDs = append(forkedStandaloneIDs, id)
@@ -2118,6 +2190,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		modStr, _ := s["lastModifiedTime"].(string)
 		if entry, ok := defaultSummaryEnrichment.GetFresh(cid, stepCount, modStr, rawStatuses[cid]); ok {
 			ApplySummaryEnrichmentToMap(s, entry, untitledIDs)
+			restoreDemotedSideTitle(cid, s)
 			inspectedFresh[cid] = true
 		}
 	}
@@ -2138,6 +2211,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			stepCount := summaryStepCount(s["stepCount"])
 			defaultSummaryEnrichment.RecordFromDetails(sn.cid, stepCount, modStr, rawStatuses[sn.cid], details, untitledIDs[sn.cid])
 			applyTrajectoryDetailsToSummary(s, sn.cid, details, untitledIDs)
+			restoreDemotedSideTitle(sn.cid, s)
 		}
 	}
 
@@ -2441,6 +2515,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				}
 				if s != nil {
 					applyTrajectoryDetailsToSummary(s, cid, details, untitledIDs)
+					restoreDemotedSideTitle(cid, s)
 					probeUpdated[cid] = true
 				}
 			}
