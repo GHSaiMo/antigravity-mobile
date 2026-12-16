@@ -3040,7 +3040,7 @@ private fun MainSettingsContent(
                 }
 
                 // 2. 实时活动（二级菜单：总开关 + 标题与摘要隐私 + 快捷操作按钮）
-                HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -3077,7 +3077,7 @@ private fun MainSettingsContent(
                     }
                 }
 
-                HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
                 val alertSummary = remember(alertPrefs, L10n.currentLang) {
                     val count = alertPrefs.enabledCount
                     val total = alertPrefs.visibleTotalCount
@@ -3184,7 +3184,7 @@ private fun MainSettingsContent(
                     }
                 }
 
-                HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
                 val completeSound by prefs.notificationCompleteSoundFlow.collectAsState()
                 val actionSound by prefs.notificationActionSoundFlow.collectAsState()
                 val errorSound by prefs.notificationErrorSoundFlow.collectAsState()
@@ -3240,7 +3240,7 @@ private fun MainSettingsContent(
                         canPostPromoted = canPostPromotedNotifications
                     )
                 ) {
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -5305,7 +5305,7 @@ private fun LiveActivitiesSubpageContent(
                         canPostPromoted = canPostPromotedNotifications
                     )
                 ) {
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
