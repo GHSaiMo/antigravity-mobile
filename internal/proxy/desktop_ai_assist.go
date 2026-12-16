@@ -1,15 +1,17 @@
 package proxy
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
 	"strings"
 
 	"antigravity-mobile/internal/i18n"
 )
 
-//go:embed desktop_ai_assist.js
-var desktopAIAssistScriptRaw string
+//go:embed desktop_ai_assist/*.js
+var desktopAIAssistFS embed.FS
+
+var desktopAIAssistScriptRaw = joinEmbeddedJSFragments(desktopAIAssistFS, "desktop_ai_assist")
 
 // desktopAIAssistScript returns the self-contained Desktop Web AI Assist bridge and
 // settings/logs UI script, parameterized with the resolved Desktop UI language.

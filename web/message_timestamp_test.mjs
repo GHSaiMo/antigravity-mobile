@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -12,11 +13,11 @@ const repoRoot = path.resolve(__dirname, "..");
 const e2eeSource = fs.readFileSync(path.join(__dirname, "js/e2ee.js"), "utf8");
 const swSource = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
 const coreSource = fs.readFileSync(path.join(__dirname, "js/core.js"), "utf8");
-const navSource = fs.readFileSync(path.join(__dirname, "js/nav.js"), "utf8");
-const chatSource = fs.readFileSync(path.join(__dirname, "js/chat.js"), "utf8");
+const navSource = readBundledAsset(path.join(__dirname, "js/nav.js"));
+const chatSource = readBundledAsset(path.join(__dirname, "js/chat.js"));
 const actionsSource = fs.readFileSync(path.join(__dirname, "js/actions.js"), "utf8");
 const v233Source = fs.readFileSync(path.join(__dirname, "js/v233.js"), "utf8");
-const initSource = fs.readFileSync(path.join(__dirname, "js/init.js"), "utf8");
+const initSource = readBundledAsset(path.join(__dirname, "js/init.js"));
 const desktopOrderSource = fs.readFileSync(
   path.join(repoRoot, "internal/proxy/desktop_conversation_order.js"),
   "utf8"
@@ -42,7 +43,7 @@ function createMemStorage(initial = {}) {
 // =============================================================================
 
 test("Scheme A message timestamps: smart dividers, AI duration, swipe time rail, and turn outline time", () => {
-  const chatSource = fs.readFileSync(path.join(__dirname, "js/chat.js"), "utf8");
+  const chatSource = readBundledAsset(path.join(__dirname, "js/chat.js"));
   const msgmenuSource = fs.readFileSync(path.join(__dirname, "js/msgmenu.js"), "utf8");
   const outlineSource = fs.readFileSync(path.join(__dirname, "js/shared/turn_outline.js"), "utf8");
 
@@ -172,7 +173,7 @@ test("Scheme A message timestamps: smart dividers, AI duration, swipe time rail,
   assert.ok(mockListEl.innerHTML.includes("16:20") && mockListEl.innerHTML.includes("16:27"), "turn outline must show minute-precision timestamps");
 
   // P0-1 regression guard: .message-row.user must stay right-aligned for optimistic/queued/error rows without .msg-swipe-stage
-  const cssSource = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+  const cssSource = readBundledAsset(path.join(__dirname, "style.css"));
   assert.ok(cssSource.includes(".message-row.user.has-time-stage"), "column stretch must be scoped to .has-time-stage");
   assert.ok(cssSource.includes(".message-row.user:has(> .msg-swipe-stage)"), "column stretch must be scoped to :has(> .msg-swipe-stage)");
 
@@ -218,7 +219,7 @@ test("Scheme A message timestamps: smart dividers, AI duration, swipe time rail,
   assert.equal(durNode?.textContent, "用时 57s");
 
   // P1 Desktop power tools regression guard: <1s duration & empty-session cleanup
-  const desktopToolsSrc = fs.readFileSync(path.join(repoRoot, "internal/proxy/desktop_power_tools.js"), "utf8");
+  const desktopToolsSrc = readBundledAsset(path.join(repoRoot, "internal/proxy/desktop_power_tools.js"));
   assert.ok(desktopToolsSrc.includes('if (n < 1000) return "<1s";'), "desktop fmtDurationMs must render sub-second as <1s");
   assert.ok(!desktopToolsSrc.includes("Math.max(1, Math.round(n / 100) / 10)"), "must not contain broken Math.max(1, ...) sub-second formula");
   assert.ok(desktopToolsSrc.includes('stepList.querySelectorAll(".mgy-msg-time-hover").forEach'), "empty conversation must clear stale desktop hover chips");
@@ -421,7 +422,7 @@ test("P2-2, P2-3, P2-7: turn_outline.js re-translates cached shell on openSheet 
 
 test("P2-1: msgmenu.js scrolls #messages-stream just enough when opening bottom-most .msg-actions below floating composer", () => {
   const msgmenuSource = fs.readFileSync(path.join(__dirname, "js/msgmenu.js"), "utf8");
-  const cssSource = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+  const cssSource = readBundledAsset(path.join(__dirname, "style.css"));
   assert.ok(cssSource.includes("@media (prefers-reduced-motion: reduce)"), "style.css must respect prefers-reduced-motion for .msg-actions");
 
   const streamListeners = new Map();
@@ -538,7 +539,7 @@ test("P2-1: msgmenu.js scrolls #messages-stream just enough when opening bottom-
 
 test("Single-message Export MD exports exact bubble Markdown locally without ConvertTrajectoryToMarkdown", async () => {
   const msgmenuSource = fs.readFileSync(path.join(__dirname, "js/msgmenu.js"), "utf8");
-  const chatSource = fs.readFileSync(path.join(__dirname, "js/chat.js"), "utf8");
+  const chatSource = readBundledAsset(path.join(__dirname, "js/chat.js"));
 
   assert.doesNotMatch(
     msgmenuSource,

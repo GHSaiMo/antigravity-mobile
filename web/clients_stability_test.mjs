@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -12,12 +13,12 @@ const repoRoot = path.resolve(__dirname, "..");
 const e2eeSource = fs.readFileSync(path.join(__dirname, "js/e2ee.js"), "utf8");
 const swSource = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
 const coreSource = fs.readFileSync(path.join(__dirname, "js/core.js"), "utf8");
-const navSource = fs.readFileSync(path.join(__dirname, "js/nav.js"), "utf8");
-const chatSource = fs.readFileSync(path.join(__dirname, "js/chat.js"), "utf8");
+const navSource = readBundledAsset(path.join(__dirname, "js/nav.js"));
+const chatSource = readBundledAsset(path.join(__dirname, "js/chat.js"));
 const actionsSource = fs.readFileSync(path.join(__dirname, "js/actions.js"), "utf8");
 const modelsSource = fs.readFileSync(path.join(__dirname, "js/models.js"), "utf8");
 const v233Source = fs.readFileSync(path.join(__dirname, "js/v233.js"), "utf8");
-const initSource = fs.readFileSync(path.join(__dirname, "js/init.js"), "utf8");
+const initSource = readBundledAsset(path.join(__dirname, "js/init.js"));
 const desktopOrderSource = fs.readFileSync(
   path.join(repoRoot, "internal/proxy/desktop_conversation_order.js"),
   "utf8"
@@ -2351,7 +2352,7 @@ test("#11.10 & #11.2 core.js and phase3.js revoke blob: URLs across exit paths a
   assert.deepEqual(revoked, ["blob:https://app/vid-1", "blob:https://app/vid-2"], "clearPendingMedia must revoke remaining video blob URLs");
 
   // 2. phase3.js narrationBlobUrl revocation on stop/error/ended
-  const phase3Src = fs.readFileSync(path.join(__dirname, "js", "phase3.js"), "utf8");
+  const phase3Src = readBundledAsset(path.join(__dirname, "js", "phase3.js"));
   assert.match(phase3Src, /narrationBlobUrl:\s*""/);
   const stopMatch = phase3Src.match(/stopNarration\s*\(\)\s*\{[\s\S]*?\n    \},/);
   assert.ok(stopMatch, "expected stopNarration() in web/js/phase3.js");
@@ -2372,7 +2373,7 @@ test("#11.10 & #11.2 core.js and phase3.js revoke blob: URLs across exit paths a
   assert.match(phase3Src, /audio\.onerror\s*=\s*\(\)\s*=>\s*\{\s*this\.stopNarration\(\);/);
 
   // 3. init.js defers SW registration to window.load and calls initApp() in parallel with I18n.ready()
-  const initSrc = fs.readFileSync(path.join(__dirname, "js", "init.js"), "utf8");
+  const initSrc = readBundledAsset(path.join(__dirname, "js", "init.js"));
   assert.match(initSrc, /window\.addEventListener\("load",\s*registerSw,\s*\{\s*once:\s*true\s*\}\)/);
   const bootMatch = initSrc.match(/function bootApp\(\)\s*\{[\s\S]*?\n\}/);
   assert.ok(bootMatch, "expected bootApp() in web/js/init.js");
@@ -2381,7 +2382,7 @@ test("#11.10 & #11.2 core.js and phase3.js revoke blob: URLs across exit paths a
 });
 
 test("#11.1 Phase 2 delta=2: applyStreamDelta reconstructs message & step plannerResponse UTF-16 appends (BMP + emoji) and flags mismatch for delta=1 fallback", () => {
-  const chatSrc = fs.readFileSync(path.join(__dirname, "js", "chat.js"), "utf8");
+  const chatSrc = readBundledAsset(path.join(__dirname, "js", "chat.js"));
   const start = chatSrc.indexOf("const delta2FallbackCascades = new Set();");
   const end = chatSrc.indexOf("let streamWsSeq = 0;", start);
   assert.ok(start > 0 && end > start, "expected delta=2 helpers and applyStreamDelta in chat.js");
@@ -2636,7 +2637,7 @@ test("#11.2, #11.7, #11.9 & #11.11 Phase 2: lazy script loader, sw.js parity, MA
   assert.equal(b404, null, "404 /gateway/bootstrap must return null so callers gracefully fall back");
 
   // 4. nav.js loadConversations singleflight + reqSeq guard + incremental offset prefetch + saveData skip
-  const navSrc = fs.readFileSync(path.join(__dirname, "js", "nav.js"), "utf8");
+  const navSrc = readBundledAsset(path.join(__dirname, "js", "nav.js"));
   assert.match(navSrc, /function buildIncrementalStepsPrefetchUrl\(cid, existing\)/);
   assert.match(navSrc, /url \+= `&offset=\$\{encodeURIComponent\(String\(nextOffset\)\)\}`;/);
   assert.match(navSrc, /if \(isSaveDataEnabled\(\)\) return;/);
@@ -2685,8 +2686,8 @@ test("Web PWA Issue #127 regressions: action probe, search-clear patch guard, ar
   const actionsSrc = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
   const gitSrc = fs.readFileSync(path.join(__dirname, "js", "git.js"), "utf8");
   const changesSrc = fs.readFileSync(path.join(__dirname, "js", "changes.js"), "utf8");
-  const navSrc = fs.readFileSync(path.join(__dirname, "js", "nav.js"), "utf8");
-  const initSrc = fs.readFileSync(path.join(__dirname, "js", "init.js"), "utf8");
+  const navSrc = readBundledAsset(path.join(__dirname, "js", "nav.js"));
+  const initSrc = readBundledAsset(path.join(__dirname, "js", "init.js"));
   const revertSrc = fs.readFileSync(path.join(__dirname, "js", "shared", "revert_sheet.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
 
@@ -2730,7 +2731,7 @@ test("Web PWA Issue #127 regressions: action probe, search-clear patch guard, ar
 });
 
 test("Issue #128: browser subagent screenshot uses /api/v1/files/raw instead of dead /gateway/artifact-raw", () => {
-  const phase3Src = fs.readFileSync(path.join(__dirname, "js", "phase3.js"), "utf8");
+  const phase3Src = readBundledAsset(path.join(__dirname, "js", "phase3.js"));
   const swSrc = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
   assert.equal(phase3Src.includes("/gateway/artifact-raw"), false, "phase3.js must not reference non-existent /gateway/artifact-raw");
   assert.equal(swSrc.includes("/gateway/artifact-raw"), false, "sw.js must not list non-existent /gateway/artifact-raw");
@@ -2741,8 +2742,8 @@ test("Issue #128: browser subagent screenshot uses /api/v1/files/raw instead of 
 test("Quota status bar sits above sticky workbench/filter chrome and supports long-press/contextmenu quick toggles", () => {
   const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const cockpitSrc = fs.readFileSync(path.join(__dirname, "js", "cockpit.js"), "utf8");
-  const initSrc = fs.readFileSync(path.join(__dirname, "js", "init.js"), "utf8");
-  const navSrc = fs.readFileSync(path.join(__dirname, "js", "nav.js"), "utf8");
+  const initSrc = readBundledAsset(path.join(__dirname, "js", "init.js"));
+  const navSrc = readBundledAsset(path.join(__dirname, "js", "nav.js"));
 
   const quotaIdx = indexHtml.indexOf('id="quota-status-bar"');
   const stickyIdx = indexHtml.indexOf('id="conversations-sticky-header"');
@@ -2769,9 +2770,9 @@ test("Quota status bar sits above sticky workbench/filter chrome and supports lo
 });
 
 test("Translation storm prevention: Web negative backoff/in-flight coalescing, Swarm 12-item chunks, and Desktop zero-token local templates", () => {
-  const initSrc = fs.readFileSync(path.join(__dirname, "js", "init.js"), "utf8");
+  const initSrc = readBundledAsset(path.join(__dirname, "js", "init.js"));
   const swarmSrc = fs.readFileSync(path.join(__dirname, "js", "swarm.js"), "utf8");
-  const desktopAiSrc = fs.readFileSync(path.join(repoRoot, "internal/proxy/desktop_ai_assist.js"), "utf8");
+  const desktopAiSrc = readBundledAsset(path.join(repoRoot, "internal/proxy/desktop_ai_assist.js"));
 
   // 1. Web init.js: 5-min negative backoff, in-flight promise coalescing, 2800ms tail debounce
   assert.match(initSrc, /const STEP_DETAIL_CACHE_MAX = 1200;/);
@@ -2810,8 +2811,8 @@ test("Translation storm prevention: Web negative backoff/in-flight coalescing, S
 
 test("Desktop-synced message delivery strategy: hides merge-queue toggle when immediate and bypasses local queue with NEXT_INVOCATION", () => {
   const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  const initSrc = fs.readFileSync(path.join(__dirname, "js", "init.js"), "utf8");
-  const chatSrc = fs.readFileSync(path.join(__dirname, "js", "chat.js"), "utf8");
+  const initSrc = readBundledAsset(path.join(__dirname, "js", "init.js"));
+  const chatSrc = readBundledAsset(path.join(__dirname, "js", "chat.js"));
   const actionsSrc = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
 
   // 1. Settings subpage exposes primary Desktop-synced toggle above conditional merge-queue row
@@ -2992,7 +2993,7 @@ test("VOC-20261213-06: /btw lightweight model candidates & model override withou
 });
 
 test("phase3.js bindSidecarLinks narrows Swarm match to exact sidecarId and injects trusted mgy_cascade/mgy_theme", () => {
-  const phase3Src = fs.readFileSync(path.join(__dirname, "js", "phase3.js"), "utf8");
+  const phase3Src = readBundledAsset(path.join(__dirname, "js", "phase3.js"));
   const clickListeners = [];
   const swarmCalls = [];
   const openedSheets = [];

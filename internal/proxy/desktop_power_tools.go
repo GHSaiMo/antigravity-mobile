@@ -1,12 +1,14 @@
 package proxy
 
 import (
-	_ "embed"
+	"embed"
 	"strings"
 )
 
-//go:embed desktop_power_tools.js
-var desktopPowerToolsScriptRaw string
+//go:embed desktop_power_tools/*.js
+var desktopPowerToolsFS embed.FS
+
+var desktopPowerToolsScriptRaw = joinEmbeddedJSFragments(desktopPowerToolsFS, "desktop_power_tools")
 
 // desktopPowerToolsScript returns the Desktop Web Power Tools suite:
 // 1. Turn navigator pill + floating jump stepper + chapter outline drawer

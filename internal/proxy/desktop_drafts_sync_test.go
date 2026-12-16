@@ -111,7 +111,7 @@ func TestDesktopDraftsSyncJSSHA256MatchesGoHashDraftText(t *testing.T) {
 		js := `
 const fs = require("fs");
 const vm = require("vm");
-const src = fs.readFileSync("desktop_drafts_sync.js", "utf8");
+const src = fs.readdirSync("desktop_drafts_sync").filter(f => f.endsWith(".js")).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).map(f => fs.readFileSync("desktop_drafts_sync/" + f, "utf8")).join("");
 class MockStorage {
   constructor() { this._m = new Map(); }
   getItem(k) { return this._m.has(k) ? this._m.get(k) : null; }
@@ -200,7 +200,7 @@ func TestDesktopDraftsSyncBehavioralStateMachineInNode(t *testing.T) {
 const assert = require("assert");
 const fs = require("fs");
 const vm = require("vm");
-const draftsSrc = fs.readFileSync("desktop_drafts_sync.js", "utf8");
+const draftsSrc = fs.readdirSync("desktop_drafts_sync").filter(f => f.endsWith(".js")).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).map(f => fs.readFileSync("desktop_drafts_sync/" + f, "utf8")).join("");
 
 class MockStorage {
   constructor() { this._m = new Map(); }

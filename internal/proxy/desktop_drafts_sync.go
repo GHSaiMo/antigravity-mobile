@@ -1,15 +1,17 @@
 package proxy
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
 	"strings"
 
 	"antigravity-mobile/internal/i18n"
 )
 
-//go:embed desktop_drafts_sync.js
-var desktopDraftsSyncScriptRaw string
+//go:embed desktop_drafts_sync/*.js
+var desktopDraftsSyncFS embed.FS
+
+var desktopDraftsSyncScriptRaw = joinEmbeddedJSFragments(desktopDraftsSyncFS, "desktop_drafts_sync")
 
 // desktopDraftsSyncScript returns the self-contained Desktop Web Roaming Drafts sync bridge:
 // 1. Cross-device scope mapping (conv:<id>, new:home, new:project:<pid>, session:*) + "跨端草稿箱" inbox popover

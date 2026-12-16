@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -296,7 +297,7 @@ test("drafts_sync.js clears dirty draft when WS sent tombstone hash matches exac
 });
 
 test("desktop_drafts_sync.js uses exact sentTextHash matching without 4-char prefix or Block ③ headers", () => {
-  const src = fs.readFileSync(path.join(repoRoot, "internal/proxy/desktop_drafts_sync.js"), "utf8");
+  const src = readBundledAsset(path.join(repoRoot, "internal/proxy/desktop_drafts_sync.js"));
   assert.ok(src.includes("function matchesSentTombstone"), "expected matchesSentTombstone helper");
   assert.ok(src.includes("function shouldPreserveActivelyTypedDraftAgainstSent"), "expected active typing helper");
   assert.ok(src.includes("tombstone.sentTextHash"), "expected exact sentTextHash check");
@@ -504,7 +505,7 @@ test("iOS, Android, and Web side-branch insert paths remove 1600-char cap and sy
 });
 
 function extractLocalQueueManagerBlock() {
-  const chatSrc = fs.readFileSync(path.join(__dirname, "js/chat.js"), "utf8");
+  const chatSrc = readBundledAsset(path.join(__dirname, "js/chat.js"));
   const start = chatSrc.indexOf("const LocalQueueManager = {");
   const endMarker = chatSrc.indexOf("\n};", start);
   const end = endMarker > start ? endMarker + 3 : -1;

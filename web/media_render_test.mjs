@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -6,7 +7,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const mediaSource = fs.readFileSync(path.join(__dirname, "js", "media.js"), "utf8");
+const mediaSource = readBundledAsset(path.join(__dirname, "js", "media.js"));
 
 function loadMediaRuntime() {
   const ctx = {
@@ -484,10 +485,7 @@ test("KaTeX strips \\label commands and ignores unformatted shell variables", ()
 });
 
 test("Desktop Web power tools safely hooks iframe srcdoc & allow=clipboard-write without literal </script", () => {
-  const desktopSource = fs.readFileSync(
-    path.join(__dirname, "..", "internal", "proxy", "desktop_power_tools.js"),
-    "utf8"
-  );
+  const desktopSource = readBundledAsset(path.join(__dirname, "..", "internal", "proxy", "desktop_power_tools.js"));
   assert.ok(
     !desktopSource.toLowerCase().includes("</script"),
     "desktop_power_tools.js is embedded inline inside <script> in HandleDesktopIndex and must never contain literal </script"
@@ -926,7 +924,7 @@ test("lookbehind-free markdown links, emphasis, streaming $$ split, WeChat prefi
   );
 
   // 3. chat.js: LATEX_TRIGGER_RE / textLikelyContainsLatex
-  const chatSource = fs.readFileSync(path.join(__dirname, "js", "chat.js"), "utf8");
+  const chatSource = readBundledAsset(path.join(__dirname, "js", "chat.js"));
   const latexDeclMatch = chatSource.match(/const LATEX_TRIGGER_RE = [^\n]+;\n[\s\S]*?function textLikelyContainsLatex[\s\S]*?\n\}/);
   assert.ok(latexDeclMatch, "chat.js must define LATEX_TRIGGER_RE and textLikelyContainsLatex");
   const latexCtx = { RegExp, String };
@@ -1395,7 +1393,7 @@ test("#11.1 & #11.11 Phase 2: append-only streaming markdown parts, Mermaid 64-e
   // 3. Mermaid SVG 64-entry LRU cache keyed by theme + rawCode
   let mermaidRenderCalls = 0;
   let darkTheme = true;
-  const mediaSrc = fs.readFileSync(path.join(__dirname, "js", "media.js"), "utf8");
+  const mediaSrc = readBundledAsset(path.join(__dirname, "js", "media.js"));
   const makeTarget = (code) => {
     const attrs = new Map([
       ["data-processed", "false"],
@@ -1573,7 +1571,7 @@ test("findLastSafeMarkdownSplit ignores <styled-components> and <details-menu> l
 test("KaTeX assets preload in index.html before init.js, precache in sw.js with Cache-First fonts, and use LRU cache >= 1000", () => {
   const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const swJs = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
-  const mediaJs = fs.readFileSync(path.join(__dirname, "js", "media.js"), "utf8");
+  const mediaJs = readBundledAsset(path.join(__dirname, "js", "media.js"));
 
   assert.ok(
     indexHtml.includes('<link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" data-mgy-katex-css="1" />'),

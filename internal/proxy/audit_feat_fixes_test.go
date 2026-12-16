@@ -1039,11 +1039,7 @@ func TestAuditFeat_P2RegressionsAndDesktopJSContracts(t *testing.T) {
 	}
 
 	// 12. desktop_power_tools.js treats "completed" as terminal in self-update polling.
-	jsBytes, err := os.ReadFile("desktop_power_tools.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	jsSrc := string(jsBytes)
+	jsSrc := desktopPowerToolsScriptRaw
 	if !strings.Contains(jsSrc, `state === "completed" || state === "failed" || state === "error" || state === "manual_required"`) {
 		t.Fatalf("expected desktop_power_tools.js startSelfUpdatePoll to stop on state === \"completed\"")
 	}

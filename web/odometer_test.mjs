@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -94,7 +95,7 @@ test("Token History refresh cooldown is 15 seconds on Web", () => {
 });
 
 test("Odometer CSS opts in to transitions under prefers-reduced-motion: no-preference", () => {
-  const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+  const css = readBundledAsset(path.join(__dirname, "style.css"));
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{[\s\S]*?\.odometer-strip\.is-animating/);
   assert.match(css, /\.odometer-slot\.is-rolling/);
 });
@@ -300,9 +301,6 @@ test("MgyCurrency auto mode uses active language currency as primary and USD as 
   assert.equal(ctx.window.MgyCurrency.resolveSummaryPair(sampleHistory).primaryText, "¥720.00");
 
   // Desktop Power Tools also resolves auto -> localAutoCode as primary
-  const desktopSrc = fs.readFileSync(
-    path.join(__dirname, "..", "internal", "proxy", "desktop_power_tools.js"),
-    "utf8"
-  );
+  const desktopSrc = readBundledAsset(path.join(__dirname, "..", "internal", "proxy", "desktop_power_tools.js"));
   assert.match(desktopSrc, /const primaryCode = curPref === "auto" \? localAutoCode : curPref;/);
 });
