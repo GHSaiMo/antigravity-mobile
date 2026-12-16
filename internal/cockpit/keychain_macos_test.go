@@ -206,3 +206,91 @@ func TestReadMacKeychainGenericPassword_PreferJXAAndNotFound(t *testing.T) {
 		}
 	})
 }
+
+func TestDeleteMacKeychainGenericPassword_SuccessNotFoundFallbackAndLocked(t *testing.T) {
+	origExec := macKeychainExecFn
+	t.Cleanup(func() { macKeychainExecFn = origExec })
+
+	t.Run("delete_via_security_success", func(t *testing.T) {
+		var calls []string
+		macKeychainExecFn = func(_ time.Duration, _, name string, args ...string) macKeychainCmdResult {
+			calls = append(calls, name+" "+strings.Join(args, " "))
+			return macKeychainCmdResult{ExitCode: 0}
+		}
+		if err := deleteMacKeychainGenericPassword("gemini", "antigravity-unified"); err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if len(calls) != 1 || calls[0] != "/usr/bin/security delete-generic-password -s gemini -a antigravity-unified" {
+			t.Fatalf("unexpected calls: %v", calls)
+		}
+	})
+
+	t.Run("not_found_exit_44_is_idempotent", func(t *testing.T) {
+		calls := 0
+		macKeychainExecFn = func(_ time.Duration, _, _ string, _ ...string) macKeychainCmdResult {
+			calls++
+			return macKeychainCmdResult{ExitCode: 44, Stderr: []byte("item could not be found"), Err: errors.New("exit 44")}
+		}
+		if err := deleteMacKeychainGenericPassword("gemini", "antigravity-unified"); err != nil {
+			t.Fatalf("expected nil for missing item, got %v", err)
+		}
+		if calls != 1 {
+			t.Fatalf("expected 1 call without JXA fallback on exit 44, got %d", calls)
+		}
+	})
+
+	t.Run("security_failure_falls_back_to_jxa_delete", func(t *testing.T) {
+		var calls []string
+		var jxaScript string
+		macKeychainExecFn = func(_ time.Duration, stdin, name string, _ ...string) macKeychainCmdResult {
+			calls = append(calls, name)
+			if name == macKeychainSecurityBin {
+				return macKeychainCmdResult{ExitCode: 1, Stderr: []byte("security delete err"), Err: errors.New("exit 1")}
+			}
+			jxaScript = stdin
+			return macKeychainCmdResult{ExitCode: 0}
+		}
+		if err := deleteMacKeychainGenericPassword("gemini", "antigravity-unified"); err != nil {
+			t.Fatalf("expected JXA fallback to succeed, got %v", err)
+		}
+		if len(calls) != 2 || calls[0] != macKeychainSecurityBin || calls[1] != macKeychainOsascriptBin {
+			t.Fatalf("calls = %v, want [security, osascript]", calls)
+		}
+		for _, want := range []string{"SecItemDelete", "SecKeychainSetUserInteractionAllowed", "status !== 0 && status !== -25300", `"antigravity-unified"`} {
+			if !strings.Contains(jxaScript, want) {
+				t.Fatalf("JXA delete script missing %q", want)
+			}
+		}
+	})
+
+	t.Run("jxa_not_found_25300_is_idempotent", func(t *testing.T) {
+		macKeychainExecFn = func(_ time.Duration, _, name string, _ ...string) macKeychainCmdResult {
+			if name == macKeychainSecurityBin {
+				return macKeychainCmdResult{ExitCode: 1, Stderr: []byte("err"), Err: errors.New("exit 1")}
+			}
+			return macKeychainCmdResult{ExitCode: 1, Stdout: []byte("delete OSStatus -25300"), Err: errors.New("exit 1")}
+		}
+		if err := deleteMacKeychainGenericPassword("gemini", "antigravity-unified"); err != nil {
+			t.Fatalf("expected nil on -25300, got %v", err)
+		}
+	})
+
+	t.Run("locked_keychain_returns_unavailable", func(t *testing.T) {
+		macKeychainExecFn = func(_ time.Duration, _, name string, _ ...string) macKeychainCmdResult {
+			if name == macKeychainSecurityBin {
+				return macKeychainCmdResult{ExitCode: 36, Stderr: []byte("OSStatus -25308"), Err: errors.New("exit 36")}
+			}
+			t.Fatal("should not run JXA when keychain is locked")
+			return macKeychainCmdResult{}
+		}
+		if err := deleteMacKeychainGenericPassword("gemini", "antigravity-unified"); !errors.Is(err, errMacKeychainUnavailable) {
+			t.Fatalf("err = %v, want errMacKeychainUnavailable", err)
+		}
+	})
+
+	t.Run("rejects_invalid_attributes", func(t *testing.T) {
+		if err := deleteMacKeychainGenericPassword("gemini\n", "antigravity-unified"); err == nil {
+			t.Fatal("expected error for control char in service")
+		}
+	})
+}

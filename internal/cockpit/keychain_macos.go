@@ -456,3 +456,92 @@ func readMacKeychainGenericPassword(service, account string, preferJXA bool) ([]
 	}
 	return nil, false, err2
 }
+
+// buildMacKeychainDeleteScript returns a non-interactive JXA Security.framework script that
+// deletes a generic password item, treating errSecItemNotFound (-25300) as success.
+func buildMacKeychainDeleteScript(service, account string) string {
+	svcQ := macKeychainJSONQuote(service)
+	acctQ := macKeychainJSONQuote(account)
+	return strings.Join([]string{
+		"ObjC.import('Foundation');",
+		"ObjC.import('Security');",
+		"ObjC.import('stdlib');",
+		"let step = 'init';",
+		"try {",
+		"  if (typeof ObjC.bindFunction === 'function') {",
+		"    ObjC.bindFunction('SecKeychainSetUserInteractionAllowed', ['int', ['bool']]);",
+		"    ObjC.bindFunction('SecItemDelete', ['int', ['id']]);",
+		"    ObjC.bindFunction('SecCopyErrorMessageString', ['id', ['int', 'void*']]);",
+		"  }",
+		"  if (typeof $.SecKeychainSetUserInteractionAllowed === 'function') $.SecKeychainSetUserInteractionAllowed(false);",
+		"  const isRef = v => Boolean(v) && (Object.prototype.toString.call(v) === '[object Ref]' || String(v) === '[object Ref]');",
+		"  const toObj = v => (isRef(v) && typeof ObjC.castRefToObject === 'function' ? ObjC.castRefToObject(v) : v);",
+		"  const service = $(" + svcQ + ");",
+		"  const account = $(" + acctQ + ");",
+		"  const kClass = toObj($.kSecClass) || $('class');",
+		"  const kGenp = toObj($.kSecClassGenericPassword) || $('genp');",
+		"  const kSvc = toObj($.kSecAttrService) || $('svce');",
+		"  const kAcct = toObj($.kSecAttrAccount) || $('acct');",
+		"  const query = $.NSMutableDictionary.alloc.init;",
+		"  query.setObjectForKey(kGenp, kClass);",
+		"  query.setObjectForKey(service, kSvc);",
+		"  query.setObjectForKey(account, kAcct);",
+		"  step = 'delete';",
+		"  const status = $.SecItemDelete(query);",
+		"  if (status !== 0 && status !== -25300) {",
+		"    const errRef = typeof $.SecCopyErrorMessageString === 'function' ? $.SecCopyErrorMessageString(status, null) : null;",
+		"    const errObj = errRef ? toObj(errRef) : null;",
+		"    const msg = errObj ? (typeof ObjC.unwrap === 'function' ? ObjC.unwrap(errObj) : String(errObj)) : '';",
+		"    console.log(step + ' OSStatus ' + status + (msg ? ': ' + msg : ''));",
+		"    $.exit(1);",
+		"  }",
+		"} catch (e) {",
+		"  console.log(step + ' exception: ' + e);",
+		"  $.exit(1);",
+		"}",
+	}, "\n") + "\n"
+}
+
+// deleteMacKeychainGenericPassword removes a generic password item from the macOS Login Keychain.
+// Missing items (exit 44 / OSStatus -25300) are treated as success so cleanup is idempotent.
+func deleteMacKeychainGenericPassword(service, account string) error {
+	if !isMacKeychainSafeAttr(service) || !isMacKeychainSafeAttr(account) {
+		return fmt.Errorf("invalid macOS keychain service or account attribute")
+	}
+
+	res := macKeychainExecFn(macKeychainCmdTimeout, "", macKeychainSecurityBin, "delete-generic-password", "-s", service, "-a", account)
+	if (res.Err == nil && res.ExitCode == 0) || res.ExitCode == 44 {
+		return nil
+	}
+	if isMacKeychainLockedOutput(res.Stdout, res.Stderr) {
+		return errMacKeychainUnavailable
+	}
+
+	script := buildMacKeychainDeleteScript(service, account)
+	jxaRes := macKeychainExecFn(macKeychainCmdTimeout, script, macKeychainOsascriptBin, "-l", "JavaScript")
+	if jxaRes.Err == nil && jxaRes.ExitCode == 0 {
+		return nil
+	}
+	if isMacKeychainLockedOutput(jxaRes.Stdout, jxaRes.Stderr) {
+		return errMacKeychainUnavailable
+	}
+	jxaCombined := strings.TrimSpace(string(jxaRes.Stderr) + " " + string(jxaRes.Stdout))
+	if strings.Contains(jxaCombined, "-25300") {
+		return nil
+	}
+
+	secDetail := strings.TrimSpace(string(res.Stderr))
+	if secDetail == "" {
+		secDetail = strings.TrimSpace(string(res.Stdout))
+	}
+	if jxaCombined != "" {
+		if secDetail != "" {
+			return fmt.Errorf("security delete-generic-password (%s) and osascript keychain delete: %s", secDetail, jxaCombined)
+		}
+		return fmt.Errorf("osascript keychain delete: %s", jxaCombined)
+	}
+	if jxaRes.Err != nil {
+		return fmt.Errorf("osascript keychain delete: %w", jxaRes.Err)
+	}
+	return fmt.Errorf("osascript keychain delete failed (exit %d)", jxaRes.ExitCode)
+}

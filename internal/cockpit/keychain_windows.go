@@ -32,10 +32,11 @@ type winCredentialW struct {
 }
 
 var (
-	modAdvapi32    = syscall.NewLazyDLL("advapi32.dll")
-	procCredReadW  = modAdvapi32.NewProc("CredReadW")
-	procCredWriteW = modAdvapi32.NewProc("CredWriteW")
-	procCredFree   = modAdvapi32.NewProc("CredFree")
+	modAdvapi32     = syscall.NewLazyDLL("advapi32.dll")
+	procCredReadW   = modAdvapi32.NewProc("CredReadW")
+	procCredWriteW  = modAdvapi32.NewProc("CredWriteW")
+	procCredDeleteW = modAdvapi32.NewProc("CredDeleteW")
+	procCredFree    = modAdvapi32.NewProc("CredFree")
 )
 
 func readWindowsGenericCredential(target string) ([]byte, bool, error) {
@@ -116,4 +117,27 @@ func writeWindowsGenericCredentialBytes(target, user string, blob []byte) error 
 
 func writeWindowsGenericCredential(target, user, secret string) error {
 	return writeWindowsGenericCredentialBytes(target, user, []byte(secret))
+}
+
+func deleteWindowsGenericCredential(target string) error {
+	targetPtr, err := syscall.UTF16PtrFromString(target)
+	if err != nil {
+		return err
+	}
+	r1, _, e1 := procCredDeleteW.Call(
+		uintptr(unsafe.Pointer(targetPtr)),
+		uintptr(credTypeGeneric),
+		0,
+	)
+	runtime.KeepAlive(targetPtr)
+	if r1 == 0 {
+		if e1 == winErrNotFound {
+			return nil
+		}
+		if e1 != nil && e1 != syscall.Errno(0) {
+			return fmt.Errorf("CredDeleteW failed: %w", e1)
+		}
+		return fmt.Errorf("CredDeleteW returned 0")
+	}
+	return nil
 }

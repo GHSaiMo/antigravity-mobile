@@ -258,8 +258,14 @@ func switchAccountViaPowerTools(accountID string) error {
 
 	// 4. Align desktop / CLI helper files and Power Tools accounts.json state.
 	clearWindowsCredentialUserScope()
+	if !targetMeta.Unified {
+		if err := clearAntigravityUnifiedSessionFiles(); err != nil {
+			slog.Warn("[PowerTools] failed to clear unified session files", "err", err)
+		}
+	}
 	if targetMeta.OAuth != nil && targetMeta.OAuth.AccessToken != "" {
 		oauthCopy := *targetMeta.OAuth
+		oauthCopy.Unified = targetMeta.Unified
 		if oauthCopy.Email == "" {
 			oauthCopy.Email = strings.ToLower(strings.TrimSpace(target.Email))
 		}

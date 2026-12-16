@@ -830,3 +830,231 @@ func TestAntigravityOAuthTargetPathsStrictProfilePinning(t *testing.T) {
 		t.Fatalf("antigravityOAuthTargetPaths() = %v, want [%q]", got, want)
 	}
 }
+
+func TestWriteGeminiKeychainOAuthForOS_ClearsUnifiedSlotAndFlags(t *testing.T) {
+	seedUnifiedArtifacts := func(t *testing.T) (tmp string, paths []string) {
+		t.Helper()
+		tmp = t.TempDir()
+		t.Setenv("HOME", tmp)
+		t.Setenv("USERPROFILE", tmp)
+		t.Setenv("MGY_PROFILE", "")
+		t.Setenv("MULTIGRAVITY_PROFILE", "")
+		t.Setenv("MGY_STRICT_DATA_DIR", "")
+		t.Setenv("MULTIGRAVITY_STRICT_DATA_DIR", "")
+		t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+		t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
+		t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+
+		geminiDir := filepath.Join(tmp, ".gemini")
+		agDir := filepath.Join(geminiDir, "antigravity")
+		if err := os.MkdirAll(agDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		paths = []string{
+			filepath.Join(geminiDir, "antigravity-unified-session"),
+			filepath.Join(geminiDir, "jetski-standalone-oauth-token-unified"),
+			filepath.Join(geminiDir, "jetski-standalone-oauth-token-unified-session"),
+			filepath.Join(agDir, "antigravity-oauth-token-unified"),
+			filepath.Join(agDir, "antigravity-oauth-token-unified-session"),
+		}
+		for _, p := range paths {
+			if err := os.WriteFile(p, []byte("stale-unified"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return tmp, paths
+	}
+
+	tok := &parsedOAuth{
+		AccessToken:  "ya29.switch-target",
+		RefreshToken: "1//switch-refresh",
+		Email:        "target@example.com",
+		Expiry:       time.Now().Add(45 * time.Minute),
+	}
+
+	t.Run("windows_writes_legacy_deletes_unified_and_clears_flags", func(t *testing.T) {
+		_, unifiedFiles := seedUnifiedArtifacts(t)
+		origWrite := winCredWriteFn
+		origDelete := winCredDeleteFn
+		t.Cleanup(func() {
+			winCredWriteFn = origWrite
+			winCredDeleteFn = origDelete
+		})
+
+		var wroteTarget, wroteUser string
+		var wroteBlob []byte
+		var deletedTargets []string
+		winCredWriteFn = func(target, user string, blob []byte) error {
+			wroteTarget = target
+			wroteUser = user
+			wroteBlob = append([]byte(nil), blob...)
+			return nil
+		}
+		winCredDeleteFn = func(target string) error {
+			deletedTargets = append(deletedTargets, target)
+			return nil
+		}
+
+		if err := writeGeminiKeychainOAuthForOS("windows", tok); err != nil {
+			t.Fatalf("writeGeminiKeychainOAuthForOS(windows) failed: %v", err)
+		}
+		if wroteTarget != "gemini:antigravity" || wroteUser != "antigravity" {
+			t.Fatalf("wrote target/user = (%q, %q), want (gemini:antigravity, antigravity)", wroteTarget, wroteUser)
+		}
+		if !strings.HasPrefix(string(wroteBlob), "go-keyring-base64:") || len(wroteBlob) > windowsCredMaxBlobSize {
+			t.Fatalf("unexpected windows credential blob len=%d", len(wroteBlob))
+		}
+		if len(deletedTargets) != 1 || deletedTargets[0] != "gemini:antigravity-unified" {
+			t.Fatalf("deletedTargets = %v, want [gemini:antigravity-unified]", deletedTargets)
+		}
+		for _, p := range unifiedFiles {
+			if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("expected stale unified file %s to be removed, stat err=%v", p, err)
+			}
+		}
+	})
+
+	t.Run("darwin_writes_legacy_deletes_unified_and_clears_flags", func(t *testing.T) {
+		_, unifiedFiles := seedUnifiedArtifacts(t)
+		origExec := macKeychainExecFn
+		t.Cleanup(func() { macKeychainExecFn = origExec })
+
+		var sawWriteLegacy, sawDeleteUnified bool
+		macKeychainExecFn = func(_ time.Duration, stdin, name string, args ...string) macKeychainCmdResult {
+			if name == macKeychainSecurityBin && len(args) == 1 && args[0] == "-i" && strings.Contains(stdin, `-s "gemini" -a "antigravity"`) {
+				sawWriteLegacy = true
+				return macKeychainCmdResult{ExitCode: 0}
+			}
+			if name == macKeychainSecurityBin && strings.Join(args, " ") == "delete-generic-password -s gemini -a antigravity-unified" {
+				sawDeleteUnified = true
+				return macKeychainCmdResult{ExitCode: 0}
+			}
+			t.Fatalf("unexpected macOS keychain command: %s %v stdin=%q", name, args, stdin)
+			return macKeychainCmdResult{ExitCode: 1}
+		}
+
+		if err := writeGeminiKeychainOAuthForOS("darwin", tok); err != nil {
+			t.Fatalf("writeGeminiKeychainOAuthForOS(darwin) failed: %v", err)
+		}
+		if !sawWriteLegacy || !sawDeleteUnified {
+			t.Fatalf("sawWriteLegacy=%v sawDeleteUnified=%v, want both true", sawWriteLegacy, sawDeleteUnified)
+		}
+		for _, p := range unifiedFiles {
+			if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("expected stale unified file %s to be removed, stat err=%v", p, err)
+			}
+		}
+	})
+
+	t.Run("linux_writes_secret_tool_clears_unified_and_flags", func(t *testing.T) {
+		_, unifiedFiles := seedUnifiedArtifacts(t)
+		origLook := linuxSecretToolLookFn
+		origExec := linuxSecretToolExecFn
+		t.Cleanup(func() {
+			linuxSecretToolLookFn = origLook
+			linuxSecretToolExecFn = origExec
+		})
+
+		linuxSecretToolLookFn = func(file string) (string, error) {
+			if file == "secret-tool" {
+				return "/usr/bin/secret-tool", nil
+			}
+			return "", errors.New("not found")
+		}
+		var calls []string
+		linuxSecretToolExecFn = func(_ time.Duration, _, name string, args ...string) macKeychainCmdResult {
+			calls = append(calls, name+" "+strings.Join(args, " "))
+			return macKeychainCmdResult{ExitCode: 0}
+		}
+
+		if err := writeGeminiKeychainOAuthForOS("linux", tok); err != nil {
+			t.Fatalf("writeGeminiKeychainOAuthForOS(linux) failed: %v", err)
+		}
+		joined := strings.Join(calls, "\n")
+		if !strings.Contains(joined, "secret-tool store") ||
+			!strings.Contains(joined, "secret-tool clear service gemini username antigravity-unified") ||
+			!strings.Contains(joined, "secret-tool clear service gemini account antigravity-unified") {
+			t.Fatalf("unexpected secret-tool calls:\n%s", joined)
+		}
+		for _, p := range unifiedFiles {
+			if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("expected stale unified file %s to be removed, stat err=%v", p, err)
+			}
+		}
+	})
+
+	t.Run("skips_symlink_unified_flag_without_deleting_target", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("HOME", tmp)
+		t.Setenv("USERPROFILE", tmp)
+		geminiDir := filepath.Join(tmp, ".gemini")
+		if err := os.MkdirAll(geminiDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		outsideTarget := filepath.Join(tmp, "keep-me.txt")
+		if err := os.WriteFile(outsideTarget, []byte("precious"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		flagLink := filepath.Join(geminiDir, "antigravity-unified-session")
+		if err := os.Symlink(outsideTarget, flagLink); err != nil {
+			t.Skipf("symlink unsupported: %v", err)
+		}
+
+		if err := clearAntigravityUnifiedSessionFiles(); err != nil {
+			t.Fatalf("clearAntigravityUnifiedSessionFiles failed: %v", err)
+		}
+		if raw, err := os.ReadFile(outsideTarget); err != nil || string(raw) != "precious" {
+			t.Fatalf("symlink target was modified or deleted: err=%v body=%q", err, string(raw))
+		}
+	})
+}
+
+func TestWriteJetskiOAuthFile_UnifiedWritesUnifiedSlotFiles(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	t.Setenv("MGY_PROFILE", "")
+	t.Setenv("MULTIGRAVITY_PROFILE", "")
+	t.Setenv("MGY_STRICT_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_STRICT_DATA_DIR", "")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+
+	agDir := filepath.Join(tmp, ".gemini", "antigravity")
+	if err := os.MkdirAll(agDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	tok := &parsedOAuth{
+		AccessToken:  "ya29.unified-access",
+		RefreshToken: "1//unified-refresh",
+		Email:        "unified@example.com",
+		Expiry:       time.Now().Add(45 * time.Minute),
+		Unified:      true,
+	}
+	if err := writeJetskiOAuthFile(tok); err != nil {
+		t.Fatalf("writeJetskiOAuthFile(unified) failed: %v", err)
+	}
+
+	for _, p := range []string{
+		filepath.Join(tmp, ".gemini", "jetski-standalone-oauth-token-unified"),
+		filepath.Join(agDir, "antigravity-oauth-token-unified"),
+	} {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatalf("expected unified token file %s: %v", p, err)
+		}
+		if !strings.Contains(string(raw), `"unified":true`) || !strings.Contains(string(raw), `"unified@example.com"`) {
+			t.Fatalf("unexpected unified token payload in %s: %s", p, string(raw))
+		}
+	}
+	for _, flag := range []string{
+		filepath.Join(tmp, ".gemini", "jetski-standalone-oauth-token-unified-session"),
+		filepath.Join(agDir, "antigravity-oauth-token-unified-session"),
+	} {
+		if _, err := os.Stat(flag); err != nil {
+			t.Fatalf("expected unified session flag %s: %v", flag, err)
+		}
+	}
+}

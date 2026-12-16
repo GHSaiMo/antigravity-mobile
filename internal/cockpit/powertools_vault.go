@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -16,15 +15,17 @@ import (
 )
 
 const (
-	powerToolsActiveService    = "gemini"
-	powerToolsActiveAccount    = "antigravity"
-	powerToolsActiveWinTarget  = "gemini:antigravity"
-	powerToolsVaultService     = "agy-powertools-account"
-	powerToolsWinVaultPrefix   = "agy-powertools:account:"
-	powerToolsGoKeyringPrefix  = "go-keyring-base64:"
-	powerToolsMaxUnwrapDepth   = 2
-	powerToolsSecretToolLabel  = "Agy Powertools"
-	powerToolsSecretToolTimout = 8 * time.Second
+	powerToolsActiveService          = geminiKeyringService
+	powerToolsActiveAccount          = geminiLegacyKeyringAccount
+	powerToolsActiveUnifiedAccount   = geminiUnifiedKeyringAccount
+	powerToolsActiveWinTarget        = geminiLegacyWinCredTarget
+	powerToolsActiveUnifiedWinTarget = geminiUnifiedWinCredTarget
+	powerToolsVaultService           = "agy-powertools-account"
+	powerToolsWinVaultPrefix         = "agy-powertools:account:"
+	powerToolsGoKeyringPrefix        = "go-keyring-base64:"
+	powerToolsMaxUnwrapDepth         = 2
+	powerToolsSecretToolLabel        = "Agy Powertools"
+	powerToolsSecretToolTimout       = 8 * time.Second
 )
 
 // powerToolsVault abstracts OS credential storage (macOS Keychain, Windows Credential Manager,
@@ -76,6 +77,7 @@ type powerToolsCredentialMeta struct {
 	EmailConflict bool
 	Hash          string
 	RefreshHash   string
+	Unified       bool
 	OAuth         *parsedOAuth
 }
 
@@ -225,6 +227,7 @@ func extractPowerToolsCredentialMetaDepth(raw []byte, depth int, outerEmail stri
 	}
 
 	refreshHash := powerToolsRefreshHash(refreshToken)
+	unified, _ := parsed["unified"].(bool)
 
 	var oauth *parsedOAuth
 	if strings.TrimSpace(accessToken) != "" || strings.TrimSpace(refreshToken) != "" {
@@ -251,6 +254,7 @@ func extractPowerToolsCredentialMetaDepth(raw []byte, depth int, outerEmail stri
 			Email:        email,
 			Expiry:       exp,
 			ExpiresIn:    expiresIn,
+			Unified:      unified,
 		}
 	}
 
@@ -264,6 +268,9 @@ func extractPowerToolsCredentialMetaDepth(raw []byte, depth int, outerEmail stri
 			nested := extractPowerToolsCredentialMetaDepth(innerBytes, depth+1, nextOuter)
 			if nested.EmailConflict {
 				emailConflict = true
+			}
+			if nested.Unified {
+				unified = true
 			}
 			if email == "" && nested.Email != "" {
 				email = nested.Email
@@ -282,27 +289,43 @@ func extractPowerToolsCredentialMetaDepth(raw []byte, depth int, outerEmail stri
 		return powerToolsCredentialMeta{
 			EmailConflict: true,
 			RefreshHash:   refreshHash,
+			Unified:       unified,
 		}
 	}
-	if oauth != nil && oauth.Email == "" && email != "" {
-		oauth.Email = email
+	if oauth != nil {
+		if oauth.Email == "" && email != "" {
+			oauth.Email = email
+		}
+		if unified {
+			oauth.Unified = true
+		}
 	}
 	return powerToolsCredentialMeta{
 		Email:       email,
 		EmailSource: emailSource,
 		RefreshHash: refreshHash,
+		Unified:     unified,
 		OAuth:       oauth,
 	}
 }
 
-type osPowerToolsVault struct{}
+type osPowerToolsVault struct {
+	goos string
+}
 
-func (osPowerToolsVault) Supported() bool {
-	switch runtime.GOOS {
+func (v osPowerToolsVault) effectiveGOOS() string {
+	if v.goos != "" {
+		return v.goos
+	}
+	return runtime.GOOS
+}
+
+func (v osPowerToolsVault) Supported() bool {
+	switch v.effectiveGOOS() {
 	case "darwin", "windows":
 		return true
 	case "linux":
-		if _, err := exec.LookPath("secret-tool"); err != nil {
+		if _, err := linuxSecretToolLookFn("secret-tool"); err != nil {
 			return false
 		}
 		return strings.TrimSpace(os.Getenv("DBUS_SESSION_BUS_ADDRESS")) != "" ||
@@ -313,53 +336,120 @@ func (osPowerToolsVault) Supported() bool {
 	}
 }
 
-func (osPowerToolsVault) ReadActive() ([]byte, bool, error) {
-	switch runtime.GOOS {
+func (v osPowerToolsVault) readActiveSlot(unified bool) ([]byte, bool, error) {
+	account := powerToolsActiveAccount
+	winTarget := powerToolsActiveWinTarget
+	if unified {
+		account = powerToolsActiveUnifiedAccount
+		winTarget = powerToolsActiveUnifiedWinTarget
+	}
+	switch v.effectiveGOOS() {
 	case "darwin":
-		return readMacKeychainGenericPassword(powerToolsActiveService, powerToolsActiveAccount, false)
+		return readMacKeychainGenericPassword(powerToolsActiveService, account, false)
 	case "windows":
-		return readWindowsGenericCredential(powerToolsActiveWinTarget)
+		return winCredReadFn(winTarget)
 	case "linux":
-		return readLinuxSecretTool(powerToolsActiveService, powerToolsActiveAccount)
+		return readLinuxSecretTool(powerToolsActiveService, account)
 	default:
-		return nil, false, fmt.Errorf("powertools credential vault unsupported on %s", runtime.GOOS)
+		return nil, false, fmt.Errorf("powertools credential vault unsupported on %s", v.effectiveGOOS())
 	}
 }
 
-func (osPowerToolsVault) WriteActive(data []byte) error {
+func (v osPowerToolsVault) writeActiveSlot(unified bool, data []byte) error {
+	account := powerToolsActiveAccount
+	winTarget := powerToolsActiveWinTarget
+	if unified {
+		account = powerToolsActiveUnifiedAccount
+		winTarget = powerToolsActiveUnifiedWinTarget
+	}
+	switch v.effectiveGOOS() {
+	case "darwin":
+		return writeMacKeychainGenericPassword(powerToolsActiveService, account, string(data))
+	case "windows":
+		return winCredWriteFn(winTarget, account, data)
+	case "linux":
+		return writeLinuxSecretTool(powerToolsActiveService, account, data)
+	default:
+		return fmt.Errorf("powertools credential vault unsupported on %s", v.effectiveGOOS())
+	}
+}
+
+func (v osPowerToolsVault) deleteActiveSlot(unified bool) error {
+	account := powerToolsActiveAccount
+	winTarget := powerToolsActiveWinTarget
+	if unified {
+		account = powerToolsActiveUnifiedAccount
+		winTarget = powerToolsActiveUnifiedWinTarget
+	}
+	switch v.effectiveGOOS() {
+	case "darwin":
+		return deleteMacKeychainGenericPassword(powerToolsActiveService, account)
+	case "windows":
+		return winCredDeleteFn(winTarget)
+	case "linux":
+		return deleteLinuxSecretTool(powerToolsActiveService, account)
+	default:
+		return fmt.Errorf("powertools credential vault unsupported on %s", v.effectiveGOOS())
+	}
+}
+
+func (v osPowerToolsVault) ReadActive() ([]byte, bool, error) {
+	if isAntigravityUnifiedSessionActive() {
+		data, exists, err := v.readActiveSlot(true)
+		if err != nil || exists {
+			return data, exists, err
+		}
+	}
+	return v.readActiveSlot(false)
+}
+
+func (v osPowerToolsVault) WriteActive(data []byte) error {
 	if len(data) == 0 {
 		return errors.New("empty credential payload")
 	}
-	switch runtime.GOOS {
-	case "darwin":
-		return writeMacKeychainGenericPassword(powerToolsActiveService, powerToolsActiveAccount, string(data))
-	case "windows":
-		return writeWindowsGenericCredentialBytes(powerToolsActiveWinTarget, powerToolsActiveAccount, data)
-	case "linux":
-		return writeLinuxSecretTool(powerToolsActiveService, powerToolsActiveAccount, data)
-	default:
-		return fmt.Errorf("powertools credential vault unsupported on %s", runtime.GOOS)
+	meta := extractPowerToolsCredentialMeta(data)
+	if meta.Unified {
+		if err := v.writeActiveSlot(true, data); err != nil {
+			return err
+		}
+		if flagPath := antigravityUnifiedSessionFlagPath(); flagPath != "" {
+			if err := markAntigravityUnifiedSessionFlag(flagPath); err != nil {
+				_ = v.deleteActiveSlot(true)
+				return fmt.Errorf("mark unified session flag: %w", err)
+			}
+		}
+		return nil
 	}
+	if err := v.writeActiveSlot(false, data); err != nil {
+		return err
+	}
+	if err := v.deleteActiveSlot(true); err != nil {
+		return fmt.Errorf("clear unified active credential: %w", err)
+	}
+	if err := clearAntigravityUnifiedSessionFiles(); err != nil {
+		return fmt.Errorf("clear unified session flag: %w", err)
+	}
+	return nil
 }
 
-func (osPowerToolsVault) ReadSaved(accountID string) ([]byte, bool, error) {
+func (v osPowerToolsVault) ReadSaved(accountID string) ([]byte, bool, error) {
 	accountID = strings.TrimSpace(accountID)
 	if !isPowerToolsValidAccountID(accountID) {
 		return nil, false, errors.New("invalid powertools account id")
 	}
-	switch runtime.GOOS {
+	switch v.effectiveGOOS() {
 	case "darwin":
 		return readMacKeychainGenericPassword(powerToolsVaultService, accountID, true)
 	case "windows":
-		return readWindowsGenericCredential(powerToolsWinVaultPrefix + accountID)
+		return winCredReadFn(powerToolsWinVaultPrefix + accountID)
 	case "linux":
 		return readLinuxSecretTool(powerToolsVaultService, accountID)
 	default:
-		return nil, false, fmt.Errorf("powertools credential vault unsupported on %s", runtime.GOOS)
+		return nil, false, fmt.Errorf("powertools credential vault unsupported on %s", v.effectiveGOOS())
 	}
 }
 
-func (osPowerToolsVault) WriteSaved(accountID string, data []byte) error {
+func (v osPowerToolsVault) WriteSaved(accountID string, data []byte) error {
 	accountID = strings.TrimSpace(accountID)
 	if !isPowerToolsValidAccountID(accountID) {
 		return errors.New("invalid powertools account id")
@@ -367,22 +457,22 @@ func (osPowerToolsVault) WriteSaved(accountID string, data []byte) error {
 	if len(data) == 0 {
 		return errors.New("empty credential payload")
 	}
-	switch runtime.GOOS {
+	switch v.effectiveGOOS() {
 	case "darwin":
 		return writeMacKeychainGenericPassword(powerToolsVaultService, accountID, string(data))
 	case "windows":
-		return writeWindowsGenericCredentialBytes(powerToolsWinVaultPrefix+accountID, powerToolsActiveAccount, data)
+		return winCredWriteFn(powerToolsWinVaultPrefix+accountID, powerToolsActiveAccount, data)
 	case "linux":
 		return writeLinuxSecretTool(powerToolsVaultService, accountID, data)
 	default:
-		return fmt.Errorf("powertools credential vault unsupported on %s", runtime.GOOS)
+		return fmt.Errorf("powertools credential vault unsupported on %s", v.effectiveGOOS())
 	}
 }
 
 var linuxSecretToolExecFn = runMacKeychainCmd
 
 func readLinuxSecretTool(service, username string) ([]byte, bool, error) {
-	if _, err := exec.LookPath("secret-tool"); err != nil {
+	if _, err := linuxSecretToolLookFn("secret-tool"); err != nil {
 		return nil, false, fmt.Errorf("secret-tool not installed: %w", err)
 	}
 	res := linuxSecretToolExecFn(powerToolsSecretToolTimout, "", "secret-tool", "lookup", "service", service, "username", username)
@@ -405,7 +495,7 @@ func readLinuxSecretTool(service, username string) ([]byte, bool, error) {
 }
 
 func writeLinuxSecretTool(service, username string, data []byte) error {
-	if _, err := exec.LookPath("secret-tool"); err != nil {
+	if _, err := linuxSecretToolLookFn("secret-tool"); err != nil {
 		return fmt.Errorf("secret-tool not installed: %w", err)
 	}
 	res := linuxSecretToolExecFn(
@@ -428,6 +518,34 @@ func writeLinuxSecretTool(service, username string, data []byte) error {
 		return fmt.Errorf("secret-tool store failed: %w", res.Err)
 	}
 	return fmt.Errorf("secret-tool store failed (exit %d)", res.ExitCode)
+}
+
+func deleteLinuxSecretTool(service, username string) error {
+	if _, err := linuxSecretToolLookFn("secret-tool"); err != nil {
+		return fmt.Errorf("secret-tool not installed: %w", err)
+	}
+	res := linuxSecretToolExecFn(
+		powerToolsSecretToolTimout,
+		"",
+		"secret-tool",
+		"clear",
+		"service", service,
+		"username", username,
+	)
+	if res.Err == nil && res.ExitCode == 0 {
+		return nil
+	}
+	stderr := strings.TrimSpace(string(res.Stderr))
+	if res.ExitCode == 1 && stderr == "" {
+		return nil
+	}
+	if stderr != "" {
+		return fmt.Errorf("secret-tool clear failed: %s", stderr)
+	}
+	if res.Err != nil {
+		return fmt.Errorf("secret-tool clear failed: %w", res.Err)
+	}
+	return fmt.Errorf("secret-tool clear failed (exit %d)", res.ExitCode)
 }
 
 // clearWindowsCredentialUserScope removes <userData>/credential-user-scope on Windows when it is

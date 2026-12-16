@@ -590,3 +590,197 @@ func TestSwitchAccountViaPowerTools_PendingSwitchAndChimeraGuards(t *testing.T) 
 		t.Fatalf("expected 0 quit calls on credHash mismatch, got %d", quitCalls)
 	}
 }
+
+func makeTestUnifiedGoKeyringBlob(t *testing.T, email, accessToken, refreshToken string) []byte {
+	t.Helper()
+	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256"}`))
+	pay := base64.RawURLEncoding.EncodeToString([]byte(`{"email":"` + email + `","exp":2000000000}`))
+	env := map[string]any{
+		"auth_method":    "consumer",
+		"unified":        true,
+		"id_token_email": email,
+		"id_token":       hdr + "." + pay + ".sig",
+		"token": map[string]any{
+			"access_token":  accessToken,
+			"token_type":    "Bearer",
+			"refresh_token": refreshToken,
+			"expiry":        "2033-05-18T03:33:20Z",
+			"expires_in":    3500,
+		},
+	}
+	raw, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []byte(powerToolsGoKeyringPrefix + base64.StdEncoding.EncodeToString(raw))
+}
+
+func TestPowerToolsCredentialMeta_DetectsUnifiedFlag(t *testing.T) {
+	legacyBlob := makeTestGoKeyringBlob(t, "legacy@example.com", "ya29.legacy", "1//legacy", "legacy@example.com")
+	if meta := extractPowerToolsCredentialMeta(legacyBlob); meta.Unified || (meta.OAuth != nil && meta.OAuth.Unified) {
+		t.Fatalf("expected legacy blob Unified=false, got %+v", meta)
+	}
+
+	unifiedBlob := makeTestUnifiedGoKeyringBlob(t, "unified@example.com", "ya29.uni", "1//uni")
+	meta := extractPowerToolsCredentialMeta(unifiedBlob)
+	if !meta.Unified || meta.OAuth == nil || !meta.OAuth.Unified || meta.Email != "unified@example.com" {
+		t.Fatalf("expected unified blob Unified=true, got %+v", meta)
+	}
+}
+
+func TestOSPowerToolsVault_DualSlotWindowsRouting(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	t.Setenv("USERPROFILE", tmpDir)
+	t.Setenv("MGY_PROFILE", "")
+	t.Setenv("MULTIGRAVITY_PROFILE", "")
+	t.Setenv("MGY_STRICT_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_STRICT_DATA_DIR", "")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+
+	origRead := winCredReadFn
+	origWrite := winCredWriteFn
+	origDelete := winCredDeleteFn
+	t.Cleanup(func() {
+		winCredReadFn = origRead
+		winCredWriteFn = origWrite
+		winCredDeleteFn = origDelete
+	})
+
+	store := map[string][]byte{}
+	winCredReadFn = func(target string) ([]byte, bool, error) {
+		b, ok := store[target]
+		if !ok {
+			return nil, false, nil
+		}
+		return append([]byte(nil), b...), true, nil
+	}
+	winCredWriteFn = func(target, _ string, blob []byte) error {
+		store[target] = append([]byte(nil), blob...)
+		return nil
+	}
+	winCredDeleteFn = func(target string) error {
+		delete(store, target)
+		return nil
+	}
+
+	aliceUnified := makeTestUnifiedGoKeyringBlob(t, "alice@example.com", "ya29.alice-uni", "1//alice-uni")
+	staleLegacy := makeTestGoKeyringBlob(t, "stale@example.com", "ya29.stale", "1//stale", "stale@example.com")
+	bobLegacy := makeTestGoKeyringBlob(t, "bob@example.com", "ya29.bob", "1//bob", "bob@example.com")
+
+	flagPath := filepath.Join(tmpDir, ".gemini", "antigravity-unified-session")
+	if err := os.MkdirAll(filepath.Dir(flagPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(flagPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store["gemini:antigravity-unified"] = aliceUnified
+	store["gemini:antigravity"] = staleLegacy
+
+	vault := osPowerToolsVault{goos: "windows"}
+
+	// 1. With unified session flag present, ReadActive must read gemini:antigravity-unified.
+	got, ok, err := vault.ReadActive()
+	if err != nil || !ok || string(got) != string(aliceUnified) {
+		t.Fatalf("ReadActive (unified active) = (%q, %v, %v), want aliceUnified", string(got), ok, err)
+	}
+
+	// 2. Writing a legacy blob must write gemini:antigravity, delete gemini:antigravity-unified, and remove the flag.
+	if err := vault.WriteActive(bobLegacy); err != nil {
+		t.Fatalf("WriteActive(bobLegacy) failed: %v", err)
+	}
+	if string(store["gemini:antigravity"]) != string(bobLegacy) {
+		t.Fatal("expected gemini:antigravity to hold bobLegacy")
+	}
+	if _, exists := store["gemini:antigravity-unified"]; exists {
+		t.Fatal("expected gemini:antigravity-unified to be deleted when writing legacy credential")
+	}
+	if _, err := os.Lstat(flagPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected unified flag file to be removed, stat err=%v", err)
+	}
+	got, ok, err = vault.ReadActive()
+	if err != nil || !ok || string(got) != string(bobLegacy) {
+		t.Fatalf("ReadActive after legacy write = (%q, %v, %v), want bobLegacy", string(got), ok, err)
+	}
+
+	// 3. Writing a unified blob must write gemini:antigravity-unified and recreate the unified session flag.
+	if err := vault.WriteActive(aliceUnified); err != nil {
+		t.Fatalf("WriteActive(aliceUnified) failed: %v", err)
+	}
+	if string(store["gemini:antigravity-unified"]) != string(aliceUnified) {
+		t.Fatal("expected gemini:antigravity-unified to hold aliceUnified")
+	}
+	if _, err := os.Stat(flagPath); err != nil {
+		t.Fatalf("expected unified flag file to be recreated, stat err=%v", err)
+	}
+	got, ok, err = vault.ReadActive()
+	if err != nil || !ok || string(got) != string(aliceUnified) {
+		t.Fatalf("ReadActive after unified write = (%q, %v, %v), want aliceUnified", string(got), ok, err)
+	}
+}
+
+func TestSwitchAccountViaPowerTools_ClearsStaleUnifiedFlagOnLegacySwitch(t *testing.T) {
+	tmpDir, _, ptDir := setupIsolatedBackendEnv(t)
+	t.Setenv("MGY_ACCOUNT_BACKEND", "powertools")
+
+	origQuit := quitAntigravityBeforeSwitch
+	origLaunch := launchAntigravityFn
+	origWait := waitLiveUserEmailFn
+	origDelay := relaunchSettleDelay
+	origVaultFactory := powerToolsVaultFactory
+	t.Cleanup(func() {
+		quitAntigravityBeforeSwitch = origQuit
+		launchAntigravityFn = origLaunch
+		waitLiveUserEmailFn = origWait
+		relaunchSettleDelay = origDelay
+		powerToolsVaultFactory = origVaultFactory
+	})
+
+	relaunchSettleDelay = 0
+	quitAntigravityBeforeSwitch = func() error { return nil }
+	launchAntigravityFn = func() error { return nil }
+	waitLiveUserEmailFn = func(time.Duration) (string, error) { return "bob@example.com", nil }
+
+	bobBlob := makeTestGoKeyringBlob(t, "bob@example.com", "ya29.bob", "1//bob-ref", "bob@example.com")
+	vault := &fakePowerToolsVault{
+		supported: true,
+		saved: map[string][]byte{
+			"acct-bob": bobBlob,
+		},
+	}
+	powerToolsVaultFactory = func() powerToolsVault { return vault }
+
+	accountsDoc := map[string]any{
+		"version":  2,
+		"activeId": "acct-alice",
+		"accounts": []any{
+			map[string]any{"id": "acct-alice", "email": "alice@example.com", "hasCredential": true},
+			map[string]any{
+				"id": "acct-bob", "email": "bob@example.com",
+				"credHash": powerToolsShortHash(bobBlob), "refreshHash": powerToolsRefreshHash("1//bob-ref"),
+				"hasCredential": true,
+			},
+		},
+	}
+	rawDoc, _ := json.Marshal(accountsDoc)
+	seedPowerToolsAccountsFile(t, ptDir, string(rawDoc))
+
+	flagPath := filepath.Join(tmpDir, ".gemini", "antigravity-unified-session")
+	unifiedTokenPath := filepath.Join(tmpDir, ".gemini", "jetski-standalone-oauth-token-unified")
+	_ = os.MkdirAll(filepath.Dir(flagPath), 0o700)
+	_ = os.WriteFile(flagPath, nil, 0o600)
+	_ = os.WriteFile(unifiedTokenPath, []byte(`{"unified":true}`), 0o600)
+
+	if err := SwitchAccount("acct-bob"); err != nil {
+		t.Fatalf("SwitchAccount(acct-bob) failed: %v", err)
+	}
+	if _, err := os.Lstat(flagPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected stale unified flag to be removed, stat err=%v", err)
+	}
+	if _, err := os.Lstat(unifiedTokenPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected stale unified token file to be removed, stat err=%v", err)
+	}
+}
