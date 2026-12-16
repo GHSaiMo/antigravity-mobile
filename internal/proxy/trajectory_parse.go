@@ -832,7 +832,7 @@ func buildTrajectoryMessagesIncremental(
 
 			// If text does not already contain an attachment block, but non-image media files exist,
 			// synthesize the attachment block so clients parse them as file cards!
-			if len(nonImageMediaFiles) > 0 && !strings.Contains(text, attachmentHeader) {
+			if len(nonImageMediaFiles) > 0 && !hasAttachmentHeader(text) {
 				var lines []string
 				lines = append(lines, attachmentHeader)
 				for _, rawURI := range nonImageMediaFiles {

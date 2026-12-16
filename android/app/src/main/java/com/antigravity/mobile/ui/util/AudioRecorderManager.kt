@@ -51,7 +51,8 @@ class AudioRecorderManager(private val context: Context) {
     private fun createAndStartRecorder(): Pair<MediaRecorder, File> {
         val dir = File(appContext.cacheDir, "audio_records").apply { mkdirs() }
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val file = File(dir, "录音_${timeStamp}.m4a")
+        val prefix = "录音_".loc
+        val file = File(dir, "${prefix}${timeStamp}.m4a")
         val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(appContext)
         } else {

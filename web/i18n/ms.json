@@ -1775,7 +1775,7 @@
     "🎙️ 正在聆听实时听写（松开结束）…": "🎙️ Mendengar imlak (lepaskan untuk tamat)…",
     "🎬": "🎬",
     "📄": "📄",
-    "📎 附件（已上传到本机，可直接读取）：": "📎 Lampiran (dimuat naik ke desktop, sedia dibaca):",
+    "📎 附件（已上传到本机，可直接读取）：": "📎 Lampiran (dimuat naik secara tempatan, sedia dibaca):",
     "🔊 正在合成语音…": "🔊 Mensintesis pertuturan…",
     "🔊 正在播报…": "🔊 Sedang membaca…",
     "🔊 正在语音播报": "🔊 Sedang membaca",
@@ -4133,6 +4133,10 @@
     [
       "^(\\d+)秒$",
       "$1 saat"
+    ],
+    [
+      "^(\\d+)小时(\\d+)分$",
+      "$1j $2m"
     ]
   ]
 }

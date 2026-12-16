@@ -616,6 +616,8 @@ func (s *cascadeStreamSlot) run() {
 		liveTranslations := p.ApplyLiveTextTranslations(cascadeID, &details, streamLangHint, true)
 		details.AllMessages = localizeTrajectoryMessagesForLang(details.AllMessages, streamUILang)
 		details.PendingInteraction = LocalizePendingInteractionForLang(details.PendingInteraction, streamUILang)
+		details.TurnOutline = localizeTurnOutlineForLang(details.TurnOutline, streamUILang)
+		details.Duration = localizeDurationTextForLang(details.Duration, streamUILang)
 		sugResponses, sugSource := p.ResolveOrScheduleNextPrompt(cascadeID, &details, rawResp, true)
 		swarmBrief := p.ApplySwarmBriefTranslation(cascadeID, GetSwarmBrief(cascadeID), streamLangHint, true)
 		subagentModel := resolveSubagentSessionModel(cascadeID, &details)

@@ -161,7 +161,7 @@ object ConversationTurnBuilder {
                 when (item.promptSummary) {
                     "会话开场与初始化" -> "会话开场与初始化".loc
                     "用户消息" -> "用户消息".loc
-                    else -> item.promptSummary
+                    else -> localizeServerOutlineSummary(item.promptSummary)
                 }
             }
 
@@ -247,6 +247,30 @@ object ConversationTurnBuilder {
         }
 
         return turns
+    }
+
+    private val serverOutlineMultiAttRegex = Regex("""^\[附件: (.+) 等 (\d+) 个文件\]$""")
+    private val serverOutlineSingleAttRegex = Regex("""^\[附件: (.+)\]$""")
+    private val serverOutlineImagesRegex = Regex("""^\[包含 (\d+) 张图片\]$""")
+
+    private fun localizeServerOutlineSummary(raw: String): String {
+        serverOutlineMultiAttRegex.matchEntire(raw)?.let { m ->
+            val firstFile = m.groupValues[1]
+            val count = m.groupValues[2].toIntOrNull()
+            if (count != null) {
+                return "[附件: %1\$s 等 %2\$d 个文件]".loc(firstFile, count)
+            }
+        }
+        serverOutlineSingleAttRegex.matchEntire(raw)?.let { m ->
+            return "[附件: %s]".loc(m.groupValues[1])
+        }
+        serverOutlineImagesRegex.matchEntire(raw)?.let { m ->
+            val count = m.groupValues[1].toIntOrNull()
+            if (count != null) {
+                return "[包含 $count 张图片]".loc
+            }
+        }
+        return raw
     }
 
     private fun summarizeUserMessage(

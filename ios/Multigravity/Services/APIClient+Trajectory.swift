@@ -349,8 +349,8 @@ extension APIClient {
                 }
                 
                 var effectiveText = text
-                if !nonImageMediaFiles.isEmpty && !effectiveText.contains(AttachmentRules.blockHeader) {
-                    var lines: [String] = [AttachmentRules.blockHeader]
+                if !nonImageMediaFiles.isEmpty && !AttachmentRules.hasAttachmentBlock(in: effectiveText) {
+                    var lines: [String] = [AttachmentRules.localizedBlockHeader]
                     for rawURI in nonImageMediaFiles {
                         let path = rawURI.hasPrefix("file://") ? String(rawURI.dropFirst(7)) : rawURI
                         let ext = (path as NSString).pathExtension.lowercased()

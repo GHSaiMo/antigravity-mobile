@@ -262,7 +262,7 @@ public enum ConversationTurnBuilder {
                 case "用户消息":
                     return String(localized: "用户消息")
                 default:
-                    return item.promptSummary
+                    return localizeServerOutlineSummary(item.promptSummary)
                 }
             }()
 
@@ -364,6 +364,32 @@ public enum ConversationTurnBuilder {
         }
 
         return turns
+    }
+
+    private static let serverOutlineMultiAttRegex = try! NSRegularExpression(pattern: #"^\[附件: (.+) 等 (\d+) 个文件\]$"#)
+    private static let serverOutlineSingleAttRegex = try! NSRegularExpression(pattern: #"^\[附件: (.+)\]$"#)
+    private static let serverOutlineImagesRegex = try! NSRegularExpression(pattern: #"^\[包含 (\d+) 张图片\]$"#)
+
+    private static func localizeServerOutlineSummary(_ raw: String) -> String {
+        let ns = raw as NSString
+        let fullRange = NSRange(location: 0, length: ns.length)
+        if let m = serverOutlineMultiAttRegex.firstMatch(in: raw, range: fullRange),
+           m.numberOfRanges == 3,
+           let count = Int(ns.substring(with: m.range(at: 2))) {
+            let firstFile = ns.substring(with: m.range(at: 1))
+            return String(localized: "[附件: \(firstFile) 等 \(count) 个文件]", locale: AppUILanguage.westernDigitLocale)
+        }
+        if let m = serverOutlineSingleAttRegex.firstMatch(in: raw, range: fullRange),
+           m.numberOfRanges == 2 {
+            let firstFile = ns.substring(with: m.range(at: 1))
+            return String(localized: "[附件: \(firstFile)]")
+        }
+        if let m = serverOutlineImagesRegex.firstMatch(in: raw, range: fullRange),
+           m.numberOfRanges == 2,
+           let count = Int(ns.substring(with: m.range(at: 1))) {
+            return String(localized: "[包含 \(count) 张图片]", locale: AppUILanguage.westernDigitLocale)
+        }
+        return raw
     }
 
     private static func summarizeUserMessage(

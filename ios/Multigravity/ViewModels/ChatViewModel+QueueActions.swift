@@ -343,7 +343,7 @@ extension ChatViewModel {
         if consolidatedFileLines.isEmpty {
             mergedPreviewText = bodyJoined
         } else {
-            let block = AttachmentRules.blockHeader + "\n" + consolidatedFileLines.joined(separator: "\n")
+            let block = AttachmentRules.localizedBlockHeader + "\n" + consolidatedFileLines.joined(separator: "\n")
             mergedPreviewText = bodyJoined.isEmpty ? block : bodyJoined + "\n\n" + block
         }
 

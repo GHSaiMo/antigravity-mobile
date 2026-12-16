@@ -969,7 +969,7 @@ internal object PluginCardCatalogCache {
     suspend fun fetch(client: ApiClient, forceRefresh: Boolean = false): Result<CascadePluginsResponse> {
         val baseKey = client.currentBaseUrl.orEmpty()
         if (baseKey.isBlank()) {
-            return Result.failure(IllegalStateException("未配置网关地址"))
+            return Result.failure(IllegalStateException("未配置网关地址".loc))
         }
         val now = System.currentTimeMillis()
         val deferred: Deferred<Result<CascadePluginsResponse>> = mutex.withLock {

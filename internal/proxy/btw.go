@@ -1065,7 +1065,7 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.Attachments) > 0 {
 		msgMap["attachments"] = req.Attachments
-		_, attMediaIDs, err := applyAttachmentsToMessageDetailed(msgMap, false)
+		_, attMediaIDs, err := applyAttachmentsToMessageDetailedForLang(msgMap, false, resolveRequestUILang(r))
 		if err != nil {
 			w.Header().Set(HeaderMgyError, ErrCodeInvalidAttachments)
 			writeRPCError(w, http.StatusBadRequest, err.Error())
@@ -1406,7 +1406,7 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.Attachments) > 0 {
 		msgMap["attachments"] = req.Attachments
-		_, attMediaIDs, err := applyAttachmentsToMessageDetailed(msgMap, false)
+		_, attMediaIDs, err := applyAttachmentsToMessageDetailedForLang(msgMap, false, resolveRequestUILang(r))
 		if err != nil {
 			w.Header().Set(HeaderMgyError, ErrCodeInvalidAttachments)
 			writeRPCError(w, http.StatusBadRequest, err.Error())

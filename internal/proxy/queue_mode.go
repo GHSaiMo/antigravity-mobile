@@ -1326,12 +1326,12 @@ func (p *Proxy) RemoveManagedQueueItem(cascadeID, messageID, clientMsgID string)
 // "📎 附件（已上传到本机，可直接读取）：\n- /path ..." block so merged messages consolidate
 // all attachments cleanly at the end without breaking mid-message client parsing.
 func splitAttachmentBlockFromText(raw string) (body string, attLines []string) {
-	idx := strings.Index(raw, attachmentHeader)
+	idx, end := findFirstAttachmentHeader(raw)
 	if idx < 0 {
 		return strings.TrimSpace(raw), nil
 	}
 	before := strings.TrimSpace(raw[:idx])
-	after := raw[idx+len(attachmentHeader):]
+	after := raw[end:]
 	var trailingProse []string
 	inList := true
 	for _, line := range strings.Split(after, "\n") {
@@ -1507,7 +1507,7 @@ func stripAttachmentBlockFromItems(items []interface{}) ([]interface{}, []string
 			out = append(out, rawIt)
 			continue
 		}
-		if t, hasText := m["text"].(string); hasText && strings.Contains(t, attachmentHeader) {
+		if t, hasText := m["text"].(string); hasText && hasAttachmentHeader(t) {
 			body, lines := splitAttachmentBlockFromText(t)
 			extractedLines = append(extractedLines, lines...)
 			if strings.TrimSpace(body) != "" {
@@ -1733,7 +1733,7 @@ func buildMergedDispatchPayload(entries []managedQueueEntry) (map[string]interfa
 	// Emit ONE consolidated attachment block at the very end so client AttachmentRules.parseBlock
 	// renders every video/document cleanly while inline [k] (视频1: ...) tags map each file to its prompt.
 	if len(consolidatedAttLines) > 0 {
-		block := attachmentHeader + "\n" + strings.Join(consolidatedAttLines, "\n")
+		block := attachmentHeaderForLang(resolvedLang) + "\n" + strings.Join(consolidatedAttLines, "\n")
 		combinedItems = append(combinedItems, map[string]interface{}{"text": "\n\n" + block})
 		combinedTexts = append(combinedTexts, block)
 	}
@@ -2072,7 +2072,14 @@ func (p *Proxy) dispatchEntriesToUpstream(cascadeID string, toSend []managedQueu
 	if len(pendingMediaIDs) > 0 {
 		payloadMap["mediaAttachmentIds"] = pendingMediaIDs
 	}
-	_, hydratedMediaIDs, attErr := applyAttachmentsToMessageDetailed(payloadMap, false)
+	dispatchLang := ""
+	for i := len(toSend) - 1; i >= 0; i-- {
+		if l := i18n.NormalizeLang(toSend[i].UILang); l != "" {
+			dispatchLang = l
+			break
+		}
+	}
+	_, hydratedMediaIDs, attErr := applyAttachmentsToMessageDetailedForLang(payloadMap, false, dispatchLang)
 	if attErr != nil {
 		cleanupStagedMediaPaths(payloadMap)
 		slog.Warn("[ManagedQueue] attachment re-hydration failed; dropping permanent failure", "cascadeId", shortCascadeID(cascadeID), "err", attErr)

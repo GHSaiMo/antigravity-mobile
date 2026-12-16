@@ -680,9 +680,10 @@
         const nb = document.createElement("div");
         nb.id = "narration-bar";
         nb.className = "p3-narration-bar hidden";
+        const trNarr = (s) => (typeof t === "function" ? t(s) : s);
         nb.innerHTML = `
-          <span class="p3-narr-title" id="narration-title">🔊 正在播报…</span>
-          <button type="button" id="btn-narr-toggle" class="p3-narr-btn">暂停</button>
+          <span class="p3-narr-title" id="narration-title">${escapeHtml(trNarr("🔊 正在播报…"))}</span>
+          <button type="button" id="btn-narr-toggle" class="p3-narr-btn">${escapeHtml(trNarr("暂停"))}</button>
           <button type="button" id="btn-narr-close" class="p3-narr-btn">✕</button>`;
         document.body.appendChild(nb);
         document.getElementById("btn-narr-close")?.addEventListener("click", () => this.stopNarration());
@@ -690,10 +691,10 @@
           if (this.narrationAudio) {
             if (this.narrationAudio.paused) {
               this.narrationAudio.play();
-              document.getElementById("btn-narr-toggle").textContent = "暂停";
+              document.getElementById("btn-narr-toggle").textContent = typeof t === "function" ? t("暂停") : "暂停";
             } else {
               this.narrationAudio.pause();
-              document.getElementById("btn-narr-toggle").textContent = "继续";
+              document.getElementById("btn-narr-toggle").textContent = typeof t === "function" ? t("继续") : "继续";
             }
           }
         });
@@ -3973,7 +3974,7 @@
       const bar = document.getElementById("narration-bar");
       const title = document.getElementById("narration-title");
       bar?.classList.remove("hidden");
-      if (title) title.textContent = "🔊 正在合成语音…";
+      if (title) title.textContent = typeof t === "function" ? t("🔊 正在合成语音…") : "🔊 正在合成语音…";
 
       try {
         const res = await fetch("/gateway/narration", {

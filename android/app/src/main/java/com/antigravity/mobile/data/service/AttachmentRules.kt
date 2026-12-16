@@ -18,6 +18,58 @@ object AttachmentRules {
     const val MAX_MEDIA_TOTAL_BYTES: Long = 400L * 1024 * 1024
     const val BLOCK_HEADER = "📎 附件（已上传到本机，可直接读取）："
 
+    fun localizedBlockHeader(): String = BLOCK_HEADER.loc
+
+    private val knownBlockHeaders: List<String> = listOf(
+        BLOCK_HEADER,
+        "📎 附件（已上傳至本機，可直接讀取）：",
+        "📎 Attachments (uploaded locally, ready to read):",
+        "📎 添付ファイル（ローカルにアップロード済み・読み取り可能）：",
+        "📎 Ekler (yerel olarak yüklendi, okunmaya hazır):",
+        "📎 Tệp đính kèm (đã tải lên máy cục bộ, sẵn sàng đọc):",
+        "📎 첨부 파일 (로컬에 업로드됨, 바로 읽기 가능):",
+        "📎 Anexos (enviados localmente, prontos para leitura):",
+        "📎 Вложения (загружены локально, готовы к чтению):",
+        "📎 Adjuntos (subidos localmente, listos para leer):",
+        "📎 Anhänge (lokal hochgeladen, bereit zum Lesen):",
+        "📎 Pièces jointes (importées localement, prêtes à lire) :",
+        "📎 Lampiran (diunggah secara lokal, siap dibaca):",
+        "📎 ไฟล์แนบ (อัปโหลดไว้ในเครื่องแล้ว พร้อมอ่าน):",
+        "📎 Allegati (caricati localmente, pronti per la lettura):",
+        "📎 Załączniki (przesłane lokalnie, gotowe do odczytu):",
+        "📎 المرفقات (تم رفعها محلياً وجاهزة للقراءة):",
+        "📎 Вкладення (завантажено локально, готові до читання):",
+        "📎 קבצים מצורפים (הועלו מקומית ומוכנים לקריאה):",
+        "📎 Lampiran (dimuat naik secara tempatan, sedia dibaca):"
+    )
+
+    private val structuralHeaderRegex = Regex(
+        """^(📎 [^\r\n]{2,120}[:：])\r?\n-\s+.+?\s+\([^,()]*,\s*[^()]+\)\s*$""",
+        setOf(RegexOption.MULTILINE)
+    )
+
+    fun hasAttachmentBlock(text: String): Boolean = findLastHeaderRange(text) != null
+
+    private fun findLastHeaderRange(text: String): IntRange? {
+        var bestStart = -1
+        var bestEnd = -1
+        val current = localizedBlockHeader()
+        for (h in listOf(current) + knownBlockHeaders) {
+            val idx = text.lastIndexOf(h)
+            if (idx > bestStart || (idx == bestStart && idx >= 0 && idx + h.length > bestEnd)) {
+                bestStart = idx
+                bestEnd = idx + h.length
+            }
+        }
+        val structMatch = structuralHeaderRegex.findAll(text).lastOrNull()
+        val g1 = structMatch?.groups?.get(1)
+        if (g1 != null && g1.range.first > bestStart) {
+            bestStart = g1.range.first
+            bestEnd = g1.range.last + 1
+        }
+        return if (bestStart >= 0) bestStart until bestEnd else null
+    }
+
     private val videoExtensions: Set<String> = setOf(
         "mp4", "mov", "m4v", "webm", "mkv", "avi", "flv", "wmv", "3gp"
     )
@@ -136,7 +188,7 @@ object AttachmentRules {
     fun formatBlock(files: List<AttachmentFile>): String {
         val lines = files.mapNotNull { it.line?.takeIf { l -> l.isNotBlank() } }
         if (lines.isEmpty()) return ""
-        return BLOCK_HEADER + "\n" + lines.joinToString("\n")
+        return localizedBlockHeader() + "\n" + lines.joinToString("\n")
     }
 
     fun appendBlock(text: String, files: List<AttachmentFile>): String {
@@ -154,12 +206,14 @@ object AttachmentRules {
      * Returns the original text with no files when no attachment block is present.
      */
     fun parseBlock(text: String): Pair<String, List<ParsedFile>> {
-        val idx = text.lastIndexOf(BLOCK_HEADER)
-        if (idx < 0) return text to emptyList()
-        val tail = text.substring(idx + BLOCK_HEADER.length).trim('\n', '\r')
+        val headerRange = findLastHeaderRange(text) ?: return text to emptyList()
+        val idx = headerRange.first
+        val tail = text.substring(headerRange.last + 1).trim('\n', '\r')
         val files = tail.lines().mapNotNull { raw ->
             val m = lineRegex.matchEntire(raw.trim()) ?: return@mapNotNull null
             val path = m.groupValues[1]
+            val rawSize = m.groupValues[3]
+            val localizedSize = if (rawSize == "已上传") "已上传".loc else rawSize
             ParsedFile(
                 path = path,
                 name = path.substringAfterLast('/').substringAfterLast('\\').let { n ->
@@ -167,7 +221,7 @@ object AttachmentRules {
                     if (n.length > 17 && n[16] == '-' && n.take(16).all { it in '0'..'9' || it in 'a'..'f' }) n.substring(17) else n
                 },
                 ext = m.groupValues[2],
-                sizeLabel = m.groupValues[3]
+                sizeLabel = localizedSize
             )
         }
         if (files.isEmpty()) return text to emptyList()

@@ -27,6 +27,7 @@ import (
 	"unicode/utf8"
 
 	"antigravity-mobile/internal/e2ee"
+	"antigravity-mobile/internal/i18n"
 )
 
 // File attachments: mobile clients upload a document to the gateway host, get back an
@@ -694,14 +695,124 @@ func humanSize(n int64) string {
 	return fmt.Sprintf("%d B", n)
 }
 
-// attachmentHeader is the first line of the block appended to a message. Clients recognise the
-// "- <inbox path> (...)" lines that follow it to render file cards.
+// attachmentHeader is the canonical Simplified Chinese first line of the block appended to a
+// message. Clients recognise any localized header (or this canonical Chinese header for legacy
+// messages) followed by "- <inbox path> (...)" lines to render file/audio cards.
 const attachmentHeader = "📎 附件（已上传到本机，可直接读取）："
+
+// allAttachmentHeaders lists all 20 localized attachment block headers so parsers across the
+// gateway recognize both legacy Chinese blocks and localized blocks emitted for any UI language.
+var allAttachmentHeaders = []string{
+	attachmentHeader,
+	"📎 附件（已上傳至本機，可直接讀取）：",
+	"📎 Attachments (uploaded locally, ready to read):",
+	"📎 添付ファイル（ローカルにアップロード済み・読み取り可能）：",
+	"📎 Ekler (yerel olarak yüklendi, okunmaya hazır):",
+	"📎 Tệp đính kèm (đã tải lên máy cục bộ, sẵn sàng đọc):",
+	"📎 첨부 파일 (로컬에 업로드됨, 바로 읽기 가능):",
+	"📎 Anexos (enviados localmente, prontos para leitura):",
+	"📎 Вложения (загружены локально, готовы к чтению):",
+	"📎 Adjuntos (subidos localmente, listos para leer):",
+	"📎 Anhänge (lokal hochgeladen, bereit zum Lesen):",
+	"📎 Pièces jointes (importées localement, prêtes à lire) :",
+	"📎 Lampiran (diunggah secara lokal, siap dibaca):",
+	"📎 ไฟล์แนบ (อัปโหลดไว้ในเครื่องแล้ว พร้อมอ่าน):",
+	"📎 Allegati (caricati localmente, pronti per la lettura):",
+	"📎 Załączniki (przesłane lokalnie, gotowe do odczytu):",
+	"📎 المرفقات (تم رفعها محلياً وجاهزة للقراءة):",
+	"📎 Вкладення (завантажено локально, готові до читання):",
+	"📎 קבצים מצורפים (הועלו מקומית ומוכנים לקריאה):",
+	"📎 Lampiran (dimuat naik secara tempatan, sedia dibaca):",
+}
+
+// structuralAttachmentHeaderRegex matches a future/custom localized "📎 ...:" header line
+// immediately followed by at least one formatted "- <path> (<ext>, <size>)" attachment line.
+var structuralAttachmentHeaderRegex = regexp.MustCompile(`(?m)^(📎 [^\r\n]{2,120}[:：])\r?\n-\s+.+?\s+\([^,()]*,\s*[^()]+\)\s*$`)
+
+// attachmentHeaderForLang returns the localized attachment block header for lang.
+// When lang is empty, it preserves the canonical Simplified Chinese header for legacy callers/tests.
+func attachmentHeaderForLang(lang string) string {
+	if strings.TrimSpace(lang) == "" {
+		return attachmentHeader
+	}
+	return i18n.T20For(i18n.ResolveLang(lang),
+		attachmentHeader,
+		"📎 附件（已上傳至本機，可直接讀取）：",
+		"📎 Attachments (uploaded locally, ready to read):",
+		"📎 添付ファイル（ローカルにアップロード済み・読み取り可能）：",
+		"📎 Ekler (yerel olarak yüklendi, okunmaya hazır):",
+		"📎 Tệp đính kèm (đã tải lên máy cục bộ, sẵn sàng đọc):",
+		"📎 첨부 파일 (로컬에 업로드됨, 바로 읽기 가능):",
+		"📎 Anexos (enviados localmente, prontos para leitura):",
+		"📎 Вложения (загружены локально, готовы к чтению):",
+		"📎 Adjuntos (subidos localmente, listos para leer):",
+		"📎 Anhänge (lokal hochgeladen, bereit zum Lesen):",
+		"📎 Pièces jointes (importées localement, prêtes à lire) :",
+		"📎 Lampiran (diunggah secara lokal, siap dibaca):",
+		"📎 ไฟล์แนบ (อัปโหลดไว้ในเครื่องแล้ว พร้อมอ่าน):",
+		"📎 Allegati (caricati localmente, pronti per la lettura):",
+		"📎 Załączniki (przesłane lokalnie, gotowe do odczytu):",
+		"📎 المرفقات (تم رفعها محلياً وجاهزة للقراءة):",
+		"📎 Вкладення (завантажено локально, готові до читання):",
+		"📎 קבצים מצורפים (הועלו מקומית ומוכנים לקריאה):",
+		"📎 Lampiran (dimuat naik secara tempatan, sedia dibaca):",
+	)
+}
+
+// findLastAttachmentHeader locates the byte range [start, end) of the rightmost attachment block
+// header in text, supporting all 20 localized headers plus any structural "📎 ...:" header line
+// followed by a formatted attachment entry. Returns (-1, -1) if not found.
+func findLastAttachmentHeader(text string) (int, int) {
+	bestStart, bestEnd := -1, -1
+	for _, h := range allAttachmentHeaders {
+		if idx := strings.LastIndex(text, h); idx > bestStart || (idx == bestStart && idx >= 0 && idx+len(h) > bestEnd) {
+			bestStart = idx
+			bestEnd = idx + len(h)
+		}
+	}
+	if locs := structuralAttachmentHeaderRegex.FindAllStringSubmatchIndex(text, -1); len(locs) > 0 {
+		last := locs[len(locs)-1]
+		if len(last) >= 4 && last[2] > bestStart {
+			bestStart = last[2]
+			bestEnd = last[3]
+		}
+	}
+	return bestStart, bestEnd
+}
+
+// findFirstAttachmentHeader locates the byte range [start, end) of the leftmost attachment block
+// header in text. Returns (-1, -1) if not found.
+func findFirstAttachmentHeader(text string) (int, int) {
+	bestStart, bestEnd := -1, -1
+	for _, h := range allAttachmentHeaders {
+		if idx := strings.Index(text, h); idx >= 0 && (bestStart < 0 || idx < bestStart) {
+			bestStart = idx
+			bestEnd = idx + len(h)
+		}
+	}
+	if loc := structuralAttachmentHeaderRegex.FindStringSubmatchIndex(text); len(loc) >= 4 {
+		if bestStart < 0 || loc[2] < bestStart {
+			bestStart = loc[2]
+			bestEnd = loc[3]
+		}
+	}
+	return bestStart, bestEnd
+}
+
+func hasAttachmentHeader(text string) bool {
+	s, _ := findFirstAttachmentHeader(text)
+	return s >= 0
+}
 
 // formatAttachmentBlock renders the text block appended to the user's message.
 func formatAttachmentBlock(atts []Attachment) string {
+	return formatAttachmentBlockForLang(atts, "")
+}
+
+// formatAttachmentBlockForLang renders the attachment block using the header localized for lang.
+func formatAttachmentBlockForLang(atts []Attachment, lang string) string {
 	var b strings.Builder
-	b.WriteString(attachmentHeader)
+	b.WriteString(attachmentHeaderForLang(lang))
 	for _, a := range atts {
 		b.WriteString("\n")
 		b.WriteString(attachmentLine(a))
@@ -795,11 +906,11 @@ var attachmentLinePathRegex = regexp.MustCompile(`(?m)^-\s+(.+?)\s+\([^,()]*,\s*
 // extractAttachmentIDsFromText finds canonical <id16>-<name> attachment IDs already formatted
 // inside an attachmentHeader block (e.g., when a queued message is resent via "Send Now").
 func extractAttachmentIDsFromText(text string) []string {
-	idx := strings.LastIndex(text, attachmentHeader)
-	if idx < 0 {
+	_, end := findLastAttachmentHeader(text)
+	if end < 0 {
 		return nil
 	}
-	tail := text[idx+len(attachmentHeader):]
+	tail := text[end:]
 	matches := attachmentLinePathRegex.FindAllStringSubmatch(tail, maxAttachmentsPerMsg)
 	if len(matches) == 0 {
 		return nil
@@ -1074,6 +1185,10 @@ func applyAttachmentsToMessage(rawMap map[string]interface{}) (bool, error) {
 }
 
 func applyAttachmentsToMessageDetailed(rawMap map[string]interface{}, markMediaSentImmediately bool) (bool, []string, error) {
+	return applyAttachmentsToMessageDetailedForLang(rawMap, markMediaSentImmediately, "")
+}
+
+func applyAttachmentsToMessageDetailedForLang(rawMap map[string]interface{}, markMediaSentImmediately bool, uiLang string) (bool, []string, error) {
 	inbox, _ := AttachmentInboxDir()
 
 	mediaHydrated, hydratedMediaIDs, mediaErr := hydrateMediaAttachmentIDs(rawMap, inbox, markMediaSentImmediately)
@@ -1089,13 +1204,13 @@ func applyAttachmentsToMessageDetailed(rawMap map[string]interface{}, markMediaS
 			return mediaHydrated, hydratedMediaIDs, nil
 		}
 		var candidateTexts []string
-		if t, ok := rawMap["text"].(string); ok && strings.Contains(t, attachmentHeader) {
+		if t, ok := rawMap["text"].(string); ok && hasAttachmentHeader(t) {
 			candidateTexts = append(candidateTexts, t)
 		}
 		if items, ok := rawMap["items"].([]interface{}); ok {
 			for _, it := range items {
 				if m, ok := it.(map[string]interface{}); ok {
-					if t, ok := m["text"].(string); ok && strings.Contains(t, attachmentHeader) {
+					if t, ok := m["text"].(string); ok && hasAttachmentHeader(t) {
 						candidateTexts = append(candidateTexts, t)
 					}
 				}
@@ -1148,7 +1263,7 @@ func applyAttachmentsToMessageDetailed(rawMap map[string]interface{}, markMediaS
 
 	appendStagedNativeMedia(rawMap, inbox, atts)
 
-	block := formatAttachmentBlock(atts)
+	block := formatAttachmentBlockForLang(atts, uiLang)
 	appendBlock := func(s string) string {
 		if strings.TrimSpace(s) == "" {
 			return block

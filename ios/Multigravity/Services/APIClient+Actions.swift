@@ -18,7 +18,7 @@ extension APIClient {
     ) -> TimeInterval {
         let hasImages = images?.isEmpty == false
         let hasAttachments = attachmentIds?.isEmpty == false
-        let hasEmbeddedAttachmentBlock = text.contains(AttachmentRules.blockHeader)
+        let hasEmbeddedAttachmentBlock = AttachmentRules.hasAttachmentBlock(in: text)
         if hasImages || hasAttachments || hasEmbeddedAttachmentBlock {
             return sendMessageMediaTimeout
         }

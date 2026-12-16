@@ -700,7 +700,7 @@ internal fun ChatViewModel.sendAllQueuedMergedNow() {
     val mergedText = if (consolidatedFileLines.isEmpty()) {
         joinedBody
     } else {
-        val block = com.antigravity.mobile.data.service.AttachmentRules.BLOCK_HEADER + "\n" + consolidatedFileLines.joinToString("\n")
+        val block = com.antigravity.mobile.data.service.AttachmentRules.localizedBlockHeader() + "\n" + consolidatedFileLines.joinToString("\n")
         if (joinedBody.isBlank()) block else "$joinedBody\n\n$block"
     }
 

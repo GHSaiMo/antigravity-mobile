@@ -159,3 +159,168 @@ func TestTrajectoryL10n_VoiceWorkMilestoneAndWorkflowApproval(t *testing.T) {
 		t.Fatalf("original PendingInteraction mutated: %+v", pi)
 	}
 }
+
+func TestAttachmentHeader_All20LocalesAndBackwardCompatParsing(t *testing.T) {
+	allNonZh := []string{
+		i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi,
+		i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe,
+		i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl,
+		i18n.LangAr, i18n.LangUk, i18n.LangHe, i18n.LangMs,
+	}
+
+	if got := attachmentHeaderForLang(""); got != attachmentHeader {
+		t.Fatalf("empty lang should preserve canonical header, got %q", got)
+	}
+	if got := attachmentHeaderForLang(i18n.LangZh); got != attachmentHeader {
+		t.Fatalf("zh should preserve canonical header, got %q", got)
+	}
+
+	for _, lang := range allNonZh {
+		hdr := attachmentHeaderForLang(lang)
+		if !strings.HasPrefix(hdr, "📎 ") {
+			t.Fatalf("lang=%s header missing 📎 prefix: %q", lang, hdr)
+		}
+		if lang != i18n.LangZhHant && lang != i18n.LangJa && containsHanRune(hdr) {
+			t.Errorf("Han rune leaked in attachmentHeader for lang=%s: %q", lang, hdr)
+		}
+
+		sample := "Please check\n\n" + hdr + "\n- /tmp/0123456789abcdef-Запись_20261217.m4a (m4a, 42 KB)"
+		if !hasAttachmentHeader(sample) {
+			t.Errorf("hasAttachmentHeader failed for lang=%s", lang)
+		}
+		ids := extractAttachmentIDsFromText(sample)
+		if len(ids) != 1 || ids[0] != "0123456789abcdef" {
+			t.Errorf("extractAttachmentIDsFromText(%s) = %v, want [0123456789abcdef]", lang, ids)
+		}
+		body, attLines := splitAttachmentBlockFromText(sample)
+		if body != "Please check" || len(attLines) != 1 {
+			t.Errorf("splitAttachmentBlockFromText(%s) = (%q, %v)", lang, body, attLines)
+		}
+		outBody, outFiles := splitAttachmentBlock(sample)
+		if outBody != "Please check" || len(outFiles) != 1 || outFiles[0] != "0123456789abcdef-Запись_20261217.m4a" {
+			t.Errorf("splitAttachmentBlock(%s) = (%q, %v)", lang, outBody, outFiles)
+		}
+	}
+
+	// Structural fallback should also parse any future/custom localized header line
+	future := "Check this\n\n📎 Priponke (naloženo lokalno):\n- /tmp/fedcba9876543210-voice.m4a (m4a, 18 KB)"
+	if !hasAttachmentHeader(future) {
+		t.Fatalf("structural fallback did not detect future localized header")
+	}
+	if ids := extractAttachmentIDsFromText(future); len(ids) != 1 || ids[0] != "fedcba9876543210" {
+		t.Fatalf("structural fallback extractAttachmentIDsFromText = %v", ids)
+	}
+	if body, files := splitAttachmentBlock(future); body != "Check this" || len(files) != 1 {
+		t.Fatalf("structural fallback splitAttachmentBlock = (%q, %v)", body, files)
+	}
+
+	// Merged queue dispatch should emit localized header matching entry UILang
+	merged, _ := buildMergedDispatchPayload([]managedQueueEntry{
+		{
+			ID:     "q1",
+			UILang: i18n.LangRu,
+			Text:   "Первый\n\n" + attachmentHeader + "\n- /tmp/a.m4a (m4a, 10 KB)",
+			Payload: map[string]interface{}{
+				"items": []interface{}{map[string]interface{}{"text": "Первый\n\n" + attachmentHeader + "\n- /tmp/a.m4a (m4a, 10 KB)"}},
+			},
+		},
+		{
+			ID:     "q2",
+			UILang: i18n.LangRu,
+			Text:   "Второй\n\n" + attachmentHeaderForLang(i18n.LangRu) + "\n- /tmp/b.m4a (m4a, 12 KB)",
+			Payload: map[string]interface{}{
+				"items": []interface{}{map[string]interface{}{"text": "Второй\n\n" + attachmentHeaderForLang(i18n.LangRu) + "\n- /tmp/b.m4a (m4a, 12 KB)"}},
+			},
+		},
+	})
+	mergedText, _ := merged["text"].(string)
+	if !strings.Contains(mergedText, attachmentHeaderForLang(i18n.LangRu)) || strings.Contains(mergedText, attachmentHeader) {
+		t.Fatalf("merged queue text should use Russian header only, got: %q", mergedText)
+	}
+}
+
+func TestTrajectoryL10n_OutlineRetryUploadedDurationAndUntitled_All20Locales(t *testing.T) {
+	allNonZh := []string{
+		i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi,
+		i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe,
+		i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl,
+		i18n.LangAr, i18n.LangUk, i18n.LangHe, i18n.LangMs,
+	}
+
+	outline := []TurnOutlineItem{
+		{TurnIndex: 1, PromptSummary: "会话开场与初始化"},
+		{TurnIndex: 2, PromptSummary: "用户消息"},
+		{TurnIndex: 3, PromptSummary: "[附件: voice.m4a]"},
+		{TurnIndex: 4, PromptSummary: "[附件: voice.m4a 等 3 个文件]"},
+		{TurnIndex: 5, PromptSummary: "[包含 2 张图片]"},
+	}
+	msgs := []CascadeMessageItem{
+		{
+			ID:           "e1",
+			Type:         "error",
+			AttemptCount: 2,
+			Text:         "API error (attempt 2/9 · 已重试 2 次): timeout",
+			Content:      "API error (attempt 2/9 · 已重试 2 次): timeout",
+		},
+		{
+			ID:           "e2",
+			Type:         "error",
+			AttemptCount: 3,
+			Text:         "network failed (已重试 3 次)",
+			Content:      "network failed (已重试 3 次)",
+		},
+		{
+			ID:      "u1",
+			Type:    "user",
+			Role:    "user",
+			Text:    "用户保留文案, 已上传)\n\n" + attachmentHeader + "\n- /tmp/clip.m4a (m4a, 已上传)",
+			Content: "用户保留文案, 已上传)\n\n" + attachmentHeader + "\n- /tmp/clip.m4a (m4a, 已上传)",
+		},
+	}
+
+	for _, lang := range allNonZh {
+		locOut := localizeTurnOutlineForLang(outline, lang)
+		for idx, item := range locOut {
+			if item.PromptSummary == "" {
+				t.Fatalf("empty outline summary lang=%s idx=%d", lang, idx)
+			}
+			if lang != i18n.LangZhHant && lang != i18n.LangJa && containsHanRune(item.PromptSummary) {
+				t.Errorf("Han rune leaked in outline lang=%s idx=%d: %q", lang, idx, item.PromptSummary)
+			}
+		}
+
+		locMsgs := localizeTrajectoryMessagesForLang(msgs, lang)
+		if lang != i18n.LangZhHant && lang != i18n.LangJa {
+			if containsHanRune(locMsgs[0].Text) || containsHanRune(locMsgs[1].Text) {
+				t.Errorf("Han rune leaked in retry error lang=%s: %q / %q", lang, locMsgs[0].Text, locMsgs[1].Text)
+			}
+		}
+		// User prose before attachment header must remain untouched, while attachment tail ", 已上传)" is localized
+		if !strings.HasPrefix(locMsgs[2].Text, "用户保留文案, 已上传)\n\n") {
+			t.Errorf("user prose corrupted for lang=%s: %q", lang, locMsgs[2].Text)
+		}
+		if strings.HasSuffix(locMsgs[2].Text, ", 已上传)") {
+			t.Errorf("attachment tail fallback not localized for lang=%s: %q", lang, locMsgs[2].Text)
+		}
+
+		for _, dur := range []string{"0秒", "45秒", "3分15秒", "1小时2分"} {
+			gotDur := localizeDurationTextForLang(dur, lang)
+			if lang != i18n.LangZhHant && lang != i18n.LangJa && containsHanRune(gotDur) {
+				t.Errorf("Han rune leaked in duration lang=%s raw=%q -> %q", lang, dur, gotDur)
+			}
+		}
+
+		gotUntitled := localizeUntitledSessionForLang(lang)
+		if lang != i18n.LangZhHant && lang != i18n.LangJa && containsHanRune(gotUntitled) {
+			t.Errorf("Han rune leaked in untitled session lang=%s: %q", lang, gotUntitled)
+		}
+	}
+
+	// Copy-on-write safety check: original slices untouched
+	if outline[2].PromptSummary != "[附件: voice.m4a]" {
+		t.Fatalf("original outline mutated: %q", outline[2].PromptSummary)
+	}
+	if msgs[0].Text != "API error (attempt 2/9 · 已重试 2 次): timeout" {
+		t.Fatalf("original error msg mutated: %q", msgs[0].Text)
+	}
+}

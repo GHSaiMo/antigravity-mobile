@@ -137,7 +137,66 @@ public enum AttachmentRules {
     public static let maxFilesPerMessage = 24
     public static let maxTotalBytes: Int64 = 100 * 1024 * 1024
     public static let maxMediaTotalBytes: Int64 = 400 * 1024 * 1024
+    /// Canonical Simplified Chinese attachment block header (preserved for legacy compatibility).
     public static let blockHeader = "📎 附件（已上传到本机，可直接读取）："
+
+    /// Localized attachment block header matching the active app locale.
+    public static var localizedBlockHeader: String {
+        String(localized: "📎 附件（已上传到本机，可直接读取）：")
+    }
+
+    private static let knownBlockHeaders: [String] = [
+        blockHeader,
+        "📎 附件（已上傳至本機，可直接讀取）：",
+        "📎 Attachments (uploaded locally, ready to read):",
+        "📎 添付ファイル（ローカルにアップロード済み・読み取り可能）：",
+        "📎 Ekler (yerel olarak yüklendi, okunmaya hazır):",
+        "📎 Tệp đính kèm (đã tải lên máy cục bộ, sẵn sàng đọc):",
+        "📎 첨부 파일 (로컬에 업로드됨, 바로 읽기 가능):",
+        "📎 Anexos (enviados localmente, prontos para leitura):",
+        "📎 Вложения (загружены локально, готовы к чтению):",
+        "📎 Adjuntos (subidos localmente, listos para leer):",
+        "📎 Anhänge (lokal hochgeladen, bereit zum Lesen):",
+        "📎 Pièces jointes (importées localement, prêtes à lire) :",
+        "📎 Lampiran (diunggah secara lokal, siap dibaca):",
+        "📎 ไฟล์แนบ (อัปโหลดไว้ในเครื่องแล้ว พร้อมอ่าน):",
+        "📎 Allegati (caricati localmente, pronti per la lettura):",
+        "📎 Załączniki (przesłane lokalnie, gotowe do odczytu):",
+        "📎 المرفقات (تم رفعها محلياً وجاهزة للقراءة):",
+        "📎 Вкладення (завантажено локально, готові до читання):",
+        "📎 קבצים מצורפים (הועלו מקומית ומוכנים לקריאה):",
+        "📎 Lampiran (dimuat naik secara tempatan, sedia dibaca):",
+    ]
+
+    private static let structuralHeaderRegex = try! NSRegularExpression(
+        pattern: #"^(📎 [^\r\n]{2,120}[:：])\r?\n-\s+.+?\s+\([^,()]*,\s*[^()]+\)\s*$"#,
+        options: [.anchorsMatchLines]
+    )
+
+    public static func hasAttachmentBlock(in text: String) -> Bool {
+        lastHeaderRange(in: text) != nil
+    }
+
+    private static func lastHeaderRange(in text: String) -> Range<String.Index>? {
+        var best: Range<String.Index>? = nil
+        let localized = localizedBlockHeader
+        for header in [localized] + knownBlockHeaders {
+            if let r = text.range(of: header, options: .backwards) {
+                if best == nil || r.lowerBound > best!.lowerBound {
+                    best = r
+                }
+            }
+        }
+        let ns = text as NSString
+        let matches = structuralHeaderRegex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        if let last = matches.last, last.numberOfRanges >= 2,
+           let r = Range(last.range(at: 1), in: text) {
+            if best == nil || r.lowerBound > best!.lowerBound {
+                best = r
+            }
+        }
+        return best
+    }
 
     private static let videoExtensions: Set<String> = [
         "mp4", "mov", "m4v", "webm", "mkv", "avi", "flv", "wmv", "3gp"
@@ -279,7 +338,7 @@ public enum AttachmentRules {
     public static func formatBlock(_ files: [DraftFile]) -> String {
         let lines = files.compactMap { $0.line }.filter { !$0.isEmpty }
         guard !lines.isEmpty else { return "" }
-        return blockHeader + "\n" + lines.joined(separator: "\n")
+        return localizedBlockHeader + "\n" + lines.joined(separator: "\n")
     }
     
     public static func appendBlock(to text: String, files: [DraftFile]) -> String {
@@ -303,7 +362,7 @@ public enum AttachmentRules {
     
     /// Splits a user message into its body text and the attachment lines the gateway appended.
     public static func parseBlock(_ text: String) -> (body: String, files: [ParsedFile]) {
-        guard let headerRange = text.range(of: blockHeader, options: .backwards) else { return (text, []) }
+        guard let headerRange = lastHeaderRange(in: text) else { return (text, []) }
         let tail = text[headerRange.upperBound...].trimmingCharacters(in: .newlines)
         var files: [ParsedFile] = []
         for raw in tail.components(separatedBy: "\n") {
@@ -320,7 +379,9 @@ public enum AttachmentRules {
                     name = String(name[name.index(after: idx)...])
                 }
             }
-            files.append(ParsedFile(path: path, name: name, ext: ns.substring(with: m.range(at: 2)), sizeLabel: ns.substring(with: m.range(at: 3))))
+            let rawSize = ns.substring(with: m.range(at: 3))
+            let localizedSize = (rawSize == "已上传") ? String(localized: "已上传") : rawSize
+            files.append(ParsedFile(path: path, name: name, ext: ns.substring(with: m.range(at: 2)), sizeLabel: localizedSize))
         }
         guard !files.isEmpty else { return (text, []) }
         let body = String(text[text.startIndex..<headerRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)

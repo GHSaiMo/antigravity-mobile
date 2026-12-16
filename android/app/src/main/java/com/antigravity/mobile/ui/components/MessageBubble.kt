@@ -1690,14 +1690,42 @@ object VoiceTranscriptCleaner {
     }
 }
 
-private fun formatVoiceDurationLabel(sec: Int): String? {
+private fun formatVoiceDurationLabel(
+    sec: Int,
+    lang: com.antigravity.mobile.ui.util.L10n.AppLang = com.antigravity.mobile.ui.util.L10n.currentLang
+): String? {
     if (sec <= 0) return null
     val mins = sec / 60
     val rem = sec % 60
+    val padRem = String.format(java.util.Locale.US, "%02d", rem)
     return if (mins > 0) {
-        "${mins}分${String.format(java.util.Locale.US, "%02d", rem)}秒"
+        when (lang) {
+            com.antigravity.mobile.ui.util.L10n.AppLang.ZH,
+            com.antigravity.mobile.ui.util.L10n.AppLang.ZH_HANT,
+            com.antigravity.mobile.ui.util.L10n.AppLang.JA -> "${mins}分${padRem}秒"
+            com.antigravity.mobile.ui.util.L10n.AppLang.KO -> "${mins}분 ${padRem}초"
+            com.antigravity.mobile.ui.util.L10n.AppLang.RU,
+            com.antigravity.mobile.ui.util.L10n.AppLang.UK -> "${mins}м ${padRem}с"
+            com.antigravity.mobile.ui.util.L10n.AppLang.TR -> "${mins}dk ${padRem}sn"
+            com.antigravity.mobile.ui.util.L10n.AppLang.TH -> "${mins}น. ${padRem}วิ."
+            com.antigravity.mobile.ui.util.L10n.AppLang.AR -> "${mins}د ${padRem}ث"
+            com.antigravity.mobile.ui.util.L10n.AppLang.HE -> "${mins}ד׳ ${padRem}שנ׳"
+            else -> "${mins}m ${padRem}s"
+        }
     } else {
-        "${rem}秒"
+        when (lang) {
+            com.antigravity.mobile.ui.util.L10n.AppLang.ZH,
+            com.antigravity.mobile.ui.util.L10n.AppLang.ZH_HANT,
+            com.antigravity.mobile.ui.util.L10n.AppLang.JA -> "${rem}秒"
+            com.antigravity.mobile.ui.util.L10n.AppLang.KO -> "${rem}초"
+            com.antigravity.mobile.ui.util.L10n.AppLang.RU,
+            com.antigravity.mobile.ui.util.L10n.AppLang.UK -> "${rem}с"
+            com.antigravity.mobile.ui.util.L10n.AppLang.TR -> "${rem}sn"
+            com.antigravity.mobile.ui.util.L10n.AppLang.TH -> "${rem}วิ."
+            com.antigravity.mobile.ui.util.L10n.AppLang.AR -> "${rem}ث"
+            com.antigravity.mobile.ui.util.L10n.AppLang.HE -> "${rem}שנ׳"
+            else -> "${rem}s"
+        }
     }
 }
 
@@ -1818,7 +1846,10 @@ fun VoicePlanABubble(
     val canExpand = structuredLines.isNotEmpty() || summaryLead != null || summaryPoints.isNotEmpty() || cleanedVoiceText.isNotBlank()
     val copyableText = cleanedVoiceText.ifBlank { displayedSummaryLead ?: bodyText }
 
-    val durLabel = remember(voiceChat?.durationSec) { formatVoiceDurationLabel(voiceChat?.durationSec ?: 0) }
+    val activeUiLang = com.antigravity.mobile.ui.util.L10n.currentLang
+    val durLabel = remember(voiceChat?.durationSec, activeUiLang) {
+        formatVoiceDurationLabel(voiceChat?.durationSec ?: 0, activeUiLang)
+    }
     val startClock = remember(voiceChat?.startedAt) { formatVoiceClockHHMM(voiceChat?.startedAt) }
 
     val collapsedHeader = when {

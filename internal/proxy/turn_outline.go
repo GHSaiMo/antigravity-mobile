@@ -219,12 +219,12 @@ func extractTurnPromptSummary(userMsg *CascadeMessageItem) (string, bool) {
 }
 
 func splitAttachmentBlock(text string) (string, []string) {
-	idx := strings.LastIndex(text, attachmentHeader)
+	idx, end := findLastAttachmentHeader(text)
 	if idx < 0 {
 		return strings.TrimSpace(text), nil
 	}
 	body := strings.TrimSpace(text[:idx])
-	block := strings.TrimSpace(text[idx+len(attachmentHeader):])
+	block := strings.TrimSpace(text[end:])
 	var files []string
 	for _, rawLine := range strings.Split(block, "\n") {
 		line := strings.TrimSpace(rawLine)

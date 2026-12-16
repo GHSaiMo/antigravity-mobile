@@ -1775,7 +1775,7 @@
     "🎙️ 正在聆听实时听写（松开结束）…": "🎙️ Escuchando dictado (suelta para terminar)…",
     "🎬": "🎬",
     "📄": "📄",
-    "📎 附件（已上传到本机，可直接读取）：": "📎 Adjuntos (subidos al escritorio, listos para leer):",
+    "📎 附件（已上传到本机，可直接读取）：": "📎 Adjuntos (subidos localmente, listos para leer):",
     "🔊 正在合成语音…": "🔊 Sintetizando voz…",
     "🔊 正在播报…": "🔊 Leyendo…",
     "🔊 正在语音播报": "🔊 Leyendo",
@@ -4133,6 +4133,10 @@
     [
       "^(\\d+)秒$",
       "$1s"
+    ],
+    [
+      "^(\\d+)小时(\\d+)分$",
+      "$1h $2m"
     ]
   ]
 }

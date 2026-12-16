@@ -429887,6 +429887,130 @@
           }
         }
       }
+    },
+    "📎 附件（已上传到本机，可直接读取）：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 Attachments (uploaded locally, ready to read):"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 添付ファイル（ローカルにアップロード済み・読み取り可能）："
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 Ekler (yerel olarak yüklendi, okunmaya hazır):"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 附件（已上传到本机，可直接读取）："
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 附件（已上傳至本機，可直接讀取）："
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 Tệp đính kèm (đã tải lên máy cục bộ, sẵn sàng đọc):"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 첨부 파일 (로컬에 업로드됨, 바로 읽기 가능):"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 Anexos (enviados localmente, prontos para leitura):"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 Вложения (загружены локально, готовы к чтению):"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 Adjuntos (subidos localmente, listos para leer):"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 Anhänge (lokal hochgeladen, bereit zum Lesen):"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 Pièces jointes (importées localement, prêtes à lire) :"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 Lampiran (diunggah secara lokal, siap dibaca):"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 ไฟล์แนบ (อัปโหลดไว้ในเครื่องแล้ว พร้อมอ่าน):"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 Allegati (caricati localmente, pronti per la lettura):"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 Załączniki (przesłane lokalnie, gotowe do odczytu):"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 المرفقات (تم رفعها محلياً وجاهزة للقراءة):"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 Вкладення (завантажено локально, готові до читання):"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 קבצים מצורפים (הועלו מקומית ומוכנים לקריאה):"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📎 Lampiran (dimuat naik secara tempatan, sedia dibaca):"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

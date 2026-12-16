@@ -96,7 +96,7 @@ class ApiClient(
             hasAttachments: Boolean,
             payloadByteCount: Int = 0
         ): Long {
-            val hasEmbeddedAttachmentBlock = text.contains(AttachmentRules.BLOCK_HEADER)
+            val hasEmbeddedAttachmentBlock = AttachmentRules.hasAttachmentBlock(text)
             return if (
                 hasImages ||
                 hasAttachments ||

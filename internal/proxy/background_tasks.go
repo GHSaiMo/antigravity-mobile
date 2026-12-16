@@ -253,7 +253,13 @@ func (p *Proxy) HandleListBackgroundTasks(w http.ResponseWriter, r *http.Request
 		tasks = filtered
 	}
 
+	uiLang := resolveRequestUILang(r)
 	outTasks := cloneBackgroundTasks(tasks, !wantFull)
+	for i := range outTasks {
+		if outTasks[i].ConversationTitle == "未命名会话" {
+			outTasks[i].ConversationTitle = localizeUntitledSessionForLang(uiLang)
+		}
+	}
 	respBytes, err := json.Marshal(map[string]interface{}{
 		"tasks": outTasks,
 	})

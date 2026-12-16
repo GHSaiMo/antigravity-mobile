@@ -3315,5 +3315,6 @@
   "通话摘要": "Call summary",
   "正在生成通话摘要…": "Generating call summary…",
   "不打断主线任务地独立旁问": "Ask a side question without interrupting the main task",
-  "❓ Antigravity 提问": "❓ Antigravity Question"
+  "❓ Antigravity 提问": "❓ Antigravity Question",
+  "📎 附件（已上传到本机，可直接读取）：": "📎 Attachments (uploaded locally, ready to read):"
 }

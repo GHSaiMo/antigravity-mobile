@@ -550,7 +550,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 
 		// Uploaded file attachments: replace the "attachments" id list with a path block in the text.
 		// Defer MarkAttachmentsSentInInbox until after validateInlineMediaImages succeeds.
-		attachmentsApplied, hMediaIDs, attErr := applyAttachmentsToMessageDetailed(rawMap, false)
+		attachmentsApplied, hMediaIDs, attErr := applyAttachmentsToMessageDetailedForLang(rawMap, false, resolveRequestUILang(r))
 		hydratedMediaIDs = hMediaIDs
 		if attErr != nil {
 			slog.Warn("[Proxy] SendUserCascadeMessage attachment resolution failed", "err", attErr)

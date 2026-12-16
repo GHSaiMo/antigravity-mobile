@@ -1,6 +1,85 @@
 // WeChat Chat Archive recognition, user attachment card rendering, and modal viewer
 
 const WECHAT_ATTACHMENT_HEADER = "📎 附件（已上传到本机，可直接读取）：";
+const KNOWN_ATTACHMENT_HEADERS = [
+  WECHAT_ATTACHMENT_HEADER,
+  "📎 附件（已上傳至本機，可直接讀取）：",
+  "📎 Attachments (uploaded locally, ready to read):",
+  "📎 添付ファイル（ローカルにアップロード済み・読み取り可能）：",
+  "📎 Ekler (yerel olarak yüklendi, okunmaya hazır):",
+  "📎 Tệp đính kèm (đã tải lên máy cục bộ, sẵn sàng đọc):",
+  "📎 첨부 파일 (로컬에 업로드됨, 바로 읽기 가능):",
+  "📎 Anexos (enviados localmente, prontos para leitura):",
+  "📎 Вложения (загружены локально, готовы к чтению):",
+  "📎 Adjuntos (subidos localmente, listos para leer):",
+  "📎 Anhänge (lokal hochgeladen, bereit zum Lesen):",
+  "📎 Pièces jointes (importées localement, prêtes à lire) :",
+  "📎 Lampiran (diunggah secara lokal, siap dibaca):",
+  "📎 ไฟล์แนบ (อัปโหลดไว้ในเครื่องแล้ว พร้อมอ่าน):",
+  "📎 Allegati (caricati localmente, pronti per la lettura):",
+  "📎 Załączniki (przesłane lokalnie, gotowe do odczytu):",
+  "📎 المرفقات (تم رفعها محلياً وجاهزة للقراءة):",
+  "📎 Вкладення (завантажено локально, готові до читання):",
+  "📎 קבצים מצורפים (הועלו מקומית ומוכנים לקריאה):",
+  "📎 Lampiran (dimuat naik secara tempatan, sedia dibaca):",
+];
+const STRUCTURAL_ATTACHMENT_HEADER_RE = /^(📎 [^\r\n]{2,120}[:：])\r?\n-\s+.+?\s+\([^,()]*,\s*[^()]+\)\s*$/gm;
+
+function getLocalizedAttachmentHeader() {
+  return typeof t === "function" ? t(WECHAT_ATTACHMENT_HEADER) : WECHAT_ATTACHMENT_HEADER;
+}
+
+function findLastAttachmentHeaderRange(text) {
+  if (!text) return null;
+  let bestStart = -1;
+  let bestEnd = -1;
+  const current = getLocalizedAttachmentHeader();
+  const candidates = current && current !== WECHAT_ATTACHMENT_HEADER
+    ? [current, ...KNOWN_ATTACHMENT_HEADERS]
+    : KNOWN_ATTACHMENT_HEADERS;
+  for (const h of candidates) {
+    const idx = text.lastIndexOf(h);
+    if (idx > bestStart || (idx === bestStart && idx >= 0 && idx + h.length > bestEnd)) {
+      bestStart = idx;
+      bestEnd = idx + h.length;
+    }
+  }
+  STRUCTURAL_ATTACHMENT_HEADER_RE.lastIndex = 0;
+  let m;
+  while ((m = STRUCTURAL_ATTACHMENT_HEADER_RE.exec(text)) !== null) {
+    const start = m.index;
+    const end = m.index + m[1].length;
+    if (start > bestStart || (start === bestStart && end > bestEnd)) {
+      bestStart = start;
+      bestEnd = end;
+    }
+  }
+  return bestStart >= 0 ? { start: bestStart, end: bestEnd } : null;
+}
+
+function findFirstAttachmentHeaderRange(text) {
+  if (!text) return null;
+  let bestStart = -1;
+  let bestEnd = -1;
+  const current = getLocalizedAttachmentHeader();
+  const candidates = current && current !== WECHAT_ATTACHMENT_HEADER
+    ? [current, ...KNOWN_ATTACHMENT_HEADERS]
+    : KNOWN_ATTACHMENT_HEADERS;
+  for (const h of candidates) {
+    const idx = text.indexOf(h);
+    if (idx >= 0 && (bestStart === -1 || idx < bestStart)) {
+      bestStart = idx;
+      bestEnd = idx + h.length;
+    }
+  }
+  STRUCTURAL_ATTACHMENT_HEADER_RE.lastIndex = 0;
+  const m = STRUCTURAL_ATTACHMENT_HEADER_RE.exec(text);
+  if (m && (bestStart === -1 || m.index < bestStart)) {
+    bestStart = m.index;
+    bestEnd = m.index + m[1].length;
+  }
+  return bestStart >= 0 ? { start: bestStart, end: bestEnd } : null;
+}
 const WECHAT_AVATAR_PALETTE = [
   "#07C160",
   "#10AEFF",
@@ -60,10 +139,10 @@ function isWeChatChatArchiveName(pathOrName) {
 
 function parseUserAttachmentBlock(text) {
   if (!text) return { body: "", files: [] };
-  const idx = text.lastIndexOf(WECHAT_ATTACHMENT_HEADER);
-  if (idx === -1) return { body: text, files: [] };
+  const range = findLastAttachmentHeaderRange(text);
+  if (!range) return { body: text, files: [] };
 
-  const tail = text.slice(idx + WECHAT_ATTACHMENT_HEADER.length).trim();
+  const tail = text.slice(range.end).trim();
   const files = [];
   const lineRe = /^- (.+) \(([^,()]*), ([^()]+)\)$/;
 
@@ -75,7 +154,8 @@ function parseUserAttachmentBlock(text) {
     const rawName = filePath.split("/").pop() || filePath;
     const name = stripGatewayHexPrefix(rawName);
     const ext = (m[2] || "").trim();
-    const sizeLabel = (m[3] || "").trim();
+    const rawSize = (m[3] || "").trim();
+    const sizeLabel = rawSize === "已上传" && typeof t === "function" ? t("已上传") : rawSize;
     files.push({
       path: filePath,
       name,
@@ -86,7 +166,7 @@ function parseUserAttachmentBlock(text) {
   }
 
   if (files.length === 0) return { body: text, files: [] };
-  const body = text.slice(0, idx).trim();
+  const body = text.slice(0, range.start).trim();
   return { body, files };
 }
 
@@ -274,7 +354,7 @@ const WeChatArchiveModal = (() => {
       toast.className = "wechat-mini-toast";
       el.querySelector(".wechat-archive-dialog")?.appendChild(toast);
     }
-    toast.textContent = msg;
+    toast.textContent = typeof t === "function" ? t(msg) : msg;
     toast.classList.add("show");
     clearTimeout(toast._timer);
     toast._timer = setTimeout(() => toast.classList.remove("show"), 1800);

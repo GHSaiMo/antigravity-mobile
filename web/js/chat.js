@@ -7253,6 +7253,10 @@ const LocalQueueManager = {
 
   _stripAttachmentBlockBody(raw) {
     const s = String(raw || "");
+    if (typeof findFirstAttachmentHeaderRange === "function") {
+      const range = findFirstAttachmentHeaderRange(s);
+      return (range ? s.slice(0, range.start) : s).trim();
+    }
     const header = "📎 附件（已上传到本机，可直接读取）：";
     const idx = s.indexOf(header);
     return (idx >= 0 ? s.slice(0, idx) : s).trim();
@@ -7751,7 +7755,9 @@ const LocalQueueManager = {
     this.queue = [];
     this.save();
 
-    const headerMarker = "📎 附件（已上传到本机，可直接读取）：";
+    const headerMarker = typeof getLocalizedAttachmentHeader === "function"
+      ? getLocalizedAttachmentHeader()
+      : (typeof t === "function" ? t("📎 附件（已上传到本机，可直接读取）：") : "📎 附件（已上传到本机，可直接读取）：");
     const consolidatedAttLines = [];
     const seenAttLines = new Set();
     let imgCursor = 1;
@@ -7788,10 +7794,15 @@ const LocalQueueManager = {
     const mergedLines = items.map((it, idx) => {
       const num = idx + 1;
       const rawText = String(it.text || "");
-      const hIdx = rawText.indexOf(headerMarker);
-      const body = (hIdx >= 0 ? rawText.slice(0, hIdx) : rawText).trim();
-      const attLines = hIdx >= 0
-        ? rawText.slice(hIdx + headerMarker.length).split("\n").map((l) => l.trim()).filter((l) => l.startsWith("- "))
+      const hRange = typeof findFirstAttachmentHeaderRange === "function"
+        ? findFirstAttachmentHeaderRange(rawText)
+        : (() => {
+            const idx = rawText.indexOf(headerMarker);
+            return idx >= 0 ? { start: idx, end: idx + headerMarker.length } : null;
+          })();
+      const body = (hRange ? rawText.slice(0, hRange.start) : rawText).trim();
+      const attLines = hRange
+        ? rawText.slice(hRange.end).split("\n").map((l) => l.trim()).filter((l) => l.startsWith("- "))
         : [];
       const badgeParts = [];
 

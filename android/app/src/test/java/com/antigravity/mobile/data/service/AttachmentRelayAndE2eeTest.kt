@@ -288,4 +288,25 @@ class AttachmentRelayAndE2eeTest {
         assertArrayEquals(payload, readBack)
         assertTrue("TempFileResponseBody must delete temp file on close", !streamed.bodyFile.exists())
     }
+
+    @Test
+    fun attachmentRules_parseBlockRecognizesLocalizedAndStructuralHeaders() {
+        val samples = listOf(
+            AttachmentRules.BLOCK_HEADER,
+            "📎 Attachments (uploaded locally, ready to read):",
+            "📎 Вложения (загружены локально, готовы к чтению):",
+            "📎 添付ファイル（ローカルにアップロード済み・読み取り可能）：",
+            "📎 Priponke (naloženo lokalno):"
+        )
+        for (hdr in samples) {
+            val raw = "Check this\n\n$hdr\n- /tmp/0123456789abcdef-Запись_20261217.m4a (m4a, 42 KB)"
+            assertTrue("hasAttachmentBlock failed for $hdr", AttachmentRules.hasAttachmentBlock(raw))
+            val (body, files) = AttachmentRules.parseBlock(raw)
+            assertEquals("Check this", body)
+            assertEquals(1, files.size)
+            assertEquals("Запись_20261217.m4a", files[0].name)
+            assertEquals("m4a", files[0].ext)
+            assertEquals("42 KB", files[0].sizeLabel)
+        }
+    }
 }

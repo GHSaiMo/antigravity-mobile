@@ -820,6 +820,8 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	sliced = localizeTrajectoryMessagesForLang(sliced, uiLang)
 	pendingInteraction := LocalizePendingInteractionForLang(details.PendingInteraction, uiLang)
+	turnOutline := localizeTurnOutlineForLang(details.TurnOutline, uiLang)
+	duration := localizeDurationTextForLang(details.Duration, uiLang)
 
 	sugResponses, sugSource := p.ResolveOrScheduleNextPrompt(cascadeID, &details, rawResp, false)
 	desktopModel, desktopModelName := readDesktopSelectedModelCachedForPath(p.resolveAntigravitySubPath("antigravity_state.pbtxt"), time.Second)
@@ -829,7 +831,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		Status:                  details.Status,
 		HasError:                details.HasError,
 		ErrorMessage:            details.ErrorMessage,
-		Duration:                details.Duration,
+		Duration:                duration,
 		TotalSteps:              details.TotalSteps,
 		TotalTools:              details.TotalTools,
 		TotalMessages:           totalMsgs,
@@ -840,7 +842,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		DeltaFromOffset:         deltaFromOffset,
 		Truncated:               isTruncated,
 		Messages:                sliced,
-		TurnOutline:             details.TurnOutline,
+		TurnOutline:             turnOutline,
 		QueuedMessages:          details.QueuedMessages,
 		QueueMode:               p.GetQueueMode(cascadeID),
 		ManagedQueueEnabled:     p.GetManagedQueueEnabled(),

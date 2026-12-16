@@ -143,7 +143,8 @@ const SubagentManager = {
       this.list = prev;
       this.byId = new Map(prev.map((s) => [s.conversationId, s]));
       this.renderFloating();
-      showToast("关停子代理失败：" + (err.message || "请稍后重试"), 3200);
+      const tr = (s) => (typeof t === "function" ? t(s) : s);
+      showToast(tr("关停子代理失败：") + (err.message || tr("请稍后重试")), 3200);
     }
   },
 

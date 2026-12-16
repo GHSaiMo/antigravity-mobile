@@ -336,6 +336,37 @@ func localizeTrajectoryMessagesForLang(msgs []CascadeMessageItem, lang string) [
 			if out[i].Content == "动态工作流任务" {
 				out[i].Content = localized
 			}
+		case "error":
+			locText := localizeErrorRetryTextForLang(resolved, m.Text)
+			locContent := localizeErrorRetryTextForLang(resolved, m.Content)
+			if locText != m.Text || locContent != m.Content {
+				ensureCopy()
+				out[i].Text = locText
+				out[i].Content = locContent
+			}
+		case "user":
+			locText := localizeAttachmentUploadedFallbackForLang(resolved, m.Text)
+			locContent := localizeAttachmentUploadedFallbackForLang(resolved, m.Content)
+			if locText != m.Text || locContent != m.Content {
+				ensureCopy()
+				out[i].Text = locText
+				out[i].Content = locContent
+			}
+		}
+
+		// Also catch retry suffixes on any message carrying AttemptCount > 0.
+		if m.AttemptCount > 0 && m.Type != "error" {
+			cur := m
+			if out != nil {
+				cur = &out[i]
+			}
+			locText := localizeErrorRetryTextForLang(resolved, cur.Text)
+			locContent := localizeErrorRetryTextForLang(resolved, cur.Content)
+			if locText != cur.Text || locContent != cur.Content {
+				ensureCopy()
+				out[i].Text = locText
+				out[i].Content = locContent
+			}
 		}
 
 		// Localize synthetic Chinese work-milestone dividers inside VoiceChat bubbles (copy-on-write).
@@ -794,4 +825,391 @@ func argOrderForGitBranch(resolved, target, action string) []any {
 	default:
 		return []any{action, target}
 	}
+}
+
+var (
+	reChineseRetryCount     = regexp.MustCompile(`已重试 (\d+) 次`)
+	reOutlineSingleAtt      = regexp.MustCompile(`^\[附件: (.+)\]$`)
+	reOutlineMultiAtt       = regexp.MustCompile(`^\[附件: (.+) 等 (\d+) 个文件\]$`)
+	reOutlineImages         = regexp.MustCompile(`^\[包含 (\d+) 张图片\]$`)
+	reChineseDurationHM     = regexp.MustCompile(`^(\d+)小时(\d+)分$`)
+	reChineseDurationMS     = regexp.MustCompile(`^(\d+)分(\d+)秒$`)
+	reChineseDurationS      = regexp.MustCompile(`^(\d+)秒$`)
+)
+
+func formatRetriedCountForLang(resolved string, n int) string {
+	switch resolved {
+	case i18n.LangZh:
+		return fmt.Sprintf("已重试 %d 次", n)
+	case i18n.LangZhHant:
+		return fmt.Sprintf("已重試 %d 次", n)
+	case i18n.LangJa:
+		return fmt.Sprintf("%d 回再試行", n)
+	case i18n.LangTr:
+		return fmt.Sprintf("%d kez yeniden denendi", n)
+	case i18n.LangVi:
+		return fmt.Sprintf("đã thử lại %d lần", n)
+	case i18n.LangKo:
+		return fmt.Sprintf("%d회 재시도", n)
+	case i18n.LangPtBR:
+		if n == 1 {
+			return "tentado novamente 1 vez"
+		}
+		return fmt.Sprintf("tentado novamente %d vezes", n)
+	case i18n.LangRu:
+		return fmt.Sprintf("повторов: %d", n)
+	case i18n.LangEs:
+		if n == 1 {
+			return "reintentado 1 vez"
+		}
+		return fmt.Sprintf("reintentado %d veces", n)
+	case i18n.LangDe:
+		return fmt.Sprintf("%d× wiederholt", n)
+	case i18n.LangFr:
+		if n == 1 {
+			return "1 nouvelle tentative"
+		}
+		return fmt.Sprintf("%d nouvelles tentatives", n)
+	case i18n.LangId:
+		return fmt.Sprintf("dicoba ulang %d kali", n)
+	case i18n.LangTh:
+		return fmt.Sprintf("ลองใหม่แล้ว %d ครั้ง", n)
+	case i18n.LangIt:
+		if n == 1 {
+			return "riprovato 1 volta"
+		}
+		return fmt.Sprintf("riprovato %d volte", n)
+	case i18n.LangPl:
+		return fmt.Sprintf("ponowiono %d %s", n, polishPlural(n, "raz", "razy", "razy"))
+	case i18n.LangAr:
+		return fmt.Sprintf("أُعيدت المحاولة %d مرة", n)
+	case i18n.LangUk:
+		return fmt.Sprintf("повторів: %d", n)
+	case i18n.LangHe:
+		if n == 1 {
+			return "נוסה שוב פעם אחת"
+		}
+		return fmt.Sprintf("נוסה שוב %d פעמים", n)
+	case i18n.LangMs:
+		return fmt.Sprintf("dicuba semula %d kali", n)
+	default:
+		if n == 1 {
+			return "retried 1 time"
+		}
+		return fmt.Sprintf("retried %d times", n)
+	}
+}
+
+func localizeErrorRetryTextForLang(resolved, text string) string {
+	if resolved == i18n.LangZh || !strings.Contains(text, "已重试 ") {
+		return text
+	}
+	return reChineseRetryCount.ReplaceAllStringFunc(text, func(match string) string {
+		sub := reChineseRetryCount.FindStringSubmatch(match)
+		if len(sub) != 2 {
+			return match
+		}
+		n, err := strconv.Atoi(sub[1])
+		if err != nil {
+			return match
+		}
+		return formatRetriedCountForLang(resolved, n)
+	})
+}
+
+func formatUploadedLabelForLang(resolved string) string {
+	return i18n.T20For(resolved,
+		"已上传", "已上傳", "Uploaded", "アップロード済み",
+		"Yüklendi", "Đã tải lên", "업로드됨", "Enviado",
+		"Загружено", "Subido", "Hochgeladen", "Importé",
+		"Diunggah", "อัปโหลดแล้ว", "Caricato", "Przesłano",
+		"تم الرفع", "Завантажено", "הועלה", "Dimuat naik",
+	)
+}
+
+func localizeAttachmentUploadedFallbackForLang(resolved, text string) string {
+	if resolved == i18n.LangZh || !strings.Contains(text, ", 已上传)") {
+		return text
+	}
+	_, end := findLastAttachmentHeader(text)
+	if end < 0 {
+		return text
+	}
+	tail := text[end:]
+	if !strings.Contains(tail, ", 已上传)") {
+		return text
+	}
+	repl := ", " + formatUploadedLabelForLang(resolved) + ")"
+	return text[:end] + strings.ReplaceAll(tail, ", 已上传)", repl)
+}
+
+func localizeTurnOutlineSummaryForLang(resolved, summary string) string {
+	if resolved == i18n.LangZh || summary == "" {
+		return summary
+	}
+	switch summary {
+	case "会话开场与初始化":
+		return i18n.T20For(resolved,
+			"会话开场与初始化", "對話開場與初始化", "Session opening & setup", "セッション開始と初期化",
+			"Oturum başlangıcı ve kurulum", "Mở đầu & khởi tạo phiên", "세션 시작 및 초기화", "Início e configuração da sessão",
+			"Начало и настройка сессии", "Inicio y configuración de sesión", "Sitzungsstart & Einrichtung", "Ouverture et initialisation",
+			"Pembukaan & inisialisasi sesi", "เริ่มต้นและตั้งค่าเซสชัน", "Avvio e configurazione sessione", "Otwarcie i inicjalizacja sesji",
+			"بدء الجلسة وتهيئتها", "Початок та налаштування сесії", "פתיחת שיחה ואתחול", "Permulaan & persediaan sesi",
+		)
+	case "用户消息":
+		return i18n.T20For(resolved,
+			"用户消息", "使用者訊息", "User message", "ユーザーメッセージ",
+			"Kullanıcı mesajı", "Tin nhắn người dùng", "사용자 메시지", "Mensagem do usuário",
+			"Сообщение пользователя", "Mensaje del usuario", "Benutzernachricht", "Message de l'utilisateur",
+			"Pesan pengguna", "ข้อความผู้ใช้", "Messaggio utente", "Wiadomość użytkownika",
+			"رسالة المستخدم", "Повідомлення користувача", "הודעת משתמש", "Mesej pengguna",
+		)
+	}
+	if m := reOutlineMultiAtt.FindStringSubmatch(summary); len(m) == 3 {
+		firstFile := m[1]
+		if n, err := strconv.Atoi(m[2]); err == nil && n > 0 {
+			switch resolved {
+			case i18n.LangZhHant:
+				return fmt.Sprintf("[附件: %s 等 %d 個檔案]", firstFile, n)
+			case i18n.LangJa:
+				return fmt.Sprintf("[添付: %s 他 %d 件]", firstFile, n)
+			case i18n.LangTr:
+				return fmt.Sprintf("[Ekler: %s (%d dosya)]", firstFile, n)
+			case i18n.LangVi:
+				return fmt.Sprintf("[Tệp đính kèm: %s (%d tệp)]", firstFile, n)
+			case i18n.LangKo:
+				return fmt.Sprintf("[첨부: %s 외 총 %d개 파일]", firstFile, n)
+			case i18n.LangPtBR:
+				return fmt.Sprintf("[Anexos: %s (%d arquivos)]", firstFile, n)
+			case i18n.LangRu:
+				return fmt.Sprintf("[Вложения: %s (%d %s)]", firstFile, n, slavicPlural(n, "файл", "файла", "файлов"))
+			case i18n.LangEs:
+				return fmt.Sprintf("[Adjuntos: %s (%d archivos)]", firstFile, n)
+			case i18n.LangDe:
+				return fmt.Sprintf("[Anhänge: %s (%d Dateien)]", firstFile, n)
+			case i18n.LangFr:
+				return fmt.Sprintf("[Pièces jointes : %s (%d fichiers)]", firstFile, n)
+			case i18n.LangId:
+				return fmt.Sprintf("[Lampiran: %s (%d file)]", firstFile, n)
+			case i18n.LangTh:
+				return fmt.Sprintf("[ไฟล์แนบ: %s (%d ไฟล์)]", firstFile, n)
+			case i18n.LangIt:
+				return fmt.Sprintf("[Allegati: %s (%d file)]", firstFile, n)
+			case i18n.LangPl:
+				return fmt.Sprintf("[Załączniki: %s (%d %s)]", firstFile, n, polishPlural(n, "plik", "pliki", "plików"))
+			case i18n.LangAr:
+				return fmt.Sprintf("[المرفقات: %s (%d ملفات)]", firstFile, n)
+			case i18n.LangUk:
+				return fmt.Sprintf("[Вкладення: %s (%d %s)]", firstFile, n, slavicPlural(n, "файл", "файли", "файлів"))
+			case i18n.LangHe:
+				return fmt.Sprintf("[קבצים מצורפים: %s (%d קבצים)]", firstFile, n)
+			case i18n.LangMs:
+				return fmt.Sprintf("[Lampiran: %s (%d fail)]", firstFile, n)
+			default:
+				return fmt.Sprintf("[Attachments: %s (%d files)]", firstFile, n)
+			}
+		}
+	}
+	if m := reOutlineSingleAtt.FindStringSubmatch(summary); len(m) == 2 {
+		return i18n.Sprintf20For(resolved,
+			"[附件: %s]", "[附件: %s]", "[Attachment: %s]", "[添付: %s]",
+			"[Ek: %s]", "[Tệp đính kèm: %s]", "[첨부: %s]", "[Anexo: %s]",
+			"[Вложение: %s]", "[Adjunto: %s]", "[Anhang: %s]", "[Pièce jointe : %s]",
+			"[Lampiran: %s]", "[ไฟล์แนบ: %s]", "[Allegato: %s]", "[Załącznik: %s]",
+			"[مرفق: %s]", "[Вкладення: %s]", "[קובץ מצורף: %s]", "[Lampiran: %s]",
+			m[1],
+		)
+	}
+	if m := reOutlineImages.FindStringSubmatch(summary); len(m) == 2 {
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
+			switch resolved {
+			case i18n.LangZhHant:
+				return fmt.Sprintf("[包含 %d 張圖片]", n)
+			case i18n.LangJa:
+				return fmt.Sprintf("[画像 %d 枚]", n)
+			case i18n.LangTr:
+				return fmt.Sprintf("[%d görsel]", n)
+			case i18n.LangVi:
+				return fmt.Sprintf("[%d ảnh]", n)
+			case i18n.LangKo:
+				return fmt.Sprintf("[이미지 %d장]", n)
+			case i18n.LangPtBR:
+				if n == 1 {
+					return "[1 imagem]"
+				}
+				return fmt.Sprintf("[%d imagens]", n)
+			case i18n.LangRu:
+				return fmt.Sprintf("[%d %s]", n, slavicPlural(n, "изображение", "изображения", "изображений"))
+			case i18n.LangEs:
+				if n == 1 {
+					return "[1 imagen]"
+				}
+				return fmt.Sprintf("[%d imágenes]", n)
+			case i18n.LangDe:
+				if n == 1 {
+					return "[1 Bild]"
+				}
+				return fmt.Sprintf("[%d Bilder]", n)
+			case i18n.LangFr:
+				if n == 1 {
+					return "[1 image]"
+				}
+				return fmt.Sprintf("[%d images]", n)
+			case i18n.LangId:
+				return fmt.Sprintf("[%d gambar]", n)
+			case i18n.LangTh:
+				return fmt.Sprintf("[%d รูปภาพ]", n)
+			case i18n.LangIt:
+				if n == 1 {
+					return "[1 immagine]"
+				}
+				return fmt.Sprintf("[%d immagini]", n)
+			case i18n.LangPl:
+				return fmt.Sprintf("[%d %s]", n, polishPlural(n, "obraz", "obrazy", "obrazów"))
+			case i18n.LangAr:
+				return fmt.Sprintf("[%d صور]", n)
+			case i18n.LangUk:
+				return fmt.Sprintf("[%d %s]", n, slavicPlural(n, "зображення", "зображення", "зображень"))
+			case i18n.LangHe:
+				if n == 1 {
+					return "[תמונה אחת]"
+				}
+				return fmt.Sprintf("[%d תמונות]", n)
+			case i18n.LangMs:
+				return fmt.Sprintf("[%d imej]", n)
+			default:
+				if n == 1 {
+					return "[1 image]"
+				}
+				return fmt.Sprintf("[%d images]", n)
+			}
+		}
+	}
+	return summary
+}
+
+// localizeTurnOutlineForLang returns a copy-on-write slice with gateway-synthesized Chinese
+// placeholder summaries ("[附件: ...]", "[包含 N 张图片]", "会话开场与初始化", "用户消息")
+// localized for lang.
+func localizeTurnOutlineForLang(outline []TurnOutlineItem, lang string) []TurnOutlineItem {
+	if len(outline) == 0 {
+		return outline
+	}
+	resolved := i18n.ResolveLang(lang)
+	if resolved == i18n.LangZh {
+		return outline
+	}
+	var out []TurnOutlineItem
+	for i := range outline {
+		loc := localizeTurnOutlineSummaryForLang(resolved, outline[i].PromptSummary)
+		if loc == outline[i].PromptSummary {
+			continue
+		}
+		if out == nil {
+			out = make([]TurnOutlineItem, len(outline))
+			copy(out, outline)
+		}
+		out[i].PromptSummary = loc
+	}
+	if out != nil {
+		return out
+	}
+	return outline
+}
+
+// localizeDurationTextForLang localizes compact trajectory duration strings produced by
+// formatDuration ("0秒", "%d小时%d分", "%d分%d秒", "%d秒") for lang.
+func localizeDurationTextForLang(raw, lang string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return raw
+	}
+	resolved := i18n.ResolveLang(lang)
+	if resolved == i18n.LangZh {
+		return raw
+	}
+	if m := reChineseDurationHM.FindStringSubmatch(trimmed); len(m) == 3 {
+		h, _ := strconv.Atoi(m[1])
+		min, _ := strconv.Atoi(m[2])
+		switch resolved {
+		case i18n.LangZhHant:
+			return fmt.Sprintf("%d小時%d分", h, min)
+		case i18n.LangJa:
+			return fmt.Sprintf("%d時間%d分", h, min)
+		case i18n.LangKo:
+			return fmt.Sprintf("%d시간 %d분", h, min)
+		case i18n.LangRu, i18n.LangUk:
+			return fmt.Sprintf("%dч %dм", h, min)
+		case i18n.LangTr:
+			return fmt.Sprintf("%dsa %ddk", h, min)
+		case i18n.LangTh:
+			return fmt.Sprintf("%dชม. %dน.", h, min)
+		case i18n.LangAr:
+			return fmt.Sprintf("%dس %dد", h, min)
+		case i18n.LangHe:
+			return fmt.Sprintf("%dש׳ %dד׳", h, min)
+		case i18n.LangPl:
+			return fmt.Sprintf("%dg %dmin", h, min)
+		case i18n.LangDe:
+			return fmt.Sprintf("%d Std. %d Min.", h, min)
+		case i18n.LangId, i18n.LangMs:
+			return fmt.Sprintf("%dj %dm", h, min)
+		default:
+			return fmt.Sprintf("%dh %dm", h, min)
+		}
+	}
+	if m := reChineseDurationMS.FindStringSubmatch(trimmed); len(m) == 3 {
+		min, _ := strconv.Atoi(m[1])
+		sec, _ := strconv.Atoi(m[2])
+		switch resolved {
+		case i18n.LangZhHant, i18n.LangJa:
+			return fmt.Sprintf("%d分%d秒", min, sec)
+		case i18n.LangKo:
+			return fmt.Sprintf("%d분 %d초", min, sec)
+		case i18n.LangRu, i18n.LangUk:
+			return fmt.Sprintf("%dм %dс", min, sec)
+		case i18n.LangTr:
+			return fmt.Sprintf("%ddk %dsn", min, sec)
+		case i18n.LangTh:
+			return fmt.Sprintf("%dน. %dวิ.", min, sec)
+		case i18n.LangAr:
+			return fmt.Sprintf("%dد %dث", min, sec)
+		case i18n.LangHe:
+			return fmt.Sprintf("%dד׳ %dשנ׳", min, sec)
+		default:
+			return fmt.Sprintf("%dm %ds", min, sec)
+		}
+	}
+	if m := reChineseDurationS.FindStringSubmatch(trimmed); len(m) == 2 {
+		sec, _ := strconv.Atoi(m[1])
+		switch resolved {
+		case i18n.LangZhHant, i18n.LangJa:
+			return fmt.Sprintf("%d秒", sec)
+		case i18n.LangKo:
+			return fmt.Sprintf("%d초", sec)
+		case i18n.LangRu, i18n.LangUk:
+			return fmt.Sprintf("%dс", sec)
+		case i18n.LangTr:
+			return fmt.Sprintf("%dsn", sec)
+		case i18n.LangTh:
+			return fmt.Sprintf("%dวิ.", sec)
+		case i18n.LangAr:
+			return fmt.Sprintf("%dث", sec)
+		case i18n.LangHe:
+			return fmt.Sprintf("%dשנ׳", sec)
+		default:
+			return fmt.Sprintf("%ds", sec)
+		}
+	}
+	return raw
+}
+
+func localizeUntitledSessionForLang(lang string) string {
+	return i18n.T20For(i18n.ResolveLang(lang),
+		"未命名会话", "未命名對話", "Untitled session", "無題のセッション",
+		"Adsız oturum", "Phiên chưa đặt tên", "제목 없는 세션", "Sessão sem título",
+		"Безымянная сессия", "Sesión sin título", "Unbenannte Sitzung", "Session sans titre",
+		"Sesi tanpa judul", "เซสชันไม่มีชื่อ", "Sessione senza titolo", "Sesja bez tytułu",
+		"جلسة بدون عنوان", "Безіменна сесія", "שיחה ללא שם", "Sesi tanpa tajuk",
+	)
 }

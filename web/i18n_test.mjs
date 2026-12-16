@@ -1114,4 +1114,39 @@ test("fork/alias dynamic rules, context-overflow notice, and .monospaced explici
   }
   assert.equal(/[\u4e00-\u9fff]/.test(ruEnv.I18n.t("2分15秒")), false, "ru duration rule must translate 2分15秒");
   assert.equal(/[\u4e00-\u9fff]/.test(ruEnv.I18n.t("45秒")), false, "ru duration rule must translate 45秒");
+  assert.equal(/[\u4e00-\u9fff]/.test(ruEnv.I18n.t("1小时2分")), false, "ru duration rule must translate 1小时2分");
+
+  // 6. Localized attachment block header (Issue #182 voice follow-up) & remaining Web JS i18n fixes
+  const attHeaderKey = "📎 附件（已上传到本机，可直接读取）：";
+  const ruAttHeader = ruEnv.I18n.t(attHeaderKey);
+  assert.notEqual(ruAttHeader, attHeaderKey, "ru pack must translate attachment header");
+  assert.equal(/[\u4e00-\u9fff]/.test(ruAttHeader), false, `ru attachment header must not leak CJK: ${ruAttHeader}`);
+
+  for (const loc of ["en", "ja", "ko", "vi", "ru", "ar", "he", "de", "fr", "es", "pt-BR"]) {
+    const env = loadI18nInBrowserSandbox({ navigatorLanguages: [loc] });
+    await env.I18n.ready();
+    const translated = env.I18n.t(attHeaderKey);
+    assert.notEqual(translated, attHeaderKey, `${loc} pack must translate attachment header`);
+    if (loc !== "ja") {
+      assert.equal(/[\u4e00-\u9fff]/.test(translated), false, `${loc} attachment header must not leak CJK: ${translated}`);
+    }
+    const hm = env.I18n.t("2小时15分");
+    assert.notEqual(hm, "2小时15分", `${loc} pack must translate 小时/分 duration rule`);
+    if (loc !== "ja") {
+      assert.equal(/[\u4e00-\u9fff]/.test(hm), false, `${loc} 小时/分 duration must not leak CJK: ${hm}`);
+    }
+  }
+
+  const wechatArchiveSrc = fs.readFileSync(path.join(__dirname, "js", "wechat_archive.js"), "utf8");
+  assert.ok(wechatArchiveSrc.includes("function findLastAttachmentHeaderRange("), "wechat_archive.js must parse multi-locale attachment headers");
+  assert.ok(wechatArchiveSrc.includes("function findFirstAttachmentHeaderRange("), "wechat_archive.js must export findFirstAttachmentHeaderRange for queue merging");
+  assert.ok(wechatArchiveSrc.includes('rawSize === "已上传" && typeof t === "function" ? t("已上传") : rawSize'), "wechat_archive.js must localize 已上传 size fallback");
+  assert.ok(wechatArchiveSrc.includes('toast.textContent = typeof t === "function" ? t(msg) : msg;'), "wechat_archive.js showMiniToast must translate toast messages");
+  assert.ok(chatSrc.includes("getLocalizedAttachmentHeader()"), "chat.js merged queue dispatch must emit localized attachment header");
+  assert.ok(chatSrc.includes("findFirstAttachmentHeaderRange(rawText)"), "chat.js merged queue dispatch must split multi-locale attachment headers");
+  const subagentsSrc = fs.readFileSync(path.join(__dirname, "js", "subagents.js"), "utf8");
+  assert.ok(subagentsSrc.includes('tr("关停子代理失败：")'), "subagents.js must localize kill error prefix");
+  const phase3Src = fs.readFileSync(path.join(__dirname, "js", "phase3.js"), "utf8");
+  assert.ok(phase3Src.includes('trNarr("🔊 正在播报…")'), "phase3.js narration bar must localize speaking label");
+  assert.ok(phase3Src.includes('t("🔊 正在合成语音…")'), "phase3.js narration bar must localize synthesizing label");
 });

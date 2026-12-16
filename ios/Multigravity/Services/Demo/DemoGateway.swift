@@ -1474,7 +1474,7 @@ final class DemoGateway: @unchecked Sendable {
             displayUserText = trimmed.isEmpty ? "Continue" : trimmed
         }
         if !attachmentLines.isEmpty {
-            let block = AttachmentRules.blockHeader + "\n" + attachmentLines.joined(separator: "\n")
+            let block = AttachmentRules.localizedBlockHeader + "\n" + attachmentLines.joined(separator: "\n")
             displayUserText = displayUserText == "Continue" ? block : "\(displayUserText)\n\n\(block)"
         }
         var userM = Self.userMsg(
