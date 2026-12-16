@@ -3257,7 +3257,13 @@
     "更新中...": "Güncelleniyor...",
     "插件已更新": "Eklenti güncellendi",
     "更新失败": "Güncelleme başarısız",
-    "已忽略此更新": "Güncelleme yoksayıldı"
+    "已忽略此更新": "Güncelleme yoksayıldı",
+    "语音通话中": "Sesli arama aktif",
+    "语音通话": "Sesli arama",
+    "通话摘要": "Arama özeti",
+    "正在生成通话摘要…": "Arama özeti oluşturuluyor…",
+    "用户": "Kullanıcı",
+    "仓库名": "depo adı"
   },
   "rules": [
     [
@@ -4119,6 +4125,14 @@
     [
       "^为「(.+)」设置备注$",
       "\"$1\" için takma ad belirle"
+    ],
+    [
+      "^(\\d+)分(\\d+)秒$",
+      "$1 dk $2 sn"
+    ],
+    [
+      "^(\\d+)秒$",
+      "$1 sn"
     ]
   ]
 }

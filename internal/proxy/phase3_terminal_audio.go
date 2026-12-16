@@ -668,7 +668,7 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 		var streamErr error
 		defer func() {
 			if !gotComplete && ctx.Err() == nil {
-				errMsg := "上游听写流已断开"
+				errMsg := LocalizeAPITextForLang(uiLang, "上游听写流已断开")
 				if streamErr != nil && streamErr != io.EOF {
 					errMsg = streamErr.Error()
 				}
@@ -766,13 +766,13 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 			case sid := <-sessionCh:
 				sessionID = sid
 			case <-doneCh:
-				_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": "上游听写流已提前关闭"})
+				_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": LocalizeAPITextForLang(uiLang, "上游听写流已提前关闭")})
 				return
 			case <-ctx.Done():
 				return
 			case <-time.After(3 * time.Second):
 				log.Printf("[Dictate] ⚠️ 上游听写会话建立超时")
-				_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": "上游听写会话建立超时"})
+				_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": LocalizeAPITextForLang(uiLang, "上游听写会话建立超时")})
 				return
 			}
 		}

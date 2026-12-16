@@ -670,7 +670,7 @@ private struct PluginCardBlockView: View {
                 .foregroundColor(.green)
 
         case .installedDisabled(_, let blockedByOrg):
-            Label(blockedByOrg ? "组织禁用" : "已禁用", systemImage: blockedByOrg ? "lock.fill" : "pause.circle.fill")
+            Label(blockedByOrg ? String(localized: "组织禁用") : String(localized: "已禁用"), systemImage: blockedByOrg ? "lock.fill" : "pause.circle.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(blockedByOrg ? .orange : .secondary)
 

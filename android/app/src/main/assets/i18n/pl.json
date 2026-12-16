@@ -3309,5 +3309,10 @@
   "大屏双栏布局": "Układ dwupanelowy",
   "平板或宽屏下自动左右分栏，左侧常驻会话列表，右侧显示聊天工作区。": "Automatycznie wyświetla widok podzielony na tabletach i szerokich ekranach: lista rozmów po lewej, czat po prawej.",
   "展开侧边栏": "Pokaż panel boczny",
-  "收起侧边栏": "Ukryj panel boczny"
+  "收起侧边栏": "Ukryj panel boczny",
+  "无法连接语音听写: %s": "Nie można połączyć się z dyktowaniem głosowym: %s",
+  "语音通话中": "Trwa połączenie głosowe",
+  "通话摘要": "Podsumowanie rozmowy",
+  "正在生成通话摘要…": "Generowanie podsumowania rozmowy…",
+  "不打断主线任务地独立旁问": "Zadaj pytanie poboczne bez przerywania głównego zadania"
 }

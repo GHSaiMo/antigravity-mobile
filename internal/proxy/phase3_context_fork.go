@@ -127,6 +127,9 @@ func writeRPCError(w http.ResponseWriter, status int, msg string) {
 	if status < 400 {
 		status = http.StatusBadGateway
 	}
+	if lang := responseWriterUILang(w); lang != "" {
+		msg = LocalizeAPITextForLang(lang, msg)
+	}
 	writeJSONStatus(w, status, map[string]interface{}{
 		"ok":    false,
 		"error": msg,
@@ -718,7 +721,7 @@ func (p *Proxy) HandleContextMentions(w http.ResponseWriter, r *http.Request) {
 							ID:        item.Conversation.ID,
 							Type:      "conversation",
 							Label:     firstNonEmpty(item.Conversation.Title, item.Conversation.ID),
-							Detail:    "会话引用",
+							Detail:    LocalizeAPITextForLang(resolveRequestUILang(r), "会话引用"),
 							CascadeID: item.Conversation.ID,
 							ScopeItem: map[string]interface{}{"conversation": map[string]interface{}{"id": item.Conversation.ID, "title": item.Conversation.Title}},
 						})
@@ -772,7 +775,7 @@ func (p *Proxy) HandleContextMentions(w http.ResponseWriter, r *http.Request) {
 						ID:        conv.ID,
 						Type:      "conversation",
 						Label:     firstNonEmpty(conv.Title, conv.ID),
-						Detail:    "历史会话",
+						Detail:    LocalizeAPITextForLang(resolveRequestUILang(r), "历史会话"),
 						CascadeID: conv.ID,
 						ScopeItem: map[string]interface{}{"conversation": map[string]interface{}{"id": conv.ID, "title": conv.Title}},
 					})

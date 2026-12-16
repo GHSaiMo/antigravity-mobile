@@ -1079,4 +1079,39 @@ test("fork/alias dynamic rules, context-overflow notice, and .monospaced explici
   assert.ok(swarmSrc.includes("const phaseText = swarmBrief.phase ? tr(swarmBrief.phase)"), "swarm.js must translate swarmBrief.phase before joining title");
   const navSrc = fs.readFileSync(path.join(__dirname, "js", "nav.js"), "utf8");
   assert.ok(navSrc.includes('<bdi dir="ltr">${escapeHtml(m[1])}</bdi>'), "nav.js launchpad must Bidi-isolate leading /command prefixes");
+
+  // 5. Built-in Workflow Templates canonical localization (Issue #182) & Voice-call bubble duration rules
+  const wfSrc = fs.readFileSync(path.join(__dirname, "js", "workflows.js"), "utf8");
+  assert.ok(wfSrc.includes("function localizeWorkflowTemplateField("), "workflows.js must expose localizeWorkflowTemplateField");
+  assert.ok(wfSrc.includes("function canonicalizeWorkflowTemplateForSave("), "workflows.js must expose canonicalizeWorkflowTemplateForSave");
+  const chatSrc = fs.readFileSync(path.join(__dirname, "js", "chat.js"), "utf8");
+  assert.ok(chatSrc.includes("function formatWebVoiceDuration("), "chat.js must localize voice-call durations via formatWebVoiceDuration");
+  assert.ok(chatSrc.includes('tr("通话摘要")'), "chat.js voice bubble must translate 通话摘要 inside data-i18n-skip");
+
+  const ruEnv = loadI18nInBrowserSandbox({ navigatorLanguages: ["ru-RU"] });
+  await ruEnv.I18n.ready();
+  for (const key of [
+    "并发代码审查",
+    "并行启动安全、性能、类型规范多角度 Sub-Agents 进行深度审计",
+    "并发单测与故障修复",
+    "并行运行各模块单元测试，定位失败用例并尝试由子代理生成补丁",
+    "多维度综合调研",
+    "分派多个子代理从技术实现、竞品方案、生产实践分头研究并归纳",
+    "自定义动态工作流",
+    "自由描述任务，让 Agent 依据依赖自主规划 parallel / pipeline 阶段",
+    "语音通话中",
+    "语音通话",
+    "语音交互",
+    "通话摘要",
+    "正在生成通话摘要…",
+    "我",
+    "用户",
+    "智能体",
+  ]) {
+    const val = ruEnv.I18n.t(key);
+    assert.notEqual(val, key, `ru pack must translate ${key}`);
+    assert.equal(/[\u4e00-\u9fff]/.test(val), false, `ru translation must not leak CJK for ${key}: ${val}`);
+  }
+  assert.equal(/[\u4e00-\u9fff]/.test(ruEnv.I18n.t("2分15秒")), false, "ru duration rule must translate 2分15秒");
+  assert.equal(/[\u4e00-\u9fff]/.test(ruEnv.I18n.t("45秒")), false, "ru duration rule must translate 45秒");
 });

@@ -1093,7 +1093,7 @@ public struct AccountQuotaSheet: View {
                                     .tint(.white)
                                     .scaleEffect(0.8)
                             }
-                            Text(isClaimingBankedReset ? "重置中..." : "确认重置")
+                            Text(isClaimingBankedReset ? String(localized: "重置中...") : String(localized: "确认重置"))
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundColor(.white)
                         }
@@ -2470,7 +2470,7 @@ private struct BankedResetsVaultSectionView: View {
                                         .tint(.white)
                                         .scaleEffect(0.75)
                                 }
-                                Text(isClaiming ? "重置中..." : "使用重置")
+                                Text(isClaiming ? String(localized: "重置中...") : String(localized: "使用重置"))
                                     .font(.system(size: 12.5, weight: .semibold))
                                     .foregroundColor(.white)
                                     .lineLimit(1)

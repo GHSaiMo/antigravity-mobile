@@ -324,10 +324,11 @@ fun LaunchpadShortcutConfiguratorSheet(
             "workflow" -> {
                 val wf = workflowTemplates.firstOrNull { it.id == norm.ref }
                 if (wf != null) {
+                    val locSub = wf.localizedSubtitle()
                     Triple(
                         "wf:${WorkflowStyleCatalog.normalizeIconKey(wf.icon)}",
                         launchpadSafeTemplateTint(wf.color),
-                        wf.title to wf.subtitle.ifBlank { t20("自定义 Workflow", "自訂 Workflow", "Custom Workflow", "カスタム Workflow", "Özel Workflow", "Workflow tùy chỉnh", "사용자 지정 Workflow", "Workflow personalizado", "Свой Workflow", "Workflow personalizado", "Eigener Workflow", "Workflow personnalisé", "Alur Kerja kustom", "เวิร์กโฟลว์กำหนดเอง", "Workflow personalizzato", "Własny Workflow", "Workflow مخصص", "Власний Workflow", "Workflow מותאם אישית", "Workflow tersuai") }
+                        wf.localizedTitle() to locSub.ifBlank { t20("自定义 Workflow", "自訂 Workflow", "Custom Workflow", "カスタム Workflow", "Özel Workflow", "Workflow tùy chỉnh", "사용자 지정 Workflow", "Workflow personalizado", "Свой Workflow", "Workflow personalizado", "Eigener Workflow", "Workflow personnalisé", "Alur Kerja kustom", "เวิร์กโฟลว์กำหนดเอง", "Workflow personalizzato", "Własny Workflow", "Workflow مخصص", "Власний Workflow", "Workflow מותאם אישית", "Workflow tersuai") }
                     )
                 } else {
                     val fallbackKey = if ((norm.svgKey ?: "").startsWith("wf:")) norm.svgKey!! else "wf:workflow"
@@ -416,9 +417,17 @@ fun LaunchpadShortcutConfiguratorSheet(
     val candidates = remember(activeTab, q, workflowTemplates, slashCommands, currentLang, localCounts) {
         when (activeTab) {
             ConfigPickerTab.WORKFLOW -> workflowTemplates
-                .filter { q.isEmpty() || it.title.lowercase().contains(q) || it.subtitle.lowercase().contains(q) }
+                .filter {
+                    q.isEmpty() ||
+                        it.title.lowercase().contains(q) ||
+                        it.subtitle.lowercase().contains(q) ||
+                        it.localizedTitle().lowercase().contains(q) ||
+                        it.localizedSubtitle().lowercase().contains(q)
+                }
                 .map { tpl ->
                     val wfIconKey = "wf:${WorkflowStyleCatalog.normalizeIconKey(tpl.icon)}"
+                    val locTitle = tpl.localizedTitle()
+                    val locSub = tpl.localizedSubtitle()
                     CandidateEntry(
                         shortcut = LaunchpadShortcutItem(
                             kind = "workflow",
@@ -430,8 +439,8 @@ fun LaunchpadShortcutConfiguratorSheet(
                         ),
                         svgKey = wfIconKey,
                         tint = launchpadSafeTemplateTint(tpl.color),
-                        title = tpl.title,
-                        subtitle = tpl.subtitle.ifBlank { tpl.templatePrompt },
+                        title = locTitle,
+                        subtitle = locSub.ifBlank { tpl.localizedTemplatePrompt() },
                         badge = if (tpl.inQuickMenu) t20("快选", "快選", "Quick", "クイック", "Hızlı", "Nhanh", "빠른 메뉴", "Rápido", "Быстр.", "Rápido", "Schnell", "Rapide", "Cepat", "ด่วน", "Rapido", "Szybkie", "سريع", "Швидко", "מהיר", "Pantas") else null
                     )
                 }

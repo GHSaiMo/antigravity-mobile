@@ -3257,7 +3257,13 @@
     "更新中...": "Atualizando...",
     "插件已更新": "Plugin atualizado",
     "更新失败": "Falha ao atualizar",
-    "已忽略此更新": "Atualização ignorada"
+    "已忽略此更新": "Atualização ignorada",
+    "语音通话中": "Chamada de voz ativa",
+    "语音通话": "Chamada de voz",
+    "通话摘要": "Resumo da chamada",
+    "正在生成通话摘要…": "Gerando resumo da chamada…",
+    "用户": "Usuário",
+    "仓库名": "nome do repositório"
   },
   "rules": [
     [
@@ -4119,6 +4125,14 @@
     [
       "^为「(.+)」设置备注$",
       "Definir apelido para \"$1\""
+    ],
+    [
+      "^(\\d+)分(\\d+)秒$",
+      "$1m $2s"
+    ],
+    [
+      "^(\\d+)秒$",
+      "$1s"
     ]
   ]
 }

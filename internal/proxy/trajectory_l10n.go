@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"antigravity-mobile/internal/i18n"
@@ -187,6 +189,103 @@ func isSyntheticChineseToolsText(text string) bool {
 	return text == "💭 已深度思考" || strings.HasPrefix(text, "已思考并执行 ")
 }
 
+var (
+	reVoiceWorkToolsAndDur = regexp.MustCompile(`^已执行 (\d+) 项操作 · (\d+)s$`)
+	reVoiceWorkToolsOnly   = regexp.MustCompile(`^已执行 (\d+) 项操作$`)
+	reVoiceWorkDurOnly     = regexp.MustCompile(`^后台处理 · (\d+)s$`)
+)
+
+func formatVoiceWorkToolsForLang(resolved string, toolCount int) string {
+	switch resolved {
+	case i18n.LangZh:
+		return fmt.Sprintf("已执行 %d 项操作", toolCount)
+	case i18n.LangZhHant:
+		return fmt.Sprintf("已執行 %d 項操作", toolCount)
+	case i18n.LangJa:
+		return fmt.Sprintf("%d 件の操作を実行", toolCount)
+	case i18n.LangTr:
+		return fmt.Sprintf("%d işlem yürütüldü", toolCount)
+	case i18n.LangVi:
+		return fmt.Sprintf("Đã thực hiện %d thao tác", toolCount)
+	case i18n.LangKo:
+		return fmt.Sprintf("작업 %d개 실행", toolCount)
+	case i18n.LangPtBR:
+		if toolCount == 1 {
+			return "1 ação executada"
+		}
+		return fmt.Sprintf("%d ações executadas", toolCount)
+	case i18n.LangRu:
+		return fmt.Sprintf("Выполнено %d %s", toolCount, slavicPlural(toolCount, "действие", "действия", "действий"))
+	case i18n.LangEs:
+		if toolCount == 1 {
+			return "1 acción ejecutada"
+		}
+		return fmt.Sprintf("%d acciones ejecutadas", toolCount)
+	case i18n.LangDe:
+		if toolCount == 1 {
+			return "1 Aktion ausgeführt"
+		}
+		return fmt.Sprintf("%d Aktionen ausgeführt", toolCount)
+	case i18n.LangFr:
+		if toolCount == 1 {
+			return "1 action exécutée"
+		}
+		return fmt.Sprintf("%d actions exécutées", toolCount)
+	case i18n.LangId:
+		return fmt.Sprintf("%d tindakan dijalankan", toolCount)
+	case i18n.LangTh:
+		return fmt.Sprintf("ดำเนินการแล้ว %d รายการ", toolCount)
+	case i18n.LangIt:
+		if toolCount == 1 {
+			return "1 azione eseguita"
+		}
+		return fmt.Sprintf("%d azioni eseguite", toolCount)
+	case i18n.LangPl:
+		return fmt.Sprintf("Wykonano %d %s", toolCount, polishPlural(toolCount, "akcję", "akcje", "akcji"))
+	case i18n.LangAr:
+		return fmt.Sprintf("تم تنفيذ %d %s", toolCount, arabicPlural(toolCount, "إجراءات", "إجراء", "إجراءين", "إجراءات", "إجراءً", "إجراء"))
+	case i18n.LangUk:
+		return fmt.Sprintf("Виконано %d %s", toolCount, slavicPlural(toolCount, "дію", "дії", "дій"))
+	case i18n.LangHe:
+		if toolCount == 1 {
+			return "בוצעה פעולה 1"
+		}
+		return fmt.Sprintf("בוצעו %d פעולות", toolCount)
+	case i18n.LangMs:
+		return fmt.Sprintf("%d tindakan dijalankan", toolCount)
+	default:
+		if toolCount == 1 {
+			return "Ran 1 action"
+		}
+		return fmt.Sprintf("Ran %d actions", toolCount)
+	}
+}
+
+func localizeVoiceWorkMilestoneForLang(resolved, text string) string {
+	if resolved == i18n.LangZh || text == "" {
+		return text
+	}
+	if m := reVoiceWorkToolsAndDur.FindStringSubmatch(text); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return fmt.Sprintf("%s · %ss", formatVoiceWorkToolsForLang(resolved, n), m[2])
+	}
+	if m := reVoiceWorkToolsOnly.FindStringSubmatch(text); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return formatVoiceWorkToolsForLang(resolved, n)
+	}
+	if m := reVoiceWorkDurOnly.FindStringSubmatch(text); m != nil {
+		bg := i18n.T20For(resolved,
+			"后台处理", "背景處理", "Background work", "バックグラウンド処理",
+			"Arka plan işlemi", "Xử lý nền", "백그라운드 작업", "Trabalho em segundo plano",
+			"Фоновая работа", "Trabajo en segundo plano", "Hintergrundarbeit", "Travail en arrière-plan",
+			"Kerja latar belakang", "งานเบื้องหลัง", "Attività in background", "Praca w tle",
+			"عمل في الخلفية", "Фонова робота", "עבודה ברקע", "Kerja latar belakang",
+		)
+		return fmt.Sprintf("%s · %ss", bg, m[1])
+	}
+	return text
+}
+
 // localizeTrajectoryMessagesForLang returns a copy-on-write slice of messages with synthetic
 // gateway-generated Chinese fallback strings ("💭 已深度思考", "已思考并执行 %d 项操作",
 // "动态工作流任务") localized for lang. It never mutates the input backing array (which may be
@@ -238,6 +337,32 @@ func localizeTrajectoryMessagesForLang(msgs []CascadeMessageItem, lang string) [
 				out[i].Content = localized
 			}
 		}
+
+		// Localize synthetic Chinese work-milestone dividers inside VoiceChat bubbles (copy-on-write).
+		if m.VoiceChat != nil && len(m.VoiceChat.Lines) > 0 {
+			var linesCopy []VoiceChatLineItem
+			for j := range m.VoiceChat.Lines {
+				ln := &m.VoiceChat.Lines[j]
+				if ln.Role != "work" {
+					continue
+				}
+				loc := localizeVoiceWorkMilestoneForLang(resolved, ln.Text)
+				if loc == ln.Text {
+					continue
+				}
+				if linesCopy == nil {
+					linesCopy = make([]VoiceChatLineItem, len(m.VoiceChat.Lines))
+					copy(linesCopy, m.VoiceChat.Lines)
+				}
+				linesCopy[j].Text = loc
+			}
+			if linesCopy != nil {
+				ensureCopy()
+				vcCopy := *m.VoiceChat
+				vcCopy.Lines = linesCopy
+				out[i].VoiceChat = &vcCopy
+			}
+		}
 	}
 
 	if out != nil {
@@ -259,6 +384,38 @@ func LocalizePendingInteractionForLang(pi *PendingInteraction, lang string) *Pen
 
 	var localizedTitle string
 	switch {
+	case pi.Title == "动态工作流执行申请":
+		localizedTitle = i18n.T20For(resolved,
+			"动态工作流执行申请", "動態工作流程執行申請", "Dynamic workflow execution approval", "動的ワークフロー実行承認",
+			"Dinamik iş akışı çalıştırma onayı", "Phê duyệt thực thi quy trình động", "동적 워크플로 실행 승인",
+			"Aprovação de execução de fluxo dinâmico", "Одобрение запуска динамического воркфлоу", "Aprobación de ejecución de flujo dinámico",
+			"Freigabe für dynamische Workflow-Ausführung", "Approbation d'exécution du workflow dynamique", "Persetujuan eksekusi alur kerja dinamis",
+			"อนุมัติการรันเวิร์กโฟลว์แบบไดนามิก", "Approvazione esecuzione workflow dinamico", "Zatwierdzenie uruchomienia dynamicznego przepływu pracy",
+			"الموافقة على تشغيل سير عمل ديناميكي", "Схвалення запуску динамічного робочого процесу", "אישור הרצת תהליך עבודה דינמי",
+			"Kelulusan pelaksanaan aliran kerja dinamik",
+		)
+	case pi.Title == "MCP 补充信息输入":
+		localizedTitle = i18n.T20For(resolved,
+			"MCP 补充信息输入", "MCP 補充資訊輸入", "MCP additional input", "MCP 追加情報の入力",
+			"MCP ek bilgi girişi", "Nhập thông tin bổ sung MCP", "MCP 추가 정보 입력",
+			"Entrada adicional do MCP", "Дополнительный ввод MCP", "Entrada adicional de MCP",
+			"MCP-Zusatzeingabe", "Saisie supplémentaire MCP", "Input tambahan MCP",
+			"กรอกข้อมูลเพิ่มเติมของ MCP", "Input aggiuntivo MCP", "Dodatkowe dane wejściowe MCP",
+			"إدخال معلومات إضافية لـ MCP", "Додаткове введення MCP", "קלט נוסף עבור MCP",
+			"Input tambahan MCP",
+		)
+	case strings.HasPrefix(pi.Title, "MCP 补充信息 (") && strings.HasSuffix(pi.Title, ")"):
+		srv := strings.TrimSuffix(strings.TrimPrefix(pi.Title, "MCP 补充信息 ("), ")")
+		localizedTitle = i18n.Sprintf20For(resolved,
+			"MCP 补充信息 (%s)", "MCP 補充資訊 (%s)", "MCP additional input (%s)", "MCP 追加情報 (%s)",
+			"MCP ek bilgi (%s)", "Thông tin bổ sung MCP (%s)", "MCP 추가 정보 (%s)",
+			"Entrada adicional do MCP (%s)", "Дополнительные данные MCP (%s)", "Información adicional de MCP (%s)",
+			"MCP-Zusatzeingabe (%s)", "Informations supplémentaires MCP (%s)", "Info tambahan MCP (%s)",
+			"ข้อมูลเพิ่มเติม MCP (%s)", "Info aggiuntive MCP (%s)", "Dodatkowe dane MCP (%s)",
+			"معلومات إضافية لـ MCP (%s)", "Додаткові дані MCP (%s)", "קלט נוסף עבור MCP (%s)",
+			"Maklumat tambahan MCP (%s)",
+			srv,
+		)
 	case pi.Title == "操作审批确认":
 		localizedTitle = i18n.T20For(resolved,
 			"操作审批确认", "操作審批確認", "Action approval required", "操作の承認確認",
@@ -435,12 +592,199 @@ func LocalizePendingInteractionForLang(pi *PendingInteraction, lang string) *Pen
 		}
 	}
 
-	if localizedTitle == "" || localizedTitle == pi.Title {
+	cp := *pi
+	changed := false
+	if localizedTitle != "" && localizedTitle != pi.Title {
+		cp.Title = localizedTitle
+		changed = true
+	}
+
+	const wfDefaultDesc = "执行多智能体动态工作流编排脚本"
+	if pi.Description == wfDefaultDesc || (pi.WorkflowApproval != nil && pi.WorkflowApproval.Description == wfDefaultDesc) {
+		locWfDesc := i18n.T20For(resolved,
+			wfDefaultDesc, "執行多智能體動態工作流程編排腳本", "Run multi-agent dynamic workflow orchestration script", "マルチエージェント動的ワークフローオーケストレーションを実行",
+			"Çoklu ajan dinamik iş akışı orkestrasyon betiğini çalıştır", "Chạy tập lệnh điều phối quy trình đa tác tử động", "멀티 에이전트 동적 워크플로 오케스트레이션 스크립트 실행",
+			"Executar script de orquestração de fluxo dinâmico multiagente", "Запустить сценарий оркестрации мультиагентного воркфлоу", "Ejecutar script de orquestación de flujo dinámico multiagente",
+			"Multi-Agent-Workflow-Orchestrierungsskript ausführen", "Exécuter le script d'orchestration multi-agents", "Jalankan skrip orkestrasi alur kerja dinamis multi-agen",
+			"รันสคริปต์ควบคุมเวิร์กโฟลว์แบบไดนามิกหลายเอเจนต์", "Esegui script di orchestrazione workflow dinamico multi-agente", "Uruchom skrypt orkiestracji wieloagentowego przepływu pracy",
+			"تشغيل سكربت تنسيق سير العمل الديناميكي متعدد الوكلاء", "Запустити скрипт оркестрації мультиагентного робочого процесу", "הרץ סקריפט תזמור תהליך עבודה דינמי רב-סוכנים",
+			"Jalankan skrip orkestrasi aliran kerja dinamik pelbagai ejen",
+		)
+		if pi.Description == wfDefaultDesc {
+			cp.Description = locWfDesc
+			changed = true
+		}
+		if pi.WorkflowApproval != nil && pi.WorkflowApproval.Description == wfDefaultDesc {
+			waCopy := *pi.WorkflowApproval
+			waCopy.Description = locWfDesc
+			cp.WorkflowApproval = &waCopy
+			changed = true
+		}
+	}
+
+	if len(pi.Options) > 0 {
+		var optsCopy []InteractionOption
+		for i := range pi.Options {
+			loc := localizeInteractionOptionText(resolved, pi.Options[i].Text)
+			if loc != pi.Options[i].Text {
+				if optsCopy == nil {
+					optsCopy = make([]InteractionOption, len(pi.Options))
+					copy(optsCopy, pi.Options)
+				}
+				optsCopy[i].Text = loc
+			}
+		}
+		if optsCopy != nil {
+			cp.Options = optsCopy
+			changed = true
+		}
+	}
+
+	if len(pi.Questions) > 0 {
+		var qCopy []InteractionQuestion
+		for i := range pi.Questions {
+			q := pi.Questions[i]
+			qChanged := false
+			if len(q.Options) > 0 {
+				var qOpts []InteractionOption
+				for j := range q.Options {
+					loc := localizeInteractionOptionText(resolved, q.Options[j].Text)
+					if loc != q.Options[j].Text {
+						if qOpts == nil {
+							qOpts = make([]InteractionOption, len(q.Options))
+							copy(qOpts, q.Options)
+						}
+						qOpts[j].Text = loc
+					}
+				}
+				if qOpts != nil {
+					q.Options = qOpts
+					qChanged = true
+				}
+			}
+			if locLbl := localizeWriteInFieldText(resolved, q.WriteInLabel); locLbl != q.WriteInLabel {
+				q.WriteInLabel = locLbl
+				qChanged = true
+			}
+			if locPh := localizeWriteInFieldText(resolved, q.WriteInPlaceholder); locPh != q.WriteInPlaceholder {
+				q.WriteInPlaceholder = locPh
+				qChanged = true
+			}
+			if qChanged {
+				if qCopy == nil {
+					qCopy = make([]InteractionQuestion, len(pi.Questions))
+					copy(qCopy, pi.Questions)
+				}
+				qCopy[i] = q
+			}
+		}
+		if qCopy != nil {
+			cp.Questions = qCopy
+			changed = true
+		}
+	}
+
+	if !changed {
 		return pi
 	}
-	cp := *pi
-	cp.Title = localizedTitle
 	return &cp
+}
+
+func localizeInteractionOptionText(resolved, text string) string {
+	switch text {
+	case "允许 (Allow)":
+		return i18n.T20For(resolved,
+			"允许 (Allow)", "允許 (Allow)", "Allow", "許可",
+			"İzin Ver", "Cho phép", "허용", "Permitir",
+			"Разрешить", "Permitir", "Erlauben", "Autoriser",
+			"Izinkan", "อนุญาต", "Consenti", "Zezwól",
+			"سماح", "Дозволити", "אפשר", "Benarkan",
+		)
+	case "拒绝 (Deny)":
+		return i18n.T20For(resolved,
+			"拒绝 (Deny)", "拒絕 (Deny)", "Deny", "拒否",
+			"Reddet", "Từ chối", "거부", "Negar",
+			"Отклонить", "Denegar", "Ablehnen", "Refuser",
+			"Tolak", "ปฏิเสธ", "Nega", "Odrzuć",
+			"رفض", "Відхилити", "דחה", "Tolak",
+		)
+	case "允许执行":
+		return i18n.T20For(resolved,
+			"允许执行", "允許執行", "Allow", "実行を許可",
+			"Çalıştırmaya İzin Ver", "Cho phép thực thi", "실행 허용", "Permitir execução",
+			"Разрешить выполнение", "Permitir ejecución", "Ausführung erlauben", "Autoriser l'exécution",
+			"Izinkan eksekusi", "อนุญาตให้ดำเนินการ", "Consenti esecuzione", "Zezwól na wykonanie",
+			"السماح بالتنفيذ", "Дозволити виконання", "אפשר הרצה", "Benarkan pelaksanaan",
+		)
+	case "拒绝":
+		return i18n.T20For(resolved,
+			"拒绝", "拒絕", "Deny", "拒否",
+			"Reddet", "Từ chối", "거부", "Negar",
+			"Отклонить", "Denegar", "Ablehnen", "Refuser",
+			"Tolak", "ปฏิเสธ", "Nega", "Odrzuć",
+			"رفض", "Відхилити", "דחה", "Tolak",
+		)
+	case "确认继续":
+		return i18n.T20For(resolved,
+			"确认继续", "確認繼續", "Confirm & Continue", "確認して続行",
+			"Onayla ve Devam Et", "Xác nhận và tiếp tục", "확인 후 계속", "Confirmar e continuar",
+			"Подтвердить и продолжить", "Confirmar y continuar", "Bestätigen & fortfahren", "Confirmer et continuer",
+			"Konfirmasi & Lanjutkan", "ยืนยันและดำเนินการต่อ", "Conferma e continua", "Potwierdź i kontynuuj",
+			"تأكيد والمتابعة", "Підтвердити і продовжити", "אשר והמשך", "Sahkan & Teruskan",
+		)
+	case "取消":
+		return i18n.T20For(resolved,
+			"取消", "取消", "Cancel", "キャンセル",
+			"İptal", "Hủy", "취소", "Cancelar",
+			"Отмена", "Cancelar", "Abbrechen", "Annuler",
+			"Batal", "ยกเลิก", "Annulla", "Anuluj",
+			"إلغاء", "Скасувати", "ביטול", "Batal",
+		)
+	case "是 (True)":
+		return i18n.T20For(resolved,
+			"是 (True)", "是 (True)", "Yes (True)", "はい (True)",
+			"Evet (True)", "Có (True)", "예 (True)", "Sim (True)",
+			"Да (True)", "Sí (True)", "Ja (True)", "Oui (True)",
+			"Ya (True)", "ใช่ (True)", "Sì (True)", "Tak (True)",
+			"نعم (True)", "Так (True)", "כן (True)", "Ya (True)",
+		)
+	case "否 (False)":
+		return i18n.T20For(resolved,
+			"否 (False)", "否 (False)", "No (False)", "いいえ (False)",
+			"Hayır (False)", "Không (False)", "아니요 (False)", "Não (False)",
+			"Нет (False)", "No (False)", "Nein (False)", "Non (False)",
+			"Tidak (False)", "ไม่ (False)", "No (False)", "Nie (False)",
+			"لا (False)", "Ні (False)", "לא (False)", "Tidak (False)",
+		)
+	default:
+		return text
+	}
+}
+
+func localizeWriteInFieldText(resolved, text string) string {
+	if strings.HasPrefix(text, "填写 ") {
+		field := strings.TrimPrefix(text, "填写 ")
+		return i18n.Sprintf20For(resolved,
+			"填写 %s", "填寫 %s", "Fill %s", "%s を入力",
+			"%s doldurun", "Điền %s", "%s 입력", "Preencher %s",
+			"Заполнить %s", "Completar %s", "%s ausfüllen", "Remplir %s",
+			"Isi %s", "กรอก %s", "Compila %s", "Wypełnij %s",
+			"تعبئة %s", "Заповнити %s", "מלא %s", "Isi %s",
+			field,
+		)
+	}
+	if strings.HasPrefix(text, "输入 ") && strings.HasSuffix(text, "...") {
+		field := strings.TrimSuffix(strings.TrimPrefix(text, "输入 "), "...")
+		return i18n.Sprintf20For(resolved,
+			"输入 %s...", "輸入 %s...", "Enter %s...", "%s を入力...",
+			"%s girin...", "Nhập %s...", "%s 입력...", "Digite %s...",
+			"Введите %s...", "Introduce %s...", "%s eingeben...", "Saisir %s...",
+			"Masukkan %s...", "กรอก %s...", "Inserisci %s...", "Wpisz %s...",
+			"أدخل %s...", "Введіть %s...", "הזן %s...", "Masukkan %s...",
+			field,
+		)
+	}
+	return text
 }
 
 func argOrderForGitBranch(resolved, target, action string) []any {

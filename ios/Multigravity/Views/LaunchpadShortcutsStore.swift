@@ -254,11 +254,12 @@ struct LaunchpadShortcutConfiguratorSheet: View {
         switch item.kind {
         case "workflow":
             if let wf = workflowStore.templates.first(where: { $0.id == item.ref }) {
+                let locSub = wf.localizedSubtitle
                 return (
                     "wf:\(WorkflowTemplateStyle.normalizedIconKey(wf.icon))",
                     LaunchpadCatalog.workflowTint(wf.color),
-                    wf.title,
-                    wf.subtitle.isEmpty ? t20("自定义 Workflow", "自訂 Workflow", "Custom Workflow", "カスタム Workflow", "Özel İş Akışı", "Workflow tùy chỉnh", "사용자 지정 워크플로", "Workflow personalizado", "Свой Workflow", "Workflow personalizado", "Eigener Workflow", "Workflow personnalisé", "Workflow kustom", "Workflow กำหนดเอง", "Workflow personalizzato", "Własny Workflow", "Workflow مخصص", "Власний Workflow", "Workflow מותאם", "Workflow Tersuai") : wf.subtitle
+                    wf.localizedTitle,
+                    locSub.isEmpty ? t20("自定义 Workflow", "自訂 Workflow", "Custom Workflow", "カスタム Workflow", "Özel İş Akışı", "Workflow tùy chỉnh", "사용자 지정 워크플로", "Workflow personalizado", "Свой Workflow", "Workflow personalizado", "Eigener Workflow", "Workflow personnalisé", "Workflow kustom", "Workflow กำหนดเอง", "Workflow personalizzato", "Własny Workflow", "Workflow مخصص", "Власний Workflow", "Workflow מותאם", "Workflow Tersuai") : locSub
                 )
             }
             let fallbackKey = (item.svgKey ?? "").hasPrefix("wf:") ? (item.svgKey ?? "wf:workflow") : "wf:workflow"
@@ -619,10 +620,16 @@ struct LaunchpadShortcutConfiguratorSheet: View {
         case .workflow:
             VStack(alignment: .leading, spacing: 8) {
                 let list = workflowStore.templates.filter { tpl in
-                    q.isEmpty || tpl.title.lowercased().contains(q) || tpl.subtitle.lowercased().contains(q)
+                    q.isEmpty
+                        || tpl.title.lowercased().contains(q)
+                        || tpl.subtitle.lowercased().contains(q)
+                        || tpl.localizedTitle.lowercased().contains(q)
+                        || tpl.localizedSubtitle.lowercased().contains(q)
                 }
                 ForEach(list) { tpl in
                     let wfIconKey = "wf:\(WorkflowTemplateStyle.normalizedIconKey(tpl.icon))"
+                    let locTitle = tpl.localizedTitle
+                    let locSub = tpl.localizedSubtitle
                     let shortcut = LaunchpadShortcutItem(
                         kind: "workflow",
                         ref: tpl.id,
@@ -635,8 +642,8 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                         item: shortcut,
                         svgKey: wfIconKey,
                         tint: LaunchpadCatalog.workflowTint(tpl.color),
-                        title: tpl.title,
-                        subtitle: tpl.subtitle.isEmpty ? tpl.templatePrompt : tpl.subtitle,
+                        title: locTitle,
+                        subtitle: locSub.isEmpty ? tpl.localizedTemplatePrompt : locSub,
                         badge: tpl.inQuickMenu ? t20("快选", "快選", "Quick", "クイック", "Hızlı", "Nhanh", "빠른", "Rápido", "Быстро", "Rápido", "Schnell", "Rapide", "Cepat", "ด่วน", "Rapido", "Szybkie", "سريع", "Швидко", "מהיר", "Pantas") : nil
                     )
                 }

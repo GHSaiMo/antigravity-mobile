@@ -3257,7 +3257,13 @@
     "更新中...": "Updating...",
     "插件已更新": "Plugin updated",
     "更新失败": "Update failed",
-    "已忽略此更新": "Update dismissed"
+    "已忽略此更新": "Update dismissed",
+    "语音通话中": "Voice call active",
+    "语音通话": "Voice call",
+    "通话摘要": "Call summary",
+    "正在生成通话摘要…": "Generating call summary…",
+    "用户": "User",
+    "仓库名": "repo name"
   },
   "rules": [
     [
@@ -4119,6 +4125,14 @@
     [
       "^为「(.+)」设置备注$",
       "Set Alias for \"$1\""
+    ],
+    [
+      "^(\\d+)分(\\d+)秒$",
+      "$1m $2s"
+    ],
+    [
+      "^(\\d+)秒$",
+      "$1s"
     ]
   ]
 }

@@ -3257,7 +3257,13 @@
     "更新中...": "Memperbarui...",
     "插件已更新": "Plugin diperbarui",
     "更新失败": "Gagal memperbarui",
-    "已忽略此更新": "Pembaruan diabaikan"
+    "已忽略此更新": "Pembaruan diabaikan",
+    "语音通话中": "Panggilan suara aktif",
+    "语音通话": "Panggilan suara",
+    "通话摘要": "Ringkasan panggilan",
+    "正在生成通话摘要…": "Membuat ringkasan panggilan…",
+    "用户": "Pengguna",
+    "仓库名": "nama repositori"
   },
   "rules": [
     [
@@ -4119,6 +4125,14 @@
     [
       "^为「(.+)」设置备注$",
       "Atur alias untuk \"$1\""
+    ],
+    [
+      "^(\\d+)分(\\d+)秒$",
+      "$1 mnt $2 dtk"
+    ],
+    [
+      "^(\\d+)秒$",
+      "$1 dtk"
     ]
   ]
 }

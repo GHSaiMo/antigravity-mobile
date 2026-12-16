@@ -858,6 +858,9 @@ func isSpaceOnly(b []byte) bool {
 // writeJSONError writes a properly JSON-encoded error response.
 // S6: using json.Marshal prevents injection when err.Error() contains quotes or backslashes.
 func writeJSONError(w http.ResponseWriter, msg string, status int) {
+	if lang := responseWriterUILang(w); lang != "" {
+		msg = LocalizeAPITextForLang(lang, msg)
+	}
 	body, _ := json.Marshal(map[string]string{"error": msg})
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

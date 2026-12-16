@@ -5808,6 +5808,19 @@ func cloneAccountQuota(acc *cockpit.AccountQuota) *cockpit.AccountQuota {
 	return &cp
 }
 
+func localizeQuotaResponseForLang(resp *cockpit.CockpitQuotaResponse, lang string) *cockpit.CockpitQuotaResponse {
+	if resp == nil || resp.CockpitHint == "" {
+		return resp
+	}
+	localized := proxy.LocalizeAPITextForLang(lang, resp.CockpitHint)
+	if localized == resp.CockpitHint {
+		return resp
+	}
+	cp := cloneQuotaResponse(resp)
+	cp.CockpitHint = localized
+	return cp
+}
+
 func cloneQuotaResponse(resp *cockpit.CockpitQuotaResponse) *cockpit.CockpitQuotaResponse {
 	if resp == nil {
 		return nil
@@ -6500,7 +6513,7 @@ func buildRouterWithOptions(
 		if liveEmail != "" {
 			p.ObserveLiveAccountEmail(liveEmail)
 		}
-		writeJSON(w, http.StatusOK, quotas)
+		writeJSON(w, http.StatusOK, localizeQuotaResponseForLang(quotas, proxy.ResolveDesktopLang(r)))
 		if hasLive && quotaAlerter != nil {
 			go quotaAlerter.ObserveSnapshot(quotas, liveEmail)
 		}
@@ -6550,7 +6563,7 @@ func buildRouterWithOptions(
 		if outcome.Status == cockpit.RefreshStatusRefreshed {
 			p.BroadcastQuotaChanged(liveEmail, cockpit.CurrentAccountEpoch(), "manual_refresh")
 		}
-		writeJSON(w, http.StatusOK, quotas)
+		writeJSON(w, http.StatusOK, localizeQuotaResponseForLang(quotas, proxy.ResolveDesktopLang(r)))
 		if live != nil && quotaAlerter != nil {
 			go quotaAlerter.ObserveSnapshot(quotas, liveEmail)
 		}
@@ -6674,7 +6687,7 @@ func buildRouterWithOptions(
 			p.ObserveLiveAccountEmail(liveEmail)
 		}
 		p.BroadcastQuotaChanged(liveEmail, cockpit.CurrentAccountEpoch(), "banked_reset_claimed")
-		writeJSON(w, http.StatusOK, quotas)
+		writeJSON(w, http.StatusOK, localizeQuotaResponseForLang(quotas, proxy.ResolveDesktopLang(r)))
 		if live != nil && quotaAlerter != nil {
 			go quotaAlerter.ObserveSnapshot(quotas, liveEmail)
 		}

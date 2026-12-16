@@ -3257,7 +3257,13 @@
     "更新中...": "Đang cập nhật...",
     "插件已更新": "Đã cập nhật plugin",
     "更新失败": "Cập nhật thất bại",
-    "已忽略此更新": "Đã bỏ qua bản cập nhật"
+    "已忽略此更新": "Đã bỏ qua bản cập nhật",
+    "语音通话中": "Đang gọi thoại",
+    "语音通话": "Cuộc gọi thoại",
+    "通话摘要": "Tóm tắt cuộc gọi",
+    "正在生成通话摘要…": "Đang tạo tóm tắt cuộc gọi…",
+    "用户": "Người dùng",
+    "仓库名": "tên kho lưu trữ"
   },
   "rules": [
     [
@@ -4119,6 +4125,14 @@
     [
       "^为「(.+)」设置备注$",
       "Đặt bí danh cho \"$1\""
+    ],
+    [
+      "^(\\d+)分(\\d+)秒$",
+      "$1 phút $2 giây"
+    ],
+    [
+      "^(\\d+)秒$",
+      "$1 giây"
     ]
   ]
 }

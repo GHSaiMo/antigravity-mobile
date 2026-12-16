@@ -621,6 +621,12 @@ func (p *Proxy) HandleListLocalDirs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	home, defaultDir, quickDirs, projectPathSet := p.resolveRecommendedDirs(r.Context())
+	uiLang := resolveRequestUILang(r)
+	for i := range quickDirs {
+		if quickDirs[i].Name != "" {
+			quickDirs[i].Name = LocalizeAPITextForLang(uiLang, quickDirs[i].Name)
+		}
+	}
 	rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
 	showHidden := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("showHidden")), "true")
 
@@ -924,9 +930,10 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 	if p.activeCloneTargets == nil {
 		p.activeCloneTargets = make(map[string]string)
 	}
+	uiLang := resolveRequestUILang(r)
 	if activeID, busy := p.activeCloneTargets[targetKey]; busy {
 		p.cloneJobsMu.Unlock()
-		writeJSONStatus(w, http.StatusConflict, CloneJobStatusResponse{
+		writeJSONStatus(w, http.StatusConflict, localizeCloneJobStatusForLang(CloneJobStatusResponse{
 			OK:           false,
 			Status:       "failed",
 			JobID:        activeID,
@@ -935,7 +942,7 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 			ExistingPath: validTarget,
 			TargetPath:   validTarget,
 			Error:        "目标目录正在克隆中，请稍候完成后再试。",
-		})
+		}, uiLang))
 		return
 	}
 	p.activeCloneTargets[targetKey] = jobID
@@ -951,13 +958,13 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 	preExisted := false
 	if fi, statErr := os.Stat(validTarget); statErr == nil {
 		if !fi.IsDir() {
-			writeJSONStatus(w, http.StatusConflict, CloneJobStatusResponse{
+			writeJSONStatus(w, http.StatusConflict, localizeCloneJobStatusForLang(CloneJobStatusResponse{
 				OK:           false,
 				Status:       "failed",
 				Code:         "path_is_file",
 				ExistingPath: validTarget,
 				Error:        fmt.Sprintf("目标位置已存在同名文件: %s", validTarget),
-			})
+			}, uiLang))
 			return
 		}
 		preExisted = true
@@ -979,7 +986,7 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 							cascadeID = p.startCascadeForProject(regCtx, prj.ID, prj.URI)
 						}
 					}
-					writeJSONStatus(w, http.StatusOK, CloneJobStatusResponse{
+					writeJSONStatus(w, http.StatusOK, localizeCloneJobStatusForLang(CloneJobStatusResponse{
 						OK:            true,
 						Async:         false,
 						RepoSlug:      slug,
@@ -993,10 +1000,10 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 						Project:       &prj,
 						AlreadyExists: alreadyExists,
 						CascadeID:     cascadeID,
-					})
+					}, uiLang))
 					return
 				}
-				writeJSONStatus(w, http.StatusConflict, CloneJobStatusResponse{
+				writeJSONStatus(w, http.StatusConflict, localizeCloneJobStatusForLang(CloneJobStatusResponse{
 					OK:           false,
 					Status:       "failed",
 					RepoSlug:     slug,
@@ -1004,10 +1011,10 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 					ExistingPath: validTarget,
 					TargetPath:   validTarget,
 					Error:        "目标目录已存在该 GitHub 仓库，可直接导入项目列表，或更换文件夹名。",
-				})
+				}, uiLang))
 				return
 			}
-			writeJSONStatus(w, http.StatusConflict, CloneJobStatusResponse{
+			writeJSONStatus(w, http.StatusConflict, localizeCloneJobStatusForLang(CloneJobStatusResponse{
 				OK:           false,
 				Status:       "failed",
 				RepoSlug:     slug,
@@ -1015,7 +1022,7 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 				ExistingPath: validTarget,
 				TargetPath:   validTarget,
 				Error:        "目标目录已存在且非空，请更换存放目录或修改文件夹名。",
-			})
+			}, uiLang))
 			return
 		}
 	}
@@ -1060,14 +1067,14 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 	})
 
 	if req.Async {
-		writeJSONStatus(w, http.StatusOK, job.snapshot(true))
+		writeJSONStatus(w, http.StatusOK, localizeCloneJobStatusForLang(job.snapshot(true), uiLang))
 		return
 	}
 
 	// Synchronous compatibility path for legacy clients (wait for job or request cancel)
 	select {
 	case <-job.done:
-		snap := job.snapshot(false)
+		snap := localizeCloneJobStatusForLang(job.snapshot(false), uiLang)
 		if !snap.OK {
 			writeJSONStatus(w, http.StatusBadGateway, snap)
 			return
@@ -1077,6 +1084,16 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 		cancel()
 		writeRPCError(w, http.StatusRequestTimeout, "克隆请求已取消或超时")
 	}
+}
+
+func localizeCloneJobStatusForLang(snap CloneJobStatusResponse, lang string) CloneJobStatusResponse {
+	if snap.Message != "" {
+		snap.Message = LocalizeAPITextForLang(lang, snap.Message)
+	}
+	if snap.Error != "" {
+		snap.Error = LocalizeAPITextForLang(lang, snap.Error)
+	}
+	return snap
 }
 
 // HandleCloneGitHubRepoStatus handles GET /gateway/projects/clone/status?jobId=...
@@ -1100,7 +1117,7 @@ func (p *Proxy) HandleCloneGitHubRepoStatus(w http.ResponseWriter, r *http.Reque
 		writeRPCError(w, http.StatusNotFound, "未找到对应的克隆任务（可能已过期或网关已重启）")
 		return
 	}
-	writeJSONStatus(w, http.StatusOK, job.snapshot(true))
+	writeJSONStatus(w, http.StatusOK, localizeCloneJobStatusForLang(job.snapshot(true), resolveRequestUILang(r)))
 }
 
 // HandleCloneGitHubRepoCancel handles POST /gateway/projects/clone/cancel.
@@ -1135,7 +1152,7 @@ func (p *Proxy) HandleCloneGitHubRepoCancel(w http.ResponseWriter, r *http.Reque
 	if job.cancel != nil {
 		job.cancel()
 	}
-	writeJSONStatus(w, http.StatusOK, job.snapshot(true))
+	writeJSONStatus(w, http.StatusOK, localizeCloneJobStatusForLang(job.snapshot(true), resolveRequestUILang(r)))
 }
 
 // localGitCloneRunner allows deterministic unit testing without hitting live GitHub.

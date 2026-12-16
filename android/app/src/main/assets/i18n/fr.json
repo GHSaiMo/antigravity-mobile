@@ -3309,5 +3309,10 @@
   "大屏双栏布局": "Disposition à deux volets",
   "平板或宽屏下自动左右分栏，左侧常驻会话列表，右侧显示聊天工作区。": "Affiche automatiquement une vue scindée sur tablette et grand écran, avec les conversations à gauche et le chat à droite.",
   "展开侧边栏": "Afficher la barre latérale",
-  "收起侧边栏": "Masquer la barre latérale"
+  "收起侧边栏": "Masquer la barre latérale",
+  "无法连接语音听写: %s": "Impossible de se connecter à la dictée vocale : %s",
+  "语音通话中": "Appel vocal en cours",
+  "通话摘要": "Résumé de l'appel",
+  "正在生成通话摘要…": "Génération du résumé de l'appel…",
+  "不打断主线任务地独立旁问": "Poser une question annexe sans interrompre la tâche principale"
 }

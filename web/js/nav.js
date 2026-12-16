@@ -6260,7 +6260,7 @@ function _buildLaunchpadData(isPure, dirtyCount) {
           tint: _lpTintColor(tpl.color),
           title: locTitle,
           sub: locSub,
-          prompt: tpl.templatePrompt || "",
+          prompt: typeof localizeWorkflowTemplateField === "function" ? localizeWorkflowTemplateField(tpl, "templatePrompt") : (tpl.templatePrompt || ""),
           shortcutItem: item
         });
       } else if (item.kind === "slash" || item.kind === "skill") {

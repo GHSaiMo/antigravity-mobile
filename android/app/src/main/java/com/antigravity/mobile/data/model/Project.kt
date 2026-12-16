@@ -45,14 +45,15 @@ data class ProjectItem(
         }
 
     companion object {
-        val PURE_CHAT = ProjectItem(
-            rawId = "outside-of-project",
-            name = "Chat",
-            alias = null,
-            uri = "",
-            path = "新对话 · 不关联任何工作区".loc,
-            isWorkspace = false
-        )
+        val PURE_CHAT: ProjectItem
+            get() = ProjectItem(
+                rawId = "outside-of-project",
+                name = "Chat",
+                alias = null,
+                uri = "",
+                path = "新对话 · 不关联任何工作区".loc,
+                isWorkspace = false
+            )
 
         fun cloudChat(backend: String? = null) = ProjectItem(
             rawId = "outside-of-project",

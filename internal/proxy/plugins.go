@@ -987,8 +987,9 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, "invalid install response from upstream", http.StatusBadGateway)
 		return
 	}
+	uiLang := resolveRequestUILang(r)
 	if !upResp.Success {
-		errMsg := firstNonEmpty(strings.TrimSpace(upResp.Message), "插件安装失败")
+		errMsg := firstNonEmpty(strings.TrimSpace(upResp.Message), LocalizeAPITextForLang(uiLang, "插件安装失败"))
 		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]interface{}{
 			"status":    "error",
 			"success":   false,
@@ -1004,7 +1005,7 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	resumed := false
 	if autoResume && req.CascadeID != "" {
 		time.Sleep(200 * time.Millisecond)
-		resumeText := fmt.Sprintf("已成功安装插件 %s，请继续执行。", pluginID)
+		resumeText := LocalizeAPITextForLang(uiLang, fmt.Sprintf("已成功安装插件 %s，请继续执行。", pluginID))
 		if err := p.sendCascadeTextMessage(r.Context(), req.CascadeID, resumeText); err == nil {
 			resumed = true
 			slog.Info("[Plugins] Auto-resumed conversation after installing plugin", "cascadeId", shortCascadeID(req.CascadeID), "pluginId", pluginID)
@@ -1018,7 +1019,7 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 		"pluginId":  pluginID,
 		"installed": true,
 		"resumed":   resumed,
-		"message":   firstNonEmpty(strings.TrimSpace(upResp.Message), "插件安装成功"),
+		"message":   firstNonEmpty(strings.TrimSpace(upResp.Message), LocalizeAPITextForLang(uiLang, "插件安装成功")),
 	}
 	if dir := strings.TrimSpace(upResp.InstallDir); dir != "" {
 		out["installDir"] = dir

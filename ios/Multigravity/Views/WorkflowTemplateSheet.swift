@@ -279,7 +279,7 @@ public final class WorkflowTemplateStore {
     public var syncError: String?
 
     private init() {
-        let cached = Self.loadCache() ?? WorkflowTemplateDefaults.all
+        let cached = Self.loadCache() ?? WorkflowTemplateDefaults.canonicalAll
         self.templates = WorkflowTemplateRecord.partitioned(cached)
     }
 
@@ -348,7 +348,7 @@ public final class WorkflowTemplateStore {
     }
 
     public func resetToDefaults() {
-        let defaults = WorkflowTemplateRecord.partitioned(WorkflowTemplateDefaults.all)
+        let defaults = WorkflowTemplateRecord.partitioned(WorkflowTemplateDefaults.canonicalAll)
         templates = defaults
         Self.saveCache(defaults)
         syncError = nil
@@ -785,7 +785,7 @@ public struct WorkflowTemplateSheet: View {
             onSelect: {
                 swipedId = nil
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                onSelectTemplate(item.templatePrompt)
+                onSelectTemplate(item.localizedTemplatePrompt)
                 dismiss()
             },
             onEdit: {
@@ -1154,7 +1154,8 @@ private struct WorkflowSwipeableRow<DragHandleGesture: Gesture>: View {
 
     var body: some View {
         let iconColor = WorkflowTemplateStyle.color(for: item.color)
-        let displaySubtitle = item.subtitle.isEmpty ? item.templatePrompt : item.subtitle
+        let displayTitle = item.localizedTitle
+        let displaySubtitle = item.localizedSubtitle.isEmpty ? item.localizedTemplatePrompt : item.localizedSubtitle
 
         ZStack(alignment: .trailing) {
             Button(action: onDelete) {
@@ -1173,7 +1174,7 @@ private struct WorkflowSwipeableRow<DragHandleGesture: Gesture>: View {
             .opacity(deleteRevealProgress)
             .scaleEffect(0.72 + 0.28 * deleteRevealProgress)
             .allowsHitTesting(isSwiped)
-            .accessibilityLabel("删除 \(item.title)")
+            .accessibilityLabel("删除 \(displayTitle)")
 
             HStack(spacing: 12) {
                 if isEditing {
@@ -1193,7 +1194,7 @@ private struct WorkflowSwipeableRow<DragHandleGesture: Gesture>: View {
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title)
+                    Text(displayTitle)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(1)
@@ -1300,11 +1301,11 @@ private struct WorkflowTemplateEditorSheet: View {
         self.isLoadingSlashCommands = isLoadingSlashCommands
         self.onSave = onSave
         _id = State(initialValue: initial.id)
-        _title = State(initialValue: initial.title)
-        _subtitle = State(initialValue: initial.subtitle)
+        _title = State(initialValue: initial.localizedTitle)
+        _subtitle = State(initialValue: initial.localizedSubtitle)
         _icon = State(initialValue: WorkflowTemplateStyle.normalizedIconKey(initial.icon))
         _color = State(initialValue: initial.color)
-        _templatePrompt = State(initialValue: initial.templatePrompt)
+        _templatePrompt = State(initialValue: initial.localizedTemplatePrompt)
         _inQuickMenu = State(initialValue: initial.inQuickMenu)
     }
 
@@ -1519,7 +1520,7 @@ private struct WorkflowTemplateEditorSheet: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("保存") {
-                        let saved = WorkflowTemplateRecord(
+                        let saved = WorkflowTemplateDefaults.canonicalizeForPersistence(WorkflowTemplateRecord(
                             id: id,
                             title: title.trimmingCharacters(in: .whitespacesAndNewlines),
                             subtitle: subtitle.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1527,7 +1528,7 @@ private struct WorkflowTemplateEditorSheet: View {
                             color: color,
                             templatePrompt: templatePrompt.trimmingCharacters(in: .whitespacesAndNewlines),
                             inQuickMenu: inQuickMenu
-                        )
+                        ))
                         onSave(saved)
                         dismiss()
                     }

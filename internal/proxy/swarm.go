@@ -2251,6 +2251,15 @@ func (p *Proxy) HandleGetSwarm(w http.ResponseWriter, r *http.Request) {
 	if afterSeq > 0 || beforeSeq > 0 {
 		waitCap = swarmTranslatePollWait
 	}
+	if snap != nil {
+		uiLang := resolveRequestUILang(r)
+		if snap.Title == "蜂群协作" {
+			snap.Title = LocalizeAPITextForLang(uiLang, snap.Title)
+		}
+		if snap.Brief.Title == "蜂群协作" {
+			snap.Brief.Title = LocalizeAPITextForLang(uiLang, snap.Brief.Title)
+		}
+	}
 	p.ApplySwarmSnapshotTranslation(r.Context(), snap, reqLangHint, waitCap)
 	if postSuffix := p.swarmTranslateETagSuffix(snap.CoordinatorID, reqLangHint); postSuffix != preSuffix && strings.HasSuffix(snap.ETag, preSuffix+`"`) {
 		snap.ETag = strings.TrimSuffix(snap.ETag, preSuffix+`"`) + postSuffix + `"`
@@ -2376,7 +2385,7 @@ func (p *Proxy) HandleSwarmNudge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	msg := fmt.Sprintf("@%s 请汇报当前进展与卡点", worker)
+	msg := LocalizeAPITextForLang(resolveRequestUILang(r), fmt.Sprintf("@%s 请汇报当前进展与卡点", worker))
 	if err := p.sendCascadeTextMessage(r.Context(), targetConv, msg); err != nil {
 		slog.Warn("[Swarm] Failed to send nudge to worker", "worker", worker, "conv", targetConv, "err", err)
 		writeJSONError(w, "failed to dispatch nudge: "+err.Error(), http.StatusInternalServerError)

@@ -3309,5 +3309,10 @@
   "大屏双栏布局": "Bố cục hai cột màn hình lớn",
   "平板或宽屏下自动左右分栏，左侧常驻会话列表，右侧显示聊天工作区。": "Tự động chia hai cột trên máy tính bảng và màn hình rộng, với danh sách hội thoại bên trái và khung trò chuyện bên phải.",
   "展开侧边栏": "Hiện thanh bên",
-  "收起侧边栏": "Ẩn thanh bên"
+  "收起侧边栏": "Ẩn thanh bên",
+  "无法连接语音听写: %s": "Không thể kết nối nhập giọng nói: %s",
+  "语音通话中": "Đang gọi thoại",
+  "通话摘要": "Tóm tắt cuộc gọi",
+  "正在生成通话摘要…": "Đang tạo tóm tắt cuộc gọi…",
+  "不打断主线任务地独立旁问": "Đặt câu hỏi phụ mà không làm gián đoạn tác vụ chính"
 }

@@ -707,14 +707,15 @@ fun NewChatLaunchpadView(
                     "workflow" -> {
                         val tpl = workflowTemplates.firstOrNull { it.id == item.ref } ?: continue
                         val wfIconKey = "wf:${WorkflowStyleCatalog.normalizeIconKey(tpl.icon)}"
+                        val locSub = tpl.localizedSubtitle()
                         cards.add(
                             LaunchCardItem(
                                 id = "pin_wf_${tpl.id}",
                                 svgKey = wfIconKey,
                                 tint = launchpadSafeTemplateTint(tpl.color),
-                                title = tpl.title,
-                                subtitle = tpl.subtitle.ifBlank { t20(currentLang, "自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット", "Özel hızlı şablon", "Mẫu nhanh tùy chỉnh", "사용자 지정 빠른 템플릿", "Modelo rápido personalizado", "Свой быстрый шаблон", "Plantilla rápida personalizada", "Eigene Schnellvorlage", "Modèle rapide perso", "Templat cepat kustom", "เทมเพลตด่วนกำหนดเอง", "Modello rapido personalizzato", "Własny szybki szablon", "قالب سريع مخصص", "Власний швидкий шаблон", "תבנית מהירה מותאמת", "Templat pantas tersuai") },
-                                action = LaunchCardAction.ApplyWorkflow(tpl.templatePrompt),
+                                title = tpl.localizedTitle(),
+                                subtitle = locSub.ifBlank { t20(currentLang, "自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット", "Özel hızlı şablon", "Mẫu nhanh tùy chỉnh", "사용자 지정 빠른 템플릿", "Modelo rápido personalizado", "Свой быстрый шаблон", "Plantilla rápida personalizada", "Eigene Schnellvorlage", "Modèle rapide perso", "Templat cepat kustom", "เทมเพลตด่วนกำหนดเอง", "Modello rapido personalizzato", "Własny szybki szablon", "قالب سريع مخصص", "Власний швидкий шаблон", "תבנית מהירה מותאמת", "Templat pantas tersuai") },
+                                action = LaunchCardAction.ApplyWorkflow(tpl.localizedTemplatePrompt()),
                                 shortcutItem = item
                             )
                         )

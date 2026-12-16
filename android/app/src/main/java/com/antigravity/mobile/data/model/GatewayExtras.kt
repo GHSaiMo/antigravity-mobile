@@ -1947,7 +1947,16 @@ data class WorkflowTemplateRecord(
     val color: String = "indigo",
     val templatePrompt: String = "",
     val inQuickMenu: Boolean = false
-)
+) {
+    /** 展示用标题：未修改的系统内置模板规范中文键按当前语言动态本地化，用户自定义标题原样保留。 */
+    fun localizedTitle(): String = WorkflowTemplateDefaults.localizedTitle(this)
+
+    /** 展示用副标题：未修改的系统内置模板规范中文键按当前语言动态本地化，用户自定义副标题原样保留。 */
+    fun localizedSubtitle(): String = WorkflowTemplateDefaults.localizedSubtitle(this)
+
+    /** 填入输入框用的提示词：未修改的系统内置模板规范中文键按当前语言动态本地化，用户自定义提示词原样保留。 */
+    fun localizedTemplatePrompt(): String = WorkflowTemplateDefaults.localizedPrompt(this)
+}
 
 @Serializable
 data class WorkflowTemplatesResponse(
@@ -2246,40 +2255,101 @@ object WorkflowTemplateDefaults {
             inQuickMenu = inQuickMenu
         )
     }
-    val all: List<WorkflowTemplateRecord> = listOf(
-        WorkflowTemplateRecord(
+    private data class BuiltinCanonicalSpec(
+        val id: String,
+        val titleKey: String,
+        val subtitleKey: String,
+        val promptKey: String,
+        val icon: String,
+        val color: String
+    )
+
+    private val builtinSpecs: List<BuiltinCanonicalSpec> = listOf(
+        BuiltinCanonicalSpec(
             id = "code_review",
-            title = "并发代码审查".loc,
-            subtitle = "并行启动安全、性能、类型规范多角度 Sub-Agents 进行深度审计".loc,
+            titleKey = "并发代码审查",
+            subtitleKey = "并行启动安全、性能、类型规范多角度 Sub-Agents 进行深度审计",
+            promptKey = "/workflow 请使用 run_workflow 动态编排工作流，以 parallel 并发对 [模块/文件路径] 进行多维度审计（安全/性能/类型规范），并在最终阶段输出结构化修复建议。",
             icon = "security",
-            color = "indigo",
-            templatePrompt = "/workflow 请使用 run_workflow 动态编排工作流，以 parallel 并发对 [模块/文件路径] 进行多维度审计（安全/性能/类型规范），并在最终阶段输出结构化修复建议。".loc
+            color = "indigo"
         ),
-        WorkflowTemplateRecord(
+        BuiltinCanonicalSpec(
             id = "test_and_fix",
-            title = "并发单测与故障修复".loc,
-            subtitle = "并行运行各模块单元测试，定位失败用例并尝试由子代理生成补丁".loc,
+            titleKey = "并发单测与故障修复",
+            subtitleKey = "并行运行各模块单元测试，定位失败用例并尝试由子代理生成补丁",
+            promptKey = "/workflow 请使用 run_workflow 编排自动化单测，以 parallel 同时运行 [测试目标或路径] 的单元测试，聚合失败信息并生成修复方案。",
             icon = "bug",
-            color = "green",
-            templatePrompt = "/workflow 请使用 run_workflow 编排自动化单测，以 parallel 同时运行 [测试目标或路径] 的单元测试，聚合失败信息并生成修复方案。".loc
+            color = "green"
         ),
-        WorkflowTemplateRecord(
+        BuiltinCanonicalSpec(
             id = "research",
-            title = "多维度综合调研".loc,
-            subtitle = "分派多个子代理从技术实现、竞品方案、生产实践分头研究并归纳".loc,
+            titleKey = "多维度综合调研",
+            subtitleKey = "分派多个子代理从技术实现、竞品方案、生产实践分头研究并归纳",
+            promptKey = "/workflow 请使用 run_workflow 编排调研工作流，分派子代理分别调查 [调研主题] 的核心技术方案、竞品对比与最佳实践，并汇总为结构化报告。",
             icon = "search",
-            color = "blue",
-            templatePrompt = "/workflow 请使用 run_workflow 编排调研工作流，分派子代理分别调查 [调研主题] 的核心技术方案、竞品对比与最佳实践，并汇总为结构化报告。".loc
+            color = "blue"
         ),
-        WorkflowTemplateRecord(
+        BuiltinCanonicalSpec(
             id = "custom",
-            title = "自定义动态工作流".loc,
-            subtitle = "自由描述任务，让 Agent 依据依赖自主规划 parallel / pipeline 阶段".loc,
+            titleKey = "自定义动态工作流",
+            subtitleKey = "自由描述任务，让 Agent 依据依赖自主规划 parallel / pipeline 阶段",
+            promptKey = "/workflow 请使用 run_workflow 编写 Python 动态工作流脚本，分阶段执行以下任务：[描述具体任务]，要求使用 parallel 并发加速并给出 finish 契约结果。",
             icon = "workflow",
-            color = "indigo",
-            templatePrompt = "/workflow 请使用 run_workflow 编写 Python 动态工作流脚本，分阶段执行以下任务：[描述具体任务]，要求使用 parallel 并发加速并给出 finish 契约结果。".loc
+            color = "indigo"
         )
     )
+
+    /** 跨端持久化与本地缓存使用的规范简体中文键值列表（配合展示层动态本地化，切语言不固化旧语种）。 */
+    val canonicalAll: List<WorkflowTemplateRecord> = builtinSpecs.map { spec ->
+        WorkflowTemplateRecord(
+            id = spec.id,
+            title = spec.titleKey,
+            subtitle = spec.subtitleKey,
+            icon = spec.icon,
+            color = spec.color,
+            templatePrompt = spec.promptKey
+        )
+    }
+
+    val all: List<WorkflowTemplateRecord>
+        get() = builtinSpecs.map { spec ->
+            WorkflowTemplateRecord(
+                id = spec.id,
+                title = spec.titleKey.loc,
+                subtitle = spec.subtitleKey.loc,
+                icon = spec.icon,
+                color = spec.color,
+                templatePrompt = spec.promptKey.loc
+            )
+        }
+
+    fun localizedTitle(record: WorkflowTemplateRecord): String {
+        val spec = builtinSpecs.firstOrNull { it.id == record.id && it.titleKey == record.title }
+            ?: builtinSpecs.firstOrNull { it.titleKey == record.title }
+        return spec?.titleKey?.loc ?: record.title
+    }
+
+    fun localizedSubtitle(record: WorkflowTemplateRecord): String {
+        val spec = builtinSpecs.firstOrNull { it.id == record.id && it.subtitleKey == record.subtitle }
+            ?: builtinSpecs.firstOrNull { it.subtitleKey == record.subtitle }
+        return spec?.subtitleKey?.loc ?: record.subtitle
+    }
+
+    fun localizedPrompt(record: WorkflowTemplateRecord): String {
+        val spec = builtinSpecs.firstOrNull { it.id == record.id && it.promptKey == record.templatePrompt }
+            ?: builtinSpecs.firstOrNull { it.promptKey == record.templatePrompt }
+        return spec?.promptKey?.loc ?: record.templatePrompt
+    }
+
+    /** 编辑器保存时：若内置模板某字段仍等于当前语言的默认译文，写回规范中文键，保障切语种持续自适应。 */
+    fun canonicalizeForPersistence(record: WorkflowTemplateRecord): WorkflowTemplateRecord {
+        val spec = builtinSpecs.firstOrNull { it.id == record.id } ?: return record
+        return record.copy(
+            title = if (record.title == spec.titleKey.loc) spec.titleKey else record.title,
+            subtitle = if (record.subtitle == spec.subtitleKey.loc) spec.subtitleKey else record.subtitle,
+            templatePrompt = if (record.templatePrompt == spec.promptKey.loc) spec.promptKey else record.templatePrompt
+        )
+    }
 }
 
 @Serializable

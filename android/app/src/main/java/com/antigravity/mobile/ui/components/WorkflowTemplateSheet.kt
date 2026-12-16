@@ -98,7 +98,8 @@ internal data class WorkflowColorOption(
  * 统一自绘 24×24 矢量图标路径（与 iOS / Web 端像素级对齐，替代 star 为 Xcode 编译锤子，Bug 对齐昆虫甲虫）。
  */
 internal object WorkflowStyleCatalog {
-    val icons = listOf(
+    val icons: List<WorkflowIconOption>
+        get() = listOf(
         WorkflowIconOption(
             "workflow",
             "M 6 3.3 C 7.5 3.3 8.7 4.5 8.7 6 C 8.7 7.5 7.5 8.7 6 8.7 C 4.5 8.7 3.3 7.5 3.3 6 C 3.3 4.5 4.5 3.3 6 3.3 Z M 18 3.3 C 19.5 3.3 20.7 4.5 20.7 6 C 20.7 7.5 19.5 8.7 18 8.7 C 16.5 8.7 15.3 7.5 15.3 6 C 15.3 4.5 16.5 3.3 18 3.3 Z M 12 15.3 C 13.5 15.3 14.7 16.5 14.7 18 C 14.7 19.5 13.5 20.7 12 20.7 C 10.5 20.7 9.3 19.5 9.3 18 C 9.3 16.5 10.5 15.3 12 15.3 Z M 8.7 6 L 15.3 6 M 7.3 8.4 L 10.7 15.6 M 16.7 8.4 L 13.3 15.6",
@@ -176,7 +177,8 @@ internal object WorkflowStyleCatalog {
         )
     )
 
-    val colors = listOf(
+    val colors: List<WorkflowColorOption>
+        get() = listOf(
         WorkflowColorOption("indigo", "靛蓝".loc),
         WorkflowColorOption("green", "翠绿".loc),
         WorkflowColorOption("blue", "湛蓝".loc),
@@ -279,7 +281,7 @@ internal object WorkflowTemplateLocalCache {
     private var cachedGuideDismissed: Boolean? = null
 
     fun cachedOrDefaults(): List<WorkflowTemplateRecord> =
-        cachedTemplates ?: WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.all)
+        cachedTemplates ?: WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.canonicalAll)
 
     fun cachedGuideDismissedOrFalse(): Boolean = cachedGuideDismissed ?: false
 
@@ -287,11 +289,11 @@ internal object WorkflowTemplateLocalCache {
         val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_LIST, null)
         val resolved = if (raw == null) {
-            WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.all)
+            WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.canonicalAll)
         } else {
             runCatching {
                 WorkflowTemplateDefaults.partition(json.decodeFromString<List<WorkflowTemplateRecord>>(raw))
-            }.getOrElse { WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.all) }
+            }.getOrElse { WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.canonicalAll) }
         }
         cachedTemplates = resolved
         return resolved
@@ -558,7 +560,7 @@ fun WorkflowTemplateSheet(
                     onSelect = {
                         swipedId = null
                         haptic.medium()
-                        onSelectTemplate(item.templatePrompt)
+                        onSelectTemplate(item.localizedTemplatePrompt())
                         onDismissRequest()
                     },
                     onEdit = {
@@ -926,7 +928,7 @@ fun WorkflowTemplateSheet(
                 TextButton(
                     onClick = {
                         showResetDialog = false
-                        val defaults = WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.all)
+                        val defaults = WorkflowTemplateDefaults.partition(WorkflowTemplateDefaults.canonicalAll)
                         templates = defaults
                         onTemplatesChanged(defaults)
                         syncError = null
@@ -1265,7 +1267,8 @@ private fun WorkflowSwipeableCard(
     }
 
     val itemColor = WorkflowStyleCatalog.resolveColor(item.color, colors)
-    val displaySub = item.subtitle.ifBlank { item.templatePrompt }
+    val displayTitle = item.localizedTitle()
+    val displaySub = item.localizedSubtitle().ifBlank { item.localizedTemplatePrompt() }
 
     Box(
         modifier = Modifier
@@ -1403,7 +1406,7 @@ private fun WorkflowSwipeableCard(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = item.title,
+                        text = displayTitle,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.textPrimary,
                         maxLines = 1,
@@ -1445,11 +1448,11 @@ private fun WorkflowTemplateEditorContent(
 ) {
     val context = LocalContext.current
     val haptic = rememberHaptic()
-    var title by remember(draft) { mutableStateOf(draft.record.title) }
-    var subtitle by remember(draft) { mutableStateOf(draft.record.subtitle) }
+    var title by remember(draft) { mutableStateOf(draft.record.localizedTitle()) }
+    var subtitle by remember(draft) { mutableStateOf(draft.record.localizedSubtitle()) }
     var icon by remember(draft) { mutableStateOf(WorkflowStyleCatalog.normalizeIconKey(draft.record.icon)) }
     var colorKey by remember(draft) { mutableStateOf(draft.record.color.ifBlank { "indigo" }) }
-    var promptValue by remember(draft) { mutableStateOf(TextFieldValue(draft.record.templatePrompt)) }
+    var promptValue by remember(draft) { mutableStateOf(TextFieldValue(draft.record.localizedTemplatePrompt())) }
     var inQuickMenu by remember(draft) { mutableStateOf(draft.record.inQuickMenu) }
     var showAllSlashPicker by remember { mutableStateOf(false) }
     val promptFocusRequester = remember { FocusRequester() }
@@ -1533,14 +1536,16 @@ private fun WorkflowTemplateEditorContent(
             IconButton(
                 onClick = {
                     onSave(
-                        WorkflowTemplateRecord(
-                            id = draft.record.id,
-                            title = title.trim(),
-                            subtitle = subtitle.trim(),
-                            icon = icon,
-                            color = colorKey,
-                            templatePrompt = promptValue.text.trim(),
-                            inQuickMenu = inQuickMenu
+                        WorkflowTemplateDefaults.canonicalizeForPersistence(
+                            WorkflowTemplateRecord(
+                                id = draft.record.id,
+                                title = title.trim(),
+                                subtitle = subtitle.trim(),
+                                icon = icon,
+                                color = colorKey,
+                                templatePrompt = promptValue.text.trim(),
+                                inQuickMenu = inQuickMenu
+                            )
                         )
                     )
                 },

@@ -475,6 +475,9 @@ func invalidateInboxSizeCache(inbox string) {
 }
 
 func writeAttachmentError(w http.ResponseWriter, status int, code, msg string) {
+	if lang := responseWriterUILang(w); lang != "" {
+		msg = LocalizeAPITextForLang(lang, msg)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if strings.TrimSpace(code) != "" {
 		w.Header().Set(HeaderMgyError, code)

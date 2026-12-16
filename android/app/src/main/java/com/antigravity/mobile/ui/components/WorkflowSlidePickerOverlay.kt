@@ -214,7 +214,7 @@ class WorkflowSlidePickerState {
                 return
             }
             quickTemplates.getOrNull(idx)?.let { chosen ->
-                onSelectTemplate(chosen.templatePrompt)
+                onSelectTemplate(chosen.localizedTemplatePrompt())
                 dismiss()
                 return
             }
@@ -346,7 +346,7 @@ fun WorkflowSlidePickerOverlay(
                                 textColor = colors.textPrimary,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onSelectTemplate(item.templatePrompt)
+                                    onSelectTemplate(item.localizedTemplatePrompt())
                                     state.dismiss()
                                 }
                             ) {
@@ -369,7 +369,7 @@ fun WorkflowSlidePickerOverlay(
                                         )
                                     }
                                     Text(
-                                        text = item.title,
+                                        text = item.localizedTitle(),
                                         fontSize = if (rowHeightDp < 29.dp) 12.5.sp else 13.5.sp,
                                         fontWeight = if (isHovered) FontWeight.SemiBold else FontWeight.Medium,
                                         color = colors.textPrimary,

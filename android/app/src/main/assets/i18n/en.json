@@ -3309,5 +3309,10 @@
   "大屏双栏布局": "Two-Pane Tablet Layout",
   "平板或宽屏下自动左右分栏，左侧常驻会话列表，右侧显示聊天工作区。": "Automatically show a two-pane split view on tablets and wide screens, with conversations on the left and chat on the right.",
   "展开侧边栏": "Show Sidebar",
-  "收起侧边栏": "Hide Sidebar"
+  "收起侧边栏": "Hide Sidebar",
+  "无法连接语音听写: %s": "Cannot connect to voice dictation: %s",
+  "语音通话中": "Voice call active",
+  "通话摘要": "Call summary",
+  "正在生成通话摘要…": "Generating call summary…",
+  "不打断主线任务地独立旁问": "Ask a side question without interrupting the main task"
 }

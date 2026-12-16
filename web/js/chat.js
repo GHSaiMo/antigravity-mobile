@@ -10865,7 +10865,8 @@ function formatWebVoiceDuration(sec) {
   if (!sec || sec <= 0) return "";
   const m = Math.floor(sec / 60);
   const s = sec % 60;
-  return m > 0 ? `${m}分${String(s).padStart(2, "0")}秒` : `${s}秒`;
+  const raw = m > 0 ? `${m}分${String(s).padStart(2, "0")}秒` : `${s}秒`;
+  return typeof t === "function" ? t(raw) : raw;
 }
 
 function formatWebVoiceClock(iso) {
@@ -10876,6 +10877,7 @@ function formatWebVoiceClock(iso) {
 }
 
 function buildVoicePlanABubbleHtml(item, fallbackBodyText) {
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
   const vc = item.voiceChat || null;
   const isLive = Boolean(item.isLiveVoice);
   const lines = Array.isArray(vc?.lines) ? vc.lines.filter(l => l && String(l.text || "").trim()) : [];
@@ -10886,7 +10888,7 @@ function buildVoicePlanABubbleHtml(item, fallbackBodyText) {
 
   const durText = formatWebVoiceDuration(vc?.durationSec || 0);
   const startClock = formatWebVoiceClock(vc?.startedAt || item.timestamp);
-  const baseTitle = isLive ? "语音通话中" : (vc ? "语音通话" : "语音交互");
+  const baseTitle = tr(isLive ? "语音通话中" : (vc ? "语音通话" : "语音交互"));
   const headerParts = [baseTitle];
   if (startClock) headerParts.push(startClock);
   if (durText) headerParts.push(durText);
@@ -10901,10 +10903,10 @@ function buildVoicePlanABubbleHtml(item, fallbackBodyText) {
   if (!previewLine) {
     if (isLive) {
       const lastSpoken = [...lines].reverse().find(l => l.role === "user" || l.role === "ai");
-      if (lastSpoken) previewLine = `${lastSpoken.role === "user" ? "我" : "AI"}：${lastSpoken.text}`;
+      if (lastSpoken) previewLine = `${lastSpoken.role === "user" ? tr("我") : "AI"}: ${lastSpoken.text}`;
     } else if (isSummaryPending) {
       const firstUser = lines.find(l => l.role === "user");
-      previewLine = firstUser ? firstUser.text : "正在生成通话摘要…";
+      previewLine = firstUser ? firstUser.text : tr("正在生成通话摘要…");
     } else {
       const firstSpoken = lines.find(l => l.role === "user") || lines.find(l => l.role === "ai");
       if (firstSpoken) previewLine = firstSpoken.text;
@@ -10913,7 +10915,7 @@ function buildVoicePlanABubbleHtml(item, fallbackBodyText) {
 
   // Export clean transcript for copy/markdown action bar
   if (lines.length > 0) {
-    const rawCopy = lines.map(l => l.role === "work" ? `[${l.text}]` : `${l.role === "user" ? "用户: " : "智能体: "}${l.text}`).join("\n\n");
+    const rawCopy = lines.map(l => l.role === "work" ? `[${l.text}]` : `${l.role === "user" ? `${tr("用户")}: ` : `${tr("智能体")}: `}${l.text}`).join("\n\n");
     setMessageRawMarkdown(item.id, displaySummaryLead ? `${displaySummaryLead}\n\n${rawCopy}` : rawCopy);
   } else if (cleanedFallback) {
     setMessageRawMarkdown(item.id, cleanedFallback);
@@ -10932,8 +10934,8 @@ function buildVoicePlanABubbleHtml(item, fallbackBodyText) {
       : "";
     const leadHtml = summaryLead
       ? `<div class="voice-call-summary-lead" data-raw-summary="${escapeHtml(summaryLead)}">${escapeHtml(displaySummaryLead)}</div>`
-      : (isSummaryPending ? `<div class="voice-call-summary-lead" style="opacity:0.82;">${escapeHtml("正在生成通话摘要…")}</div>` : "");
-    summaryBoxHtml = `<div class="voice-call-summary-box"><div class="voice-call-summary-label">${escapeHtml("通话摘要")}</div>${leadHtml}${ptsHtml}</div>`;
+      : (isSummaryPending ? `<div class="voice-call-summary-lead" style="opacity:0.82;">${escapeHtml(tr("正在生成通话摘要…"))}</div>` : "");
+    summaryBoxHtml = `<div class="voice-call-summary-box"><div class="voice-call-summary-label">${escapeHtml(tr("通话摘要"))}</div>${leadHtml}${ptsHtml}</div>`;
   }
 
   let bodyLinesHtml = "";
@@ -10944,7 +10946,7 @@ function buildVoicePlanABubbleHtml(item, fallbackBodyText) {
       }
       const isUser = ln.role === "user";
       const clk = formatWebVoiceClock(ln.time);
-      return `<div class="voice-call-line"><div class="voice-call-line-head"><span class="voice-call-role-pill ${isUser ? "user" : "ai"}">${isUser ? "我" : "AI"}</span>${clk ? `<span class="voice-call-line-time">${escapeHtml(clk)}</span>` : ""}</div><div class="voice-call-line-text">${escapeHtml(ln.text)}</div></div>`;
+      return `<div class="voice-call-line"><div class="voice-call-line-head"><span class="voice-call-role-pill ${isUser ? "user" : "ai"}">${escapeHtml(isUser ? tr("我") : "AI")}</span>${clk ? `<span class="voice-call-line-time">${escapeHtml(clk)}</span>` : ""}</div><div class="voice-call-line-text">${escapeHtml(ln.text)}</div></div>`;
     }).join("")}</div>`;
   } else if (cleanedFallback) {
     bodyLinesHtml = `<div class="voice-call-line-text">${escapeHtml(cleanedFallback)}</div>`;

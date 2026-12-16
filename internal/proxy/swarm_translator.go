@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"antigravity-mobile/internal/i18n"
 )
 
 const (
@@ -1006,7 +1008,21 @@ func (p *Proxy) ApplySwarmSnapshotTranslation(ctx context.Context, snap *SwarmSn
 // ApplySwarmBriefTranslation overlays cached Swarm brief translations onto brief (never mutating
 // swarmBriefCache) and optionally schedules non-blocking background translation for uncached items.
 func (p *Proxy) ApplySwarmBriefTranslation(cascadeID string, brief *SwarmBrief, fallbackLang string, allowSchedule bool) *SwarmBrief {
-	if p == nil || brief == nil || !brief.Active {
+	if brief == nil || !brief.Active {
+		return brief
+	}
+	if brief.Title == "蜂群协作" {
+		uiLang := i18n.GetLang()
+		if trimmed := strings.TrimSpace(fallbackLang); trimmed != "" {
+			uiLang = i18n.ResolveLang(trimmed)
+		}
+		if locTitle := LocalizeAPITextForLang(uiLang, brief.Title); locTitle != brief.Title {
+			cpTitle := *brief
+			cpTitle.Title = locTitle
+			brief = &cpTitle
+		}
+	}
+	if p == nil {
 		return brief
 	}
 	prefs := p.AIAssistPrefs()

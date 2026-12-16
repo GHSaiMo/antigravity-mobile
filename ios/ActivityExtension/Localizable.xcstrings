@@ -14661,6 +14661,130 @@
           }
         }
       }
+    },
+    "高危操作，请打开 App 核验后再允许": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High-risk action — open the app to review before allowing"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高リスク操作のため、アプリを開いて確認してから許可してください"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yüksek riskli işlem — izin vermeden önce uygulamayı açıp inceleyin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高危操作，请打开 App 核验后再允许"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高風險操作，請開啟 App 核驗後再允許"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thao tác rủi ro cao — hãy mở ứng dụng để kiểm tra trước khi cho phép"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "고위험 작업입니다. 허용하기 전에 앱을 열어 확인하세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ação de alto risco — abra o app para revisar antes de permitir"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Рискованное действие — откройте приложение для проверки перед подтверждением"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acción de alto riesgo: abre la app para revisarla antes de permitirla"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hochrisiko-Aktion — App öffnen und vor der Freigabe prüfen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action à haut risque — ouvrez l'app pour vérifier avant d'autoriser"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tindakan berisiko tinggi — buka aplikasi untuk meninjau sebelum mengizinkan"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การดำเนินการความเสี่ยงสูง — เปิดแอปเพื่อตรวจสอบก่อนอนุญาต"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Azione ad alto rischio: apri l'app per verificare prima di consentire"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operacja wysokiego ryzyka — otwórz aplikację, aby sprawdzić przed zezwoleniem"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إجراء عالي المخاطر — افتح التطبيق للمراجعة قبل السماح"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ризикована дія — відкрийте застосунок для перевірки перед підтвердженням"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פעולה בסיכון גבוה — פתח את האפליקציה לבדיקה לפני האישור"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tindakan berisiko tinggi — buka aplikasi untuk menyemak sebelum membenarkan"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

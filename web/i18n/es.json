@@ -3257,7 +3257,13 @@
     "更新中...": "Actualizando...",
     "插件已更新": "Plugin actualizado",
     "更新失败": "Error al actualizar",
-    "已忽略此更新": "Actualización descartada"
+    "已忽略此更新": "Actualización descartada",
+    "语音通话中": "Llamada de voz en curso",
+    "语音通话": "Llamada de voz",
+    "通话摘要": "Resumen de la llamada",
+    "正在生成通话摘要…": "Generando resumen de la llamada…",
+    "用户": "Usuario",
+    "仓库名": "nombre del repositorio"
   },
   "rules": [
     [
@@ -4119,6 +4125,14 @@
     [
       "^为「(.+)」设置备注$",
       "Definir alias para \"$1\""
+    ],
+    [
+      "^(\\d+)分(\\d+)秒$",
+      "$1m $2s"
+    ],
+    [
+      "^(\\d+)秒$",
+      "$1s"
     ]
   ]
 }

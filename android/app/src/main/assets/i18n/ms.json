@@ -3309,5 +3309,10 @@
   "大屏双栏布局": "Susun Atur Dua Panel",
   "平板或宽屏下自动左右分栏，左侧常驻会话列表，右侧显示聊天工作区。": "Memaparkan pandangan terbahagi dua panel secara automatik pada tablet dan skrin lebar, dengan senarai perbualan di kiri dan ruang sembang di kanan.",
   "展开侧边栏": "Tunjukkan Bar Sisi",
-  "收起侧边栏": "Sembunyikan Bar Sisi"
+  "收起侧边栏": "Sembunyikan Bar Sisi",
+  "无法连接语音听写: %s": "Tidak dapat menyambung ke imlak suara: %s",
+  "语音通话中": "Panggilan suara aktif",
+  "通话摘要": "Ringkasan panggilan",
+  "正在生成通话摘要…": "Menjana ringkasan panggilan…",
+  "不打断主线任务地独立旁问": "Tanya soalan sampingan tanpa mengganggu tugas utama"
 }

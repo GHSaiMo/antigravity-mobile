@@ -163,7 +163,7 @@ public final class WorkflowSlidePickerState {
             if quickTemplates.indices.contains(idx) {
                 let chosen = quickTemplates[idx]
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                onSelectTemplate(chosen.templatePrompt)
+                onSelectTemplate(chosen.localizedTemplatePrompt)
                 dismiss()
                 return
             }
@@ -256,7 +256,7 @@ public struct WorkflowSlidePickerOverlay: View {
                     let iconSize: CGFloat = state.rowHeight < 29 ? 11 : 13
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        onSelectTemplate(item.templatePrompt)
+                        onSelectTemplate(item.localizedTemplatePrompt)
                         state.dismiss()
                     } label: {
                         HStack(spacing: 8) {
@@ -266,7 +266,7 @@ public struct WorkflowSlidePickerOverlay: View {
                                     .frame(width: badgeSize, height: badgeSize)
                                 WorkflowVectorIconView(iconKey: item.icon, size: iconSize, color: iconColor)
                             }
-                            Text(item.title)
+                            Text(item.localizedTitle)
                                 .font(.system(size: state.rowHeight < 29 ? 12.5 : 13.5, weight: isHovered ? .semibold : .medium))
                                 .foregroundColor(.primary)
                                 .lineLimit(1)

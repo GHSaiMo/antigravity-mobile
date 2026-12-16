@@ -3309,5 +3309,10 @@
   "大屏双栏布局": "Zweispaltiges Tablet-Layout",
   "平板或宽屏下自动左右分栏，左侧常驻会话列表，右侧显示聊天工作区。": "Zeigt auf Tablets und breiten Bildschirmen automatisch zwei Spalten an: links die Unterhaltungen, rechts der Chat.",
   "展开侧边栏": "Seitenleiste einblenden",
-  "收起侧边栏": "Seitenleiste ausblenden"
+  "收起侧边栏": "Seitenleiste ausblenden",
+  "无法连接语音听写: %s": "Verbindung zur Spracheingabe fehlgeschlagen: %s",
+  "语音通话中": "Sprachanruf aktiv",
+  "通话摘要": "Anrufzusammenfassung",
+  "正在生成通话摘要…": "Anrufzusammenfassung wird erstellt…",
+  "不打断主线任务地独立旁问": "Nebenfrage stellen, ohne die Hauptaufgabe zu unterbrechen"
 }

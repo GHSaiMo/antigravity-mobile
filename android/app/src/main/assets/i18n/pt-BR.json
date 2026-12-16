@@ -3309,5 +3309,10 @@
   "大屏双栏布局": "Layout em dois painéis",
   "平板或宽屏下自动左右分栏，左侧常驻会话列表，右侧显示聊天工作区。": "Exibe automaticamente dois painéis em tablets e telas largas, com conversas à esquerda e o chat à direita.",
   "展开侧边栏": "Mostrar barra lateral",
-  "收起侧边栏": "Ocultar barra lateral"
+  "收起侧边栏": "Ocultar barra lateral",
+  "无法连接语音听写: %s": "Não foi possível conectar ao ditado por voz: %s",
+  "语音通话中": "Chamada de voz ativa",
+  "通话摘要": "Resumo da chamada",
+  "正在生成通话摘要…": "Gerando resumo da chamada…",
+  "不打断主线任务地独立旁问": "Faça uma pergunta paralela sem interromper a tarefa principal"
 }
