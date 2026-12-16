@@ -405,9 +405,12 @@ func readCurrentAccountEmail(dataDir string) string {
 	return strings.ToLower(strings.TrimSpace(doc.Email))
 }
 
-// CurrentAccountEmailHint returns the active account email recorded in Cockpit's
-// current_account.json when present, or "" if unavailable.
+// CurrentAccountEmailHint returns the active account email recorded by the active
+// multi-account backend when present, or "" if unavailable.
 func CurrentAccountEmailHint() string {
+	if b := ActiveAccountBackend(); b != nil {
+		return b.CurrentAccountEmailHint()
+	}
 	dataDir, err := GetCockpitDataDir()
 	if err != nil || strings.TrimSpace(dataDir) == "" {
 		return ""

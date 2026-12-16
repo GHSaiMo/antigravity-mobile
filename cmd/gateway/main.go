@@ -2214,8 +2214,25 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	//   with 10-minute cooldown, or explicit manual refresh), while Cockpit Tools' own
 	//   auto_refresh_minutes remains completely under user control (recommended: -1).
 	if !hubCfg.Headless && !config.StrictAntigravityDataDirEnabled() {
-		if err := cockpit.EnsureCockpitAntigravityConfig(); err != nil {
-			slog.Info("[Cockpit] Note: EnsureCockpitAntigravityConfig", "err", err)
+		backendStatus := cockpit.GetAccountBackendStatus()
+		switch backendStatus.ActiveKind {
+		case cockpit.BackendPowerTools:
+			slog.Info("[AccountBackend] Active multi-account backend: Power Tools", "mode", backendStatus.Mode)
+		case cockpit.BackendCockpit:
+			if backendStatus.PowerToolsInstalled && backendStatus.Mode == cockpit.AccountBackendModeAuto {
+				slog.Info("[AccountBackend] Active multi-account backend: Cockpit Tools (Power Tools also detected; set MGY_ACCOUNT_BACKEND=powertools in .env to switch)", "mode", backendStatus.Mode)
+			} else {
+				slog.Info("[AccountBackend] Active multi-account backend: Cockpit Tools", "mode", backendStatus.Mode)
+			}
+		default:
+			if backendStatus.Mode == cockpit.AccountBackendModePowerTools {
+				slog.Warn("[AccountBackend] MGY_ACCOUNT_BACKEND=powertools is configured, but no valid Power Tools accounts.json was detected")
+			}
+		}
+		if backendStatus.Mode != cockpit.AccountBackendModePowerTools && backendStatus.ActiveKind != cockpit.BackendPowerTools {
+			if err := cockpit.EnsureCockpitAntigravityConfig(); err != nil {
+				slog.Info("[Cockpit] Note: EnsureCockpitAntigravityConfig", "err", err)
+			}
 		}
 	}
 
@@ -6558,7 +6575,7 @@ func buildRouterWithOptions(
 			return
 		}
 		if !cockpit.IsCockpitInstalled() {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": cockpit.CockpitInstallHint, "code": "COCKPIT_REQUIRED"})
+			writeJSON(w, http.StatusConflict, map[string]string{"error": cockpit.AccountInstallHint(), "code": "COCKPIT_REQUIRED"})
 			return
 		}
 		savedPermMode := p.CaptureGlobalPermissionForSwitch(r.Context())

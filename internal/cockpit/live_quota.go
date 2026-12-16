@@ -546,7 +546,7 @@ func markCachedFallback(m *QuotaMetric) *QuotaMetric {
 	return &cp
 }
 
-// IsCockpitInstalled reports whether Cockpit Tools data exists.
+// isCockpitToolsInstalled reports whether Cockpit Tools local data exists.
 //
 // Two storage generations are accepted:
 //   - Cockpit Tools <= v1.3: <dataDir>/accounts.json (the file existing is enough,
@@ -555,7 +555,7 @@ func markCachedFallback(m *QuotaMetric) *QuotaMetric {
 //     counts as "installed" once it actually carries an Antigravity account row
 //     (the database also exists for other clients such as codex/cursor, so a
 //     bare file is not evidence enough).
-func IsCockpitInstalled() bool {
+func isCockpitToolsInstalled() bool {
 	dir, err := GetCockpitDataDir()
 	if err != nil {
 		return false
@@ -570,10 +570,17 @@ func IsCockpitInstalled() bool {
 	return len(idx.Accounts) > 0
 }
 
-// BuildQuotaResponse assembles the /cockpit/quotas payload. When Cockpit is
-// installed, its data is used and the current account is overlaid with live
-// language-server values (fresher). Otherwise the live account alone is returned.
-// live may be nil if the language server is unreachable.
+// IsCockpitInstalled reports whether an active multi-account backend (Cockpit Tools
+// or Power Tools, according to MGY_ACCOUNT_BACKEND) is installed and ready.
+// Preserves the historical function and JSON wire name for full client compatibility.
+func IsCockpitInstalled() bool {
+	return ActiveAccountBackend() != nil
+}
+
+// BuildQuotaResponse assembles the /cockpit/quotas payload. When an account backend
+// (Cockpit Tools or Power Tools) is active, its account list is used and the current
+// account is overlaid with live language-server values (fresher). Otherwise the live
+// account alone is returned. live may be nil if the language server is unreachable.
 func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResponse, error) {
 	entryEpoch := CurrentAccountEpoch()
 	if config.StrictAntigravityDataDirEnabled() {
@@ -596,9 +603,9 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 		}
 		return res, nil
 	}
-	installed := IsCockpitInstalled()
-	if installed {
-		resp, err := GetQuotas(liveEmail)
+	backend := ActiveAccountBackend()
+	if backend != nil {
+		resp, err := backend.GetQuotas(liveEmail)
 		if err != nil {
 			return nil, err
 		}
@@ -608,7 +615,7 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 			out.CurrentAccount = &curCopy
 		}
 		out.Accounts = append([]AccountQuota(nil), resp.Accounts...) // don't mutate the shared cache
-		out.Source = "cockpit"
+		out.Source = string(backend.Kind())
 		out.CockpitInstalled = true
 		if out.AccountEpoch == 0 || out.AccountEpoch > entryEpoch {
 			out.AccountEpoch = entryEpoch
@@ -713,7 +720,7 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 		UpdatedAt:        time.Now().UnixMilli(),
 		Source:           "live",
 		CockpitInstalled: false,
-		CockpitHint:      CockpitInstallHint,
+		CockpitHint:      AccountInstallHint(),
 		AccountEpoch:     entryEpoch,
 	}
 	if currentCopy != nil {

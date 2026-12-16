@@ -204,9 +204,19 @@ func switchAccountDirect(accountID string) (bool, error) {
 	return true, nil
 }
 
-// SwitchAccount switches active account using direct local storage if available,
-// falling back to Cockpit Tools WebSocket server only if local storage is missing.
+// SwitchAccount switches active account via the active account backend
+// (Cockpit Tools direct local storage / WS fallback, or Power Tools OS credential vault).
 func SwitchAccount(accountID string) (err error) {
+	if config.StrictAntigravityDataDirEnabled() {
+		return ErrSwitchProfileIsolated
+	}
+	if ConfiguredAccountBackendMode() == AccountBackendModePowerTools || ActiveAccountBackendKind() == BackendPowerTools {
+		return switchAccountViaPowerTools(accountID)
+	}
+	return switchAccountViaCockpit(accountID)
+}
+
+func switchAccountViaCockpit(accountID string) (err error) {
 	if config.StrictAntigravityDataDirEnabled() {
 		return ErrSwitchProfileIsolated
 	}

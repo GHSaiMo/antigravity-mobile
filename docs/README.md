@@ -36,6 +36,7 @@
 | **IPv6 Direct Connection**<br/>IPv6 双栈与原生 HTTPS 直连 | [ipv6_direct_guide.md](ipv6_direct_guide.md) | [ipv6_direct_guide_zh_hant.md](ipv6_direct_guide_zh_hant.md) | [ipv6_direct_guide_en.md](ipv6_direct_guide_en.md) | [ipv6_direct_guide_ja.md](ipv6_direct_guide_ja.md) | [ipv6_direct_guide_tr.md](ipv6_direct_guide_tr.md) |
 | **Multi-Host Aggregation (`mgy hub`)**<br/>多机局域网聚合 Hub | [hub_guide.md](hub_guide.md) | [hub_guide_zh_hant.md](hub_guide_zh_hant.md) | [hub_guide_en.md](hub_guide_en.md) | [hub_guide_ja.md](hub_guide_ja.md) | [hub_guide_tr.md](hub_guide_tr.md) |
 | **Antigravity CLI (`agy`) Integration**<br/>Antigravity CLI (`agy`) 接入与排查 | [agy_cli_guide.md](agy_cli_guide.md) | [agy_cli_guide_zh_hant.md](agy_cli_guide_zh_hant.md) | [agy_cli_guide_en.md](agy_cli_guide_en.md) | [agy_cli_guide_ja.md](agy_cli_guide_ja.md) | [agy_cli_guide_tr.md](agy_cli_guide_tr.md) |
+| **Power Tools Account Backend (`MGY_ACCOUNT_BACKEND`)**<br/>Power Tools 多账号切号后端配置 | [powertools_account_backend_guide.md](powertools_account_backend_guide.md) | — | [powertools_account_backend_guide_en.md](powertools_account_backend_guide_en.md) | — | — |
 | **iOS Local Build & Device Debugging**<br/>iOS 本地构建与真机调试 | [ios_build_guide.md](ios_build_guide.md) | [ios_build_guide_zh_hant.md](ios_build_guide_zh_hant.md) | [ios_build_guide_en.md](ios_build_guide_en.md) | [ios_build_guide_ja.md](ios_build_guide_ja.md) | [ios_build_guide_tr.md](ios_build_guide_tr.md) |
 
 ---

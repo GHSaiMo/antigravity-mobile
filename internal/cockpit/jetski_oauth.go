@@ -251,14 +251,8 @@ func writeGeminiKeychainOAuth(tok *parsedOAuth) error {
 	}
 
 	if runtime.GOOS == "darwin" {
-		if strings.ContainsAny(secret, " \t\r\n\"'\\") {
-			return fmt.Errorf("invalid characters in encoded keychain secret")
-		}
-		stdinCmd := fmt.Sprintf("add-generic-password -U -s gemini -a antigravity -w \"%s\"\n", secret)
-		out, err := runCmdCombinedStdinTimeout(5*time.Second, stdinCmd, "security", "-i")
-		if err != nil {
-			cleanOut := strings.ReplaceAll(strings.TrimSpace(string(out)), secret, "[REDACTED]")
-			return fmt.Errorf("%w: %s", err, cleanOut)
+		if err := writeMacKeychainGenericPassword("gemini", "antigravity", secret); err != nil {
+			return err
 		}
 		slog.Info(fmt.Sprintf("[Cockpit] updated keychain gemini/antigravity for %s", logx.MaskEmail(tok.Email)))
 		return nil
@@ -336,6 +330,15 @@ func launchAntigravityWithCockpitProxy() error {
 }
 
 func resolveAccountEmail(accountID string) string {
+	if b := ActiveAccountBackend(); b != nil {
+		if resolved := b.ResolveAccountEmail(accountID); resolved != "" {
+			return resolved
+		}
+	}
+	return resolveCockpitAccountEmail(accountID)
+}
+
+func resolveCockpitAccountEmail(accountID string) string {
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" {
 		return ""

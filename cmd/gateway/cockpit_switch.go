@@ -296,8 +296,109 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Gagal mengemas kini stor kelayakan sistem (Keychain / Windows Credential Manager). Pastikan komputer anda tidak berkunci dan cuba lagi.",
 		)
 
-	case errors.Is(err, cockpit.ErrSwitchOAuthUnavailable):
+	case errors.Is(err, cockpit.ErrSwitchPowerToolsUnavailable):
+		return http.StatusConflict, "COCKPIT_REQUIRED", i18n.T20For(
+			uiLang,
+			"无法读取本地 Power Tools 账号数据，请先在 Antigravity 桌面端的 Power Tools 中登录并保存账号后再试",
+			"無法讀取本機 Power Tools 帳號資料，請先在 Antigravity 桌面端的 Power Tools 中登入並儲存帳號後再試",
+			"Cannot read local Power Tools account data. Sign in and save your accounts in Power Tools inside Antigravity Desktop, then retry.",
+			"ローカルの Power Tools アカウントデータを読み取れません。Antigravity デスクトップの Power Tools でアカウントを保存してから再試行してください。",
+			"Yerel Power Tools hesap verileri okunamadı. Antigravity masaüstündeki Power Tools içinde hesaplarınızı kaydedip tekrar deneyin.",
+			"Không thể đọc dữ liệu tài khoản Power Tools cục bộ. Hãy đăng nhập và lưu tài khoản trong Power Tools trên Antigravity desktop rồi thử lại.",
+			"로컬 Power Tools 계정 데이터를 읽을 수 없습니다. Antigravity 데스크톱의 Power Tools에서 계정을 로그인 및 저장한 뒤 다시 시도해 주세요.",
+			"Não foi possível ler os dados locais do Power Tools. Faça login e salve suas contas no Power Tools no Antigravity desktop e tente novamente.",
+			"Не удалось прочитать локальные данные аккаунтов Power Tools. Войдите и сохраните аккаунты в Power Tools в Antigravity, затем повторите.",
+			"No se pueden leer los datos locales de cuentas de Power Tools. Inicia sesión y guarda tus cuentas en Power Tools en Antigravity y reintenta.",
+			"Lokale Power Tools-Kontodaten konnten nicht gelesen werden. Melde dich in Power Tools in Antigravity an, speichere deine Konten und versuche es erneut.",
+			"Impossible de lire les données locales de comptes Power Tools. Connectez-vous et enregistrez vos comptes dans Power Tools sur Antigravity, puis réessayez.",
+			"Tidak dapat membaca data akun Power Tools lokal. Masuk dan simpan akun Anda di Power Tools pada Antigravity desktop lalu coba lagi.",
+			"ไม่สามารถอ่านข้อมูลบัญชี Power Tools บนเครื่องได้ กรุณาลงชื่อเข้าใช้และบันทึกบัญชีใน Power Tools บนเดสก์ท็อปแล้วลองอีกครั้ง",
+			"Impossibile leggere i dati locali degli account Power Tools. Accedi e salva gli account in Power Tools su Antigravity desktop, poi riprova.",
+			"Nie można odczytać lokalnych danych kont Power Tools. Zaloguj się i zapisz konta w Power Tools w aplikacji Antigravity, a następnie spróbuj ponownie.",
+			"تعذّر قراءة بيانات حسابات Power Tools المحلية. سجّل الدخول واحفظ حساباتك في Power Tools على سطح المكتب ثم أعد المحاولة.",
+			"Не вдається прочитати локальні дані облікових записів Power Tools. Увійдіть і збережіть облікові записи в Power Tools у Antigravity, потім спробуйте знову.",
+			"לא ניתן לקרוא את נתוני החשבונות המקומיים של Power Tools. היכנס ושמור את החשבונות שלך ב-Power Tools שב-Antigravity ונסה שוב.",
+			"Tidak dapat membaca data akaun Power Tools tempatan. Log masuk dan simpan akaun anda dalam Power Tools pada Antigravity desktop kemudian cuba lagi.",
+		)
+
+	case errors.Is(err, cockpit.ErrSwitchPowerToolsPending):
+		return http.StatusConflict, "SWITCH_FAILED", i18n.T20For(
+			uiLang,
+			"桌面端 Power Tools 正在执行账号切换，请稍候完成后再试",
+			"桌面端 Power Tools 正在執行帳號切換，請稍候完成後再試",
+			"Power Tools on your desktop is currently switching accounts. Please wait for it to finish and retry.",
+			"デスクトップの Power Tools がアカウントを切替中です。完了するまで待ってから再試行してください。",
+			"Masaüstündeki Power Tools şu anda hesap değiştiriyor. Lütfen tamamlanmasını bekleyip tekrar deneyin.",
+			"Power Tools trên máy tính đang chuyển tài khoản. Vui lòng chờ hoàn tất rồi thử lại.",
+			"데스크톱의 Power Tools가 현재 계정을 전환 중입니다. 완료된 후 다시 시도해 주세요.",
+			"O Power Tools no desktop está trocando de conta no momento. Aguarde concluir e tente novamente.",
+			"Power Tools на компьютере сейчас выполняет переключение аккаунта. Дождитесь завершения и повторите.",
+			"Power Tools en tu equipo está cambiando de cuenta en este momento. Espera a que termine e inténtalo de nuevo.",
+			"Power Tools auf deinem Computer wechselt gerade das Konto. Warte kurz ab und versuche es erneut.",
+			"Power Tools sur votre ordinateur change actuellement de compte. Veuillez patienter puis réessayer.",
+			"Power Tools di komputer Anda sedang mengalihkan akun. Harap tunggu hingga selesai lalu coba lagi.",
+			"Power Tools บนคอมพิวเตอร์กำลังสลับบัญชีอยู่ กรุณารอให้เสร็จแล้วลองอีกครั้ง",
+			"Power Tools sul computer sta già cambiando account. Attendi il completamento e riprova.",
+			"Power Tools na komputerze właśnie przełącza konto. Poczekaj na zakończenie i spróbuj ponownie.",
+			"يقوم Power Tools على حاسوبك بتبديل الحساب حالياً. يرجى الانتظار حتى يكتمل ثم المحاولة مجدداً.",
+			"Power Tools на комп'ютері зараз перемикає обліковий запис. Зачекайте завершення та повторіть спробу.",
+			"Power Tools במחשב שלך מחליף כעת חשבון. אנא המתן לסיום ונסה שוב.",
+			"Power Tools pada komputer anda sedang menukar akaun. Sila tunggu sehingga selesai dan cuba lagi.",
+		)
+
+	case errors.Is(err, cockpit.ErrSwitchAccountDisabled):
+		return http.StatusConflict, "SWITCH_FAILED", i18n.T20For(
+			uiLang,
+			"目标账号已在 Power Tools 中被禁用，请先在桌面端启用后再切换",
+			"目標帳號已在 Power Tools 中被停用，請先在桌面端啟用後再切換",
+			"The target account is disabled in Power Tools. Re-enable it on your desktop before switching.",
+			"対象アカウントは Power Tools で無効化されています。デスクトップで有効にしてから切り替えてください。",
+			"Hedef hesap Power Tools içinde devre dışı bırakılmış. Geçiş yapmadan önce masaüstünde yeniden etkinleştirin.",
+			"Tài khoản đích đã bị vô hiệu hóa trong Power Tools. Hãy bật lại trên máy tính trước khi chuyển.",
+			"대상 계정이 Power Tools에서 비활성화되어 있습니다. 데스크톱에서 다시 활성화한 뒤 전환해 주세요.",
+			"A conta de destino está desativada no Power Tools. Reative-a no desktop antes de trocar.",
+			"Целевой аккаунт отключён в Power Tools. Включите его на компьютере перед переключением.",
+			"La cuenta de destino está desactivada en Power Tools. Vuelve a activarla en tu equipo antes de cambiar.",
+			"Das Zielkonto ist in Power Tools deaktiviert. Aktiviere es zuerst auf deinem Computer.",
+			"Le compte cible est désactivé dans Power Tools. Réactivez-le sur votre ordinateur avant de basculer.",
+			"Akun tujuan dinonaktifkan di Power Tools. Aktifkan kembali di desktop sebelum beralih.",
+			"บัญชีปลายทางถูกปิดใช้งานใน Power Tools กรุณาเปิดใช้งานอีกครั้งบนเดสก์ท็อปก่อนสลับ",
+			"L'account di destinazione è disabilitato in Power Tools. Riabilitalo sul computer prima di cambiare.",
+			"Docelowe konto jest wyłączone w Power Tools. Włącz je ponownie na komputerze przed przełączeniem.",
+			"تم تعطيل الحساب المستهدف في Power Tools. أعد تفعيله على حاسوبك قبل التبديل.",
+			"Цільовий обліковий запис вимкнено в Power Tools. Увімкніть його на комп'ютері перед перемиканням.",
+			"חשבון היעד מושבת ב-Power Tools. הפעל אותו מחדש במחשב לפני ההחלפה.",
+			"Akaun sasaran dinyahdayakan dalam Power Tools. Dayakan semula pada desktop sebelum menukar.",
+		)
+
+	case errors.Is(err, cockpit.ErrSwitchAccountQuarantined):
 		return http.StatusConflict, "OAUTH_UNAVAILABLE", i18n.T20For(
+			uiLang,
+			"目标账号的本地凭据已被 Power Tools 隔离，请在桌面端重新登录该账号后再试",
+			"目標帳號的本機憑證已被 Power Tools 隔離，請在桌面端重新登入該帳號後再試",
+			"The target account's local credential is quarantined by Power Tools. Sign in to the account again on your desktop, then retry.",
+			"対象アカウントのローカル資格情報は Power Tools により隔離されています。デスクトップで再ログインしてから再試行してください。",
+			"Hedef hesabın yerel kimlik bilgisi Power Tools tarafından karantinaya alınmış. Masaüstünde hesaba yeniden giriş yapıp tekrar deneyin.",
+			"Thông tin đăng nhập cục bộ của tài khoản đích đã bị Power Tools cách ly. Hãy đăng nhập lại trên máy tính rồi thử lại.",
+			"대상 계정의 로컬 자격 증명이 Power Tools에 의해 격리되었습니다. 데스크톱에서 해당 계정에 다시 로그인한 뒤 시도해 주세요.",
+			"A credencial local da conta foi colocada em quarentena pelo Power Tools. Faça login novamente no desktop e tente de novo.",
+			"Локальные учётные данные аккаунта помещены Power Tools в карантин. Войдите в аккаунт заново на компьютере и повторите.",
+			"La credencial local de la cuenta fue puesta en cuarentena por Power Tools. Vuelve a iniciar sesión en tu equipo y reintenta.",
+			"Die lokalen Anmeldedaten des Zielkontos wurden von Power Tools isoliert. Melde das Konto auf dem Computer neu an und versuche es erneut.",
+			"Les identifiants locaux du compte cible ont été mis en quarantaine par Power Tools. Reconnectez ce compte sur votre ordinateur puis réessayez.",
+			"Kredensial lokal akun tujuan dikarantina oleh Power Tools. Masuk ulang ke akun tersebut di desktop lalu coba lagi.",
+			"ข้อมูลรับรองในเครื่องของบัญชีปลายทางถูก Power Tools กักกันไว้ กรุณาลงชื่อเข้าใช้บัญชีนี้ใหม่บนเดสก์ท็อปแล้วลองอีกครั้ง",
+			"Le credenziali locali dell'account sono state messe in quarantena da Power Tools. Accedi nuovamente sul computer e riprova.",
+			"Lokalne poświadczenia konta zostały poddane kwarantannie przez Power Tools. Zaloguj się ponownie na komputerze i spróbuj ponownie.",
+			"تم عزل بيانات الاعتماد المحلية للحساب المستهدف بواسطة Power Tools. أعد تسجيل الدخول إلى الحساب على حاسوبك ثم أعد المحاولة.",
+			"Локальні облікові дані облікового запису ізольовано Power Tools. Увійдіть у нього знову на комп'ютері та повторіть спробу.",
+			"האישורים המקומיים של חשבון היעד הושמו בהסגר על ידי Power Tools. היכנס שוב לחשבון במחשב ונסה שוב.",
+			"Kelayakan tempatan akaun sasaran telah dikuarantin oleh Power Tools. Log masuk semula ke akaun tersebut pada desktop kemudian cuba lagi.",
+		)
+
+	case errors.Is(err, cockpit.ErrSwitchOAuthUnavailable):
+		backendName := cockpit.ActiveAccountBackendDisplayName()
+		return http.StatusConflict, "OAUTH_UNAVAILABLE", strings.ReplaceAll(i18n.T20For(
 			uiLang,
 			"未找到目标账号的有效登录凭据，请在 Cockpit Tools 中刷新或重新登录该账号后再试",
 			"未找到目標帳號的有效登入憑證，請在 Cockpit Tools 中重新整理或重新登入該帳號後再試",
@@ -319,7 +420,7 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Дійсні облікові дані OAuth для цільового облікового запису не знайдено. Оновіть запис або увійдіть у нього знову в Cockpit Tools і повторіть спробу.",
 			"לא נמצאו אישורי OAuth תקפים עבור חשבון היעד. רענן או היכנס שוב לחשבון ב-Cockpit Tools ונסה שוב.",
 			"Kelayakan OAuth yang sah untuk akaun sasaran tidak ditemui. Segar semula atau log masuk semula ke akaun tersebut dalam Cockpit Tools, kemudian cuba lagi.",
-		)
+		), "Cockpit Tools", backendName)
 
 	case errors.Is(err, cockpit.ErrSwitchCockpitWSUnavailable):
 		return http.StatusConflict, "COCKPIT_WS_UNAVAILABLE", i18n.T20For(
@@ -347,7 +448,8 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 		)
 
 	case err != nil && strings.Contains(strings.ToUpper(err.Error()), "ACCOUNT_NOT_FOUND"):
-		return http.StatusConflict, "ACCOUNT_NOT_FOUND", i18n.T20For(
+		backendName := cockpit.ActiveAccountBackendDisplayName()
+		return http.StatusConflict, "ACCOUNT_NOT_FOUND", strings.ReplaceAll(i18n.T20For(
 			uiLang,
 			"未在 Cockpit Tools 中找到目标账号，请先刷新配额列表后再试",
 			"未在 Cockpit Tools 中找到目標帳號，請先重新整理配額列表後再試",
@@ -369,7 +471,7 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Цільовий обліковий запис не знайдено в Cockpit Tools. Оновіть список квот і спробуйте знову.",
 			"חשבון היעד לא נמצא ב-Cockpit Tools. רענן את רשימת המכסות ונסה שוב.",
 			"Akaun sasaran tidak ditemui dalam Cockpit Tools. Segar semula senarai kuota dan cuba lagi.",
-		)
+		), "Cockpit Tools", backendName)
 
 	default:
 		return http.StatusInternalServerError, "SWITCH_FAILED", i18n.T20For(

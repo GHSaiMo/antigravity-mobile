@@ -1423,6 +1423,7 @@ func InvalidateQuotaCache() {
 	quotaCacheMu.Unlock()
 	invalidateCockpitConfigCache()
 	invalidateModernAccountIndexCache()
+	invalidatePowerToolsStoreCache()
 }
 
 func loadCachedQuotaPayloadFile(cachePath string) (cachePayload, bool) {
@@ -1507,10 +1508,18 @@ func getCachedStoredAccountQuotaAndDisabled(dataDir, accountID string) (*storedA
 	return sq, detail.Disabled, true
 }
 
-// GetQuotas reads Cockpit Tools' local storage and cache to construct the full quota snapshot.
-// Uses a short TTL in-memory cache to prevent disk I/O storms from high-frequency UI polling.
-// An optional activeEmail (e.g. from live Language Server) can be passed to prioritize the true runtime account.
+// GetQuotas reads the active multi-account backend's local storage and cache to construct
+// the full quota snapshot. Uses a short TTL in-memory cache to prevent disk I/O storms from
+// high-frequency UI polling. An optional activeEmail (e.g. from live Language Server) can be
+// passed to prioritize the true runtime account.
 func GetQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
+	if ConfiguredAccountBackendMode() == AccountBackendModePowerTools || ActiveAccountBackendKind() == BackendPowerTools {
+		return getPowerToolsQuotas(activeEmails...)
+	}
+	return getCockpitQuotas(activeEmails...)
+}
+
+func getCockpitQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 	emailKey := ""
 	if len(activeEmails) > 0 {
 		emailKey = strings.ToLower(strings.TrimSpace(activeEmails[0]))
@@ -2068,13 +2077,20 @@ func QueryReport(port int, token string) error {
 	return nil
 }
 
-// RefreshBackupQuotas triggers a backup-account-only refresh via Cockpit Tools according to mode
-// ("lazy" respects the 10-minute cooldown; "manual" triggers immediately) and waits up to
-// refreshWaitTimeout (10s) for completion before returning the latest local snapshot + status.
+// RefreshBackupQuotas triggers a backup-account-only refresh via the active account backend
+// according to mode ("lazy" respects the 10-minute cooldown; "manual" triggers immediately)
+// and waits up to refreshWaitTimeout (10s) for completion before returning the latest snapshot.
 func RefreshBackupQuotas(mode RefreshMode, activeEmails ...string) (*CockpitQuotaResponse, RefreshOutcome) {
 	if config.StrictAntigravityDataDirEnabled() {
 		return nil, RefreshOutcome{Status: RefreshStatusNoBackups}
 	}
+	if ConfiguredAccountBackendMode() == AccountBackendModePowerTools || ActiveAccountBackendKind() == BackendPowerTools {
+		return defaultPowerToolsBackend.RefreshBackups(mode, activeEmails...)
+	}
+	return refreshCockpitBackupQuotas(mode, activeEmails...)
+}
+
+func refreshCockpitBackupQuotas(mode RefreshMode, activeEmails ...string) (*CockpitQuotaResponse, RefreshOutcome) {
 	activeEmail := ""
 	if len(activeEmails) > 0 {
 		activeEmail = strings.TrimSpace(activeEmails[0])
@@ -2148,6 +2164,9 @@ func EnsureCockpitAntigravityConfig() error {
 
 func ensureCockpitAntigravityConfigInternal() (restarted bool, err error) {
 	if config.StrictAntigravityDataDirEnabled() {
+		return false, nil
+	}
+	if ConfiguredAccountBackendMode() == AccountBackendModePowerTools || ActiveAccountBackendKind() == BackendPowerTools {
 		return false, nil
 	}
 	dataDir, err := GetCockpitDataDir()

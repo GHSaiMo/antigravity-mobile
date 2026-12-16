@@ -64,8 +64,49 @@ func runCockpitHelpCmd() {
 
 func runCockpitStatusCmd() {
 	fmt.Println("================================================================================")
-	fmt.Println("🛸 Cockpit Tools 运行与配置状态检查")
+	fmt.Println("🛸 多账号切号后端与 Cockpit Tools 状态检查")
 	fmt.Println("================================================================================")
+
+	backendStatus := GetAccountBackendStatus()
+	activeLabel := "未启用"
+	if backendStatus.ActiveDisplayName != "" {
+		activeLabel = backendStatus.ActiveDisplayName
+	}
+	fmt.Printf("🔀 账号切换后端模式: MGY_ACCOUNT_BACKEND=%s -> 当前生效: %s\n", backendStatus.Mode, activeLabel)
+	fmt.Printf("   • Cockpit Tools: %v | Power Tools: %v\n", backendStatus.CockpitInstalled, backendStatus.PowerToolsInstalled)
+	if backendStatus.Mode == AccountBackendModeAuto && backendStatus.CockpitInstalled && backendStatus.PowerToolsInstalled {
+		fmt.Println("   💡 检测到同时安装了两套工具（默认优先 Cockpit Tools）；如需切换为 Power Tools，请在 ~/.multigravity/.env 中添加 MGY_ACCOUNT_BACKEND=powertools 后重启 mgy。")
+	}
+
+	if backendStatus.Mode == AccountBackendModePowerTools || backendStatus.ActiveKind == BackendPowerTools {
+		ptDir, ptErr := GetPowerToolsDataDir()
+		if ptErr != nil {
+			fmt.Fprintf(os.Stderr, "❌ 无法获取 Power Tools 数据目录: %v\n", ptErr)
+			return
+		}
+		fmt.Printf("📁 Power Tools 数据目录: %s\n", ptDir)
+		state, sErr := loadPowerToolsAccountsState(ptDir)
+		if sErr != nil || state == nil || len(state.Accounts) == 0 {
+			fmt.Printf("❌ 未检测到有效的 Power Tools 账号清单 (%s/accounts.json): %v\n", ptDir, sErr)
+			fmt.Println("💡 请先在 Antigravity 桌面端的 Power Tools 中登录并保存多账号。")
+			return
+		}
+		switchableBackups := 0
+		for _, acc := range state.Accounts {
+			if acc.ID != state.ActiveID && acc.isSwitchableBackup() {
+				switchableBackups++
+			}
+		}
+		vaultOK := powerToolsVaultFactory().Supported()
+		fmt.Printf("✅ 已加载 %d 个 Power Tools 账号（可切换备用号: %d，系统凭据库就绪: %v）\n", len(state.Accounts), switchableBackups, vaultOK)
+		if !vaultOK {
+			fmt.Println("⚠️  当前环境系统凭据库不可用（macOS Keychain / Windows 凭据管理器 / Linux secret-tool），无法执行切号。")
+		} else {
+			fmt.Println("🎉 Power Tools 多账号后端已就绪！客户端零改动即可在配额面板一键切号或开启阈值自动切号。")
+		}
+		fmt.Println("================================================================================")
+		return
+	}
 
 	dataDir, err := GetCockpitDataDir()
 	if err != nil {

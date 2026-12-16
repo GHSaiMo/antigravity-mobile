@@ -132,7 +132,41 @@ func TestClassifyCockpitSwitchError(t *testing.T) {
 			wantSubZH:  "切换账号失败",
 			wantSubEN:  "Failed to switch account",
 		},
+		{
+			name:       "powertools_unavailable",
+			err:        fmt.Errorf("%w: %s", cockpit.ErrSwitchPowerToolsUnavailable, secretLeak),
+			wantStatus: http.StatusConflict,
+			wantCode:   "COCKPIT_REQUIRED",
+			wantSubZH:  "Power Tools",
+			wantSubEN:  "Power Tools",
+		},
+		{
+			name:       "powertools_pending",
+			err:        fmt.Errorf("%w: %s", cockpit.ErrSwitchPowerToolsPending, secretLeak),
+			wantStatus: http.StatusConflict,
+			wantCode:   "SWITCH_FAILED",
+			wantSubZH:  "Power Tools 正在执行账号切换",
+			wantSubEN:  "currently switching accounts",
+		},
+		{
+			name:       "account_disabled",
+			err:        fmt.Errorf("%w: %s", cockpit.ErrSwitchAccountDisabled, secretLeak),
+			wantStatus: http.StatusConflict,
+			wantCode:   "SWITCH_FAILED",
+			wantSubZH:  "被禁用",
+			wantSubEN:  "disabled in Power Tools",
+		},
+		{
+			name:       "account_quarantined",
+			err:        fmt.Errorf("%w: %s", cockpit.ErrSwitchAccountQuarantined, secretLeak),
+			wantStatus: http.StatusConflict,
+			wantCode:   "OAUTH_UNAVAILABLE",
+			wantSubZH:  "隔离",
+			wantSubEN:  "quarantined",
+		},
 	}
+
+	t.Setenv("MGY_ACCOUNT_BACKEND", "cockpit")
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -216,6 +250,18 @@ func TestClassifyCockpitSwitchError(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestClassifyCockpitSwitchError_PowerToolsBackendName(t *testing.T) {
+	t.Setenv("MGY_ACCOUNT_BACKEND", "powertools")
+	_, codeOAuth, msgOAuth := classifyCockpitSwitchError(i18n.LangZh, cockpit.ErrSwitchOAuthUnavailable)
+	if codeOAuth != "OAUTH_UNAVAILABLE" || !strings.Contains(msgOAuth, "Power Tools") || strings.Contains(msgOAuth, "Cockpit Tools") {
+		t.Fatalf("unexpected oauth message under powertools: code=%q msg=%q", codeOAuth, msgOAuth)
+	}
+	_, codeNotFound, msgNotFound := classifyCockpitSwitchError(i18n.LangEn, errors.New("ACCOUNT_NOT_FOUND"))
+	if codeNotFound != "ACCOUNT_NOT_FOUND" || !strings.Contains(msgNotFound, "Power Tools") || strings.Contains(msgNotFound, "Cockpit Tools") {
+		t.Fatalf("unexpected not_found message under powertools: code=%q msg=%q", codeNotFound, msgNotFound)
 	}
 }
 
