@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readBundledAsset } from "./test_asset_loader.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -515,10 +516,7 @@ test("iOS and Android wire parseTypedBtw, leading-slash workflow mounting, and e
     path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/ui/viewmodel/ChatViewModelExtras.kt"),
     "utf8"
   );
-  const andScreen = fs.readFileSync(
-    path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/ui/screen/ChatScreen.kt"),
-    "utf8"
-  );
+  const andScreen = readBundledAsset(path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/ui/screen/ChatScreen.kt"));
   const andSheet = fs.readFileSync(
     path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/ui/components/WorkflowTemplateSheet.kt"),
     "utf8"

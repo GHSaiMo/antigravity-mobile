@@ -1,0 +1,804 @@
+package com.antigravity.mobile.ui.screen
+
+import com.antigravity.mobile.ui.util.loc
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.automirrored.filled.MenuOpen
+import androidx.compose.material.icons.automirrored.filled.ViewSidebar
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloseFullscreen
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardHide
+import androidx.compose.material.icons.filled.LinearScale
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.ViewSidebar
+import androidx.compose.material.icons.filled.Warning
+import com.antigravity.mobile.data.model.ConversationTurnBuilder
+import com.antigravity.mobile.data.model.hasBlockingTasks
+import com.antigravity.mobile.ui.components.ConversationNavigatorSheet
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.outlined.LiveHelp
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import android.net.Uri
+import com.antigravity.mobile.ui.util.rememberHaptic
+import com.antigravity.mobile.ui.util.DocumentScannerHelper
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import java.net.URLDecoder
+
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.antigravity.mobile.ui.components.*
+import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.viewmodel.ChatViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
+import com.antigravity.mobile.ui.viewmodel.addEditedImage
+import com.antigravity.mobile.ui.viewmodel.addImagesFromUris
+import com.antigravity.mobile.ui.viewmodel.replaceDraftImage
+import com.antigravity.mobile.ui.viewmodel.cancelExecution
+import com.antigravity.mobile.ui.viewmodel.clearSlashCommands
+import com.antigravity.mobile.ui.viewmodel.removeSlashCommand
+import com.antigravity.mobile.ui.viewmodel.stripTrailingSlashQuery
+import com.antigravity.mobile.ui.viewmodel.appendWorkflowTemplate
+import com.antigravity.mobile.ui.viewmodel.ensureSlashCommands
+import com.antigravity.mobile.ui.viewmodel.selectSlashCommand
+import com.antigravity.mobile.ui.viewmodel.closeChangesSheet
+import com.antigravity.mobile.ui.viewmodel.closeGitSheet
+import com.antigravity.mobile.ui.viewmodel.commitGit
+import com.antigravity.mobile.ui.viewmodel.delegateCommitToAgent
+import com.antigravity.mobile.ui.viewmodel.openChangesSheet
+import com.antigravity.mobile.ui.viewmodel.loadMoreCascadeChanges
+import com.antigravity.mobile.ui.viewmodel.openGitSheet
+import com.antigravity.mobile.ui.viewmodel.refreshActionAvailability
+import com.antigravity.mobile.ui.viewmodel.refreshChapterTitles
+import com.antigravity.mobile.ui.viewmodel.refreshGitStatus
+import com.antigravity.mobile.ui.viewmodel.retryGitPush
+import com.antigravity.mobile.ui.viewmodel.confirmUndo
+import com.antigravity.mobile.ui.viewmodel.deleteQueuedMessage
+import com.antigravity.mobile.ui.viewmodel.downloadAndPreviewDocument
+import androidx.compose.ui.zIndex
+import com.antigravity.mobile.ui.viewmodel.editQueuedMessage
+import com.antigravity.mobile.ui.viewmodel.setQueueDeliveryMode
+import com.antigravity.mobile.ui.viewmodel.toggleQueueDeliveryMode
+import com.antigravity.mobile.ui.viewmodel.initSession
+import com.antigravity.mobile.ui.viewmodel.dismissCurrentAttention
+import com.antigravity.mobile.ui.viewmodel.loadMessagesThrough
+import com.antigravity.mobile.ui.viewmodel.loadOlderMessages
+import com.antigravity.mobile.ui.viewmodel.openAttachmentImageViewer
+import com.antigravity.mobile.ui.viewmodel.openMarkdownViewer
+import com.antigravity.mobile.ui.viewmodel.proceedArtifact
+import com.antigravity.mobile.ui.viewmodel.refresh
+import com.antigravity.mobile.ui.viewmodel.retryLiveSync
+import com.antigravity.mobile.ui.viewmodel.removeImage
+import com.antigravity.mobile.ui.viewmodel.removeFile
+import com.antigravity.mobile.ui.viewmodel.retryFileUpload
+import com.antigravity.mobile.ui.viewmodel.addAttachmentsFromUris
+import com.antigravity.mobile.ui.viewmodel.confirmCompressOversizedVideos
+import com.antigravity.mobile.ui.viewmodel.consumeAttachmentNotice
+import com.antigravity.mobile.ui.viewmodel.dismissOversizedVideos
+import com.antigravity.mobile.ui.components.AttachmentPickerSheet
+import com.antigravity.mobile.ui.components.AttachmentFileChip
+import com.antigravity.mobile.ui.components.AudioRecordingCard
+import com.antigravity.mobile.ui.components.ComposerContextAttachmentsBar
+import com.antigravity.mobile.ui.components.ContextMentionPicker
+import com.antigravity.mobile.ui.viewmodel.addQuote
+import com.antigravity.mobile.ui.components.VoiceCallCard
+import com.antigravity.mobile.ui.components.VoiceTroubleshootBubble
+import com.antigravity.mobile.ui.util.AudioRecorderManager
+import com.antigravity.mobile.ui.util.VoiceCallManager
+import com.antigravity.mobile.ui.viewmodel.bindVoiceCascadeId
+import com.antigravity.mobile.ui.viewmodel.refreshAfterVoiceCall
+import com.antigravity.mobile.ui.viewmodel.ensureCascadeForVoiceCall
+import com.antigravity.mobile.ui.viewmodel.requestUndo
+import com.antigravity.mobile.ui.viewmodel.retryLoadMessages
+import com.antigravity.mobile.ui.viewmodel.saveDraftFor
+import com.antigravity.mobile.ui.viewmodel.sendAllQueuedMergedNow
+import com.antigravity.mobile.ui.viewmodel.sendQueuedMessageNow
+import com.antigravity.mobile.ui.viewmodel.skipInteraction
+import com.antigravity.mobile.ui.viewmodel.stopSubagent
+import com.antigravity.mobile.ui.viewmodel.stopTask
+import com.antigravity.mobile.ui.viewmodel.submitInteraction
+import com.antigravity.mobile.ui.viewmodel.updateGlobalBackgroundTasks
+import com.antigravity.mobile.ui.viewmodel.addContextMention
+import com.antigravity.mobile.ui.viewmodel.closeMentionPicker
+import com.antigravity.mobile.ui.viewmodel.forkConversationAt
+import com.antigravity.mobile.ui.viewmodel.openMentionPicker
+import com.antigravity.mobile.ui.viewmodel.prepareSession
+import com.antigravity.mobile.ui.viewmodel.refreshPermissionSettings
+import com.antigravity.mobile.ui.viewmodel.refreshProjectTrust
+import com.antigravity.mobile.ui.viewmodel.removeContextMention
+import com.antigravity.mobile.ui.viewmodel.searchContextMentions
+import com.antigravity.mobile.ui.viewmodel.sendTaskToBackground
+import com.antigravity.mobile.ui.viewmodel.trustCurrentProject
+import com.antigravity.mobile.ui.viewmodel.checkFilesReadyForBtw
+import com.antigravity.mobile.ui.viewmodel.consumeDraftForBtw
+import com.antigravity.mobile.ui.viewmodel.restoreDraftForBtw
+import com.antigravity.mobile.ui.viewmodel.startBtwAndOpen
+import com.antigravity.mobile.ui.viewmodel.insertConclusionIntoParent
+import com.antigravity.mobile.ui.viewmodel.promoteSideQuestionToStandalone
+import com.antigravity.mobile.ui.viewmodel.setConversationPermissionMode
+import com.antigravity.mobile.ui.viewmodel.setPermissionPreset
+import com.antigravity.mobile.ui.components.BranchOriginBanner
+import com.antigravity.mobile.ui.components.BranchForkDivider
+import com.antigravity.mobile.ui.components.DraftConflictBanner
+import com.antigravity.mobile.ui.components.SideQuestionInlineCardsSection
+
+
+@Composable
+internal fun ChatLoadingStateView(
+    progressPercent: Int = 0,
+    stageLabel: String = "",
+    stepDetail: String = ""
+) {
+    val colors = AntigravityTheme.colors
+    val animatedProgress by animateFloatAsState(
+        targetValue = (progressPercent.coerceIn(0, 100) / 100f),
+        animationSpec = tween(durationMillis = 220),
+        label = "chatLoadingProgress"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        if (progressPercent > 0) {
+            LinearProgressIndicator(
+                progress = { animatedProgress },
+                modifier = Modifier
+                    .width(200.dp)
+                    .height(5.dp)
+                    .clip(CircleShape),
+                color = colors.accentIndigo,
+                trackColor = colors.border.copy(alpha = 0.55f)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = stageLabel.ifBlank { "正在同步会话历史与步骤...".loc },
+                    color = colors.textSecondary,
+                    fontSize = 13.5.sp,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "$progressPercent%",
+                    color = colors.accentIndigo,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            if (stepDetail.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stepDetail,
+                    color = colors.textMuted,
+                    fontSize = 11.5.sp
+                )
+            }
+        } else {
+            CircularProgressIndicator(
+                color = colors.accentIndigo,
+                strokeWidth = 3.dp,
+                modifier = Modifier.size(34.dp)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = stageLabel.ifBlank { "正在同步会话历史与步骤...".loc },
+                color = colors.textSecondary,
+                fontSize = 13.5.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ChatErrorStateView(
+    errorMessage: String,
+    onRetry: () -> Unit,
+    onStartNewSession: (() -> Unit)? = null,
+    onRunLinkProbe: (suspend () -> List<com.antigravity.mobile.data.service.DiagnosticHopResult>)? = null,
+    onProbeUpstreamLaunch: (suspend () -> com.antigravity.mobile.data.service.UpstreamLaunchCapability)? = null,
+    onLaunchUpstream: (suspend (targetHint: String?, onStatusUpdate: (String) -> Unit) -> com.antigravity.mobile.data.service.UpstreamLaunchOutcome)? = null
+) {
+    ErrorDiagnosticStateView(
+        rawError = errorMessage,
+        actionContext = "loadMessages",
+        onRetry = onRetry,
+        onStartNewSession = onStartNewSession,
+        onRunLinkProbe = onRunLinkProbe,
+        onProbeUpstreamLaunch = onProbeUpstreamLaunch,
+        onLaunchUpstream = onLaunchUpstream
+    )
+}
+
+@Composable
+internal fun ChatEmptyStateView(title: String) {
+    val colors = AntigravityTheme.colors
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(58.dp)
+                .clip(CircleShape)
+                .background(colors.accentIndigo.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.AutoAwesome,
+                contentDescription = "Sparkles",
+                tint = colors.accentIndigo,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(
+            text = title,
+            color = colors.textPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = if (title == "新对话".loc) "新对话模式，在下方输入指令开启对话".loc else "已连接工作区，在下方输入指令开启对话".loc,
+            color = colors.textSecondary,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+internal fun AgentThinkingBubble(
+    focusText: String? = null,
+    startedAt: String? = null
+) {
+    val resolvedFocus = focusText?.trim().orEmpty().ifEmpty { "工作中".loc }
+    ActiveFocusToolRow(
+        focusText = resolvedFocus,
+        startedAt = startedAt,
+        isExpandable = false
+    )
+}
+
+/**
+ * 1:1 对齐 Antigravity 桌面端（main.js tuc() 组件）的 3 波形条 + 4 芒星矢量图标
+ */
+@Composable
+fun AntigravityVoiceIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White
+) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+
+        val r1 = CornerRadius(w * 0.04271f, w * 0.04271f)
+        // Bar 1
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.21021f, h * 0.35083f),
+            size = Size(w * 0.08542f, h * 0.36458f),
+            cornerRadius = r1
+        )
+
+        // Bar 2
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.41021f, h * 0.25969f),
+            size = Size(w * 0.08542f, h * 0.54688f),
+            cornerRadius = r1
+        )
+
+        // Bar 3
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.61021f, h * 0.41594f),
+            size = Size(w * 0.08542f, h * 0.23438f),
+            cornerRadius = r1
+        )
+
+        // Sparkle 4-point star
+        val star = Path().apply {
+            moveTo(w * 0.78958f, h * 0.37400f)
+            quadraticBezierTo(w * 0.78358f, h * 0.37400f, w * 0.78158f, h * 0.36800f)
+            quadraticBezierTo(w * 0.76635f, h * 0.30969f, w * 0.72416f, h * 0.26750f)
+            quadraticBezierTo(w * 0.68197f, h * 0.22531f, w * 0.62366f, h * 0.21008f)
+            quadraticBezierTo(w * 0.61766f, h * 0.20808f, w * 0.61766f, h * 0.20208f)
+            quadraticBezierTo(w * 0.61766f, h * 0.19508f, w * 0.62366f, h * 0.19408f)
+            quadraticBezierTo(w * 0.68197f, h * 0.17885f, w * 0.72416f, h * 0.13666f)
+            quadraticBezierTo(w * 0.76635f, h * 0.09447f, w * 0.78158f, h * 0.03616f)
+            quadraticBezierTo(w * 0.78358f, h * 0.03016f, w * 0.78958f, h * 0.03016f)
+            quadraticBezierTo(w * 0.79658f, h * 0.03016f, w * 0.79758f, h * 0.03616f)
+            quadraticBezierTo(w * 0.81343f, h * 0.09447f, w * 0.85538f, h * 0.13669f)
+            quadraticBezierTo(w * 0.89733f, h * 0.17891f, w * 0.95550f, h * 0.19409f)
+            quadraticBezierTo(w * 0.96150f, h * 0.19509f, w * 0.96150f, h * 0.20209f)
+            quadraticBezierTo(w * 0.96150f, h * 0.20809f, w * 0.95550f, h * 0.21009f)
+            quadraticBezierTo(w * 0.89719f, h * 0.22532f, w * 0.85500f, h * 0.26751f)
+            quadraticBezierTo(w * 0.81281f, h * 0.30970f, w * 0.79758f, h * 0.36801f)
+            quadraticBezierTo(w * 0.79658f, h * 0.37401f, w * 0.78958f, h * 0.37401f)
+            close()
+        }
+        drawPath(star, tint)
+    }
+}
+
+internal data class MessageTimestampDecoration(
+    val divider: String?,
+    val prevTimestamp: String?,
+    val railTime: String?,
+    val railDuration: String?
+)
+
+internal class TimestampDecorationsMemo {
+    private var lastMessages: List<com.antigravity.mobile.data.model.GatewayMessageItem> = emptyList()
+    private var lastLocaleKey: String = ""
+    private var lastMap: Map<String, MessageTimestampDecoration> = emptyMap()
+
+    fun getOrCompute(
+        messages: List<com.antigravity.mobile.data.model.GatewayMessageItem>,
+        localeKey: String
+    ): Map<String, MessageTimestampDecoration> {
+        if (localeKey == lastLocaleKey && hasMatchingTimestampSignature(lastMessages, messages)) {
+            return lastMap
+        }
+        val computed = buildMessageTimestampDecorations(messages)
+        lastMessages = messages
+        lastLocaleKey = localeKey
+        lastMap = computed
+        return computed
+    }
+}
+
+internal fun hasMatchingTimestampSignature(
+    a: List<com.antigravity.mobile.data.model.GatewayMessageItem>,
+    b: List<com.antigravity.mobile.data.model.GatewayMessageItem>
+): Boolean {
+    if (a === b) return true
+    if (a.size != b.size) return false
+    for (i in a.indices) {
+        val ma = a[i]
+        val mb = b[i]
+        if (ma === mb) continue
+        if (ma.id != mb.id ||
+            ma.timestamp != mb.timestamp ||
+            ma.durationMs != mb.durationMs ||
+            ma.isUser != mb.isUser ||
+            ma.isAgent != mb.isAgent
+        ) {
+            return false
+        }
+    }
+    return true
+}
+
+@Composable
+internal fun rememberTimestampDecorations(
+    messages: List<com.antigravity.mobile.data.model.GatewayMessageItem>
+): Map<String, MessageTimestampDecoration> {
+    val memo = remember { TimestampDecorationsMemo() }
+    val localeKey = com.antigravity.mobile.ui.util.L10n.getLanguagePreference() + "|" + java.util.TimeZone.getDefault().id
+    return memo.getOrCompute(messages, localeKey)
+}
+
+internal fun buildMessageTimestampDecorations(
+    messages: List<com.antigravity.mobile.data.model.GatewayMessageItem>
+): Map<String, MessageTimestampDecoration> {
+    if (messages.isEmpty()) return emptyMap()
+    val result = HashMap<String, MessageTimestampDecoration>(messages.size)
+    val now = java.time.ZonedDateTime.now()
+    var prevZoned: java.time.ZonedDateTime? = null
+    var prevIso: String? = null
+    for (msg in messages) {
+        if (!msg.isUser && !msg.isAgent) continue
+        val zoned = com.antigravity.mobile.data.model.MessageTimestampFormatter.parseZoned(msg.timestamp)
+        val divider = zoned?.let {
+            com.antigravity.mobile.data.model.MessageTimestampFormatter.dividerLabel(it, prevZoned, now)
+        }
+        val railTime = com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabelFromParsed(zoned)
+        val railDuration = if (msg.isAgent) {
+            com.antigravity.mobile.data.model.MessageTimestampFormatter.durationLabelFromParsed(
+                msg.durationMs,
+                zoned,
+                prevZoned
+            )
+        } else null
+        result[msg.id] = MessageTimestampDecoration(
+            divider = divider,
+            prevTimestamp = prevIso,
+            railTime = railTime,
+            railDuration = railDuration
+        )
+        if (zoned != null) {
+            prevZoned = zoned
+            prevIso = msg.timestamp
+        }
+    }
+    return result
+}
+
+@Composable
+internal fun MessageTimeDividerPill(text: String) {
+    val colors = AntigravityTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp, bottom = 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Normal,
+            color = colors.textSecondary.copy(alpha = 0.82f),
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+        )
+    }
+}
+
+/**
+ * Pure-GPU left-swipe timestamp reveal wrapper: reads [revealPxProvider] ONLY inside `graphicsLayer`,
+ * keeping 120Hz drags and spring returns completely free of Compose recomposition.
+ * Always translates [content] (including Todolist StepPlan cards, tool batches, subagents, workflows,
+ * and thinking indicators) so the entire conversation stream moves cohesively; renders the compact
+ * trailing timestamp rail only when [timeText] is present.
+ */
+@Composable
+internal fun MessageTimestampSwipeRow(
+    revealPxProvider: () -> Float,
+    maxRevealPx: Float,
+    offsetFactor: Float = 1f,
+    timeText: String?,
+    durationText: String?,
+    content: @Composable () -> Unit
+) {
+    // Keep a single stable outer+inner Box topology whether timeText is present or not,
+    // so late-arriving timestamps on optimistic/streaming messages never dispose MessageBubble state.
+    val tsDirSign = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    translationX = -tsDirSign * revealPxProvider() * offsetFactor
+                }
+        ) {
+            content()
+        }
+        if (!timeText.isNullOrBlank()) {
+            val colors = AntigravityTheme.colors
+            val density = LocalDensity.current
+            val slideInPx = remember(density) { with(density) { 14.dp.toPx() } }
+            val railEdgeShiftPx = remember(density) { with(density) { 6.dp.toPx() } }
+            val fadeStartPx = remember(density) { with(density) { 8.dp.toPx() } }
+            val fadeSpanPx = remember(density, maxRevealPx) { (maxRevealPx - fadeStartPx - with(density) { 10.dp.toPx() }).coerceAtLeast(1f) }
+            val railFontScaleFactor = if (density.fontScale > 1.15f) 1.15f / density.fontScale else 1f
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 8.dp)
+                    .width(56.dp)
+                    .graphicsLayer {
+                        val drag = revealPxProvider()
+                        val progress = ((drag - fadeStartPx) / fadeSpanPx).coerceIn(0f, 1f)
+                        alpha = progress
+                        translationX = tsDirSign * (railEdgeShiftPx + (1f - progress) * slideInPx)
+                    },
+                horizontalAlignment = Alignment.End
+            ) {
+                Text(
+                    text = timeText,
+                    fontSize = (10.5f * railFontScaleFactor).sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                )
+                if (!durationText.isNullOrBlank()) {
+                    Text(
+                        text = durationText,
+                        fontSize = (9.5f * railFontScaleFactor).sp,
+                        color = colors.textSecondary.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Stable state holder isolating composer text/cursor/slash-command state from [ChatScreen] root so
+ * per-keystroke updates never invalidate the message list, layout builders, or visible bubbles.
+ */
+@Stable
+internal class ChatComposerState(initialText: String) {
+    var fieldValue by mutableStateOf(TextFieldValue(initialText))
+    var pendingSlashCursor by mutableStateOf<Int?>(null)
+    var pendingSelectFirstPlaceholder by mutableStateOf(false)
+    var pendingPlaceholderSearchStart by mutableIntStateOf(0)
+    var isSlashPickerDismissed by mutableStateOf(false)
+    var activeSlashMatch by mutableStateOf<com.antigravity.mobile.data.model.SlashQueryMatch?>(null)
+}
+
+/**
+ * Non-inline restartable recomposition boundary used to isolate narrow state slices (composer
+ * text, draft conflicts, voice narration ticks, slash picker) from [ChatScreen] root.
+ */
+@Composable
+internal fun ChatScopedBoundary(content: @Composable () -> Unit) {
+    content()
+}
+
+@Composable
+internal fun ChatDraftConflictBannerSlot(
+    viewModel: ChatViewModel
+) {
+    val activeDraftConflict by viewModel.activeDraftConflict.collectAsStateWithLifecycle()
+    activeDraftConflict?.let { conflict ->
+        DraftConflictBanner(
+            conflict = conflict,
+            onUseRemote = { viewModel.resolveDraftConflictUseRemote() },
+            onKeepLocal = { viewModel.resolveDraftConflictKeepLocal() },
+            onMergeBoth = { viewModel.resolveDraftConflictMergeBoth() }
+        )
+    }
+}
+
+@Composable
+internal fun ChatComposerStateSync(
+    viewModel: ChatViewModel,
+    composerState: ChatComposerState,
+    compat: com.antigravity.mobile.data.model.GatewayCompat,
+    showMentionPicker: Boolean,
+    focusRequester: FocusRequester,
+    keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?
+) {
+    val inputText by viewModel.inputText.collectAsStateWithLifecycle()
+    val fieldValue = composerState.fieldValue
+    val pendingSelect = composerState.pendingSelectFirstPlaceholder
+
+    LaunchedEffect(inputText) {
+        val latestModelText = viewModel.inputText.value
+        if (composerState.fieldValue.text != latestModelText) {
+            val targetCursor = (composerState.pendingSlashCursor ?: latestModelText.length).coerceIn(0, latestModelText.length)
+            composerState.pendingSlashCursor = null
+            composerState.fieldValue = TextFieldValue(
+                text = latestModelText,
+                selection = TextRange(targetCursor)
+            )
+        }
+    }
+
+    LaunchedEffect(pendingSelect, inputText) {
+        if (composerState.pendingSelectFirstPlaceholder) {
+            composerState.pendingSelectFirstPlaceholder = false
+            val searchStart = composerState.pendingPlaceholderSearchStart.coerceIn(0, inputText.length)
+            composerState.pendingPlaceholderSearchStart = 0
+            val firstMatch = BracketPlaceholderRegex.find(inputText, startIndex = searchStart)
+            if (firstMatch != null) {
+                kotlinx.coroutines.delay(80)
+                composerState.fieldValue = TextFieldValue(
+                    text = inputText,
+                    selection = TextRange(firstMatch.range.first, firstMatch.range.last + 1)
+                )
+                focusRequester.requestFocus()
+                keyboardController?.show()
+            } else {
+                composerState.fieldValue = TextFieldValue(
+                    text = inputText,
+                    selection = TextRange(inputText.length)
+                )
+                focusRequester.requestFocus()
+                keyboardController?.show()
+            }
+        }
+    }
+
+    var previousSlashStartForReset by remember { mutableStateOf<Int?>(null) }
+    var previousInputLenForSlash by remember { mutableIntStateOf(inputText.length) }
+    val computedSlashMatch = remember(fieldValue, inputText, compat) {
+        if (!compat.isAvailable(com.antigravity.mobile.data.model.GatewayFeature.SLASH)) {
+            null
+        } else if (fieldValue.text == inputText && fieldValue.selection.collapsed && fieldValue.composition == null) {
+            com.antigravity.mobile.data.model.SlashCommandFilter.match(
+                fieldValue.text,
+                fieldValue.selection.start
+            )
+        } else {
+            null
+        }
+    }
+    LaunchedEffect(computedSlashMatch, fieldValue.text, fieldValue.selection.start) {
+        if (composerState.activeSlashMatch != computedSlashMatch) {
+            composerState.activeSlashMatch = computedSlashMatch
+        }
+        val len = fieldValue.text.length
+        val cursor = fieldValue.selection.start
+        val typedSlashAtCursor = len > previousInputLenForSlash &&
+            cursor > 0 &&
+            cursor <= len &&
+            fieldValue.text[cursor - 1] == '/'
+        if (computedSlashMatch == null) {
+            composerState.isSlashPickerDismissed = false
+            previousSlashStartForReset = null
+        } else if (typedSlashAtCursor || previousSlashStartForReset != computedSlashMatch.slashIndex) {
+            composerState.isSlashPickerDismissed = false
+            previousSlashStartForReset = computedSlashMatch.slashIndex
+        }
+        previousInputLenForSlash = len
+    }
+
+    var previousInputLenForMention by remember { mutableIntStateOf(inputText.length) }
+    val latestShowMentionPicker by rememberUpdatedState(showMentionPicker)
+    LaunchedEffect(fieldValue, inputText) {
+        if (fieldValue.text != inputText) return@LaunchedEffect
+        val len = fieldValue.text.length
+        if (!fieldValue.selection.collapsed) {
+            if (latestShowMentionPicker && !viewModel.isMentionPickerManual) {
+                viewModel.closeMentionPicker(userDismissed = false)
+            }
+            previousInputLenForMention = len
+            return@LaunchedEffect
+        }
+        if (fieldValue.composition != null) {
+            previousInputLenForMention = len
+            return@LaunchedEffect
+        }
+        val cursor = fieldValue.selection.start
+        val query = com.antigravity.mobile.data.model.SlashCommandFilter.atMentionQuery(fieldValue.text, cursor)
+        if (query != null) {
+            if (query.isEmpty() && len > previousInputLenForMention) {
+                viewModel.isMentionPickerDismissedForCurrentAt = false
+            }
+            if (!viewModel.isMentionPickerDismissedForCurrentAt) {
+                if (!latestShowMentionPicker) {
+                    viewModel.openMentionPicker(query, manual = false)
+                } else if (!viewModel.isMentionPickerManual) {
+                    viewModel.searchContextMentions(query)
+                }
+            }
+        } else {
+            viewModel.isMentionPickerDismissedForCurrentAt = false
+            if (latestShowMentionPicker && !viewModel.isMentionPickerManual) {
+                viewModel.closeMentionPicker(userDismissed = false)
+            }
+        }
+        previousInputLenForMention = len
+    }
+}
