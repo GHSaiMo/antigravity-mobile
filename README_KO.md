@@ -4,17 +4,6 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <b>한국어</b> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
 </p>
 
-> [!WARNING]
-> ⚠️ **Attention — Antigravity `2.41.1` / `agy CLI v1.5.32+` 호환성 안내**  
-> 업스트림 Antigravity를 **`2.41.1`**(및 **`agy CLI v1.5.32+`**)로 업데이트한 후 안정화 버전 `v1.3.5`에서 다음과 같은 호환성 또는 UI 문제가 발생할 수 있습니다:
-> 1. **데스크톱 웹 UI 텍스트가 광범위하게 비어 보임** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): 업스트림의 새 `/i18n/*.json` 경로가 구버전 게이트웨이와 충돌합니다;
-> 2. **Antigravity CLI에서 Orchestrator 모델 사용 시 `Model unavailable` / `API error` 반복** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): 업스트림 CLI가 계획에서 실행으로 전환할 때 서버 관리형 Orchestrator 라우팅으로 변경되었습니다;
-> 3. **Antigravity CLI `v1.5.32+`(헤드리스 Linux 포함)에서 HTTP/HTTPS 프로토콜 불일치 및 `ls_not_ready` 멈춤** ([#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)): 업스트림 `agy`가 로컬 HTTPS 리스너를 중단하고(`httpsPort: 0`, 일반 HTTP `httpPort`만 사용) HTTPS만 탐색·연결하는 구버전 `mgy`가 언어 서버에 연결하지 못합니다;
-> 4. **iOS 채팅 하단 스크롤 튐·고정 불일치**: 긴 대화 레이아웃 갱신, 미디어 로딩 또는 실시간 동기화 중 맨 아래로 스크롤되지 않거나 위치가 튈 수 있습니다.
->
-> 👉 **임시 해결 방법**: 게이트웨이 호환성 문제(1–3)를 겪고 있다면 호스트/서버에서 `mgy update --beta`를 실행해 최신 **[Beta 채널 (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**로 업그레이드한 뒤 `mgy`를 재시작하세요(게이트웨이 문제만 해당할 경우 모바일 앱 업데이트 불필요; iOS 스크롤 문제도 겪고 있다면 **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)**에서 최신 베타를 설치하거나 Android Beta APK를 이용하세요). **급하지 않거나 문제가 없다면 테스트 완료 후 출시될 `v1.3.6` 정식 버전을 기다려 주세요**(Beta 사용자는 출시 후 `mgy update`로 언제든 안정화 채널로 복귀할 수 있습니다).
-
-<!-- -->
 
 > **Google Antigravity AI Agent를 위한 풀스택 모바일 및 원격 컴패니언.**  
 > 언제 어디서나 iPhone, iPhone Duo, iPad, Android 또는 모바일 브라우저에서 실시간 대화, 명령 승인, 멀티 에이전트 워크플로 제어, 컨텍스트 수위 및 할당량 모니터링을 수행하세요.  
@@ -42,7 +31,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>공식 사이트</b>: <a href="https://multigravity.app/ko.html">multigravity.app/ko.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">iOS 다운로드</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">공개 베타</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">최신 릴리스 v1.3.5</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">베타 채널 (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat 그룹</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">후원하기</a>
+  🌐 <b>공식 사이트</b>: <a href="https://multigravity.app/ko.html">multigravity.app/ko.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">iOS 다운로드</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">공개 베타</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">최신 릴리스 v1.3.6</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">베타 채널 (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat 그룹</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">후원하기</a>
 </p>
 
 > 🎉 **iOS용 Multigravity가 Apple App Store에 정식 출시되었습니다!**  
@@ -95,7 +84,7 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 
 ### 2. 모바일 / 웹 클라이언트 설치 또는 열기
 - **iOS**: 🎉 Apple App Store 정식 출시! **[App Store](https://apps.apple.com/app/id6835508934)**에서 원탭 설치 (**한국어 / English / 简体中文 / 繁體中文 / 日本語 / Türkçe / Tiếng Việt / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu 20개 언어 네이티브 UI**), **[TestFlight 공개 베타](https://testflight.apple.com/join/YM7f4aSK)** 참여, 또는 **[베타 채널](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**에서 최신 `Multigravity-*-unsigned.ipa` 사이드로드 가능(미서명 IPA는 베타 채널에만 제공되며 안정판 iOS는 App Store 배포; 소스 빌드는 [iOS 로컬 빌드 가이드](docs/ios_build_guide_en.md) 참고).
-- **Android**: [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)에서 `Multigravity-v1.3.5.apk`를 직접 다운로드하세요(고정 릴리스 키스토어 서명, **설정 → 정보 → 버전** 내 SHA-256 검증 앱 내 자동 업데이트 및 [Obtainium](https://github.com/ImranR98/Obtainium) 추적 지원; `v1.2.7`–`v1.3.4` 사용자는 바로 덮어쓰기 업그레이드 가능하며 `v1.2.6` 이하 버전은 1회 삭제 후 설치 필요).
+- **Android**: [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)에서 `Multigravity-v1.3.6.apk`를 직접 다운로드하세요(고정 릴리스 키스토어 서명, **설정 → 정보 → 버전** 내 SHA-256 검증 앱 내 자동 업데이트 및 [Obtainium](https://github.com/ImranR98/Obtainium) 추적 지원; `v1.2.7`–`v1.3.5` 사용자는 바로 덮어쓰기 업그레이드 가능하며 `v1.2.6` 이하 버전은 1회 삭제 후 설치 필요).
 - **PC 데스크톱 웹 / 모바일 PWA**: 앱 설치 불필요. `mgy` 콘솔에 표시된 영구 전용 서브도메인(`https://<8hex>.multigravity.app`)을 열면 PC에서 풀 **데스크톱 워크벤치(비 PWA)**를, 모바일에서는 홈 화면에 **PWA(`/?view=pwa`)**를 추가해 사용할 수 있으며 전 구간 E2EE 및 노드 전환 자동 추적을 지원합니다.
 - **🧪 상시 베타 채널 (미리보기 / 사이드로드)**: 고정 주소 **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**에서 최신 프리뷰 게이트웨이, 동일 서명 키의 Android 베타 APK 및 **iOS 미서명 IPA**를 바로 다운로드할 수 있습니다. 데스크톱에서는 `mgy update --beta`로 베타를 추적하며, 안정판 사용자에게 영향을 주지 않고 `mgy update`로 언제든 안정판으로 복귀할 수 있습니다.
 
@@ -210,7 +199,7 @@ mgy
 mgy                  # 포그라운드로 게이트웨이 시작 및 페어링 QR 출력 (한국어: mgy --lang ko)
 mgy service install  # OS 네이티브 자동 실행 백그라운드 서비스 등록 (Windows Task Scheduler / macOS launchd / Linux systemd)
 mgy service status   # 데몬 상태 및 로그 조회 (start / stop / restart / logs -f / uninstall 지원)
-mgy update           # mgy 게이트웨이 버전 확인 및 자체 업데이트 (버전 지정 가능, 예: mgy update v1.3.5)
+mgy update           # mgy 게이트웨이 버전 확인 및 자체 업데이트 (버전 지정 가능, 예: mgy update v1.3.6)
 mgy pair             # 새 페어링 QR 코드 생성 (-copy / -uri / -hub 6자리 Hub 코드 지원)
 mgy hub              # 멀티 호스트 Hub 시작 (LAN 내 mgy 호스트 자동 스캔; -headless 지원)
 mgy hub pair <name>  # 6자리 확인 코드로 LAN 내 mgy 호스트 페어링

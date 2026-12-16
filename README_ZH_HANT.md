@@ -4,17 +4,6 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <b>繁體中文</b> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
 </p>
 
-> [!WARNING]
-> ⚠️ **Attention · Antigravity `2.41.1` / `agy CLI v1.5.32+` 相容性提示**  
-> 上游 Antigravity 更新至 **`2.41.1`**（及 **`agy CLI v1.5.32+`**）後，使用 `v1.3.5` 正式版可能會遇到以下相容性或體驗問題：
-> 1. **桌面網頁端 UI 文字大面積空白**（[#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)）：上游前端 `/i18n/*.json` 路由與舊版閘道衝突；
-> 2. **Antigravity CLI 使用 Orchestrator 模型反覆出現 `Model unavailable` / `API error`**（[#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)）：上游 CLI 調整了伺服器端託管 Orchestrator 介面策略，切入執行階段時觸發報錯迴圈；
-> 3. **Antigravity CLI `v1.5.32+`（含 Linux 無頭模式）HTTP/HTTPS 協定不一致並卡在 `ls_not_ready`**（[#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)）：上游 `agy` 停用了本機 HTTPS 監聽（`httpsPort: 0`，改用純 HTTP `httpPort`），導致舊版 `mgy` 僅以 HTTPS 探測與連線而無法連上語言服務；
-> 4. **iOS 對話頁偶發無法滑到底部、跳動或定位偏移**：長對話排版、媒體載入與即時同步時可能出現底部錨定異常。
->
-> 👉 **暫時解決方案**：如已遇到上述閘道相容問題（1–3），可在電腦或伺服器端執行 `mgy update --beta` 將閘道升級至最新 **[Beta 通道 (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** 並重啟 `mgy` 即可解決（僅閘道問題無需更新手機 App；若同時遇到 iOS 捲底跳動等問題，可前往 **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** 升級最新測試版，Android 使用者可安裝 Beta 通道 APK）。**如果不著急或尚未遇到上述問題，可安心等待測試完成後發佈的 `v1.3.6` 正式版**（已切換 Beta 的使用者屆時執行 `mgy update` 即可無縫切回正式版）。
-
-<!-- -->
 
 > **Google Antigravity AI Agent 的全端行動與遠端伴侶。**  
 > 隨時隨地，在 iPhone、iPhone Duo、iPad、Android 或手機瀏覽器上即時對話、審批決策、排程多代理工作流，並掌握上下文水位與額度消耗。  
@@ -42,7 +31,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>官網</b>：<a href="https://multigravity.app/zh-hant.html">multigravity.app/zh-hant.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>：<a href="https://apps.apple.com/app/id6835508934">iOS 正式版下載</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>：<a href="https://testflight.apple.com/join/YM7f4aSK">公開測試通道</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">最新版 v1.3.5</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">測試版通道 (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">微信用戶群</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">贊助支持</a>
+  🌐 <b>官網</b>：<a href="https://multigravity.app/zh-hant.html">multigravity.app/zh-hant.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>：<a href="https://apps.apple.com/app/id6835508934">iOS 正式版下載</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>：<a href="https://testflight.apple.com/join/YM7f4aSK">公開測試通道</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">最新版 v1.3.6</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">測試版通道 (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">微信用戶群</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">贊助支持</a>
 </p>
 
 > 🎉 **Multigravity（反重力智慧代理行動伴侶）iOS 版現已正式上架 Apple App Store！**  
@@ -95,7 +84,7 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 
 ### 2. 安裝或開啟行動端／網頁端
 - **iOS**：🎉 現已正式上架 Apple App Store，直接前往 **[App Store 下載 Multigravity](https://apps.apple.com/app/id6835508934)** 一鍵安裝（原生支援 **繁體中文 / 简体中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu** 20 語介面），也可加入 **[TestFlight 公開測試](https://testflight.apple.com/join/YM7f4aSK)**，或至 [Beta 測試版通道](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) 下載最新 `Multigravity-*-unsigned.ipa` 自簽側載（正式版不再附帶未簽章 IPA；自行編譯可參考 [iOS 本機建置與實機除錯指南](docs/ios_build_guide_zh_hant.md)）。
-- **Android**：前往 [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) 直接下載安裝 `Multigravity-v1.3.5.apk`（採用獨立私有簽章並內建 SHA-256 校驗應用內檢查更新，支援「設定 → 關於 → 版本」一鍵覆蓋升級與 [Obtainium](https://github.com/ImranR98/Obtainium) 訂閱；僅 `v1.2.6` 及更早版本須先解除安裝舊版一次）。
+- **Android**：前往 [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) 直接下載安裝 `Multigravity-v1.3.6.apk`（採用獨立私有簽章並內建 SHA-256 校驗應用內檢查更新，支援「設定 → 關於 → 版本」一鍵覆蓋升級與 [Obtainium](https://github.com/ImranR98/Obtainium) 訂閱；僅 `v1.2.6` 及更早版本須先解除安裝舊版一次）。
 - **PC 網頁工作台／手機 PWA**：無須安裝 App，瀏覽器直接開啟終端機顯示的永久專屬子網域（`https://<8位ID>.multigravity.app`）即可於 PC 使用完整**桌面工作台（非 PWA）**或於手機加入主畫面（`/?view=pwa`），全程端對端加密且切節點免重新配對。
 - **🧪 常駐測試版通道（搶先體驗／自簽）**：前往永久入口 **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** 下載最新預覽版閘道、同私鑰簽章的 Android 測試版 APK 與 **iOS 未簽章 IPA**；桌面閘道亦可執行 `mgy update --beta` 追蹤測試版（正式版用戶完全不受影響，執行 `mgy update` 即可隨時切回正式版）。
 
@@ -210,7 +199,7 @@ mgy
 mgy                  # 前景啟動閘道並列印配對 QR Code
 mgy service install  # 註冊開機自動背景常駐服務 (macOS launchd / Linux systemd / Windows 工作排程)
 mgy service status   # 查看背景服務狀態與日誌 (支援 start / stop / restart / logs -f / uninstall)
-mgy update           # 檢查並一鍵自更新 mgy 閘道 (可指定版本，如 mgy update v1.3.5)
+mgy update           # 檢查並一鍵自更新 mgy 閘道 (可指定版本，如 mgy update v1.3.6)
 mgy pair             # 產生新的 5 分鐘配對 QR Code (支援 -copy / -uri / -hub 6 碼 Hub 接入碼)
 mgy hub              # 啟動多機聚合 Hub（自動掃描區網 mgy，支援 -headless）
 mgy hub pair <名稱>  # 透過 6 碼確認碼接入區網普通 mgy（亦可用 mgy hub scan 掃描）

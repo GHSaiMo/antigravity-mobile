@@ -4,17 +4,6 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <b>Türkçe</b> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
 </p>
 
-> [!WARNING]
-> ⚠️ **Attention — Antigravity `2.41.1` / `agy CLI v1.5.32+` Uyumluluk Bildirimi**  
-> Yukarı akış Antigravity **`2.41.1`** (ve **`agy CLI v1.5.32+`**) sürümüne güncellendikten sonra kararlı `v1.3.5` sürümünde şu uyumluluk veya arayüz sorunları yaşanabilir:
-> 1. **Desktop Web arayüzünde geniş çaplı boş metinler** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): yukarı akışın yeni `/i18n/*.json` yolu eski ağ geçidiyle çakışır;
-> 2. **Antigravity CLI'da Orchestrator ile tekrarlayan `Model unavailable` / `API error` döngüleri** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): yukarı akış CLI, planlamadan yürütmeye geçerken sunucu yönetimli Orchestrator yönlendirmesine geçti;
-> 3. **Antigravity CLI `v1.5.32+` (başsız Linux dahil) üzerinde HTTP/HTTPS protokol uyumsuzluğu ve `ls_not_ready` kopmaları** ([#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)): yukarı akış `agy` yerel HTTPS dinleyicisini kapattığı için (`httpsPort: 0`, yalnızca düz HTTP `httpPort`) sadece HTTPS kullanan eski `mgy` sürümleri dil sunucusuna bağlanamaz;
-> 4. **iOS sohbet ekranında en alta kaydıramama, sıçrama veya konum kayması**: uzun sohbet yeniden düzenlemesi, medya yükleme veya canlı senkronizasyon sırasında alt sabitleme sapabilir.
->
-> 👉 **Geçici Çözüm**: Ağ geçidi uyumluluk sorunlarından (1–3) birini yaşıyorsanız, bilgisayarınızda/sunucunuzda `mgy update --beta` komutunu çalıştırarak en son **[Beta kanalına (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** yükseltin ve `mgy`'yi yeniden başlatın (yalnızca ağ geçidi sorunları için mobil uygulamayı güncellemeniz gerekmez; iOS kaydırma sorununu da yaşıyorsanız **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** üzerinden son beta sürümü veya Android'de Beta APK'yı kurabilirsiniz). **Aceleniz yoksa veya sorun yaşamıyorsanız testler tamamlandığında çıkacak `v1.3.6` kararlı sürümünü bekleyebilirsiniz** (Beta kullanıcıları yayınlandıktan sonra `mgy update` ile kararlı sürüme dönebilir).
-
-<!-- -->
 
 > **Google Antigravity AI Agent için Uçtan Uca Mobil ve Uzak Yardımcı Uygulama.**  
 > iPhone, iPhone Duo, iPad, Android veya mobil tarayıcınızdan her zaman, her yerde gerçek zamanlı sohbetler, karar onayları, çoklu ajan (multi-agent) iş akışları, bağlam doluluk göstergeleri ve kota takibi.  
@@ -42,7 +31,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>Web Sitesi</b>: <a href="https://multigravity.app/tr.html">multigravity.app/tr.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">iOS için İndir</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Herkese Açık Beta</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Son Sürüm v1.3.5</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Beta Kanalı</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat Grubu</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Destek Ol</a>
+  🌐 <b>Web Sitesi</b>: <a href="https://multigravity.app/tr.html">multigravity.app/tr.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">iOS için İndir</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Herkese Açık Beta</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Son Sürüm v1.3.6</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Beta Kanalı</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat Grubu</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Destek Ol</a>
 </p>
 
 > 🎉 **iOS için Multigravity artık Apple App Store'da resmi olarak yayında!**  
@@ -95,7 +84,7 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 
 ### 2. Mobil / Web İstemcisini Kurun veya Açın
 - **iOS**: 🎉 Apple App Store'da resmi olarak yayında! Tek dokunuşla **[App Store](https://apps.apple.com/app/id6835508934)** üzerinden yükleyin (yerel **20 dilde arayüz: Türkçe / English / 简体中文 / 繁體中文 / 日本語 / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), **[TestFlight Herkese Açık Beta](https://testflight.apple.com/join/YM7f4aSK)** programına katılın ya da **[Beta Kanalı](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** üzerinden en güncel `Multigravity-*-unsigned.ipa` dosyasını sideload edin (imzasız IPA yalnızca Beta kanalında yayınlanır; kararlı iOS App Store üzerindedir; kaynak koddan derlemek için bkz. [iOS Yerel Derleme ve Cihaz Hata Ayıklama Rehberi](docs/ios_build_guide_tr.md)).
-- **Android**: [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) sayfasından `Multigravity-v1.3.5.apk` dosyasını doğrudan indirin (özel release anahtar depomuzla imzalıdır; **Ayarlar → Hakkında → Sürüm** altında SHA-256 doğrulamalı uygulama içi güncellemeleri ve [Obtainium](https://github.com/ImranR98/Obtainium) takibini destekler; mevcut `v1.2.7`–`v1.3.4` kullanıcıları doğrudan üzerine kurabilir, `v1.2.6` ve öncesi kullanıcıların tek seferlik eski sürümü kaldırması gerekir).
+- **Android**: [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) sayfasından `Multigravity-v1.3.6.apk` dosyasını doğrudan indirin (özel release anahtar depomuzla imzalıdır; **Ayarlar → Hakkında → Sürüm** altında SHA-256 doğrulamalı uygulama içi güncellemeleri ve [Obtainium](https://github.com/ImranR98/Obtainium) takibini destekler; mevcut `v1.2.7`–`v1.3.5` kullanıcıları doğrudan üzerine kurabilir, `v1.2.6` ve öncesi kullanıcıların tek seferlik eski sürümü kaldırması gerekir).
 - **PC Masaüstü Web / Mobil PWA**: Uygulama kurulumu gerekmez. `mgy` konsolunda gösterilen kalıcı özel alt alan adınızı (`https://<8hex>.multigravity.app`) açarak PC'de tam **Masaüstü Çalışma Alanını (PWA olmayan)** kullanabilir veya mobil PWA'yı (`/?view=pwa`) Ana Ekranınıza ekleyebilirsiniz — tamamen E2EE korumalıdır ve yeniden eşleştirme gerekmeden düğüm değişikliklerini otomatik izler.
 - **🧪 Sürekli Beta Kanalı (Ön İzleme / Sideload)**: En güncel ön izleme gateway ikilileri, aynı anahtarla imzalı Android Beta APK ve **imzasız iOS IPA** için kalıcı **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** sayfasını kullanın. Masaüstünde `mgy update --beta` ile Beta kanalını izleyebilir, kararlı sürüm kullanıcılarını etkilemeden `mgy update` ile her zaman kararlı sürüme dönebilirsiniz.
 
@@ -210,7 +199,7 @@ Mobil İstemciler (iOS / Android / PWA) ──[LAN / Tailscale / Sıfır Bilgi E
 mgy                  # Gateway'i ön planda başlatır ve eşleştirme QR kodunu yazdırır (Türkçe için: mgy --lang tr)
 mgy service install  # Yerel otomatik başlayan arka plan servisini kaydeder (Windows Task Scheduler / macOS launchd / Linux systemd)
 mgy service status   # Servis durumunu ve günlükleri inceler (start / stop / restart / logs -f / uninstall destekler)
-mgy update           # mgy gateway güncellemelerini denetler ve uygular (belirli sürüm destekler, örn. mgy update v1.3.5)
+mgy update           # mgy gateway güncellemelerini denetler ve uygular (belirli sürüm destekler, örn. mgy update v1.3.6)
 mgy pair             # Yeni eşleştirme QR kodu üretir (-copy / -uri / 6 karakterli Hub kodu için -hub destekler)
 mgy hub              # Çoklu makine Hub'ını başlatır (LAN üzerindeki mgy makinelerini otomatik tarar; -headless destekler)
 mgy hub pair <ad>    # Keşfedilen bir LAN mgy makinesini 6 karakterli onay koduyla eşleştirir

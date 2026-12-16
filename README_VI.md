@@ -4,17 +4,6 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <b>Tiếng Việt</b> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
 </p>
 
-> [!WARNING]
-> ⚠️ **Attention — Lưu ý tương thích với Antigravity `2.41.1` / `agy CLI v1.5.32+`**  
-> Sau khi cập nhật Antigravity lên **`2.41.1`** (và **`agy CLI v1.5.32+`**), người dùng bản ổn định `v1.3.5` có thể gặp các lỗi tương thích hoặc hiển thị sau:
-> 1. **Chữ giao diện Desktop Web bị trống diện rộng** ([#171](https://github.com/GHSaiMo/antigravity-mobile/issues/171)): đường dẫn `/i18n/*.json` mới của upstream xung đột với gateway cũ;
-> 2. **Vòng lặp lỗi `Model unavailable` / `API error` khi dùng Orchestrator trên Antigravity CLI** ([#172](https://github.com/GHSaiMo/antigravity-mobile/issues/172)): CLI upstream đã chuyển sang định tuyến Orchestrator do máy chủ quản lý khi chuyển từ lập kế hoạch sang thực thi;
-> 3. **Lệch giao thức HTTP/HTTPS & kẹt `ls_not_ready` trên Antigravity CLI `v1.5.32+` (bao gồm Linux không giao diện)** ([#180](https://github.com/GHSaiMo/antigravity-mobile/issues/180)): `agy` upstream đã ngừng mở cổng HTTPS cục bộ (`httpsPort: 0`, chỉ dùng HTTP `httpPort`), khiến `mgy` cũ chỉ dò HTTPS không thể kết nối tới language server;
-> 4. **Lệch vị trí cuộn cuối trang hoặc giật nhảy trong khung chat iOS**: đôi khi không cuộn xuống hết đáy hoặc bị nhảy vị trí khi hội thoại dài tải lại bố cục, tải media hoặc đồng bộ trực tiếp.
->
-> 👉 **Cách khắc phục tạm thời**: Nếu bạn gặp các lỗi tương thích gateway (1–3), hãy chạy `mgy update --beta` trên máy chủ để nâng cấp lên **[kênh Beta mới nhất (`v1.3.6-beta.5`)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** rồi khởi động lại `mgy` (chỉ lỗi gateway thì không cần cập nhật ứng dụng di động; nếu gặp thêm lỗi cuộn trên iOS, hãy cài bản beta mới nhất qua **[TestFlight](https://testflight.apple.com/join/YM7f4aSK)** hoặc tải APK kênh Beta trên Android). **Nếu không vội hoặc chưa gặp lỗi, bạn có thể yên tâm chờ bản chính thức `v1.3.6` sau khi hoàn tất kiểm thử** (người dùng Beta sau đó chỉ cần chạy `mgy update` để quay lại kênh ổn định).
-
-<!-- -->
 
 > **Ứng dụng đồng hành di động & điều khiển từ xa toàn diện cho Google Antigravity AI Agent.**  
 > Trò chuyện thời gian thực, phê duyệt quyết định, điều phối luồng đa tác tử, theo dõi mức ngữ cảnh và giám sát hạn mức trên iPhone, iPhone Duo, iPad, Android hoặc trình duyệt di động — mọi lúc, mọi nơi.  
@@ -42,7 +31,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>Trang chủ</b>: <a href="https://multigravity.app/vi.html">multigravity.app/vi.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Tải cho iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Bản Beta công khai</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Bản mới nhất v1.3.5</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Kênh Beta</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">Nhóm WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Ủng hộ</a>
+  🌐 <b>Trang chủ</b>: <a href="https://multigravity.app/vi.html">multigravity.app/vi.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Tải cho iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Bản Beta công khai</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Bản mới nhất v1.3.6</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Kênh Beta</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">Nhóm WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Ủng hộ</a>
 </p>
 
 > 🎉 **Multigravity cho iOS đã chính thức lên kệ Apple App Store!**  
@@ -95,7 +84,7 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 
 ### 2. Cài đặt hoặc mở ứng dụng Di động / Web
 - **iOS**: 🎉 Đã phát hành chính thức trên Apple App Store! Cài đặt một chạm qua **[App Store](https://apps.apple.com/app/id6835508934)** (giao diện gốc **20 ngôn ngữ: Tiếng Việt / English / 简体中文 / 繁體中文 / 日本語 / Türkçe / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), tham gia **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, hoặc sideload `Multigravity-*-unsigned.ipa` mới nhất từ **[Kênh Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (IPA chưa ký chỉ phát hành ở kênh Beta; bản iOS ổn định qua App Store; xem [Hướng dẫn build iOS cục bộ](docs/ios_build_guide_en.md) nếu tự biên dịch từ mã nguồn).
-- **Android**: Tải trực tiếp `Multigravity-v1.3.5.apk` từ [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; ký bằng release keystore cố định, tích hợp kiểm tra & tự cập nhật xác thực SHA-256 trong **Cài đặt → Giới thiệu → Phiên bản** và hỗ trợ [Obtainium](https://github.com/ImranR98/Obtainium); người dùng `v1.2.7`–`v1.3.4` nâng cấp đè trực tiếp, bản `v1.2.6` trở về trước cần gỡ cài đặt một lần trước).
+- **Android**: Tải trực tiếp `Multigravity-v1.3.6.apk` từ [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; ký bằng release keystore cố định, tích hợp kiểm tra & tự cập nhật xác thực SHA-256 trong **Cài đặt → Giới thiệu → Phiên bản** và hỗ trợ [Obtainium](https://github.com/ImranR98/Obtainium); người dùng `v1.2.7`–`v1.3.5` nâng cấp đè trực tiếp, bản `v1.2.6` trở về trước cần gỡ cài đặt một lần trước).
 - **Web máy tính / PWA di động**: Không cần cài đặt app. Mở tên miền phụ cố định (`https://<8hex>.multigravity.app`) hiển thị trên console `mgy` để dùng **Bàn làm việc Desktop (không phải PWA)** trên PC hoặc thêm **PWA di động (`/?view=pwa`)** ra Màn hình chính — mã hóa E2EE toàn trình và tự bám theo chuyển đổi nút relay mà không cần ghép nối lại.
 - **🧪 Kênh Beta cố định (Trải nghiệm sớm / Sideload)**: Truy cập liên kết cố định **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** để tải bản gateway thử nghiệm mới nhất, Android Beta APK ký cùng khóa và **iOS IPA chưa ký**. Trên máy tính, chạy `mgy update --beta` để theo dõi bản beta và `mgy update` để quay lại bản ổn định bất cứ lúc nào.
 
@@ -210,7 +199,7 @@ Thiết kế chuyên biệt cho **iPhone Duo** và iOS 27.1+: màn hình ngoài 
 mgy                  # Khởi chạy gateway foreground và in mã QR ghép nối (Tiếng Việt: mgy --lang vi)
 mgy service install  # Đăng ký dịch vụ nền tự khởi động (Windows Task Scheduler / macOS launchd / Linux systemd)
 mgy service status   # Xem trạng thái & nhật ký dịch vụ (hỗ trợ start / stop / restart / logs -f / uninstall)
-mgy update           # Kiểm tra & tự cập nhật mgy gateway (hỗ trợ chỉ định bản, vd: mgy update v1.3.5)
+mgy update           # Kiểm tra & tự cập nhật mgy gateway (hỗ trợ chỉ định bản, vd: mgy update v1.3.6)
 mgy pair             # Tạo mã QR ghép nối mới (hỗ trợ -copy / -uri / -hub cho mã Hub 6 ký tự)
 mgy hub              # Khởi chạy Hub đa máy chủ (tự quét máy chủ mgy trong LAN; hỗ trợ -headless)
 mgy hub pair <name>  # Ghép nối máy chủ mgy trong LAN bằng mã xác nhận 6 ký tự
