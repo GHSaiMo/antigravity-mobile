@@ -48,7 +48,9 @@ func startFakeHTTPUpstream(t *testing.T, expectedCSRF string) (int, *httptest.Se
 }
 
 func TestInspector_ManagedCLI_HTTPOnlyUpstream(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("MGY_STRICT_DATA_DIR", "")
 	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
@@ -112,6 +114,7 @@ func TestInspector_ManagedCLI_HTTPOnlyUpstream(t *testing.T) {
 func TestInspector_DaemonDiscovery_HTTPOnlyAndProbeDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("MGY_STRICT_DATA_DIR", "")
 	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
