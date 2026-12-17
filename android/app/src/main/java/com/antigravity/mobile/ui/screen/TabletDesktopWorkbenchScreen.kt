@@ -66,9 +66,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -125,16 +127,34 @@ private class DesktopWorkbenchJsBridge(
     }
 }
 
-internal fun buildAndroidDesktopEmbedFallbackJS(nativeLabel: String, settingsLabel: String): String {
+internal fun buildAndroidDesktopEmbedFallbackJS(
+    nativeLabel: String,
+    settingsLabel: String,
+    isRtl: Boolean = false
+): String {
     val safeNative = JSONObject.quote(nativeLabel)
     val safeSettings = JSONObject.quote(settingsLabel)
+    val dirAttr = if (isRtl) "rtl" else "ltr"
     return """
         (() => {
           window.__MGY_APP_EMBED__ = true;
-          if (window.__MGY_APP_EMBED_MOUNTED__) return;
-          window.__MGY_APP_EMBED_MOUNTED__ = true;
           const nativeLabel = $safeNative;
           const settingsLabel = $safeSettings;
+          const embedDir = "$dirAttr";
+          function updateLabels() {
+            const bar = document.getElementById("mgy-app-embed-bar");
+            const pill = document.getElementById("mgy-app-embed-pill");
+            [bar, pill].forEach((el) => {
+              if (!el) return;
+              el.setAttribute("dir", embedDir);
+              const bn = el.querySelector("[data-mgy-action='exit_native']");
+              if (bn) { bn.textContent = nativeLabel; bn.title = nativeLabel; bn.setAttribute("aria-label", nativeLabel); }
+              const bs = el.querySelector("[data-mgy-action='open_settings']");
+              if (bs) { bs.textContent = settingsLabel; bs.title = settingsLabel; bs.setAttribute("aria-label", settingsLabel); }
+            });
+          }
+          if (window.__MGY_APP_EMBED_MOUNTED__) { updateLabels(); return; }
+          window.__MGY_APP_EMBED_MOUNTED__ = true;
           function postNative(action) {
             try {
               if (window.MgyAndroidBridge && typeof window.MgyAndroidBridge.postMessage === "function") {
@@ -147,29 +167,40 @@ internal fun buildAndroidDesktopEmbedFallbackJS(nativeLabel: String, settingsLab
             const st = document.createElement("style");
             st.id = "mgy-app-embed-css";
             st.textContent =
-              "#mgy-app-embed-bar{display:flex;align-items:center;gap:6px;width:100%;margin-bottom:6px;}" +
-              "#mgy-app-embed-bar button,#mgy-app-embed-pill button{appearance:none;border:1px solid var(--mgy-border,rgba(148,163,184,0.22));background:var(--mgy-surface,rgba(148,163,184,0.08));color:var(--mgy-ink,var(--foreground,inherit));border-radius:8px;font-size:12px;font-weight:500;line-height:1.2;padding:6px 8px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
-              "#mgy-app-embed-bar button{flex:1 1 0;min-width:0;}" +
-              "#mgy-app-embed-pill{position:fixed;left:10px;bottom:10px;z-index:2147483000;display:none;align-items:center;gap:4px;padding:4px;border-radius:999px;background:rgba(15,23,42,0.72);backdrop-filter:blur(10px);border:1px solid rgba(148,163,184,0.28);color:#f8fafc;opacity:0.78;}" +
-              "@media (prefers-color-scheme: light){#mgy-app-embed-pill{background:rgba(255,255,255,0.88);color:#0f172a;border-color:rgba(15,23,42,0.12);}}" +
-              "#mgy-app-embed-pill button{border:0;background:transparent;padding:4px 8px;border-radius:999px;color:inherit;}";
+              "#mgy-app-embed-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;margin-bottom:6px;}" +
+              "#mgy-app-embed-bar button,#mgy-app-embed-pill button{appearance:none;border:1px solid var(--mgy-border,rgba(148,163,184,0.24));background:var(--mgy-surface,rgba(148,163,184,0.08));color:var(--mgy-ink,var(--foreground,inherit));border-radius:8px;font-size:12px;font-weight:500;line-height:1.25;padding:6px 8px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
+              "#mgy-app-embed-bar button{flex:1 1 88px;min-width:0;min-height:30px;text-align:center;}" +
+              "#mgy-app-embed-pill{position:fixed;left:max(10px,env(safe-area-inset-left,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));z-index:8040;display:none;align-items:center;gap:2px;padding:4px;max-width:calc(100vw - 20px);border-radius:999px;background:rgba(15,23,42,0.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(148,163,184,0.34);color:#f8fafc;opacity:0.90;box-shadow:0 4px 14px rgba(0,0,0,0.28);}" +
+              "#mgy-app-embed-pill[dir='rtl']{left:auto;right:max(10px,env(safe-area-inset-right,0px));}" +
+              "@media (prefers-color-scheme: light){#mgy-app-embed-pill{background:rgba(255,255,255,0.92);color:#0f172a;border-color:rgba(15,23,42,0.14);box-shadow:0 4px 14px rgba(15,23,42,0.12);}}" +
+              "html.dark #mgy-app-embed-pill,html[data-theme='dark'] #mgy-app-embed-pill,html[style*='color-scheme: dark'] #mgy-app-embed-pill,body.dark #mgy-app-embed-pill{background:rgba(15,23,42,0.82);color:#f8fafc;border-color:rgba(148,163,184,0.34);box-shadow:0 4px 14px rgba(0,0,0,0.28);}" +
+              "html.light #mgy-app-embed-pill,html[data-theme='light'] #mgy-app-embed-pill,html[style*='color-scheme: light'] #mgy-app-embed-pill,body.light #mgy-app-embed-pill{background:rgba(255,255,255,0.92);color:#0f172a;border-color:rgba(15,23,42,0.14);box-shadow:0 4px 14px rgba(15,23,42,0.12);}" +
+              "#mgy-app-embed-pill button{border:0;background:transparent;padding:6px 10px;border-radius:999px;color:inherit;}" +
+              "#mgy-app-embed-pill .mgy-embed-sep{width:1px;height:14px;background:currentColor;opacity:0.22;flex-shrink:0;}";
             document.head.appendChild(st);
+          }
+          function makeBtn(label, action) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.setAttribute("data-mgy-action", action);
+            b.textContent = label;
+            b.title = label;
+            b.setAttribute("aria-label", label);
+            b.addEventListener("click", () => postNative(action));
+            return b;
           }
           function ensurePill() {
             let pill = document.getElementById("mgy-app-embed-pill");
-            if (pill) return pill;
+            if (pill) { pill.setAttribute("dir", embedDir); return pill; }
             pill = document.createElement("div");
             pill.id = "mgy-app-embed-pill";
-            const bNative = document.createElement("button");
-            bNative.type = "button";
-            bNative.textContent = nativeLabel;
-            bNative.addEventListener("click", () => postNative("exit_native"));
-            const bSettings = document.createElement("button");
-            bSettings.type = "button";
-            bSettings.textContent = settingsLabel;
-            bSettings.addEventListener("click", () => postNative("open_settings"));
-            pill.appendChild(bNative);
-            pill.appendChild(bSettings);
+            pill.setAttribute("dir", embedDir);
+            const sep = document.createElement("span");
+            sep.className = "mgy-embed-sep";
+            sep.setAttribute("aria-hidden", "true");
+            pill.appendChild(makeBtn(nativeLabel, "exit_native"));
+            pill.appendChild(sep);
+            pill.appendChild(makeBtn(settingsLabel, "open_settings"));
             (document.body || document.documentElement).appendChild(pill);
             return pill;
           }
@@ -191,29 +222,21 @@ internal fun buildAndroidDesktopEmbedFallbackJS(nativeLabel: String, settingsLab
               if (anchor && anchor.parentElement) {
                 bar = document.createElement("div");
                 bar.id = "mgy-app-embed-bar";
-                const bNative = document.createElement("button");
-                bNative.type = "button";
-                bNative.textContent = nativeLabel;
-                bNative.addEventListener("click", () => postNative("exit_native"));
-                const bSettings = document.createElement("button");
-                bSettings.type = "button";
-                bSettings.textContent = settingsLabel;
-                bSettings.addEventListener("click", () => postNative("open_settings"));
-                bar.appendChild(bNative);
-                bar.appendChild(bSettings);
+                bar.setAttribute("dir", embedDir);
+                bar.appendChild(makeBtn(nativeLabel, "exit_native"));
+                bar.appendChild(makeBtn(settingsLabel, "open_settings"));
                 anchor.parentElement.insertBefore(bar, anchor);
               }
             }
             pill.style.display = isSidebarVisible() ? "none" : "flex";
           }
-          let pending = false;
+          let debounceTimer = null;
           const schedule = () => {
-            if (pending) return;
-            pending = true;
-            requestAnimationFrame(() => { pending = false; syncControls(); });
+            if (debounceTimer !== null) return;
+            debounceTimer = setTimeout(() => { debounceTimer = null; syncControls(); }, 100);
           };
           syncControls();
-          new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
+          new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "data-theme"] });
           window.addEventListener("resize", schedule, { passive: true });
         })();
     """.trimIndent()
@@ -237,6 +260,8 @@ fun TabletDesktopWorkbenchScreen(
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     val appLang by L10n.currentLangFlow.collectAsState()
+    val configLocaleKey = LocalConfiguration.current.locales.toLanguageTags()
+    val resolvedAppLang = remember(appLang, configLocaleKey) { L10n.currentLang }
     val activeProfileIdFlow = remember { GatewayProfileStore.sharedOrNull()?.activeProfileIdFlow }
     val activeProfileId by (activeProfileIdFlow?.collectAsState() ?: remember { mutableStateOf<String?>(null) })
 
@@ -381,7 +406,7 @@ fun TabletDesktopWorkbenchScreen(
     }
 
     // Initial load & reload on gateway switch / language switch / manual retry.
-    LaunchedEffect(activeProfileId, appLang, reloadNonce, webViewRef) {
+    LaunchedEffect(activeProfileId, appLang, resolvedAppLang, reloadNonce, webViewRef) {
         val wv = webViewRef ?: return@LaunchedEffect
         val bootUrl = withContext(Dispatchers.IO) {
             runCatching { proxy.ensureStarted() }
@@ -405,7 +430,7 @@ fun TabletDesktopWorkbenchScreen(
         val cid = targetCascadeId?.trim()?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
         val wv = webViewRef ?: return@LaunchedEffect
         if (phase != WorkbenchLoadPhase.READY) return@LaunchedEffect
-        val targetUrl = proxy.cascadeUrl(cid)
+        val targetUrl = proxy.cascadeUrl(cid, langPref = appLang)
         onConsumeTargetCascadeId()
         if (targetUrl != null) {
             wv.loadUrl(targetUrl)
@@ -421,8 +446,7 @@ fun TabletDesktopWorkbenchScreen(
         }
     }
 
-    val nativeLabel = "原生视图".loc
-    val settingsLabel = "App 设置".loc
+    val currentAppLangState = androidx.compose.runtime.rememberUpdatedState(appLang)
 
     Box(
         modifier = Modifier
@@ -450,9 +474,10 @@ fun TabletDesktopWorkbenchScreen(
                                 onReload = { reloadNonce += 1 },
                                 onLaunchDesktop = triggerLaunchDesktop
                             ),
-                            nativeLabel = nativeLabel,
-                            settingsLabel = settingsLabel,
-                            appLangProvider = { appLang },
+                            nativeLabelProvider = { "原生视图".loc },
+                            settingsLabelProvider = { "App 设置".loc },
+                            isRtlProvider = { L10n.isRtl },
+                            appLangProvider = { currentAppLangState.value },
                             onLaunchFilePicker = { callback, intent ->
                                 pendingFileCallback?.onReceiveValue(null)
                                 pendingFileCallback = callback
@@ -517,8 +542,9 @@ private fun configureWorkbenchWebView(
     webView: WebView,
     proxy: DesktopWorkbenchLoopbackProxy,
     bridge: DesktopWorkbenchJsBridge,
-    nativeLabel: String,
-    settingsLabel: String,
+    nativeLabelProvider: () -> String,
+    settingsLabelProvider: () -> String,
+    isRtlProvider: () -> Boolean,
     appLangProvider: () -> String,
     onLaunchFilePicker: (ValueCallback<Array<Uri>>, Intent) -> Unit,
     onOpenExternalUrl: (Uri) -> Unit,
@@ -609,6 +635,8 @@ private fun configureWorkbenchWebView(
     }
 
     webView.webViewClient = object : WebViewClient() {
+        private var mainFrameFailed = false
+
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
             val uri = request?.url ?: return false
             val raw = uri.toString()
@@ -630,13 +658,19 @@ private fun configureWorkbenchWebView(
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
             super.onPageStarted(view, url, favicon)
+            mainFrameFailed = false
         }
 
         override fun onPageFinished(view: WebView?, url: String?) {
             super.onPageFinished(view, url)
+            if (mainFrameFailed) return
             if (url != null && proxy.isOwnOrigin(url) && !url.contains(DesktopWorkbenchLoopbackProxy.BOOTSTRAP_PATH)) {
                 view?.evaluateJavascript(
-                    buildAndroidDesktopEmbedFallbackJS(nativeLabel, settingsLabel),
+                    buildAndroidDesktopEmbedFallbackJS(
+                        nativeLabel = nativeLabelProvider(),
+                        settingsLabel = settingsLabelProvider(),
+                        isRtl = isRtlProvider()
+                    ),
                     null
                 )
                 onPageReady()
@@ -649,6 +683,7 @@ private fun configureWorkbenchWebView(
             error: WebResourceError?
         ) {
             if (request?.isForMainFrame == true) {
+                mainFrameFailed = true
                 val desc = error?.description?.toString()?.takeIf { it.isNotBlank() } ?: "工作台加载失败".loc
                 onLoadError(desc)
             }
@@ -662,10 +697,11 @@ private fun configureWorkbenchWebView(
             if (request?.isForMainFrame == true && errorResponse != null) {
                 val status = errorResponse.statusCode
                 if (status >= 500 || status == 401 || status == 403 || status == 409) {
+                    mainFrameFailed = true
                     val hdr = errorResponse.responseHeaders?.entries
                         ?.firstOrNull { it.key.equals("X-Mgy-Desktop-Status", ignoreCase = true) }
                         ?.value
-                    if (hdr == "unsupported_upstream" || status == 409) {
+                    if (hdr == "upstream_starting" || hdr == "unsupported_upstream" || status == 409) {
                         return
                     }
                     onLoadError("HTTP $status")
@@ -842,7 +878,8 @@ private fun WorkbenchStatusOverlay(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            if ((phase == WorkbenchLoadPhase.UPSTREAM_STARTING || phase == WorkbenchLoadPhase.ERROR) && canRemoteLaunch) {
+            val showLaunchButton = (phase == WorkbenchLoadPhase.UPSTREAM_STARTING || phase == WorkbenchLoadPhase.ERROR) && canRemoteLaunch
+            if (showLaunchButton) {
                 Button(
                     onClick = onLaunchDesktop,
                     enabled = !isLaunchingDesktop,
@@ -870,39 +907,49 @@ private fun WorkbenchStatusOverlay(
                     Text(
                         text = (if (isLaunchingDesktop) "正在启动电脑端 Antigravity..." else "启动电脑端 Antigravity").loc,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (phase != WorkbenchLoadPhase.INITIAL_LOADING && phase != WorkbenchLoadPhase.WEBVIEW_UNAVAILABLE) {
-                    OutlinedButton(
-                        onClick = onRetry,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text(text = "重试".loc, fontSize = 13.5.sp)
-                    }
+            val showRetryButton = phase != WorkbenchLoadPhase.INITIAL_LOADING && phase != WorkbenchLoadPhase.WEBVIEW_UNAVAILABLE
+            val retryLabel = "重试".loc
+            val exitLabel = "切回原生界面".loc
+            val stackSecondaryButtons = showRetryButton && (exitLabel.length > 13 || retryLabel.length > 10)
+
+            val renderRetryButton: @Composable (Modifier) -> Unit = { btnMod ->
+                OutlinedButton(
+                    onClick = onRetry,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = btnMod
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        text = retryLabel,
+                        fontSize = 13.5.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
+            }
+            val renderExitButton: @Composable (Modifier) -> Unit = { btnMod ->
                 Button(
                     onClick = onExitToNative,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (canRemoteLaunch) colors.surfaceVariant else colors.accentIndigo,
-                        contentColor = if (canRemoteLaunch) colors.textPrimary else Color.White
+                        containerColor = if (showLaunchButton) colors.surfaceVariant else colors.accentIndigo,
+                        contentColor = if (showLaunchButton) colors.textPrimary else Color.White
                     ),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = btnMod
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ViewSidebar,
@@ -911,10 +958,33 @@ private fun WorkbenchStatusOverlay(
                     )
                     Spacer(modifier = Modifier.size(6.dp))
                     Text(
-                        text = "切回原生界面".loc,
+                        text = exitLabel,
                         fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
+                }
+            }
+
+            if (stackSecondaryButtons) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    renderExitButton(Modifier.fillMaxWidth())
+                    renderRetryButton(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (showRetryButton) {
+                        renderRetryButton(Modifier.weight(1f))
+                    }
+                    renderExitButton(Modifier.weight(1f))
                 }
             }
 

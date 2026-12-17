@@ -1,6 +1,7 @@
 package com.antigravity.mobile.data.service
 
 import android.util.Log
+import com.antigravity.mobile.ui.util.L10n
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -359,14 +360,18 @@ class DesktopWorkbenchLoopbackProxy(
             return out
         }
 
-        internal fun desktopLangQueryParam(appLangPref: String): String {
+        internal fun desktopLangQueryParam(
+            appLangPref: String,
+            resolvedLang: L10n.AppLang = L10n.currentLang
+        ): String {
             return when (appLangPref.trim().lowercase(Locale.US)) {
                 "zh", "zh-cn", "zh-hans" -> "zh"
                 "zh-hant", "zh-tw", "zh-hk" -> "zh-Hant"
                 "en", "ja", "tr", "vi", "ko", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms" ->
                     appLangPref.trim().lowercase(Locale.US)
                 "pt-br", "pt_br" -> "pt-BR"
-                else -> "auto"
+                "", "system", "auto" -> L10n.assetCodeFor(resolvedLang) ?: "zh"
+                else -> L10n.assetCodeFor(resolvedLang) ?: "zh"
             }
         }
     }
@@ -505,10 +510,11 @@ class DesktopWorkbenchLoopbackProxy(
         return "$origin$BOOTSTRAP_PATH?s=$sessionSecret&target=$encTarget"
     }
 
-    fun cascadeUrl(cascadeId: String): String? {
+    fun cascadeUrl(cascadeId: String, langPref: String = "system"): String? {
         val origin = originUrl() ?: return null
         val clean = cascadeId.trim().takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains("..") } ?: return null
-        return "$origin/c/${URLEncoder.encode(clean, "UTF-8")}?view=desktop&embed=app"
+        val desktopLang = desktopLangQueryParam(langPref)
+        return "$origin/c/${URLEncoder.encode(clean, "UTF-8")}?view=desktop&embed=app&lang=${URLEncoder.encode(desktopLang, "UTF-8")}"
     }
 
     private data class ParsedHttpRequest(
@@ -606,11 +612,9 @@ class DesktopWorkbenchLoopbackProxy(
         val upstreamBuilder = Request.Builder().url(upstreamUrl)
 
         var contentType: String? = null
-        var hasAcceptLanguage = false
         for ((key, values) in req.headers) {
-            if (key in HOP_BY_HOP_REQUEST_HEADERS || key == "cookie" || key == "authorization") continue
+            if (key in HOP_BY_HOP_REQUEST_HEADERS || key == "cookie" || key == "authorization" || key == "accept-language") continue
             if (key == "content-type") contentType = values.firstOrNull()
-            if (key == "accept-language") hasAcceptLanguage = true
             for (v in values) {
                 upstreamBuilder.addHeader(key, v)
             }
@@ -619,9 +623,7 @@ class DesktopWorkbenchLoopbackProxy(
         prefs.deviceToken?.trim()?.takeIf { it.isNotEmpty() }?.let { tok ->
             upstreamBuilder.header("Authorization", "Bearer $tok")
         }
-        if (!hasAcceptLanguage) {
-            upstreamBuilder.header("Accept-Language", DeviceTitleTargetLanguage.current().bcp47Tag)
-        }
+        upstreamBuilder.header("Accept-Language", DeviceTitleTargetLanguage.current().bcp47Tag)
 
         val upperMethod = req.method.uppercase(Locale.US)
         val bodyAllowed = upperMethod !in setOf("GET", "HEAD")

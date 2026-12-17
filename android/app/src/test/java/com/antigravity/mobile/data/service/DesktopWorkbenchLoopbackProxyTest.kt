@@ -1,5 +1,7 @@
 package com.antigravity.mobile.data.service
 
+import com.antigravity.mobile.ui.screen.buildAndroidDesktopEmbedFallbackJS
+import com.antigravity.mobile.ui.util.L10n
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -111,5 +113,24 @@ class DesktopWorkbenchLoopbackProxyTest {
         assertTrue(decodedMasked!!.fin)
         assertEquals(0x1, decodedMasked.opcode)
         assertArrayEquals(raw, decodedMasked.payload)
+    }
+
+    @Test
+    fun desktopLangQueryParam_resolvesSystemPerAppLocaleAndFallbackJsMatchesParity() {
+        assertEquals("de", DesktopWorkbenchLoopbackProxy.desktopLangQueryParam("system", L10n.AppLang.DE))
+        assertEquals("ar", DesktopWorkbenchLoopbackProxy.desktopLangQueryParam("auto", L10n.AppLang.AR))
+        assertEquals("zh", DesktopWorkbenchLoopbackProxy.desktopLangQueryParam("system", L10n.AppLang.ZH))
+        assertEquals("zh-Hant", DesktopWorkbenchLoopbackProxy.desktopLangQueryParam("system", L10n.AppLang.ZH_HANT))
+        assertEquals("pt-BR", DesktopWorkbenchLoopbackProxy.desktopLangQueryParam("system", L10n.AppLang.PT_BR))
+        assertEquals("ja", DesktopWorkbenchLoopbackProxy.desktopLangQueryParam("ja", L10n.AppLang.EN))
+
+        val rtlJs = buildAndroidDesktopEmbedFallbackJS("عرض أصلي", "إعدادات التطبيق", isRtl = true)
+        assertTrue(rtlJs.contains("z-index:8040"))
+        assertFalse(rtlJs.contains("2147483000"))
+        assertTrue(rtlJs.contains("flex-wrap:wrap"))
+        assertTrue(rtlJs.contains("mgy-embed-sep"))
+        assertTrue(rtlJs.contains("embedDir = \"rtl\""))
+        assertTrue(rtlJs.contains("html[style*='color-scheme: dark'] #mgy-app-embed-pill"))
+        assertTrue(rtlJs.contains("html[style*='color-scheme: light'] #mgy-app-embed-pill"))
     }
 }

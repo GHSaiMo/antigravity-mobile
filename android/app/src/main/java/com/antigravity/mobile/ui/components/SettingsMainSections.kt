@@ -380,6 +380,8 @@ internal fun MainSettingsContent(
         ?: gatewayDesc
 
     var settingsSearchQuery by remember { mutableStateOf("") }
+    val mainScrollState = rememberScrollState()
+    val searchScrollScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         connectionManager.probeEndpoints(prefs)
@@ -388,7 +390,7 @@ internal fun MainSettingsContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(mainScrollState)
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -455,6 +457,29 @@ internal fun MainSettingsContent(
                     }
                     add(SearchTarget("外部推送渠道".loc, externalPushKeywords) { onOpenExternalPushChannels() })
                     add(SearchTarget("宿主机更新".loc, "update changelog version 更新 版本 桌面端 网关") { onOpenHostUpdates() })
+                    val searchConfig = LocalConfiguration.current
+                    if (com.antigravity.mobile.ui.screen.TabletSplitLayoutConfig.shouldShowSplitLayoutSetting(
+                            screenWidthDp = searchConfig.screenWidthDp,
+                            screenHeightDp = searchConfig.screenHeightDp,
+                            currentlyEnabled = prefs.tabletSplitLayoutEnabled
+                        )
+                    ) {
+                        add(SearchTarget("大屏双栏布局".loc, "tablet split layout sidebar 大屏 双栏 布局 平板 侧边栏") {
+                            searchScrollScope.launch { mainScrollState.animateScrollTo((mainScrollState.maxValue * 3) / 4) }
+                        })
+                    }
+                    if (com.antigravity.mobile.ui.screen.TabletSplitLayoutConfig.shouldShowDesktopWorkbenchSetting(
+                            screenWidthDp = searchConfig.screenWidthDp,
+                            screenHeightDp = searchConfig.screenHeightDp,
+                            isPaired = isPaired,
+                            isDemoMode = isDemoMode,
+                            currentlyEnabled = prefs.tabletDesktopWorkbenchEnabled
+                        )
+                    ) {
+                        add(SearchTarget("桌面工作台视图".loc, "desktop workbench tablet webview 桌面 工作台 视图 平板") {
+                            searchScrollScope.launch { mainScrollState.animateScrollTo((mainScrollState.maxValue * 3) / 4) }
+                        })
+                    }
                 }
                 val hits = allTargets.filter {
                     it.label.lowercase().contains(q) || it.keywords.contains(q)
