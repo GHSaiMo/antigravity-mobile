@@ -1,5 +1,6 @@
 package com.antigravity.mobile.data.service
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.ClipData
@@ -12,7 +13,9 @@ import android.os.Debug
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
+import android.view.accessibility.AccessibilityManager
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -760,6 +763,7 @@ object DiagnosticLogStore {
             appendLine("| 网络与路由 | `$netType` · `${sanitize(routeSummary)}` |")
             appendLine("| 电脑端网关 | `$gwStatusText` |")
             appendLine("| 实时活动 (Live Updates) | `${LiveUpdateSupport.formatDiagnosticSummary(context)}` |")
+            appendLine("| 无障碍服务 | `${formatAccessibilitySummary(context)}` |")
             appendLine()
 
             if (!probeReportMarkdown.isNullOrBlank()) {
@@ -994,6 +998,53 @@ object DiagnosticLogStore {
             summary = obj.optString("summary", ""),
             recentLogs = logs
         )
+    }
+
+    internal fun formatAccessibilitySummary(context: Context): String {
+        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+        val enabled = runCatching { am?.isEnabled == true }.getOrDefault(false)
+        val touchExploration = runCatching { am?.isTouchExplorationEnabled == true }.getOrDefault(false)
+        val services = linkedSetOf<String>()
+        runCatching {
+            val list = am?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).orEmpty()
+            for (info in list) {
+                val id = info.id?.trim().orEmpty()
+                if (id.isNotEmpty()) {
+                    services.add(id)
+                } else {
+                    val pkg = info.resolveInfo?.serviceInfo?.packageName.orEmpty()
+                    val cls = info.resolveInfo?.serviceInfo?.name.orEmpty()
+                    if (pkg.isNotEmpty()) services.add("$pkg/$cls")
+                }
+            }
+        }
+        runCatching {
+            val raw = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty()
+            raw.split(':').map { it.trim() }.filter { it.isNotEmpty() }.forEach { services.add(it) }
+        }
+        return formatAccessibilitySummaryParts(
+            enabled = enabled,
+            touchExploration = touchExploration,
+            serviceIds = services.toList()
+        )
+    }
+
+    internal fun formatAccessibilitySummaryParts(
+        enabled: Boolean,
+        touchExploration: Boolean,
+        serviceIds: List<String>
+    ): String {
+        val cleaned = serviceIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val listSummary = if (cleaned.isEmpty()) {
+            "none"
+        } else {
+            val shown = cleaned.take(6).joinToString(", ") { sanitize(it) }
+            if (cleaned.size > 6) "$shown (+${cleaned.size - 6} more)" else shown
+        }
+        return "enabled=$enabled · touchExploration=$touchExploration · services(${cleaned.size})=$listSummary"
     }
 
     private fun resolveAppVersion(context: Context): String {

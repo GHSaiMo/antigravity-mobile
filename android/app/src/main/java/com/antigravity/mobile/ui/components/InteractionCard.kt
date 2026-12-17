@@ -58,6 +58,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -991,13 +993,24 @@ fun InteractionCard(
                     ),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text(
-                        text = "跳过".loc,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    // Isolate descendant text semantics so third-party splash-ad skippers
+                    // (e.g. GKD / LiTiaoTiao matching [text*="跳过" || text*="Skip"] on foreground resume)
+                    // cannot auto-click this button via AccessibilityNodeInfo, while keeping a clear
+                    // keyword-safe TalkBack description and identical visual appearance across all locales.
+                    val skipA11yDesc = resolveSkipButtonAccessibilityDescription()
+                    Box(
+                        modifier = Modifier.clearAndSetSemantics {
+                            contentDescription = skipA11yDesc
+                        }
+                    ) {
+                        Text(
+                            text = "跳过".loc,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 Button(
@@ -1509,4 +1522,33 @@ private fun resolveWriteInPlaceholder(raw: String?, isDeny: Boolean): String {
         lower.contains("tell the agent") || lower.contains("what to do instead") -> "告诉 Agent 应该怎么做...".loc
         else -> raw
     }
+}
+
+/**
+ * Accessibility description for the InteractionCard skip button that deliberately avoids
+ * ad-skipper global rule keywords ("跳过", "Skip", "スキップ", "건너뛰기", "略過")
+ * while remaining meaningful for TalkBack / screen-reader users.
+ */
+internal fun resolveSkipButtonAccessibilityDescription(
+    lang: L10n.AppLang = L10n.currentLang
+): String = when (lang) {
+    L10n.AppLang.ZH -> "暂不作答当前交互"
+    L10n.AppLang.ZH_HANT -> "暫不作答目前互動"
+    L10n.AppLang.JA -> "回答せずに続行"
+    L10n.AppLang.KO -> "응답하지 않고 진행"
+    else -> "Dismiss without answering"
+}
+
+/**
+ * Accessibility description for the browser subagent step-bypass button, avoiding
+ * ad-skipper global rule keywords while staying clear for TalkBack users.
+ */
+internal fun resolveBypassStepAccessibilityDescription(
+    lang: L10n.AppLang = L10n.currentLang
+): String = when (lang) {
+    L10n.AppLang.ZH -> "暂不执行当前浏览器步骤"
+    L10n.AppLang.ZH_HANT -> "暫不執行目前瀏覽器步驟"
+    L10n.AppLang.JA -> "現在のブラウザ手順を中断"
+    L10n.AppLang.KO -> "현재 브라우저 단계 중단"
+    else -> "Bypass current browser step"
 }

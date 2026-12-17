@@ -165,4 +165,34 @@ class DiagnosticLogStoreTest {
             )
         )
     }
+
+    @Test
+    fun `formatAccessibilitySummaryParts deduplicates caps and formats cleanly`() {
+        assertEquals(
+            "enabled=false · touchExploration=false · services(0)=none",
+            DiagnosticLogStore.formatAccessibilitySummaryParts(
+                enabled = false,
+                touchExploration = false,
+                serviceIds = emptyList()
+            )
+        )
+        val many = listOf(
+            "li.songe.gkd/.A11yService",
+            "li.songe.gkd/.A11yService",
+            "com.a/.S1",
+            "com.b/.S2",
+            "com.c/.S3",
+            "com.d/.S4",
+            "com.e/.S5",
+            "com.f/.S6"
+        )
+        val formatted = DiagnosticLogStore.formatAccessibilitySummaryParts(
+            enabled = true,
+            touchExploration = false,
+            serviceIds = many
+        )
+        assertTrue(formatted.startsWith("enabled=true · touchExploration=false · services(7)="))
+        assertTrue(formatted.contains("li.songe.gkd/.A11yService"))
+        assertTrue(formatted.endsWith("(+1 more)"))
+    }
 }

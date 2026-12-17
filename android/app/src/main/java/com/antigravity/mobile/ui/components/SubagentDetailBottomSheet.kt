@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -428,7 +430,14 @@ fun SubagentDetailBottomSheet(
                                 }
                             }
                         }) {
-                            Text("跳过此步".loc, color = colors.accentOrange, fontSize = 12.sp)
+                            val bypassA11yDesc = resolveBypassStepAccessibilityDescription()
+                            Box(
+                                modifier = Modifier.clearAndSetSemantics {
+                                    contentDescription = bypassA11yDesc
+                                }
+                            ) {
+                                Text("跳过此步".loc, color = colors.accentOrange, fontSize = 12.sp)
+                            }
                         }
                     }
                 }
