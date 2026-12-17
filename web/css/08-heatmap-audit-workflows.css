@@ -355,6 +355,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin: 0 4px 10px 4px;
+}
+.quota-section-header-row .quota-section-header {
+  margin: 0;
 }
 .quota-auto-tightest-btn {
   border: 1px solid var(--ios-separator, rgba(120, 120, 128, 0.25));

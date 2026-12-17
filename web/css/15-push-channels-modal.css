@@ -1021,7 +1021,8 @@ html[dir="rtl"] .settings-pages-viewport.subpage-active .settings-page-sub {
   }
 }
 
-html[dir="rtl"] .conv-card-actions {
+html[dir="rtl"] .conv-card-actions,
+html[dir="rtl"] .wf-swipe-actions {
   right: auto;
   left: 0;
 }
@@ -1192,6 +1193,8 @@ html[dir="rtl"] .nav-back-btn svg,
 html[dir="rtl"] .settings-sub-back-btn svg,
 html[dir="rtl"] .settings-chevron,
 html[dir="rtl"] .quota-chevron,
+html[dir="rtl"] .project-card-chevron,
+html[dir="rtl"] .step-plan-chip-chevron,
 html[dir="rtl"] .focus-tool-chevron,
 html[dir="rtl"] .desktop-step-chevron {
   transform: scaleX(-1);
@@ -1208,6 +1211,7 @@ html[dir="rtl"] .swarm-msg-arrow {
 }
 
 html[dir="rtl"] .focus-tool-row[open] .focus-tool-chevron,
+html[dir="rtl"] .step-plan-collapsible[open] .step-plan-chip-chevron,
 html[dir="rtl"] .desktop-completed-accordion[open] > .focus-tool-summary .focus-tool-chevron,
 html[dir="rtl"] .desktop-thinking-row[open] > .desktop-step-summary .desktop-step-chevron,
 html[dir="rtl"] .desktop-step-expandable[open] > .desktop-step-summary .desktop-step-chevron {
@@ -1374,6 +1378,14 @@ html[dir="rtl"] .desktop-step-error-box,
 html[dir="rtl"] .tool-step-name,
 html[dir="rtl"] .tool-batch-banner .tool-names,
 html[dir="rtl"] .tool-step-detail,
+html[dir="rtl"] .katex,
+html[dir="rtl"] .katex-display,
+html[dir="rtl"] .katex-html,
+html[dir="rtl"] .math-inline,
+html[dir="rtl"] .latex-formula-pending,
+html[dir="rtl"] .conv-pr-pill,
+html[dir="rtl"] .conv-rc-host-pill,
+html[dir="rtl"] .conv-branch-pill,
 html[dir="rtl"] .quota-status-bar,
 html[dir="rtl"] .quota-status-capsule,
 html[dir="rtl"] .quota-progress-track,
@@ -1382,10 +1394,25 @@ html[dir="rtl"] .audit-progress-bar,
 html[dir="rtl"] .quota-status-percent,
 html[dir="rtl"] .metric-box-value,
 html[dir="rtl"] .quota-banked-reset-count,
+html[dir="rtl"] .quota-vault-coin-stamp,
 html[dir="rtl"] .weekly-pace-cursor {
   direction: ltr;
   unicode-bidi: isolate;
   text-align: left;
+}
+
+/* Display math blocks stay strictly LTR while remaining centered */
+html[dir="rtl"] .math-display-block,
+html[dir="rtl"] .math-display-block.katex-rendered {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: center;
+}
+
+/* Avoid breaking Arabic/Hebrew cursive joining on localized workspace labels ("Chat") while keeping English repo names natural */
+html[dir="rtl"] .conv-meta .ws-name {
+  font-family: inherit;
+  unicode-bidi: plaintext;
 }
 
 /* Keep non-quota status bars and Arabic search/metadata rows flowing naturally RTL */
@@ -1432,7 +1459,28 @@ html[dir="rtl"] .token-top-model-track {
   direction: ltr;
 }
 
-/* Preserve natural punctuation/order on mixed English/Hebrew thinking logs and swarm board prose */
+/* Preserve natural punctuation/order on mixed-script prose, titles, thinking logs, host notices, and swarm board */
+html[dir="rtl"] .user-message-text,
+html[dir="rtl"] .agent-message-body,
+html[dir="rtl"] .agent-message-body p,
+html[dir="rtl"] .agent-message-body li,
+html[dir="rtl"] .agent-message-body h1,
+html[dir="rtl"] .agent-message-body h2,
+html[dir="rtl"] .agent-message-body h3,
+html[dir="rtl"] .agent-message-body h4,
+html[dir="rtl"] .agent-message-body h5,
+html[dir="rtl"] .agent-message-body h6,
+html[dir="rtl"] .compact-markdown-body p,
+html[dir="rtl"] .compact-markdown-body li,
+html[dir="rtl"] .conv-title-text,
+html[dir="rtl"] .chat-title,
+html[dir="rtl"] .nav-inline-title .title-text,
+html[dir="rtl"] .conv-branch-toggle-preview,
+html[dir="rtl"] .conv-ws-folder-name,
+html[dir="rtl"] .p4-warn-box,
+html[dir="rtl"] .p4-host-err,
+html[dir="rtl"] .p4-host-ok,
+html[dir="rtl"] .p4-host-muted,
 html[dir="rtl"] .desktop-thinking-body,
 html[dir="rtl"] .desktop-thinking-body p,
 html[dir="rtl"] .desktop-thinking-body li,

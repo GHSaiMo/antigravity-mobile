@@ -8,7 +8,7 @@
     "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Si Base URL está vacía, las claves que terminan en :fx usan Free y las demás, Pro.",
     "桌面端: --": "Escritorio: --",
     "CLI 端: --": "CLI: --",
-    "桌面端:": "Desktop:",
+    "桌面端:": "Escritorio:",
     "CLI 端:": "CLI:",
     "桌面端": "Desktop",
     "CLI 端": "CLI",

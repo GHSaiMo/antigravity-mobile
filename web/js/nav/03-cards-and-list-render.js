@@ -81,7 +81,7 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
   const isPinned = !isSideQuestion && Boolean(item.annotations?.pinned);
   const isStarred = !isSideQuestion && Boolean(item.annotations?.starred);
   const pinIconHtml = isPinned
-    ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" class="conv-pin-icon" title="${typeof t === "function" ? t("已置顶") : "已置顶"}" style="color: #f59e0b; margin-right: 4px; flex-shrink: 0;"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>`
+    ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" class="conv-pin-icon" title="${typeof t === "function" ? t("已置顶") : "已置顶"}" style="color: #f59e0b; margin-inline-end: 4px; flex-shrink: 0;"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>`
     : "";
   const starIconHtml = isStarred
     ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" class="conv-star-icon" title="${typeof t === "function" ? t("已星标") : "已星标"}" style="color: var(--ios-orange, #ff9f0a); margin-inline-end: 4px; flex-shrink: 0;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
@@ -828,7 +828,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
       const isOverflowExpanded = hasOverflow && expandedOverflowWsFolders.has(f.key);
       const visibleGroups = (hasOverflow && !isOverflowExpanded) ? orderedGroups.slice(0, WS_FOLDER_PREVIEW_LIMIT) : orderedGroups;
       const hiddenCount = orderedGroups.length - visibleGroups.length;
-      layoutParts.push(`${f.key}:${collapsed ? 1 : 0}:${isPinned ? 1 : 0}:${orderedGroups.length}:${collapsed && f.hasAction ? 1 : 0}:${hiddenCount}:${visibleGroups.map((g) => g.root.id).join(",")}`);
+      layoutParts.push(`${f.key}:${f.isChat ? f.name : ""}:${collapsed ? 1 : 0}:${isPinned ? 1 : 0}:${orderedGroups.length}:${collapsed && f.hasAction ? 1 : 0}:${hiddenCount}:${visibleGroups.map((g) => g.root.id).join(",")}`);
       folderHeadMetaByKey.set(f.key, { count: orderedGroups.length, hasAction: Boolean(collapsed && f.hasAction) });
       return { f, collapsed, isPinned, orderedGroups, isOverflowExpanded, visibleGroups, hiddenCount };
     });
@@ -937,7 +937,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </span>
             <span class="conv-ws-folder-icon" aria-hidden="true">${iconSvg}</span>
-            <span class="conv-ws-folder-name" data-i18n-skip="1">${escapeHtml(f.name)}</span>
+            <span class="conv-ws-folder-name"${f.isChat ? ' data-i18n="独立会话"' : ' data-i18n-skip="1"'}>${escapeHtml(f.name)}</span>
             <span class="conv-ws-folder-count">${orderedGroups.length}</span>
             ${collapsed && f.hasAction ? `<span class="badge badge-action" style="font-size:9.5px;padding:1px 6px;">${escapeHtml(_tr("待确认"))}</span>` : ""}
             <span style="flex:1;"></span>

@@ -995,7 +995,7 @@ dialog::backdrop {
   font-weight: 500;
   padding: 1px 6px;
   border-radius: 999px;
-  margin-left: 2px;
+  margin-inline-start: 2px;
   max-width: 116px;
   min-width: 0;
   overflow: hidden;

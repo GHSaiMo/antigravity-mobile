@@ -831,13 +831,13 @@ html[lang="ko"] {
 .ws-schedule-icon {
   display: inline-block;
   vertical-align: -1.5px;
-  margin-left: 3px;
+  margin-inline-start: 3px;
   flex-shrink: 0;
   opacity: 0.85;
 }
 
 .conv-meta .ws-schedule-icon {
-  margin-left: 0;
+  margin-inline-start: 0;
   vertical-align: middle;
 }
 

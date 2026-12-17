@@ -1406,7 +1406,8 @@ function bindWorkflowSwipeDelete(containerEl) {
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
       swiping = false;
-      baseOffset = wrapper.classList.contains("is-swiped") ? -76 : 0;
+      const dirSign = document.documentElement.dir === "rtl" ? 1 : -1;
+      baseOffset = wrapper.classList.contains("is-swiped") ? dirSign * 76 : 0;
       currentOffset = baseOffset;
       closeAllSwipedWorkflowCards(containerEl, wrapper);
     }, { passive: true });
@@ -1420,7 +1421,10 @@ function bindWorkflowSwipeDelete(containerEl) {
         swiping = true;
       }
       if (!swiping) return;
-      currentOffset = Math.max(-88, Math.min(0, baseOffset + dx));
+      const isRtl = document.documentElement.dir === "rtl";
+      currentOffset = isRtl
+        ? Math.min(88, Math.max(0, baseOffset + dx))
+        : Math.max(-88, Math.min(0, baseOffset + dx));
       card.style.transition = "none";
       card.style.transform = `translateX(${currentOffset}px)`;
     }, { passive: true });
@@ -1428,9 +1432,10 @@ function bindWorkflowSwipeDelete(containerEl) {
     card.addEventListener("touchend", () => {
       if (!swiping) return;
       card.style.transition = "";
-      if (currentOffset <= -42) {
+      const isRtl = document.documentElement.dir === "rtl";
+      if (isRtl ? currentOffset >= 42 : currentOffset <= -42) {
         wrapper.classList.add("is-swiped");
-        card.style.transform = "translateX(-76px)";
+        card.style.transform = `translateX(${isRtl ? 76 : -76}px)`;
       } else {
         wrapper.classList.remove("is-swiped");
         card.style.transform = "";

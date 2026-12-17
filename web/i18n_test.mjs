@@ -1189,4 +1189,25 @@ test("Web PWA i18n QA regression: missing error toasts, workflows aria-labels, a
   // Verify nav/03 avoids CJK corner brackets around /btw parent title for non-CJK locales
   const navSrc = readBundledAsset(path.join(__dirname, "js", "nav.js"));
   assert.ok(navSrc.includes("isCjkQuoteLocale"), "nav.js must localize /btw parent quotes for non-CJK locales");
+
+  // Commit 3 RTL, i18n, and version formatting guards
+  const esPack = readPackJson("es");
+  assert.equal(esPack.dict["桌面端:"], "Escritorio:", "es.json 桌面端: must match Escritorio:");
+  assert.ok(navSrc.includes('data-i18n="独立会话"'), "nav.js standalone folder header must remain translatable");
+  assert.ok(!navSrc.includes('conv-pin-icon" title=' ) || navSrc.includes('conv-pin-icon') && !navSrc.includes('margin-right: 4px; flex-shrink: 0;"><path d="M16 12V4'), "conv-pin-icon must use logical margin-inline-end");
+  const rtlCss = readBundledAsset(path.join(__dirname, "style.css"));
+  for (const sel of [
+    'html[dir="rtl"] .katex',
+    'html[dir="rtl"] .math-display-block',
+    'html[dir="rtl"] .project-card-chevron',
+    'html[dir="rtl"] .step-plan-chip-chevron',
+    'html[dir="rtl"] .conv-pr-pill',
+    'html[dir="rtl"] .conv-rc-host-pill',
+    'html[dir="rtl"] .quota-vault-coin-stamp',
+    'html[dir="rtl"] .wf-swipe-actions',
+  ]) {
+    assert.ok(rtlCss.includes(sel), `style.css must include RTL rule ${sel}`);
+  }
+  const phase4Src = fs.readFileSync(path.join(__dirname, "js", "phase4.js"), "utf8");
+  assert.ok(phase4Src.includes('String(v).replace(/^v/i, "")'), "phase4.js host updates must strip leading v before formatting version");
 });

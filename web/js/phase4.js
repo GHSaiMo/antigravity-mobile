@@ -711,10 +711,11 @@
         const refreshBtn = document.getElementById("btn-settings-host-refresh");
         if (refreshBtn) refreshBtn.disabled = state.loading || busy;
 
-        const dCur = d?.currentVersion ? `v${d.currentVersion}` : (state.desktopErr ? _t("未连接") : "-");
-        const dLatest = d?.latestVersion ? `v${d.latestVersion}` : "";
-        const gCur = g?.currentVersion ? `v${g.currentVersion}` : "-";
-        const gLatest = g?.latestVersion ? `v${g.latestVersion}` : "";
+        const fmtVer = (v) => (v ? `v${String(v).replace(/^v/i, "")}` : "");
+        const dCur = d?.currentVersion ? fmtVer(d.currentVersion) : (state.desktopErr ? _t("未连接") : "-");
+        const dLatest = fmtVer(d?.latestVersion);
+        const gCur = g?.currentVersion ? fmtVer(g.currentVersion) : "-";
+        const gLatest = fmtVer(g?.latestVersion);
 
         const heroTone = (state.loading && !hasAny)
           ? "neutral"

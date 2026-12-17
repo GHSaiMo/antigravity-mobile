@@ -1367,6 +1367,28 @@ html.mgy-floating-composer .ios-input-bar .textfield-wrapper.has-inline-mic {
   border-bottom: 0.5px solid var(--ios-separator-subtle);
 }
 
+#settings-header-main,
+#sheet-quota .sheet-header {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+}
+
+#settings-header-main > :first-child,
+#sheet-quota .sheet-header > :first-child {
+  justify-self: start;
+}
+
+#settings-header-main > :last-child,
+#sheet-quota .sheet-header > :last-child {
+  justify-self: end;
+}
+
+#settings-header-main > .sheet-title,
+#sheet-quota .sheet-header > .sheet-title-group {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .sheet-title {
   font-size: 17px;
   font-weight: 600;
