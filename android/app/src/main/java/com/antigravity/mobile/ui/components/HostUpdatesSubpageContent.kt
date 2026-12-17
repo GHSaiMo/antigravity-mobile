@@ -193,6 +193,11 @@ fun HostUpdatesSubpageContent(
         matchedGatewayStatus != null &&
         matchedGatewayStatus.channel != "beta" &&
         !gatewayHasMatchedUpdate
+    val effectiveInstallMethod = (matchedGatewayStatus?.installMethod ?: gatewayStatus?.installMethod).orEmpty().lowercase()
+    val isHostManualOnlyInstall = effectiveInstallMethod == "container" ||
+        effectiveInstallMethod == "bind_mount" ||
+        effectiveInstallMethod == "noexec"
+    val isHeadlessHubGateway = (matchedGatewayStatus?.hubHeadless ?: gatewayStatus?.hubHeadless) == true
     val isGatewayBusy = isApplyingGateway || isWaitingGatewayReconnect || (gatewayStatus?.isInProgress == true)
     val shouldShowAgentFallback = !isGatewayBusy && (
         gatewayUnsupported ||
@@ -1032,7 +1037,9 @@ fun HostUpdatesSubpageContent(
                     }
                 }
 
-                if (shouldShowAgentFallback) {
+                val showAgentFallbackButton = onHandoffGatewayUpgradeToAgent != null && !isHostManualOnlyInstall && !isHeadlessHubGateway
+                val showCopyCmdFallbackButton = !isHostManualOnlyInstall
+                if (shouldShowAgentFallback && (showAgentFallbackButton || showCopyCmdFallbackButton)) {
                     val cmd = com.antigravity.mobile.data.service.GatewayVersionGuard.recommendedUpgradeCommand(
                         gatewayStatus = gatewayStatus,
                         isBeta = selectedGatewayChannel == "beta",
@@ -1042,7 +1049,7 @@ fun HostUpdatesSubpageContent(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (onHandoffGatewayUpgradeToAgent != null) {
+                        if (showAgentFallbackButton) {
                             Button(
                                 onClick = {
                                     if (effectiveTargetProfileId != null && effectiveTargetProfileId != gwStore?.activeProfileId) {
@@ -1058,7 +1065,7 @@ fun HostUpdatesSubpageContent(
                                         isBeta = selectedGatewayChannel == "beta",
                                         prefs = prefs
                                     )
-                                    onHandoffGatewayUpgradeToAgent(prompt)
+                                    onHandoffGatewayUpgradeToAgent?.invoke(prompt)
                                 },
                                 modifier = Modifier.fillMaxWidth().height(46.dp),
                                 shape = RoundedCornerShape(13.dp),
@@ -1071,31 +1078,33 @@ fun HostUpdatesSubpageContent(
                                 )
                             }
                         }
-                        OutlinedButton(
-                            onClick = {
-                                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("mgy update", cmd))
-                                copiedUpgradeCmd = true
-                                scope.launch {
-                                    delay(2000L)
-                                    copiedUpgradeCmd = false
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().height(42.dp),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(
-                                text = if (copiedUpgradeCmd) {
-                                    "已复制命令：%s".loc(cmd)
-                                } else {
-                                    "复制升级命令：%s".loc(cmd)
+                        if (showCopyCmdFallbackButton) {
+                            OutlinedButton(
+                                onClick = {
+                                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("mgy update", cmd))
+                                    copiedUpgradeCmd = true
+                                    scope.launch {
+                                        delay(2000L)
+                                        copiedUpgradeCmd = false
+                                    }
                                 },
-                                fontSize = 12.5.sp,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = colors.textSecondary
-                            )
+                                modifier = Modifier.fillMaxWidth().height(42.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = if (copiedUpgradeCmd) {
+                                        "已复制命令：%s".loc(cmd)
+                                    } else {
+                                        "复制升级命令：%s".loc(cmd)
+                                    },
+                                    fontSize = 12.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = colors.textSecondary
+                                )
+                            }
                         }
                     }
                 }

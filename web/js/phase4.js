@@ -796,12 +796,20 @@
                 ? `<button type="button" class="p3-mini-btn primary p4-host-action-btn" id="p4-gw-apply">${_esc(state.gwChannel === "beta" ? _t("升级并重启 mgy 网关 (Beta)") : _t("升级并重启 mgy 网关"))}</button>`
                 : `<div class="p4-warn-box">${_esc(g.cannotUpdateReason || _t("当前安装环境不支持一键覆盖，请在电脑端执行 mgy update 升级。"))}</div>`) : ""}
             `}
-            ${!busy && (state.gatewayUnsupported || !!state.gatewayErr || !!g?.checkError || (g?.updateAvailable && !g?.canSelfUpdate)) ? `
-              <div class="p4-host-fallback-actions">
-                <button type="button" class="p3-mini-btn primary p4-host-action-btn" id="p4-gw-agent">${_esc(_t("转发给 Agent 协助升级/排查"))}</button>
-                <button type="button" class="p3-mini-btn p4-host-secondary-btn" id="p4-gw-copy-cmd">${_esc(_t("复制升级命令"))}: <code>${_esc(recommendedGatewayCmd())}</code></button>
-              </div>
-            ` : ""}
+            ${(() => {
+              if (busy || !(state.gatewayUnsupported || !!state.gatewayErr || !!g?.checkError || (g?.updateAvailable && !g?.canSelfUpdate))) return "";
+              const method = String(g?.installMethod || "").toLowerCase();
+              const isHostManualOnly = method === "container" || method === "bind_mount" || method === "noexec";
+              const showAgentBtn = !isHostManualOnly && !g?.hubHeadless;
+              const showCopyBtn = !isHostManualOnly;
+              if (!showAgentBtn && !showCopyBtn) return "";
+              return `
+                <div class="p4-host-fallback-actions">
+                  ${showAgentBtn ? `<button type="button" class="p3-mini-btn primary p4-host-action-btn" id="p4-gw-agent">${_esc(_t("转发给 Agent 协助升级/排查"))}</button>` : ""}
+                  ${showCopyBtn ? `<button type="button" class="p3-mini-btn p4-host-secondary-btn" id="p4-gw-copy-cmd">${_esc(_t("复制升级命令"))}: <code>${_esc(recommendedGatewayCmd())}</code></button>` : ""}
+                </div>
+              `;
+            })()}
           </div>
 
           ${mdHtml}` : ""}`;

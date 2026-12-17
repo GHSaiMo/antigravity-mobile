@@ -10,11 +10,15 @@ public struct DesktopUpdateSheet: View {
     public let initialGatewayStatus: GatewaySelfUpdateStatus?
     public let onStatusUpdated: ((DesktopUpdateStatus?, GatewaySelfUpdateStatus?) -> Void)?
 
+    private enum PendingHostUpdateConfirm {
+        case desktop
+        case gateway
+    }
+
     @State private var status: DesktopUpdateStatus?
     @State private var changelogMarkdown: String = ""
     @State private var isLoading: Bool = true
     @State private var isApplyingDesktop: Bool = false
-    @State private var showConfirmDesktopApply: Bool = false
     @State private var desktopMessageText: String? = nil
     @State private var desktopErrorText: String? = nil
 
@@ -23,7 +27,7 @@ public struct DesktopUpdateSheet: View {
     @State private var loadedGatewayChannel: String?
     @State private var isApplyingGateway: Bool = false
     @State private var isWaitingGatewayReconnect: Bool = false
-    @State private var showConfirmGatewayApply: Bool = false
+    @State private var pendingConfirmApply: PendingHostUpdateConfirm? = nil
     @State private var gatewayMessageText: String? = nil
     @State private var gatewayErrorText: String? = nil
     @State private var gatewayUnsupported: Bool = false
@@ -265,6 +269,20 @@ public struct DesktopUpdateSheet: View {
             && !gatewayHasMatchedUpdate
     }
 
+    private var effectiveInstallMethod: String {
+        (matchedGatewayStatus?.installMethod ?? gatewayStatus?.installMethod ?? "").lowercased()
+    }
+
+    private var isHostManualOnlyInstall: Bool {
+        effectiveInstallMethod == "container"
+            || effectiveInstallMethod == "bind_mount"
+            || effectiveInstallMethod == "noexec"
+    }
+
+    private var isHeadlessHubGateway: Bool {
+        (matchedGatewayStatus?.hubHeadless ?? gatewayStatus?.hubHeadless) == true
+    }
+
     private var shouldShowAgentFallback: Bool {
         guard !isGatewayBusy else { return false }
         if gatewayUnsupported { return true }
@@ -273,6 +291,19 @@ public struct DesktopUpdateSheet: View {
         if gatewayHasMatchedUpdate && matchedGatewayStatus?.canSelfUpdate != true { return true }
         if isLegacyBetaChannelUnsupported { return true }
         return false
+    }
+
+    private var confirmApplyDialogTitle: String {
+        switch pendingConfirmApply {
+        case .desktop:
+            return isMultiGateway && !resolvedTargetHostName.isEmpty
+                ? String(localized: "确认更新并重启「\(resolvedTargetHostName)」的 Antigravity？")
+                : String(localized: "确认更新并重启电脑端 Antigravity？")
+        case .gateway, .none:
+            return isMultiGateway && !resolvedTargetHostName.isEmpty
+                ? String(localized: "确认更新并重启「\(resolvedTargetHostName)」的 mgy 网关？")
+                : String(localized: "确认更新并重启 mgy 网关？")
+        }
     }
 
     private var isGatewayBusy: Bool {
@@ -463,35 +494,47 @@ public struct DesktopUpdateSheet: View {
         .navigationTitle("宿主机更新")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(
-            isMultiGateway && !resolvedTargetHostName.isEmpty
-                ? String(localized: "确认更新并重启「\(resolvedTargetHostName)」的 Antigravity？")
-                : String(localized: "确认更新并重启电脑端 Antigravity？"),
-            isPresented: $showConfirmDesktopApply,
+            confirmApplyDialogTitle,
+            isPresented: Binding(
+                get: { pendingConfirmApply != nil },
+                set: { shown in
+                    if !shown { pendingConfirmApply = nil }
+                }
+            ),
             titleVisibility: .visible
         ) {
-            Button("确认更新并重启") {
-                Task { await triggerApplyDesktopUpdate() }
+            switch pendingConfirmApply {
+            case .desktop:
+                Button("确认更新并重启") {
+                    pendingConfirmApply = nil
+                    Task { await triggerApplyDesktopUpdate() }
+                }
+                Button("取消", role: .cancel) {
+                    pendingConfirmApply = nil
+                }
+            case .gateway:
+                Button("确认升级并重启") {
+                    pendingConfirmApply = nil
+                    Task { await triggerApplyGatewayUpdate() }
+                }
+                Button("取消", role: .cancel) {
+                    pendingConfirmApply = nil
+                }
+            case .none:
+                EmptyView()
             }
-            Button("取消", role: .cancel) {}
         } message: {
-            Text("电脑端将安装新版本并短暂停机重启，网关会自动重连。")
-        }
-        .confirmationDialog(
-            isMultiGateway && !resolvedTargetHostName.isEmpty
-                ? String(localized: "确认更新并重启「\(resolvedTargetHostName)」的 mgy 网关？")
-                : String(localized: "确认更新并重启 mgy 网关？"),
-            isPresented: $showConfirmGatewayApply,
-            titleVisibility: .visible
-        ) {
-            Button("确认升级并重启") {
-                Task { await triggerApplyGatewayUpdate() }
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            if isMultiGateway && !resolvedTargetHostName.isEmpty {
-                Text(String(localized: "「\(resolvedTargetHostName)」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。"))
-            } else {
-                Text("电脑端将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。")
+            switch pendingConfirmApply {
+            case .desktop:
+                Text("电脑端将安装新版本并短暂停机重启，网关会自动重连。")
+            case .gateway:
+                if isMultiGateway && !resolvedTargetHostName.isEmpty {
+                    Text(String(localized: "「\(resolvedTargetHostName)」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。"))
+                } else {
+                    Text("电脑端将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。")
+                }
+            case .none:
+                EmptyView()
             }
         }
         .task {
@@ -621,7 +664,7 @@ public struct DesktopUpdateSheet: View {
 
             if status?.hasUpdate == true {
                 Button {
-                    showConfirmDesktopApply = true
+                    pendingConfirmApply = .desktop
                 } label: {
                     HStack(spacing: 8) {
                         if isApplyingDesktop {
@@ -815,7 +858,7 @@ public struct DesktopUpdateSheet: View {
                 if gatewayHasMatchedUpdate && !isLoading && !isGatewayBusy {
                     if matchedGatewayStatus?.canSelfUpdate == true {
                         Button {
-                            showConfirmGatewayApply = true
+                            pendingConfirmApply = .gateway
                         } label: {
                             HStack(spacing: 8) {
                                 Text(selectedGatewayChannel == "beta"
@@ -842,53 +885,61 @@ public struct DesktopUpdateSheet: View {
                 }
             }
 
-            if shouldShowAgentFallback {
-                let cmd = versionGuard.recommendedUpgradeCommand(
-                    gatewayStatus: gatewayStatus,
-                    isBeta: selectedGatewayChannel == "beta"
-                )
-                VStack(spacing: 8) {
-                    Button {
-                        handoffGatewayUpgradeToAgent()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "arrow.turn.up.right")
-                                .flipsForRightToLeftLayoutDirection(true)
-                                .font(.system(size: 14, weight: .semibold))
-                            Text(String(localized: "转发给 Agent 协助升级/排查"))
-                                .font(.system(size: 15, weight: .semibold))
+            if shouldShowAgentFallback && (!isHostManualOnlyInstall || !isHeadlessHubGateway) {
+                let showAgentButton = !isHostManualOnlyInstall && !isHeadlessHubGateway
+                let showCopyCommandButton = !isHostManualOnlyInstall
+                if showAgentButton || showCopyCommandButton {
+                    let cmd = versionGuard.recommendedUpgradeCommand(
+                        gatewayStatus: gatewayStatus,
+                        isBeta: selectedGatewayChannel == "beta"
+                    )
+                    VStack(spacing: 8) {
+                        if showAgentButton {
+                            Button {
+                                handoffGatewayUpgradeToAgent()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.turn.up.right")
+                                        .flipsForRightToLeftLayoutDirection(true)
+                                        .font(.system(size: 14, weight: .semibold))
+                                    Text(String(localized: "转发给 Agent 协助升级/排查"))
+                                        .font(.system(size: 15, weight: .semibold))
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 5)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                            .tint(.indigo)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .tint(.indigo)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-                    Button {
-                        UIPasteboard.general.string = cmd
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        copiedUpgradeCommand = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                            copiedUpgradeCommand = false
+                        if showCopyCommandButton {
+                            Button {
+                                UIPasteboard.general.string = cmd
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                copiedUpgradeCommand = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                                    copiedUpgradeCommand = false
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: copiedUpgradeCommand ? "checkmark" : "doc.on.doc")
+                                        .font(.system(size: 12.5, weight: .medium))
+                                    Text(copiedUpgradeCommand ? String(localized: "已复制命令：\(cmd)") : String(localized: "复制升级命令：\(cmd)"))
+                                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 3)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.regular)
+                            .tint(.secondary)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: copiedUpgradeCommand ? "checkmark" : "doc.on.doc")
-                                .font(.system(size: 12.5, weight: .medium))
-                            Text(copiedUpgradeCommand ? String(localized: "已复制命令：\(cmd)") : String(localized: "复制升级命令：\(cmd)"))
-                                .font(.system(size: 13, weight: .medium, design: .monospaced))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 3)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-                    .tint(.secondary)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }
         }

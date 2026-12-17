@@ -449,3 +449,39 @@ func TestGatewaySelfUpdate_BetaChannelAndInstallMethod(t *testing.T) {
 		t.Fatalf("expected gateway_version=1.3.3 and non-empty gateway_arch, got %+v", gwStatus)
 	}
 }
+
+func TestGatewaySelfUpdate_HubHeadlessAndContainer(t *testing.T) {
+	p := &Proxy{}
+	p.SetGatewayVersion("1.3.6")
+	p.SetUpstreamLaunchConfig(UpstreamLaunchConfig{Headless: true})
+	p.selfUpdateCapFn = func(string) updater.SelfUpdateCapability {
+		return updater.SelfUpdateCapability{
+			CanUpdate:     false,
+			InstallMethod: "container",
+			Reason:        "Running inside a container. Update the container image and restart.",
+		}
+	}
+	p.selfUpdateCheckFn = func(context.Context, string, bool) (string, error) {
+		return "v1.3.7", nil
+	}
+
+	rec := httptest.NewRecorder()
+	p.HandleGatewaySelfUpdate(rec, httptest.NewRequest(http.MethodGet, "/gateway/self/update", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	var st GatewaySelfUpdateStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if !st.HubHeadless || st.CanSelfUpdate || st.InstallMethod != "container" || !st.UpdateAvailable {
+		t.Fatalf("unexpected headless container status: %+v", st)
+	}
+
+	// POST /gateway/self/update/apply must fail closed with clear container guidance (400).
+	recApply := httptest.NewRecorder()
+	p.HandleGatewaySelfUpdate(recApply, httptest.NewRequest(http.MethodPost, "/gateway/self/update/apply", strings.NewReader(`{"confirm":true}`)))
+	if recApply.Code != http.StatusBadRequest || !strings.Contains(recApply.Body.String(), "container") {
+		t.Fatalf("expected 400 with container guidance, got %d %s", recApply.Code, recApply.Body.String())
+	}
+}

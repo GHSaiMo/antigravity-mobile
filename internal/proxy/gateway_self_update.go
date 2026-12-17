@@ -24,7 +24,8 @@ type GatewaySelfUpdateStatus struct {
 	LatestVersion      string `json:"latestVersion,omitempty"`
 	Tag                string `json:"tag,omitempty"`
 	Channel            string `json:"channel,omitempty"`       // "stable" | "beta"
-	InstallMethod      string `json:"installMethod,omitempty"` // "standalone" | "homebrew" | "winget" | "dev" | "go_run" | "readonly" | "policy" | "unsupported"
+	InstallMethod      string `json:"installMethod,omitempty"` // "standalone" | "homebrew" | "winget" | "container" | "bind_mount" | "noexec" | "dev" | "go_run" | "readonly" | "policy" | "unsupported"
+	HubHeadless        bool   `json:"hubHeadless,omitempty"`
 	UpdateAvailable    bool   `json:"updateAvailable"`
 	CanSelfUpdate      bool   `json:"canSelfUpdate"`
 	CannotUpdateReason string `json:"cannotUpdateReason,omitempty"`
@@ -490,6 +491,10 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 		)
 	}
 
+	p.upstreamLaunch.mu.Lock()
+	hubHeadless := p.upstreamLaunch.cfg.Headless
+	p.upstreamLaunch.mu.Unlock()
+
 	resp := GatewaySelfUpdateStatus{
 		OK:                 true,
 		CurrentVersion:     curVer,
@@ -497,6 +502,7 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 		Tag:                latestTag,
 		Channel:            channel,
 		InstallMethod:      installMethod,
+		HubHeadless:        hubHeadless,
 		UpdateAvailable:    updateAvailable,
 		CanSelfUpdate:      capInfo.CanUpdate,
 		CannotUpdateReason: capInfo.Reason,

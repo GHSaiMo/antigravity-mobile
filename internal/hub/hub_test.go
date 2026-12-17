@@ -2643,3 +2643,73 @@ func TestAggregatedStatusPropagatesRemoteCloudConversations(t *testing.T) {
 		t.Fatalf("expected filtered m2 cloud_conversations=false, got %+v", st3)
 	}
 }
+
+func TestHub_SelfUpdateRoutesStayPinnedLocallyOnHeadlessHub(t *testing.T) {
+	tmp := t.TempDir()
+	var remoteSelfHits atomic.Int32
+	remoteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/healthz":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"ok","version":"1.3.6"}`))
+		case "/readyz":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"ready"}`))
+		case "/gateway/self/update", "/gateway/self/update/apply":
+			remoteSelfHits.Add(1)
+			http.Error(w, "remote node must not receive Hub /gateway/self/* requests", http.StatusTeapot)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer remoteSrv.Close()
+
+	var localGetHits, localApplyHits atomic.Int32
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("GET /gateway/self/update", func(w http.ResponseWriter, r *http.Request) {
+		localGetHits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"currentVersion":"1.3.6","latestVersion":"1.3.7","updateAvailable":true,"canSelfUpdate":false,"installMethod":"container","hubHeadless":true,"state":"idle"}`))
+	})
+	localMux.HandleFunc("POST /gateway/self/update/apply", func(w http.ResponseWriter, r *http.Request) {
+		localApplyHits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"Running inside a container."}`))
+	})
+
+	h, err := NewHub(Options{
+		HubID:            "hub-nas-selfupdate",
+		HubName:          "SynologyNAS",
+		Headless:         true,
+		DataDir:          tmp,
+		StaticNodes:      []string{"mac=" + remoteSrv.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: false},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+	handler := withTestHubAuth(h.WrapHandler(localMux))
+
+	// Even with an explicit remote filter active, /gateway/self/* MUST stay pinned to the local Hub.
+	h.store.SetActiveFilter("mac")
+
+	recGet := httptest.NewRecorder()
+	handler.ServeHTTP(recGet, httptest.NewRequest(http.MethodGet, "/gateway/self/update", nil))
+	if recGet.Code != http.StatusOK || !strings.Contains(recGet.Body.String(), `"hubHeadless":true`) {
+		t.Fatalf("GET /gateway/self/update = %d %s", recGet.Code, recGet.Body.String())
+	}
+
+	recApply := httptest.NewRecorder()
+	handler.ServeHTTP(recApply, httptest.NewRequest(http.MethodPost, "/gateway/self/update/apply", strings.NewReader(`{"confirm":true}`)))
+	if recApply.Code != http.StatusBadRequest || !strings.Contains(recApply.Body.String(), "container") {
+		t.Fatalf("POST /gateway/self/update/apply = %d %s", recApply.Code, recApply.Body.String())
+	}
+
+	if localGetHits.Load() != 1 || localApplyHits.Load() != 1 || remoteSelfHits.Load() != 0 {
+		t.Fatalf("expected local=(1,1) remote=0, got local=(%d,%d) remote=%d",
+			localGetHits.Load(), localApplyHits.Load(), remoteSelfHits.Load())
+	}
+}

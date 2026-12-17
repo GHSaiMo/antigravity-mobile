@@ -419,6 +419,7 @@ data class GatewaySelfUpdateStatus(
     val tag: String? = null,
     val channel: String? = null,
     val installMethod: String? = null,
+    val hubHeadless: Boolean = false,
     val updateAvailable: Boolean = false,
     val canSelfUpdate: Boolean = false,
     val cannotUpdateReason: String? = null,

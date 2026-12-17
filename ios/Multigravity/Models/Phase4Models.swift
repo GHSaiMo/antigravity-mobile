@@ -370,6 +370,7 @@ public struct GatewaySelfUpdateStatus: Codable, Hashable, Sendable {
     public let tag: String?
     public let channel: String?
     public let installMethod: String?
+    public let hubHeadless: Bool?
     public let updateAvailable: Bool?
     public let canSelfUpdate: Bool?
     public let cannotUpdateReason: String?

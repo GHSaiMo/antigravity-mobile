@@ -196,7 +196,7 @@ type SelfUpdateCapability struct {
 	Reason        string
 	TargetPath    string
 	Dir           string
-	InstallMethod string // "standalone" | "homebrew" | "winget" | "dev" | "go_run" | "readonly" | "unsupported"
+	InstallMethod string // "standalone" | "homebrew" | "winget" | "container" | "bind_mount" | "noexec" | "dev" | "go_run" | "readonly" | "unsupported"
 }
 
 // InspectSelfUpdateCapability checks platform support, binary path, and directory writability
@@ -337,6 +337,88 @@ func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang
 			"Керується WinGet. Запустіть `winget upgrade GHSaiMo.Multigravity` на комп'ютері для оновлення.",
 			"מנוהל על ידי WinGet. הריצו `winget upgrade GHSaiMo.Multigravity` במחשב כדי לשדרג.",
 			"Diurus oleh WinGet. Jalankan `winget upgrade GHSaiMo.Multigravity` di komputer anda untuk menaik taraf.",
+		)
+		return cap
+	}
+	if (strings.TrimSpace(targetPathOverride) == "" || forceContainerCheckForTest) && !allowContainerSelfUpdate() && containerEnvDetector() {
+		cap.CanUpdate = false
+		cap.InstallMethod = "container"
+		cap.Reason = i18n.T20For(l,
+			"当前运行在容器环境中，不支持应用内覆盖更新。请更新容器镜像或替换宿主机挂载的 mgy 二进制后重启容器。",
+			"目前執行於容器環境中，不支援應用程式內覆寫更新。請更新容器映像或替換主機掛載的 mgy 執行檔後重新啟動容器。",
+			"Running inside a container. Update the container image or replace the host-mounted mgy binary and restart the container.",
+			"コンテナ環境で実行中のためアプリ内更新には対応していません。コンテナイメージを更新するか、ホスト側でマウントした mgy バイナリを置き換えてコンテナを再起動してください。",
+			"Kapsayıcı ortamında çalışıyor. Yükseltmek için kapsayıcı görüntüsünü güncelleyin veya ana bilgisayarda bağlı mgy ikili dosyasını değiştirip kapsayıcıyı yeniden başlatın.",
+			"Đang chạy trong môi trường container. Hãy cập nhật image container hoặc thay thế tệp thực thi mgy được mount trên máy chủ rồi khởi động lại container.",
+			"컨테이너 환경에서 실행 중이어서 앱 내 덮어쓰기 업데이트를 지원하지 않아요. 컨테이너 이미지를 업데이트하거나 호스트에 마운트된 mgy 바이너리를 교체한 뒤 컨테이너를 재시작해 주세요.",
+			"Executando em um contêiner. Atualize a imagem do contêiner ou substitua o binário mgy montado no host e reinicie o contêiner.",
+			"Запущено внутри контейнера. Обновите образ контейнера или замените смонтированный на хосте бинарный файл mgy и перезапустите контейнер.",
+			"Ejecutándose dentro de un contenedor. Actualiza la imagen del contenedor o reemplaza el binario mgy montado en el host y reinicia el contenedor.",
+			"Läuft in einer Container-Umgebung. Aktualisiere das Container-Image oder ersetze die auf dem Host eingebundene mgy-Binärdatei und starte den Container neu.",
+			"Exécuté dans un conteneur. Mettez à jour l'image du conteneur ou remplacez le binaire mgy monté depuis l'hôte, puis redémarrez le conteneur.",
+			"Berjalan di dalam kontainer. Perbarui image kontainer atau ganti file biner mgy yang di-mount dari host lalu mulai ulang kontainer.",
+			"กำลังทำงานภายในคอนเทนเนอร์ โปรดอัปเดตอิมเมจคอนเทนเนอร์หรือแทนที่ไฟล์ไบนารี mgy ที่เมานต์จากโฮสต์แล้วรีสตาร์ทคอนเทนเนอร์",
+			"In esecuzione in un container. Aggiorna l'immagine del container o sostituisci il binario mgy montato dall'host e riavvia il container.",
+			"Działa w kontenerze. Zaktualizuj obraz kontenera lub podmień plik binarny mgy zamontowany z hosta i uruchom ponownie kontener.",
+			"يعمل داخل حاوية. يرجى تحديث صورة الحاوية أو استبدال ملف mgy التنفيذي المثبّت من المضيف ثم إعادة تشغيل الحاوية.",
+			"Запущено всередині контейнера. Оновіть образ контейнера або замініть змонтований на хості бінарний файл mgy та перезапустіть контейнер.",
+			"פועל בתוך מכולה (Container). יש לעדכן את תמונת המכולה או להחליף את קובץ mgy המחובר מהמארח ולהפעיל מחדש את המכולה.",
+			"Berjalan di dalam bekas (container). Sila kemas kini imej bekas atau gantikan binari mgy yang dilekapkan dari hos dan mulakan semula bekas.",
+		)
+		return cap
+	}
+	if mi := inspectLinuxMountInfo(mountInfoReader(), targetPath, targetDir); mi.SingleFileBindMount {
+		cap.CanUpdate = false
+		cap.InstallMethod = "bind_mount"
+		cap.Reason = i18n.Sprintf20For(l,
+			"程序文件 %s 为独立挂载点，无法原地替换。请在宿主机替换对应源文件并重启网关。",
+			"程式檔案 %s 為獨立掛載點，無法原地替換。請在主機替換對應來源檔案並重新啟動閘道。",
+			"Binary %s is a single-file mount point and cannot be replaced in place. Replace the source file on the host and restart the gateway.",
+			"実行ファイル %s は単一ファイルのマウントポイントのため上書き置換できません。ホスト側の元ファイルを置き換えてゲートウェイを再起動してください。",
+			"%s ikili dosyası tek dosyalı bir bağlama noktası olduğundan yerinde değiştirilemez. Ana bilgisayardaki kaynak dosyayı değiştirip ağ geçidini yeniden başlatın.",
+			"Tệp thực thi %s là điểm mount đơn lẻ nên không thể thay thế trực tiếp. Hãy thay tệp nguồn trên máy chủ và khởi động lại gateway.",
+			"실행 파일 %s이(가) 단일 파일 마운트 지점이어서 제자리 교체할 수 없어요. 호스트의 원본 파일을 교체한 뒤 게이트웨이를 재시작해 주세요.",
+			"O binário %s é um ponto de montagem de arquivo único e não pode ser substituído no local. Substitua o arquivo de origem no host e reinicie o gateway.",
+			"Бинарный файл %s смонтирован отдельно и не может быть заменён на месте. Замените исходный файл на хосте и перезапустите шлюз.",
+			"El binario %s es un punto de montaje de archivo único y no se puede reemplazar in situ. Reemplaza el archivo original en el host y reinicia el gateway.",
+			"Die Binärdatei %s ist ein Einzeldatei-Einhängepunkt und kann nicht direkt ersetzt werden. Ersetze die Quelldatei auf dem Host und starte das Gateway neu.",
+			"Le binaire %s est un point de montage de fichier unique et ne peut pas être remplacé sur place. Remplacez le fichier source sur l'hôte et redémarrez la passerelle.",
+			"File biner %s adalah mount point satu file dan tidak dapat diganti di tempat. Ganti file sumber di host lalu mulai ulang gateway.",
+			"ไฟล์ไบนารี %s เป็นจุดเมานต์แบบไฟล์เดี่ยว จึงไม่สามารถแทนที่ได้โดยตรง โปรดแทนที่ไฟล์ต้นฉบับบนโฮสต์แล้วรีสตาร์ทเกตเวย์",
+			"Il binario %s è un punto di montaggio singolo e non può essere sostituito sul posto. Sostituisci il file sorgente sull'host e riavvia il gateway.",
+			"Plik binarny %s jest punktem montowania pojedynczego pliku i nie można go podmienić na miejscu. Podmień plik źródłowy na hoście i uruchom ponownie bramę.",
+			"الملف التنفيذي %s هو نقطة تثبيت لملف واحد ولا يمكن استبداله في مكانه. استبدل الملف المصدر على المضيف ثم أعد تشغيل البوابة.",
+			"Бінарний файл %s є точкою монтування одного файлу і не може бути замінений на місці. Замініть вихідний файл на хості та перезапустіть шлюз.",
+			"הקובץ הבינארי %s הוא נקודת עיגון של קובץ יחיד ולא ניתן להחליפו במקום. יש להחליף את קובץ המקור במארח ולהפעיל מחדש את השער.",
+			"Binari %s ialah titik lekap fail tunggal dan tidak boleh digantikan secara langsung. Gantikan fail sumber pada hos dan mulakan semula get laluan.",
+			targetPath,
+		)
+		return cap
+	} else if mi.NoExec {
+		cap.CanUpdate = false
+		cap.InstallMethod = "noexec"
+		cap.Reason = i18n.Sprintf20For(l,
+			"目录 %s 所在挂载点禁止执行程序（noexec），无法自动校验更新。请将 mgy 移至可执行目录或在宿主机手动更新。",
+			"目錄 %s 所在掛載點禁止執行程式（noexec），無法自動驗證更新。請將 mgy 移至可執行目錄或在主機手動更新。",
+			"Directory %s is on a noexec mount and cannot verify binaries automatically. Move mgy to an executable mount or update manually on the host.",
+			"ディレクトリ %s は noexec マウント上のため自動検証できません。実行可能な場所へ移動するかホスト側で手動更新してください。",
+			"%s dizini noexec bağlama noktasında olduğundan otomatik doğrulama yapılamıyor. mgy dosyasını çalıştırılabilir bir dizine taşıyın veya ana bilgisayarda elle güncelleyin.",
+			"Thư mục %s nằm trên phân vùng noexec nên không thể tự xác minh tệp thực thi. Hãy chuyển mgy sang thư mục cho phép thực thi hoặc cập nhật thủ công trên máy chủ.",
+			"%s 디렉터리가 noexec 마운트에 있어 자동 검증을 할 수 없어요. mgy를 실행 가능한 디렉터리로 옮기거나 호스트에서 수동 업데이트해 주세요.",
+			"O diretório %s está em uma montagem noexec e não permite verificação automática. Mova o mgy para um diretório executável ou atualize manualmente no host.",
+			"Каталог %s находится в разделе с опцией noexec, автоматическая проверка невозможна. Переместите mgy в исполняемый каталог или обновите вручную на хосте.",
+			"El directorio %s está montado con noexec y no puede verificar binarios automáticamente. Mueve mgy a un directorio ejecutable o actualiza manualmente en el host.",
+			"Das Verzeichnis %s liegt auf einem noexec-Mount und kann Binärdateien nicht automatisch prüfen. Verschiebe mgy in ein ausführbares Verzeichnis oder aktualisiere manuell auf dem Host.",
+			"Le répertoire %s se trouve sur un montage noexec et ne peut pas vérifier le binaire automatiquement. Déplacez mgy vers un répertoire exécutable ou mettez à jour manuellement sur l'hôte.",
+			"Direktori %s berada di mount noexec sehingga tidak dapat memverifikasi biner secara otomatis. Pindahkan mgy ke direktori yang dapat dieksekusi atau perbarui secara manual di host.",
+			"โฟลเดอร์ %s อยู่บนเมานต์แบบ noexec จึงไม่สามารถตรวจสอบไบนารีอัตโนมัติได้ โปรดย้าย mgy ไปยังโฟลเดอร์ที่รันโปรแกรมได้หรืออัปเดตด้วยตนเองบนโฮสต์",
+			"La directory %s si trova su un mount noexec e non consente la verifica automatica. Sposta mgy in una directory eseguibile o aggiorna manualmente sull'host.",
+			"Katalog %s znajduje się w punkcie montowania noexec i uniemożliwia automatyczną weryfikację. Przenieś mgy do katalogu wykonywalnego lub zaktualizuj ręcznie na hoście.",
+			"يقع المجلد %s على نقطة تثبيت noexec ولا يمكن التحقق التلقائي من الملف التنفيذي. انقل mgy إلى مجلد قابل للتنفيذ أو حدّث يدوياً على المضيف.",
+			"Каталог %s розташований на розділі noexec, тому автоматична перевірка неможлива. Перемістіть mgy у виконуваний каталог або оновіть вручну на хості.",
+			"התיקייה %s נמצאת בעיגון noexec ולא ניתן לאמת קבצים אוטומטית. יש להעביר את mgy לתיקייה הניתנת להרצה או לעדכן ידנית במארח.",
+			"Direktori %s berada pada lekap noexec dan tidak dapat mengesahkan binari secara automatik. Alihkan mgy ke direktori boleh laksana atau kemas kini secara manual pada hos.",
+			targetDir,
 		)
 		return cap
 	}
@@ -1191,6 +1273,9 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 			if !o.SkipVerifyExec {
 				if err := verifyBinaryExecutableForOS(ctx, stagedPath, o.GOOS); err != nil {
 					_ = os.Remove(stagedPath)
+					if isFatalVerifyExecError(err) {
+						return nil, err
+					}
 					fmt.Fprintf(o.Out, i18n.T20For(l,
 						"⚠️  新版本二进制自检失败 (%v)，切换备用源...\n",
 						"⚠️  新版本執行檔自我檢查失敗 (%v)，切換備用來源...\n",
