@@ -1,0 +1,893 @@
+import SwiftUI
+import UIKit
+
+// MARK: - 二级子页：推理通道与自有 API Key 配置
+
+struct AIAssistEngineSettingsView: View {
+    var target: AIAssistChannelTarget = .assist
+
+    @State private var manager = AIAssistManager.shared
+    @State private var settings = AppSettings.shared
+
+    @State private var followPrimaryChannel: Bool = false
+    @State private var selectedEngineMode: AIAssistEngineMode = .openai
+    @State private var draftApiKey: String = ""
+    @State private var draftBaseURL: String = ""
+    @State private var draftModel: String = ""
+    @State private var revealApiKey: Bool = false
+    @State private var showRemoteModelSheet: Bool = false
+
+    private var isTranslationTarget: Bool {
+        target == .translation
+    }
+
+    private var activeProviderSpec: AIAssistProviderSpec? {
+        manager.providerSpec(for: selectedEngineMode)
+    }
+
+    private var effectiveUsesBaseURL: Bool {
+        activeProviderSpec?.effectiveUsesBaseUrl ?? !selectedEngineMode.isFreeMachine
+    }
+
+    private var effectiveUsesModel: Bool {
+        activeProviderSpec?.effectiveUsesModel ?? !selectedEngineMode.isTranslationOnly
+    }
+
+    private var effectiveAcceptsApiKey: Bool {
+        activeProviderSpec?.effectiveAcceptsApiKey ?? !selectedEngineMode.isFreeMachine
+    }
+
+    private var effectiveRequiresApiKey: Bool {
+        activeProviderSpec?.effectiveRequiresApiKey ?? (effectiveAcceptsApiKey && selectedEngineMode != .deeplx && selectedEngineMode != .libretranslate)
+    }
+
+    private var isTranslationOnlySpec: Bool {
+        activeProviderSpec?.isTranslationOnly ?? selectedEngineMode.isTranslationOnly
+    }
+
+    private var hasFormFields: Bool {
+        effectiveUsesBaseURL || effectiveUsesModel || effectiveAcceptsApiKey
+    }
+
+    private var gatewayEndpointPresets: [AIAssistEndpointPreset] {
+        guard effectiveUsesBaseURL else { return [] }
+        return activeProviderSpec?.endpointPresets ?? []
+    }
+
+    private var modelQuickPresets: [String] {
+        guard effectiveUsesModel else { return [] }
+        return activeProviderSpec?.recommendedModels ?? []
+    }
+
+    private var currentSlotKey: String {
+        manager.originSlotKey(mode: selectedEngineMode, baseURL: draftBaseURL)
+    }
+
+    private var currentSlotSavedMaskedKey: String? {
+        manager.savedMaskedKey(for: selectedEngineMode, baseURL: draftBaseURL, target: target)
+    }
+
+    private var hasCachedRemoteModelsForCurrentSlot: Bool {
+        !manager.remoteModels.isEmpty && manager.remoteModelsSlotKey == currentSlotKey
+    }
+
+    private func localizedProviderTitle(for spec: AIAssistProviderSpec) -> String {
+        switch spec.id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "builtin":
+            return AIAssistEngineMode.builtin.displayTitle
+        case "gemini", "google":
+            return AIAssistEngineMode.gemini.displayTitle
+        case "openai", "openai-compatible", "compatible":
+            return AIAssistEngineMode.openai.displayTitle
+        case "anthropic", "claude":
+            return AIAssistEngineMode.anthropic.displayTitle
+        default:
+            return spec.name.isEmpty ? spec.id : spec.name
+        }
+    }
+
+    private func providerMenuTitle(for spec: AIAssistProviderSpec) -> String {
+        let base = localizedProviderTitle(for: spec)
+        guard spec.isTranslationOnly else { return base }
+        let tag = spec.effectiveAcceptsApiKey
+            ? String(localized: "机器翻译")
+            : String(localized: "免费免密钥")
+        return "\(base) · \(tag)"
+    }
+
+    private var providerNoticeBanner: (text: String, color: Color)? {
+        guard !followPrimaryChannel else { return nil }
+        let serverNotice = (activeProviderSpec?.notice ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if selectedEngineMode == .builtin {
+            let text = serverNotice.isEmpty
+                ? String(localized: "说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。")
+                : serverNotice
+            return (text, .orange)
+        }
+        let deeplHint = selectedEngineMode == .deepl
+            ? String(localized: "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。")
+            : ""
+        let combined = [serverNotice, deeplHint].filter { !$0.isEmpty }.joined(separator: " ")
+        guard !combined.isEmpty else { return nil }
+        return (combined, serverNotice.isEmpty ? .indigo : .orange)
+    }
+
+    private var selectedProviderTitle: String {
+        if isTranslationTarget && followPrimaryChannel {
+            return String(localized: "跟随智能辅助引擎")
+        }
+        if let spec = activeProviderSpec {
+            return localizedProviderTitle(for: spec)
+        }
+        return selectedEngineMode.displayTitle
+    }
+
+    private var activeEffectiveModelText: String {
+        isTranslationTarget ? manager.translateEngineActiveDisplayText : manager.engineSummaryLabel
+    }
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text(String(localized: "引擎来源")),
+                footer: Text(engineFooterText)
+            ) {
+                HStack(spacing: 8) {
+                    Text(String(localized: "服务商"))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    Menu {
+                        if isTranslationTarget {
+                            let inheritTitle = String(localized: "跟随智能辅助引擎")
+                            Button {
+                                selectFollowPrimary()
+                            } label: {
+                                if followPrimaryChannel {
+                                    Label(inheritTitle, systemImage: "checkmark")
+                                } else {
+                                    Text(inheritTitle)
+                                }
+                            }
+                        }
+                        ForEach(manager.availableProviders(for: target)) { spec in
+                            let mode = AIAssistEngineMode.from(spec.id)
+                            let title = providerMenuTitle(for: spec)
+                            Button {
+                                selectEngineMode(mode)
+                            } label: {
+                                if !followPrimaryChannel && selectedEngineMode == mode {
+                                    Label(title, systemImage: "checkmark")
+                                } else {
+                                    Text(title)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(selectedProviderTitle)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(.secondary.opacity(0.75))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .disabled(settings.isDemoMode)
+                }
+
+                HStack(spacing: 8) {
+                    Text(String(localized: "当前生效模型"))
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    Text(activeEffectiveModelText)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                        .multilineTextAlignment(.trailing)
+                }
+
+                if isTranslationTarget && followPrimaryChannel {
+                    let isPrimaryReady = manager.isAvailable
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: isPrimaryReady ? "link.circle.fill" : "exclamationmark.circle.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(isPrimaryReady ? .indigo : .orange)
+                            .padding(.top, 1)
+                        Text(
+                            isPrimaryReady
+                                ? String(localized: "当前翻译跟随「智能辅助」主引擎运行，无需重复填写 API Key。")
+                                : String(localized: "当前翻译跟随「智能辅助」主引擎，但主引擎尚未配置。您可以直接前往配置主引擎，或在上方选择独立翻译服务商。")
+                        )
+                        .font(.system(size: 12.5))
+                        .foregroundColor(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background((isPrimaryReady ? Color.indigo : Color.orange).opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke((isPrimaryReady ? Color.indigo : Color.orange).opacity(0.32), lineWidth: 0.7)
+                    )
+                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+
+                    if !manager.prefs.translateFollowsPrimary {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            Task {
+                                await manager.updateCustomEngine(
+                                    target: .translation,
+                                    followPrimary: true,
+                                    mode: .builtin,
+                                    baseURL: "",
+                                    model: "",
+                                    newApiKey: nil,
+                                    testConnection: false
+                                )
+                            }
+                        } label: {
+                            Text(String(localized: "保存为跟随智能辅助引擎"))
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.indigo)
+                        .disabled(settings.isDemoMode)
+                    }
+
+                    if !manager.isAvailable {
+                        NavigationLink {
+                            AIAssistEngineSettingsView(target: .assist)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                Text(String(localized: "前往配置智能辅助主引擎"))
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.84)
+                            }
+                            .foregroundColor(.indigo)
+                        }
+                        .disabled(settings.isDemoMode)
+                    }
+                }
+
+                if let notice = providerNoticeBanner {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "info.circle.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(notice.color)
+                            .padding(.top, 1)
+                        Text(notice.text)
+                            .font(.system(size: 12.5))
+                            .foregroundColor(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(notice.color.opacity(0.11), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(notice.color.opacity(0.35), lineWidth: 0.7)
+                    )
+                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                }
+
+                if !followPrimaryChannel && selectedEngineMode == .builtin && (isTranslationTarget ? (manager.prefs.translateFollowsPrimary || manager.prefs.resolvedTranslateEngineMode != .builtin) : (manager.prefs.resolvedEngineMode != .builtin)) {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task {
+                            await manager.updateCustomEngine(
+                                target: target,
+                                followPrimary: false,
+                                mode: .builtin,
+                                baseURL: "",
+                                model: "",
+                                newApiKey: nil,
+                                testConnection: false
+                            )
+                        }
+                    } label: {
+                        Text(String(localized: "切换为 Antigravity 内置通道"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.indigo)
+                    .disabled(settings.isDemoMode)
+                }
+            }
+
+            if !followPrimaryChannel && selectedEngineMode != .builtin {
+                if !gatewayEndpointPresets.isEmpty {
+                    Section(header: Text(String(localized: "网关下发的服务商预设"))) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(gatewayEndpointPresets) { preset in
+                                    let isSelected = draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                        == preset.baseUrl.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        let slotSaved = manager.savedSlotProfile(
+                                            for: selectedEngineMode,
+                                            baseURL: preset.baseUrl,
+                                            target: target
+                                        )
+                                        let savedURL = (slotSaved?.baseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                        let savedModel = (slotSaved?.model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                        draftBaseURL = savedURL.isEmpty ? preset.baseUrl : savedURL
+                                        draftModel = savedModel.isEmpty ? preset.defaultModel : savedModel
+                                        draftApiKey = ""
+                                        manager.clearTestFeedback()
+                                        manager.clearRemoteModels()
+                                    } label: {
+                                        Text(preset.label)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(isSelected ? .white : .indigo)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(
+                                                Capsule()
+                                                    .fill(isSelected ? Color.indigo : Color.indigo.opacity(0.12))
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                }
+
+                if hasFormFields {
+                    Section(header: Text(String(localized: "凭据与接口"))) {
+                        if effectiveAcceptsApiKey {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    Text(
+                                        isTranslationOnlySpec
+                                            ? "API Key · \(effectiveRequiresApiKey ? String(localized: "必填") : String(localized: "选填"))"
+                                            : "API Key"
+                                    )
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .fixedSize()
+                                    Spacer(minLength: 6)
+                                    if let masked = currentSlotSavedMaskedKey, draftApiKey.isEmpty {
+                                        HStack(spacing: 6) {
+                                            Text(String(localized: "已保存 \(masked)"))
+                                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                                .foregroundColor(.green)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                            Button(String(localized: "清除")) {
+                                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                                Task {
+                                                    await manager.updateCustomEngine(
+                                                        target: target,
+                                                        followPrimary: false,
+                                                        mode: selectedEngineMode,
+                                                        baseURL: draftBaseURL,
+                                                        model: draftModel,
+                                                        newApiKey: "",
+                                                        testConnection: false
+                                                    )
+                                                }
+                                            }
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(.red)
+                                            .fixedSize()
+                                            .buttonStyle(.plain)
+                                        }
+                                    } else if draftApiKey.isEmpty {
+                                        Text(effectiveRequiresApiKey ? String(localized: "本域未保存") : String(localized: "选填"))
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundColor(.secondary)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.85)
+                                    }
+                                }
+
+                                HStack(spacing: 8) {
+                                    Group {
+                                        if revealApiKey {
+                                            TextField(apiKeyPlaceholder, text: $draftApiKey)
+                                        } else {
+                                            SecureField(apiKeyPlaceholder, text: $draftApiKey)
+                                        }
+                                    }
+                                    .font(.system(size: 14, design: .monospaced))
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .onChange(of: draftApiKey) { _, _ in
+                                        manager.clearTestFeedback()
+                                    }
+
+                                    if !draftApiKey.isEmpty {
+                                        Button {
+                                            draftApiKey = ""
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .foregroundColor(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+
+                                    Button {
+                                        revealApiKey.toggle()
+                                    } label: {
+                                        Image(systemName: revealApiKey ? "eye.slash" : "eye")
+                                            .font(.system(size: 14))
+                                            .foregroundColor(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+
+                        if effectiveUsesBaseURL {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(baseURLFieldTitle)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                TextField(baseURLPlaceholder, text: $draftBaseURL)
+                                    .font(.system(size: 13.5, design: .monospaced))
+                                    .keyboardType(.URL)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .onChange(of: draftBaseURL) { _, _ in
+                                        manager.clearTestFeedback()
+                                        if manager.remoteModelsSlotKey != currentSlotKey {
+                                            manager.clearRemoteModels()
+                                        }
+                                    }
+                            }
+                            .padding(.vertical, 2)
+                        }
+
+                        if effectiveUsesModel {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    Text(String(localized: "模型 ID"))
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                        .fixedSize()
+                                    Spacer(minLength: 6)
+                                    if activeProviderSpec?.supportsModelFetch ?? true {
+                                        Button {
+                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                            if hasCachedRemoteModelsForCurrentSlot {
+                                                showRemoteModelSheet = true
+                                            } else {
+                                                Task {
+                                                    let ok = await manager.fetchRemoteModels(
+                                                        mode: selectedEngineMode,
+                                                        baseURL: draftBaseURL,
+                                                        apiKeyInput: draftApiKey
+                                                    )
+                                                    if ok {
+                                                        showRemoteModelSheet = true
+                                                    }
+                                                }
+                                            }
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                if manager.isFetchingRemoteModels {
+                                                    ProgressView()
+                                                        .controlSize(.mini)
+                                                        .scaleEffect(0.75)
+                                                } else {
+                                                    Image(systemName: "arrow.triangle.2.circlepath")
+                                                        .font(.system(size: 10.5, weight: .semibold))
+                                                }
+                                                Text(
+                                                    hasCachedRemoteModelsForCurrentSlot
+                                                        ? String(localized: "选择模型 (\(manager.remoteModels.count))", locale: AppUILanguage.westernDigitLocale)
+                                                        : String(localized: "拉取可用模型")
+                                                )
+                                                .font(.system(size: 11.5, weight: .semibold))
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.84)
+                                            }
+                                            .foregroundColor(.indigo)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(Color.indigo.opacity(0.12), in: Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(settings.isDemoMode || manager.isFetchingRemoteModels)
+                                    }
+                                }
+
+                                TextField(activeProviderSpec?.defaultModel ?? selectedEngineMode.defaultModelPlaceholder, text: $draftModel)
+                                    .font(.system(size: 14, design: .monospaced))
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .onChange(of: draftModel) { _, _ in
+                                        manager.clearTestFeedback()
+                                    }
+
+                                if let fetchErr = manager.remoteModelsError, !fetchErr.isEmpty {
+                                    Text(fetchErr)
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(.orange)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+
+                                if !modelQuickPresets.isEmpty {
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 6) {
+                                            ForEach(modelQuickPresets, id: \.self) { m in
+                                                Button {
+                                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                                    draftModel = m
+                                                } label: {
+                                                    Text(m)
+                                                        .font(.system(size: 11.5, design: .monospaced))
+                                                        .foregroundColor(draftModel == m ? .indigo : .secondary)
+                                                        .padding(.horizontal, 8)
+                                                        .padding(.vertical, 3.5)
+                                                        .background(
+                                                            Capsule()
+                                                                .fill(draftModel == m ? Color.indigo.opacity(0.14) : Color(uiColor: .tertiarySystemFill))
+                                                        )
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+
+                        engineActionButtonsAndFeedback
+                    }
+                } else {
+                    Section {
+                        engineActionButtonsAndFeedback
+                    }
+                }
+            }
+        }
+        .navigationTitle(isTranslationTarget ? String(localized: "翻译推理通道") : String(localized: "推理引擎"))
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showRemoteModelSheet) {
+            AIAssistRemoteModelPickerSheet(
+                models: manager.remoteModels,
+                selectedModelID: draftModel,
+                isRefreshing: manager.isFetchingRemoteModels,
+                onRefresh: {
+                    Task {
+                        _ = await manager.fetchRemoteModels(
+                            mode: selectedEngineMode,
+                            baseURL: draftBaseURL,
+                            apiKeyInput: draftApiKey
+                        )
+                    }
+                }
+            ) { chosen in
+                draftModel = chosen
+                showRemoteModelSheet = false
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .task {
+            await manager.fetchStatus()
+            syncDraftFieldsFromManager()
+        }
+        .onDisappear {
+            manager.clearTestFeedback()
+        }
+    }
+
+    @ViewBuilder
+    private var engineActionButtonsAndFeedback: some View {
+        HStack(spacing: 12) {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                saveCustomConfig(testAfterSave: false)
+            } label: {
+                Text(String(localized: "仅保存"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.bordered)
+            .disabled(settings.isDemoMode || manager.isTestingConnection)
+
+            Button {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                saveCustomConfig(testAfterSave: true)
+            } label: {
+                HStack(spacing: 5) {
+                    if manager.isTestingConnection {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Image(systemName: "bolt.horizontal.circle.fill")
+                    }
+                    Text(String(localized: "保存并测试"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.indigo)
+            .disabled(settings.isDemoMode || manager.isTestingConnection)
+        }
+        .padding(.vertical, 2)
+
+        if let testOk = manager.lastTestSucceeded, let msg = manager.lastTestMessage {
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: testOk ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundColor(testOk ? .green : .red)
+                    .font(.system(size: 14))
+                Text(msg)
+                    .font(.system(size: 12.5))
+                    .foregroundColor(testOk ? .green : .red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private var baseURLFieldTitle: String {
+        if selectedEngineMode == .deeplx {
+            return "Base URL · \(String(localized: "必填"))"
+        }
+        if selectedEngineMode == .deepl {
+            return "Base URL"
+        }
+        return String(localized: "接口地址 Base URL（留空使用默认官方地址）")
+    }
+
+    private var baseURLPlaceholder: String {
+        if selectedEngineMode == .deepl {
+            return "Free / Pro"
+        }
+        let fallback = (activeProviderSpec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return fallback.isEmpty ? "https://..." : fallback
+    }
+
+    private var apiKeyPlaceholder: String {
+        if currentSlotSavedMaskedKey != nil {
+            return String(localized: "已保存在本机网关，留空仅在同域名复用")
+        }
+        if let ph = activeProviderSpec?.keyPlaceholder, !ph.isEmpty {
+            return ph
+        }
+        if !effectiveRequiresApiKey {
+            return String(localized: "选填")
+        }
+        switch selectedEngineMode {
+        case .gemini:
+            return "AIzaSy..."
+        case .openai:
+            return "sk-..."
+        case .anthropic:
+            return "sk-ant-..."
+        case .deepl:
+            return "xxxx-xxxx:fx"
+        case .deeplx, .libretranslate:
+            return "token / key"
+        case .builtin, .bingTranslate, .googleTranslate:
+            return ""
+        }
+    }
+
+    private var engineFooterText: String {
+        if let err = manager.syncError {
+            return err
+        }
+        if settings.isDemoMode {
+            return String(localized: "演示模式下仅预览开关状态，配对网关后实时生效。")
+        }
+        if isTranslationTarget && followPrimaryChannel {
+            return String(localized: "智能翻译默认跟随「智能辅助」主引擎，也可在上方选择独立服务商与更轻量的翻译模型。")
+        }
+        if selectedEngineMode != .builtin {
+            if !effectiveAcceptsApiKey {
+                return ""
+            }
+            return String(localized: "API Key 仅以 0600 文件权限保存在您的电脑本机网关（~/.multigravity/ai_assist_prefs.json），按服务商与域名独立隔离、不回传明文，也不会在切换域名或厂商时复用。")
+        }
+        let targetAvail = isTranslationTarget ? manager.isTranslationAvailable : manager.isAvailable
+        if !targetAvail {
+            return String(localized: "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可在上方切换为自有 API Key 继续使用全部智能辅助能力。")
+        }
+        return String(localized: "当前已手动选择 Antigravity 内置通道执行；建议优先配置自有 API Key 独立计费。")
+    }
+
+    private func selectFollowPrimary() {
+        guard !followPrimaryChannel else { return }
+        followPrimaryChannel = true
+        manager.clearTestFeedback()
+        manager.clearRemoteModels()
+        draftApiKey = ""
+    }
+
+    private func selectEngineMode(_ newMode: AIAssistEngineMode) {
+        let wasFollowing = followPrimaryChannel
+        guard wasFollowing || selectedEngineMode != newMode else { return }
+        followPrimaryChannel = false
+        selectedEngineMode = newMode
+        // 安全红线：切换下拉框仅修改本地草稿，绝不自动 POST 网关，防止跨厂商复用/泄露 Key。
+        manager.clearTestFeedback()
+        manager.clearRemoteModels()
+        draftApiKey = ""
+        if newMode == .builtin {
+            draftBaseURL = ""
+            draftModel = ""
+            return
+        }
+        let newSpec = manager.providerSpec(for: newMode)
+        let saved = manager.savedProfile(for: newMode, target: target)
+        let savedURL = (saved?.baseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let savedModel = (saved?.model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let usesBaseURL = newSpec?.effectiveUsesBaseUrl ?? !newMode.isFreeMachine
+        let usesModel = newSpec?.effectiveUsesModel ?? !newMode.isTranslationOnly
+        if usesBaseURL {
+            if !savedURL.isEmpty {
+                draftBaseURL = savedURL
+            } else if newMode == .deepl {
+                draftBaseURL = ""
+            } else {
+                draftBaseURL = newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder
+            }
+        } else {
+            draftBaseURL = ""
+        }
+        draftModel = usesModel
+            ? (savedModel.isEmpty ? (newSpec?.defaultModel ?? newMode.defaultModelPlaceholder) : savedModel)
+            : ""
+    }
+
+    private func syncDraftFieldsFromManager() {
+        if isTranslationTarget {
+            followPrimaryChannel = manager.prefs.translateFollowsPrimary
+            selectedEngineMode = followPrimaryChannel ? .openai : manager.prefs.resolvedTranslateEngineMode
+            let spec = manager.providerSpec(for: selectedEngineMode)
+            let saved = manager.savedProfile(for: selectedEngineMode, target: .translation)
+            let usesBaseURL = spec?.effectiveUsesBaseUrl ?? !selectedEngineMode.isFreeMachine
+            let usesModel = spec?.effectiveUsesModel ?? !selectedEngineMode.isTranslationOnly
+            draftBaseURL = usesBaseURL ? (saved?.baseUrl ?? manager.prefs.translateCustomBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            draftModel = usesModel ? (saved?.model ?? manager.prefs.translateCustomModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            if !followPrimaryChannel && selectedEngineMode != .builtin {
+                if usesBaseURL && draftBaseURL.isEmpty && selectedEngineMode != .deepl {
+                    draftBaseURL = spec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder
+                }
+                if usesModel && draftModel.isEmpty {
+                    draftModel = spec?.defaultModel ?? selectedEngineMode.defaultModelPlaceholder
+                }
+            }
+        } else {
+            followPrimaryChannel = false
+            selectedEngineMode = manager.prefs.resolvedEngineMode
+            let spec = manager.providerSpec(for: selectedEngineMode)
+            let saved = manager.savedProfile(for: selectedEngineMode, target: .assist)
+            draftBaseURL = (saved?.baseUrl ?? manager.prefs.customBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            draftModel = (saved?.model ?? manager.prefs.customModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if selectedEngineMode != .builtin {
+                if draftBaseURL.isEmpty {
+                    draftBaseURL = spec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder
+                }
+                if draftModel.isEmpty {
+                    draftModel = spec?.defaultModel ?? selectedEngineMode.defaultModelPlaceholder
+                }
+            }
+        }
+    }
+
+    private func saveCustomConfig(testAfterSave: Bool) {
+        let trimmedNewKey = draftApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keyParam: String? = trimmedNewKey.isEmpty ? nil : trimmedNewKey
+        Task {
+            let saved = await manager.updateCustomEngine(
+                target: target,
+                followPrimary: isTranslationTarget && followPrimaryChannel,
+                mode: selectedEngineMode,
+                baseURL: draftBaseURL,
+                model: draftModel,
+                newApiKey: keyParam,
+                testConnection: testAfterSave
+            )
+            if saved && !trimmedNewKey.isEmpty {
+                draftApiKey = ""
+            }
+        }
+    }
+}
+
+struct AIAssistRemoteModelPickerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let models: [AIAssistRemoteModelItem]
+    let selectedModelID: String
+    let isRefreshing: Bool
+    let onRefresh: () -> Void
+    let onSelect: (String) -> Void
+
+    @State private var query: String = ""
+
+    private var filtered: [AIAssistRemoteModelItem] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return models }
+        return models.filter {
+            $0.id.lowercased().contains(q) || $0.displayName.lowercased().contains(q)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List(filtered) { item in
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onSelect(item.id)
+                } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.id)
+                                .font(.system(size: 14, weight: .medium, design: .monospaced))
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                            if item.displayName != item.id {
+                                Text(item.displayName)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 6)
+                        if item.id == selectedModelID {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.indigo)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .searchable(text: $query, prompt: String(localized: "搜索模型 ID..."))
+            .navigationTitle(String(localized: "选择可用模型"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "关闭")) {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        onRefresh()
+                    } label: {
+                        if isRefreshing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                    }
+                    .disabled(isRefreshing)
+                    .accessibilityLabel(String(localized: "刷新"))
+                }
+            }
+        }
+    }
+}
+
