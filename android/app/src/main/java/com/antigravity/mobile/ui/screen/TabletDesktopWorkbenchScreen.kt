@@ -169,7 +169,7 @@ internal fun buildAndroidDesktopEmbedFallbackJS(
             st.textContent =
               "#mgy-app-embed-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;margin-bottom:6px;}" +
               "#mgy-app-embed-bar button,#mgy-app-embed-pill button{appearance:none;border:1px solid var(--mgy-border,rgba(148,163,184,0.24));background:var(--mgy-surface,rgba(148,163,184,0.08));color:var(--mgy-ink,var(--foreground,inherit));border-radius:8px;font-size:12px;font-weight:500;line-height:1.25;padding:6px 8px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
-              "#mgy-app-embed-bar button{flex:1 1 88px;min-width:0;min-height:30px;text-align:center;}" +
+              "#mgy-app-embed-bar button{flex:1 1 auto;min-width:0;min-height:30px;max-width:100%;text-align:center;}" +
               "#mgy-app-embed-pill{position:fixed;left:max(10px,env(safe-area-inset-left,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));z-index:8040;display:none;align-items:center;gap:2px;padding:4px;max-width:calc(100vw - 20px);border-radius:999px;background:rgba(15,23,42,0.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(148,163,184,0.34);color:#f8fafc;opacity:0.90;box-shadow:0 4px 14px rgba(0,0,0,0.28);}" +
               "#mgy-app-embed-pill[dir='rtl']{left:auto;right:max(10px,env(safe-area-inset-right,0px));}" +
               "@media (prefers-color-scheme: light){#mgy-app-embed-pill{background:rgba(255,255,255,0.92);color:#0f172a;border-color:rgba(15,23,42,0.14);box-shadow:0 4px 14px rgba(15,23,42,0.12);}}" +

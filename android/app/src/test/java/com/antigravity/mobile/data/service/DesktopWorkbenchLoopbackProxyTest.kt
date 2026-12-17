@@ -128,6 +128,8 @@ class DesktopWorkbenchLoopbackProxyTest {
         assertTrue(rtlJs.contains("z-index:8040"))
         assertFalse(rtlJs.contains("2147483000"))
         assertTrue(rtlJs.contains("flex-wrap:wrap"))
+        assertTrue(rtlJs.contains("flex:1 1 auto"))
+        assertTrue(rtlJs.contains("max-width:100%"))
         assertTrue(rtlJs.contains("mgy-embed-sep"))
         assertTrue(rtlJs.contains("embedDir = \"rtl\""))
         assertTrue(rtlJs.contains("html[style*='color-scheme: dark'] #mgy-app-embed-pill"))
