@@ -444,15 +444,24 @@ private struct AgentExpandedBottomView: View {
                         Button(intent: StopAgentRunIntent(cascadeId: context.attributes.cascadeId, gatewayId: context.attributes.gatewayId ?? "")) {
                             HStack(spacing: 4) {
                                 Image(systemName: "stop.fill")
-                                    .font(.system(size: 9))
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .foregroundColor(Color(red: 1.0, green: 0.34, blue: 0.32))
                                 Text("停止")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(Color(red: 1.0, green: 0.92, blue: 0.92))
+                                    .lineLimit(1)
                             }
-                            .foregroundColor(Color(red: 1.0, green: 0.55, blue: 0.55))
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(Color.red.opacity(0.22))
-                            .clipShape(Capsule())
+                            .padding(.vertical, 4.5)
+                            .background(
+                                Capsule()
+                                    .fill(Color(red: 0.44, green: 0.08, blue: 0.10).opacity(0.76))
+                            )
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(Color(red: 1.0, green: 0.42, blue: 0.40).opacity(0.78), lineWidth: 1.0)
+                            )
                         }
                         .buttonStyle(.plain)
                     }
@@ -838,19 +847,27 @@ struct AgentLockScreenView: View {
                     } else if context.state.status == "RUNNING" {
                         if showStopButton {
                             Button(intent: StopAgentRunIntent(cascadeId: context.attributes.cascadeId, gatewayId: context.attributes.gatewayId ?? "")) {
-                                HStack(spacing: 3) {
+                                HStack(spacing: 4) {
                                     Image(systemName: "stop.fill")
-                                        .font(.system(size: 8.5))
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .foregroundColor(Color(red: 1.0, green: 0.34, blue: 0.32))
                                     Text("停止")
-                                        .font(.system(size: 10.5, weight: .bold))
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(Color(red: 1.0, green: 0.92, blue: 0.92))
                                         .lineLimit(1)
                                 }
                                 .fixedSize(horizontal: true, vertical: false)
-                                .foregroundColor(Color(red: 1.0, green: 0.64, blue: 0.64))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color(red: 0.32, green: 0.06, blue: 0.08).opacity(0.62))
-                                .clipShape(Capsule())
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4.5)
+                                .background(
+                                    Capsule()
+                                        .fill(Color(red: 0.44, green: 0.08, blue: 0.10).opacity(0.76))
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(Color(red: 1.0, green: 0.42, blue: 0.40).opacity(0.78), lineWidth: 1.0)
+                                )
+                                .shadow(color: Color.black.opacity(0.28), radius: 3, x: 0, y: 1.5)
                             }
                             .buttonStyle(.plain)
                             .layoutPriority(2)
