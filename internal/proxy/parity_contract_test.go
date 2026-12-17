@@ -82,9 +82,16 @@ func TestGatewayRouteParityContract(t *testing.T) {
 	// Extract registered /gateway/* and /api/v1/* routes from gateway router sources
 	sourceFiles := []string{
 		filepath.Join(repoRoot, "internal", "proxy", "proxy.go"),
-		filepath.Join(repoRoot, "internal", "hub", "router.go"),
 		filepath.Join(repoRoot, "internal", "hub", "pair_node.go"),
 		filepath.Join(repoRoot, "cmd", "gateway", "main.go"),
+		filepath.Join(repoRoot, "cmd", "gateway", "router.go"),
+	}
+	if hubRouters, globErr := filepath.Glob(filepath.Join(repoRoot, "internal", "hub", "router*.go")); globErr == nil {
+		for _, fp := range hubRouters {
+			if !strings.HasSuffix(fp, "_test.go") {
+				sourceFiles = append(sourceFiles, fp)
+			}
+		}
 	}
 	routePatterns := []*regexp.Regexp{
 		regexp.MustCompile(`["` + "`" + `](/(?:gateway|api/v1)/[A-Za-z0-9_./{}-]*)["` + "`" + `]`),

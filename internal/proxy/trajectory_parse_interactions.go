@@ -1,0 +1,1006 @@
+package proxy
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// detectProceed reports whether the latest turn holds an artifact awaiting user feedback.
+// Desktop Antigravity (Bjb) parity:
+//  1. Must be in the latest turn (after the last USER_INPUT step).
+//  2. Status must not be RUNNING.
+//  3. No non-artifact code files modified after the plan artifact in this turn.
+//  4. An artifact in this turn has requestFeedback == true (step metadata or on-disk metadata).
+//  5. The artifact has NOT already been approved in conversation history.
+func detectProceed(rawResp *upstreamTrajectoryResp, steps []TrajectoryStep, lastUserInputIdx int) (bool, string) {
+	canProceed := false
+	proceedArtifactURI := ""
+	hasModifiedNonArtifactFilesAfterPlan := false
+	approvedArtifacts := collectApprovedArtifacts(steps)
+
+	for i := lastUserInputIdx + 1; i < len(steps); i++ {
+		s := steps[i]
+		if s.Type == "CORTEX_STEP_TYPE_CODE_ACTION" {
+			if s.CodeAction != nil {
+				ca := s.CodeAction
+				uri := ""
+				if ca.ActionResult != nil {
+					if ca.ActionResult.Edit != nil && ca.ActionResult.Edit.AbsoluteURI != "" {
+						uri = ca.ActionResult.Edit.AbsoluteURI
+					} else if ca.ActionResult.AbsoluteURI != "" {
+						uri = ca.ActionResult.AbsoluteURI
+					}
+				}
+				if uri == "" && ca.ActionSpec != nil && ca.ActionSpec.CreateFile != nil && ca.ActionSpec.CreateFile.Path != nil {
+					uri = ca.ActionSpec.CreateFile.Path.AbsoluteURI
+				}
+
+				normURI := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(uri)), "\\", "/")
+				isScratch := strings.Contains(normURI, "/scratch/")
+				isWalkthrough := strings.Contains(normURI, "walkthrough.md")
+				isPlan := strings.Contains(normURI, "implementation_plan.md")
+
+				isArtifact := (ca.IsArtifactFile ||
+					isBrainArtifactURI(uri) ||
+					isPlan) && !isScratch
+
+				if isArtifact {
+					reqFeedback := false
+					if !isWalkthrough {
+						if ca.ArtifactMetadata != nil && ca.ArtifactMetadata.RequestFeedback {
+							reqFeedback = true
+						}
+
+						filePath := uriToFilePath(uri)
+
+						isCreateFile := (ca.ActionSpec != nil && ca.ActionSpec.CreateFile != nil) ||
+							(ca.ActionResult != nil && ca.ActionResult.Edit != nil && ca.ActionResult.Edit.CreateFile)
+						isApproved := approvedArtifacts[uri] || approvedArtifacts[normalizeURI(uri)]
+
+						// If step metadata was missing but this is an artifact step in the current turn, check its specific metadata file.
+						// Guard: ONLY check disk .metadata.json if:
+						// 1. The step is actually creating/overwriting a file (isCreateFile), not a partial replace_file_content edit.
+						// 2. The artifact was NOT already approved earlier.
+						if !reqFeedback && !isApproved && isCreateFile {
+							if filePath != "" && readMetadataRequestFeedback(filePath+".metadata.json") {
+								reqFeedback = true
+							}
+
+							// Fallback: ONLY check implementation_plan.md.metadata.json if this step actually targets implementation_plan.md
+							if !reqFeedback && isPlan && rawResp.Trajectory.CascadeID != "" {
+								if planMetaPath := resolveAntigravitySubPath("brain", rawResp.Trajectory.CascadeID, "implementation_plan.md.metadata.json"); planMetaPath != "" {
+									if readMetadataRequestFeedback(planMetaPath) {
+										reqFeedback = true
+									}
+								}
+							}
+						}
+					}
+
+					if reqFeedback && uri != "" && !isWalkthrough {
+						canProceed = true
+						proceedArtifactURI = uri
+						hasModifiedNonArtifactFilesAfterPlan = false
+					}
+				} else {
+					if canProceed {
+						hasModifiedNonArtifactFilesAfterPlan = true
+					}
+				}
+			}
+		}
+	}
+
+	// Desktop parity: if non-artifact files were modified after the plan was created,
+	// or if agent is actively running, do not show proceed
+	if hasModifiedNonArtifactFilesAfterPlan || rawResp.Status == "CASCADE_RUN_STATUS_RUNNING" {
+		canProceed = false
+		proceedArtifactURI = ""
+	}
+
+	return canProceed, proceedArtifactURI
+}
+
+// buildPendingInteraction returns the newest step waiting on user input (permission, question,
+// file access or command approval). Interactions only matter while the cascade is RUNNING.
+func buildPendingInteraction(rawResp *upstreamTrajectoryResp, steps []TrajectoryStep) *PendingInteraction {
+	var pendingInteraction *PendingInteraction
+	for idx := len(steps) - 1; idx >= 0; idx-- {
+		s := steps[idx]
+		if s.Status == "CORTEX_STEP_STATUS_WAITING" && s.RequestedInteraction != nil {
+			pi := &PendingInteraction{
+				TrajectoryID: rawResp.Trajectory.TrajectoryID,
+				StepIndex:    idx,
+			}
+			req := s.RequestedInteraction
+			toolName := extractToolNameFromStep(s)
+			isWorkflow := toolName == "run_workflow"
+			if !isWorkflow && req.Permission != nil {
+				actLower := strings.ToLower(req.Permission.Resource.Action)
+				descLower := strings.ToLower(req.Permission.ActionDescription)
+				if strings.Contains(actLower, "workflow") || strings.Contains(descLower, "workflow") {
+					isWorkflow = true
+				}
+			}
+
+			if isWorkflow {
+				pi.Type = "workflow_approval"
+				pi.Title = "动态工作流执行申请"
+				var args struct {
+					Description string `json:"Description"`
+					Script      string `json:"Script"`
+					ScriptPath  string `json:"ScriptPath"`
+				}
+				tcArgs := ""
+				if s.ToolCall != nil {
+					tcArgs = s.ToolCall.ArgumentsJson
+				} else if s.Metadata.ToolCall != nil {
+					tcArgs = s.Metadata.ToolCall.ArgumentsJson
+				}
+				if tcArgs != "" {
+					_ = json.Unmarshal([]byte(tcArgs), &args)
+				}
+				desc := args.Description
+				if desc == "" && req.Permission != nil {
+					desc = req.Permission.ActionDescription
+				}
+				if desc == "" {
+					desc = "执行多智能体动态工作流编排脚本"
+				}
+				pi.Description = desc
+				pi.Target = args.ScriptPath
+
+				phases := extractPhasesFromScript(args.Script)
+				concurrency := estimateConcurrencyFromScript(args.Script)
+				pi.WorkflowApproval = &WorkflowApprovalDetails{
+					Description:     desc,
+					Script:          args.Script,
+					ScriptPath:      args.ScriptPath,
+					EstimatedPhases: phases,
+					MaxConcurrency:  concurrency,
+				}
+				applyPermissionOptions(pi)
+			} else if req.Permission != nil {
+				pi.Type = "permission"
+				pi.Action = req.Permission.Resource.Action
+				pi.Target = req.Permission.Resource.Target
+				pi.Description = req.Permission.ActionDescription
+
+				if pg := parsePermissionGrant(pi.Action, pi.Target, pi.Description); pg != nil {
+					pi.PermissionGrant = pg
+					if pg.Binary == "git" {
+						if pg.Branch != "" {
+							pi.Title = fmt.Sprintf("Git 权限申请：允许向分支 %s 执行 %s？", pg.Branch, pg.Action)
+						} else {
+							pi.Title = fmt.Sprintf("Git 权限申请：允许执行 %s？", pg.Action)
+						}
+					} else if pg.Binary == "gh" {
+						repoStr := pg.Repo
+						if pg.Org != "" && pg.Repo != "" {
+							repoStr = pg.Org + "/" + pg.Repo
+						}
+						if repoStr != "" {
+							pi.Title = fmt.Sprintf("GitHub 权限申请：针对 %s 执行 %s？", repoStr, pg.Action)
+						} else {
+							pi.Title = fmt.Sprintf("GitHub 权限申请：允许 %s 操作？", pg.Action)
+						}
+					} else {
+						pi.Title = fmt.Sprintf("安全权限申请：%s (%s)", pi.Action, pi.Target)
+					}
+				} else {
+					actionLower := strings.ToLower(pi.Action)
+					if strings.Contains(actionLower, "read") {
+						pi.Title = "Allow read access to this path?"
+					} else if strings.Contains(actionLower, "command") {
+						pi.Title = "Allow executing this command?"
+					} else if strings.Contains(actionLower, "write") || strings.Contains(actionLower, "edit") {
+						pi.Title = "Allow write access to this path?"
+					} else if pi.Description != "" {
+						pi.Title = "Allow: " + pi.Description + "?"
+					} else {
+						pi.Title = fmt.Sprintf("Allow %s access?", pi.Action)
+					}
+				}
+
+				actionLower := strings.ToLower(pi.Action)
+				isOutsideWriteAction := strings.Contains(actionLower, "write") || strings.Contains(actionLower, "edit") || strings.Contains(actionLower, "create")
+				if isOutsideWriteAction {
+					if dirScope := suggestedOutsideDirectoryScope(pi.Target, rawResp.Trajectory.WorkspaceUris, false); dirScope != "" {
+						pi.SuggestedDirectoryScope = dirScope
+						applyDirectoryScopedPermissionOptions(pi, dirScope)
+					} else {
+						applyPermissionOptions(pi)
+					}
+				} else {
+					applyPermissionOptions(pi)
+				}
+				filterPermissionOptionsByScope(pi, req.Permission.ApprovalScopeFilter)
+			} else if req.AskQuestion != nil && len(req.AskQuestion.Questions) > 0 {
+				pi.Type = "ask_question"
+				var questions []InteractionQuestion
+				for _, qItem := range req.AskQuestion.Questions {
+					iq := InteractionQuestion{
+						Question:           qItem.Question,
+						IsMultiSelect:      qItem.IsMultiSelect,
+						HasWriteIn:         true,
+						WriteInLabel:       "Other",
+						WriteInPlaceholder: "(write in your response)",
+					}
+					for idx, opt := range qItem.Options {
+						optID := opt.ID
+						if optID == "" {
+							optID = fmt.Sprintf("%d", idx+1)
+						}
+						iq.Options = append(iq.Options, InteractionOption{
+							ID:   optID,
+							Text: opt.Text,
+						})
+					}
+					if len(iq.Options) > 0 {
+						iq.DefaultOptionID = iq.Options[0].ID
+					}
+					questions = append(questions, iq)
+				}
+				pi.Questions = questions
+
+				// For backward compatibility with clients that only inspect top-level single question:
+				q0 := questions[0]
+				pi.Title = q0.Question
+				pi.IsMultiSelect = q0.IsMultiSelect
+				pi.Options = q0.Options
+				pi.DefaultOptionID = q0.DefaultOptionID
+				pi.HasWriteIn = true
+				pi.WriteInLabel = "Other"
+				pi.WriteInPlaceholder = "(write in your response)"
+			} else if req.FilePermission != nil {
+				pi.Type = "file_permission"
+				pi.Target = req.FilePermission.AbsolutePathURI
+				pi.Title = "Allow access to this file outside workspace?"
+				if dirScope := suggestedOutsideDirectoryScope(pi.Target, rawResp.Trajectory.WorkspaceUris, true); dirScope != "" {
+					pi.SuggestedDirectoryScope = dirScope
+					applyDirectoryScopedPermissionOptions(pi, dirScope)
+				} else {
+					applyPermissionOptions(pi)
+				}
+			} else if req.RunCommand != nil {
+				pi.Type = "run_command"
+				pi.Target = req.RunCommand.CommandLine
+				pi.Title = "Confirm command execution"
+				pi.Options = []InteractionOption{
+					{ID: "1", Text: "Yes, run command", Scope: 1},
+					{ID: "2", Text: "No", IsDeny: true},
+				}
+				applyDenyWriteIn(pi)
+			} else if req.ApprovalInteraction != nil {
+				pi.Type = "approval"
+				pi.Title = "操作审批确认"
+				if req.ApprovalInteraction.Title != "" {
+					pi.Title = req.ApprovalInteraction.Title
+				}
+				if req.ApprovalInteraction.Description != "" {
+					pi.Description = req.ApprovalInteraction.Description
+				}
+				descLower := strings.ToLower(pi.Description + " " + pi.Title)
+				if strings.Contains(descLower, "download") || strings.Contains(descLower, "下载") {
+					pi.Type = "browser_download"
+					if pi.Title == "操作审批确认" {
+						pi.Title = "浏览器文件下载审批"
+					}
+				}
+				pi.Options = []InteractionOption{
+					{ID: "1", Text: "允许 (Allow)", Scope: 1},
+					{ID: "2", Text: "拒绝 (Deny)", IsDeny: true},
+				}
+				applyDenyWriteIn(pi)
+			} else if req.Mcp != nil {
+				pi.Type = "mcp"
+				pi.Title = "MCP 工具调用确认"
+				mcpLabel := ""
+				if s.McpTool != nil && s.McpTool.ToolName != "" {
+					if s.McpTool.ServerName != "" {
+						mcpLabel = s.McpTool.ServerName + "/" + s.McpTool.ToolName
+					} else {
+						mcpLabel = s.McpTool.ToolName
+					}
+					if s.McpTool.ArgumentsJson != "" {
+						pi.Target = s.McpTool.ArgumentsJson
+					}
+				} else if tn := extractToolNameFromStep(s); tn != "" && tn != "mcp_tool" && tn != "run_command" {
+					mcpLabel = tn
+				}
+				if mcpLabel != "" {
+					pi.Title = "MCP 工具调用确认：" + mcpLabel
+				}
+				if pi.Target == "" {
+					if args := extractStepToolArgsJSON(s); args != "" {
+						pi.Target = args
+					}
+				}
+				pi.Options = []InteractionOption{
+					{ID: "1", Text: "允许执行", Scope: 1},
+					{ID: "2", Text: "拒绝", IsDeny: true},
+				}
+				applyDenyWriteIn(pi)
+			} else if req.Elicitation != nil {
+				pi.Type = "elicitation"
+				pi.Title = "MCP 补充信息输入"
+				if req.Elicitation.ServerName != "" {
+					pi.Title = fmt.Sprintf("MCP 补充信息 (%s)", req.Elicitation.ServerName)
+				}
+				if req.Elicitation.Message != "" {
+					pi.Description = req.Elicitation.Message
+				}
+				if req.Elicitation.URL != "" {
+					pi.Target = req.Elicitation.URL
+				}
+				applyElicitationSchema(pi, req.Elicitation.RequestedSchemaJSON, req.Elicitation.Message)
+			}
+			pi.ApprovalPreview = buildApprovalPreview(pi, s, rawResp.Trajectory.WorkspaceUris)
+			pendingInteraction = pi
+			break
+		}
+	}
+	if rawResp.Status != "CASCADE_RUN_STATUS_RUNNING" {
+		pendingInteraction = nil
+	}
+	return pendingInteraction
+}
+
+// buildQueuedMessages lists user messages queued while the agent is busy, dropping internal
+// agent traffic and entries already reflected in the trajectory.
+func (p *Proxy) buildQueuedMessages(rawResp *upstreamTrajectoryResp, steps []TrajectoryStep, allMessages []CascadeMessageItem) []QueuedMessageItem {
+	queuedMessages := []QueuedMessageItem{}
+	for _, pam := range rawResp.PendingAgentMessages {
+		if isInternalAgentMessage(pam.HideFromUser, pam.Sender, pam.SourceMetadata, pam.Content) {
+			continue
+		}
+		if pam.DeliveryStrategy != nil && !isQueuedDeliveryStrategy(pam.DeliveryStrategy) {
+			continue
+		}
+		uMsg := upstreamAgentMessage{
+			ID:               pam.ID,
+			Sender:           pam.Sender,
+			Timestamp:        pam.Timestamp,
+			HideFromUser:     pam.HideFromUser,
+			Content:          pam.Content,
+			StepPayload:      pam.StepPayload,
+			DeliveryStrategy: pam.DeliveryStrategy,
+			SourceMetadata:   pam.SourceMetadata,
+		}
+		text := extractQueuedMessageText(uMsg)
+		media, imageUrls := extractQueuedMessageMedia(uMsg)
+		if (text != "" || len(media) > 0 || len(imageUrls) > 0) && !isInternalAgentMessage(false, "", nil, text) {
+			queuedMessages = append(queuedMessages, QueuedMessageItem{
+				ID:              pam.ID,
+				Text:            text,
+				ClientMessageID: extractQueuedClientMessageID(uMsg),
+				CreatedAt:       parseAgentMessageTimestamp(pam.Timestamp),
+				Media:           media,
+				ImageURLs:       imageUrls,
+			})
+		}
+	}
+	queuedMessages = p.FilterQueuedMessagesAgainstTrajectory(rawResp.Trajectory.CascadeID, queuedMessages, steps, allMessages)
+	return queuedMessages
+}
+
+// buildRunningTasks lists steps still RUNNING (background commands) with their best-effort command line.
+func buildRunningTasks(steps []TrajectoryStep) []RunningTaskItem {
+	var runningTasks []RunningTaskItem
+	for idx, s := range steps {
+		stepIdx := idx
+		if s.Metadata.SourceTrajectoryStepInfo != nil && s.Metadata.SourceTrajectoryStepInfo.StepIndex > 0 {
+			stepIdx = s.Metadata.SourceTrajectoryStepInfo.StepIndex
+		}
+
+		if s.Status == "CORTEX_STEP_STATUS_RUNNING" {
+			cmdLine := ""
+			toolName := "run_command"
+			taskID := fmt.Sprintf("task-%d", stepIdx)
+			logURI := ""
+
+			if s.TaskDetails != nil {
+				if s.TaskDetails.ID != "" {
+					taskID = s.TaskDetails.ID
+				}
+				if s.TaskDetails.Description != "" {
+					cmdLine = s.TaskDetails.Description
+				}
+				if s.TaskDetails.LogURI != "" {
+					logURI = s.TaskDetails.LogURI
+				}
+			}
+			if cmdLine == "" && s.RunCommand != nil {
+				if s.RunCommand.CommandLine != "" {
+					cmdLine = s.RunCommand.CommandLine
+				} else if s.RunCommand.ProposedCommandLine != "" {
+					cmdLine = s.RunCommand.ProposedCommandLine
+				}
+			}
+			if s.Metadata.ToolCall != nil && s.Metadata.ToolCall.Name != "" {
+				toolName = s.Metadata.ToolCall.Name
+			}
+
+			if cmdLine == "" && s.Metadata.ToolCall != nil {
+				cmdLine = s.Metadata.ToolCall.ArgumentsJson
+			}
+			if cmdLine == "" {
+				cmdLine = s.Metadata.ToolAction
+			}
+
+			toolSummary := s.Metadata.ToolSummary
+			if toolSummary == "" {
+				if rawArgs := extractStepToolArgsJSON(s); rawArgs != "" && strings.Contains(rawArgs, "toolSummary") {
+					var argMeta struct {
+						ToolSummary string `json:"toolSummary"`
+					}
+					if err := json.Unmarshal([]byte(rawArgs), &argMeta); err == nil && argMeta.ToolSummary != "" {
+						toolSummary = argMeta.ToolSummary
+					}
+				}
+			}
+
+			runningTasks = append(runningTasks, RunningTaskItem{
+				ID:          taskID,
+				StepIndex:   stepIdx,
+				ToolName:    toolName,
+				CommandLine: cmdLine,
+				ToolSummary: toolSummary,
+				ToolAction:  s.Metadata.ToolAction,
+				LogURI:      logURI,
+				StartedAt:   s.Metadata.CreatedAt,
+				IsDaemon:    IsDaemonStep(s),
+			})
+		}
+	}
+	return runningTasks
+}
+
+// resolveFinalStatus derives the effective run status and error text, scoped strictly to the
+// latest turn: errors from earlier turns that were recovered must not mark the session as errored.
+func resolveFinalStatus(status string, steps []TrajectoryStep, lastUserInputIdx int) (string, string) {
+	latestTurnHasError := false
+	var latestTurnErrorText string
+	for i := len(steps) - 1; i > lastUserInputIdx; i-- {
+		s := steps[i]
+		if s.Type == "CORTEX_STEP_TYPE_ERROR_MESSAGE" {
+			if isUserVisibleError(s) {
+				latestTurnHasError = true
+				raw := extractErrorText(s)
+				parsed := parseAttemptError(raw)
+				if parsed.isAttempt {
+					latestTurnErrorText = formatAttemptError(parsed.prefix, parsed.attempt, parsed.maxAttempts, parsed.baseError)
+				} else {
+					latestTurnErrorText = raw
+				}
+			}
+			break
+		} else if s.Type == "CORTEX_STEP_TYPE_PLANNER_RESPONSE" || s.RunCommand != nil || s.CodeAction != nil || s.TaskDetails != nil || s.McpTool != nil {
+			// A subsequent step was executed after any earlier error; not terminated by error
+			break
+		}
+	}
+
+	finalStatus := status
+	if status == "CASCADE_RUN_STATUS_RUNNING" {
+		if len(steps) > 0 && steps[len(steps)-1].Type == "CORTEX_STEP_TYPE_ERROR_MESSAGE" && latestTurnHasError {
+			finalStatus = "CASCADE_RUN_STATUS_ERROR"
+		}
+	} else if latestTurnHasError {
+		finalStatus = "CASCADE_RUN_STATUS_ERROR"
+	}
+
+	return finalStatus, latestTurnErrorText
+}
+
+// applyDenyWriteIn marks the first option as default and turns "No" into a write-in that lets
+// the user tell the agent what to do instead.
+func applyDenyWriteIn(pi *PendingInteraction) {
+	pi.DefaultOptionID = "1"
+	pi.HasWriteIn = true
+	pi.WriteInLabel = "No"
+	pi.WriteInPlaceholder = "(tell the agent what to do instead)"
+}
+
+// applyPermissionOptions installs the standard allow-once / allow-always / deny choices.
+func applyPermissionOptions(pi *PendingInteraction) {
+	pi.Options = []InteractionOption{
+		{ID: "1", Text: "Yes, allow this time", Scope: 1},
+		{ID: "2", Text: "Yes, and always allow in this conversation", Scope: 2},
+		{ID: "3", Text: "Yes, and always allow in this project", Scope: 3},
+		{ID: "4", Text: "Yes, and always allow", Scope: 4},
+		{ID: "5", Text: "No", IsDeny: true},
+	}
+	applyDenyWriteIn(pi)
+}
+
+// normalizeArtifactURI promotes bare POSIX or Windows absolute paths to file:// URIs
+// while preserving already-prefixed URIs so artifact cards deduplicate consistently across OSes.
+func normalizeArtifactURI(raw string) string {
+	uri := strings.TrimSpace(raw)
+	if uri == "" {
+		return ""
+	}
+	if len(uri) >= len("file://") && strings.EqualFold(uri[:len("file://")], "file://") {
+		return uri
+	}
+	if strings.HasPrefix(uri, "/") {
+		return "file://" + uri
+	}
+	if filepath.IsAbs(uri) || (len(uri) >= 3 && isWindowsDriveLetter(uri[0]) && uri[1] == ':' && (uri[2] == '\\' || uri[2] == '/')) {
+		return filePathToURI(uri)
+	}
+	return uri
+}
+
+// suggestedOutsideDirectoryScope derives a directory-level glob suggestion (e.g. "~/notes/*")
+// for Antigravity 2.35+ outside-project file write prompts so users can approve a folder scope
+// instead of repeatedly approving single files.
+func suggestedOutsideDirectoryScope(rawTarget string, workspaceURIs []string, alwaysOutside bool) string {
+	clean := strings.TrimSpace(rawTarget)
+	if clean == "" {
+		return ""
+	}
+	if len(clean) >= len("file://") && strings.EqualFold(clean[:len("file://")], "file://") {
+		clean = uriToFilePath(clean)
+	}
+	if strings.HasPrefix(clean, "~/") {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			clean = filepath.Join(home, clean[2:])
+		}
+	}
+	if strings.Contains(clean, "*") {
+		return ""
+	}
+	cleanSlash := cleanSlashPath(clean)
+	if !isAbsSlashPath(cleanSlash) {
+		return ""
+	}
+	if !alwaysOutside && len(workspaceURIs) > 0 {
+		for _, ws := range workspaceURIs {
+			wsSlash := cleanSlashPath(uriToFilePath(ws))
+			if wsSlash == "" || wsSlash == "." || wsSlash == "/" {
+				continue
+			}
+			if _, _, inside := matchWorkspaceSlashPrefix(cleanSlash, wsSlash); inside {
+				return ""
+			}
+		}
+	}
+	dir := path.Dir(cleanSlash)
+	if dir == "" || dir == "." || dir == "/" || dir == cleanSlash {
+		return ""
+	}
+	if isWindowsDriveSlashPath(dir) && len(strings.TrimRight(dir, "/")) == 2 {
+		return ""
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		homeSlash := cleanSlashPath(home)
+		if rel, exact, inside := matchWorkspaceSlashPrefix(dir, homeSlash); inside {
+			if exact || rel == "" {
+				return ""
+			}
+			return "~/" + rel + "/*"
+		}
+	}
+	return dir + "/*"
+}
+
+// applyDirectoryScopedPermissionOptions suggests directory-level scopes for outside-project file prompts.
+func applyDirectoryScopedPermissionOptions(pi *PendingInteraction, dirScope string) {
+	pi.Options = []InteractionOption{
+		{ID: "1", Text: "Yes, allow this time", Scope: 1},
+		{ID: "2", Text: fmt.Sprintf("Yes, allow %s in this conversation", dirScope), Scope: 2},
+		{ID: "3", Text: fmt.Sprintf("Yes, always allow %s in this project", dirScope), Scope: 3},
+		{ID: "4", Text: fmt.Sprintf("Yes, always allow %s", dirScope), Scope: 4},
+		{ID: "5", Text: "No", IsDeny: true},
+	}
+	applyDenyWriteIn(pi)
+}
+
+// applyElicitationSchema maps an MCP Elicitation JSON Schema into PendingInteraction options/questions
+// so existing iOS, Android, and Web cards can collect single-choice, boolean, or free-text answers.
+func applyElicitationSchema(pi *PendingInteraction, schemaJSON string, fallbackMsg string) {
+	type schemaProp struct {
+		Type        string   `json:"type"`
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		Enum        []string `json:"enum"`
+		EnumNames   []string `json:"enumNames"`
+	}
+	var schema struct {
+		Properties map[string]schemaProp `json:"properties"`
+		Required   []string              `json:"required"`
+	}
+	if strings.TrimSpace(schemaJSON) != "" {
+		_ = json.Unmarshal([]byte(schemaJSON), &schema)
+	}
+
+	if len(schema.Properties) > 0 {
+		keys := make([]string, 0, len(schema.Properties))
+		seen := make(map[string]bool, len(schema.Properties))
+		for _, rk := range schema.Required {
+			if _, ok := schema.Properties[rk]; ok && !seen[rk] {
+				keys = append(keys, rk)
+				seen[rk] = true
+			}
+		}
+		rest := make([]string, 0, len(schema.Properties))
+		for k := range schema.Properties {
+			if !seen[k] {
+				rest = append(rest, k)
+			}
+		}
+		sort.Strings(rest)
+		keys = append(keys, rest...)
+
+		questions := make([]InteractionQuestion, 0, len(keys))
+		for _, k := range keys {
+			prop := schema.Properties[k]
+			qLabel := strings.TrimSpace(prop.Title)
+			if qLabel == "" {
+				qLabel = strings.TrimSpace(prop.Description)
+			}
+			if qLabel == "" {
+				qLabel = k
+			}
+			iq := InteractionQuestion{
+				Question: qLabel,
+			}
+			if len(prop.Enum) > 0 {
+				for idx, ev := range prop.Enum {
+					txt := ev
+					if idx < len(prop.EnumNames) && strings.TrimSpace(prop.EnumNames[idx]) != "" {
+						txt = prop.EnumNames[idx]
+					}
+					iq.Options = append(iq.Options, InteractionOption{ID: ev, Text: txt})
+				}
+				iq.DefaultOptionID = iq.Options[0].ID
+			} else if strings.EqualFold(prop.Type, "boolean") {
+				iq.Options = []InteractionOption{
+					{ID: "true", Text: "是 (True)"},
+					{ID: "false", Text: "否 (False)"},
+				}
+				iq.DefaultOptionID = "true"
+			} else {
+				iq.Options = []InteractionOption{}
+				iq.HasWriteIn = true
+				iq.WriteInLabel = "填写 " + k
+				iq.WriteInPlaceholder = "输入 " + qLabel + "..."
+				iq.DefaultOptionID = "__write_in__"
+			}
+			questions = append(questions, iq)
+		}
+
+		pi.Action = strings.Join(keys, ",")
+		pi.Questions = questions
+		q0 := questions[0]
+		if len(questions) == 1 && fallbackMsg != "" {
+			pi.Title = fallbackMsg
+		} else if q0.Question != "" {
+			pi.Title = q0.Question
+		}
+		pi.Options = q0.Options
+		pi.DefaultOptionID = q0.DefaultOptionID
+		pi.HasWriteIn = q0.HasWriteIn
+		pi.WriteInLabel = q0.WriteInLabel
+		pi.WriteInPlaceholder = q0.WriteInPlaceholder
+		return
+	}
+
+	// URL-mode or schema-less confirmation elicitation
+	pi.Options = []InteractionOption{
+		{ID: "1", Text: "确认继续", Scope: 1},
+		{ID: "2", Text: "取消", IsDeny: true},
+	}
+	pi.DefaultOptionID = "1"
+}
+
+func parsePermissionGrant(action, target, desc string) *PermissionGrantDetails {
+	action = strings.TrimSpace(action)
+	target = strings.TrimSpace(target)
+	parts := strings.SplitN(action, ".", 2)
+	binary := ""
+	act := ""
+	if len(parts) == 2 {
+		binary = strings.ToLower(parts[0])
+		act = parts[1]
+	} else {
+		if strings.HasPrefix(action, "git") {
+			binary = "git"
+		} else if strings.HasPrefix(action, "gh") {
+			binary = "gh"
+		}
+	}
+
+	if binary != "git" && binary != "gh" && !strings.HasPrefix(target, "{") {
+		return nil
+	}
+
+	pg := &PermissionGrantDetails{
+		Protocol: "PERMISSION_GRANTS_V2",
+		Binary:   binary,
+		Action:   act,
+		RawScope: target,
+	}
+
+	// Try unmarshaling JSON target
+	if strings.HasPrefix(target, "{") {
+		var m map[string]interface{}
+		if err := json.Unmarshal([]byte(target), &m); err == nil {
+			if v, ok := m["org"].(string); ok {
+				pg.Org = v
+			}
+			if v, ok := m["repo"].(string); ok {
+				pg.Repo = v
+			}
+			if v, ok := m["branch"].(string); ok {
+				pg.Branch = v
+			}
+			if v, ok := m["pr"].(string); ok {
+				pg.PR = v
+			}
+			if v, ok := m["path"].(string); ok {
+				pg.Path = v
+			}
+			if v, ok := m["ref"].(string); ok {
+				pg.Ref = v
+			}
+		}
+	}
+
+	return pg
+}
+
+var (
+	phaseRegex     = regexp.MustCompile(`(?i)phase\s*\(\s*["']([^"']+)["']\s*\)`)
+	agentRoleRegex = regexp.MustCompile(`(?i)agent\s*\([^)]*role\s*=\s*["']([^"']+)["'][^)]*\)`)
+)
+
+func extractPhasesFromScript(script string) []string {
+	if script == "" {
+		return nil
+	}
+	matches := phaseRegex.FindAllStringSubmatch(script, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var phases []string
+	for _, m := range matches {
+		if len(m) > 1 {
+			p := strings.TrimSpace(m[1])
+			if p != "" && !seen[p] {
+				seen[p] = true
+				phases = append(phases, p)
+			}
+		}
+	}
+	return phases
+}
+
+func estimateConcurrencyFromScript(script string) int {
+	if script == "" {
+		return 1
+	}
+	if strings.Contains(script, "parallel") {
+		return 4 // 默认并发预估度
+	}
+	agents := agentRoleRegex.FindAllString(script, -1)
+	if len(agents) > 1 {
+		return len(agents)
+	}
+	return 1
+}
+
+func extractSubagentsFromScript(script string, stepIndex int) []SubagentItem {
+	if script == "" {
+		return nil
+	}
+	matches := agentRoleRegex.FindAllStringSubmatch(script, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var items []SubagentItem
+	for _, m := range matches {
+		if len(m) > 1 {
+			role := strings.TrimSpace(m[1])
+			if role != "" && !seen[role] {
+				seen[role] = true
+				tier := "flash"
+				if strings.Contains(strings.ToLower(script), "pro") {
+					tier = "pro"
+				}
+				items = append(items, SubagentItem{
+					ConversationID: "",
+					TypeName:       "self",
+					Role:           role,
+					ModelTier:      tier,
+					StepIndex:      stepIndex,
+					Status:         "pending",
+					Title:          role,
+				})
+			}
+		}
+	}
+	return items
+}
+
+func parseWorkflowFromStep(s TrajectoryStep, idx int) *WorkflowItem {
+	tcArgs := ""
+	if s.ToolCall != nil {
+		tcArgs = s.ToolCall.ArgumentsJson
+	} else if s.Metadata.ToolCall != nil {
+		tcArgs = s.Metadata.ToolCall.ArgumentsJson
+	}
+
+	wf := &WorkflowItem{
+		Status: "done",
+	}
+
+	if s.Status == "CORTEX_STEP_STATUS_RUNNING" {
+		wf.Status = "running"
+	} else if s.Status == "CORTEX_STEP_STATUS_ERROR" {
+		wf.Status = "error"
+	}
+
+	if tcArgs != "" {
+		var args struct {
+			Description string `json:"Description"`
+			Script      string `json:"Script"`
+			ScriptPath  string `json:"ScriptPath"`
+		}
+		if err := json.Unmarshal([]byte(tcArgs), &args); err == nil {
+			wf.Description = strings.TrimSpace(args.Description)
+			wf.Script = args.Script
+			wf.ScriptPath = args.ScriptPath
+		}
+	}
+
+	// Extract step observation / response output
+	outText := ""
+	if s.PlannerResponse != nil {
+		outText = s.PlannerResponse.Response
+	}
+	if outText == "" && s.Content != "" {
+		outText = s.Content
+	}
+	wf.Output = strings.TrimSpace(outText)
+
+	// Parse phases and logs from output
+	if wf.Output != "" {
+		lines := strings.Split(wf.Output, "\n")
+		var currentPhase *WorkflowPhaseItem
+		for _, line := range lines {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			if strings.HasPrefix(line, "[phase:") && strings.HasSuffix(line, "]") {
+				pName := strings.TrimSuffix(strings.TrimPrefix(line, "[phase:"), "]")
+				pName = strings.TrimSpace(pName)
+				wf.Phases = append(wf.Phases, WorkflowPhaseItem{
+					Name:   pName,
+					Status: "done",
+				})
+				currentPhase = &wf.Phases[len(wf.Phases)-1]
+			} else if strings.HasPrefix(line, "Phase ") && strings.Contains(line, ":") {
+				parts := strings.SplitN(line, ":", 2)
+				pName := strings.TrimSpace(parts[1])
+				if pName == "" {
+					pName = strings.TrimSpace(parts[0])
+				}
+				wf.Phases = append(wf.Phases, WorkflowPhaseItem{
+					Name:   pName,
+					Status: "done",
+				})
+				currentPhase = &wf.Phases[len(wf.Phases)-1]
+			} else if currentPhase != nil {
+				currentPhase.Logs = append(currentPhase.Logs, line)
+			} else {
+				wf.Logs = append(wf.Logs, line)
+			}
+
+			// Check for JSON schema result
+			if strings.HasPrefix(line, "{") && strings.HasSuffix(line, "}") && wf.ResultJSON == "" {
+				var js json.RawMessage
+				if err := json.Unmarshal([]byte(line), &js); err == nil {
+					wf.ResultJSON = line
+				}
+			}
+		}
+	}
+
+	// 如果输出尚未产生阶段，但 Python 源码包含 phase(...) 声明，静态提取预置阶段
+	if len(wf.Phases) == 0 && wf.Script != "" {
+		estimated := extractPhasesFromScript(wf.Script)
+		for _, pName := range estimated {
+			wf.Phases = append(wf.Phases, WorkflowPhaseItem{
+				Name:   pName,
+				Status: "pending",
+			})
+		}
+	}
+
+	// 动态修正各 Phase 状态
+	if len(wf.Phases) > 0 {
+		if wf.Status == "running" {
+			hasRunning := false
+			for i := range wf.Phases {
+				if wf.Phases[i].Status == "running" {
+					hasRunning = true
+					break
+				}
+			}
+			if !hasRunning {
+				marked := false
+				for i := range wf.Phases {
+					if wf.Phases[i].Status == "pending" {
+						wf.Phases[i].Status = "running"
+						marked = true
+						break
+					}
+				}
+				if !marked {
+					wf.Phases[len(wf.Phases)-1].Status = "running"
+				}
+			}
+		} else if wf.Status == "done" {
+			for i := range wf.Phases {
+				wf.Phases[i].Status = "done"
+			}
+		} else if wf.Status == "error" {
+			if len(wf.Phases) > 0 {
+				wf.Phases[len(wf.Phases)-1].Status = "failed"
+			}
+		}
+	}
+
+	// 挂载当前步骤产生的 Subagents
+	if s.InvokeSubagent != nil && len(s.InvokeSubagent.Subagents) > 0 {
+		var saItems []SubagentItem
+		for saIdx, sa := range s.InvokeSubagent.Subagents {
+			cid := ""
+			if saIdx < len(s.InvokeSubagent.Results) {
+				cid = s.InvokeSubagent.Results[saIdx].ConversationID
+			}
+			saItems = append(saItems, SubagentItem{
+				ConversationID: cid,
+				TypeName:       sa.TypeName,
+				Role:           sa.Role,
+				Prompt:         sa.InitialPrompt,
+				ModelTier:      sa.ModelTier,
+				StepIndex:      idx,
+				Status:         wf.Status,
+				Title:          sa.Role,
+			})
+		}
+		if len(wf.Phases) > 0 {
+			activeIdx := len(wf.Phases) - 1
+			for i := range wf.Phases {
+				if wf.Phases[i].Status == "running" {
+					activeIdx = i
+					break
+				}
+			}
+			wf.Phases[activeIdx].Subagents = append(wf.Phases[activeIdx].Subagents, saItems...)
+		}
+	}
+
+	// 若尚未派生实例且源码含 agent(role=...) 声明，静态挂载预估子代理
+	if len(wf.Phases) > 0 && len(wf.Phases[0].Subagents) == 0 && wf.Script != "" {
+		estimatedSa := extractSubagentsFromScript(wf.Script, idx)
+		if len(estimatedSa) > 0 {
+			wf.Phases[0].Subagents = estimatedSa
+		}
+	}
+
+	return wf
+}
