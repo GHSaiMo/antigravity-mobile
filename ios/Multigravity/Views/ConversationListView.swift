@@ -377,8 +377,6 @@ public struct ConversationListView: View {
         }
     }
 
-    @ViewBuilder
-
     // MARK: - Layout (compact stack / wide split)
     
     /// Two-column split requires both a regular horizontal size class and enough width (>= 700 pt)
