@@ -16,7 +16,9 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityManager
+import android.webkit.WebView
 import androidx.core.content.FileProvider
+import com.antigravity.mobile.ui.components.KaTeXRenderEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -764,6 +766,8 @@ object DiagnosticLogStore {
             appendLine("| 电脑端网关 | `$gwStatusText` |")
             appendLine("| 实时活动 (Live Updates) | `${LiveUpdateSupport.formatDiagnosticSummary(context)}` |")
             appendLine("| 无障碍服务 | `${formatAccessibilitySummary(context)}` |")
+            appendLine("| 系统 WebView | `${formatWebViewSummary()}` |")
+            appendLine("| 离线公式渲染 (KaTeX) | `${KaTeXRenderEngine.formatDiagnosticSummary()}` |")
             appendLine()
 
             if (!probeReportMarkdown.isNullOrBlank()) {
@@ -1045,6 +1049,31 @@ object DiagnosticLogStore {
             if (cleaned.size > 6) "$shown (+${cleaned.size - 6} more)" else shown
         }
         return "enabled=$enabled · touchExploration=$touchExploration · services(${cleaned.size})=$listSummary"
+    }
+
+    private fun formatWebViewSummary(): String {
+        val pkg = runCatching { WebView.getCurrentWebViewPackage() }.getOrNull()
+        val versionCode = pkg?.let {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) it.longVersionCode
+            else @Suppress("DEPRECATION") it.versionCode.toLong()
+        }
+        return formatWebViewPackageSummary(
+            packageName = pkg?.packageName,
+            versionName = pkg?.versionName,
+            versionCode = versionCode
+        )
+    }
+
+    internal fun formatWebViewPackageSummary(
+        packageName: String?,
+        versionName: String?,
+        versionCode: Long?
+    ): String {
+        val pkg = packageName?.trim().orEmpty()
+        val ver = versionName?.trim().orEmpty()
+        if (pkg.isEmpty() && ver.isEmpty()) return "unavailable"
+        val codeSuffix = if (versionCode != null && versionCode > 0L) " ($versionCode)" else ""
+        return listOf(pkg, ver).filter { it.isNotEmpty() }.joinToString(" ") + codeSuffix
     }
 
     private fun resolveAppVersion(context: Context): String {

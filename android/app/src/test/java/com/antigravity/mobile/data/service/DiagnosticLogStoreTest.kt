@@ -195,4 +195,28 @@ class DiagnosticLogStoreTest {
         assertTrue(formatted.contains("li.songe.gkd/.A11yService"))
         assertTrue(formatted.endsWith("(+1 more)"))
     }
+
+    @Test
+    fun `formatWebViewPackageSummary formats version and handles missing package`() {
+        assertEquals(
+            "unavailable",
+            DiagnosticLogStore.formatWebViewPackageSummary(null, null, null)
+        )
+        assertEquals(
+            "com.google.android.webview 134.0.6998.135 (699813533)",
+            DiagnosticLogStore.formatWebViewPackageSummary(
+                packageName = "com.google.android.webview",
+                versionName = "134.0.6998.135",
+                versionCode = 699813533L
+            )
+        )
+        assertEquals(
+            "com.android.webview 132.0",
+            DiagnosticLogStore.formatWebViewPackageSummary(
+                packageName = "com.android.webview",
+                versionName = "132.0",
+                versionCode = 0L
+            )
+        )
+    }
 }

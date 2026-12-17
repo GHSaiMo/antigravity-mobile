@@ -179,4 +179,72 @@ class SecurityWave2KaTeXTest {
         assertTrue(rows[2].deferred)
         assertTrue(rows[3].fallbackSingle)
     }
+
+    @Test
+    fun shouldCacheNegativeResult_onlyCachesVerifiedSyntaxErrors() {
+        assertTrue(
+            KaTeXRenderEngine.shouldCacheNegativeResult(
+                rendered = false,
+                isSyntaxError = true,
+                webViewAlive = true,
+                crashGenUnchanged = true
+            )
+        )
+        // Timeouts, blank bitmaps, and transient WebView failures must NEVER poison L1 cache.
+        assertFalse(
+            KaTeXRenderEngine.shouldCacheNegativeResult(
+                rendered = false,
+                isSyntaxError = false,
+                webViewAlive = true,
+                crashGenUnchanged = true
+            )
+        )
+        assertFalse(
+            KaTeXRenderEngine.shouldCacheNegativeResult(
+                rendered = false,
+                isSyntaxError = true,
+                webViewAlive = false,
+                crashGenUnchanged = true
+            )
+        )
+        assertFalse(
+            KaTeXRenderEngine.shouldCacheNegativeResult(
+                rendered = false,
+                isSyntaxError = true,
+                webViewAlive = true,
+                crashGenUnchanged = false
+            )
+        )
+        assertFalse(
+            KaTeXRenderEngine.shouldCacheNegativeResult(
+                rendered = true,
+                isSyntaxError = true,
+                webViewAlive = true,
+                crashGenUnchanged = true
+            )
+        )
+    }
+
+    @Test
+    fun readyPageUrlAndBootstrapGuards_preventOffscreenStalls() {
+        assertTrue(KaTeXRenderEngine.shouldPassThroughMainFrameDataDocument("data", isForMainFrame = true))
+        assertTrue(KaTeXRenderEngine.shouldPassThroughMainFrameDataDocument("DATA", isForMainFrame = true))
+        assertFalse(KaTeXRenderEngine.shouldPassThroughMainFrameDataDocument("data", isForMainFrame = false))
+        assertFalse(KaTeXRenderEngine.shouldPassThroughMainFrameDataDocument("file", isForMainFrame = true))
+        assertFalse(KaTeXRenderEngine.shouldPassThroughMainFrameDataDocument("https", isForMainFrame = true))
+
+        assertFalse(KaTeXRenderEngine.isValidReadyPageUrl(null))
+        assertFalse(KaTeXRenderEngine.isValidReadyPageUrl(""))
+        assertFalse(KaTeXRenderEngine.isValidReadyPageUrl("about:blank"))
+        assertFalse(KaTeXRenderEngine.isValidReadyPageUrl("ABOUT:BLANK"))
+        assertFalse(KaTeXRenderEngine.isValidReadyPageUrl("chrome-error://chromewebdata/"))
+        assertTrue(KaTeXRenderEngine.isValidReadyPageUrl("https://katex.local/"))
+        assertTrue(KaTeXRenderEngine.isValidReadyPageUrl("data:text/html;charset=utf-8;base64,"))
+
+        val bootstrap = KaTeXRenderEngine.BOOTSTRAP_JS
+        assertTrue("Font readiness wait must be bounded by timeout", bootstrap.contains("__raceTimeout"))
+        assertTrue("Paint wait must not deadlock when rAF is throttled offscreen", bootstrap.contains("__waitPaint"))
+        assertTrue("Undefined katex must report non-syntax error code", bootstrap.contains("katex_undefined"))
+        assertTrue(KaTeXRenderEngine.formatDiagnosticSummary().contains("ready="))
+    }
 }
