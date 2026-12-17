@@ -1,11 +1,11 @@
 {
   "dict": {
+    "1": "1",
+    "2": "2",
     "机器翻译": "Makine çevirisi",
     "免费免密钥": "Ücretsiz, anahtarsız",
     "选填": "İsteğe bağlı",
     "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Base URL boşsa :fx ile biten anahtarlar için Free, diğerleri için Pro kullanılır.",
-    "1": "1",
-    "2": "2",
     "桌面端: --": "Masaüstü: --",
     "CLI 端: --": "CLI: --",
     "桌面端:": "Masaüstü:",
@@ -3263,7 +3263,11 @@
     "通话摘要": "Arama özeti",
     "正在生成通话摘要…": "Arama özeti oluşturuluyor…",
     "用户": "Kullanıcı",
-    "仓库名": "depo adı"
+    "仓库名": "depo adı",
+    "断开 SSH 连接失败": "SSH bağlantısı kesilemedi",
+    "跳过操作失败": "Adım atlanamadı",
+    "添加白名单失败": "İzin listesine eklenemedi",
+    "发送终端输入失败": "Terminal girdisi gönderilemedi"
   },
   "rules": [
     [

@@ -1,11 +1,11 @@
 {
   "dict": {
+    "1": "1",
+    "2": "2",
     "机器翻译": "Dịch máy",
     "免费免密钥": "Miễn phí, không cần khóa",
     "选填": "Tùy chọn",
     "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Nếu để trống Base URL, khóa kết thúc bằng :fx dùng Free, các khóa khác dùng Pro.",
-    "1": "1",
-    "2": "2",
     "桌面端: --": "Desktop: --",
     "CLI 端: --": "CLI: --",
     "桌面端:": "Desktop:",
@@ -1317,7 +1317,7 @@
     "湛蓝": "Xanh dương",
     "演示模式": "Chế độ Demo",
     "演示模式暂不支持实时语音通话，请发送文字或体验离线演示对话": "Cuộc gọi thoại trực tiếp yêu cầu Gateway trên máy tính. Hãy thử gửi tin nhắn hoặc xem trước các quy trình trong Chế độ Demo.",
-    "灵动岛与实时活动": "Dynamic Island & Live Activities",
+    "灵动岛与实时活动": "Dynamic Island & Hoạt động trực tiếp",
     "点击任意步骤即可平滑瞬达对应提问与上下文": "Chạm vào bất kỳ bước nào để chuyển thẳng tới lượt hỏi và ngữ cảnh tương ứng",
     "点击加载": "Chạm để tải",
     "点击卡片编辑，按住 ≡ 可拖入上方快捷菜单": "Chạm để sửa, giữ ≡ để kéo vào menu nhanh",
@@ -3263,7 +3263,11 @@
     "通话摘要": "Tóm tắt cuộc gọi",
     "正在生成通话摘要…": "Đang tạo tóm tắt cuộc gọi…",
     "用户": "Người dùng",
-    "仓库名": "tên kho lưu trữ"
+    "仓库名": "tên kho lưu trữ",
+    "断开 SSH 连接失败": "Ngắt kết nối SSH thất bại",
+    "跳过操作失败": "Bỏ qua thao tác thất bại",
+    "添加白名单失败": "Thêm vào danh sách cho phép thất bại",
+    "发送终端输入失败": "Gửi dữ liệu đầu vào terminal thất bại"
   },
   "rules": [
     [

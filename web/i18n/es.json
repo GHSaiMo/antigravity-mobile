@@ -1,12 +1,12 @@
 {
   "dict": {
+    "1": "1",
+    "2": "2",
     "机器翻译": "Traducción automática",
     "免费免密钥": "Gratis, sin clave",
     "选填": "Opcional",
     "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Si Base URL está vacía, las claves que terminan en :fx usan Free y las demás, Pro.",
-    "1": "1",
-    "2": "2",
-    "桌面端: --": "Desktop: --",
+    "桌面端: --": "Escritorio: --",
     "CLI 端: --": "CLI: --",
     "桌面端:": "Desktop:",
     "CLI 端:": "CLI:",
@@ -76,7 +76,7 @@
     "%lld 个工作区": "%lld espacios de trabajo",
     "%lld 个文件": "%lld archivos",
     "%lld 个文件待投递 · 选择去向": "%lld archivos listos · Elegir destino",
-    "%lld 会话": "%lld chats",
+    "%lld 会话": "%lld conversaciones",
     "%lld 参数": "%lld parámetros",
     "%lld 待关注": "%lld pendientes",
     "%lld 次工具调用": "%lld llamadas a herramientas",
@@ -314,7 +314,7 @@
     "从此步分叉会话": "Bifurcar chat desde aquí",
     "从相册选择": "Elegir de Fotos",
     "从该步骤分叉新会话？": "¿Bifurcar una nueva conversación desde este paso?",
-    "仓库: %@": "Repo: %@",
+    "仓库: %@": "Repositorio: %@",
     "代码": "Código",
     "代码回退变更": "Cambios de código revertidos",
     "代码块（%lld 行），请在 App 中查看": "Bloque de código (%lld líneas) — ver en la app",
@@ -1207,7 +1207,7 @@
     "标准 (默认)": "Estándar (pred.)",
     "标题": "Título",
     "标题（必填，例如：每日代码巡检）": "Título (obligatorio, ej. Auditoría diaria de código)",
-    "桌面客户端 %lld%% · CLI %lld%%": "Desktop %lld%% · CLI %lld%%",
+    "桌面客户端 %lld%% · CLI %lld%%": "Escritorio %lld%% · CLI %lld%%",
     "桌面端账号授权已过期，请在电脑端重新登录后再发起语音": "Sesión de Desktop expirada: vuelve a iniciar sesión en tu computadora antes de iniciar voz",
     "检查电脑麦克风": "Revisar micrófono del equipo",
     "检测到剪贴板配对链接": "Enlace de vinculación detectado en el portapapeles",
@@ -3263,7 +3263,11 @@
     "通话摘要": "Resumen de la llamada",
     "正在生成通话摘要…": "Generando resumen de la llamada…",
     "用户": "Usuario",
-    "仓库名": "nombre del repositorio"
+    "仓库名": "nombre del repositorio",
+    "断开 SSH 连接失败": "Error al desconectar SSH",
+    "跳过操作失败": "Error al omitir el paso",
+    "添加白名单失败": "Error al añadir a la lista permitida",
+    "发送终端输入失败": "Error al enviar la entrada al terminal"
   },
   "rules": [
     [

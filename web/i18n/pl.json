@@ -1,11 +1,11 @@
 {
   "dict": {
+    "1": "1",
+    "2": "2",
     "机器翻译": "Tłumaczenie maszynowe",
     "免费免密钥": "Bezpłatnie, bez klucza",
     "选填": "Opcjonalne",
     "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Gdy pole Base URL jest puste, klucze z końcówką :fx używają Free, pozostałe Pro.",
-    "1": "1",
-    "2": "2",
     "桌面端: --": "Komputer: --",
     "CLI 端: --": "CLI: --",
     "桌面端:": "Komputer:",
@@ -3263,7 +3263,11 @@
     "通话摘要": "Podsumowanie rozmowy",
     "正在生成通话摘要…": "Generowanie podsumowania rozmowy…",
     "用户": "Użytkownik",
-    "仓库名": "nazwa repozytorium"
+    "仓库名": "nazwa repozytorium",
+    "断开 SSH 连接失败": "Nie udało się rozłączyć SSH",
+    "跳过操作失败": "Nie udało się pominąć kroku",
+    "添加白名单失败": "Nie udało się dodać do listy dozwolonych",
+    "发送终端输入失败": "Nie udało się wysłać danych do terminala"
   },
   "rules": [
     [

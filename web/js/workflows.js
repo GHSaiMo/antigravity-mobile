@@ -811,20 +811,21 @@ function renderWorkflowHeader() {
   const pencilSvg = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>`;
   const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>`;
 
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
   if (workflowState.formMode) {
     leftBtn.innerHTML = backSvg;
-    leftBtn.setAttribute("aria-label", "返回");
+    leftBtn.setAttribute("aria-label", tr("返回"));
     leftBtn.classList.remove("primary");
-    titleEl.textContent = workflowState.formMode.mode === "add" ? "新增 Workflow" : "编辑 Workflow";
+    titleEl.textContent = tr(workflowState.formMode.mode === "add" ? "新增 Workflow" : "编辑 Workflow");
     rightBtn.innerHTML = checkSvg;
-    rightBtn.setAttribute("aria-label", "保存");
+    rightBtn.setAttribute("aria-label", tr("保存"));
   } else {
     leftBtn.innerHTML = workflowState.editing ? checkSvg : pencilSvg;
-    leftBtn.setAttribute("aria-label", workflowState.editing ? "完成" : "编辑");
+    leftBtn.setAttribute("aria-label", tr(workflowState.editing ? "完成" : "编辑"));
     leftBtn.classList.toggle("primary", workflowState.editing);
-    titleEl.textContent = "Workflow 模板";
+    titleEl.textContent = tr("Workflow 模板");
     rightBtn.innerHTML = plusSvg;
-    rightBtn.setAttribute("aria-label", "新增 Workflow 模板");
+    rightBtn.setAttribute("aria-label", tr("新增 Workflow 模板"));
   }
 }
 
@@ -888,7 +889,10 @@ function renderWorkflowForm(body) {
     <div class="wf-quick-slash-bar" role="toolbar" aria-label="${escapeHtml(tr("斜杠命令与技能"))}">
       ${quickSlashes
         .map(
-          (c) => `<button type="button" class="wf-quick-slash-chip" data-wf-quick-slash="${escapeHtml(c.name)}">${slashIcon(c, 12)}<span>/${escapeHtml(c.name)}</span></button>`
+          (c) => {
+            const cleanName = String(c.name || "").replace(/^\/+/, "");
+            return `<button type="button" class="wf-quick-slash-chip" data-wf-quick-slash="${escapeHtml(c.name)}">${slashIcon(c, 12)}<span>/${escapeHtml(cleanName)}</span></button>`;
+          }
         )
         .join("")}
       <button type="button" id="btn-wf-all-slashes" class="wf-quick-slash-all-btn">${searchSvg}<span>${escapeHtml(tr("全部"))}</span></button>

@@ -1,11 +1,11 @@
 {
   "dict": {
+    "1": "1",
+    "2": "2",
     "机器翻译": "Traduction automatique",
     "免费免密钥": "Gratuit, sans clé",
     "选填": "Facultatif",
     "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Si Base URL est vide, les clés finissant par :fx utilisent Free, les autres Pro.",
-    "1": "1",
-    "2": "2",
     "桌面端: --": "Desktop : --",
     "CLI 端: --": "CLI : --",
     "桌面端:": "Desktop :",
@@ -76,7 +76,7 @@
     "%lld 个工作区": "%lld Workspaces",
     "%lld 个文件": "%lld fichiers",
     "%lld 个文件待投递 · 选择去向": "%lld fichiers prêts · Choisir la destination",
-    "%lld 会话": "%lld chats",
+    "%lld 会话": "%lld discussions",
     "%lld 参数": "%lld paramètres",
     "%lld 待关注": "%lld à vérifier",
     "%lld 次工具调用": "%lld appels d'outils",
@@ -1448,7 +1448,7 @@
     "系统朗读中": "Lecture avec la voix système",
     "系统权限用途": "Autorisations système",
     "系统默认": "Par défaut du système",
-    "紧凑 (90%)": "Compact (90%)",
+    "紧凑 (90%)": "Compacte (90%)",
     "紧凑 (小字号)": "Compact (petit)",
     "累计总 Token": "Tokens totaux",
     "终止": "Arrêter",
@@ -3263,7 +3263,11 @@
     "通话摘要": "Résumé de l'appel",
     "正在生成通话摘要…": "Génération du résumé de l'appel…",
     "用户": "Utilisateur",
-    "仓库名": "nom du dépôt"
+    "仓库名": "nom du dépôt",
+    "断开 SSH 连接失败": "Échec de la déconnexion SSH",
+    "跳过操作失败": "Échec du saut de l'étape",
+    "添加白名单失败": "Échec de l'ajout à la liste autorisée",
+    "发送终端输入失败": "Échec de l'envoi vers le terminal"
   },
   "rules": [
     [

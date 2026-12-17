@@ -1,11 +1,11 @@
 {
   "dict": {
+    "1": "1",
+    "2": "2",
     "机器翻译": "Terjemahan mesin",
     "免费免密钥": "Percuma, tanpa kunci",
     "选填": "Pilihan",
     "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Jika Base URL kosong, kunci berakhir dengan :fx menggunakan Free, yang lain menggunakan Pro.",
-    "1": "1",
-    "2": "2",
     "桌面端: --": "Desktop: --",
     "CLI 端: --": "CLI: --",
     "桌面端:": "Desktop:",
@@ -3263,7 +3263,11 @@
     "通话摘要": "Ringkasan panggilan",
     "正在生成通话摘要…": "Menjana ringkasan panggilan…",
     "用户": "Pengguna",
-    "仓库名": "nama repositori"
+    "仓库名": "nama repositori",
+    "断开 SSH 连接失败": "Gagal memutuskan sambungan SSH",
+    "跳过操作失败": "Gagal melangkau langkah",
+    "添加白名单失败": "Gagal menambah ke senarai dibenarkan",
+    "发送终端输入失败": "Gagal menghantar input terminal"
   },
   "rules": [
     [

@@ -1,11 +1,11 @@
 {
   "dict": {
+    "1": "1",
+    "2": "2",
     "机器翻译": "Traduzione automatica",
     "免费免密钥": "Gratis, senza chiave",
     "选填": "Facoltativo",
     "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Se Base URL è vuoto, le chiavi che terminano in :fx usano Free, le altre Pro.",
-    "1": "1",
-    "2": "2",
     "桌面端: --": "Desktop: --",
     "CLI 端: --": "CLI: --",
     "桌面端:": "Desktop:",
@@ -1133,7 +1133,7 @@
     "更多模板": "Altri modelli",
     "最大并发: %lld": "Concorrenza max: %lld",
     "最近一步 Token 构成": "Dettaglio ultimo turno",
-    "最近心跳 %@ · 电脑端 %@": "Heartbeat %@ · Desktop %@",
+    "最近心跳 %@ · 电脑端 %@": "Ultimo heartbeat %@ · Desktop %@",
     "最近触发记录": "Esecuzioni recenti",
     "最近项目": "Progetti recenti",
     "服务器错误 (%lld): %@": "Errore server (%lld): %@",
@@ -3263,7 +3263,11 @@
     "通话摘要": "Riepilogo chiamata",
     "正在生成通话摘要…": "Generazione riepilogo chiamata…",
     "用户": "Utente",
-    "仓库名": "nome repository"
+    "仓库名": "nome repository",
+    "断开 SSH 连接失败": "Disconnessione SSH non riuscita",
+    "跳过操作失败": "Impossibile saltare il passaggio",
+    "添加白名单失败": "Impossibile aggiungere all'elenco consentiti",
+    "发送终端输入失败": "Impossibile inviare l'input al terminale"
   },
   "rules": [
     [

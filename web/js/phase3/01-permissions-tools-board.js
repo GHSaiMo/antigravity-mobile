@@ -972,7 +972,7 @@
           const skillsHtml = commands.slice(0, 30).map((c) => `
             <div class="p3-row">
               <div class="p3-row-main">
-                <div class="p3-row-title">/${escapeHtml(c.name)}</div>
+                <div class="p3-row-title">/${escapeHtml(String(c.name || "").replace(/^\/+/, ""))}</div>
                 <div class="p3-row-sub">${escapeHtml(c.description || c.title || c.kind || "")}</div>
               </div>
             </div>`).join("");

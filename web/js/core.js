@@ -149,7 +149,7 @@ const sessionStepsLRU = [];
 const LAZY_SCRIPT_URLS = {
   cockpit: "/js/cockpit.js?v=66",
   phase4: "/js/phase4.js?v=13",
-  workflows: "/js/workflows.js?v=5",
+  workflows: "/js/workflows.js?v=6",
   hub_devices: "/js/shared/hub_devices.js?v=7",
   share_card: "/js/shared/share_card.js?v=5",
   git: "/js/git.js?v=18",
@@ -1143,7 +1143,7 @@ function renderImagePreviews() {
       : "";
     return `
       <div class="image-preview-item${img.uploading ? " is-uploading" : ""}" data-id="${escapeHtml(img.id)}">
-        <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(img.name || '图片')}" />
+        <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(img.name || (typeof t === "function" ? t("图片") : "图片"))}" />
         ${uploadingOverlay}
         <button class="image-preview-remove" type="button" aria-label="删除图片" data-action="remove-pending-image" data-id="${escapeHtml(img.id)}">✕</button>
       </div>
@@ -1161,7 +1161,7 @@ function renderImagePreviews() {
       ? `<video class="video-thumb-media" src="${escapeHtml(vidSrc)}#t=0.1" muted playsinline preload="metadata"></video>`
       : `<div class="video-thumb-placeholder"></div>`;
     return `
-      <div class="image-preview-item is-video${att.uploading ? " is-uploading" : ""}" data-id="${escapeHtml(att.id)}" data-action="preview-video" data-url="${escapeHtml(vidSrc)}" data-name="${escapeHtml(att.name || '视频')}">
+      <div class="image-preview-item is-video${att.uploading ? " is-uploading" : ""}" data-id="${escapeHtml(att.id)}" data-action="preview-video" data-url="${escapeHtml(vidSrc)}" data-name="${escapeHtml(att.name || (typeof t === "function" ? t("视频") : "视频"))}">
         ${mediaEl}
         ${uploadingOverlay}
         <div class="video-thumb-badge"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg><span>${escapeHtml(ext)}</span></div>
@@ -1943,7 +1943,10 @@ function isGatewayIncompatible() {
 }
 
 function gatewayCompatBannerText() {
-  const ver = gatewayCompat.version ? `（${gatewayCompat.version}）` : "";
+  const isCjk = typeof window !== "undefined" && window.I18n && (window.I18n.isZh?.() || window.I18n.isJa?.());
+  const ver = gatewayCompat.version
+    ? (isCjk ? `（${gatewayCompat.version}）` : ` (${gatewayCompat.version})`)
+    : "";
   return `当前 Antigravity 版本${ver} 与网关不兼容，部分基础功能可能无法使用。请升级网关（mgy）。`;
 }
 

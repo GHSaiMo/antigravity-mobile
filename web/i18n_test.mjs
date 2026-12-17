@@ -1151,3 +1151,42 @@ test("fork/alias dynamic rules, context-overflow notice, and .monospaced explici
   assert.ok(phase3Src.includes('trNarr("🔊 正在播报…")'), "phase3.js narration bar must localize speaking label");
   assert.ok(phase3Src.includes('t("🔊 正在合成语音…")'), "phase3.js narration bar must localize synthesizing label");
 });
+
+test("Web PWA i18n QA regression: missing error toasts, workflows aria-labels, and non-CJK punctuation hygiene across all 19 packs", async () => {
+  const missingKeys = [
+    "断开 SSH 连接失败",
+    "跳过操作失败",
+    "添加白名单失败",
+    "发送终端输入失败",
+  ];
+  for (const lang of PACK_LANGS) {
+    const pack = readPackJson(lang);
+    for (const key of missingKeys) {
+      const val = pack.dict[key];
+      assert.equal(typeof val, "string", `${lang}.json must define ${key}`);
+      assert.notEqual(val.trim(), "", `${lang}.json[${key}] must not be empty`);
+      if (lang !== "zh-Hant" && lang !== "ja") {
+        assert.equal(/[\u4e00-\u9fff]/.test(val), false, `${lang}.json[${key}] must not leak CJK: ${val}`);
+      }
+    }
+  }
+
+  // Verify Korean pack no longer leaks CJK corner brackets in Gemini API key hint
+  const koPack = readPackJson("ko");
+  assert.equal(/[「」]/.test(koPack.dict["前往「设置 → Gemini API 密钥」检查或重新填写个人密钥"] || ""), false);
+
+  // Verify workflows.js translates dynamic aria-label attributes on header buttons
+  const wfSrc = fs.readFileSync(path.join(__dirname, "js", "workflows.js"), "utf8");
+  assert.ok(wfSrc.includes('leftBtn.setAttribute("aria-label", tr("返回"))'), "workflows.js must translate back aria-label");
+  assert.ok(wfSrc.includes('rightBtn.setAttribute("aria-label", tr("保存"))'), "workflows.js must translate save aria-label");
+  assert.ok(wfSrc.includes('rightBtn.setAttribute("aria-label", tr("新增 Workflow 模板"))'), "workflows.js must translate add workflow aria-label");
+
+  // Verify core.js avoids fullwidth CJK parentheses in non-CJK compat banner and translates media fallbacks
+  const coreSrc = fs.readFileSync(path.join(__dirname, "js", "core.js"), "utf8");
+  assert.ok(coreSrc.includes('isCjk ? `（${gatewayCompat.version}）` : ` (${gatewayCompat.version})`'), "core.js compat banner must use ASCII parens for non-CJK locales");
+  assert.ok(coreSrc.includes('t("图片")'), "core.js image preview alt fallback must be localized");
+
+  // Verify nav/03 avoids CJK corner brackets around /btw parent title for non-CJK locales
+  const navSrc = readBundledAsset(path.join(__dirname, "js", "nav.js"));
+  assert.ok(navSrc.includes("isCjkQuoteLocale"), "nav.js must localize /btw parent quotes for non-CJK locales");
+});

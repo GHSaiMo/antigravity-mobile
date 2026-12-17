@@ -1,11 +1,11 @@
 {
   "dict": {
+    "1": "1",
+    "2": "2",
     "机器翻译": "Terjemahan mesin",
     "免费免密钥": "Gratis, tanpa kunci",
     "选填": "Opsional",
     "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Jika Base URL kosong, kunci berakhiran :fx memakai Free, lainnya Pro.",
-    "1": "1",
-    "2": "2",
     "桌面端: --": "Desktop: --",
     "CLI 端: --": "CLI: --",
     "桌面端:": "Desktop:",
@@ -2082,7 +2082,7 @@
     "SSH 远端主机": "Host SSH Jarak Jauh",
     "+ 添加主机": "+ Tambah Host",
     "主机名称": "Nama Host",
-    "主机地址 (IP / 域名)": "Host (IP / Domain)",
+    "主机地址 (IP / 域名)": "Alamat Host (IP / Domain)",
     "用户名": "Nama Pengguna",
     "连接": "Hubungkan",
     "断开": "Putuskan",
@@ -3263,7 +3263,11 @@
     "通话摘要": "Ringkasan panggilan",
     "正在生成通话摘要…": "Membuat ringkasan panggilan…",
     "用户": "Pengguna",
-    "仓库名": "nama repositori"
+    "仓库名": "nama repositori",
+    "断开 SSH 连接失败": "Gagal memutuskan koneksi SSH",
+    "跳过操作失败": "Gagal melewati langkah",
+    "添加白名单失败": "Gagal menambahkan ke daftar izin",
+    "发送终端输入失败": "Gagal mengirim input terminal"
   },
   "rules": [
     [

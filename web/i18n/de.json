@@ -1,11 +1,11 @@
 {
   "dict": {
+    "1": "1",
+    "2": "2",
     "机器翻译": "Maschinelle Übersetzung",
     "免费免密钥": "Kostenlos, ohne Schlüssel",
     "选填": "Optional",
     "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。": "Bei leerer Base URL gilt Free für Schlüssel mit der Endung :fx, sonst Pro.",
-    "1": "1",
-    "2": "2",
     "桌面端: --": "Desktop: --",
     "CLI 端: --": "CLI: --",
     "桌面端:": "Desktop:",
@@ -1133,7 +1133,7 @@
     "更多模板": "Mehr Vorlagen",
     "最大并发: %lld": "Max. Parallelität: %lld",
     "最近一步 Token 构成": "Token-Aufteilung (letzter Schritt)",
-    "最近心跳 %@ · 电脑端 %@": "Heartbeat %@ · Desktop %@",
+    "最近心跳 %@ · 电脑端 %@": "Letzter Heartbeat %@ · Desktop %@",
     "最近触发记录": "Letzte Ausführungen",
     "最近项目": "Letzte Projekte",
     "服务器错误 (%lld): %@": "Serverfehler (%lld): %@",
@@ -2082,7 +2082,7 @@
     "SSH 远端主机": "SSH-Remote-Hosts",
     "+ 添加主机": "+ Host hinzufügen",
     "主机名称": "Hostname",
-    "主机地址 (IP / 域名)": "Host (IP / Domain)",
+    "主机地址 (IP / 域名)": "Host-Adresse (IP / Domain)",
     "用户名": "Benutzername",
     "连接": "Verbinden",
     "断开": "Trennen",
@@ -3263,7 +3263,11 @@
     "通话摘要": "Anrufzusammenfassung",
     "正在生成通话摘要…": "Anrufzusammenfassung wird erstellt…",
     "用户": "Benutzer",
-    "仓库名": "Repository-Name"
+    "仓库名": "Repository-Name",
+    "断开 SSH 连接失败": "SSH-Verbindung konnte nicht getrennt werden",
+    "跳过操作失败": "Schritt konnte nicht übersprungen werden",
+    "添加白名单失败": "Hinzufügen zur Erlaubnisliste fehlgeschlagen",
+    "发送终端输入失败": "Terminaleingabe konnte nicht gesendet werden"
   },
   "rules": [
     [

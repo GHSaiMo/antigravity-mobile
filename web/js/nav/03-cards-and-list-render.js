@@ -84,7 +84,7 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
     ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" class="conv-pin-icon" title="${typeof t === "function" ? t("已置顶") : "已置顶"}" style="color: #f59e0b; margin-right: 4px; flex-shrink: 0;"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>`
     : "";
   const starIconHtml = isStarred
-    ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" class="conv-star-icon" title="${typeof t === "function" ? t("已星标") : "已星标"}" style="color: var(--ios-orange, #ff9f0a); margin-right: 4px; flex-shrink: 0;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
+    ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" class="conv-star-icon" title="${typeof t === "function" ? t("已星标") : "已星标"}" style="color: var(--ios-orange, #ff9f0a); margin-inline-end: 4px; flex-shrink: 0;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
     : "";
   const wsUri = item.workspaceUris?.[0] || item.workspaces?.[0]?.workspaceFolderAbsoluteUri || "";
   const rawWsName = item.workspaceName || wsUri.split("/").filter(Boolean).pop() || "";
@@ -203,8 +203,10 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
     : "";
   const scheduledIconHtml = item.isScheduledTask && !isChatWs ? renderScheduledAlarmIconHtml() : "";
   const remoteHostBadgeHtml = typeof formatConvRemoteHostBadge === "function" ? formatConvRemoteHostBadge(item) : "";
+  const isCjkQuoteLocale = Boolean(window.I18n && (window.I18n.isZh?.() || window.I18n.isJa?.()));
+  const fromLabel = typeof t === "function" ? t("来自") : "来自";
   const subMetaHtml = isSideQuestion && item.branchParentTitle
-    ? `<span class="ws-name">${typeof t === "function" ? t("来自") : "来自"}「<span data-i18n-skip="1">${escapeHtml(item.branchParentTitle)}</span>」</span>${remoteHostBadgeHtml}`
+    ? `<span class="ws-name">${isCjkQuoteLocale ? `${fromLabel}「<span data-i18n-skip="1">${escapeHtml(item.branchParentTitle)}</span>」` : `${fromLabel} "<span data-i18n-skip="1">${escapeHtml(item.branchParentTitle)}</span>"`}</span>${remoteHostBadgeHtml}`
     : `${isChatWs
         ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
