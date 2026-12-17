@@ -82,6 +82,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 ```
 </details>
 
+> 💡 **Ưa thích giao diện đồ họa / khay hệ thống?** Bạn có thể dùng công cụ đồng hành mã nguồn mở do cộng đồng duy trì độc lập **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (hỗ trợ Windows / macOS / Linux, giao diện & khay hệ thống 20 ngôn ngữ, quản lý `mgy` chính thức không hiện cửa sổ console — [xem chi tiết](#community-ecosystem)).
+
 ### 2. Cài đặt hoặc mở ứng dụng Di động / Web
 - **iOS**: 🎉 Đã phát hành chính thức trên Apple App Store! Cài đặt một chạm qua **[App Store](https://apps.apple.com/app/id6835508934)** (giao diện gốc **20 ngôn ngữ: Tiếng Việt / English / 简体中文 / 繁體中文 / 日本語 / Türkçe / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), tham gia **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, hoặc sideload `Multigravity-*-unsigned.ipa` mới nhất từ **[Kênh Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (IPA chưa ký chỉ phát hành ở kênh Beta; bản iOS ổn định qua App Store; xem [Hướng dẫn build iOS cục bộ](docs/ios_build_guide_en.md) nếu tự biên dịch từ mã nguồn).
 - **Android**: Tải trực tiếp `Multigravity-v1.3.6.apk` từ [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; ký bằng release keystore cố định, tích hợp kiểm tra & tự cập nhật xác thực SHA-256 trong **Cài đặt → Giới thiệu → Phiên bản** và hỗ trợ [Obtainium](https://github.com/ImranR98/Obtainium); người dùng `v1.2.7`–`v1.3.5` nâng cấp đè trực tiếp, bản `v1.2.6` trở về trước cần gỡ cài đặt một lần trước).
@@ -264,6 +266,18 @@ make test           # Chạy toàn bộ unit test và integration test Go
   Không. Multigravity không trích xuất token xác thực Google và không proxy Google API. Toàn bộ hội thoại, code diff và tệp đính kèm chỉ truyền trực tiếp giữa điện thoại của bạn và gateway `mgy` chạy trên máy tính cá nhân. Đường truyền relay từ xa bắt buộc mã hóa đầu-cuối (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; từ chối văn bản thuần bằng HTTP 426). Relay đẩy APNs tùy chọn (`push.multigravity.app`) hoàn toàn không trạng thái và không lưu cơ sở dữ liệu hay nhật ký tin nhắn.
 - **Tôi có thể dùng thử Multigravity trước khi cài gateway máy tính không?**  
   Có. Bản phát hành chính thức trên **[iOS App Store](https://apps.apple.com/app/id6835508934)** tích hợp sẵn **Chế độ Demo ngoại tuyến** không cần cấu hình, giúp bạn khám phá giao diện chat, thẻ phê duyệt, tổ ong `/swarm`, sơ đồ Mermaid và bảng hạn mức/token ngay lập tức trước khi ghép nối.
+
+---
+
+<a id="community-ecosystem"></a>
+## 🧩 Hệ sinh thái cộng đồng
+
+Bên cạnh gateway CLI `mgy` gọn nhẹ chính thức, các lập trình viên cộng đồng cũng xây dựng các công cụ đồng hành mã nguồn mở độc lập dựa trên [giao thức CLI v1 `--json`](docs/cli_json_contract.md) chính thức:
+
+- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (bởi [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [English README](https://github.com/HelloWorldGitHub114/multigravity-desktop/blob/main/README_EN.md) · [Releases](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [Giới thiệu #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176))  
+  Ứng dụng giao diện đồ họa & khay hệ thống gọn nhẹ cho gateway `mgy` chính thức (Tauri v2 + Rust + React), tái sử dụng nguyên vẹn tệp thực thi `mgy` và thư mục dữ liệu `~/.multigravity` mà không chỉnh sửa lõi gateway. Hỗ trợ chạy nền ở khay hệ thống (tự giải phóng WebView khi đóng cửa sổ), quản lý tiến trình không cửa sổ đen kèm chống tiến trình mồ côi, tiếp quản một chạm tiến trình ngoài/dịch vụ nền, ghép nối mã QR sắc nét kèm trạng thái trực tiếp, thu hồi thiết bị trực tuyến/ngoại tuyến, nhật ký trực tiếp đã che thông tin nhạy cảm, trình chỉnh sửa `.env` trực quan theo danh sách trắng, tải `mgy` một chạm (xác thực SHA-256), tăng tốc proxy/mirror và hỗ trợ đủ **20 ngôn ngữ** cho giao diện lẫn khay hệ thống đồng bộ với `mgy` (gồm bố cục RTL cho tiếng Ả Rập/Do Thái). Có sẵn gói cài đặt cho **Windows (x64)** (installer & portable), **macOS (Apple Silicon)** (`.dmg`) và **Linux (x64)** (`.deb` & `.AppImage`).
+
+> ℹ️ Các dự án trên do cộng đồng duy trì độc lập và không phải bản phát hành chính thức của kho mã này. Mọi báo lỗi hoặc góp ý tính năng vui lòng gửi Issue trực tiếp tại kho dự án tương ứng.
 
 ---
 

@@ -82,6 +82,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 ```
 </details>
 
+> 💡 **偏好圖形介面／系統匣？** 可選用社群獨立維護的開源桌面伴侶 **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)**（支援 Windows / macOS / Linux，20 語原生介面，無黑框託管官方 `mgy`，[查看介紹](#community-ecosystem)）。
+
 ### 2. 安裝或開啟行動端／網頁端
 - **iOS**：🎉 現已正式上架 Apple App Store，直接前往 **[App Store 下載 Multigravity](https://apps.apple.com/app/id6835508934)** 一鍵安裝（原生支援 **繁體中文 / 简体中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu** 20 語介面），也可加入 **[TestFlight 公開測試](https://testflight.apple.com/join/YM7f4aSK)**，或至 [Beta 測試版通道](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) 下載最新 `Multigravity-*-unsigned.ipa` 自簽側載（正式版不再附帶未簽章 IPA；自行編譯可參考 [iOS 本機建置與實機除錯指南](docs/ios_build_guide_zh_hant.md)）。
 - **Android**：前往 [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) 直接下載安裝 `Multigravity-v1.3.6.apk`（採用獨立私有簽章並內建 SHA-256 校驗應用內檢查更新，支援「設定 → 關於 → 版本」一鍵覆蓋升級與 [Obtainium](https://github.com/ImranR98/Obtainium) 訂閱；僅 `v1.2.6` 及更早版本須先解除安裝舊版一次）。
@@ -264,6 +266,18 @@ make test           # 執行 Go 單元與整合測試
   不會。Multigravity 不擷取 Google 登入憑證，也不直連 Google 後端；手機僅與你電腦本機執行的 `mgy` 閘道通訊。經公網中繼路徑傳輸時強制啟用 **`mgy-e2ee-v1` 端對端加密**（ECDH P-256 + HKDF-SHA256 + AES-256-GCM，明文直拒 HTTP 426）；選配 APNs 推播中繼（`push.multigravity.app`）完全無狀態，無資料庫、不記錄訊息正文。
 - **還沒安裝電腦端閘道前可以先體驗嗎？**  
   可以。[iOS App Store 正式版](https://apps.apple.com/app/id6835508934) 內建零設定**離線 Demo 模式**，下載後 5 秒即可完整體驗對話流、高風險審批卡片、`/swarm` 蜂巢拓撲、Mermaid 計畫審閱與 5h／週額度看板。
+
+---
+
+<a id="community-ecosystem"></a>
+## 🧩 社群生態
+
+除官方精簡的 `mgy` 命令列閘道外，社群開發者也基於官方 [CLI v1 `--json` 協定](docs/cli_json_contract.md) 打造了獨立開源的伴生工具：
+
+- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)**（by [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [Releases 下載](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [詳細介紹 #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176)）  
+  專為官方 `mgy` 閘道設計的輕量圖形系統匣用戶端（Tauri v2 + Rust + React），完整複用官方 `mgy` 執行檔與 `~/.multigravity` 資料目錄，不修改閘道核心邏輯。支援系統匣常駐（關窗自動釋放 WebView）、無黑框託管與防孤兒程序、外部實例／背景服務一鍵接管、高解析度掃碼配對與即時回執、線上／離線裝置撤銷、脫敏即時日誌、白名單 `.env` 視覺化編輯、官方 `mgy` 一鍵下載（SHA-256 驗證）與代理／鏡像加速；同步支援與 `mgy` 一致的 **20 種語言**介面與系統匣（含阿拉伯語／希伯來語 RTL 排版）；提供 **Windows (x64)** 安裝包／可攜版、**macOS (Apple Silicon)** `.dmg` 及 **Linux (x64)** `.deb` / `.AppImage`。
+
+> ℹ️ 上述專案由社群開發者獨立維護，不屬於本倉庫官方發布產物；使用問題、功能建議或回饋請直接前往對應專案倉庫提交 Issue。
 
 ---
 

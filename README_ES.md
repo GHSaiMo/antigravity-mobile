@@ -82,6 +82,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 ```
 </details>
 
+> 💡 **¿Prefieres interfaz gráfica y bandeja del sistema?** Prueba el compañero de escritorio open-source mantenido de forma independiente por la comunidad **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (compatible con Windows / macOS / Linux, interfaz y bandeja en 20 idiomas, gestiona el `mgy` oficial sin ventana de consola — [más información](#community-ecosystem)).
+
 ### 2. Instala o abre el cliente móvil / web
 - **iOS**: 🎉 ¡Lanzamiento oficial en el Apple App Store! Instálalo con un toque desde el **[App Store](https://apps.apple.com/app/id6835508934)** (interfaz nativa en **20 idiomas: 简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), únete a la **[Beta pública en TestFlight](https://testflight.apple.com/join/YM7f4aSK)** o instala por sideload el último `Multigravity-*-unsigned.ipa` desde el **[Canal Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (el IPA sin firmar se publica solo en el canal Beta; la versión estable de iOS está en el App Store; para compilar desde el código fuente, consulta la [Guía de compilación local para iOS](docs/ios_build_guide_en.md)).
 - **Android**: Descarga `Multigravity-v1.3.6.apk` directamente desde [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; firmado con nuestro keystore privado de lanzamiento, actualizaciones integradas verificadas por SHA-256 en **Ajustes → Acerca de → Versión** y seguimiento con [Obtainium](https://github.com/ImranR98/Obtainium); quienes usen `v1.2.7`–`v1.3.5` actualizan directamente, mientras que `v1.2.6` o anterior requiere una desinstalación previa única).
@@ -264,6 +266,18 @@ make test           # Ejecuta pruebas unitarias y de integración en Go
   No. Multigravity no extrae tokens de autenticación de Google ni actúa como proxy de APIs de Google. Todas las conversaciones, diffs y adjuntos permanecen entre tu teléfono y el gateway local `mgy` ejecutándose en tu propio equipo. Las conexiones remotas vía relay exigen cifrado de extremo a extremo (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; texto plano rechazado con HTTP 426). El relay opcional de notificaciones APNs (`push.multigravity.app`) es sin estado y no guarda base de datos ni registros de mensajes.
 - **¿Puedo probar Multigravity antes de instalar el gateway de escritorio?**  
   Sí. La versión oficial del [App Store de iOS](https://apps.apple.com/app/id6835508934) incluye un **Modo Demo offline** sin configuración para que explores la interfaz de chat, las tarjetas de aprobación, la colmena `/swarm`, la revisión de planes Mermaid y los paneles de cuotas y tokens de inmediato antes de vincular.
+
+---
+
+<a id="community-ecosystem"></a>
+## 🧩 Ecosistema de la comunidad
+
+Además del ligero gateway CLI oficial `mgy`, desarrolladores de la comunidad han creado herramientas complementarias de código abierto basadas en el [contrato oficial CLI v1 `--json`](docs/cli_json_contract.md):
+
+- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (por [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [English README](https://github.com/HelloWorldGitHub114/multigravity-desktop/blob/main/README_EN.md) · [Releases](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [Presentación #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176))  
+  Cliente ligero con interfaz gráfica y bandeja del sistema para el gateway oficial `mgy` (Tauri v2 + Rust + React). Reutiliza íntegramente el binario oficial `mgy` y el directorio `~/.multigravity` sin modificar la lógica central del gateway. Incluye permanencia en la bandeja (liberando el WebView al cerrar la ventana), gestión de procesos sin ventana de consola con limpieza de procesos huérfanos, toma de control en un clic de instancias externas o servicios en segundo plano, emparejamiento QR en alta definición con estado en vivo, revocación de dispositivos en línea/sin conexión, registros en vivo redactados, edición visual de `.env` con lista blanca, descarga de `mgy` en un clic (verificada con SHA-256), aceleración por proxy/mirror y localización en **20 idiomas** para interfaz y bandeja alineada con `mgy` (incluido RTL para árabe y hebreo). Ofrece paquetes para **Windows (x64)** (instalador y portable), **macOS (Apple Silicon)** (`.dmg`) y **Linux (x64)** (`.deb` y `.AppImage`).
+
+> ℹ️ Los proyectos aquí listados son mantenidos de forma independiente por miembros de la comunidad y no constituyen lanzamientos oficiales de este repositorio. Reporta incidencias o sugerencias directamente en el repositorio de cada proyecto.
 
 ---
 

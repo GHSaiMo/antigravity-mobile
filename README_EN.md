@@ -82,6 +82,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 ```
 </details>
 
+> 💡 **Prefer a GUI & system tray?** Try the community-maintained open-source desktop companion **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (supports Windows / macOS / Linux with 20-language UI & tray, manages the official `mgy` binary without a console window — [learn more](#community-ecosystem)).
+
 ### 2. Install or Open the Mobile / Web Client
 - **iOS**: 🎉 Officially released on the Apple App Store! Install directly via **[App Store](https://apps.apple.com/app/id6835508934)** with one tap (native **20-language UI: English / 简体中文 / 繁體中文 / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), join the **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload the latest `Multigravity-*-unsigned.ipa` from the **[Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (unsigned IPA ships in the Beta track only; Stable iOS ships via App Store; for building from source, see [iOS Local Build & Device Debugging Guide](docs/ios_build_guide_en.md)).
 - **Android**: Download `Multigravity-v1.3.6.apk` directly from [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; signed with our private release keystore with built-in SHA-256 verified in-app updates under **Settings → About → Version** and [Obtainium](https://github.com/ImranR98/Obtainium) tracking; existing `v1.2.7`–`v1.3.5` users upgrade in-place, while `v1.2.6` or earlier users need a one-time uninstall first).
@@ -264,6 +266,18 @@ make test           # Run Go unit and integration tests
   No. Multigravity does not extract Google auth tokens or proxy Google APIs. All conversations, diffs, and attachments stay between your phone and the local `mgy` gateway running on your own computer. Remote relay connections enforce end-to-end encryption (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; plaintext rejected with HTTP 426). The optional APNs push relay (`push.multigravity.app`) is stateless and stores no database or message logs.
 - **Can I try Multigravity before installing the desktop gateway?**  
   Yes. The official [iOS App Store release](https://apps.apple.com/app/id6835508934) includes a zero-config **offline Demo Mode** so you can explore the chat UI, approval cards, `/swarm` Hive topology, Mermaid plan review, and quota/token dashboards immediately before pairing.
+
+---
+
+<a id="community-ecosystem"></a>
+## 🧩 Community Ecosystem
+
+Beyond the official lightweight `mgy` CLI gateway, community developers have built independent open-source companion tools on top of the official [CLI v1 `--json` contract](docs/cli_json_contract.md):
+
+- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (by [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [English README](https://github.com/HelloWorldGitHub114/multigravity-desktop/blob/main/README_EN.md) · [Releases](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [Showcase #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176))  
+  A lightweight GUI & system-tray companion for the official `mgy` gateway (Tauri v2 + Rust + React). It reuses the official `mgy` binary and `~/.multigravity` data directory without altering core gateway logic, offering tray residency (auto-releasing WebView when closed), console-free process supervision with orphan cleanup, one-click takeover of external instances/background services, high-res QR pairing with live status, online/offline device revocation, redacted live logs, allowlisted `.env` visual editing, one-click `mgy` download (SHA-256 verified), proxy/mirror acceleration, and full **20-language** UI & tray localization matching `mgy` (including Arabic/Hebrew RTL). Prebuilt packages are available for **Windows (x64)** (installer & portable), **macOS (Apple Silicon)** (`.dmg`), and **Linux (x64)** (`.deb` & `.AppImage`).
+
+> ℹ️ Projects listed here are independently maintained by community contributors and are not official release artifacts of this repository. Please open issues or feature requests directly in the respective project repository.
 
 ---
 

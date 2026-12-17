@@ -82,6 +82,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 ```
 </details>
 
+> 💡 **GUI やシステムトレイをお好みですか？** コミュニティが独立メンテナンスするオープンソースのデスクトップコンパニオン **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** も利用できます（Windows / macOS / Linux 対応、20 言語 UI・トレイ対応、コンソール画面なしで公式 `mgy` を管理 — [詳細を見る](#community-ecosystem)）。
+
 ### 2. モバイル／Web クライアントのインストール・起動
 - **iOS**：🎉 Apple App Store にて正式配信中。**[App Store](https://apps.apple.com/app/id6835508934)** からワンタップでインストールできるほか（**日本語 / English / 简体中文 / 繁體中文 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu** 20 言語ネイティブ対応）、**[TestFlight パブリックベータ](https://testflight.apple.com/join/YM7f4aSK)** や **[Beta チャンネル](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** の最新 `Multigravity-*-unsigned.ipa`（サイドロード向け・安定版には未署名 IPA を同梱しません）も利用できます（ソースビルドは [iOS ローカルビルド＆実機デバッグガイド](docs/ios_build_guide_ja.md) を参照）。
 - **Android**：[GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) から `Multigravity-v1.3.6.apk` を直接ダウンロードしてインストールしてください（独立プライベート署名＆SHA-256 検証付きアプリ内更新に対応し、「設定 → バージョン情報」や [Obtainium](https://github.com/ImranR98/Obtainium) で自動追従可能。`v1.2.7`〜`v1.3.5` からはそのまま上書き更新でき、`v1.2.6` 以前の旧版のみ初回アンインストールが必要です）。
@@ -264,6 +266,18 @@ make test           # Go のユニットテストおよび結合テストを実�
   ありません。Multigravity は Google 認証トークンを抽出せず、会話・差分・添付ファイルはすべてスマホとご自身の PC 上で動くローカル `mgy` ゲートウェイ間でのみ通信されます。リレー経路ではエンドツーエンド暗号化（`mgy-e2ee-v1`：ECDH P-256 + HKDF-SHA256 + AES-256-GCM、平文は HTTP 426 で拒否）を強制し、オプションの APNs 通知リレー（`push.multigravity.app`）もステートレスでログやデータベースを一切保持しません。
 - **PC 側ゲートウェイを入れる前にアプリを試せますか？**  
   はい。[iOS App Store 正式版](https://apps.apple.com/app/id6835508934) には設定不要の**オフライン Demo モード**が内蔵されており、ペアリング前にチャット・高リスク承認・`/swarm` トポロジー・Mermaid 計画レビュー・クォータ画面をすぐ体験できます。
+
+---
+
+<a id="community-ecosystem"></a>
+## 🧩 コミュニティエコシステム
+
+公式の軽量な `mgy` CLI ゲートウェイに加えて、コミュニティ開発者によって公式 [CLI v1 `--json` 仕様](docs/cli_json_contract.md) に基づく独立したオープンソースのコンパニオンツールも構築されています：
+
+- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)**（by [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [English README](https://github.com/HelloWorldGitHub114/multigravity-desktop/blob/main/README_EN.md) · [Releases](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [紹介スレッド #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176)）  
+  公式 `mgy` ゲートウェイ向けの軽量 GUI／システムトレイクライアント（Tauri v2 + Rust + React）。公式 `mgy` バイナリと `~/.multigravity` データディレクトリをそのまま再利用し、ゲートウェイ本体を変更しません。システムトレイ常駐（ウィンドウ終了時に WebView を自動解放）、コンソール非表示のプロセス管理と孤児プロセス防止、外部インスタンス／バックグラウンドサービスのワンクリック引き継ぎ、高解像度 QR ペアリングとリアルタイム状態反映、オンライン／オフライン端末の失効、マスク済みリアルタイムログ、ホワイトリスト制 `.env` ビジュアル編集、公式 `mgy` ワンクリック取得（SHA-256 検証）、プロキシ／ミラー高速化に対応。`mgy` と同じ **20 言語** の UI・トレイ表示（アラビア語・ヘブライ語の RTL 対応含む）を備え、**Windows (x64)** インストーラー／ポータブル版、**macOS (Apple Silicon)** `.dmg`、**Linux (x64)** `.deb` / `.AppImage` を提供しています。
+
+> ℹ️ 上記プロジェクトはコミュニティ開発者によって独立して保守されており、本リポジトリの公式リリース物ではありません。不具合報告や機能要望は各プロジェクトのリポジトリへ直接 Issue をお寄せください。
 
 ---
 

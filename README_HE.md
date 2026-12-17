@@ -82,6 +82,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 ```
 </details>
 
+> 💡 **מעדיפים ממשק גרפי ומגש מערכת?** נסו את אפליקציית הדסקטופ בקוד פתוח שמתוחזקת באופן עצמאי על ידי הקהילה **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (תומכת ב-Windows / macOS / Linux, ממשק ומגש ב-20 שפות, מנהלת את `mgy` הרשמי ללא חלון מסוף — [למידע נוסף](#community-ecosystem)).
+
 ### 2. התקינו או פתחו את אפליקציית הנייד / הווב
 - **iOS**: 🎉 זמין רשמית ב-Apple App Store! התקינו בלחיצה אחת דרך **[App Store](https://apps.apple.com/app/id6835508934)** (ממשק נייטיב ב-**20 שפות: 简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), הצטרפו ל-**[בטא הציבורית ב-TestFlight](https://testflight.apple.com/join/YM7f4aSK)**, או התקינו ב-sideload את קובץ `Multigravity-*-unsigned.ipa` העדכני מ-**[ערוץ Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (קובץ IPA לא חתום מופץ בערוץ Beta בלבד; הגרסה היציבה מופצת דרך App Store; לבנייה מקוד המקור עיינו ב-[מדריך הבנייה והניפוי המקומי ל-iOS](docs/ios_build_guide_en.md)).
 - **Android**: הורידו את `Multigravity-v1.3.6.apk` ישירות מ-[GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (חתום במפתח השחרור הפרטי שלנו עם עדכונים מובנים בתוך האפליקציה המאומתים ב-SHA-256 תחת **הגדרות ← אודות ← גרסה** ומעקב דרך [Obtainium](https://github.com/ImranR98/Obtainium); משתמשי `v1.2.7`–`v1.3.5` מעדכנים ישירות מעל הגרסה הקיימת, בעוד שמשתמשי `v1.2.6` ומטה נדרשים להסרה חד-פעמית לפני ההתקנה).
@@ -265,6 +267,18 @@ make test           # הרצת בדיקות יחידה ואינטגרציה ב-G
   לא. Multigravity אינו מחלץ אסימוני אימות של Google ואינו מתווך בקשות ל-Google APIs. כל השיחות, השינויים (Diff) והקבצים המצורפים נשארים בין הטלפון שלכם לבין שער `mgy` המקומי שרץ על המחשב שלכם. חיבורי Relay מרוחקים אוכפים הצפנה מקצה לקצה (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; תעבורה גלויה נדחית עם HTTP 426). ממסר התראות APNs האופציונלי (`push.multigravity.app`) הוא חסר מצב ואינו שומר מסד נתונים או יומני הודעות.
 - **האם אפשר להתנסות ב-Multigravity לפני התקנת השער במחשב?**  
   כן. הגרסה הרשמית ב-**[App Store ל-iOS](https://apps.apple.com/app/id6835508934)** כוללת **מצב הדגמה (Demo Mode) לא מקוון** מוכן לשימוש ללא הגדרות, כך שתוכלו לבדוק את ממשק הצ'אט, כרטיסי האישור, טופולוגיית כוורת `/swarm`, סקירת תוכניות Mermaid ולוחות המכסות והטוקנים מיד לפני הצימוד.
+
+---
+
+<a id="community-ecosystem"></a>
+## 🧩 אקוסיסטם הקהילה
+
+לצד שער ה-CLI הרשמי והקל `mgy`, מפתחים מהקהילה בנו כלי עזר עצמאיים בקוד פתוח על גבי [חוזה CLI v1 `--json` הרשמי](docs/cli_json_contract.md):
+
+- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (מאת [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [English README](https://github.com/HelloWorldGitHub114/multigravity-desktop/blob/main/README_EN.md) · [Releases](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [הצגה #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176))  
+  לקוח גרפי קל עם מגש מערכת עבור שער `mgy` הרשמי (Tauri v2 + Rust + React). עושה שימוש מלא בקובץ הבינארי הרשמי `mgy` ובתיקיית הנתונים `~/.multigravity` מבלי לשנות את ליבת השער. תומך בפעולה רציפה במגש המערכת (עם שחרור אוטומטי של WebView בעת סגירת החלון), ניהול תהליכים ללא חלון מסוף ומניעת תהליכים יתומים, השתלטות בלחיצה אחת על מופעים חיצוניים או שירותי רקע, צימוד QR ברזולוציה גבוהה עם חיווי בזמן אמת, ביטול גישה למכשירים מקוונים/לא מקוונים, יומנים חיים מושחרים, עריכה חזותית של `.env` לפי רשימת היתרים, הורדת `mgy` בלחיצה אחת (מאומתת SHA-256), האצת פרוקסי/מראות ולוקליזציה מלאה של הממשק ומגש המערכת ב-**20 שפות** בהתאמה ל-`mgy` (כולל פריסת RTL לעברית וערבית). זמין בחבילות מוכנות ל-**Windows (x64)** (התקנה וגרסה ניידת), **macOS (Apple Silicon)** (`.dmg`) ו-**Linux (x64)** (`.deb` ו-`.AppImage`).
+
+> ℹ️ הפרויקטים המפורטים כאן מתוחזקים באופן עצמאי על ידי תורמים מהקהילה ואינם תוצרי שחרור רשמיים של מאגר זה. לדיווח על תקלות או הצעות לשיפור, אנא פתחו Issue ישירות במאגר הפרויקט הרלוונטי.
 
 ---
 

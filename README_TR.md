@@ -82,6 +82,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 ```
 </details>
 
+> 💡 **GUI / sistem tepsisi mi tercih edersiniz?** Topluluk tarafından bağımsız olarak sürdürülen açık kaynaklı masaüstü eşlikçisi **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** aracını deneyebilirsiniz (Windows / macOS / Linux, 20 dilde arayüz ve sistem tepsisi, resmi `mgy` aracını konsol penceresi olmadan yönetir — [ayrıntılar](#community-ecosystem)).
+
 ### 2. Mobil / Web İstemcisini Kurun veya Açın
 - **iOS**: 🎉 Apple App Store'da resmi olarak yayında! Tek dokunuşla **[App Store](https://apps.apple.com/app/id6835508934)** üzerinden yükleyin (yerel **20 dilde arayüz: Türkçe / English / 简体中文 / 繁體中文 / 日本語 / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), **[TestFlight Herkese Açık Beta](https://testflight.apple.com/join/YM7f4aSK)** programına katılın ya da **[Beta Kanalı](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** üzerinden en güncel `Multigravity-*-unsigned.ipa` dosyasını sideload edin (imzasız IPA yalnızca Beta kanalında yayınlanır; kararlı iOS App Store üzerindedir; kaynak koddan derlemek için bkz. [iOS Yerel Derleme ve Cihaz Hata Ayıklama Rehberi](docs/ios_build_guide_tr.md)).
 - **Android**: [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) sayfasından `Multigravity-v1.3.6.apk` dosyasını doğrudan indirin (özel release anahtar depomuzla imzalıdır; **Ayarlar → Hakkında → Sürüm** altında SHA-256 doğrulamalı uygulama içi güncellemeleri ve [Obtainium](https://github.com/ImranR98/Obtainium) takibini destekler; mevcut `v1.2.7`–`v1.3.5` kullanıcıları doğrudan üzerine kurabilir, `v1.2.6` ve öncesi kullanıcıların tek seferlik eski sürümü kaldırması gerekir).
@@ -264,6 +266,18 @@ make test           # Go birim ve entegrasyon testlerini çalıştırır
   Hayır. Multigravity Google kimlik doğrulama token'larını çıkarmaz ve Google API'leri için proxy görevi görmez. Tüm sohbetler, diff'ler ve ekler telefonunuz ile kendi bilgisayarınızda çalışan yerel `mgy` gateway'i arasında kalır. Uzak relay bağlantıları uçtan uca şifrelemeyi (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; düz metin istekler HTTP 426 ile reddedilir) zorunlu kılar. İsteğe bağlı APNs bildirim relay'i (`push.multigravity.app`) durumsuzdur; veritabanı veya mesaj günlüğü tutmaz.
 - **Masaüstü gateway'ini kurmadan önce Multigravity'yi deneyebilir miyim?**  
   Evet. Resmi [iOS App Store sürümü](https://apps.apple.com/app/id6835508934) kurulum gerektirmeyen bir **çevrimdışı Demo Modu** içerir; böylece eşleştirme yapmadan önce sohbet arayüzünü, onay kartlarını, `/swarm` Hive topolojisini, Mermaid plan incelemesini ve kota/token panolarını hemen keşfedebilirsiniz.
+
+---
+
+<a id="community-ecosystem"></a>
+## 🧩 Topluluk Ekosistemi
+
+Resmi hafif `mgy` CLI gateway'ine ek olarak, topluluk geliştiricileri resmi [CLI v1 `--json` sözleşmesi](docs/cli_json_contract.md) üzerine bağımsız açık kaynaklı yardımcı araçlar geliştirmektedir:
+
+- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** ([@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [English README](https://github.com/HelloWorldGitHub114/multigravity-desktop/blob/main/README_EN.md) · [Releases](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [Tanıtım #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176))  
+  Resmi `mgy` gateway'i için hafif GUI ve sistem tepsisi istemcisi (Tauri v2 + Rust + React). Çekirdek gateway mantığını değiştirmeden resmi `mgy` yürütülebilir dosyasını ve `~/.multigravity` veri dizinini doğrudan kullanır. Sistem tepsisinde çalışma (pencere kapatıldığında WebView belleğini otomatik serbest bırakma), konsol penceresi olmadan süreç yönetimi ve yetim süreç temizliği, harici örnek/arka plan servislerini tek tıkla devralma, yüksek çözünürlüklü QR eşleştirme ve canlı bildirim, çevrimiçi/çevrimdışı cihaz iptali, maskelenmiş canlı günlükler, izin listeli görsel `.env` düzenleyici, SHA-256 doğrulamalı tek tık `mgy` indirme, vekil/ayna hızlandırma ile `mgy` ile eşleşen **20 dilde** arayüz ve tepsi desteği (Arapça/İbranice RTL dahil) sunar. **Windows (x64)** kurulum/taşınabilir paket, **macOS (Apple Silicon)** `.dmg` ve **Linux (x64)** `.deb` / `.AppImage` sürümleri mevcuttur.
+
+> ℹ️ Burada listelenen projeler topluluk geliştiricileri tarafından bağımsız olarak sürdürülür ve bu deponun resmi sürüm çıktısı değildir. Sorun bildirimleri veya özellik istekleri için lütfen doğrudan ilgili proje deposunda Issue açın.
 
 ---
 

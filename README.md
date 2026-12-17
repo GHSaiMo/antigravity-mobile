@@ -81,7 +81,7 @@ irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/in
 ```
 </details>
 
-> 💡 **偏好图形界面 / 系统托盘？** 可选社区独立维护的开源桌面伴侣 **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)**（支持 Windows / macOS，无黑框托管官方 `mgy`，[查看介绍](#community-ecosystem)）。
+> 💡 **偏好图形界面 / 系统托盘？** 可选社区独立维护的开源桌面伴侣 **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)**（支持 Windows / macOS / Linux，20 语原生界面，无黑框托管官方 `mgy`，[查看介绍](#community-ecosystem)）。
 
 ### 2. 安装或打开移动端 / 网页端
 - **iOS**：🎉 现已正式上架 Apple App Store，直接前往 **[App Store 下载 Multigravity](https://apps.apple.com/app/id6835508934)** 一键安装（支持简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu 20 语原生界面），也可通过 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)** 抢先体验，或从 [Beta 测试版通道](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) 下载最新 `Multigravity-*-unsigned.ipa` 自签侧载（正式版不再附带未签名 IPA；自行编译参考 [iOS 本地构建与真机调试指南](docs/ios_build_guide.md)）。
@@ -274,7 +274,7 @@ make test           # 运行 Go 单元与集成测试
 除官方精简的 `mgy` 命令行网关外，社区开发者也基于官方 [CLI v1 `--json` 协议](docs/cli_json_contract.md) 构建了独立开源的伴生工具：
 
 - **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)**（by [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [Releases 下载](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [详细介绍 #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176)）  
-  面向官方 `mgy` 网关的轻量图形托盘客户端（Tauri v2 + Rust + React），完整复用官方 `mgy` 可执行文件与 `~/.multigravity` 数据目录，不修改网关核心逻辑。支持系统托盘常驻（关窗自动释放 WebView）、无黑框托管与防孤儿进程、外部实例/后台服务一键接管、高清扫码配对与实时回执、在线/离线设备吊销、脱敏实时日志、白名单 `.env` 可视化编辑、官方 `mgy` 一键下载（SHA-256 校验）与代理/镜像加速；提供 **Windows (x64)** 安装包/便携包、**macOS (Apple Silicon)** `.dmg` 及 **Linux** 源码构建。
+  面向官方 `mgy` 网关的轻量图形托盘客户端（Tauri v2 + Rust + React），完整复用官方 `mgy` 可执行文件与 `~/.multigravity` 数据目录，不修改网关核心逻辑。支持系统托盘常驻（关窗自动释放 WebView）、无黑框托管与防孤儿进程、外部实例/后台服务一键接管、高清扫码配对与实时回执、在线/离线设备吊销、脱敏实时日志、白名单 `.env` 可视化编辑、官方 `mgy` 一键下载（SHA-256 校验）与代理/镜像加速；同步支持与 `mgy` 一致的 **20 种语言**界面与系统托盘（含阿拉伯语 / 希伯来语 RTL 排版）；提供 **Windows (x64)** 安装包/便携包、**macOS (Apple Silicon)** `.dmg` 及 **Linux (x64)** `.deb` / `.AppImage`。
 
 > ℹ️ 上述项目由社区开发者独立维护，不属于本仓库官方发布产物；使用问题、功能建议或反馈请直接前往对应项目仓库提交 Issue。
 

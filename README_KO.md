@@ -82,6 +82,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 ```
 </details>
 
+> 💡 **GUI 및 시스템 트레이를 선호하시나요?** 커뮤니티에서 독립적으로 유지관리하는 오픈소스 데스크톱 컴패니언 **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** 을 사용해 보세요 (Windows / macOS / Linux 지원, 20개 언어 UI·트레이, 콘솔 창 없이 공식 `mgy` 관리 — [자세히 보기](#community-ecosystem)).
+
 ### 2. 모바일 / 웹 클라이언트 설치 또는 열기
 - **iOS**: 🎉 Apple App Store 정식 출시! **[App Store](https://apps.apple.com/app/id6835508934)**에서 원탭 설치 (**한국어 / English / 简体中文 / 繁體中文 / 日本語 / Türkçe / Tiếng Việt / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu 20개 언어 네이티브 UI**), **[TestFlight 공개 베타](https://testflight.apple.com/join/YM7f4aSK)** 참여, 또는 **[베타 채널](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**에서 최신 `Multigravity-*-unsigned.ipa` 사이드로드 가능(미서명 IPA는 베타 채널에만 제공되며 안정판 iOS는 App Store 배포; 소스 빌드는 [iOS 로컬 빌드 가이드](docs/ios_build_guide_en.md) 참고).
 - **Android**: [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)에서 `Multigravity-v1.3.6.apk`를 직접 다운로드하세요(고정 릴리스 키스토어 서명, **설정 → 정보 → 버전** 내 SHA-256 검증 앱 내 자동 업데이트 및 [Obtainium](https://github.com/ImranR98/Obtainium) 추적 지원; `v1.2.7`–`v1.3.5` 사용자는 바로 덮어쓰기 업그레이드 가능하며 `v1.2.6` 이하 버전은 1회 삭제 후 설치 필요).
@@ -264,6 +266,18 @@ make test           # Go 단위 및 통합 테스트 실행
   아니요. Multigravity는 Google 인증 토큰을 추출하거나 Google API를 프록시하지 않습니다. 모든 대화, 코드 Diff, 첨부 파일은 내 휴대폰과 내 컴퓨터의 로컬 `mgy` 게이트웨이 사이에서만 전송되며, 원격 릴레이 연결은 종단간 암호화(`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; 평문은 HTTP 426으로 차단)를 강제합니다. 선택형 APNs 푸시 릴레이(`push.multigravity.app`) 역시 완전 무상태로 데이터베이스나 메시지 로그를 일절 저장하지 않습니다.
 - **데스크톱 게이트웨이를 설치하기 전에 먼저 체험해 볼 수 있나요?**  
   네. 공식 **[iOS App Store 버전](https://apps.apple.com/app/id6835508934)**에는 별도 설정 없는 **오프라인 데모 모드**가 내장되어 있어 페어링 전에도 대화 UI, 승인 카드, `/swarm` 하이브, Mermaid 계획 검토, 할당량/토큰 대시보드를 바로 체험할 수 있습니다.
+
+---
+
+<a id="community-ecosystem"></a>
+## 🧩 커뮤니티 생태계
+
+공식 경량 `mgy` CLI 게이트웨이 외에도 커뮤니티 개발자가 공식 [CLI v1 `--json` 규약](docs/cli_json_contract.md)을 기반으로 독립 오픈소스 보조 도구를 구축했습니다:
+
+- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (by [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [English README](https://github.com/HelloWorldGitHub114/multigravity-desktop/blob/main/README_EN.md) · [Releases](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [소개 #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176))  
+  공식 `mgy` 게이트웨이용 경량 GUI 및 시스템 트레이 클라이언트(Tauri v2 + Rust + React)입니다. 게이트웨이 핵심 로직을 수정하지 않고 공식 `mgy` 바이너리와 `~/.multigravity` 데이터 디렉터리를 그대로 재사용합니다. 시스템 트레이 상주(창 닫힘 시 WebView 자동 해제), 콘솔 창 없는 프로세스 관리 및 고아 프로세스 방지, 외부 인스턴스/백그라운드 서비스 원클릭 인계, 고해상도 QR 페어링 및 실시간 확인, 온라인/오프라인 기기 해지, 마스킹된 실시간 로그, 허용 목록 기반 `.env` 시각적 편집, 공식 `mgy` 원클릭 다운로드(SHA-256 검증), 프록시/미러 가속을 지원하며 `mgy`와 동일한 **20개 언어** UI 및 트레이(아랍어·히브리어 RTL 포함)를 제공합니다. **Windows (x64)** 설치/포터블 패키지, **macOS (Apple Silicon)** `.dmg`, **Linux (x64)** `.deb` / `.AppImage`를 제공합니다.
+
+> ℹ️ 위 프로젝트는 커뮤니티 기여자가 독립적으로 유지관리하며 본 저장소의 공식 릴리스 산출물이 아닙니다. 사용 문의나 기능 제안은 해당 프로젝트 저장소에 직접 Issue로 등록해 주세요.
 
 ---
 

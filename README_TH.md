@@ -82,6 +82,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 ```
 </details>
 
+> 💡 **ชอบใช้งานแบบ GUI และซิสเต็มเทรย์มากกว่าใช่ไหม?** ลองใช้แอปเดสก์ท็อปโอเพนซอร์สที่พัฒนาและดูแลโดยชุมชนอย่างอิสระ **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (รองรับ Windows / macOS / Linux อินเทอร์เฟซและเทรย์ 20 ภาษา จัดการ `mgy` ทางการโดยไม่ต้องเปิดหน้าต่างคอนโซล — [ดูรายละเอียด](#community-ecosystem))
+
 ### 2. ติดตั้งหรือเปิดไคลเอนต์มือถือ / เว็บ
 - **iOS**: 🎉 เปิดตัวอย่างเป็นทางการบน Apple App Store แล้ว! ติดตั้งได้ในแตะเดียวผ่าน **[App Store](https://apps.apple.com/app/id6835508934)** (รองรับอินเทอร์เฟซเนทีฟ **20 ภาษา: 简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), เข้าร่วม **[TestFlight เบต้าสาธารณะ](https://testflight.apple.com/join/YM7f4aSK)** หรือ Sideload ไฟล์ `Multigravity-*-unsigned.ipa` ล่าสุดจาก **[ช่องทาง Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (ไฟล์ IPA ไม่ลงนามมีเฉพาะในช่องทาง Beta ส่วนรุ่นเสถียร iOS เผยแพร่ผ่าน App Store หากต้องการคอมไพล์จากซอร์สโค้ด โปรดดู [คู่มือการบิลด์และดีบัก iOS บนเครื่อง (EN)](docs/ios_build_guide_en.md))
 - **Android**: ดาวน์โหลด `Multigravity-v1.3.6.apk` โดยตรงจาก [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (ลงนามด้วยคีย์รุ่นเสถียรส่วนตัว พร้อมระบบอัปเดตในแอปที่ตรวจสอบ SHA-256 ภายใต้ **การตั้งค่า → เกี่ยวกับ → เวอร์ชัน** และรองรับการติดตามผ่าน [Obtainium](https://github.com/ImranR98/Obtainium) ผู้ใช้ `v1.2.7`–`v1.3.5` อัปเดตทับได้ทันที ส่วนผู้ใช้ `v1.2.6` หรือเก่ากว่าต้องถอนการติดตั้งก่อนหนึ่งครั้ง)
@@ -264,6 +266,18 @@ make test           # รันชุดทดสอบ Unit และ Integrati
   ไม่เลย Multigravity ไม่เคยดึง Google Auth Token และไม่เคยทำหน้าที่เป็น API Proxy ให้ Google API การสนทนา Diff และไฟล์แนบทั้งหมดอยู่ระหว่างมือถือของคุณกับ `mgy` Gateway ในเครื่องคอมพิวเตอร์ของคุณเท่านั้น การเชื่อมต่อผ่าน Relay ระยะไกลบังคับใช้การเข้ารหัสต้นทางถึงปลายทาง (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM และปฏิเสธข้อความไม่เข้ารหัสด้วย HTTP 426) ส่วนรีเลย์แจ้งเตือน APNs แบบเสริม (`push.multigravity.app`) ทำงานแบบไร้สถานะ ไม่เก็บฐานข้อมูลหรือบันทึกข้อความใดๆ
 - **ฉันสามารถลองใช้ Multigravity ก่อนติดตั้งเดสก์ท็อป Gateway ได้ไหม?**  
   ได้แน่นอน รุ่นอย่างเป็นทางการบน **[iOS App Store](https://apps.apple.com/app/id6835508934)** มาพร้อม**โหมดสาธิตแบบออฟไลน์**ที่ไม่ต้องตั้งค่า ให้คุณสำรวจอินเทอร์เฟซแชท การ์ดอนุมัติ แผนผังรังผึ้ง `/swarm` การตรวจแผน Mermaid รวมถึงแดชบอร์ดโควตาและโทเค็นได้ทันทีก่อนจับคู่
+
+---
+
+<a id="community-ecosystem"></a>
+## 🧩 ระบบนิเวศของชุมชน
+
+นอกเหนือจาก `mgy` CLI gateway อย่างเป็นทางการที่มีขนาดเบา นักพัฒนาในชุมชนยังได้สร้างเครื่องมือเสริมแบบโอเพนซอร์สอย่างอิสระบน [ข้อกำหนด CLI v1 `--json`](docs/cli_json_contract.md) อย่างเป็นทางการ:
+
+- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (โดย [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [English README](https://github.com/HelloWorldGitHub114/multigravity-desktop/blob/main/README_EN.md) · [Releases](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [รายละเอียด #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176))  
+  ไคลเอนต์ GUI และซิสเต็มเทรย์ขนาดเบาสำหรับเกตเวย์ `mgy` ทางการ (Tauri v2 + Rust + React) ใช้งานไบนารี `mgy` ทางการและโฟลเดอร์ข้อมูล `~/.multigravity` ร่วมกันโดยไม่แก้ไขแกนหลักของเกตเวย์ รองรับการทำงานแบบฝังในซิสเต็มเทรย์ (คืนหน่วยความจำ WebView อัตโนมัติเมื่อปิดหน้าต่าง), การควบคุมโปรเซสแบบไม่มีหน้าต่างคอนโซลพร้อมป้องกันโปรเซสค้าง, การรับช่วงควบคุมอินสแตนซ์ภายนอก/เซอร์วิสพื้นหลังในคลิกเดียว, การจับคู่ด้วย QR ความละเอียดสูงพร้อมสถานะเรียลไทม์, การเพิกถอนอุปกรณ์ทั้งออนไลน์/ออฟไลน์, ล็อกแบบเรียลไทม์ที่ปิดบังข้อมูลอ่อนไหว, ตัวแก้ไข `.env` แบบภาพตามรายการที่อนุญาต, ดาวน์โหลด `mgy` ในคลิกเดียว (ตรวจยืนยัน SHA-256), เร่งความเร็วผ่านพร็อกซี/มิเรอร์ และรองรับภาษาครบทั้ง **20 ภาษา** ทั้งหน้าจอและซิสเต็มเทรย์สอดคล้องกับ `mgy` (รวมเลย์เอาต์ RTL สำหรับภาษาอาหรับและฮีบรู) มีแพ็กเกจพร้อมใช้สำหรับ **Windows (x64)** (ตัวติดตั้งและแบบพกพา), **macOS (Apple Silicon)** (`.dmg`) และ **Linux (x64)** (`.deb` และ `.AppImage`)
+
+> ℹ️ โปรเจกต์ข้างต้นดูแลโดยนักพัฒนาในชุมชนอย่างอิสระ และไม่ใช่ไฟล์เผยแพร่อย่างเป็นทางการของรีโพซิทอรีนี้ หากพบปัญหาการใช้งานหรือมีข้อเสนอแนะ โปรดเปิด Issue ที่รีโพซิทอรีของโปรเจกต์นั้นโดยตรง
 
 ---
 

@@ -82,6 +82,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 ```
 </details>
 
+> 💡 **Предпочитаете графический интерфейс и системный трей?** Попробуйте независимый open-source десктоп-компаньон от сообщества **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (Windows / macOS / Linux, интерфейс и трей на 20 языках, управление официальным `mgy` без окна консоли — [подробнее](#community-ecosystem)).
+
 ### 2. Установите или откройте мобильный / веб-клиент
 - **iOS**: 🎉 Официально доступен в Apple App Store! Установите в одно касание из **[App Store](https://apps.apple.com/app/id6835508934)** (нативный интерфейс на **20 языках: 简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), присоединяйтесь к **[публичной бете в TestFlight](https://testflight.apple.com/join/YM7f4aSK)** или установите последний `Multigravity-*-unsigned.ipa` из **[бета-канала](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** через sideload (неподписанный IPA публикуется только в бета-канале; стабильная версия iOS — в App Store; для сборки из исходников см. [Руководство по локальной сборке и отладке iOS](docs/ios_build_guide_en.md)).
 - **Android**: Скачайте `Multigravity-v1.3.6.apk` напрямую из [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; подписан нашим приватным релизным ключом; встроенные автообновления с проверкой SHA-256 в разделе **Настройки → О приложении → Версия** и поддержка [Obtainium](https://github.com/ImranR98/Obtainium); пользователи `v1.2.7`–`v1.3.5` обновляются поверх, а для `v1.2.6` и ниже потребуется однократное удаление перед установкой).
@@ -264,6 +266,18 @@ make test           # Запустить модульные и интеграц�
   Нет. Multigravity не извлекает токены авторизации Google и не проксирует Google API. Все диалоги, diff и вложения передаются исключительно между вашим телефоном и локальным шлюзом `mgy`, работающим на вашем компьютере. Удалённые подключения через релей принудительно защищены сквозным шифрованием (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; открытый текст отклоняется с кодом HTTP 426). Опциональный ретранслятор пуш-уведомлений APNs (`push.multigravity.app`) не хранит состояния, баз данных и журналов сообщений.
 - **Могу ли я попробовать Multigravity до установки десктопного шлюза?**  
   Да. Официальный релиз в **[iOS App Store](https://apps.apple.com/app/id6835508934)** включает **офлайн-деморежим** без настройки, позволяющий сразу изучить интерфейс чата, карточки одобрений, улей `/swarm`, просмотр планов Mermaid и панели квот/токенов ещё до сопряжения.
+
+---
+
+<a id="community-ecosystem"></a>
+## 🧩 Экосистема сообщества
+
+Помимо официального лёгкого CLI-шлюза `mgy`, разработчики сообщества создают независимые open-source инструменты на базе официального [контракта CLI v1 `--json`](docs/cli_json_contract.md):
+
+- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (от [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [English README](https://github.com/HelloWorldGitHub114/multigravity-desktop/blob/main/README_EN.md) · [Releases](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [Обзор #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176))  
+  Лёгкий GUI-клиент с системным треем для официального шлюза `mgy` (Tauri v2 + Rust + React). Полностью переиспользует официальный бинарный файл `mgy` и каталог данных `~/.multigravity`, не изменяя ядро шлюза. Поддерживает работу в трее (с автоматическим освобождением WebView при закрытии окна), запуск без консольного окна с защитой от «осиротевших» процессов, перехват внешних экземпляров и фоновых служб в один клик, HD QR-сопряжение со статусом в реальном времени, отзыв онлайн/офлайн-устройств, редактируемые безопасные логи в реальном времени, визуальное редактирование разрешённых ключей `.env`, скачивание официального `mgy` в один клик (с проверкой SHA-256), ускорение через прокси/зеркала и полную локализацию интерфейса и трея на **20 языков** синхронно с `mgy` (включая RTL для арабского и иврита). Доступны сборки для **Windows (x64)** (установщик и portable), **macOS (Apple Silicon)** (`.dmg`) и **Linux (x64)** (`.deb` и `.AppImage`).
+
+> ℹ️ Указанные проекты поддерживаются участниками сообщества независимо и не являются официальными релизами данного репозитория. По вопросам использования и предложениям открывайте Issue напрямую в репозитории соответствующего проекта.
 
 ---
 

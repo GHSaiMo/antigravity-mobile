@@ -82,6 +82,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 ```
 </details>
 
+> 💡 **Lebih suka antarmuka grafis / system tray?** Anda bisa mencoba aplikasi pendamping desktop open-source yang dikelola secara independen oleh komunitas, **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (mendukung Windows / macOS / Linux, antarmuka & tray 20 bahasa, mengelola `mgy` resmi tanpa jendela konsol — [pelajari lebih lanjut](#community-ecosystem)).
+
 ### 2. Pasang atau Buka Klien Mobile / Web
 - **iOS**: 🎉 Resmi hadir di Apple App Store! Pasang langsung dalam satu ketukan lewat **[App Store](https://apps.apple.com/app/id6835508934)** (antarmuka asli **20 bahasa: 简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), gabung ke **[Beta Publik TestFlight](https://testflight.apple.com/join/YM7f4aSK)**, atau pasang `Multigravity-*-unsigned.ipa` terbaru melalui sideload dari **[Kanal Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (IPA tanpa tanda tangan hanya dirilis di kanal Beta; rilis iOS stabil didistribusikan via App Store; untuk membangun dari kode sumber, lihat [Panduan Build Lokal & Debugging Perangkat iOS](docs/ios_build_guide_en.md)).
 - **Android**: Unduh `Multigravity-v1.3.6.apk` langsung dari [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (ditandatangani dengan release keystore pribadi kami, dilengkapi pembaruan dalam aplikasi terverifikasi SHA-256 di **Pengaturan → Tentang → Versi** serta pelacakan [Obtainium](https://github.com/ImranR98/Obtainium); pengguna `v1.2.7`–`v1.3.5` dapat memperbarui langsung tanpa hapus instalasi, sedangkan pengguna `v1.2.6` atau lebih lama perlu menghapus instalasi sekali terlebih dahulu).
@@ -264,6 +266,18 @@ make test           # Jalankan unit test dan pengujian integrasi Go
   Tidak. Multigravity tidak mengekstrak token autentikasi Google dan tidak bertindak sebagai proksi API Google. Seluruh percakapan, diff, dan lampiran tetap berada di antara ponsel Anda dan gateway lokal `mgy` yang berjalan di komputer Anda sendiri. Koneksi relay jarak jauh menegakkan enkripsi ujung-ke-ujung (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; teks biasa ditolak dengan HTTP 426). Relay push APNs opsional (`push.multigravity.app`) bersifat tanpa status serta tidak menyimpan basis data maupun log pesan.
 - **Bisakah saya mencoba Multigravity sebelum memasang gateway desktop?**  
   Ya. Rilis resmi **[App Store iOS](https://apps.apple.com/app/id6835508934)** menyertakan **Mode Demo offline** tanpa konfigurasi sehingga Anda dapat langsung menjelajahi antarmuka chat, kartu persetujuan, topologi Sarang `/swarm`, tinjauan rencana Mermaid, serta dasbor kuota/token sebelum melakukan pairing.
+
+---
+
+<a id="community-ecosystem"></a>
+## 🧩 Ekosistem Komunitas
+
+Selain gateway CLI resmi `mgy` yang ringkas, pengembang komunitas juga membangun alat pendamping open-source independen di atas [kontrak resmi CLI v1 `--json`](docs/cli_json_contract.md):
+
+- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (oleh [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [English README](https://github.com/HelloWorldGitHub114/multigravity-desktop/blob/main/README_EN.md) · [Releases](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [Detail #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176))  
+  Klien GUI & system tray ringan untuk gateway resmi `mgy` (Tauri v2 + Rust + React). Menggunakan langsung biner resmi `mgy` dan direktori data `~/.multigravity` tanpa mengubah logika inti gateway. Mendukung mode residen di system tray (otomatis melepas WebView saat jendela ditutup), pengelolaan proses tanpa jendela konsol beserta pencegahan proses yatim, pengambilalihan sekali klik untuk instans eksternal/layanan latar belakang, pairing QR resolusi tinggi dengan status langsung, pencabutan perangkat daring/luring, log langsung yang disensor, penyuntingan visual `.env` berbasis daftar izin, unduh `mgy` sekali klik (terverifikasi SHA-256), akselerasi proxy/mirror, serta lokalisasi penuh **20 bahasa** untuk antarmuka dan tray sejalan dengan `mgy` (termasuk tata letak RTL untuk bahasa Arab/Ibrani). Tersedia paket untuk **Windows (x64)** (installer & portabel), **macOS (Apple Silicon)** (`.dmg`), dan **Linux (x64)** (`.deb` & `.AppImage`).
+
+> ℹ️ Proyek di atas dikelola secara independen oleh kontributor komunitas dan bukan artefak rilis resmi dari repositori ini. Silakan ajukan laporan bug atau saran fitur langsung di repositori proyek terkait.
 
 ---
 

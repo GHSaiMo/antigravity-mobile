@@ -82,6 +82,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 ```
 </details>
 
+> 💡 **هل تفضّل واجهة رسومية وأيقونة في شريط النظام؟** يمكنك تجربة تطبيق سطح المكتب مفتوح المصدر الذي يطوّره المجتمع بشكل مستقل **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (يدعم Windows وmacOS وLinux بواجهة وشريط نظام بـ 20 لغة، ويدير أداة `mgy` الرسمية دون نافذة طرفية — [اعرف المزيد](#community-ecosystem)).
+
 ### 2. تثبيت أو فتح تطبيق الجوال / الويب
 - **iOS**: 🎉 متاح رسمياً على Apple App Store! ثبّته بنقرة واحدة من **[App Store](https://apps.apple.com/app/id6835508934)** (بواجهة أصلية تدعم **20 لغة: 简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**)، أو انضم إلى **[النسخة التجريبية العامة عبر TestFlight](https://testflight.apple.com/join/YM7f4aSK)**، أو ثبّت حزمة `Multigravity-*-unsigned.ipa` الأحدث من **[قناة Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (تتوفر حزمة IPA غير الموقّعة في قناة Beta فقط، بينما تُوزّع النسخة المستقرة عبر App Store؛ وللبناء من المصدر راجع [دليل البناء المحلي وتصحيح أخطاء iOS](docs/ios_build_guide_en.md)).
 - **Android**: نزّل ملف `Multigravity-v1.3.6.apk` مباشرةً من [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (موقّع بمفتاح الإصدار الخاص بنا مع تحديثات داخل التطبيق مُتحقّق منها عبر SHA-256 من **الإعدادات ← حول ← الإصدار** ودعم التتبع عبر [Obtainium](https://github.com/ImranR98/Obtainium)؛ يمكن لمستخدمي `v1.2.7`–`v1.3.5` التحديث المباشر دون إزالة، بينما يحتاج مستخدمو `v1.2.6` أو أقدم إلى إزالة التطبيق مرة واحدة قبل التثبيت).
@@ -265,6 +267,18 @@ make test           # تشغيل اختبارات الوحدة والتكامل 
   لا. لا يستخرج Multigravity رموز مصادقة Google ولا يمرّر طلبات Google APIs عبر خوادم خارجية. تبقى جميع المحادثات وفروقات Diff والمرفقات بين هاتفك وبوابة `mgy` المحلية على جهازك. وتفرض اتصالات Relay البعيدة تشفيراً شاملاً (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM؛ ويُرفض أي اتصال غير مشفّر برمز HTTP 426). كما أن مرحّل إشعارات APNs الاختياري (`push.multigravity.app`) عديم الحالة ولا يحتفظ بأي قاعدة بيانات أو سجلات رسائل.
 - **هل يمكنني تجربة Multigravity قبل تثبيت بوابة سطح المكتب؟**  
   نعم. يتضمن الإصدار الرسمي على **[App Store لنظام iOS](https://apps.apple.com/app/id6835508934)** وضع **Demo Mode دون اتصال** جاهزاً دون إعداد، لتستكشف واجهة المحادثة وبطاقات الموافقة وطوبولوجيا خلية `/swarm` ومراجعة خطط Mermaid ولوحات الحصص وToken فوراً قبل الاقتران.
+
+---
+
+<a id="community-ecosystem"></a>
+## 🧩 منظومة المجتمع
+
+إلى جانب بوابة سطر الأوامر الرسمية الخفيفة `mgy`، طوّر مساهمو المجتمع أدوات مرافقة مستقلة مفتوحة المصدر بالاعتماد على [عقد CLI v1 `--json` الرسمي](docs/cli_json_contract.md):
+
+- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (بواسطة [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [English README](https://github.com/HelloWorldGitHub114/multigravity-desktop/blob/main/README_EN.md) · [Releases](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [استعراض #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176))  
+  تطبيق واجهة رسومية وشريط نظام خفيف لبوابة `mgy` الرسمية (Tauri v2 + Rust + React)، يعيد استخدام الملف التنفيذي الرسمي `mgy` ومجلد البيانات `~/.multigravity` دون تعديل المنطق الأساسي للبوابة. يدعم البقاء في شريط النظام (مع تحرير WebView تلقائياً عند إغلاق النافذة)، وتشغيل البوابة دون نافذة سوداء مع منع العمليات اليتيمة، وتولّي إدارة المثيلات الخارجية أو خدمات الخلفية بنقرة واحدة، والاقتران برمز QR عالي الدقة مع تحديث الحالة فورياً، وإلغاء الأجهزة المتصلة وغير المتصلة، وعرض السجلات المباشرة مع إخفاء البيانات الحساسة، وتحرير ملف `.env` بصرياً وفق قائمة بيضاء، وتنزيل `mgy` بنقرة واحدة (مع التحقق بـ SHA-256)، وتسريع البروكسي والمرايا، بالإضافة إلى توطين كامل للواجهة وشريط النظام بـ **20 لغة** متطابقة مع `mgy` (بما في ذلك تخطيط RTL للعربية والعبرية). تتوفر حزم جاهزة لأنظمة **Windows (x64)** (مثبّت ونسخة محمولة)، و**macOS (Apple Silicon)** (`.dmg`)، و**Linux (x64)** (`.deb` و`.AppImage`).
+
+> ℹ️ المشاريع المذكورة أعلاه تُدار بشكل مستقل من قِبل مطوّري المجتمع وليست إصدارات رسمية تابعة لهذا المستودع. يرجى فتح البلاغات أو اقتراحات المزايا مباشرةً في مستودع المشروع المعني.
 
 ---
 
