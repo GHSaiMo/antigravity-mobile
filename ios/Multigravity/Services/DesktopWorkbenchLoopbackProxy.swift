@@ -118,7 +118,7 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         return comps.url
     }
 
-    public func cascadeURL(cascadeID: String) -> URL? {
+    public func cascadeURL(cascadeID: String, langPref: String = "auto") -> URL? {
         let port = currentPort
         guard port > 0 else { return nil }
         let clean = cascadeID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -126,7 +126,8 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
               let encoded = clean.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
             return nil
         }
-        return URL(string: "http://127.0.0.1:\(port)/c/\(encoded)?view=desktop&embed=app")
+        let desktopLang = Self.desktopLangQueryParam(langPref)
+        return URL(string: "http://127.0.0.1:\(port)/c/\(encoded)?view=desktop&embed=app&lang=\(desktopLang)")
     }
 
     /// Ensures the loopback listener is active. Returns `restarted = true` if a new listener/port was bound.
@@ -1070,8 +1071,20 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         case "pt-br", "pt_br": return "pt-BR"
         case "en", "ja", "tr", "vi", "ko", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms":
             return appLangPref.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        case "", "system", "auto":
+            return desktopLangParam(for: AppUILanguage.current)
         default:
             return "auto"
+        }
+    }
+
+    private static func desktopLangParam(for uiLang: AppUILanguage) -> String {
+        switch uiLang {
+        case .zhHans: return "zh"
+        case .zhHant: return "zh-Hant"
+        case .ptBR: return "pt-BR"
+        case .en, .ja, .tr, .vi, .ko, .ru, .es, .de, .fr, .id, .th, .it, .pl, .ar, .uk, .he, .ms:
+            return uiLang.rawValue
         }
     }
 

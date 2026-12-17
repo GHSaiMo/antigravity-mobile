@@ -78,7 +78,7 @@ final class DesktopWorkbenchController: NSObject {
     func navigateToCascade(_ cascadeID: String) {
         guard !isStopped,
               let wv = webView,
-              let url = proxy?.cascadeURL(cascadeID: cascadeID) else {
+              let url = proxy?.cascadeURL(cascadeID: cascadeID, langPref: AppSettings.shared.appLanguage) else {
             return
         }
         wv.load(URLRequest(url: url))
@@ -226,9 +226,10 @@ final class DesktopWorkbenchController: NSObject {
         return created
     }
 
-    static func fallbackEmbedBridgeJS(nativeLabel: String, settingsLabel: String) -> String {
+    static func fallbackEmbedBridgeJS(nativeLabel: String, settingsLabel: String, isRTL: Bool = false) -> String {
         let safeNative = jsonQuote(nativeLabel)
         let safeSettings = jsonQuote(settingsLabel)
+        let rtlLiteral = isRTL ? "true" : "false"
         return """
         (() => {
           window.__MGY_APP_EMBED__ = true;
@@ -236,6 +237,7 @@ final class DesktopWorkbenchController: NSObject {
           window.__MGY_APP_EMBED_MOUNTED__ = true;
           const nativeLabel = \(safeNative);
           const settingsLabel = \(safeSettings);
+          const isRTL = \(rtlLiteral) || document.documentElement.dir === "rtl";
           function postNative(action) {
             try {
               if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mgyAppBridge) {
@@ -248,29 +250,41 @@ final class DesktopWorkbenchController: NSObject {
             const st = document.createElement("style");
             st.id = "mgy-app-embed-css";
             st.textContent =
-              "#mgy-app-embed-bar{display:flex;align-items:center;gap:6px;width:100%;margin-bottom:6px;}" +
+              "#mgy-app-embed-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;margin-bottom:6px;}" +
+              "#mgy-app-embed-bar[dir='rtl']{direction:rtl;justify-content:flex-start;}" +
               "#mgy-app-embed-bar button,#mgy-app-embed-pill button{appearance:none;border:1px solid var(--mgy-border,rgba(148,163,184,0.22));background:var(--mgy-surface,rgba(148,163,184,0.08));color:var(--mgy-ink,var(--foreground,inherit));border-radius:8px;font-size:12px;font-weight:500;line-height:1.2;padding:6px 8px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
-              "#mgy-app-embed-bar button{flex:1 1 0;min-width:0;}" +
-              "#mgy-app-embed-pill{position:fixed;left:max(10px,env(safe-area-inset-left,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));z-index:2147483000;display:none;align-items:center;gap:4px;padding:4px;border-radius:999px;background:rgba(15,23,42,0.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(148,163,184,0.28);color:#f8fafc;opacity:0.78;}" +
-              "@media (prefers-color-scheme: light){#mgy-app-embed-pill{background:rgba(255,255,255,0.88);color:#0f172a;border-color:rgba(15,23,42,0.12);}}" +
-              "#mgy-app-embed-pill button{border:0;background:transparent;padding:4px 8px;border-radius:999px;color:inherit;}";
+              "#mgy-app-embed-bar button{flex:1 1 auto;min-width:0;min-height:30px;}" +
+              "#mgy-app-embed-pill{position:fixed;left:max(10px,env(safe-area-inset-left,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));z-index:8040;display:none;align-items:center;gap:4px;max-width:calc(100vw - 20px);padding:4px;border-radius:999px;background:rgba(15,23,42,0.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(148,163,184,0.32);color:#f8fafc;opacity:0.86;transition:opacity 140ms ease;}" +
+              "#mgy-app-embed-pill:hover,#mgy-app-embed-pill:active{opacity:1;}" +
+              "#mgy-app-embed-pill[dir='rtl']{left:auto;right:max(10px,env(safe-area-inset-right,0px));direction:rtl;}" +
+              "@media (prefers-color-scheme: light){#mgy-app-embed-pill{background:rgba(255,255,255,0.90);color:#0f172a;border-color:rgba(15,23,42,0.14);}}" +
+              "html.dark #mgy-app-embed-pill,body.dark #mgy-app-embed-pill,html[data-theme='dark'] #mgy-app-embed-pill,html[style*='color-scheme: dark'] #mgy-app-embed-pill{background:rgba(15,23,42,0.78);color:#f8fafc;border-color:rgba(148,163,184,0.32);}" +
+              "html.light #mgy-app-embed-pill,body.light #mgy-app-embed-pill,html[data-theme='light'] #mgy-app-embed-pill,html[style*='color-scheme: light'] #mgy-app-embed-pill{background:rgba(255,255,255,0.90);color:#0f172a;border-color:rgba(15,23,42,0.14);}" +
+              "#mgy-app-embed-pill button{border:0;background:transparent;padding:6px 10px;border-radius:999px;color:inherit;}" +
+              "#mgy-app-embed-pill .mgy-embed-sep{width:1px;height:14px;background:currentColor;opacity:0.2;flex:0 0 auto;}";
             document.head.appendChild(st);
+          }
+          function makeButton(label, action) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = label;
+            btn.title = label;
+            btn.setAttribute("aria-label", label);
+            btn.addEventListener("click", () => postNative(action));
+            return btn;
           }
           function ensurePill() {
             let pill = document.getElementById("mgy-app-embed-pill");
             if (pill) return pill;
             pill = document.createElement("div");
             pill.id = "mgy-app-embed-pill";
-            const bNative = document.createElement("button");
-            bNative.type = "button";
-            bNative.textContent = nativeLabel;
-            bNative.addEventListener("click", () => postNative("exit_native"));
-            const bSettings = document.createElement("button");
-            bSettings.type = "button";
-            bSettings.textContent = settingsLabel;
-            bSettings.addEventListener("click", () => postNative("open_settings"));
-            pill.appendChild(bNative);
-            pill.appendChild(bSettings);
+            if (isRTL) pill.setAttribute("dir", "rtl");
+            const sep = document.createElement("span");
+            sep.className = "mgy-embed-sep";
+            sep.setAttribute("aria-hidden", "true");
+            pill.appendChild(makeButton(nativeLabel, "exit_native"));
+            pill.appendChild(sep);
+            pill.appendChild(makeButton(settingsLabel, "open_settings"));
             (document.body || document.documentElement).appendChild(pill);
             return pill;
           }
@@ -292,29 +306,27 @@ final class DesktopWorkbenchController: NSObject {
               if (anchor && anchor.parentElement) {
                 bar = document.createElement("div");
                 bar.id = "mgy-app-embed-bar";
-                const bNative = document.createElement("button");
-                bNative.type = "button";
-                bNative.textContent = nativeLabel;
-                bNative.addEventListener("click", () => postNative("exit_native"));
-                const bSettings = document.createElement("button");
-                bSettings.type = "button";
-                bSettings.textContent = settingsLabel;
-                bSettings.addEventListener("click", () => postNative("open_settings"));
-                bar.appendChild(bNative);
-                bar.appendChild(bSettings);
+                if (isRTL) bar.setAttribute("dir", "rtl");
+                bar.appendChild(makeButton(nativeLabel, "exit_native"));
+                bar.appendChild(makeButton(settingsLabel, "open_settings"));
                 anchor.parentElement.insertBefore(bar, anchor);
               }
             }
             pill.style.display = isSidebarVisible() ? "none" : "flex";
           }
-          let pending = false;
+          let timer = 0;
+          let rafPending = false;
           const schedule = () => {
-            if (pending) return;
-            pending = true;
-            requestAnimationFrame(() => { pending = false; syncControls(); });
+            if (timer) return;
+            timer = setTimeout(() => {
+              timer = 0;
+              if (rafPending) return;
+              rafPending = true;
+              requestAnimationFrame(() => { rafPending = false; syncControls(); });
+            }, 100);
           };
           syncControls();
-          new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
+          new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "data-theme", "dir"] });
           window.addEventListener("resize", schedule, { passive: true });
         })();
         """
@@ -401,7 +413,8 @@ extension DesktopWorkbenchController: WKNavigationDelegate, WKUIDelegate {
         }
         let fallbackJS = Self.fallbackEmbedBridgeJS(
             nativeLabel: String(localized: "原生视图"),
-            settingsLabel: String(localized: "App 设置")
+            settingsLabel: String(localized: "App 设置"),
+            isRTL: AppUILanguage.current.isRTL
         )
         webView.evaluateJavaScript(fallbackJS, completionHandler: nil)
         if phase == .initialLoading || phase == .error {
@@ -677,7 +690,10 @@ public struct DesktopWorkbenchView: View {
                                 }
                                 Text(controller.isLaunchingDesktop ? String(localized: "正在启动电脑端 Antigravity...") : String(localized: "启动电脑端 Antigravity"))
                                     .font(.system(size: 14.5, weight: .semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                             }
+                            .padding(.horizontal, 14)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 11)
                             .foregroundStyle(.white)
@@ -687,37 +703,19 @@ public struct DesktopWorkbenchView: View {
                         .disabled(controller.isLaunchingDesktop)
                     }
 
-                    HStack(spacing: 10) {
-                        if controller.phase != .initialLoading {
-                            Button {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                Task { await controller.reload(langPref: settings.appLanguage) }
-                            } label: {
-                                Label(String(localized: "重试"), systemImage: "arrow.clockwise")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                                    .foregroundStyle(.primary)
-                                    .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    if controller.phase != .initialLoading {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 10) {
+                                retryActionButton(fullWidth: false)
+                                exitToNativeActionButton(idealSingleLine: true)
                             }
-                            .buttonStyle(.plain)
+                            VStack(spacing: 10) {
+                                exitToNativeActionButton(idealSingleLine: false)
+                                retryActionButton(fullWidth: true)
+                            }
                         }
-
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            onExitToNative()
-                        } label: {
-                            Label(String(localized: "切回原生界面"), systemImage: "sidebar.left")
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .foregroundStyle(controller.canRemoteLaunch ? Color.primary : Color.white)
-                                .background(
-                                    controller.canRemoteLaunch ? Color(uiColor: .secondarySystemFill) : Color.indigo,
-                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                )
-                        }
-                        .buttonStyle(.plain)
+                    } else {
+                        exitToNativeActionButton(idealSingleLine: false)
                     }
 
                     Button {
@@ -743,5 +741,48 @@ public struct DesktopWorkbenchView: View {
             )
             .padding(24)
         }
+    }
+
+    @ViewBuilder
+    private func retryActionButton(fullWidth: Bool) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            Task { await controller.reload(langPref: settings.appLanguage) }
+        } label: {
+            Label(String(localized: "重试"), systemImage: "arrow.clockwise")
+                .font(.system(size: 14, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(fullWidth ? 0.85 : 1.0)
+                .fixedSize(horizontal: !fullWidth, vertical: false)
+                .padding(.horizontal, 14)
+                .frame(minWidth: fullWidth ? nil : 104, maxWidth: fullWidth ? .infinity : nil)
+                .padding(.vertical, 10)
+                .foregroundStyle(.primary)
+                .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func exitToNativeActionButton(idealSingleLine: Bool) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onExitToNative()
+        } label: {
+            Label(String(localized: "切回原生界面"), systemImage: "sidebar.leading")
+                .font(.system(size: 14, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(idealSingleLine ? 1.0 : 0.85)
+                .fixedSize(horizontal: idealSingleLine, vertical: false)
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .foregroundStyle(controller.canRemoteLaunch ? Color.primary : Color.white)
+                .background(
+                    controller.canRemoteLaunch ? Color(uiColor: .secondarySystemFill) : Color.indigo,
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+        }
+        .buttonStyle(.plain)
     }
 }

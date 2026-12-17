@@ -1609,6 +1609,13 @@ extension SettingsSheet {
                 ("files", String(localized: "文件与存储"), "files storage cache preview download 文件 存储 缓存 预览 下载"),
                 ("tips", String(localized: "功能速查与手势指南"), "tips gestures guide help 手势 技巧 指南"),
             ]
+            if settings.isPaired && !settings.isDemoMode &&
+                (UIDevice.current.userInterfaceIdiom == .pad || horizontalSizeClass == .regular || settings.tabletDesktopWorkbenchEnabled) {
+                list.insert(
+                    ("desktopWorkbench", String(localized: "桌面工作台视图"), "desktop workbench tablet ipad webview native 桌面 工作台 平板 视图 原生"),
+                    at: 0
+                )
+            }
             if aiAssist.shouldShowSmartTranslation {
                 list.insert(
                     ("translate", String(localized: "智能翻译"), "smart translation translate title outline status step swarm voice logs 翻译 智能翻译 标题 导轨 状态 步骤 蜂群 通话摘要 日志 诊断"),
@@ -1627,6 +1634,14 @@ extension SettingsSheet {
             } else {
                 ForEach(entries, id: \.id) { item in
                     switch item.id {
+                    case "desktopWorkbench":
+                        Toggle(isOn: $settings.tabletDesktopWorkbenchEnabled) {
+                            Text("桌面工作台视图")
+                                .font(.body)
+                        }
+                        .onChange(of: settings.tabletDesktopWorkbenchEnabled) { _, _ in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        }
                     case "homeList":
                         NavigationLink(item.title) {
                             HomeListSettingsView()
