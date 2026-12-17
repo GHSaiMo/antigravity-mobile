@@ -86,6 +86,40 @@ object TabletSplitLayoutConfig {
     }
 
     /**
+     * Activates the embedded Desktop Workbench WebView only on wide tablet / foldable geometry
+     * when the user is paired to a real gateway (never in Demo Mode or unpaired) and explicitly
+     * opted into Desktop Workbench mode.
+     */
+    fun shouldUseDesktopWorkbench(
+        windowWidthDp: Int,
+        windowHeightDp: Int,
+        enabled: Boolean,
+        isPaired: Boolean,
+        isDemoMode: Boolean
+    ): Boolean {
+        if (!enabled || !isPaired || isDemoMode) return false
+        return windowWidthDp >= SPLIT_MIN_WIDTH_DP && windowHeightDp >= SPLIT_MIN_HEIGHT_DP
+    }
+
+    /**
+     * Reveals the Desktop Workbench toggle in Settings strictly on tablet/wide-screen devices
+     * that are paired to a real gateway (hidden on phones, unpaired sessions, and Demo Mode).
+     */
+    fun shouldShowDesktopWorkbenchSetting(
+        screenWidthDp: Int,
+        screenHeightDp: Int,
+        isPaired: Boolean,
+        isDemoMode: Boolean,
+        currentlyEnabled: Boolean
+    ): Boolean {
+        if (!isPaired || isDemoMode) return false
+        if (currentlyEnabled) return true
+        val longSide = maxOf(screenWidthDp, screenHeightDp)
+        val shortSide = minOf(screenWidthDp, screenHeightDp)
+        return longSide >= SPLIT_MIN_WIDTH_DP && shortSide >= SPLIT_MIN_HEIGHT_DP
+    }
+
+    /**
      * Scales the leading sidebar column cleanly across tablets & unfolded foldables:
      * - Wide tablets (`>= 1020 dp`): fixed 380 dp sidebar;
      * - Medium tablets / unfolded foldables (`700–1019 dp`): 36% of width clamped to `[316, 380]` dp.

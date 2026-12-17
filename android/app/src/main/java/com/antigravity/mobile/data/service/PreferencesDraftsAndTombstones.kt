@@ -939,6 +939,7 @@ internal fun PreferencesManager.clearImpl() {
     _groupConversationsByWorkspaceFlow.value = false
     _showHomeStatusFilterBarFlow.value = false
     _tabletSplitLayoutEnabledFlow.value = true
+    _tabletDesktopWorkbenchEnabledFlow.value = false
     _showConversationBranchBadgeFlow.value = false
     _showActiveHostAsHomeTitleFlow.value = false
     _taskAssistModeFlow.value = TaskAssistMode.TOP_BAR

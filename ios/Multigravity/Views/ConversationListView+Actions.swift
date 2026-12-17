@@ -331,6 +331,11 @@ extension ConversationListView {
         PushNotificationManager.shared.clearPendingRouteIfMatching(.cascade(cascadeId: trimmedId))
         dismissAllModals()
 
+        if usesDesktopWorkbench {
+            desktopWorkbenchTargetCascadeID = trimmedId
+            return
+        }
+
         if navigationPath.last?.id == trimmedId {
             return
         }

@@ -813,6 +813,12 @@ internal fun MainActivity.navigateToCascade(cascadeId: String) {
 
     dismissAllModals()
 
+    if (isDesktopWorkbenchActive) {
+        desktopWorkbenchTargetCascadeFlow.value = cascadeId
+        conversationListViewModel.markConversationAsRead(cascadeId)
+        return
+    }
+
     if (isSplitLayoutActive) {
         val currentTop = session.splitDetailStack.value.top
         if (currentTop != null && currentTop.matches(cascadeId)) {

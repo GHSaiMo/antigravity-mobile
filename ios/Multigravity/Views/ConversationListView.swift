@@ -21,6 +21,7 @@ public struct ConversationListView: View {
     @State var viewModel = ConversationListViewModel()
     @State var showSettings = false
     @State var settingsInitialDestination: SettingsInitialDestination? = nil
+    @State var desktopWorkbenchTargetCascadeID: String? = nil
     @State var gatewaySwitchRefreshTask: Task<Void, Never>? = nil
     @State var versionGuard = GatewayVersionGuard.shared
     @State var conversationDragState = ConversationOrderDragState()
@@ -280,6 +281,13 @@ public struct ConversationListView: View {
                 // Keep the welcome page readable on wide screens.
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
+            } else if usesDesktopWorkbench {
+                DesktopWorkbenchView(
+                    targetCascadeID: desktopWorkbenchTargetCascadeID,
+                    onConsumeTargetCascadeID: { desktopWorkbenchTargetCascadeID = nil },
+                    onExitToNative: { settings.tabletDesktopWorkbenchEnabled = false },
+                    onOpenSettings: { showSettings = true }
+                )
             } else if usesSplitLayout {
                 splitLayout
             } else {
@@ -468,6 +476,10 @@ public struct ConversationListView: View {
     /// or narrow multitasking windows).
     var usesSplitLayout: Bool {
         horizontalSizeClass == .regular && (layoutGeometry.width == 0 || layoutGeometry.width >= 700)
+    }
+
+    var usesDesktopWorkbench: Bool {
+        settings.isPaired && !settings.isDemoMode && usesSplitLayout && settings.tabletDesktopWorkbenchEnabled
     }
 
     struct SplitColumnMetrics {

@@ -539,11 +539,20 @@ internal fun ColumnScope.SettingsMainSystemSections(
     val confirmBeforeStop by prefs.confirmBeforeStopFlow.collectAsState()
     val currentFontScale by prefs.fontSizeScaleFlow.collectAsState()
     val tabletSplitLayoutEnabled by prefs.tabletSplitLayoutEnabledFlow.collectAsState()
+    val tabletDesktopWorkbenchEnabled by prefs.tabletDesktopWorkbenchEnabledFlow.collectAsState()
+    val settingsIsDemoMode by prefs.isDemoModeFlow.collectAsState()
     val settingsConfig = LocalConfiguration.current
     val showTabletSplitLayoutToggle = com.antigravity.mobile.ui.screen.TabletSplitLayoutConfig.shouldShowSplitLayoutSetting(
         screenWidthDp = settingsConfig.screenWidthDp,
         screenHeightDp = settingsConfig.screenHeightDp,
         currentlyEnabled = tabletSplitLayoutEnabled
+    )
+    val showTabletDesktopWorkbenchToggle = com.antigravity.mobile.ui.screen.TabletSplitLayoutConfig.shouldShowDesktopWorkbenchSetting(
+        screenWidthDp = settingsConfig.screenWidthDp,
+        screenHeightDp = settingsConfig.screenHeightDp,
+        isPaired = prefs.isPaired(),
+        isDemoMode = settingsIsDemoMode,
+        currentlyEnabled = tabletDesktopWorkbenchEnabled
     )
 
     val homeListSummary = remember(
@@ -754,6 +763,19 @@ internal fun ColumnScope.SettingsMainSystemSections(
                     onCheckedChange = {
                         haptic.light()
                         prefs.tabletSplitLayoutEnabled = it
+                    }
+                )
+            }
+            if (showTabletDesktopWorkbenchToggle) {
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                CompactSubpageToggleRow(
+                    title = "桌面工作台视图".loc,
+                    subtitle = "平板接键鼠时使用电脑版完整工作台，复用 App 原生加速、加密通道与推送，可随时切回原生界面。".loc,
+                    checked = tabletDesktopWorkbenchEnabled,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.tabletDesktopWorkbenchEnabled = it
                     }
                 )
             }

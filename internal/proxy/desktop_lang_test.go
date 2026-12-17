@@ -764,3 +764,91 @@ func TestDesktopScripts20LocaleAndRTLContracts(t *testing.T) {
 		}
 	}
 }
+
+func TestHandleDesktopIndexAppEmbedContracts(t *testing.T) {
+	// 1. Upstream offline -> emits X-Mgy-Desktop-Status: upstream_starting
+	pOffline := &Proxy{}
+	reqOff := httptest.NewRequest(http.MethodGet, "/desktop?embed=app", nil)
+	recOff := httptest.NewRecorder()
+	pOffline.HandleDesktopIndex(recOff, reqOff)
+	if recOff.Code != http.StatusOK {
+		t.Fatalf("offline status = %d, want 200", recOff.Code)
+	}
+	if got := recOff.Header().Get("X-Mgy-Desktop-Status"); got != "upstream_starting" {
+		t.Fatalf("offline X-Mgy-Desktop-Status = %q, want upstream_starting", got)
+	}
+
+	// 2. Upstream CLI-only 404 -> normal browser redirects to /?view=pwa; embed=app returns 409 + header
+	upstream404 := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer upstream404.Close()
+	pCLI := &Proxy{shortClient: upstream404.Client()}
+	pCLI.activePort = upstream404.Listener.Addr().(*net.TCPAddr).Port
+	pCLI.activeToken = "tok-cli"
+
+	recNormal404 := httptest.NewRecorder()
+	pCLI.HandleDesktopIndex(recNormal404, httptest.NewRequest(http.MethodGet, "/desktop", nil))
+	if recNormal404.Code != http.StatusFound || recNormal404.Header().Get("Location") != "/?view=pwa" {
+		t.Fatalf("normal 404 = %d (%q), want 302 /?view=pwa", recNormal404.Code, recNormal404.Header().Get("Location"))
+	}
+
+	recEmbed404 := httptest.NewRecorder()
+	pCLI.HandleDesktopIndex(recEmbed404, httptest.NewRequest(http.MethodGet, "/desktop?embed=app", nil))
+	if recEmbed404.Code != http.StatusConflict {
+		t.Fatalf("embed 404 status = %d, want 409", recEmbed404.Code)
+	}
+	if got := recEmbed404.Header().Get("X-Mgy-Desktop-Status"); got != "unsupported_upstream" {
+		t.Fatalf("embed 404 X-Mgy-Desktop-Status = %q, want unsupported_upstream", got)
+	}
+
+	// 3. Normal desktop vs embed=app cache isolation, iPadOS redirect guard, and bridge injection
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<!doctype html><html lang="en"><head><script src="/main.js"></script></head><body><div id="root"></div></body></html>`))
+	}))
+	defer upstream.Close()
+	p := &Proxy{shortClient: upstream.Client()}
+	p.activePort = upstream.Listener.Addr().(*net.TCPAddr).Port
+	p.activeToken = "tok-embed"
+
+	recPlain := httptest.NewRecorder()
+	p.HandleDesktopIndex(recPlain, httptest.NewRequest(http.MethodGet, "/desktop?lang=zh", nil))
+	if recPlain.Code != http.StatusOK {
+		t.Fatalf("plain status = %d", recPlain.Code)
+	}
+	plainBody := recPlain.Body.String()
+	if strings.Contains(plainBody, "__MGY_APP_EMBED_MOUNTED__") {
+		t.Fatal("non-embed response must not include app embed bridge")
+	}
+	if !strings.Contains(plainBody, "agy_view_mode=desktop") {
+		t.Fatal("iPadOS redirect guard must honor agy_view_mode=desktop cookie")
+	}
+	if !strings.Contains(plainBody, "mgy:app-resume") {
+		t.Fatal("desktopRPCMuxJS must register mgy:app-resume listener")
+	}
+
+	recEmbed := httptest.NewRecorder()
+	p.HandleDesktopIndex(recEmbed, httptest.NewRequest(http.MethodGet, "/desktop?lang=zh&embed=app", nil))
+	if recEmbed.Code != http.StatusOK {
+		t.Fatalf("embed status = %d", recEmbed.Code)
+	}
+	embedBody := recEmbed.Body.String()
+	idxFlag := strings.Index(embedBody, "window.__MGY_APP_EMBED__ = true;")
+	idxGuard := strings.Index(embedBody, "!window.__MGY_APP_EMBED__")
+	if idxFlag < 0 || idxGuard < 0 || idxFlag > idxGuard {
+		t.Fatalf("window.__MGY_APP_EMBED__ must be defined before iPadOS redirect guard (flag=%d guard=%d)", idxFlag, idxGuard)
+	}
+	if !strings.Contains(embedBody, "mgy-app-embed-bar") || !strings.Contains(embedBody, "原生视图") || !strings.Contains(embedBody, "App 设置") {
+		t.Fatal("embed=app response missing localized app embed bridge controls")
+	}
+	var gotEmbedCookie bool
+	for _, c := range recEmbed.Result().Cookies() {
+		if c.Name == "mgy_app_embed" && c.Value == "1" {
+			gotEmbedCookie = true
+		}
+	}
+	if !gotEmbedCookie {
+		t.Fatal("expected mgy_app_embed=1 cookie to be set for ?embed=app")
+	}
+}

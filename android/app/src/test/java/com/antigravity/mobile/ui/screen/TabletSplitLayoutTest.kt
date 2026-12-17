@@ -55,6 +55,96 @@ class TabletSplitLayoutTest {
     }
 
     @Test
+    fun desktopWorkbenchPolicy_enforcesTabletGeometryAndExcludesDemoOrUnpaired() {
+        // Requires paired + non-demo + tablet geometry + opt-in
+        assertTrue(
+            TabletSplitLayoutConfig.shouldUseDesktopWorkbench(
+                windowWidthDp = 1280,
+                windowHeightDp = 800,
+                enabled = true,
+                isPaired = true,
+                isDemoMode = false
+            )
+        )
+        assertFalse(
+            TabletSplitLayoutConfig.shouldUseDesktopWorkbench(
+                windowWidthDp = 1280,
+                windowHeightDp = 800,
+                enabled = false,
+                isPaired = true,
+                isDemoMode = false
+            )
+        )
+        // Demo Mode and unpaired sessions must NEVER activate Desktop Workbench
+        assertFalse(
+            TabletSplitLayoutConfig.shouldUseDesktopWorkbench(
+                windowWidthDp = 1280,
+                windowHeightDp = 800,
+                enabled = true,
+                isPaired = true,
+                isDemoMode = true
+            )
+        )
+        assertFalse(
+            TabletSplitLayoutConfig.shouldUseDesktopWorkbench(
+                windowWidthDp = 1280,
+                windowHeightDp = 800,
+                enabled = true,
+                isPaired = false,
+                isDemoMode = false
+            )
+        )
+        // Phones (portrait or landscape) never activate Desktop Workbench
+        assertFalse(
+            TabletSplitLayoutConfig.shouldUseDesktopWorkbench(
+                windowWidthDp = 914,
+                windowHeightDp = 411,
+                enabled = true,
+                isPaired = true,
+                isDemoMode = false
+            )
+        )
+
+        // Settings toggle visibility: hidden on phones, Demo Mode, and unpaired
+        assertFalse(
+            TabletSplitLayoutConfig.shouldShowDesktopWorkbenchSetting(
+                screenWidthDp = 411,
+                screenHeightDp = 914,
+                isPaired = true,
+                isDemoMode = false,
+                currentlyEnabled = false
+            )
+        )
+        assertFalse(
+            TabletSplitLayoutConfig.shouldShowDesktopWorkbenchSetting(
+                screenWidthDp = 1280,
+                screenHeightDp = 800,
+                isPaired = true,
+                isDemoMode = true,
+                currentlyEnabled = true
+            )
+        )
+        assertFalse(
+            TabletSplitLayoutConfig.shouldShowDesktopWorkbenchSetting(
+                screenWidthDp = 1280,
+                screenHeightDp = 800,
+                isPaired = false,
+                isDemoMode = false,
+                currentlyEnabled = false
+            )
+        )
+        assertTrue(
+            TabletSplitLayoutConfig.shouldShowDesktopWorkbenchSetting(
+                screenWidthDp = 1280,
+                screenHeightDp = 800,
+                isPaired = true,
+                isDemoMode = false,
+                currentlyEnabled = false
+            )
+        )
+    }
+
+    @Test
     fun computeSidebarWidthDp_clampsGracefullyAcrossTabletWidths() {
         assertEquals(316, TabletSplitLayoutConfig.computeSidebarWidthDp(700))
         assertEquals(316, TabletSplitLayoutConfig.computeSidebarWidthDp(840))

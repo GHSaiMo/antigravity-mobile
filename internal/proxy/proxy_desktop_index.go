@@ -339,15 +339,218 @@ func desktopLangSwitcherJS(lang, pref string) string {
       })();`, pref, autoLabel, ariaLabel)
 }
 
+func isDesktopAppEmbedRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("embed"))); q == "app" || q == "1" || q == "true" {
+		return true
+	}
+	if c, err := r.Cookie("mgy_app_embed"); err == nil {
+		v := strings.ToLower(strings.TrimSpace(c.Value))
+		if v == "1" || v == "app" || v == "true" {
+			return true
+		}
+	}
+	return false
+}
+
+func desktopAppEmbedBridgeJS(lang string) string {
+	nativeLabel := "Native View"
+	settingsLabel := "App Settings"
+	switch i18n.NormalizeLang(lang) {
+	case i18n.LangZh:
+		nativeLabel = "原生视图"
+		settingsLabel = "App 设置"
+	case i18n.LangZhHant:
+		nativeLabel = "原生檢視"
+		settingsLabel = "App 設定"
+	case i18n.LangJa:
+		nativeLabel = "ネイティブ表示"
+		settingsLabel = "アプリ設定"
+	case i18n.LangTr:
+		nativeLabel = "Yerel Görünüm"
+		settingsLabel = "Uygulama Ayarları"
+	case i18n.LangVi:
+		nativeLabel = "Giao diện gốc"
+		settingsLabel = "Cài đặt ứng dụng"
+	case i18n.LangKo:
+		nativeLabel = "네이티브 보기"
+		settingsLabel = "앱 설정"
+	case i18n.LangPtBR:
+		nativeLabel = "Modo nativo"
+		settingsLabel = "Ajustes do app"
+	case i18n.LangRu:
+		nativeLabel = "Нативный вид"
+		settingsLabel = "Настройки"
+	case i18n.LangEs:
+		nativeLabel = "Vista nativa"
+		settingsLabel = "Ajustes de la app"
+	case i18n.LangDe:
+		nativeLabel = "Native Ansicht"
+		settingsLabel = "App-Einstellungen"
+	case i18n.LangFr:
+		nativeLabel = "Vue native"
+		settingsLabel = "Réglages"
+	case i18n.LangId:
+		nativeLabel = "Tampilan Asli"
+		settingsLabel = "Pengaturan App"
+	case i18n.LangTh:
+		nativeLabel = "มุมมองแอป"
+		settingsLabel = "ตั้งค่าแอป"
+	case i18n.LangIt:
+		nativeLabel = "Vista nativa"
+		settingsLabel = "Impostazioni app"
+	case i18n.LangPl:
+		nativeLabel = "Widok natywny"
+		settingsLabel = "Ustawienia"
+	case i18n.LangAr:
+		nativeLabel = "العرض الأصلي"
+		settingsLabel = "إعدادات التطبيق"
+	case i18n.LangUk:
+		nativeLabel = "Нативний вигляд"
+		settingsLabel = "Налаштування"
+	case i18n.LangHe:
+		nativeLabel = "תצוגה מקורית"
+		settingsLabel = "הגדרות אפליקציה"
+	case i18n.LangMs:
+		nativeLabel = "Paparan Asli"
+		settingsLabel = "Tetapan Apl"
+	}
+	return fmt.Sprintf(`      // Embedded tablet app bridge (minimal escape hatch in sidebar footer + collapsed fallback pill)
+      (() => {
+        window.__MGY_APP_EMBED__ = true;
+        if (window.__MGY_APP_EMBED_MOUNTED__) return;
+        window.__MGY_APP_EMBED_MOUNTED__ = true;
+        const nativeLabel = %q;
+        const settingsLabel = %q;
+        function postNative(action, extra) {
+          const payload = Object.assign({ action }, extra || {});
+          try {
+            if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mgyAppBridge) {
+              window.webkit.messageHandlers.mgyAppBridge.postMessage(payload);
+              return true;
+            }
+          } catch (_) {}
+          try {
+            if (window.MgyAndroidBridge && typeof window.MgyAndroidBridge.postMessage === "function") {
+              window.MgyAndroidBridge.postMessage(JSON.stringify(payload));
+              return true;
+            }
+          } catch (_) {}
+          return false;
+        }
+        window.__mgyPostNative = postNative;
+        function ensureStyles() {
+          if (document.getElementById("mgy-app-embed-css")) return;
+          const st = document.createElement("style");
+          st.id = "mgy-app-embed-css";
+          st.textContent =
+            "#mgy-app-embed-bar{display:flex;align-items:center;gap:6px;width:100%%;margin-bottom:6px;}" +
+            "#mgy-app-embed-bar button,#mgy-app-embed-pill button{appearance:none;border:1px solid var(--mgy-border,rgba(148,163,184,0.22));background:var(--mgy-surface,rgba(148,163,184,0.08));color:var(--mgy-ink,var(--foreground,inherit));border-radius:8px;font-size:12px;font-weight:500;line-height:1.2;padding:6px 8px;cursor:pointer;transition:background .15s ease,opacity .15s ease;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
+            "#mgy-app-embed-bar button{flex:1 1 0;min-width:0;}" +
+            "#mgy-app-embed-bar button:hover,#mgy-app-embed-pill button:hover{background:var(--mgy-surface-hover,rgba(99,102,241,0.16));border-color:rgba(99,102,241,0.45);}" +
+            "#mgy-app-embed-pill{position:fixed;left:max(10px,env(safe-area-inset-left,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));z-index:2147483000;display:none;align-items:center;gap:4px;padding:4px;border-radius:999px;background:rgba(15,23,42,0.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(148,163,184,0.28);opacity:0.78;transition:opacity .15s ease;}" +
+            "@media (prefers-color-scheme: light){#mgy-app-embed-pill{background:rgba(255,255,255,0.84);color:#0f172a;border-color:rgba(15,23,42,0.12);}}" +
+            "#mgy-app-embed-pill:hover{opacity:1;}" +
+            "#mgy-app-embed-pill button{border:0;background:transparent;padding:4px 8px;border-radius:999px;color:inherit;}";
+          document.head.appendChild(st);
+        }
+        function ensurePill() {
+          let pill = document.getElementById("mgy-app-embed-pill");
+          if (pill) return pill;
+          pill = document.createElement("div");
+          pill.id = "mgy-app-embed-pill";
+          const bNative = document.createElement("button");
+          bNative.type = "button";
+          bNative.textContent = nativeLabel;
+          bNative.addEventListener("click", () => postNative("exit_native"));
+          const bSettings = document.createElement("button");
+          bSettings.type = "button";
+          bSettings.textContent = settingsLabel;
+          bSettings.addEventListener("click", () => postNative("open_settings"));
+          pill.appendChild(bNative);
+          pill.appendChild(bSettings);
+          (document.body || document.documentElement).appendChild(pill);
+          return pill;
+        }
+        function isSidebarVisible() {
+          const bar = document.getElementById("mgy-app-embed-bar");
+          if (!bar || !bar.isConnected) return false;
+          const rect = bar.getBoundingClientRect();
+          return rect.width >= 60 && rect.height >= 16 && rect.right > 0 && rect.left < window.innerWidth;
+        }
+        function syncControls() {
+          ensureStyles();
+          const pill = ensurePill();
+          let bar = document.getElementById("mgy-app-embed-bar");
+          if (!bar || !bar.isConnected) {
+            const anchor = document.getElementById("mgy-desktop-footer-row") || (() => {
+              const btns = document.querySelectorAll(".bg-sidebar button");
+              return btns.length > 0 ? btns[btns.length - 1] : null;
+            })();
+            if (anchor && anchor.parentElement) {
+              bar = document.createElement("div");
+              bar.id = "mgy-app-embed-bar";
+              const bNative = document.createElement("button");
+              bNative.type = "button";
+              bNative.textContent = nativeLabel;
+              bNative.addEventListener("click", () => postNative("exit_native"));
+              const bSettings = document.createElement("button");
+              bSettings.type = "button";
+              bSettings.textContent = settingsLabel;
+              bSettings.addEventListener("click", () => postNative("open_settings"));
+              bar.appendChild(bNative);
+              bar.appendChild(bSettings);
+              anchor.parentElement.insertBefore(bar, anchor);
+            }
+          }
+          pill.style.display = isSidebarVisible() ? "none" : "flex";
+        }
+        function boot() {
+          let pending = false;
+          const schedule = () => {
+            if (pending) return;
+            pending = true;
+            const run = () => { pending = false; syncControls(); };
+            if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+            else setTimeout(run, 16);
+          };
+          syncControls();
+          const obs = new MutationObserver(schedule);
+          obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
+          window.addEventListener("resize", schedule, { passive: true });
+        }
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", boot);
+        } else {
+          boot();
+        }
+      })();`, nativeLabel, settingsLabel)
+}
+
 // HandleDesktopIndex serves the official desktop web index.html with live CSRF injection,
 // per-language localization (zh / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th / it / pl / ar / uk / he / ms), fast memory caching, and tablet detection redirect.
 func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	lang := ResolveDesktopLang(r)
 	pref := ResolveDesktopLangPref(r)
+	isAppEmbed := isDesktopAppEmbedRequest(r)
+
+	isSecureReq := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	if isAppEmbed && strings.TrimSpace(r.URL.Query().Get("embed")) != "" {
+		http.SetCookie(w, &http.Cookie{
+			Name:     "mgy_app_embed",
+			Value:    "1",
+			Path:     "/",
+			MaxAge:   86400 * 30,
+			SameSite: http.SameSiteLaxMode,
+			Secure:   isSecureReq,
+		})
+	}
 
 	// Persist explicit ?lang= override in cookie so subsequent /main.js and RPC calls stay aligned.
 	if q := strings.TrimSpace(r.URL.Query().Get("lang")); q != "" {
-		isSecure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+		isSecure := isSecureReq
 		if pref == "auto" {
 			http.SetCookie(w, &http.Cookie{
 				Name:     DesktopLangCookieName,
@@ -377,6 +580,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	if port == 0 {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Vary", "Cookie, Accept-Language")
+		w.Header().Set("X-Mgy-Desktop-Status", "upstream_starting")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(desktopConnectingSplashHTML(lang))
 		return
@@ -391,6 +595,9 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	cacheKey := lang + "|" + pref
 	if isRelay {
 		cacheKey += "|relay"
+	}
+	if isAppEmbed {
+		cacheKey += "|embed"
 	}
 
 	// Fast path: serve cached transformed HTML if upstream port, token, lang, and pref are unchanged
@@ -441,6 +648,11 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 			// Upstream (e.g. headless agy CLI or IDE build without embedded Workbench HTML)
 			// does not serve Desktop Web at /; redirect cleanly to PWA instead of caching 404.
 			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+			w.Header().Set("X-Mgy-Desktop-Status", "unsupported_upstream")
+			if isAppEmbed {
+				http.Error(w, "desktop_workbench_unsupported_upstream", http.StatusConflict)
+				return
+			}
 			http.Redirect(w, r, "/?view=pwa", http.StatusFound)
 			return
 		}
@@ -566,6 +778,10 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	if isRelay {
 		forceE2EEScript = "    <script>window.__MGY_FORCE_E2EE__ = true;</script>\n"
 	}
+	appEmbedFlagLine := ""
+	if isAppEmbed {
+		appEmbedFlagLine = "\n      window.__MGY_APP_EMBED__ = true;"
+	}
 	multigravityIconsMeta := `    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=4" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
@@ -579,7 +795,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
     <style id="mgy-system-fonts-css">:root,body{--font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;--font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;}</style>
 ` + forceE2EEScript + `    <script src="/js/e2ee.js?v=10"></script>
     <script>
-      window.__MGY_DESKTOP_LANG__ = ` + marshalSafeInlineJSString(lang) + `;
+      window.__MGY_DESKTOP_LANG__ = ` + marshalSafeInlineJSString(lang) + `;` + appEmbedFlagLine + `
       // Sync remote browser clock offset against this gateway host so live elapsed timers (0s / Thinking for Ns) never freeze when client/server clocks differ.
       (() => {
         const srvMs = __MGY_SRV_MS__;
@@ -602,7 +818,8 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
         } catch (_) {}
       })();
       // Seamless iPadOS tablet detection: if masquerading as Mac desktop UA with touch points, redirect to PWA
-      if (navigator.maxTouchPoints > 1 && !/Windows|Linux/.test(navigator.userAgent) && !location.search.includes("view=")) {
+      // unless explicit desktop view mode or embedded app workbench is active.
+      if (navigator.maxTouchPoints > 1 && !/Windows|Linux/.test(navigator.userAgent) && !location.search.includes("view=") && !/(?:^|;\s*)agy_view_mode=desktop(?:;|$)/.test(document.cookie) && !window.__MGY_APP_EMBED__) {
         location.replace("/?view=pwa");
       }
       // Proactively prevent trapping on /onboarding?login=true
@@ -733,7 +950,12 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
           };
         }
       })();
-` + desktopTextInterceptorJS(lang) + "\n" + desktopLangSwitcherJS(lang, pref) + `
+` + desktopTextInterceptorJS(lang) + "\n" + desktopLangSwitcherJS(lang, pref) + func() string {
+		if !isAppEmbed {
+			return ""
+		}
+		return "\n" + desktopAppEmbedBridgeJS(lang)
+	}() + `
     </script>
     <script>` + themePresetFix + desktopRPCMuxJS + desktopSidecarIframeShimJS + `</script>
     <script defer src="/gateway/desktop-bundle.js?v=` + bundleVer + `"></script>`

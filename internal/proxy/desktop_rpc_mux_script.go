@@ -133,6 +133,19 @@ const desktopRPCMuxJS = `
     }
     return baseFetch.apply(this, arguments);
   };
+
+  window.addEventListener("mgy:app-resume", (ev) => {
+    brokenUntil = 0;
+    muxBackoff = 1500;
+    const forceReset = Boolean(ev && ev.detail && ev.detail.forceReset);
+    if (sock && (forceReset || sock.readyState !== WebSocket.OPEN)) {
+      const old = sock;
+      sock = null;
+      sockPromise = null;
+      try { old.close(); } catch (_) {}
+      failAll(new TypeError("app resume reconnect"));
+    }
+  });
 })();
 `
 

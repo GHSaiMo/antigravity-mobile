@@ -78,6 +78,7 @@ import com.antigravity.mobile.ui.screen.PairingScreen
 import com.antigravity.mobile.ui.screen.SplitChatDestination
 import com.antigravity.mobile.ui.screen.SplitDetailEmptyState
 import com.antigravity.mobile.ui.screen.SplitDetailStack
+import com.antigravity.mobile.ui.screen.TabletDesktopWorkbenchScreen
 import com.antigravity.mobile.ui.screen.TabletSplitLayoutConfig
 import com.antigravity.mobile.ui.components.isCameraUnavailableOrRestricted
 import com.antigravity.mobile.ui.theme.AntigravityTheme
@@ -146,8 +147,11 @@ class MainActivity : ComponentActivity() {
     internal val openUnpairedManualSignalFlow = MutableStateFlow(0)
     internal val pendingDeepLinkPairFlow = MutableStateFlow<PairingInfo?>(null)
     internal val showSplitNewConvSheetFlow = MutableStateFlow(false)
+    internal val desktopWorkbenchTargetCascadeFlow = MutableStateFlow<String?>(null)
     @Volatile
     internal var isSplitLayoutActive: Boolean = false
+    @Volatile
+    internal var isDesktopWorkbenchActive: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         com.antigravity.mobile.ui.util.L10n.init(applicationContext)
@@ -374,7 +378,10 @@ class MainActivity : ComponentActivity() {
                 val openUnpairedManualSignal by openUnpairedManualSignalFlow.collectAsState()
                 val pendingDeepLinkPair by pendingDeepLinkPairFlow.collectAsState()
                 val showSplitNewConvSheet by showSplitNewConvSheetFlow.collectAsState()
+                val desktopWorkbenchTargetCascade by desktopWorkbenchTargetCascadeFlow.collectAsState()
                 val tabletSplitLayoutEnabled by prefs.tabletSplitLayoutEnabledFlow.collectAsState()
+                val tabletDesktopWorkbenchEnabled by prefs.tabletDesktopWorkbenchEnabledFlow.collectAsState()
+                val isDemoMode by prefs.isDemoModeFlow.collectAsState()
                 val splitDetailStack by session.splitDetailStack.collectAsState()
                 val isSplitSidebarVisible by session.splitSidebarVisible.collectAsState()
 
@@ -427,13 +434,26 @@ class MainActivity : ComponentActivity() {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                 val windowWidthDp = maxWidth.value.toInt()
                 val windowHeightDp = maxHeight.value.toInt()
-                val usesSplitLayout = TabletSplitLayoutConfig.shouldUseSplitLayout(
+                val usesDesktopWorkbench = TabletSplitLayoutConfig.shouldUseDesktopWorkbench(
+                    windowWidthDp = windowWidthDp,
+                    windowHeightDp = windowHeightDp,
+                    enabled = tabletDesktopWorkbenchEnabled,
+                    isPaired = prefs.isPaired(),
+                    isDemoMode = isDemoMode
+                )
+                val usesSplitLayout = !usesDesktopWorkbench && TabletSplitLayoutConfig.shouldUseSplitLayout(
                     windowWidthDp = windowWidthDp,
                     windowHeightDp = windowHeightDp,
                     enabled = tabletSplitLayoutEnabled
                 )
                 SideEffect {
                     isSplitLayoutActive = usesSplitLayout
+                    isDesktopWorkbenchActive = usesDesktopWorkbench
+                }
+                LaunchedEffect(usesDesktopWorkbench) {
+                    if (usesDesktopWorkbench && navController.currentDestination?.route?.startsWith("chat/") == true) {
+                        navController.popBackStack("conversations", false)
+                    }
                 }
                 val splitSidebarListState = rememberLazyListState()
 
@@ -689,7 +709,17 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                        if (!usesSplitLayout) {
+                        if (usesDesktopWorkbench) {
+                            TabletDesktopWorkbenchScreen(
+                                apiClient = apiClient,
+                                prefs = prefs,
+                                connectionManager = connectionManager,
+                                targetCascadeId = desktopWorkbenchTargetCascade,
+                                onConsumeTargetCascadeId = { desktopWorkbenchTargetCascadeFlow.value = null },
+                                onExitToNative = { prefs.tabletDesktopWorkbenchEnabled = false },
+                                onOpenSettings = { openGlobalSettings(false, null) }
+                            )
+                        } else if (!usesSplitLayout) {
                             ConversationListScreen(
                                 viewModel = conversationListViewModel,
                                 onSelectConversation = handleSelectFromList,

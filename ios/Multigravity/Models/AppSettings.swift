@@ -162,6 +162,7 @@ public final class AppSettings {
     private let modelPickerQuotaWeeklyKey = "antigravity.model_picker_quota_weekly"
     private let themeModeKey = "antigravity.theme_mode"
     private let appLanguageKey = "antigravity.app_language"
+    private let tabletDesktopWorkbenchEnabledKey = "antigravity.tablet_desktop_workbench_enabled"
     private let shareCardSkinKey = "antigravity.share_card_skin_id"
     private let displayCurrencyKey = "antigravity.display_currency"
     private let tokenHistoryChartKey = "antigravity.token_history_chart_type"
@@ -842,6 +843,13 @@ public final class AppSettings {
     }
 
     /// 跨端漫游应用语言偏好："system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl" | "ar" | "uk" | "he" | "ms"（与 Gateway / Web / Android 对齐）
+    /// 平板/宽屏可选：内嵌电脑端桌面工作台模式（默认关闭，仅已配对且非演示模式下生效）
+    public var tabletDesktopWorkbenchEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(tabletDesktopWorkbenchEnabled, forKey: tabletDesktopWorkbenchEnabledKey)
+        }
+    }
+
     public var appLanguage: String {
         didSet {
             let normalized = Self.normalizeAppLanguage(appLanguage)
@@ -1601,6 +1609,7 @@ public final class AppSettings {
         URLProtocol.registerClass(DemoURLProtocol.self)
         DemoGateway.seedDrafts()
         UserDefaults.standard.set(true, forKey: demoModeKey)
+        self.tabletDesktopWorkbenchEnabled = false
         self.isDemoMode = true
         self.isPaired = true
         syncWidgetConfiguration()
@@ -1885,6 +1894,7 @@ public final class AppSettings {
         defer { isApplyingGatewayProfile = false }
         DemoGateway.isEnabled = false
         UserDefaults.standard.removeObject(forKey: demoModeKey)
+        self.tabletDesktopWorkbenchEnabled = false
         self.isDemoMode = false
         self.isPaired = false
         self.rawServerURL = ""
@@ -2125,6 +2135,8 @@ public final class AppSettings {
         self.themeMode = resolvedThemeMode
         QuotaWidgetStore.shared.saveAppThemeMode(rawValue: resolvedThemeMode)
         self.appLanguage = Self.normalizeAppLanguage(UserDefaults.standard.string(forKey: appLanguageKey))
+        let savedDemoMode = UserDefaults.standard.bool(forKey: demoModeKey)
+        self.tabletDesktopWorkbenchEnabled = !savedDemoMode && UserDefaults.standard.bool(forKey: tabletDesktopWorkbenchEnabledKey)
         self.shareCardSkinID = UserDefaults.standard.string(forKey: shareCardSkinKey) ?? "auto"
         self.displayCurrency = DisplayCurrencyFormatter.normalize(UserDefaults.standard.string(forKey: displayCurrencyKey))
         self.tokenHistoryChartType = UserDefaults.standard.string(forKey: tokenHistoryChartKey) ?? ""

@@ -1,0 +1,1097 @@
+package com.antigravity.mobile.data.service
+
+import android.util.Log
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.Locale
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Localhost-only (`127.0.0.1:<ephemeral>`) HTTP/1.1 + RFC 6455 WebSocket reverse proxy
+ * backing the embedded tablet Desktop Workbench WebView.
+ *
+ * All upstream HTTP requests and `/gateway/rpc-mux` WebSockets are forwarded through the native
+ * [ApiClient] / [SharedOkHttpClient] stack so the WebView automatically inherits:
+ * - Zero-knowledge E2EE (`E2eeTransportInterceptor` / `E2eeWebSocketHelper`) with zero Service Worker dependency
+ * - Cloudflare Anycast optimized DNS + Error 1034 self-healing
+ * - LAN <-> Cloud automatic failover & multi-VPS relay pool recovery
+ * - Origin-scoped Cloudflare Access headers and paired Bearer authentication
+ *
+ * Security model:
+ * - Strictly bound to IPv4 loopback `127.0.0.1`.
+ * - Every connection must match `Host: 127.0.0.1:<port>`.
+ * - Initial navigation visits `/__mgy_app_boot?s=<256-bit-secret>&target=<relativePath>`, which
+ *   validates `s` in constant time, sets `HttpOnly; SameSite=Strict` cookie `__mgy_loopback_sid`,
+ *   and 302-redirects to `target`.
+ * - All subsequent HTTP and WebSocket requests must present the matching `__mgy_loopback_sid`
+ *   cookie (and exact loopback `Origin` on WebSocket upgrades); `__mgy_loopback_sid` is stripped
+ *   before forwarding upstream and never exposed to page JavaScript.
+ */
+class DesktopWorkbenchLoopbackProxy(
+    private val apiClient: ApiClient,
+    private val prefs: PreferencesManager,
+    private val connectionManager: ConnectionManager? = null,
+    private val onDesktopStatusObserved: ((String) -> Unit)? = null
+) {
+    companion object {
+        private const val TAG = "DesktopLoopbackProxy"
+        const val BOOTSTRAP_PATH = "/__mgy_app_boot"
+        const val SESSION_COOKIE_NAME = "__mgy_loopback_sid"
+        private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        private const val MAX_HEADER_BYTES = 64 * 1024
+        private const val MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024
+        private const val MAX_WS_FRAME_BYTES = 16 * 1024 * 1024
+
+        private val HOP_BY_HOP_REQUEST_HEADERS = setOf(
+            "host",
+            "connection",
+            "keep-alive",
+            "proxy-authenticate",
+            "proxy-authorization",
+            "te",
+            "trailer",
+            "transfer-encoding",
+            "upgrade",
+            "accept-encoding",
+            "origin",
+            "referer",
+            "sec-fetch-dest",
+            "sec-fetch-mode",
+            "sec-fetch-site",
+            "sec-fetch-user",
+            "sec-websocket-key",
+            "sec-websocket-version",
+            "sec-websocket-extensions",
+            "sec-websocket-protocol"
+        )
+
+        private val HOP_BY_HOP_RESPONSE_HEADERS = setOf(
+            "connection",
+            "keep-alive",
+            "proxy-authenticate",
+            "proxy-authorization",
+            "te",
+            "trailer",
+            "transfer-encoding",
+            "upgrade",
+            "content-encoding",
+            "content-length"
+        )
+
+        internal fun generateSecretHex(): String {
+            val bytes = ByteArray(32)
+            SecureRandom().nextBytes(bytes)
+            val sb = StringBuilder(64)
+            for (b in bytes) {
+                sb.append(String.format(Locale.US, "%02x", b))
+            }
+            return sb.toString()
+        }
+
+        internal fun constantTimeEquals(a: String?, b: String?): Boolean {
+            if (a.isNullOrEmpty() || b.isNullOrEmpty()) return false
+            return MessageDigest.isEqual(
+                a.toByteArray(Charsets.UTF_8),
+                b.toByteArray(Charsets.UTF_8)
+            )
+        }
+
+        internal fun isValidLoopbackHostHeader(hostHeader: String?, expectedPort: Int): Boolean {
+            if (expectedPort <= 0) return false
+            val clean = hostHeader?.trim()?.lowercase(Locale.US) ?: return false
+            return clean == "127.0.0.1:$expectedPort"
+        }
+
+        internal fun isValidLoopbackOriginHeader(originHeader: String?, expectedPort: Int): Boolean {
+            if (expectedPort <= 0) return false
+            val clean = originHeader?.trim()?.lowercase(Locale.US) ?: return false
+            return clean == "http://127.0.0.1:$expectedPort"
+        }
+
+        internal fun extractCookieValue(cookieHeader: String?, name: String): String? {
+            if (cookieHeader.isNullOrBlank()) return null
+            val parts = cookieHeader.split(';')
+            for (part in parts) {
+                val trimmed = part.trim()
+                val eq = trimmed.indexOf('=')
+                if (eq <= 0) continue
+                if (trimmed.substring(0, eq).trim() == name) {
+                    return trimmed.substring(eq + 1).trim()
+                }
+            }
+            return null
+        }
+
+        internal fun stripLoopbackCookieAndEnsureDesktop(cookieHeader: String?): String {
+            val kept = mutableListOf<String>()
+            var hasViewMode = false
+            var hasAppEmbed = false
+            if (!cookieHeader.isNullOrBlank()) {
+                for (part in cookieHeader.split(';')) {
+                    val trimmed = part.trim()
+                    if (trimmed.isEmpty()) continue
+                    val eq = trimmed.indexOf('=')
+                    val key = if (eq > 0) trimmed.substring(0, eq).trim() else trimmed
+                    if (key == SESSION_COOKIE_NAME) continue
+                    if (key == "agy_view_mode") {
+                        kept.add("agy_view_mode=desktop")
+                        hasViewMode = true
+                        continue
+                    }
+                    if (key == "mgy_app_embed") {
+                        kept.add("mgy_app_embed=1")
+                        hasAppEmbed = true
+                        continue
+                    }
+                    kept.add(trimmed)
+                }
+            }
+            if (!hasViewMode) kept.add("agy_view_mode=desktop")
+            if (!hasAppEmbed) kept.add("mgy_app_embed=1")
+            return kept.joinToString("; ")
+        }
+
+        internal fun sanitizeSetCookieForLoopback(rawSetCookie: String): String? {
+            val trimmed = rawSetCookie.trim()
+            if (trimmed.isEmpty()) return null
+            val segments = trimmed.split(';')
+            val first = segments.firstOrNull()?.trim().orEmpty()
+            val eq = first.indexOf('=')
+            if (eq <= 0) return null
+            val name = first.substring(0, eq).trim()
+            if (name == SESSION_COOKIE_NAME) return null
+            val rebuilt = mutableListOf(first)
+            for (i in 1 until segments.size) {
+                val attr = segments[i].trim()
+                if (attr.isEmpty()) continue
+                val lower = attr.lowercase(Locale.US)
+                if (lower == "secure") continue
+                if (lower.startsWith("domain=")) continue
+                rebuilt.add(attr)
+            }
+            return rebuilt.joinToString("; ")
+        }
+
+        internal fun sanitizeBootstrapTarget(rawTarget: String?): String {
+            val t = rawTarget?.trim().orEmpty()
+            if (t.isEmpty() || !t.startsWith("/") || t.startsWith("//") ||
+                t.contains('\r') || t.contains('\n') || t.contains('\\')
+            ) {
+                return "/desktop?view=desktop&embed=app"
+            }
+            return t
+        }
+
+        internal fun rewriteRedirectLocation(location: String, upstreamBaseUrl: String?): String {
+            val clean = location.trim()
+            if (clean.isEmpty()) return clean
+            if (clean.startsWith("/") && !clean.startsWith("//")) return clean
+            val upstream = upstreamBaseUrl?.trim()?.trimEnd('/') ?: return clean
+            return try {
+                val locUri = URI(clean)
+                val upUri = URI(upstream)
+                val sameScheme = locUri.scheme.equals(upUri.scheme, ignoreCase = true)
+                val sameHost = locUri.host.equals(upUri.host, ignoreCase = true)
+                val locPort = if (locUri.port > 0) locUri.port else if (locUri.scheme.equals("https", true)) 443 else 80
+                val upPort = if (upUri.port > 0) upUri.port else if (upUri.scheme.equals("https", true)) 443 else 80
+                if (sameScheme && sameHost && locPort == upPort) {
+                    val path = locUri.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
+                    val query = locUri.rawQuery?.let { "?$it" }.orEmpty()
+                    val frag = locUri.rawFragment?.let { "#$it" }.orEmpty()
+                    "$path$query$frag"
+                } else {
+                    clean
+                }
+            } catch (_: Exception) {
+                clean
+            }
+        }
+
+        internal fun computeWebSocketAccept(clientKey: String): String {
+            val sha1 = MessageDigest.getInstance("SHA-1")
+            val digest = sha1.digest((clientKey.trim() + WS_GUID).toByteArray(Charsets.US_ASCII))
+            return Base64.getEncoder().encodeToString(digest)
+        }
+
+        internal fun encodeServerWsFrame(opcode: Int, payload: ByteArray, fin: Boolean = true): ByteArray {
+            val len = payload.size
+            val headerSize = when {
+                len <= 125 -> 2
+                len <= 65535 -> 4
+                else -> 10
+            }
+            val out = ByteArray(headerSize + len)
+            out[0] = ((if (fin) 0x80 else 0x00) or (opcode and 0x0F)).toByte()
+            when {
+                len <= 125 -> {
+                    out[1] = len.toByte()
+                }
+                len <= 65535 -> {
+                    out[1] = 126.toByte()
+                    out[2] = ((len ushr 8) and 0xFF).toByte()
+                    out[3] = (len and 0xFF).toByte()
+                }
+                else -> {
+                    out[1] = 127.toByte()
+                    val longLen = len.toLong()
+                    for (i in 0 until 8) {
+                        out[2 + i] = ((longLen ushr (56 - i * 8)) and 0xFF).toByte()
+                    }
+                }
+            }
+            if (len > 0) {
+                System.arraycopy(payload, 0, out, headerSize, len)
+            }
+            return out
+        }
+
+        internal data class WsFrame(
+            val fin: Boolean,
+            val opcode: Int,
+            val payload: ByteArray
+        )
+
+        @Throws(IOException::class)
+        internal fun readClientWsFrame(input: InputStream): WsFrame? {
+            val b0 = input.read()
+            if (b0 < 0) return null
+            val b1 = input.read()
+            if (b1 < 0) throw EOFException("Unexpected EOF in WebSocket frame header")
+            val fin = (b0 and 0x80) != 0
+            val opcode = b0 and 0x0F
+            val masked = (b1 and 0x80) != 0
+            var payloadLen = (b1 and 0x7F).toLong()
+            if (payloadLen == 126L) {
+                val hi = input.read()
+                val lo = input.read()
+                if (hi < 0 || lo < 0) throw EOFException("Unexpected EOF in 16-bit WS length")
+                payloadLen = ((hi shl 8) or lo).toLong()
+            } else if (payloadLen == 127L) {
+                var acc = 0L
+                for (i in 0 until 8) {
+                    val b = input.read()
+                    if (b < 0) throw EOFException("Unexpected EOF in 64-bit WS length")
+                    acc = (acc shl 8) or (b.toLong() and 0xFFL)
+                }
+                payloadLen = acc
+            }
+            if (payloadLen < 0 || payloadLen > MAX_WS_FRAME_BYTES) {
+                throw IOException("WebSocket frame exceeds limit: $payloadLen")
+            }
+            val maskKey = if (masked) {
+                ByteArray(4).also { readFully(input, it) }
+            } else {
+                null
+            }
+            val payload = ByteArray(payloadLen.toInt())
+            if (payload.isNotEmpty()) {
+                readFully(input, payload)
+                if (maskKey != null) {
+                    for (i in payload.indices) {
+                        payload[i] = (payload[i].toInt() xor maskKey[i and 3].toInt()).toByte()
+                    }
+                }
+            }
+            return WsFrame(fin = fin, opcode = opcode, payload = payload)
+        }
+
+        @Throws(IOException::class)
+        private fun readFully(input: InputStream, dest: ByteArray) {
+            var offset = 0
+            while (offset < dest.size) {
+                val n = input.read(dest, offset, dest.size - offset)
+                if (n < 0) throw EOFException("Unexpected EOF")
+                offset += n
+            }
+        }
+
+        internal fun parseQueryParams(rawQuery: String?): Map<String, String> {
+            if (rawQuery.isNullOrEmpty()) return emptyMap()
+            val out = LinkedHashMap<String, String>()
+            for (pair in rawQuery.split('&')) {
+                if (pair.isEmpty()) continue
+                val eq = pair.indexOf('=')
+                val key = try {
+                    URLDecoder.decode(if (eq >= 0) pair.substring(0, eq) else pair, "UTF-8")
+                } catch (_: Exception) {
+                    if (eq >= 0) pair.substring(0, eq) else pair
+                }
+                val value = if (eq >= 0) {
+                    try {
+                        URLDecoder.decode(pair.substring(eq + 1), "UTF-8")
+                    } catch (_: Exception) {
+                        pair.substring(eq + 1)
+                    }
+                } else {
+                    ""
+                }
+                out[key] = value
+            }
+            return out
+        }
+
+        internal fun desktopLangQueryParam(appLangPref: String): String {
+            return when (appLangPref.trim().lowercase(Locale.US)) {
+                "zh", "zh-cn", "zh-hans" -> "zh"
+                "zh-hant", "zh-tw", "zh-hk" -> "zh-Hant"
+                "en", "ja", "tr", "vi", "ko", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms" ->
+                    appLangPref.trim().lowercase(Locale.US)
+                "pt-br", "pt_br" -> "pt-BR"
+                else -> "auto"
+            }
+        }
+    }
+
+    private val running = AtomicBoolean(false)
+    private val boundPort = AtomicInteger(0)
+    @Volatile
+    private var serverSocket: ServerSocket? = null
+    @Volatile
+    private var sessionSecret: String = generateSecretHex()
+    private val activeSockets = CopyOnWriteArraySet<Socket>()
+    private val activeUpstreamWs = CopyOnWriteArraySet<WebSocket>()
+    private var acceptExecutor: ExecutorService? = null
+    private var workerExecutor: ExecutorService? = null
+
+    private val forwardHttpClient: OkHttpClient by lazy {
+        apiClient.okHttpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(120, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val forwardWsClient: OkHttpClient by lazy {
+        SharedOkHttpClient.newBuilder()
+            .pingInterval(15, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .addInterceptor(CloudflareEdgeFallbackInterceptor(SharedOkHttpClient.connectionPool))
+            .addInterceptor(LanCleartextSecurityInterceptor())
+            .build()
+    }
+
+    val port: Int
+        get() = boundPort.get()
+
+    val isRunning: Boolean
+        get() = running.get() && boundPort.get() > 0 && serverSocket?.isClosed == false
+
+    /**
+     * Ensures the loopback proxy is listening on `127.0.0.1`.
+     * Returns `true` if the server was newly started (or restarted on a new port).
+     */
+    @Synchronized
+    fun ensureStarted(): Boolean {
+        if (isRunning) return false
+        stopInternal()
+        sessionSecret = generateSecretHex()
+        val ss = ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"))
+        ss.reuseAddress = true
+        serverSocket = ss
+        boundPort.set(ss.localPort)
+        running.set(true)
+
+        val acceptExec = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "mgy-desktop-loopback-accept").apply { isDaemon = true }
+        }
+        val workerExec = Executors.newCachedThreadPool { r ->
+            Thread(r, "mgy-desktop-loopback-worker").apply { isDaemon = true }
+        }
+        acceptExecutor = acceptExec
+        workerExecutor = workerExec
+
+        acceptExec.execute {
+            while (running.get() && !ss.isClosed) {
+                try {
+                    val client = ss.accept()
+                    activeSockets.add(client)
+                    workerExec.execute {
+                        try {
+                            handleClientSocket(client)
+                        } finally {
+                            activeSockets.remove(client)
+                            runCatching { client.close() }
+                        }
+                    }
+                } catch (e: IOException) {
+                    if (running.get() && !ss.isClosed) {
+                        Log.w(TAG, "Loopback accept error: ${e.message}")
+                    }
+                    break
+                }
+            }
+        }
+        Log.i(TAG, "Started desktop workbench loopback proxy on 127.0.0.1:${ss.localPort}")
+        return true
+    }
+
+    @Synchronized
+    fun stop() {
+        stopInternal()
+    }
+
+    private fun stopInternal() {
+        running.set(false)
+        boundPort.set(0)
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+        for (ws in activeUpstreamWs) {
+            runCatching { ws.close(1001, "proxy stopped") }
+            runCatching { ws.cancel() }
+        }
+        activeUpstreamWs.clear()
+        for (sock in activeSockets) {
+            runCatching { sock.close() }
+        }
+        activeSockets.clear()
+        acceptExecutor?.shutdownNow()
+        acceptExecutor = null
+        workerExecutor?.shutdownNow()
+        workerExecutor = null
+    }
+
+    fun originUrl(): String? {
+        val p = boundPort.get()
+        return if (running.get() && p > 0) "http://127.0.0.1:$p" else null
+    }
+
+    fun isOwnOrigin(rawUrl: String?): Boolean {
+        val origin = originUrl() ?: return false
+        val clean = rawUrl?.trim() ?: return false
+        return clean.startsWith("$origin/") || clean == origin
+    }
+
+    fun bootstrapUrl(cascadeId: String? = null, langPref: String = "auto"): String? {
+        val origin = originUrl() ?: return null
+        val desktopLang = desktopLangQueryParam(langPref)
+        val cleanCascade = cascadeId?.trim()?.takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains("..") }
+        val targetPath = if (cleanCascade != null) {
+            val encId = URLEncoder.encode(cleanCascade, "UTF-8")
+            "/c/$encId?view=desktop&embed=app&lang=${URLEncoder.encode(desktopLang, "UTF-8")}"
+        } else {
+            "/desktop?view=desktop&embed=app&lang=${URLEncoder.encode(desktopLang, "UTF-8")}"
+        }
+        val encTarget = URLEncoder.encode(targetPath, "UTF-8")
+        return "$origin$BOOTSTRAP_PATH?s=$sessionSecret&target=$encTarget"
+    }
+
+    fun cascadeUrl(cascadeId: String): String? {
+        val origin = originUrl() ?: return null
+        val clean = cascadeId.trim().takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains("..") } ?: return null
+        return "$origin/c/${URLEncoder.encode(clean, "UTF-8")}?view=desktop&embed=app"
+    }
+
+    private data class ParsedHttpRequest(
+        val method: String,
+        val rawTarget: String,
+        val path: String,
+        val rawQuery: String?,
+        val headers: Map<String, List<String>>,
+        val body: ByteArray
+    ) {
+        fun firstHeader(name: String): String? =
+            headers[name.lowercase(Locale.US)]?.firstOrNull()
+    }
+
+    private fun handleClientSocket(socket: Socket) {
+        socket.tcpNoDelay = true
+        val input = BufferedInputStream(socket.getInputStream(), 16384)
+        val output = socket.getOutputStream()
+
+        while (running.get() && !socket.isClosed) {
+            socket.soTimeout = 15_000
+            val req = try {
+                readHttpRequest(input) ?: return
+            } catch (_: SocketTimeoutException) {
+                return
+            } catch (e: IOException) {
+                Log.d(TAG, "Local HTTP read ended: ${e.message}")
+                return
+            }
+
+            val expectedPort = boundPort.get()
+            if (!isValidLoopbackHostHeader(req.firstHeader("host"), expectedPort)) {
+                writeSimpleResponse(output, 403, "Forbidden", "Invalid host")
+                return
+            }
+
+            if (req.path == BOOTSTRAP_PATH && req.method.equals("GET", ignoreCase = true)) {
+                handleBootstrapRequest(req, output)
+                return
+            }
+
+            val cookieSecret = extractCookieValue(req.firstHeader("cookie"), SESSION_COOKIE_NAME)
+            if (!constantTimeEquals(cookieSecret, sessionSecret)) {
+                writeSimpleResponse(output, 403, "Forbidden", "Unauthorized loopback session")
+                return
+            }
+
+            val isWebSocketUpgrade = req.firstHeader("upgrade")?.equals("websocket", ignoreCase = true) == true &&
+                req.firstHeader("connection")?.lowercase(Locale.US)?.contains("upgrade") == true
+            if (isWebSocketUpgrade) {
+                if (!isValidLoopbackOriginHeader(req.firstHeader("origin"), expectedPort)) {
+                    writeSimpleResponse(output, 403, "Forbidden", "Invalid WebSocket origin")
+                    return
+                }
+                socket.soTimeout = 0
+                handleWebSocketProxy(req, input, output)
+                return
+            }
+
+            val keepAlive = handleHttpForward(req, output)
+            if (!keepAlive) return
+        }
+    }
+
+    private fun handleBootstrapRequest(req: ParsedHttpRequest, output: OutputStream) {
+        val params = parseQueryParams(req.rawQuery)
+        val providedSecret = params["s"]
+        if (!constantTimeEquals(providedSecret, sessionSecret)) {
+            writeSimpleResponse(output, 403, "Forbidden", "Invalid bootstrap token")
+            return
+        }
+        val target = sanitizeBootstrapTarget(params["target"])
+        val head = buildString {
+            append("HTTP/1.1 302 Found\r\n")
+            append("Location: ").append(target).append("\r\n")
+            append("Set-Cookie: ").append(SESSION_COOKIE_NAME).append('=').append(sessionSecret)
+                .append("; Path=/; HttpOnly; SameSite=Strict\r\n")
+            append("Set-Cookie: agy_view_mode=desktop; Path=/; SameSite=Lax\r\n")
+            append("Set-Cookie: mgy_app_embed=1; Path=/; SameSite=Lax\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("Content-Length: 0\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        output.write(head.toByteArray(Charsets.US_ASCII))
+        output.flush()
+    }
+
+    private fun handleHttpForward(req: ParsedHttpRequest, output: OutputStream): Boolean {
+        val baseUrl = resolveUpstreamBaseUrl()
+        if (baseUrl.isNullOrBlank()) {
+            writeSimpleResponse(output, 503, "Service Unavailable", "Gateway endpoint not configured")
+            return false
+        }
+        val upstreamUrl = buildUpstreamUrl(baseUrl, req.rawTarget)
+        val upstreamBuilder = Request.Builder().url(upstreamUrl)
+
+        var contentType: String? = null
+        var hasAcceptLanguage = false
+        for ((key, values) in req.headers) {
+            if (key in HOP_BY_HOP_REQUEST_HEADERS || key == "cookie" || key == "authorization") continue
+            if (key == "content-type") contentType = values.firstOrNull()
+            if (key == "accept-language") hasAcceptLanguage = true
+            for (v in values) {
+                upstreamBuilder.addHeader(key, v)
+            }
+        }
+        upstreamBuilder.header("Cookie", stripLoopbackCookieAndEnsureDesktop(req.firstHeader("cookie")))
+        prefs.deviceToken?.trim()?.takeIf { it.isNotEmpty() }?.let { tok ->
+            upstreamBuilder.header("Authorization", "Bearer $tok")
+        }
+        if (!hasAcceptLanguage) {
+            upstreamBuilder.header("Accept-Language", DeviceTitleTargetLanguage.current().bcp47Tag)
+        }
+
+        val upperMethod = req.method.uppercase(Locale.US)
+        val bodyAllowed = upperMethod !in setOf("GET", "HEAD")
+        val requestBody = if (bodyAllowed) {
+            req.body.toRequestBody(contentType?.toMediaTypeOrNull())
+        } else {
+            null
+        }
+        try {
+            upstreamBuilder.method(upperMethod, requestBody)
+        } catch (_: IllegalArgumentException) {
+            writeSimpleResponse(output, 405, "Method Not Allowed", "Unsupported HTTP method")
+            return false
+        }
+
+        val response = try {
+            forwardHttpClient.newCall(upstreamBuilder.build()).execute()
+        } catch (e: IOException) {
+            Log.w(TAG, "Upstream HTTP forward failed for ${req.path}: ${e.message}")
+            writeSimpleResponse(output, 502, "Bad Gateway", "Upstream request failed: ${e.message ?: "network error"}")
+            return false
+        }
+
+        response.use { resp ->
+            resp.header("X-Mgy-Desktop-Status")?.trim()?.takeIf { it.isNotEmpty() }?.let { status ->
+                onDesktopStatusObserved?.invoke(status)
+            }
+
+            val body = resp.body
+            val knownLen = body?.contentLength() ?: 0L
+            val isHead = upperMethod == "HEAD"
+            val noBodyStatus = resp.code == 204 || resp.code == 304 || resp.code in 100..199
+            val clientWantsClose = req.firstHeader("connection")?.lowercase(Locale.US)?.contains("close") == true
+            val canStreamWithLength = isHead || noBodyStatus || knownLen >= 0L
+            val shouldKeepAlive = !clientWantsClose && canStreamWithLength
+
+            val sb = StringBuilder(512)
+            val reason = resp.message.ifEmpty { defaultReasonPhrase(resp.code) }
+            sb.append("HTTP/1.1 ").append(resp.code).append(' ').append(reason).append("\r\n")
+
+            for (i in 0 until resp.headers.size) {
+                val name = resp.headers.name(i)
+                val lower = name.lowercase(Locale.US)
+                if (lower in HOP_BY_HOP_RESPONSE_HEADERS) continue
+                val value = resp.headers.value(i)
+                if (lower == "set-cookie") {
+                    sanitizeSetCookieForLoopback(value)?.let { cleanCookie ->
+                        sb.append("Set-Cookie: ").append(cleanCookie).append("\r\n")
+                    }
+                    continue
+                }
+                if (lower == "location") {
+                    sb.append("Location: ").append(rewriteRedirectLocation(value, baseUrl)).append("\r\n")
+                    continue
+                }
+                if (lower == "content-security-policy") {
+                    // Preserve CSP except upgrade-insecure-requests which would break http://127.0.0.1 loopback loads.
+                    val cleanedCsp = value.replace(Regex("upgrade-insecure-requests;?", RegexOption.IGNORE_CASE), "").trim()
+                    if (cleanedCsp.isNotEmpty()) {
+                        sb.append(name).append(": ").append(cleanedCsp).append("\r\n")
+                    }
+                    continue
+                }
+                sb.append(name).append(": ").append(value).append("\r\n")
+            }
+
+            if (isHead || noBodyStatus) {
+                if (knownLen >= 0L && isHead) {
+                    sb.append("Content-Length: ").append(knownLen).append("\r\n")
+                }
+                sb.append("Connection: ").append(if (shouldKeepAlive) "keep-alive" else "close").append("\r\n\r\n")
+                output.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
+                output.flush()
+                return shouldKeepAlive
+            }
+
+            if (knownLen >= 0L) {
+                sb.append("Content-Length: ").append(knownLen).append("\r\n")
+                sb.append("Connection: ").append(if (shouldKeepAlive) "keep-alive" else "close").append("\r\n\r\n")
+                output.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
+                if (knownLen > 0L && body != null) {
+                    body.byteStream().use { bs ->
+                        val buf = ByteArray(16384)
+                        while (true) {
+                            val n = bs.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                        }
+                    }
+                }
+                output.flush()
+                return shouldKeepAlive
+            }
+
+            // Unknown length (e.g. chunked or SSE): stream via HTTP/1.1 chunked encoding.
+            sb.append("Transfer-Encoding: chunked\r\n")
+            sb.append("Connection: close\r\n\r\n")
+            output.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
+            output.flush()
+            if (body != null) {
+                body.byteStream().use { bs ->
+                    val buf = ByteArray(16384)
+                    while (true) {
+                        val n = bs.read(buf)
+                        if (n <= 0) break
+                        output.write(Integer.toHexString(n).toByteArray(Charsets.US_ASCII))
+                        output.write("\r\n".toByteArray(Charsets.US_ASCII))
+                        output.write(buf, 0, n)
+                        output.write("\r\n".toByteArray(Charsets.US_ASCII))
+                        output.flush()
+                    }
+                }
+            }
+            output.write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
+            output.flush()
+            return false
+        }
+    }
+
+    private fun handleWebSocketProxy(
+        req: ParsedHttpRequest,
+        localInput: InputStream,
+        localOutput: OutputStream
+    ) {
+        val wsKey = req.firstHeader("sec-websocket-key")?.trim()
+        if (wsKey.isNullOrEmpty()) {
+            writeSimpleResponse(localOutput, 400, "Bad Request", "Missing Sec-WebSocket-Key")
+            return
+        }
+        val baseUrl = resolveUpstreamBaseUrl()
+        if (baseUrl.isNullOrBlank()) {
+            writeSimpleResponse(localOutput, 503, "Service Unavailable", "Gateway endpoint not configured")
+            return
+        }
+
+        val upstreamWsUrl = buildUpstreamWsUrl(baseUrl, req.rawTarget)
+        val wsReqBuilder = Request.Builder()
+            .url(upstreamWsUrl)
+            .header("Cookie", stripLoopbackCookieAndEnsureDesktop(req.firstHeader("cookie")))
+            .header("Accept-Language", DeviceTitleTargetLanguage.current().bcp47Tag)
+        prefs.deviceToken?.trim()?.takeIf { it.isNotEmpty() }?.let { tok ->
+            wsReqBuilder.header("Authorization", "Bearer $tok")
+        }
+        req.firstHeader("sec-websocket-protocol")?.trim()?.takeIf { it.isNotEmpty() }?.let { proto ->
+            wsReqBuilder.header("Sec-WebSocket-Protocol", proto)
+        }
+
+        val writeLock = Any()
+        val closed = AtomicBoolean(false)
+        val openLatch = java.util.concurrent.CountDownLatch(1)
+        val upstreamOpened = AtomicBoolean(false)
+        val upstreamSelectedProtocol = AtomicReference<String?>(null)
+        val upstreamFailureMsg = AtomicReference<String?>(null)
+
+        fun sendLocalFrame(opcode: Int, payload: ByteArray) {
+            if (closed.get()) return
+            synchronized(writeLock) {
+                if (closed.get()) return
+                try {
+                    localOutput.write(encodeServerWsFrame(opcode, payload))
+                    localOutput.flush()
+                } catch (_: IOException) {
+                    closed.set(true)
+                }
+            }
+        }
+
+        val listener = object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                upstreamOpened.set(true)
+                upstreamSelectedProtocol.set(response.header("Sec-WebSocket-Protocol"))
+                openLatch.countDown()
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                sendLocalFrame(0x1, text.toByteArray(Charsets.UTF_8))
+            }
+
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                sendLocalFrame(0x2, bytes.toByteArray())
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                val closePayload = ByteArray(2)
+                closePayload[0] = ((code ushr 8) and 0xFF).toByte()
+                closePayload[1] = (code and 0xFF).toByte()
+                sendLocalFrame(0x8, closePayload)
+                closed.set(true)
+                runCatching { webSocket.close(code, reason) }
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                closed.set(true)
+                activeUpstreamWs.remove(webSocket)
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                upstreamFailureMsg.set(t.message ?: response?.message ?: "upstream ws failed")
+                openLatch.countDown()
+                if (upstreamOpened.get()) {
+                    sendLocalFrame(0x8, byteArrayOf(0x03, 0xF3.toByte())) // 1011 Internal Error
+                }
+                closed.set(true)
+                activeUpstreamWs.remove(webSocket)
+            }
+        }
+
+        val upstreamWs = E2eeWebSocketHelper.openWebSocket(forwardWsClient, wsReqBuilder.build(), prefs, listener)
+        activeUpstreamWs.add(upstreamWs)
+
+        try {
+            val signaled = openLatch.await(15, TimeUnit.SECONDS)
+            if (!signaled || !upstreamOpened.get()) {
+                runCatching { upstreamWs.cancel() }
+                activeUpstreamWs.remove(upstreamWs)
+                writeSimpleResponse(localOutput, 502, "Bad Gateway", upstreamFailureMsg.get() ?: "WebSocket upstream timeout")
+                return
+            }
+
+            val accept = computeWebSocketAccept(wsKey)
+            val handshake = buildString {
+                append("HTTP/1.1 101 Switching Protocols\r\n")
+                append("Upgrade: websocket\r\n")
+                append("Connection: Upgrade\r\n")
+                append("Sec-WebSocket-Accept: ").append(accept).append("\r\n")
+                upstreamSelectedProtocol.get()?.trim()?.takeIf { it.isNotEmpty() }?.let { proto ->
+                    append("Sec-WebSocket-Protocol: ").append(proto).append("\r\n")
+                }
+                append("\r\n")
+            }
+            synchronized(writeLock) {
+                localOutput.write(handshake.toByteArray(Charsets.US_ASCII))
+                localOutput.flush()
+            }
+
+            // Pump local client frames -> upstream WebSocket
+            var fragOpcode = 0
+            val fragBuf = ByteArrayOutputStream()
+            while (running.get() && !closed.get()) {
+                val frame = readClientWsFrame(localInput) ?: break
+                when (frame.opcode) {
+                    0x8 -> { // Close
+                        val code = if (frame.payload.size >= 2) {
+                            ((frame.payload[0].toInt() and 0xFF) shl 8) or (frame.payload[1].toInt() and 0xFF)
+                        } else {
+                            1000
+                        }
+                        closed.set(true)
+                        runCatching { upstreamWs.close(code, "") }
+                        break
+                    }
+                    0x9 -> { // Ping -> Pong
+                        sendLocalFrame(0xA, frame.payload)
+                    }
+                    0xA -> { // Pong
+                        // no-op
+                    }
+                    0x1, 0x2 -> {
+                        if (frame.fin) {
+                            if (frame.opcode == 0x1) {
+                                upstreamWs.send(String(frame.payload, Charsets.UTF_8))
+                            } else {
+                                upstreamWs.send(frame.payload.toByteString())
+                            }
+                        } else {
+                            fragOpcode = frame.opcode
+                            fragBuf.reset()
+                            fragBuf.write(frame.payload)
+                        }
+                    }
+                    0x0 -> { // Continuation
+                        if (fragOpcode != 0) {
+                            if (fragBuf.size() + frame.payload.size > MAX_WS_FRAME_BYTES) {
+                                throw IOException("Fragmented WebSocket message exceeds limit")
+                            }
+                            fragBuf.write(frame.payload)
+                            if (frame.fin) {
+                                val full = fragBuf.toByteArray()
+                                fragBuf.reset()
+                                val op = fragOpcode
+                                fragOpcode = 0
+                                if (op == 0x1) {
+                                    upstreamWs.send(String(full, Charsets.UTF_8))
+                                } else {
+                                    upstreamWs.send(full.toByteString())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            Log.d(TAG, "Local WS pump closed (${req.path}): ${e.message}")
+        } finally {
+            closed.set(true)
+            runCatching { upstreamWs.close(1000, "local closed") }
+            activeUpstreamWs.remove(upstreamWs)
+        }
+    }
+
+    private fun resolveUpstreamBaseUrl(): String? {
+        val avoidLan = connectionManager?.let { !it.isDirectWifi } ?: false
+        return (prefs.getEffectiveGatewayUrl(avoidLan, connectionManager) ?: prefs.gatewayBaseUrl)
+            ?.trim()
+            ?.trimEnd('/')
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun buildUpstreamUrl(baseUrl: String, rawTarget: String): String {
+        val normalizedTarget = if (rawTarget.startsWith("/")) rawTarget else "/$rawTarget"
+        return "$baseUrl$normalizedTarget"
+    }
+
+    private fun buildUpstreamWsUrl(baseUrl: String, rawTarget: String): String {
+        val wsBase = when {
+            baseUrl.startsWith("https://", ignoreCase = true) -> "wss://" + baseUrl.substring(8)
+            baseUrl.startsWith("http://", ignoreCase = true) -> "ws://" + baseUrl.substring(7)
+            else -> baseUrl
+        }
+        val normalizedTarget = if (rawTarget.startsWith("/")) rawTarget else "/$rawTarget"
+        return "$wsBase$normalizedTarget"
+    }
+
+    @Throws(IOException::class)
+    private fun readHttpRequest(input: BufferedInputStream): ParsedHttpRequest? {
+        val headerBytes = ByteArrayOutputStream()
+        var state = 0
+        while (true) {
+            val b = input.read()
+            if (b < 0) {
+                return if (headerBytes.size() == 0) null else throw EOFException("Incomplete HTTP headers")
+            }
+            headerBytes.write(b)
+            if (headerBytes.size() > MAX_HEADER_BYTES) {
+                throw IOException("HTTP headers exceed $MAX_HEADER_BYTES bytes")
+            }
+            state = when (state) {
+                0 -> if (b == '\r'.code) 1 else 0
+                1 -> if (b == '\n'.code) 2 else if (b == '\r'.code) 1 else 0
+                2 -> if (b == '\r'.code) 3 else 0
+                3 -> if (b == '\n'.code) 4 else if (b == '\r'.code) 1 else 0
+                else -> 0
+            }
+            if (state == 4) break
+        }
+
+        val headerText = String(headerBytes.toByteArray(), Charsets.ISO_8859_1)
+        val lines = headerText.split("\r\n").filter { it.isNotEmpty() }
+        if (lines.isEmpty()) return null
+        val reqParts = lines[0].split(' ')
+        if (reqParts.size < 2) throw IOException("Malformed HTTP request line")
+        val method = reqParts[0].trim()
+        val rawTarget = reqParts[1].trim()
+        val qIdx = rawTarget.indexOf('?')
+        val path = if (qIdx >= 0) rawTarget.substring(0, qIdx) else rawTarget
+        val rawQuery = if (qIdx >= 0) rawTarget.substring(qIdx + 1) else null
+
+        val headers = LinkedHashMap<String, MutableList<String>>()
+        for (i in 1 until lines.size) {
+            val line = lines[i]
+            val colon = line.indexOf(':')
+            if (colon <= 0) continue
+            val k = line.substring(0, colon).trim().lowercase(Locale.US)
+            val v = line.substring(colon + 1).trim()
+            headers.getOrPut(k) { mutableListOf() }.add(v)
+        }
+
+        val te = headers["transfer-encoding"]?.firstOrNull()?.lowercase(Locale.US)
+        val body = if (te != null && te.contains("chunked")) {
+            readChunkedBody(input)
+        } else {
+            val cl = headers["content-length"]?.firstOrNull()?.toIntOrNull() ?: 0
+            if (cl < 0 || cl > MAX_REQUEST_BODY_BYTES) {
+                throw IOException("Request body too large: $cl")
+            }
+            if (cl > 0) {
+                val buf = ByteArray(cl)
+                readFully(input, buf)
+                buf
+            } else {
+                ByteArray(0)
+            }
+        }
+
+        return ParsedHttpRequest(
+            method = method,
+            rawTarget = rawTarget,
+            path = path,
+            rawQuery = rawQuery,
+            headers = headers,
+            body = body
+        )
+    }
+
+    @Throws(IOException::class)
+    private fun readChunkedBody(input: BufferedInputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        while (true) {
+            val sizeLine = readCrLfLine(input) ?: throw EOFException("Unexpected EOF in chunk size")
+            val hex = sizeLine.substringBefore(';').trim()
+            val chunkLen = hex.toIntOrNull(16) ?: throw IOException("Invalid chunk size: $hex")
+            if (chunkLen == 0) {
+                // Consume trailing headers until blank line
+                while (true) {
+                    val trailer = readCrLfLine(input) ?: break
+                    if (trailer.isEmpty()) break
+                }
+                break
+            }
+            if (out.size() + chunkLen > MAX_REQUEST_BODY_BYTES) {
+                throw IOException("Chunked body exceeds limit")
+            }
+            val chunk = ByteArray(chunkLen)
+            readFully(input, chunk)
+            out.write(chunk)
+            readCrLfLine(input) // trailing CRLF after chunk data
+        }
+        return out.toByteArray()
+    }
+
+    @Throws(IOException::class)
+    private fun readCrLfLine(input: InputStream): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val b = input.read()
+            if (b < 0) return if (sb.isEmpty()) null else sb.toString()
+            if (b == '\r'.code) {
+                val next = input.read()
+                if (next == '\n'.code) return sb.toString()
+                sb.append('\r')
+                if (next >= 0) sb.append(next.toChar())
+            } else if (b == '\n'.code) {
+                return sb.toString()
+            } else {
+                sb.append(b.toChar())
+            }
+        }
+    }
+
+    private fun writeSimpleResponse(output: OutputStream, status: Int, reason: String, bodyText: String) {
+        val bodyBytes = bodyText.toByteArray(Charsets.UTF_8)
+        val head = buildString {
+            append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n")
+            append("Content-Type: text/plain; charset=utf-8\r\n")
+            append("Content-Length: ").append(bodyBytes.size).append("\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        runCatching {
+            output.write(head.toByteArray(Charsets.US_ASCII))
+            output.write(bodyBytes)
+            output.flush()
+        }
+    }
+
+    private fun defaultReasonPhrase(code: Int): String = when (code) {
+        200 -> "OK"
+        201 -> "Created"
+        204 -> "No Content"
+        301 -> "Moved Permanently"
+        302 -> "Found"
+        304 -> "Not Modified"
+        400 -> "Bad Request"
+        401 -> "Unauthorized"
+        403 -> "Forbidden"
+        404 -> "Not Found"
+        409 -> "Conflict"
+        500 -> "Internal Server Error"
+        502 -> "Bad Gateway"
+        503 -> "Service Unavailable"
+        else -> "Status"
+    }
+}

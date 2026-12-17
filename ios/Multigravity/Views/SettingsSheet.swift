@@ -10,6 +10,7 @@ public enum SettingsInitialDestination: Hashable, Sendable {
 
 public struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.openURL) private var openURL
     @State private var settings = AppSettings.shared
     @State private var gatewayStore = GatewayProfileStore.shared
@@ -691,6 +692,23 @@ public struct SettingsSheet: View {
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
+                        }
+                    }
+
+                    if settings.isPaired && !settings.isDemoMode &&
+                        (UIDevice.current.userInterfaceIdiom == .pad || horizontalSizeClass == .regular || settings.tabletDesktopWorkbenchEnabled) {
+                        Toggle(isOn: $settings.tabletDesktopWorkbenchEnabled) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("桌面工作台视图")
+                                    .font(.body)
+                                Text("平板接键鼠时使用电脑版完整工作台，复用 App 原生加速、加密通道与推送，可随时切回原生界面。")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .tint(.indigo)
+                        .onChange(of: settings.tabletDesktopWorkbenchEnabled) { _, _ in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         }
                     }
                 }

@@ -304,6 +304,7 @@ class PreferencesManager internal constructor(
         isDemoMode = true
         DemoGateway.isEnabled = true
         DemoGateway.reset()
+        tabletDesktopWorkbenchEnabled = false
         _gatewayPlatformFlow.value = "macos"
         _gatewayBaseUrlFlow.value = DemoGateway.BASE_URL
     }
@@ -457,6 +458,17 @@ class PreferencesManager internal constructor(
 
     internal val _tabletSplitLayoutEnabledFlow = MutableStateFlow(tabletSplitLayoutEnabled)
     val tabletSplitLayoutEnabledFlow: StateFlow<Boolean> = _tabletSplitLayoutEnabledFlow.asStateFlow()
+
+    /** 平板/宽屏：可选内嵌电脑端桌面工作台模式（默认关闭，仅已配对非演示模式可用） */
+    var tabletDesktopWorkbenchEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TABLET_DESKTOP_WORKBENCH_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_TABLET_DESKTOP_WORKBENCH_ENABLED, value).apply()
+            _tabletDesktopWorkbenchEnabledFlow.value = value
+        }
+
+    internal val _tabletDesktopWorkbenchEnabledFlow = MutableStateFlow(tabletDesktopWorkbenchEnabled)
+    val tabletDesktopWorkbenchEnabledFlow: StateFlow<Boolean> = _tabletDesktopWorkbenchEnabledFlow.asStateFlow()
 
     /** 本地历史对话与媒体缓存保留天数（默认 2 天，按时间自动滚动清理） */
     var cacheRetentionDays: Int
@@ -1645,6 +1657,7 @@ class PreferencesManager internal constructor(
         internal const val KEY_CACHE_RETENTION_DAYS = "cache_retention_days_v1"
         internal const val KEY_MEDIA_CACHE_MAX_MB = "media_cache_max_mb_v1"
         internal const val KEY_TABLET_SPLIT_LAYOUT_ENABLED = "tablet_split_layout_enabled"
+        internal const val KEY_TABLET_DESKTOP_WORKBENCH_ENABLED = "tablet_desktop_workbench_enabled"
         internal const val MAX_MEM_DRAFT_IMAGES_KB = 16 * 1024
         internal val SAFE_DRAFT_DIR_KEY_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
         internal val DRAFT_IMG_INDEX_REGEX = Regex("^draft_(\\d+)\\.png$")
