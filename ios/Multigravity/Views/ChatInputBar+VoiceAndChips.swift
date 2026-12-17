@@ -1,0 +1,1219 @@
+import SwiftUI
+import PhotosUI
+import AVFoundation
+import CryptoKit
+import ImageIO
+
+struct NarrationPlayerBar: View {
+    let player: NarrationAudioPlayer
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "speaker.wave.2.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.indigo)
+            Text(player.statusLabel.isEmpty ? String(localized: "正在语音播报...") : player.statusLabel)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(.primary)
+            Spacer()
+            Button("停止") {
+                player.stop()
+            }
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundColor(.red)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.indigo.opacity(0.1))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 16)
+    }
+}
+
+struct VoiceModeButton: View {
+    var diameter: CGFloat = 44
+    let isDictating: Bool
+    let onStartVoiceCall: () -> Void
+    let onStartDictation: () -> Void
+    let onStopDictation: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var isPressing = false
+    @State private var hasTriggeredDictation = false
+    @State private var didStopDictationInCurrentPress = false
+    @State private var holdTask: Task<Void, Never>? = nil
+    @GestureState private var isGestureActive = false
+
+    private var buttonFillColor: Color {
+        if isDictating {
+            return Color.indigo
+        }
+        if isPressing {
+            return Color.indigo.opacity(colorScheme == .dark ? 0.32 : 0.22)
+        }
+        return Color.indigo.opacity(colorScheme == .dark ? 0.20 : 0.12)
+    }
+
+    private var buttonBorderColor: Color {
+        if isDictating {
+            return Color.white.opacity(0.35)
+        }
+        if isPressing {
+            return Color.indigo.opacity(colorScheme == .dark ? 0.45 : 0.30)
+        }
+        return Color.indigo.opacity(colorScheme == .dark ? 0.30 : 0.18)
+    }
+
+    private var iconForegroundColor: Color {
+        if isDictating {
+            return .white
+        }
+        if colorScheme == .dark {
+            return isPressing
+                ? .white
+                : Color(red: 165/255.0, green: 166/255.0, blue: 246/255.0)
+        }
+        return Color.indigo
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(buttonFillColor)
+                .frame(width: diameter, height: diameter)
+                .overlay(
+                    Circle()
+                        .stroke(buttonBorderColor, lineWidth: isDictating ? 1.5 : 0.8)
+                )
+                .shadow(color: isDictating ? Color.indigo.opacity(0.4) : .clear, radius: isDictating ? 6 : 0, x: 0, y: isDictating ? 2 : 0)
+                .scaleEffect(isDictating ? 1.08 : (isPressing ? 0.94 : 1.0))
+                .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isDictating)
+                .animation(.spring(response: 0.2, dampingFraction: 0.7), value: isPressing)
+
+            AntigravityVoiceShape()
+                .fill(iconForegroundColor)
+                .frame(width: round(diameter * 0.5), height: round(diameter * 0.5))
+                .scaleEffect(isDictating ? 1.1 : 1.0)
+        }
+        .contentShape(Circle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .updating($isGestureActive) { _, state, _ in
+                    state = true
+                }
+                .onChanged { _ in
+                    if !isPressing {
+                        isPressing = true
+                        hasTriggeredDictation = false
+                        didStopDictationInCurrentPress = false
+                        holdTask?.cancel()
+                        holdTask = Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 350_000_000)
+                            if !Task.isCancelled && isPressing {
+                                hasTriggeredDictation = true
+                                UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                                onStartDictation()
+                            }
+                        }
+                    }
+                }
+                .onEnded { _ in
+                    holdTask?.cancel()
+                    holdTask = nil
+                    let wasDictating = isDictating || hasTriggeredDictation
+                    let alreadyStopped = didStopDictationInCurrentPress
+                    isPressing = false
+                    hasTriggeredDictation = false
+                    didStopDictationInCurrentPress = false
+
+                    if wasDictating {
+                        // 按住说话，松手结束
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        onStopDictation()
+                    } else if !alreadyStopped {
+                        // 短按 Tap (<350ms) -> 进入实时语音通话
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        onStartVoiceCall()
+                    }
+                }
+        )
+        .onChange(of: isGestureActive) { wasActive, nowActive in
+            // 兜底：若系统/布局中断导致 DragGesture 被取消而未触发 onEnded，
+            // @GestureState 仍会重置为 false，确保听写状态不会滞留。
+            if wasActive && !nowActive {
+                holdTask?.cancel()
+                holdTask = nil
+                if isPressing {
+                    let wasDictating = isDictating || hasTriggeredDictation
+                    isPressing = false
+                    hasTriggeredDictation = false
+                    if wasDictating {
+                        didStopDictationInCurrentPress = true
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        onStopDictation()
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            holdTask?.cancel()
+            holdTask = nil
+            if isPressing && (isDictating || hasTriggeredDictation) {
+                onStopDictation()
+            }
+            isPressing = false
+            hasTriggeredDictation = false
+            didStopDictationInCurrentPress = false
+        }
+        .accessibilityLabel(isDictating ? String(localized: "正在流式听写，松开结束") : String(localized: "实时语音对话，按住流式听写"))
+        .accessibilityHint("短按开始实时语音对话，按住说话可进行流式听写")
+        .accessibilityAction(named: String(localized: "实时语音对话")) {
+            onStartVoiceCall()
+        }
+        .accessibilityAction(named: isDictating ? String(localized: "停止语音听写") : String(localized: "开始语音听写")) {
+            if isDictating {
+                onStopDictation()
+            } else {
+                onStartDictation()
+            }
+        }
+    }
+}
+
+struct HoldToDictateInputOverlay: View {
+    let dictationManager: AudioDictationManager
+    @Binding var isHoldingLocal: Bool
+    let onTapFocus: () -> Void
+    let onStartDictation: () -> Void
+
+    @State private var isPressing = false
+    @State private var hasTriggeredHold = false
+    @State private var cancelledBeforeTrigger = false
+    @State private var holdTask: Task<Void, Never>? = nil
+    @GestureState private var isGestureActive = false
+
+    private let cancelDragThreshold: CGFloat = -44
+
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .updating($isGestureActive) { _, state, _ in
+                        state = true
+                    }
+                    .onChanged { value in
+                        if !isPressing {
+                            isPressing = true
+                            hasTriggeredHold = false
+                            cancelledBeforeTrigger = false
+                            holdTask?.cancel()
+                            holdTask = Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 280_000_000)
+                                if !Task.isCancelled && isPressing && !cancelledBeforeTrigger {
+                                    hasTriggeredHold = true
+                                    isHoldingLocal = true
+                                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                                    onStartDictation()
+                                }
+                            }
+                        } else if !hasTriggeredHold {
+                            if hypot(value.translation.width, value.translation.height) > 16 {
+                                cancelledBeforeTrigger = true
+                                holdTask?.cancel()
+                                holdTask = nil
+                            }
+                        } else {
+                            let shouldCancel = value.translation.height < cancelDragThreshold
+                            if dictationManager.isCancellingHold != shouldCancel {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                dictationManager.isCancellingHold = shouldCancel
+                            }
+                        }
+                    }
+                    .onEnded { _ in
+                        holdTask?.cancel()
+                        holdTask = nil
+                        let wasHold = hasTriggeredHold || (dictationManager.isDictating && dictationManager.triggerSource == .inputBox)
+                        let wasMovedBeforeTrigger = cancelledBeforeTrigger
+                        let shouldCancel = dictationManager.isCancellingHold
+                        isPressing = false
+                        hasTriggeredHold = false
+                        cancelledBeforeTrigger = false
+                        isHoldingLocal = false
+
+                        if wasHold {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            if shouldCancel {
+                                dictationManager.cancel()
+                            } else {
+                                dictationManager.stop()
+                            }
+                        } else if !wasMovedBeforeTrigger {
+                            onTapFocus()
+                        }
+                    }
+            )
+            .onChange(of: isGestureActive) { wasActive, nowActive in
+                if wasActive && !nowActive {
+                    holdTask?.cancel()
+                    holdTask = nil
+                    if isPressing {
+                        let wasHold = hasTriggeredHold || (dictationManager.isDictating && dictationManager.triggerSource == .inputBox)
+                        let shouldCancel = dictationManager.isCancellingHold
+                        isPressing = false
+                        hasTriggeredHold = false
+                        cancelledBeforeTrigger = false
+                        isHoldingLocal = false
+                        if wasHold {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            if shouldCancel {
+                                dictationManager.cancel()
+                            } else {
+                                dictationManager.stop()
+                            }
+                        }
+                    }
+                }
+            }
+            .onDisappear {
+                holdTask?.cancel()
+                holdTask = nil
+                if isPressing && (hasTriggeredHold || (dictationManager.isDictating && dictationManager.triggerSource == .inputBox)) {
+                    dictationManager.stop()
+                }
+                isPressing = false
+                hasTriggeredHold = false
+                cancelledBeforeTrigger = false
+                isHoldingLocal = false
+            }
+            .accessibilityElement()
+            .accessibilityLabel(String(localized: "可按住 转文字"))
+            .accessibilityHint(String(localized: "正在转文字，松手完成 · 上滑取消"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                onTapFocus()
+            }
+    }
+}
+
+struct InlineMicDictationButton: View {
+    let dictationManager: AudioDictationManager
+    let onStartDictation: (DictationTriggerSource, Bool) -> Void
+
+    @State private var isPressing = false
+    @State private var hasTriggeredHold = false
+    @State private var holdTask: Task<Void, Never>? = nil
+    @GestureState private var isGestureActive = false
+
+    private let cancelDragThreshold: CGFloat = -44
+
+    private var isActiveHere: Bool {
+        dictationManager.isDictating && dictationManager.triggerSource == .inlineMic
+    }
+
+    var body: some View {
+        let cancelling = isActiveHere && dictationManager.isCancellingHold
+        ZStack {
+            Circle()
+                .fill(
+                    cancelling
+                        ? Color.red
+                        : (isActiveHere ? Color.indigo : (isPressing ? Color.primary.opacity(0.08) : Color.clear))
+                )
+                .frame(width: 30, height: 30)
+                .scaleEffect(isActiveHere ? 1.08 : (isPressing ? 0.92 : 1.0))
+                .animation(.spring(response: 0.22, dampingFraction: 0.72), value: isActiveHere)
+                .animation(.spring(response: 0.18, dampingFraction: 0.75), value: isPressing)
+
+            Image(systemName: cancelling ? "xmark" : (isActiveHere ? "mic.fill" : "mic"))
+                .font(.system(size: isActiveHere ? 14 : 16, weight: .medium))
+                .foregroundStyle(isActiveHere ? Color.white : Color.secondary)
+        }
+        .frame(width: 30, height: 30)
+        .contentShape(Circle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .updating($isGestureActive) { _, state, _ in
+                    state = true
+                }
+                .onChanged { value in
+                    if !isPressing {
+                        isPressing = true
+                        hasTriggeredHold = false
+                        holdTask?.cancel()
+                        if !dictationManager.isDictating {
+                            holdTask = Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 280_000_000)
+                                if !Task.isCancelled && isPressing {
+                                    hasTriggeredHold = true
+                                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                                    onStartDictation(.inlineMic, true)
+                                }
+                            }
+                        }
+                    } else if hasTriggeredHold {
+                        let shouldCancel = value.translation.height < cancelDragThreshold
+                        if dictationManager.isCancellingHold != shouldCancel {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            dictationManager.isCancellingHold = shouldCancel
+                        }
+                    }
+                }
+                .onEnded { _ in
+                    holdTask?.cancel()
+                    holdTask = nil
+                    let wasHold = hasTriggeredHold
+                    let shouldCancel = dictationManager.isCancellingHold
+                    isPressing = false
+                    hasTriggeredHold = false
+
+                    if wasHold {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        if shouldCancel {
+                            dictationManager.cancel()
+                        } else {
+                            dictationManager.stop()
+                        }
+                    } else {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        if dictationManager.isDictating {
+                            dictationManager.stop()
+                        } else {
+                            onStartDictation(.inlineMic, false)
+                        }
+                    }
+                }
+        )
+        .onChange(of: isGestureActive) { wasActive, nowActive in
+            if wasActive && !nowActive {
+                holdTask?.cancel()
+                holdTask = nil
+                if isPressing {
+                    let wasHold = hasTriggeredHold
+                    let shouldCancel = dictationManager.isCancellingHold
+                    isPressing = false
+                    hasTriggeredHold = false
+                    if wasHold && dictationManager.isDictating {
+                        if shouldCancel {
+                            dictationManager.cancel()
+                        } else {
+                            dictationManager.stop()
+                        }
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            holdTask?.cancel()
+            holdTask = nil
+            if isPressing && hasTriggeredHold && dictationManager.isDictating {
+                dictationManager.stop()
+            }
+            isPressing = false
+            hasTriggeredHold = false
+        }
+        .accessibilityLabel(String(localized: "语音输入"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            if dictationManager.isDictating {
+                dictationManager.stop()
+            } else {
+                onStartDictation(.inlineMic, false)
+            }
+        }
+    }
+}
+
+struct DictationActiveBar: View {
+    let dictationManager: AudioDictationManager
+    var horizontalInset: CGFloat = 16
+
+    var body: some View {
+        let isCancelling = dictationManager.isCancellingHold
+        let isHold = dictationManager.isHoldToTalkActive
+        let levels = dictationManager.soundLevels
+
+        HStack(spacing: 10) {
+            if isCancelling {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundColor(.red)
+                Text(String(localized: "松手取消本次语音"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.red)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            } else if isHold {
+                waveformBars(levels: Array(levels.suffix(10)), barWidth: 2.5, spacing: 2, maxHeight: 18)
+                Text(String(localized: "正在转文字，松手完成 · 上滑取消"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+                Spacer(minLength: 0)
+            } else {
+                Text(String(localized: "语音输入"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                waveformBars(levels: levels, barWidth: 3, spacing: 2.5, maxHeight: 19)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(height: 20)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(isCancelling ? Color.red.opacity(0.14) : Color.indigo.opacity(0.09))
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke(
+                    isCancelling ? Color.red.opacity(0.30) : Color.indigo.opacity(0.20),
+                    lineWidth: 0.75
+                )
+        )
+        .padding(.horizontal, horizontalInset)
+        .animation(.easeOut(duration: 0.14), value: isCancelling)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            isCancelling
+                ? String(localized: "松手取消本次语音")
+                : (isHold
+                    ? String(localized: "正在转文字，松手完成 · 上滑取消")
+                    : String(localized: "语音输入"))
+        )
+    }
+
+    private func waveformBars(
+        levels: [CGFloat],
+        barWidth: CGFloat,
+        spacing: CGFloat,
+        maxHeight: CGFloat
+    ) -> some View {
+        let minHeight: CGFloat = 3.5
+        return HStack(spacing: spacing) {
+            ForEach(0..<levels.count, id: \.self) { index in
+                let level = min(1.0, max(0.0, levels[index]))
+                let barHeight = minHeight + level * (maxHeight - minHeight)
+                RoundedRectangle(cornerRadius: barWidth / 2, style: .continuous)
+                    .fill(Color.indigo)
+                    .frame(width: barWidth, height: barHeight)
+                    .animation(.easeOut(duration: 0.065), value: level)
+            }
+        }
+        .frame(height: maxHeight)
+    }
+}
+
+/// 在 ScrollView(.horizontal) 传入 unspecified 宽度时，将建议气泡最大宽度封顶为 maxWidth：
+/// 短内容按实际宽度贴合，超长内容先占满首行 maxWidth，再原地向下折成多行完整展示。
+struct ConstrainedMaxWidthLayout: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let safeMax = max(120, maxWidth)
+        let limit = proposal.width.map { min($0, safeMax) } ?? safeMax
+        let ideal = child.sizeThatFits(.unspecified)
+        if ideal.width <= limit {
+            return ideal
+        }
+        return child.sizeThatFits(ProposedViewSize(width: limit, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        child.place(
+            at: bounds.origin,
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
+        )
+    }
+}
+
+/// 独立子 View 隔离 viewModel.inputText 观察，避免打字时触发 ChatView.body 整页重绘
+struct ChatSuggestedReplyChipsHost: View {
+    @Bindable var viewModel: ChatViewModel
+    @Binding var isInputFocused: Bool
+    let maxChipWidth: CGFloat
+    let onSendSuggestion: (String) -> Void
+
+    private var visibleSuggestions: [String] {
+        guard !viewModel.suggestedResponses.isEmpty,
+              viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              viewModel.selectedFiles.isEmpty,
+              viewModel.selectedImageData.isEmpty,
+              viewModel.selectedSlashCommands.isEmpty,
+              viewModel.selectedContextItems.isEmpty,
+              !viewModel.isActivelyRunning,
+              viewModel.pendingInteraction == nil,
+              !viewModel.canProceed,
+              !viewModel.isLatestMessageError,
+              !viewModel.showMentionPicker else {
+            return []
+        }
+        return viewModel.suggestedResponses.filter { text in
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && text != viewModel.dismissedPredictedSuggestion
+        }
+    }
+
+    var body: some View {
+        ForEach(visibleSuggestions, id: \.self) { text in
+            ConstrainedMaxWidthLayout(maxWidth: maxChipWidth) {
+                SuggestedReplyChipView(
+                    text: text,
+                    isPredicted: viewModel.isPredictedSuggestion,
+                    onTapFill: {
+                        viewModel.dismissedPredictedSuggestion = text
+                        viewModel.inputText = text
+                        isInputFocused = true
+                    },
+                    onHoldSend: {
+                        onSendSuggestion(text)
+                    },
+                    onDismiss: {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            viewModel.dismissedPredictedSuggestion = text
+                            if viewModel.suggestedResponses.count > 1 {
+                                viewModel.suggestedResponses.removeAll { $0 == text }
+                            }
+                        }
+                    }
+                )
+            }
+            .transition(.scale(scale: 0.9).combined(with: .opacity))
+        }
+    }
+}
+
+/// 建议回复气泡按钮：优先沿首行向右延伸（可把模型胶囊挤出可视区），占满整行后再折成多行完整展示，右上角带小叉；
+/// 短按填入输入框，长按 1.2 秒配合实时进度条防呆确认后直接发送，提前松手自动取消。
+struct SuggestedReplyChipView: View {
+    let text: String
+    let isPredicted: Bool
+    let onTapFill: () -> Void
+    let onHoldSend: () -> Void
+    let onDismiss: () -> Void
+
+    @State private var isPressing = false
+    @State private var holdEngaged = false
+    @State private var didTriggerHoldSend = false
+    @State private var holdProgress: CGFloat = 0
+    @State private var holdGraceTask: Task<Void, Never>? = nil
+
+    private static let totalHoldDuration: Double = 1.2
+    private static let visualGraceDelay: Double = 0.18
+    private static let fillAnimationDuration: Double = 1.02 // 0.18 + 1.02 = 1.20s
+
+    private func resetHoldVisuals(animated: Bool) {
+        holdGraceTask?.cancel()
+        holdGraceTask = nil
+        isPressing = false
+        if animated {
+            withAnimation(.easeOut(duration: 0.18)) {
+                holdProgress = 0
+            }
+        } else {
+            holdProgress = 0
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 5) {
+            if isPredicted {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .opacity(0.95)
+                    .padding(.top, 2.5)
+                    .fixedSize()
+            }
+            Text(text)
+                .font(.system(size: 13, weight: .medium))
+                .lineSpacing(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundColor(.indigo)
+        .padding(.leading, 11)
+        .padding(.trailing, 14)
+        .padding(.vertical, 7)
+        .frame(minHeight: 32, alignment: .leading)
+        .background {
+            ZStack(alignment: .leading) {
+                Color.indigo.opacity(0.12)
+                GeometryReader { geo in
+                    let fillWidth = max(0, geo.size.width * holdProgress)
+                    ZStack(alignment: .bottomLeading) {
+                        Color.indigo.opacity(0.22)
+                            .frame(width: fillWidth, height: geo.size.height)
+                        Rectangle()
+                            .fill(Color.indigo)
+                            .frame(width: fillWidth, height: 2.5)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(
+                    Color.indigo.opacity(holdEngaged ? 0.78 : 0.35),
+                    lineWidth: holdEngaged ? 1.25 : 1
+                )
+        )
+        .scaleEffect(holdEngaged ? 0.98 : 1.0)
+        .animation(.easeOut(duration: 0.14), value: holdEngaged)
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .onTapGesture {
+            guard !didTriggerHoldSend && !holdEngaged else { return }
+            resetHoldVisuals(animated: false)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onTapFill()
+        }
+        .onLongPressGesture(minimumDuration: Self.totalHoldDuration, maximumDistance: 12) {
+            holdGraceTask?.cancel()
+            holdGraceTask = nil
+            didTriggerHoldSend = true
+            isPressing = false
+            holdEngaged = false
+            holdProgress = 1.0
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onHoldSend()
+        } onPressingChanged: { pressing in
+            if pressing {
+                didTriggerHoldSend = false
+                holdEngaged = false
+                isPressing = true
+                holdProgress = 0
+                holdGraceTask?.cancel()
+                holdGraceTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64(Self.visualGraceDelay * 1_000_000_000))
+                    guard !Task.isCancelled, isPressing, !didTriggerHoldSend else { return }
+                    holdEngaged = true
+                    UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.65)
+                    withAnimation(.linear(duration: Self.fillAnimationDuration)) {
+                        holdProgress = 1.0
+                    }
+                }
+            } else {
+                let wasCompleted = didTriggerHoldSend
+                let wasEngaged = holdEngaged
+                resetHoldVisuals(animated: !wasCompleted)
+                if wasCompleted {
+                    holdEngaged = false
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 120_000_000)
+                        didTriggerHoldSend = false
+                    }
+                } else if wasEngaged {
+                    // 提前松手取消发送：短暂保留标记拦截随后的 onTapGesture，避免误填入输入框
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 80_000_000)
+                        if !isPressing {
+                            holdEngaged = false
+                        }
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            holdGraceTask?.cancel()
+            holdGraceTask = nil
+            isPressing = false
+            holdEngaged = false
+            didTriggerHoldSend = false
+            holdProgress = 0
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(text)
+        .accessibilityHint(String(localized: "轻点填入输入框，长按 1.2 秒直接发送"))
+        .accessibilityAction(named: String(localized: "填入输入框")) {
+            onTapFill()
+        }
+        .accessibilityAction(named: String(localized: "直接发送")) {
+            onHoldSend()
+        }
+        .overlay(alignment: .topTrailing) {
+            Button {
+                resetHoldVisuals(animated: false)
+                holdEngaged = false
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                onDismiss()
+            } label: {
+                ZStack {
+                    Circle()
+                        .fill(Color(uiColor: .systemBackground))
+                        .frame(width: 16, height: 16)
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white, Color.indigo.opacity(0.85))
+                }
+                .frame(width: 24, height: 24)
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .offset(x: 9, y: -9)
+            .accessibilityLabel("关闭建议")
+        }
+        .padding(.trailing, 4)
+    }
+}
+
+struct ContextMentionsChipBar: View {
+    let items: [ContextMentionItem]
+    var horizontalPadding: CGFloat = 12
+    let onRemove: (String) -> Void
+    @State private var expandedQuoteItem: ContextMentionItem? = nil
+
+    private var quoteItems: [ContextMentionItem] {
+        items.filter(\.isQuote)
+    }
+
+    private var mentionItems: [ContextMentionItem] {
+        items.filter { !$0.isQuote }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !quoteItems.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(quoteItems) { item in
+                        ComposerQuoteStripCard(
+                            item: item,
+                            onTap: { expandedQuoteItem = item },
+                            onRemove: {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                onRemove(item.id)
+                            }
+                        )
+                    }
+                }
+                .padding(.horizontal, horizontalPadding)
+            }
+
+            if !mentionItems.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(mentionItems) { item in
+                            HStack(spacing: 4) {
+                                Image(systemName: item.type == "directory" ? "folder.fill" : (item.type == "conversation" ? "bubble.left.fill" : "doc.text.fill"))
+                                    .font(.system(size: 10))
+                                    .foregroundColor(.indigo)
+                                Text("@\(item.label)")
+                                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                                Button {
+                                    onRemove(item.id)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.indigo.opacity(0.1))
+                            .clipShape(Capsule())
+                        }
+                    }
+                    .padding(.horizontal, horizontalPadding)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .sheet(item: $expandedQuoteItem) { quoteItem in
+            NavigationStack {
+                ScrollView {
+                    Text(quoteItem.quoteText)
+                        .font(.system(size: 15))
+                        .foregroundColor(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(16)
+                }
+                .navigationTitle(String(localized: "引用内容"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(String(localized: "移除"), role: .destructive) {
+                            onRemove(quoteItem.id)
+                            expandedQuoteItem = nil
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(String(localized: "关闭")) {
+                            expandedQuoteItem = nil
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+/// Style A compact left-accent quote bar rendered above the composer input area.
+/// Uses an overlay accent bar + vertical fixedSize so it never asks for infinite height in classicInputBar.
+struct ComposerQuoteStripCard: View {
+    let item: ContextMentionItem
+    let onTap: () -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Button(action: onTap) {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "quote.opening")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(.indigo)
+                        .padding(.top, 2.5)
+                    Text(item.quoteCompactPreview)
+                        .font(.system(size: 12.5))
+                        .foregroundColor(.primary.opacity(0.88))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button(action: onRemove) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 16))
+                    .foregroundColor(.secondary.opacity(0.78))
+                    .padding(2)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "移除引用"))
+        }
+        .padding(.leading, 17)
+        .padding(.trailing, 8)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.indigo.opacity(0.09))
+        .overlay(alignment: .leading) {
+            Capsule(style: .continuous)
+                .fill(Color.indigo)
+                .frame(width: 3)
+                .padding(.leading, 8)
+                .padding(.vertical, 6)
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color.indigo.opacity(0.24), lineWidth: 0.75)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct ChatFloatingMentionPopupHost: View {
+    @Bindable var viewModel: ChatViewModel
+    var expandedComposerState: ChatExpandedComposerState? = nil
+    let currentViewportHeight: CGFloat
+
+    var body: some View {
+        if !(expandedComposerState?.isExpanded ?? false), viewModel.showMentionPicker {
+            let maxTotal: CGFloat = currentViewportHeight > 0
+                ? min(max(currentViewportHeight - 12, 168), 500)
+                : 380
+            let maxList = max(maxTotal - 96, 72)
+            MentionPickerView(
+                viewModel: viewModel,
+                maxListHeight: maxList
+            )
+            .padding(.horizontal, 10)
+            .padding(.bottom, 8)
+            .zIndex(101)
+            .transition(
+                .asymmetric(
+                    insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)).combined(with: .offset(y: 8)),
+                    removal: .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom))
+                )
+            )
+        }
+    }
+}
+
+struct MentionPickerView: View {
+    @Bindable var viewModel: ChatViewModel
+    var maxListHeight: CGFloat = 320
+
+    @State private var contentHeight: CGFloat = 0
+
+    private var effectiveListHeight: CGFloat {
+        let clampedMax = max(maxListHeight, 72)
+        let minComfortable = min(160, clampedMax)
+        let fallback = CGFloat(max(viewModel.mentionCandidates.count, 1)) * 68
+        let measured = contentHeight > 0 ? contentHeight : fallback
+        return min(max(measured, minComfortable), clampedMax)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // 顶部标题栏 + 数量徽标 + 关闭按钮
+            HStack(spacing: 8) {
+                Image(systemName: "at.circle.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.indigo)
+
+                Text("引用文件或关联会话")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.primary)
+
+                if !viewModel.mentionCandidates.isEmpty {
+                    Text("\(viewModel.mentionCandidates.count)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.indigo)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Color.indigo.opacity(0.14))
+                        .clipShape(Capsule())
+                }
+
+                Spacer(minLength: 8)
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    viewModel.closeMentionPicker(userDismissed: true)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(.secondary)
+                        .frame(width: 26, height: 26)
+                        .background(Color(uiColor: .tertiarySystemFill))
+                        .clipShape(Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭引用选择浮窗")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            // 搜索输入框
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.secondary)
+                TextField("搜索文件、目录或关联会话...", text: Binding(
+                    get: { viewModel.mentionQuery },
+                    set: { viewModel.scheduleMentionSearch(query: $0) }
+                ))
+                .font(.system(size: 14))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                if viewModel.isLoadingMentions {
+                    ProgressView().scaleEffect(0.8)
+                } else if !viewModel.mentionQuery.isEmpty {
+                    Button {
+                        viewModel.scheduleMentionSearch(query: "")
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color(uiColor: .tertiarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
+
+            Divider()
+                .opacity(0.6)
+
+            if viewModel.mentionCandidates.isEmpty {
+                VStack(spacing: 10) {
+                    if viewModel.isLoadingMentions {
+                        ProgressView()
+                            .scaleEffect(0.95)
+                    } else {
+                        Image(systemName: "doc.text.magnifyingglass")
+                            .font(.system(size: 24))
+                            .foregroundColor(.secondary.opacity(0.7))
+                    }
+                    Text(viewModel.isLoadingMentions ? String(localized: "正在检索工作区上下文...") : String(localized: "暂无匹配的文件、目录或关联会话"))
+                        .font(.system(size: 13.5))
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: min(200, max(maxListHeight, 72)))
+            } else {
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(viewModel.mentionCandidates.enumerated()), id: \.element.id) { index, item in
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                viewModel.selectMentionItem(item)
+                            } label: {
+                                mentionRow(item)
+                            }
+                            .buttonStyle(.plain)
+
+                            if index < viewModel.mentionCandidates.count - 1 {
+                                Divider()
+                                    .padding(.leading, 60)
+                                    .opacity(0.45)
+                            }
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height.rounded()
+                    } action: { newHeight in
+                        guard newHeight > 0, abs(contentHeight - newHeight) > 1 else { return }
+                        DispatchQueue.main.async {
+                            if abs(contentHeight - newHeight) > 1 {
+                                contentHeight = newHeight
+                            }
+                        }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: effectiveListHeight)
+            }
+        }
+        .background(
+            ZStack {
+                Color(uiColor: .secondarySystemGroupedBackground)
+                Rectangle().fill(.regularMaterial).opacity(0.55)
+            }
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color.primary.opacity(0.14), lineWidth: 0.8)
+        )
+        .shadow(color: Color.black.opacity(0.32), radius: 18, x: 0, y: 6)
+    }
+
+    private func mentionRow(_ item: ContextMentionItem) -> some View {
+        let style = mentionStyle(for: item.type)
+        let isAlreadySelected = viewModel.selectedContextItems.contains(where: { $0.id == item.id && $0.label == item.label })
+
+        return HStack(alignment: .top, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(style.color.opacity(0.13))
+                    .frame(width: 34, height: 34)
+                Image(systemName: style.icon)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(style.color)
+            }
+            .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(item.label)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    Text(style.tag)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(style.color)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(style.color.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+
+                if let detail = item.detail ?? item.path, !detail.isEmpty {
+                    Text(detail)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            if isAlreadySelected {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 16))
+                    .foregroundColor(.indigo)
+                    .padding(.top, 2)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .contentShape(Rectangle())
+    }
+
+    private func mentionStyle(for type: String) -> (icon: String, color: Color, tag: String) {
+        switch type {
+        case "directory":
+            return ("folder.fill", .blue, String(localized: "目录"))
+        case "conversation":
+            return ("bubble.left.and.bubble.right.fill", .teal, String(localized: "会话"))
+        default:
+            return ("doc.text.fill", .indigo, String(localized: "file.singular", defaultValue: "文件"))
+        }
+    }
+}
+
+/// 1:1 对齐 Antigravity 桌面端（main.js tuc() 组件）的 3 波形条 + 4 芒星矢量图标
+struct AntigravityVoiceShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let w = rect.width
+        let h = rect.height
+        let ox = rect.minX
+        let oy = rect.minY
+        
+        // Bar 1: x: 167.8, y: -575.2, width: 82, height: 350, rx: 41
+        let bar1 = CGRect(x: ox + w * 0.21021, y: oy + h * 0.35083, width: w * 0.08542, height: h * 0.36458)
+        let r1 = w * 0.04271
+        path.addRoundedRect(in: bar1, cornerSize: CGSize(width: r1, height: r1))
+        
+        // Bar 2: x: 359.8, y: -662.7, width: 82, height: 525, rx: 41
+        let bar2 = CGRect(x: ox + w * 0.41021, y: oy + h * 0.25969, width: w * 0.08542, height: h * 0.54688)
+        let r2 = w * 0.04271
+        path.addRoundedRect(in: bar2, cornerSize: CGSize(width: r2, height: r2))
+        
+        // Bar 3: x: 551.8, y: -512.7, width: 82, height: 225, rx: 41
+        let bar3 = CGRect(x: ox + w * 0.61021, y: oy + h * 0.41594, width: w * 0.08542, height: h * 0.23438)
+        let r3 = w * 0.04271
+        path.addRoundedRect(in: bar3, cornerSize: CGSize(width: r3, height: r3))
+        
+        // Sparkle 4-point star (upper-right)
+        path.move(to: CGPoint(x: ox + w * 0.78958, y: oy + h * 0.37400))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.78158, y: oy + h * 0.36800), control: CGPoint(x: ox + w * 0.78358, y: oy + h * 0.37400))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.72416, y: oy + h * 0.26750), control: CGPoint(x: ox + w * 0.76635, y: oy + h * 0.30969))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.62366, y: oy + h * 0.21008), control: CGPoint(x: ox + w * 0.68197, y: oy + h * 0.22531))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.61766, y: oy + h * 0.20208), control: CGPoint(x: ox + w * 0.61766, y: oy + h * 0.20808))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.62366, y: oy + h * 0.19408), control: CGPoint(x: ox + w * 0.61766, y: oy + h * 0.19508))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.72416, y: oy + h * 0.13666), control: CGPoint(x: ox + w * 0.68197, y: oy + h * 0.17885))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.78158, y: oy + h * 0.03616), control: CGPoint(x: ox + w * 0.76635, y: oy + h * 0.09447))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.78958, y: oy + h * 0.03016), control: CGPoint(x: ox + w * 0.78358, y: oy + h * 0.03016))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.79758, y: oy + h * 0.03616), control: CGPoint(x: ox + w * 0.79658, y: oy + h * 0.03016))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.85538, y: oy + h * 0.13669), control: CGPoint(x: ox + w * 0.81343, y: oy + h * 0.09447))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.95550, y: oy + h * 0.19409), control: CGPoint(x: ox + w * 0.89733, y: oy + h * 0.17891))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.96150, y: oy + h * 0.20209), control: CGPoint(x: ox + w * 0.96150, y: oy + h * 0.19509))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.95550, y: oy + h * 0.21009), control: CGPoint(x: ox + w * 0.96150, y: oy + h * 0.20809))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.85500, y: oy + h * 0.26751), control: CGPoint(x: ox + w * 0.89719, y: oy + h * 0.22532))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.79758, y: oy + h * 0.36801), control: CGPoint(x: ox + w * 0.81281, y: oy + h * 0.30970))
+        path.addQuadCurve(to: CGPoint(x: ox + w * 0.78958, y: oy + h * 0.37401), control: CGPoint(x: ox + w * 0.79658, y: oy + h * 0.37401))
+        path.closeSubpath()
+        
+        return path
+    }
+}
+

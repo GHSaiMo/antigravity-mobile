@@ -1,0 +1,1174 @@
+import ActivityKit
+import AVFoundation
+import SwiftUI
+import UIKit
+import UserNotifications
+
+// MARK: - 提醒内容二级页
+
+struct NotificationAlertsSettingsView: View {
+    @State private var pushManager = PushNotificationManager.shared
+    @State private var settings = AppSettings.shared
+    @State private var pushChannelsStore = ExternalPushChannelsStore.shared
+
+    private static let presetDesktopIdleSeconds: [Int] = [30, 60, 120, 300, 600]
+
+    private var stallThresholdMinutes: Int {
+        let m = pushManager.alertPreferences.stallMinutes
+        return m > 0 ? m : 8
+    }
+
+    private var effectiveDesktopIdleSeconds: Int {
+        let s = pushManager.alertPreferences.desktopIdleSeconds
+        return s > 0 ? s : 60
+    }
+
+    private var desktopIdleOptions: [Int] {
+        let current = effectiveDesktopIdleSeconds
+        if Self.presetDesktopIdleSeconds.contains(current) {
+            return Self.presetDesktopIdleSeconds
+        }
+        return (Self.presetDesktopIdleSeconds + [current]).sorted()
+    }
+
+    private var isDesktopMuteHostUnsupported: Bool {
+        !settings.isDemoMode && !pushManager.alertPreferences.desktopPresenceSupported
+    }
+
+    private var supportsApprovalDelayPicker: Bool {
+        settings.isDemoMode || pushManager.alertPreferences.supportsDesktopApprovalDelay
+    }
+
+    private var currentApprovalStrategySummary: String {
+        if !pushManager.alertPreferences.desktopActiveMuteApprovals {
+            return String(localized: "立即提醒")
+        }
+        let delay = pushManager.alertPreferences.desktopApprovalDelaySeconds
+        if delay <= 0 {
+            return String(localized: "始终静默")
+        }
+        return Self.approvalDelaySummaryLabel(for: delay)
+    }
+
+    fileprivate static func approvalDelaySummaryLabel(for seconds: Int) -> String {
+        switch seconds {
+        case 15: return String(localized: "15 秒后补推")
+        case 30: return String(localized: "30 秒后补推")
+        case 60: return String(localized: "1 分钟后补推")
+        case 120: return String(localized: "2 分钟后补推")
+        case 300: return String(localized: "5 分钟后补推")
+        default:
+            if seconds >= 60 && seconds % 60 == 0 {
+                let mins = seconds / 60
+                return String(localized: "\(mins) 分钟后补推", locale: AppUILanguage.westernDigitLocale)
+            }
+            return String(localized: "\(seconds) 秒后补推", locale: AppUILanguage.westernDigitLocale)
+        }
+    }
+
+    private var taskSectionFooterText: String {
+        let prefs = pushManager.alertPreferences
+        if prefs.desktopActiveMute && prefs.desktopActiveMuteApprovals {
+            if supportsApprovalDelayPicker && prefs.desktopApprovalDelaySeconds > 0 {
+                let summary = Self.approvalDelaySummaryLabel(for: prefs.desktopApprovalDelaySeconds)
+                return String(localized: "已开启在席待审批延时补推（\(summary)），Antigravity 在前台时暂缓，超时未批或离席自动补推。")
+            }
+            return String(localized: "已开启「待审批也一起静默」，人在电脑前时审批与提问也会暂停推送，锁屏或离席后自动恢复。")
+        }
+        return String(localized: "审批请求与 Agent 提问在推送开启时始终提醒，确保离席不漏批。")
+    }
+
+    private func desktopIdleLabel(for seconds: Int) -> String {
+        switch seconds {
+        case 30: return String(localized: "30 秒")
+        case 60: return String(localized: "1 分钟")
+        case 120: return String(localized: "2 分钟")
+        case 300: return String(localized: "5 分钟")
+        case 600: return String(localized: "10 分钟")
+        default:
+            if seconds >= 60 && seconds % 60 == 0 {
+                let mins = seconds / 60
+                return String(localized: "\(mins) 分钟", locale: AppUILanguage.westernDigitLocale)
+            }
+            return String(localized: "\(seconds) 秒", locale: AppUILanguage.westernDigitLocale)
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text("任务与会话提醒"),
+                footer: Text(taskSectionFooterText)
+            ) {
+                alertToggleRow(
+                    title: String(localized: "任务完成与失败"),
+                    subtitle: String(localized: "任务执行完毕或异常终止时提醒"),
+                    key: "task_completion",
+                    isOn: pushManager.alertPreferences.taskCompletion
+                )
+                alertToggleRow(
+                    title: String(localized: "长任务疑似卡死"),
+                    subtitle: String(localized: "连续 \(stallThresholdMinutes) 分钟无新输出或步骤推进时提醒", locale: AppUILanguage.westernDigitLocale),
+                    key: "task_stall",
+                    isOn: pushManager.alertPreferences.taskStall
+                )
+                if pushManager.alertPreferences.isCacheMissLive {
+                    alertToggleRow(
+                        title: String(localized: "缓存连续未命中"),
+                        subtitle: String(localized: "长任务连续 3 步大上下文未命中缓存时提醒"),
+                        key: "cache_miss",
+                        isOn: pushManager.alertPreferences.cacheMiss
+                    )
+                }
+            }
+
+            Section(
+                header: Text("额度与配额提醒"),
+                footer: Text(
+                    pushManager.alertPreferencesSyncError
+                        ?? (settings.isDemoMode
+                            ? String(localized: "演示模式下仅预览开关状态，配对网关后实时生效。")
+                            : String(localized: "开关实时同步至本机网关并跨设备生效。"))
+                )
+            ) {
+                alertToggleRow(
+                    title: String(localized: "低额度预警"),
+                    subtitle: String(localized: "任一额度池降至 20% 或 5% 以下时提醒"),
+                    key: "quota_low",
+                    isOn: pushManager.alertPreferences.quotaLow
+                )
+                alertToggleRow(
+                    title: String(localized: "额度提前重置提醒"),
+                    subtitle: String(localized: "检测到官方非周期提前回满额度时提醒"),
+                    key: "quota_bonus_reset",
+                    isOn: pushManager.alertPreferences.quotaBonusReset
+                )
+                alertToggleRow(
+                    title: String(localized: "异常骤降与静默扣额"),
+                    subtitle: String(localized: "短时骤降或无活跃会话却发生扣额时提醒"),
+                    key: "quota_anomaly",
+                    isOn: pushManager.alertPreferences.quotaAnomaly
+                )
+            }
+
+            if settings.isDemoMode || pushManager.alertPreferences.supportsDesktopActiveMute {
+                Section(
+                    header: Text(String(localized: "电脑在席静音")),
+                    footer: Text(
+                        pushManager.alertPreferencesSyncError
+                            ?? (isDesktopMuteHostUnsupported
+                                ? String(localized: "当前宿主机不支持桌面活跃检测（如无头 Linux 服务器），开启后将自动保持正常推送。")
+                                : (supportsApprovalDelayPicker
+                                    ? String(localized: "电脑未锁屏且有键鼠操作时自动静默；待审批仅在 Antigravity 位于前台时暂缓，超时未批、切离窗口或锁屏将立即补推。")
+                                    : String(localized: "电脑未锁屏且最近有键鼠操作时自动静默；锁屏或离开超时后自动恢复。")))
+                    )
+                ) {
+                    alertToggleRow(
+                        title: String(localized: "电脑活跃时静默手机推送"),
+                        subtitle: String(localized: "人在电脑前时暂停手机推送"),
+                        key: "desktop_active_mute",
+                        isOn: pushManager.alertPreferences.desktopActiveMute
+                    )
+                    .disabled(isDesktopMuteHostUnsupported && !pushManager.alertPreferences.desktopActiveMute)
+
+                    if pushManager.alertPreferences.desktopActiveMute {
+                        Picker(
+                            String(localized: "离开判定时长"),
+                            selection: Binding(
+                                get: { effectiveDesktopIdleSeconds },
+                                set: { newValue in
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    Task {
+                                        await pushManager.updateAlertPreference(key: "desktop_idle_seconds", intValue: newValue)
+                                    }
+                                }
+                            )
+                        ) {
+                            ForEach(desktopIdleOptions, id: \.self) { seconds in
+                                Text(desktopIdleLabel(for: seconds)).tag(seconds)
+                            }
+                        }
+
+                        if supportsApprovalDelayPicker {
+                            NavigationLink {
+                                DesktopApprovalStrategySettingsView()
+                            } label: {
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(String(localized: "在席待审批"))
+                                        Text(String(localized: "仅 Antigravity 在前台时暂缓，切离或锁屏立即提醒"))
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                    }
+                                    Spacer(minLength: 8)
+                                    Text(currentApprovalStrategySummary)
+                                        .font(.subheadline)
+                                        .foregroundColor(.secondary)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                            }
+                        } else {
+                            alertToggleRow(
+                                title: String(localized: "待审批也一起静默"),
+                                subtitle: String(localized: "开启后全部静默；关闭则仍会推送待审批提醒"),
+                                key: "desktop_active_mute_approvals",
+                                isOn: pushManager.alertPreferences.desktopActiveMuteApprovals
+                            )
+                        }
+                    }
+                }
+            }
+
+            Section(
+                header: Text("外部推送"),
+                footer: Text("配置保存在本机网关，支持与 APNs / FCM 并行送达；未配置时完全不影响既有推送。")
+            ) {
+                NavigationLink {
+                    ExternalPushChannelsView()
+                } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("外部推送渠道")
+                            Text(
+                                ExternalPushChannelType.isSimplifiedChineseLocale
+                                    ? String(localized: "Bark、飞书、钉钉与 Webhook")
+                                    : String(localized: "Telegram、Discord、Slack 与 Webhook")
+                            )
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        if !pushChannelsStore.entrySummary.isEmpty {
+                            Text(pushChannelsStore.entrySummary)
+                                .font(.caption.weight(.medium))
+                                .foregroundColor(pushChannelsStore.isSupported ? .indigo : .orange)
+                                .lineLimit(1)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background((pushChannelsStore.isSupported ? Color.indigo : Color.orange).opacity(0.12))
+                                .clipShape(Capsule())
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("提醒内容")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            async let prefsRefresh: Void = pushManager.fetchAlertPreferences()
+            async let channelsRefresh: Void = pushChannelsStore.refreshIfNeeded()
+            _ = await (prefsRefresh, channelsRefresh)
+        }
+    }
+
+    private func alertToggleRow(title: String, subtitle: String, key: String, isOn: Bool) -> some View {
+        Toggle(isOn: Binding(
+            get: { isOn },
+            set: { newValue in
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                Task {
+                    await pushManager.updateAlertPreference(key: key, value: newValue)
+                }
+            }
+        )) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+}
+
+struct DesktopApprovalStrategySettingsView: View {
+    @State private var pushManager = PushNotificationManager.shared
+
+    private struct StrategyOption: Identifiable {
+        let id: String
+        let muteApprovals: Bool
+        let delaySeconds: Int?
+        let title: String
+        let subtitle: String
+        let isRecommended: Bool
+    }
+
+    private static let presetDelaySeconds: [Int] = [15, 30, 60, 120, 300]
+
+    private var options: [StrategyOption] {
+        var list: [StrategyOption] = [
+            StrategyOption(
+                id: "immediate",
+                muteApprovals: false,
+                delaySeconds: nil,
+                title: String(localized: "立即提醒"),
+                subtitle: String(localized: "在电脑前也照常实时推送审批与提问，零延迟"),
+                isRecommended: false
+            ),
+            StrategyOption(
+                id: "delay_15",
+                muteApprovals: true,
+                delaySeconds: 15,
+                title: String(localized: "15 秒后补推"),
+                subtitle: String(localized: "适合盯着屏幕快速确认，15 秒未点即通知手机"),
+                isRecommended: false
+            ),
+            StrategyOption(
+                id: "delay_30",
+                muteApprovals: true,
+                delaySeconds: 30,
+                title: String(localized: "30 秒后补推"),
+                subtitle: String(localized: "足够读完命令并点击允许，漏看半分钟内兜底提醒"),
+                isRecommended: true
+            ),
+            StrategyOption(
+                id: "delay_60",
+                muteApprovals: true,
+                delaySeconds: 60,
+                title: String(localized: "1 分钟后补推"),
+                subtitle: String(localized: "适合细看代码改动或审阅长命令后再审批"),
+                isRecommended: false
+            ),
+            StrategyOption(
+                id: "delay_120",
+                muteApprovals: true,
+                delaySeconds: 120,
+                title: String(localized: "2 分钟后补推"),
+                subtitle: String(localized: "允许短暂切去查资料，减少短时中断"),
+                isRecommended: false
+            ),
+            StrategyOption(
+                id: "delay_300",
+                muteApprovals: true,
+                delaySeconds: 300,
+                title: String(localized: "5 分钟后补推"),
+                subtitle: String(localized: "深度专注模式，仅在长时间未处理时兜底提醒"),
+                isRecommended: false
+            ),
+        ]
+        let curDelay = pushManager.alertPreferences.desktopApprovalDelaySeconds
+        if pushManager.alertPreferences.desktopActiveMuteApprovals,
+           curDelay > 0,
+           !Self.presetDelaySeconds.contains(curDelay) {
+            list.append(
+                StrategyOption(
+                    id: "delay_custom_\(curDelay)",
+                    muteApprovals: true,
+                    delaySeconds: curDelay,
+                    title: NotificationAlertsSettingsView.approvalDelaySummaryLabel(for: curDelay),
+                    subtitle: String(localized: "来自宿主机自定义配置的延时补推间隔"),
+                    isRecommended: false
+                )
+            )
+        }
+        list.append(
+            StrategyOption(
+                id: "always_mute",
+                muteApprovals: true,
+                delaySeconds: 0,
+                title: String(localized: "始终静默（不补推）"),
+                subtitle: String(localized: "在席期间不补推审批，仅锁屏或离席后恢复提醒"),
+                isRecommended: false
+            )
+        )
+        return list
+    }
+
+    private func isSelected(_ opt: StrategyOption) -> Bool {
+        if !opt.muteApprovals {
+            return !pushManager.alertPreferences.desktopActiveMuteApprovals
+        }
+        guard pushManager.alertPreferences.desktopActiveMuteApprovals,
+              let targetDelay = opt.delaySeconds else {
+            return false
+        }
+        return pushManager.alertPreferences.desktopApprovalDelaySeconds == targetDelay
+    }
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text(String(localized: "延时补推间隔")),
+                footer: Text(
+                    pushManager.alertPreferencesSyncError
+                        ?? String(localized: "仅在 Antigravity 位于桌面最前台时暂缓推送；若在电脑端完成审批则静默取消，若切离窗口、锁屏或离开电脑则立即补推，绝不漏批。")
+                )
+            ) {
+                ForEach(options) { opt in
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task {
+                            await pushManager.updateDesktopApprovalStrategy(
+                                muteApprovals: opt.muteApprovals,
+                                delaySeconds: opt.delaySeconds
+                            )
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(opt.title)
+                                        .foregroundColor(.primary)
+                                    if opt.isRecommended {
+                                        Text(String(localized: "推荐"))
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundColor(.indigo)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.indigo.opacity(0.12))
+                                            .clipShape(Capsule())
+                                    }
+                                }
+                                Text(opt.subtitle)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            if isSelected(opt) {
+                                Image(systemName: "checkmark")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundColor(.indigo)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+        }
+        .navigationTitle(String(localized: "在席待审批"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private extension LiveActivitySummaryVisibility {
+    var displayName: String {
+        switch self {
+        case .always:
+            return String(localized: "全部显示")
+        case .lockScreenHidden:
+            return String(localized: "锁屏隐藏")
+        case .never:
+            return String(localized: "全部隐藏")
+        }
+    }
+
+    var footerDescription: String {
+        switch self {
+        case .always:
+            return String(localized: "锁屏实时活动与灵动岛均显示会话标题、命令与操作进度（默认）。仅在本机生效，切换后立即刷新。")
+        case .lockScreenHidden:
+            return String(localized: "锁屏卡片仅展示通用状态与步数并收起审批按钮，隐藏会话标题与详情；使用手机时长按顶部灵动岛仍可查看完整进展。仅在本机生效。")
+        case .never:
+            return String(localized: "锁屏实时活动与灵动岛均仅展示通用状态与步数，隐藏会话标题、命令与摘要，待审批操作需进入 App 确认。仅在本机生效。")
+        }
+    }
+}
+
+// MARK: - 灵动岛与实时活动二级页
+
+struct LiveActivitySettingsView: View {
+    @State private var settings = AppSettings.shared
+    @State private var pushManager = PushNotificationManager.shared
+
+    var body: some View {
+        Form {
+            Section(
+                footer: Text("在灵动岛和锁屏上显示任务进展及后台命令。")
+            ) {
+                Toggle(isOn: $settings.enableLiveActivities) {
+                    Text("灵动岛与实时活动")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.84)
+                }
+                .onChange(of: settings.enableLiveActivities) { _, enabled in
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    if !enabled {
+                        ActivityManager.shared.endAllActivities(finalStatus: "CANCELLED", dismissalPolicy: .immediate)
+                    }
+                    pushManager.syncPreferencesWithGateway()
+                }
+            }
+
+            if settings.enableLiveActivities {
+                Section(
+                    footer: Text(settings.liveActivitySummaryVisibility.footerDescription)
+                ) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Text("标题与摘要显示")
+                            Spacer()
+                            if settings.liveActivitySummaryVisibility == .always {
+                                Text("默认")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundColor(.indigo)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.indigo.opacity(0.12))
+                                    .clipShape(Capsule())
+                            }
+                        }
+
+                        Picker("标题与摘要显示", selection: $settings.liveActivitySummaryVisibility) {
+                            ForEach(LiveActivitySummaryVisibility.allCases) { mode in
+                                Text(mode.displayName).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .onChange(of: settings.liveActivitySummaryVisibility) { _, _ in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+
+                Section(
+                    header: Text("快捷操作按钮"),
+                    footer: Text("关闭后，锁屏实时活动与灵动岛将不显示对应按钮也无法快捷操作，轻点卡片直接进入会话。")
+                ) {
+                    Toggle(isOn: $settings.liveActivityShowStopButton) {
+                        Text("显示停止按钮")
+                    }
+                    .onChange(of: settings.liveActivityShowStopButton) { _, _ in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
+                    }
+
+                    Toggle(isOn: $settings.liveActivityShowApprovalButtons) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("显示审批按钮")
+                            if settings.liveActivitySummaryVisibility == .never {
+                                Text("当前已隐藏全部摘要，待审批将统一进入 App 确认。")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            } else if settings.liveActivitySummaryVisibility == .lockScreenHidden {
+                                Text("当前已隐藏锁屏摘要，审批按钮仅在灵动岛展开态显示。")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                    .onChange(of: settings.liveActivityShowApprovalButtons) { _, _ in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
+                    }
+                }
+            }
+        }
+        .navigationTitle(String(localized: "灵动岛与实时活动"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - 通知提示音二级页
+
+struct NotificationSoundSettingsView: View {
+    @State private var settings = AppSettings.shared
+    @State private var pushManager = PushNotificationManager.shared
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text("任务完成"),
+                footer: Text("AI 完成全部步骤时播放。点击任意选项可立即试听并自动同步至网关。")
+            ) {
+                ForEach(NotificationSoundOption.completeOptions) { option in
+                    soundRow(
+                        option: option,
+                        isSelected: settings.notificationCompleteSound == option.id
+                    ) {
+                        selectCompleteSound(option.id)
+                    }
+                }
+            }
+
+            Section(
+                header: Text("需要确认"),
+                footer: Text("命令审批、文件权限或计划待确认时播放，建议使用辨识度较高的提醒音。")
+            ) {
+                ForEach(NotificationSoundOption.actionOptions) { option in
+                    soundRow(
+                        option: option,
+                        isSelected: settings.notificationActionSound == option.id
+                    ) {
+                        selectActionSound(option.id)
+                    }
+                }
+            }
+
+            Section(
+                header: Text("失败与异常"),
+                footer: Text("任务执行失败、长时间卡顿或服务离线异常时播放。")
+            ) {
+                ForEach(NotificationSoundOption.errorOptions) { option in
+                    soundRow(
+                        option: option,
+                        isSelected: settings.notificationErrorSound == option.id
+                    ) {
+                        selectErrorSound(option.id)
+                    }
+                }
+            }
+
+            if settings.notificationCompleteSound != "glass"
+                || settings.notificationActionSound != "alarm"
+                || settings.notificationErrorSound != "suspense" {
+                Section {
+                    Button {
+                        settings.notificationActionSound = "alarm"
+                        settings.notificationErrorSound = "suspense"
+                        selectCompleteSound("glass")
+                    } label: {
+                        HStack {
+                            Spacer()
+                            Text("恢复默认提示音")
+                                .foregroundColor(.indigo)
+                            Spacer()
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("通知提示音")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private func soundRow(
+        option: NotificationSoundOption,
+        isSelected: Bool,
+        onTap: @escaping () -> Void
+    ) -> some View {
+        Button(action: onTap) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.displayName)
+                        .font(.system(size: 15))
+                        .foregroundColor(.primary)
+                    Text(option.subtitle)
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+
+                if option.id != "silence" {
+                    Image(systemName: isSelected ? "speaker.wave.2.fill" : "speaker.wave.2")
+                        .font(.system(size: 13))
+                        .foregroundColor(isSelected ? .indigo : .secondary.opacity(0.65))
+                }
+
+                Image(systemName: "checkmark")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.indigo)
+                    .opacity(isSelected ? 1 : 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func selectCompleteSound(_ soundId: String) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        settings.notificationCompleteSound = soundId
+        pushManager.previewNotificationSound(soundId)
+        pushManager.syncPreferencesWithGateway()
+    }
+
+    private func selectActionSound(_ soundId: String) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        settings.notificationActionSound = soundId
+        pushManager.previewNotificationSound(soundId)
+        pushManager.syncPreferencesWithGateway()
+    }
+
+    private func selectErrorSound(_ soundId: String) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        settings.notificationErrorSound = soundId
+        pushManager.previewNotificationSound(soundId)
+        pushManager.syncPreferencesWithGateway()
+    }
+}
+
+// MARK: - 界面显示二级页
+
+@ViewBuilder
+private func settingsDisplayToggle(
+    title: LocalizedStringKey,
+    subtitle: LocalizedStringKey,
+    isOn: Binding<Bool>
+) -> some View {
+    Toggle(isOn: Binding(
+        get: { isOn.wrappedValue },
+        set: { newValue in
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            isOn.wrappedValue = newValue
+        }
+    )) {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(subtitle)
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+}
+
+struct FilesAndStorageSettingsView: View {
+    @State private var settings = AppSettings.shared
+    @Binding var maxPreviewMB: Int
+    @Binding var maxDownloadMB: Int
+    @Binding var localCacheBytes: Int64?
+
+    var body: some View {
+        Form {
+            if settings.isPaired && !settings.isDemoMode {
+                Section(
+                    header: Text("文件传输限额"),
+                    footer: Text("与桌面端和网页端共享同一套限额。超过在线预览上限的文件将提示直接下载；E2EE 中继链路单文件硬上限 64 MB，局域网直连可按需放宽。")
+                ) {
+                    Picker("在线预览上限", selection: $maxPreviewMB) {
+                        Text("20 MB").tag(20)
+                        Text("50 MB").tag(50)
+                        Text("100 MB (仅局域网)").tag(100)
+                        Text("200 MB (仅局域网)").tag(200)
+                        Text("500 MB (仅局域网)").tag(500)
+                    }
+                    .onChange(of: maxPreviewMB) { _, newValue in
+                        guard let gwUrl = settings.gatewayURL else { return }
+                        Task {
+                            if let updated = try? await APIClient.shared.updateFileTransferLimits(maxPreviewMB: newValue, baseURL: gwUrl) {
+                                await MainActor.run {
+                                    maxPreviewMB = updated.maxPreviewMB
+                                    maxDownloadMB = updated.maxDownloadMB
+                                }
+                            }
+                        }
+                    }
+
+                    Picker("单文件下载上限", selection: $maxDownloadMB) {
+                        Text("64 MB (Relay 上限)").tag(64)
+                        Text("200 MB (仅局域网)").tag(200)
+                        Text("500 MB (仅局域网)").tag(500)
+                        Text("1 GB (仅局域网)").tag(1024)
+                        Text("2 GB (仅局域网)").tag(2048)
+                        Text("不限制 (仅局域网)").tag(0)
+                    }
+                    .onChange(of: maxDownloadMB) { _, newValue in
+                        guard let gwUrl = settings.gatewayURL else { return }
+                        Task {
+                            if let updated = try? await APIClient.shared.updateFileTransferLimits(maxDownloadMB: newValue, baseURL: gwUrl) {
+                                await MainActor.run {
+                                    maxPreviewMB = updated.maxPreviewMB
+                                    maxDownloadMB = updated.maxDownloadMB
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section(
+                header: Text("本地滚动缓存"),
+                footer: Text("历史对话与发送/查看过的图片、视频将按设定天数与上限自动时间滚动清理，无需重复请求网关。")
+            ) {
+                Picker(String(localized: "缓存保留时长"), selection: $settings.cacheRetentionDays) {
+                    Text(String(localized: "1 天")).tag(1)
+                    Text(String(localized: "2 天（默认）")).tag(2)
+                    Text(String(localized: "3 天")).tag(3)
+                    Text(String(localized: "7 天")).tag(7)
+                    Text(String(localized: "14 天")).tag(14)
+                    Text(String(localized: "30 天")).tag(30)
+                }
+
+                Picker(String(localized: "媒体缓存上限"), selection: $settings.mediaCacheMaxMB) {
+                    Text("300 MB").tag(300)
+                    Text("512 MB").tag(512)
+                    Text(String(localized: "1 GB（默认）")).tag(1024)
+                    Text("2 GB").tag(2048)
+                }
+
+                HStack {
+                    Text(String(localized: "当前本地缓存"))
+                    Spacer()
+                    if let bytes = localCacheBytes {
+                        Text(AppUILanguage.formatByteCount(bytes))
+                            .foregroundColor(.secondary)
+                            .monospacedDigit()
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+            }
+        }
+        .navigationTitle("文件与存储")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            let bytes = await Task.detached(priority: .utility) {
+                CacheManager.shared.totalLocalCacheBytes()
+            }.value
+            localCacheBytes = bytes
+        }
+    }
+}
+
+// MARK: - 首页界面二级页
+
+struct HomeListSettingsView: View {
+    @State private var settings = AppSettings.shared
+    @State private var gatewayStore = GatewayProfileStore.shared
+
+    var body: some View {
+        let isMultiHost = gatewayStore.profiles.count > 1 && !settings.isDemoMode
+        Form {
+            Section("标题与配额") {
+                if isMultiHost {
+                    settingsDisplayToggle(
+                        title: "首页大标题显示当前主机名",
+                        subtitle: "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。",
+                        isOn: $settings.showActiveHostAsHomeTitle
+                    )
+                }
+                settingsDisplayToggle(
+                    title: "配额条匀速刻度针",
+                    subtitle: "在首页与配额条上显示时间均速基准刻度针",
+                    isOn: $settings.weeklyPaceCursorEnabled
+                )
+            }
+
+            Section(
+                header: Text("列表展示"),
+                footer: Text("在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。")
+            ) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker(String(localized: "列表分组"), selection: $settings.conversationGroupBy) {
+                        ForEach(AppSettings.ConversationGroupBy.allCases) { mode in
+                            Label(mode.displayName, systemImage: mode.iconName)
+                                .tag(mode)
+                        }
+                    }
+                    Text(String(localized: "选择「项目 / Repo / 环境 / 状态」时自动启用折叠分组、顶部工具胶囊与左侧快速定位抽屉"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 2)
+
+                settingsDisplayToggle(
+                    title: "状态筛选",
+                    subtitle: "在首页顶部显示全部、运行中、待处理、异常与已完成快捷筛选胶囊",
+                    isOn: $settings.showHomeStatusFilterBar
+                )
+                settingsDisplayToggle(
+                    title: "分支标签",
+                    subtitle: "在首页会话卡片上显示当前所属分支（如 main）",
+                    isOn: $settings.showConversationBranchBadge
+                )
+            }
+        }
+        .navigationTitle("首页界面")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - 对话界面二级页
+
+struct ChatInterfaceSettingsView: View {
+    @State private var settings = AppSettings.shared
+
+    private var taskAssistFooter: String {
+        switch settings.taskAssistMode {
+        case .topBar:
+            return String(localized: "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。")
+        case .floatingPill:
+            return String(localized: "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。")
+        case .bottomBar:
+            return String(localized: "在输入框上方完整展示运行中的任务与子代理卡片，方便随时查看与终止。")
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text("任务辅助"),
+                footer: Text(taskAssistFooter)
+            ) {
+                Picker("任务辅助", selection: $settings.taskAssistMode) {
+                    Text("顶栏徽标").tag(TaskAssistMode.topBar)
+                    Text("悬浮胶囊").tag(TaskAssistMode.floatingPill)
+                    Text("底部任务栏").tag(TaskAssistMode.bottomBar)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: settings.taskAssistMode) { _, _ in
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+            }
+
+            Section("消息与顶栏") {
+                settingsDisplayToggle(
+                    title: "工具执行详情",
+                    subtitle: "展开检索与命令步骤；关闭后收起为单行摘要",
+                    isOn: $settings.showToolExecutionDetails
+                )
+                settingsDisplayToggle(
+                    title: "常驻上下文胶囊",
+                    subtitle: "顶栏始终显示占用比例；关闭后仅在 ≥ 70% 或预警时显示",
+                    isOn: $settings.showAlwaysContextMeter
+                )
+                settingsDisplayToggle(
+                    title: "新建对话启动台",
+                    subtitle: "展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘",
+                    isOn: $settings.newChatLaunchpadEnabled
+                )
+            }
+
+            Section("模型余量") {
+                settingsDisplayToggle(
+                    title: "模型选择器余量",
+                    subtitle: "长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）",
+                    isOn: $settings.modelPickerQuotaEnabled
+                )
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Text("余量窗口")
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 8)
+                        Picker("余量窗口", selection: $settings.modelPickerQuotaWeekly) {
+                            Text("5h").tag(false)
+                            Text("每周").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 140)
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("余量窗口")
+                            .lineLimit(1)
+                        Picker("余量窗口", selection: $settings.modelPickerQuotaWeekly) {
+                            Text("5h").tag(false)
+                            Text("每周").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
+                }
+                .onChange(of: settings.modelPickerQuotaWeekly) { _, _ in
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+                .disabled(!settings.modelPickerQuotaEnabled)
+                .opacity(settings.modelPickerQuotaEnabled ? 1.0 : 0.48)
+            }
+        }
+        .navigationTitle("对话界面")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - 输入与交互二级页
+
+struct InputInteractionSettingsView: View {
+    @State private var settings = AppSettings.shared
+    @State private var isSyncingQueueMerge = false
+    @State private var isSyncingDeliveryStrategy = false
+    @State private var gatewaySupportsDeliveryStrategy: Bool? = nil
+    @State private var deliveryStrategyNotice: String? = nil
+    @State private var deliveryStrategyNoticeIsWarning: Bool = false
+
+    private var messageDeliveryStrategyBinding: Binding<String> {
+        Binding(
+            get: { settings.messageDeliveryStrategy },
+            set: { newValue in
+                let normalized = (newValue == "immediate") ? "immediate" : "queue"
+                let previous = settings.messageDeliveryStrategy
+                guard normalized != previous else { return }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                deliveryStrategyNotice = nil
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    settings.messageDeliveryStrategy = normalized
+                }
+                guard settings.isPaired, !settings.isDemoMode, let gwUrl = settings.gatewayURL else { return }
+                isSyncingDeliveryStrategy = true
+                Task {
+                    defer {
+                        Task { @MainActor in isSyncingDeliveryStrategy = false }
+                    }
+                    do {
+                        let confirmed = try await APIClient.shared.setMessageDeliveryStrategy(normalized, baseURL: gwUrl)
+                        await MainActor.run {
+                            gatewaySupportsDeliveryStrategy = confirmed.supportsDeliveryStrategy
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                deliveryStrategyNotice = nil
+                                settings.messageDeliveryStrategy = confirmed.deliveryStrategy
+                                settings.managedQueueMergeEnabled = confirmed.enabled
+                            }
+                        }
+                    } catch {
+                        let isUnsupported: Bool = {
+                            if case let APIError.serverError(code, msg) = error,
+                               code == 501 || msg == "deliveryStrategy_unsupported" {
+                                return true
+                            }
+                            return gatewaySupportsDeliveryStrategy == false
+                        }()
+                        await MainActor.run {
+                            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                            if isUnsupported {
+                                gatewaySupportsDeliveryStrategy = false
+                            }
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                settings.messageDeliveryStrategy = previous
+                                deliveryStrategyNoticeIsWarning = isUnsupported
+                                deliveryStrategyNotice = isUnsupported
+                                    ? String(localized: "当前电脑网关版本较旧，不支持切换「运行中发送消息」，请先运行 mgy update 升级网关。")
+                                    : String(localized: "同步失败，请检查网关连接")
+                            }
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    private var voiceModeBinding: Binding<Bool> {
+        Binding(
+            get: { settings.enableVoiceMode },
+            set: { enabled in
+                settings.enableVoiceMode = enabled
+                if !enabled && VoiceCallManager.shared.isInCall {
+                    VoiceCallManager.shared.endCall()
+                }
+            }
+        )
+    }
+
+    private var managedQueueMergeBinding: Binding<Bool> {
+        Binding(
+            get: { settings.managedQueueMergeEnabled },
+            set: { newValue in
+                let previous = settings.managedQueueMergeEnabled
+                guard newValue != previous else { return }
+                settings.managedQueueMergeEnabled = newValue
+                guard settings.isPaired, !settings.isDemoMode, let gwUrl = settings.gatewayURL else { return }
+                isSyncingQueueMerge = true
+                Task {
+                    defer {
+                        Task { @MainActor in isSyncingQueueMerge = false }
+                    }
+                    do {
+                        let confirmed = try await APIClient.shared.setManagedQueueEnabled(newValue, baseURL: gwUrl)
+                        await MainActor.run {
+                            settings.managedQueueMergeEnabled = confirmed
+                        }
+                    } catch {
+                        await MainActor.run {
+                            settings.managedQueueMergeEnabled = previous
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        Form {
+            Section("输入栏") {
+                settingsDisplayToggle(
+                    title: "底部悬浮输入框",
+                    subtitle: "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作",
+                    isOn: $settings.useFloatingComposer
+                )
+                settingsDisplayToggle(
+                    title: "轻量气泡附件菜单",
+                    subtitle: "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限",
+                    isOn: $settings.useGlassAttachmentPopover
+                )
+                settingsDisplayToggle(
+                    title: "输入栏显示单会话权限胶囊",
+                    subtitle: "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换三种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。",
+                    isOn: $settings.showInputBarPermissionChip
+                )
+                settingsDisplayToggle(
+                    title: "实时语音对话",
+                    subtitle: "开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。",
+                    isOn: voiceModeBinding
+                )
+            }
+
+            Section("发送与停止") {
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("运行中发送消息")
+                        Text(
+                            settings.messageDeliveryStrategy == "immediate"
+                                ? String(localized: "与桌面端同步：在当前工具调用结束后立即发送，不进入队列")
+                                : String(localized: "与桌面端同步：等当前回复全部完成后再发送")
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    Picker("运行中发送消息", selection: messageDeliveryStrategyBinding) {
+                        Text("立即发送").tag("immediate")
+                        Text("排队等待").tag("queue")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(isSyncingDeliveryStrategy)
+
+                    if let notice = deliveryStrategyNotice, !notice.isEmpty {
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(deliveryStrategyNoticeIsWarning ? .orange : .red)
+                                .padding(.top, 1)
+                            Text(notice)
+                                .font(.caption)
+                                .foregroundColor(deliveryStrategyNoticeIsWarning ? .orange : .red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.top, 2)
+                        .transition(.opacity)
+                    }
+                }
+                .padding(.vertical, 2)
+
+                if settings.messageDeliveryStrategy != "immediate" {
+                    settingsDisplayToggle(
+                        title: "队列合并发送",
+                        subtitle: "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列",
+                        isOn: managedQueueMergeBinding
+                    )
+                    .disabled(isSyncingQueueMerge)
+                }
+
+                settingsDisplayToggle(
+                    title: "点击停止时二次确认",
+                    subtitle: "开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。",
+                    isOn: $settings.confirmBeforeStop
+                )
+            }
+        }
+        .navigationTitle("输入与交互")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard settings.isPaired, !settings.isDemoMode, let gwUrl = settings.gatewayURL else { return }
+            if let qState = try? await APIClient.shared.fetchQueueModeState(baseURL: gwUrl) {
+                gatewaySupportsDeliveryStrategy = qState.supportsDeliveryStrategy
+                if settings.messageDeliveryStrategy != qState.deliveryStrategy {
+                    settings.messageDeliveryStrategy = qState.deliveryStrategy
+                }
+                if settings.managedQueueMergeEnabled != qState.enabled {
+                    settings.managedQueueMergeEnabled = qState.enabled
+                }
+            }
+        }
+    }
+}
+
+
