@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -56,6 +57,31 @@ func isCloudBackendType(backend string) bool {
 	return backend == backendTypeRemoteAICode || backend == backendTypeRemoteEnterprise
 }
 
+// includeRemoteControlSummariesEnabled reports whether the operator explicitly opted into
+// subscribing to Antigravity's BACKEND_TYPE_REMOTE_CONTROL peer summary stream on this gateway
+// (e.g. designating a single desktop gateway to relay notifications for a device that cannot
+// run mgy locally, such as a Googlebook OS device). Default is false to avoid multi-host
+// duplicate notifications when peers run their own mgy gateways.
+func includeRemoteControlSummariesEnabled() bool {
+	for _, key := range []string{"MGY_INCLUDE_REMOTE_CONTROL", "MULTIGRAVITY_INCLUDE_REMOTE_CONTROL"} {
+		switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+		case "1", "true", "yes", "on":
+			return true
+		}
+	}
+	return false
+}
+
+func activeRemoteSummaryBackends() []string {
+	if !includeRemoteControlSummariesEnabled() {
+		return remoteSummaryBackends
+	}
+	out := make([]string, 0, len(remoteSummaryBackends)+1)
+	out = append(out, remoteSummaryBackends...)
+	out = append(out, backendTypeRemoteControl)
+	return out
+}
+
 // reactiveSummariesHub maintains the upstream JetboxSubscribeToSummaries Connect streams
 // (primary local stream + optional cloud / remote-control companion streams).
 // Once started via EnsureStarted (on upstream connect) or Acquire (events/watcher subscriber),
@@ -105,6 +131,15 @@ func (p *Proxy) IsCloudCascade(cascadeID string) bool {
 		return true
 	}
 	return false
+}
+
+// IsRemoteControlCascade reports whether cascadeID came from BACKEND_TYPE_REMOTE_CONTROL
+// (when MGY_INCLUDE_REMOTE_CONTROL=1 is enabled) and is not owned by this host's local store.
+func (p *Proxy) IsRemoteControlCascade(cascadeID string) bool {
+	if p == nil || cascadeID == "" {
+		return false
+	}
+	return p.summariesHub.IsRemoteControlCascade(cascadeID)
 }
 
 // CloudBackend returns the active cloud backend type supported by the connected upstream
@@ -179,6 +214,27 @@ func (h *reactiveSummariesHub) IsCloudCascade(id string) bool {
 		if raw, ok := h.entries[id]; ok && summaryJSONHasCloudFlag(raw) {
 			return true
 		}
+	}
+	return false
+}
+
+func (h *reactiveSummariesHub) IsRemoteControlCascade(id string) bool {
+	if id == "" {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.entriesByBackend == nil {
+		return false
+	}
+	if localMap := h.entriesByBackend[backendTypeLocal]; localMap != nil {
+		if _, isLocal := localMap[id]; isLocal {
+			return false
+		}
+	}
+	if rcMap := h.entriesByBackend[backendTypeRemoteControl]; rcMap != nil {
+		_, isRC := rcMap[id]
+		return isRC
 	}
 	return false
 }
@@ -258,7 +314,7 @@ func (h *reactiveSummariesHub) rebuildMergedEntriesLocked() map[string]json.RawM
 			merged[id] = raw
 		}
 	}
-	for _, backend := range remoteSummaryBackends {
+	for _, backend := range activeRemoteSummaryBackends() {
 		rm := h.entriesByBackend[backend]
 		if len(rm) == 0 {
 			continue

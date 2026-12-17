@@ -273,9 +273,9 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 		}
 
 		// Skip half-deleted zombies matching filterDeletedZombieSummaries invariants.
-		// Cloud conversations do not have local conversations/<id>.db files and must never be treated as zombies.
-		isCloud := probe.Cloud || p.IsCloudCascade(id)
-		if diskConvIDs != nil && !isCloud {
+		// Cloud and opted-in Remote Control conversations do not have local conversations/<id>.db files and must never be treated as zombies.
+		isRemote := probe.Cloud || p.IsCloudCascade(id) || p.IsRemoteControlCascade(id)
+		if diskConvIDs != nil && !isRemote {
 			if _, onDisk := diskConvIDs[id]; !onDisk && cascadeIDRe.MatchString(id) && probe.StepCount > 0 && probe.Status != "CASCADE_RUN_STATUS_RUNNING" {
 				tsStr := firstNonEmpty(probe.LastModified, probe.CreatedTime)
 				if tsStr != "" {

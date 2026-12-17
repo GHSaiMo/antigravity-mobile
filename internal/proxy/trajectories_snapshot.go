@@ -1423,7 +1423,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 
 		// Shallow-copy only active non-archived summary maps before annotating transient overlay fields.
 		s := shallowCopySummaryMap(rawS)
-		if !isCloudSummaryMap(s) && !p.IsCloudCascade(id) {
+		if !isCloudSummaryMap(s) && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) {
 			overlayDiskReadStateInDirs(candidates, id, s)
 		}
 

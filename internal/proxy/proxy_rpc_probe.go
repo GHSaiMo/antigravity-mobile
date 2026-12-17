@@ -549,7 +549,7 @@ func (p *Proxy) filterDeletedZombieSummaries(summaries map[string]map[string]int
 	var protectedCloud map[string]map[string]interface{}
 	if p != nil {
 		for id, s := range summaries {
-			if !isCloudSummaryMap(s) && p.IsCloudCascade(id) {
+			if !isCloudSummaryMap(s) && (p.IsCloudCascade(id) || p.IsRemoteControlCascade(id)) {
 				if protectedCloud == nil {
 					protectedCloud = make(map[string]map[string]interface{})
 				}

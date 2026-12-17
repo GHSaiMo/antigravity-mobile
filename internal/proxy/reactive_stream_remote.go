@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
@@ -91,8 +92,12 @@ func (h *reactiveSummariesHub) runRemoteCoordinator(ctx context.Context, p *Prox
 	if port != expectedPort {
 		return
 	}
+	backends := activeRemoteSummaryBackends()
+	if includeRemoteControlSummariesEnabled() {
+		slog.Info("[RemoteControl] 📡 MGY_INCLUDE_REMOTE_CONTROL=1 enabled; subscribing to peer Remote Control summaries on this gateway")
+	}
 	var wg sync.WaitGroup
-	for _, backend := range remoteSummaryBackends {
+	for _, backend := range backends {
 		b := backend
 		wg.Add(1)
 		safeGo("reactiveSummaries.remoteBackend:"+b, func() {
@@ -442,6 +447,9 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 			}
 			if len(mergedSnap) > 0 {
 				p.applyReactiveSummarySnapshotWithAuth(port, token, mergedSnap, false)
+			}
+			if backend == backendTypeRemoteControl && stagingLen > 0 {
+				logRemoteControlSummarySchemaSample(staging)
 			}
 			h.broadcast()
 		}
@@ -988,4 +996,67 @@ func sleepContext(ctx context.Context, d time.Duration) bool {
 	case <-t.C:
 		return true
 	}
+}
+
+// logRemoteControlSummarySchemaSample emits a single privacy-safe structural log when
+// MGY_INCLUDE_REMOTE_CONTROL=1 receives its initial peer summary burst (keys and truncated
+// non-PII environmentId prefixes only; never logs titles, prompts, or file paths).
+func logRemoteControlSummarySchemaSample(staging map[string]json.RawMessage) {
+	if len(staging) == 0 {
+		return
+	}
+	offlineCount := 0
+	var sampleTopKeys []string
+	var sampleMetaKeys []string
+	envPrefixes := make(map[string]struct{})
+	hasRCDetails := false
+
+	for _, raw := range staging {
+		var obj map[string]interface{}
+		if json.Unmarshal(raw, &obj) != nil || obj == nil {
+			continue
+		}
+		if isRemoteControlMirrorSummary(obj) {
+			offlineCount++
+		}
+		if len(sampleTopKeys) == 0 {
+			for k := range obj {
+				sampleTopKeys = append(sampleTopKeys, k)
+			}
+			sort.Strings(sampleTopKeys)
+		}
+		if tm, ok := obj["trajectoryMetadata"].(map[string]interface{}); ok && tm != nil {
+			if len(sampleMetaKeys) == 0 {
+				for k := range tm {
+					sampleMetaKeys = append(sampleMetaKeys, k)
+				}
+				sort.Strings(sampleMetaKeys)
+			}
+			if eid, ok := tm["environmentId"].(string); ok {
+				eid = strings.TrimSpace(eid)
+				if len(eid) > 8 {
+					eid = eid[:8]
+				}
+				if eid != "" && len(envPrefixes) < 6 {
+					envPrefixes[eid] = struct{}{}
+				}
+			}
+			if _, ok := tm["remoteControlDetails"]; ok {
+				hasRCDetails = true
+			}
+		}
+	}
+	envs := make([]string, 0, len(envPrefixes))
+	for e := range envPrefixes {
+		envs = append(envs, e)
+	}
+	sort.Strings(envs)
+	slog.Info("[RemoteControl] 📡 Initial peer summary burst synced",
+		"total", len(staging),
+		"offline_cache", offlineCount,
+		"env_id_prefixes", strings.Join(envs, ","),
+		"has_rc_details", hasRCDetails,
+		"sample_keys", strings.Join(sampleTopKeys, ","),
+		"meta_keys", strings.Join(sampleMetaKeys, ","),
+	)
 }

@@ -1368,6 +1368,8 @@ func TestCloudBackendRecoversFromStreamFailedPreconditionWithoutPermanentLockout
 }
 
 func TestRemoteControlBackendIsNotSubscribedAndOfflineMirrorFilteredFromWatcher(t *testing.T) {
+	t.Setenv("MGY_INCLUDE_REMOTE_CONTROL", "")
+	t.Setenv("MULTIGRAVITY_INCLUDE_REMOTE_CONTROL", "")
 	var rcListCalls int32
 	var rcStreamCalls int32
 	doneCh := make(chan struct{})
@@ -1477,5 +1479,135 @@ func TestRemoteControlBackendIsNotSubscribedAndOfflineMirrorFilteredFromWatcher(
 	}
 	if _, leaked := wSnap.Summaries["peer-cas-1"]; leaked {
 		t.Fatalf("expected peer-cas-1 from BACKEND_TYPE_REMOTE_CONTROL to never enter watcher snapshot")
+	}
+}
+
+func TestRemoteControlBackendOptInEnvEnablesSubscriptionAndProtectsFromZombieEviction(t *testing.T) {
+	t.Setenv("MGY_INCLUDE_REMOTE_CONTROL", "1")
+	t.Setenv("MULTIGRAVITY_INCLUDE_REMOTE_CONTROL", "")
+
+	var rcListCalls int32
+	var rcStreamCalls int32
+	doneCh := make(chan struct{})
+	t.Cleanup(func() { close(doneCh) })
+
+	const (
+		localUUID  = "11111111-2222-4333-8444-555555555555"
+		peerUUID   = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+		offlineUID = "99999999-8888-4777-8666-555555555555"
+	)
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/ListProjects"):
+			var req struct {
+				Backend string `json:"backend"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req.Backend == backendTypeRemoteControl {
+				atomic.AddInt32(&rcListCalls, 1)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"projectIds":["peer-proj-gb14"]}`))
+				return
+			}
+			w.WriteHeader(http.StatusNotImplemented)
+			_, _ = w.Write([]byte(`{"code":"unimplemented","message":"unimplemented"}`))
+
+		case strings.HasSuffix(r.URL.Path, "/JetboxSubscribeToSummaries"):
+			var req struct {
+				Backend string `json:"backend"`
+			}
+			_ = json.Unmarshal(readConnectRequestBody(r), &req)
+			flusher, _ := w.(http.Flusher)
+			w.Header().Set("Content-Type", "application/connect+json")
+			w.WriteHeader(http.StatusOK)
+			if req.Backend == backendTypeRemoteControl {
+				atomic.AddInt32(&rcStreamCalls, 1)
+				_, _ = w.Write(encodeConnectEnvelope([]byte(`{"updates":{"` + peerUUID + `":{"summary":"Googlebook Task","status":"CASCADE_RUN_STATUS_IDLE","stepCount":24,"lastModifiedTime":"2026-01-01T00:00:00Z","trajectoryMetadata":{"environmentId":"gb14-env-9988"}},"` + offlineUID + `":{"summary":"Offline Cached Peer","status":"CASCADE_RUN_STATUS_IDLE","stepCount":10,"offlineRemoteControlCache":true}}}`)))
+			} else {
+				_, _ = w.Write(encodeConnectEnvelope([]byte(`{"updates":{"` + localUUID + `":{"summary":"Local Task","status":"CASCADE_RUN_STATUS_IDLE","stepCount":12,"lastModifiedTime":"2026-01-01T00:00:00Z"}}}`)))
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+			select {
+			case <-r.Context().Done():
+			case <-doneCh:
+			}
+
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{"` + localUUID + `":{"summary":"Local Task","status":"CASCADE_RUN_STATUS_IDLE","stepCount":12}}}`))
+
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	// Prepare a fake local conversations dir containing ONLY localUUID (so peerUUID is missing on disk).
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	convDir := filepath.Join(tmpHome, ".gemini", "antigravity", "conversations")
+	if err := os.MkdirAll(convDir, 0o755); err != nil {
+		t.Fatalf("mkdir conversations: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(convDir, localUUID+".pb"), []byte("x"), 0o644); err != nil {
+		t.Fatalf("write local pb: %v", err)
+	}
+
+	_, portStr, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+
+	p := &Proxy{
+		shortClient:  srv.Client(),
+		mediumClient: srv.Client(),
+		streamClient: func() *http.Client {
+			cp := *srv.Client()
+			cp.Timeout = 0
+			return &cp
+		}(),
+		activePort:  port,
+		activeToken: "tok",
+	}
+	t.Cleanup(p.Shutdown)
+
+	p.summariesHub.EnsureStarted(p, port)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		snap, ok := p.summariesHub.SnapshotEntries(port)
+		if ok && snap[localUUID] != nil && snap[peerUUID] != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for opted-in BACKEND_TYPE_REMOTE_CONTROL sync (rcList=%d rcStream=%d)",
+				atomic.LoadInt32(&rcListCalls), atomic.LoadInt32(&rcStreamCalls))
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	if !p.IsRemoteControlCascade(peerUUID) {
+		t.Fatalf("expected IsRemoteControlCascade(%s)=true", peerUUID)
+	}
+	if p.IsCloudCascade(peerUUID) {
+		t.Fatalf("expected IsCloudCascade(%s)=false for Remote Control peer cascade", peerUUID)
+	}
+	if p.IsRemoteControlCascade(localUUID) {
+		t.Fatalf("expected IsRemoteControlCascade(%s)=false for local cascade", localUUID)
+	}
+
+	wSnap, err := p.FetchWatcherCascadeSnapshot(0, time.Now())
+	if err != nil {
+		t.Fatalf("FetchWatcherCascadeSnapshot failed: %v", err)
+	}
+	if _, ok := wSnap.Summaries[localUUID]; !ok {
+		t.Fatalf("expected local cascade in watcher snapshot")
+	}
+	if _, ok := wSnap.Summaries[peerUUID]; !ok {
+		t.Fatalf("expected opted-in active Remote Control cascade %s to survive zombie filtering and appear in watcher snapshot", peerUUID)
+	}
+	if _, leaked := wSnap.Summaries[offlineUID]; leaked {
+		t.Fatalf("expected offlineRemoteControlCache mirror %s to stay excluded even when opted in", offlineUID)
 	}
 }
