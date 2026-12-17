@@ -1,20 +1,34 @@
-> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.7-beta.3`**
+> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.7-beta.4`**
 >
 > - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（仅面向尝鲜与验证用户，**不会推送给正式版用户**；`mgy update`、正式版 Android 应用内检查更新、Homebrew 与 WinGet 均自动跳过测试版）。
-> - **桌面网关更新至 `v1.3.7-beta.3`**：
+> - **桌面网关更新至 `v1.3.7-beta.4`**：
 >   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.7` 正式版后运行 `mgy update` 即可无缝升回正式版）
 >   - 首次一键安装（macOS / Linux）：`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.7-beta.3.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=94`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
-> - **iOS 测试与自签安装**（`1.3.7 Build 109`）：
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.7-beta.4.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=95`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
+> - **iOS 测试与自签安装**（`1.3.7 Build 110`）：
 >   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（带完整 APNs 与灵动岛）；
->   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.7-beta.3-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
+>   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.7-beta.4-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
 
 ---
 
 ## 🇨🇳 简体中文更新说明（较 `v1.3.6` 正式版新增）
 
-### ✨ `v1.3.7-beta.3` 新增优化（较 `beta.2`）
+### ✨ `v1.3.7-beta.4` 新增功能与修复（较 `beta.3`）
+
+- **iPad & Android 平板可选内嵌桌面工作台（Go / iPad / Android 平板，#173）**：
+  - **可选切换、默认零侵入**：平板端默认维持原有原生双栏分屏；已配对平板用户可在「设置 → 界面」或列表顶栏一键切换至完整 Antigravity 桌面工作台（手机端、未配对状态及离线 Demo 模式自动隐藏，不影响原生体验与合规性）；
+  - **本地回环代理直通原生安全链路**：双端内置纯本机 `127.0.0.1` HTTP/WebSocket 回环代理（`DesktopWorkbenchLoopbackProxy`），全量复用 App 原生网络栈（LAN ↔ Cloud 自动切换、公网 E2EE 中继、Cloudflare Access、Tailscale 与配对鉴权），零 E2EE 密钥进入 WebView 且摆脱 Service Worker 依赖；
+  - **轻桥接交互与 20 语种全覆盖**：内置 `?embed=app` 轻桥接模式，在桌面侧栏底部提供「原生视图 / App 设置」极简返回按钮（收起侧栏自动切换为高对比度悬浮胶囊），支持前台切回自动重连 `/gateway/rpc-mux`，并已完成 20 语种本地化与双端模拟机实测验收。
+- **修复宿主机本地 Antigravity Desktop 与 `agy` CLI 权限管理（Go 网关，Refs #183）**：
+  - 停止通过 `/gateway/permissions` 读写云端/远端权限设置，聚焦本机宿主机权限管理：Antigravity Desktop 读取本地 `~/.gemini/config/config.json` 并通过 `JetboxWriteState` 实时生效（附原子本地写入兜底）；`agy` CLI 原子更新 `<activeCliDataDir>/settings.json` 并在确认空闲时安全热重载（繁忙或外部托管时返回需重启提示）；
+  - 对上游未开启单会话权限的场景返回清晰的 20 语种 HTTP 501 提示（绝不静默改写全局权限），同步在直连 `JetboxWriteState` 调用上加固 `MGY_DISABLE_TURBO` 保护。
+- **容器 / bind-mount / `noexec` 环境自更新检测与 iOS 更新弹窗统一（Go / Web / iOS / Android）**：
+  - 自动探测 Docker / 群晖 / Podman / Kubernetes / LXC 容器、bind-mount 与 `noexec` 挂载等自更新受限场景，快速返回明确原因并避免原地替换失败；统一 iOS 电脑端网关更新确认弹窗交互。
+- **多宿主机大标题轻点直出切换菜单（iOS / Android）**：配对多台电脑时，轻点顶部大标题零延迟弹出宿主机切换下拉菜单，同时完整保留 10 连击彩蛋手势且避免闪烁。
+- **iOS 灵动岛「停止」按钮视觉对比度增强（iOS）**：为灵动岛停止按钮补充清晰红色描边与更高触控辨识度。
+
+### ✨ `v1.3.7-beta.3` 新增优化（已包含）
 
 - **全端 LaTeX 数学公式排版全面升级（Android / iOS 同步）**：
   - **简单行内公式统一走 KaTeX 渲染**：`$a_{ij} \ge 0$`、`$x_1 + x_2 = c$`、`$i=1,2,\dots,n$` 等合法行内公式不再退化为纯文本 Unicode，消除同一句话里无衬线纯文本与衬线公式混排割裂（货币 `$10`、Shell 变量 `$HOME` 与行内代码仍完整隔离）；
@@ -43,9 +57,9 @@
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.3.7-beta.3`
-- **Android**：`1.3.7-beta.3`（`versionCode 94`）
-- **iOS**：`1.3.7`（Build `109`，`MGYReleaseVersion = 1.3.7-beta.3`，最低支持 iOS 17.0）
+- **桌面/服务端网关 `mgy`**：`1.3.7-beta.4`
+- **Android**：`1.3.7-beta.4`（`versionCode 95`）
+- **iOS**：`1.3.7`（Build `110`，`MGYReleaseVersion = 1.3.7-beta.4`，最低支持 iOS 17.0）
 - **Web / PWA**：Service Worker `v201`
 
 ---
@@ -54,10 +68,24 @@
 
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and stable in-app updaters).
 > - **Gateway CLI**: run `mgy update --beta` (run `mgy update` once `v1.3.7` Stable ships to return seamlessly to Stable).
-> - **Android**: install `Multigravity-v1.3.7-beta.3.apk` below (same private release signing key, `versionCode=94`; beta builds auto-track rolling betas in-app and return to Stable automatically).
-> - **iOS (`1.3.7 Build 109`)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.7-beta.3-unsigned.ipa` below.
+> - **Android**: install `Multigravity-v1.3.7-beta.4.apk` below (same private release signing key, `versionCode=95`; beta builds auto-track rolling betas in-app and return to Stable automatically).
+> - **iOS (`1.3.7 Build 110`)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.7-beta.4-unsigned.ipa` below.
 
-### ✨ Highlights New in `v1.3.7-beta.3` (Since `beta.2`)
+### ✨ Highlights New in `v1.3.7-beta.4` (Since `beta.3`)
+
+- **Opt-In Embedded Desktop Workbench for iPad & Android Tablets (Go / iPad / Android Tablet, #173)**:
+  - **Opt-In & Non-Intrusive**: Tablets remain on the native two-pane split layout by default; paired tablet users can toggle into the full Antigravity Desktop Workbench from **Settings → Interface** or the top bar (automatically hidden on phones, unpaired sessions, and Demo Mode);
+  - **Native Loopback Proxy Across Every Transport**: Both apps embed a localhost-only (`127.0.0.1`) HTTP/WebSocket reverse proxy (`DesktopWorkbenchLoopbackProxy`) routing through each app's native transport stack (LAN ↔ Cloud failover, E2EE Relay, Cloudflare Access, Tailscale, and paired Bearer auth) — zero E2EE keys exposed to WebView and zero Service Worker dependency;
+  - **Minimal Escape Hatch & 20-Locale Parity**: Uses `?embed=app` bridge mode with a compact sidebar-footer bar (`Native View` / `App Settings`) and high-contrast collapsed-sidebar fallback pill, automatic `/gateway/rpc-mux` reconnect on foreground resume, and full 20-locale localization verified on both iPad and Android tablet simulators (LAN & public E2EE Relay).
+- **Local-Only Permission Management for Antigravity Desktop & `agy` CLI (Go Gateway, Refs #183)**:
+  - Stopped calling cloud/remote permission RPCs from `/gateway/permissions`; Antigravity Desktop reads local `~/.gemini/config/config.json` and writes live via `JetboxWriteState` (with atomic local fallback), while `agy` CLI atomically updates `<activeCliDataDir>/settings.json` and safely reloads only when idle (returning `restartRequired=true` when busy or externally managed);
+  - Returns clear 20-locale HTTP 501 guidance when upstream conversation-scoped permissions are disabled (never silently mutating global settings) and enforces `MGY_DISABLE_TURBO` on direct `JetboxWriteState` calls.
+- **Container / Bind-Mount / `noexec` Self-Update Detection & Unified iOS Update Dialog (Go / Web / iOS / Android)**:
+  - Detects Docker, Synology, Podman, Kubernetes, LXC, bind-mount, and `noexec` self-update restrictions early with fast-fail diagnostics, and unifies the iOS desktop update confirmation dialog.
+- **Multi-Host Large Title Tap-to-Switch Dropdown (iOS / Android)**: Tapping the top large title when multiple hosts are paired opens the host switcher dropdown with zero delay while preserving the rapid 10-tap easter egg without flicker.
+- **iOS Live Activity Stop Button Contrast Polish (iOS)**: Added a crisp red border and improved tactile contrast on the Live Activity Stop button.
+
+### ✨ Highlights Included from `v1.3.7-beta.3`
 
 - **Native-Grade LaTeX Math Typography Overhaul (Android & iOS)**:
   - **Unified KaTeX Rendering for All Inline Math**: Simple inline formulas such as `$a_{ij} \ge 0$`, `$x_1 + x_2 = c$`, and `$i=1,2,\dots,n$` now render uniformly via offline KaTeX instead of falling back to plain sans-serif Unicode, while keeping currency (`$10`), shell variables (`$HOME`), and inline code spans protected;
@@ -86,7 +114,7 @@
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.3.7-beta.3`
-- **Android**: `1.3.7-beta.3` (`versionCode 94`)
-- **iOS**: `1.3.7` (Build `109`, `MGYReleaseVersion = 1.3.7-beta.3`, iOS 17.0+)
+- **Gateway `mgy`**: `1.3.7-beta.4`
+- **Android**: `1.3.7-beta.4` (`versionCode 95`)
+- **iOS**: `1.3.7` (Build `110`, `MGYReleaseVersion = 1.3.7-beta.4`, iOS 17.0+)
 - **Web / PWA**: Service Worker `v201`
