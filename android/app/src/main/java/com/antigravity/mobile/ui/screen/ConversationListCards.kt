@@ -21,6 +21,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
@@ -1317,90 +1318,92 @@ fun ConversationCard(
                             }
                         }
                     } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.weight(1f, fill = false)
-                        ) {
-                            // Preserve 24dp touch target without inflating the 17dp metadata row height.
-                            Box(
-                                modifier = Modifier
-                                    .layout { measurable, constraints ->
-                                        val hitPx = 24.dp.roundToPx()
-                                        val placeable = measurable.measure(
-                                            constraints.copy(
-                                                minWidth = hitPx,
-                                                maxWidth = hitPx,
-                                                minHeight = hitPx,
-                                                maxHeight = hitPx
-                                            )
-                                        )
-                                        val layoutSize = 17.dp.roundToPx()
-                                        layout(layoutSize, layoutSize) {
-                                            placeable.placeRelative(
-                                                x = (layoutSize - placeable.width) / 2,
-                                                y = (layoutSize - placeable.height) / 2
-                                            )
-                                        }
-                                    }
-                                    .then(
-                                        if (onWorkspaceIconBoundsChanged != null) {
-                                            Modifier.onGloballyPositioned { coords ->
-                                                onWorkspaceIconBoundsChanged(coords.boundsInRoot())
-                                            }
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                                    .then(
-                                        if (onWorkspaceTap != null) {
-                                            Modifier.clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                                onClick = onWorkspaceTap
-                                            )
-                                        } else {
-                                            Modifier
-                                        }
-                                    ),
-                                contentAlignment = Alignment.Center
+                        ConversationCardLeadingMetaLayout {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (conversation.isPureChat) Icons.Default.ChatBubbleOutline else Icons.Default.Folder,
-                                    contentDescription = "工作区".loc,
-                                    tint = colors.textMuted,
-                                    modifier = Modifier.size(13.dp)
+                                // Preserve 24dp touch target without inflating the 17dp metadata row height.
+                                Box(
+                                    modifier = Modifier
+                                        .layout { measurable, constraints ->
+                                            val hitPx = 24.dp.roundToPx()
+                                            val placeable = measurable.measure(
+                                                constraints.copy(
+                                                    minWidth = hitPx,
+                                                    maxWidth = hitPx,
+                                                    minHeight = hitPx,
+                                                    maxHeight = hitPx
+                                                )
+                                            )
+                                            val layoutSize = 17.dp.roundToPx()
+                                            val layoutW = layoutSize.coerceAtMost(constraints.maxWidth)
+                                            layout(layoutW, layoutSize) {
+                                                placeable.placeRelative(
+                                                    x = (layoutW - placeable.width) / 2,
+                                                    y = (layoutSize - placeable.height) / 2
+                                                )
+                                            }
+                                        }
+                                        .then(
+                                            if (onWorkspaceIconBoundsChanged != null) {
+                                                Modifier.onGloballyPositioned { coords ->
+                                                    onWorkspaceIconBoundsChanged(coords.boundsInRoot())
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .then(
+                                            if (onWorkspaceTap != null) {
+                                                Modifier.clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = onWorkspaceTap
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (conversation.isPureChat) Icons.Default.ChatBubbleOutline else Icons.Default.Folder,
+                                        contentDescription = "工作区".loc,
+                                        tint = colors.textMuted,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                Text(
+                                    text = conversation.workspaceName,
+                                    color = colors.textSecondary,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    style = ConversationCardCompactTextStyle,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
+                                if (conversation.isScheduledTask && !conversation.isPureChat) {
+                                    Icon(
+                                        imageVector = Icons.Default.Alarm,
+                                        contentDescription = "定时任务".loc,
+                                        tint = colors.textMuted,
+                                        modifier = Modifier.size(12.5.dp)
+                                    )
+                                }
                             }
-                            Text(
-                                text = conversation.workspaceName,
-                                color = colors.textSecondary,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                style = ConversationCardCompactTextStyle,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (conversation.isScheduledTask && !conversation.isPureChat) {
-                                Icon(
-                                    imageVector = Icons.Default.Alarm,
-                                    contentDescription = "定时任务".loc,
-                                    tint = colors.textMuted,
-                                    modifier = Modifier.size(12.5.dp)
-                                )
+                            conversation.normalizedRemoteControlHost?.let { host ->
+                                RemoteControlHostBadgePill(hostName = host, compact = true)
                             }
-                        }
-                        conversation.normalizedRemoteControlHost?.let { host ->
-                            RemoteControlHostBadgePill(hostName = host, compact = true)
-                        }
-                        val pr = conversation.pullRequest
-                        if (pr != null) {
-                            GitHubPRPillBadge(item = pr, compact = true)
-                        } else if (showConversationBranchBadge) {
-                            conversation.normalizedBranchName?.let { branch ->
-                                ConversationBranchBadgePill(branchName = branch, compact = true)
+                            val pr = conversation.pullRequest
+                            if (pr != null) {
+                                GitHubPRPillBadge(item = pr, compact = true)
+                            } else if (showConversationBranchBadge) {
+                                conversation.normalizedBranchName?.let { branch ->
+                                    ConversationBranchBadgePill(branchName = branch, compact = true)
+                                }
                             }
                         }
                     }
@@ -1452,6 +1455,94 @@ fun ConversationCard(
                         softWrap = false
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Single-line leading metadata layout for conversation cards (`[workspace, optionalHostBadge, optionalBranch/PR]`).
+ * Keeps full natural widths when everything fits, and under narrow tablet/foldable sidebars guarantees
+ * a readable minimum width for the workspace folder + name so badges never collide with the folder icon.
+ */
+@Composable
+private fun ConversationCardLeadingMetaLayout(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Layout(
+        content = content,
+        modifier = modifier
+    ) { measurables, constraints ->
+        if (measurables.isEmpty()) {
+            return@Layout layout(0, 0) {}
+        }
+        val gapPx = 5.dp.roundToPx()
+        val minWorkspacePx = 56.dp.roundToPx()
+        val minBadgePx = 38.dp.roundToPx()
+        val maxW = constraints.maxWidth
+        val childBaseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+
+        if (!constraints.hasBoundedWidth || measurables.size == 1) {
+            val placeables = measurables.map { it.measure(childBaseConstraints) }
+            val totalW = placeables.sumOf { it.width } + gapPx * (placeables.size - 1).coerceAtLeast(0)
+            val totalH = placeables.maxOfOrNull { it.height } ?: 0
+            return@Layout layout(totalW.coerceAtMost(maxW), totalH) {
+                var x = 0
+                for (p in placeables) {
+                    p.placeRelative(x, (totalH - p.height) / 2)
+                    x += p.width + gapPx
+                }
+            }
+        }
+
+        val probeH = if (constraints.hasBoundedHeight) constraints.maxHeight else 48.dp.roundToPx()
+        val naturalWidths = measurables.map { it.maxIntrinsicWidth(probeH).coerceAtLeast(0) }
+        val totalNatural = naturalWidths.sum() + gapPx * (measurables.size - 1)
+
+        val placed = ArrayList<androidx.compose.ui.layout.Placeable>(measurables.size)
+        if (totalNatural <= maxW) {
+            var remaining = maxW
+            for ((idx, m) in measurables.withIndex()) {
+                val cap = remaining.coerceAtLeast(0)
+                val p = m.measure(childBaseConstraints.copy(maxWidth = cap))
+                placed.add(p)
+                remaining = (remaining - p.width - if (idx < measurables.lastIndex) gapPx else 0).coerceAtLeast(0)
+            }
+        } else {
+            val wsFloor = minWorkspacePx.coerceAtMost(maxW)
+            val wsTarget = maxOf(wsFloor, (maxW * 0.46f).toInt())
+            val wsCap = naturalWidths[0].coerceAtMost(wsTarget).coerceAtMost(maxW)
+            val wsPlaceable = measurables[0].measure(childBaseConstraints.copy(maxWidth = wsCap))
+            placed.add(wsPlaceable)
+
+            var remaining = (maxW - wsPlaceable.width).coerceAtLeast(0)
+            val badgeCount = measurables.size - 1
+            for (bIdx in 0 until badgeCount) {
+                val m = measurables[bIdx + 1]
+                val avail = remaining - gapPx
+                if (avail < minBadgePx) break
+                val hasMoreBadges = bIdx < badgeCount - 1
+                val cap = if (hasMoreBadges && avail >= minBadgePx * 2 + gapPx) {
+                    naturalWidths[bIdx + 1].coerceAtMost(((avail - gapPx) * 0.52f).toInt().coerceAtLeast(minBadgePx))
+                } else {
+                    avail
+                }.coerceAtMost(avail)
+                val p = m.measure(childBaseConstraints.copy(maxWidth = cap))
+                if (p.width > 0) {
+                    placed.add(p)
+                    remaining = (remaining - gapPx - p.width).coerceAtLeast(0)
+                }
+            }
+        }
+
+        val totalW = (placed.sumOf { it.width } + gapPx * (placed.size - 1).coerceAtLeast(0)).coerceAtMost(maxW)
+        val totalH = placed.maxOfOrNull { it.height } ?: 0
+        layout(totalW, totalH) {
+            var x = 0
+            for (p in placed) {
+                p.placeRelative(x, (totalH - p.height) / 2)
+                x += p.width + gapPx
             }
         }
     }

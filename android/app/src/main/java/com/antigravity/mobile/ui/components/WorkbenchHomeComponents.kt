@@ -1189,6 +1189,7 @@ fun ConversationBranchBadgePill(
 
     Row(
         modifier = modifier
+            .widthIn(max = if (compact) 128.dp else 172.dp)
             .clip(CircleShape)
             .background(tintBg)
             .padding(
@@ -1211,6 +1212,7 @@ fun ConversationBranchBadgePill(
             fontWeight = FontWeight.Medium,
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
     }

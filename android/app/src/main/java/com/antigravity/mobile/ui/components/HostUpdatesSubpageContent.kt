@@ -1293,13 +1293,23 @@ private fun HostUpdateVersionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(label, fontSize = 14.5.sp, color = colors.textSecondary)
+        Text(
+            text = label,
+            fontSize = 14.5.sp,
+            color = colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp)
+        )
         Text(
             text = value,
             fontSize = 15.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
-            color = valueColor
+            color = valueColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

@@ -753,6 +753,8 @@ private fun CompactStatusPill(text: String, tint: Color) {
         fontWeight = FontWeight.SemiBold,
         color = tint,
         maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(tint.copy(alpha = 0.14f))
@@ -808,13 +810,19 @@ private fun AddGatewayPickerRow(
             fontSize = 13.5.sp,
             fontWeight = if (isHovered) FontWeight.SemiBold else FontWeight.Medium,
             color = colors.accentIndigo,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Text(
             text = if (cameraUnavailable) "链接配对".loc else "扫码配对".loc,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
-            color = colors.textSecondary
+            color = colors.textSecondary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

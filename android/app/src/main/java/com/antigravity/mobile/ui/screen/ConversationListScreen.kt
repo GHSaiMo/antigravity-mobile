@@ -1772,23 +1772,38 @@ fun ConversationListScreen(
                         ) {
                             Text("前往升级".loc, fontWeight = FontWeight.SemiBold)
                         }
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             TextButton(
                                 onClick = {
-                                    com.antigravity.mobile.data.service.GatewayVersionGuard.muteCurrentMismatch(screenContext)
-                                }
+                                    com.antigravity.mobile.data.service.GatewayVersionGuard.snooze24Hours(screenContext)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                             ) {
-                                Text("此版本不再提醒".loc, fontSize = 12.5.sp, color = colors.textMuted)
+                                Text(
+                                    text = "稍后再说（24小时后提醒）".loc,
+                                    fontSize = 13.sp,
+                                    color = colors.textSecondary,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
                             }
                             TextButton(
                                 onClick = {
-                                    com.antigravity.mobile.data.service.GatewayVersionGuard.snooze24Hours(screenContext)
-                                }
+                                    com.antigravity.mobile.data.service.GatewayVersionGuard.muteCurrentMismatch(screenContext)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Text("稍后再说（24小时后提醒）".loc, fontSize = 12.5.sp, color = colors.textSecondary)
+                                Text(
+                                    text = "此版本不再提醒".loc,
+                                    fontSize = 12.5.sp,
+                                    color = colors.textMuted,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
                             }
                         }
                     }
