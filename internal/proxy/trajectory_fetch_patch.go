@@ -1010,6 +1010,23 @@ func (p *Proxy) FetchRawCascadeSummariesWithMaxAge(maxAge time.Duration) (map[st
 	return snap.Summaries, snap.RunningSubagents, nil
 }
 
+// isRemoteControlMirrorSummary reports whether a trajectory summary represents a cached
+// peer-device mirror from Antigravity Remote Control rather than a conversation owned by
+// this host (or a cloud sandbox). Watcher must ignore such mirrors so peer machines running
+// their own Multigravity gateway do not trigger duplicate notifications.
+func isRemoteControlMirrorSummary(s map[string]interface{}) bool {
+	if s == nil {
+		return false
+	}
+	if v, ok := s["offlineRemoteControlCache"].(bool); ok && v {
+		return true
+	}
+	if v, ok := s["offline_remote_control_cache"].(bool); ok && v {
+		return true
+	}
+	return false
+}
+
 // FetchWatcherCascadeSnapshot queries GetAllCascadeTrajectories (reusing recent snapshots up to maxAge),
 // filters internal subagent/side-question entries, and computes active subagent and Swarm states for Watcher.
 func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time) (*WatcherCascadeSnapshot, error) {
@@ -1035,6 +1052,9 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 	summaries := make(map[string]map[string]interface{}, len(parsedEntries))
 	needHierarchy := make(map[string]map[string]interface{})
 	for id, cs := range parsedEntries {
+		if isRemoteControlMirrorSummary(cs.data) {
+			continue
+		}
 		summaries[id] = cs.data
 		if cs.parentID == "" {
 			needHierarchy[id] = shallowCopySummaryMap(cs.data)

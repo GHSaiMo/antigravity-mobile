@@ -29,10 +29,14 @@ const (
 
 var (
 	summariesBurstIdleDelay = newAtomicDuration(120 * time.Millisecond)
-	remoteSummaryBackends   = []string{
+	// remoteSummaryBackends lists cloud conversation backends subscribed alongside BACKEND_TYPE_LOCAL.
+	// BACKEND_TYPE_REMOTE_CONTROL is deliberately excluded: it mirrors conversations executing on
+	// peer machines under the same Google account (Antigravity Remote Control). Multigravity monitors
+	// each machine via its own gateway; merging peer Remote Control streams causes peer hosts to emit
+	// duplicate notifications, false anti-sleep locks, and cross-host list pollution.
+	remoteSummaryBackends = []string{
 		backendTypeRemoteAICode,
 		backendTypeRemoteEnterprise,
-		backendTypeRemoteControl,
 	}
 	remoteCloudAvailableIdleDelay   = newAtomicDuration(250 * time.Millisecond)
 	remoteProbePreconditionMaxDelay = newAtomicDuration(60 * time.Second)

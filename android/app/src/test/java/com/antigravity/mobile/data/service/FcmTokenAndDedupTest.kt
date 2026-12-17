@@ -117,4 +117,69 @@ class FcmTokenAndDedupTest {
         assertTrue(NotificationAlertDedup.shouldPost(null, "gw_1", "quota", null, base))
         assertTrue(NotificationAlertDedup.shouldPost("", "gw_1", "quota", null, base + 100L))
     }
+
+    @Test
+    fun dedupSuppressesSameCascadeAcrossDifferentGateways() {
+        val base = 1_800_300_000_000L
+
+        // Host B (Windows) pushes completion for a shared/mirrored cascadeId
+        assertTrue(
+            NotificationAlertDedup.shouldPost(
+                cascadeId = "51a44af8-e7dd-417a-a261-3e53c37c7219",
+                gatewayId = "gw_windows",
+                bucket = "complete",
+                stepIndex = null,
+                nowMs = base
+            )
+        )
+
+        // Peer A (Mac) pushes completion for the exact same cascadeId 600ms later -> suppressed
+        assertFalse(
+            NotificationAlertDedup.shouldPost(
+                cascadeId = "51a44af8-e7dd-417a-a261-3e53c37c7219",
+                gatewayId = "gw_macmini",
+                bucket = "complete",
+                stepIndex = null,
+                nowMs = base + 600L
+            )
+        )
+
+        // Same cascade action step across different gateways -> suppressed
+        assertTrue(
+            NotificationAlertDedup.shouldPost(
+                cascadeId = "51a44af8-e7dd-417a-a261-3e53c37c7219",
+                gatewayId = "gw_windows",
+                bucket = "action",
+                stepIndex = 2,
+                nowMs = base + 1_000L
+            )
+        )
+        assertFalse(
+            NotificationAlertDedup.shouldPost(
+                cascadeId = "51a44af8-e7dd-417a-a261-3e53c37c7219",
+                gatewayId = "gw_macmini",
+                bucket = "action",
+                stepIndex = 2,
+                nowMs = base + 1_500L
+            )
+        )
+
+        // Distinct cascadeId on peer A -> still allowed
+        assertTrue(
+            NotificationAlertDedup.shouldPost(
+                cascadeId = "99999999-e7dd-417a-a261-3e53c37c7219",
+                gatewayId = "gw_macmini",
+                bucket = "complete",
+                stepIndex = null,
+                nowMs = base + 1_600L
+            )
+        )
+
+        // Posted notification IDs are tracked and consumed per cascadeId for cross-gateway dismissal
+        NotificationAlertDedup.recordPostedNotifId("51a44af8-e7dd-417a-a261-3e53c37c7219", 101)
+        NotificationAlertDedup.recordPostedNotifId("51a44af8-e7dd-417a-a261-3e53c37c7219", 202)
+        val consumed = NotificationAlertDedup.consumePostedNotifIds("51a44af8-e7dd-417a-a261-3e53c37c7219")
+        assertTrue(consumed.contains(101) && consumed.contains(202))
+        assertTrue(NotificationAlertDedup.consumePostedNotifIds("51a44af8-e7dd-417a-a261-3e53c37c7219").isEmpty())
+    }
 }

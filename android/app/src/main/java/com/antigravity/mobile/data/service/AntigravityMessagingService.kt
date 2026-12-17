@@ -249,6 +249,9 @@ class AntigravityMessagingService : FirebaseMessagingService() {
 
         try {
             NotificationManagerCompat.from(applicationContext).notify(notifId, builder.build())
+            if (!cascadeId.isNullOrBlank()) {
+                NotificationAlertDedup.recordPostedNotifId(cascadeId, notifId)
+            }
         } catch (e: SecurityException) {
             Log.w("FCM", "Cannot post notification: permission not granted: ${e.message}")
         }
@@ -386,6 +389,7 @@ class AntigravityMessagingService : FirebaseMessagingService() {
             if (!gatewayId.isNullOrBlank()) {
                 ids.add(alertNotificationIdForCascade(cid, gatewayId))
             }
+            ids.addAll(NotificationAlertDedup.consumePostedNotifIds(cid))
             ids.forEach { id ->
                 try {
                     nm.cancel(id)

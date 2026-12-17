@@ -1459,6 +1459,9 @@ class LiveActivityNotificationManager(
 
         try {
             NotificationManagerCompat.from(context).notify(alertNotifId, alertBuilder.build())
+            if (!cascadeId.isNullOrBlank()) {
+                NotificationAlertDedup.recordPostedNotifId(cascadeId, alertNotifId)
+            }
         } catch (_: SecurityException) {}
     }
 

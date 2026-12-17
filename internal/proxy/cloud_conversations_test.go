@@ -1366,3 +1366,116 @@ func TestCloudBackendRecoversFromStreamFailedPreconditionWithoutPermanentLockout
 		t.Fatalf("expected >=3 stream attempts through both failed_precondition errors, got %d", got)
 	}
 }
+
+func TestRemoteControlBackendIsNotSubscribedAndOfflineMirrorFilteredFromWatcher(t *testing.T) {
+	var rcListCalls int32
+	var rcStreamCalls int32
+	doneCh := make(chan struct{})
+	t.Cleanup(func() { close(doneCh) })
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/ListProjects"):
+			var req struct {
+				Backend string `json:"backend"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req.Backend == backendTypeRemoteControl {
+				atomic.AddInt32(&rcListCalls, 1)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"projectIds":["peer-proj-1"]}`))
+				return
+			}
+			w.WriteHeader(http.StatusNotImplemented)
+			_, _ = w.Write([]byte(`{"code":"unimplemented","message":"unimplemented"}`))
+
+		case strings.HasSuffix(r.URL.Path, "/JetboxSubscribeToSummaries"):
+			var req struct {
+				Backend string `json:"backend"`
+			}
+			_ = json.Unmarshal(readConnectRequestBody(r), &req)
+			flusher, _ := w.(http.Flusher)
+			if req.Backend == backendTypeRemoteControl {
+				atomic.AddInt32(&rcStreamCalls, 1)
+				w.Header().Set("Content-Type", "application/connect+json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(encodeConnectEnvelope([]byte(`{"updates":{"peer-cas-1":{"summary":"Peer Task","status":"CASCADE_RUN_STATUS_IDLE","stepCount":138}}}`)))
+				if flusher != nil {
+					flusher.Flush()
+				}
+				return
+			}
+			w.Header().Set("Content-Type", "application/connect+json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(encodeConnectEnvelope([]byte(`{"updates":{"local-cas-1":{"summary":"Local Task","status":"CASCADE_RUN_STATUS_IDLE","stepCount":12},"offline-rc-1":{"summary":"Cached Peer Task","status":"CASCADE_RUN_STATUS_IDLE","stepCount":138,"offlineRemoteControlCache":true}}}`)))
+			if flusher != nil {
+				flusher.Flush()
+			}
+			select {
+			case <-r.Context().Done():
+			case <-doneCh:
+			}
+
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{"local-cas-1":{"summary":"Local Task","status":"CASCADE_RUN_STATUS_IDLE","stepCount":12},"offline-rc-1":{"summary":"Cached Peer Task","status":"CASCADE_RUN_STATUS_IDLE","stepCount":138,"offlineRemoteControlCache":true}}}`))
+
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, portStr, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+
+	p := &Proxy{
+		shortClient:  srv.Client(),
+		mediumClient: srv.Client(),
+		streamClient: func() *http.Client {
+			cp := *srv.Client()
+			cp.Timeout = 0
+			return &cp
+		}(),
+		activePort:  port,
+		activeToken: "tok",
+	}
+	t.Cleanup(p.Shutdown)
+
+	p.summariesHub.EnsureStarted(p, port)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		snap, ok := p.summariesHub.SnapshotEntries(port)
+		if ok && snap["local-cas-1"] != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for local summary hub ready")
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	// Give remote coordinator a brief moment to ensure BACKEND_TYPE_REMOTE_CONTROL is never probed.
+	time.Sleep(80 * time.Millisecond)
+
+	if got := atomic.LoadInt32(&rcListCalls); got != 0 {
+		t.Fatalf("expected 0 ListProjects probes for BACKEND_TYPE_REMOTE_CONTROL, got %d", got)
+	}
+	if got := atomic.LoadInt32(&rcStreamCalls); got != 0 {
+		t.Fatalf("expected 0 JetboxSubscribeToSummaries streams for BACKEND_TYPE_REMOTE_CONTROL, got %d", got)
+	}
+
+	wSnap, err := p.FetchWatcherCascadeSnapshot(0, time.Now())
+	if err != nil {
+		t.Fatalf("FetchWatcherCascadeSnapshot failed: %v", err)
+	}
+	if _, ok := wSnap.Summaries["local-cas-1"]; !ok {
+		t.Fatalf("expected local-cas-1 in watcher snapshot")
+	}
+	if _, leaked := wSnap.Summaries["offline-rc-1"]; leaked {
+		t.Fatalf("expected offlineRemoteControlCache mirror offline-rc-1 to be excluded from watcher snapshot")
+	}
+	if _, leaked := wSnap.Summaries["peer-cas-1"]; leaked {
+		t.Fatalf("expected peer-cas-1 from BACKEND_TYPE_REMOTE_CONTROL to never enter watcher snapshot")
+	}
+}
