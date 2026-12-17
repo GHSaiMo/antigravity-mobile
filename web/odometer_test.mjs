@@ -84,13 +84,13 @@ function loadCockpitContext({ reducedMotion = false } = {}) {
     matches: q.includes("reduce") ? reducedMotion : !reducedMotion
   });
 
-  const src = fs.readFileSync(path.join(__dirname, "js", "cockpit.js"), "utf8");
+  const src = readBundledAsset(path.join(__dirname, "js", "cockpit.js"));
   vm.runInNewContext(src, sandbox, { filename: "web/js/cockpit.js" });
   return sandbox;
 }
 
 test("Token History refresh cooldown is 15 seconds on Web", () => {
-  const src = fs.readFileSync(path.join(__dirname, "js", "cockpit.js"), "utf8");
+  const src = readBundledAsset(path.join(__dirname, "js", "cockpit.js"));
   assert.match(src, /TOKEN_HISTORY_REFRESH_INTERVAL_MS\s*=\s*15\s*\*\s*1000/);
 });
 

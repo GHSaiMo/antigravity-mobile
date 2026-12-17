@@ -36,12 +36,13 @@ type bundledAssetSpec struct {
 // extra HTTP requests and unchanged SW/HTML references) to their modular fragment
 // directories, concatenated in ASCII lexicographical order byte-for-byte.
 var bundledAssets = map[string]bundledAssetSpec{
-	"style.css":    {dir: "css", ext: ".css"},
-	"js/chat.js":   {dir: "js/chat", ext: ".js"},
-	"js/nav.js":    {dir: "js/nav", ext: ".js"},
-	"js/media.js":  {dir: "js/media", ext: ".js"},
-	"js/init.js":   {dir: "js/init", ext: ".js"},
-	"js/phase3.js": {dir: "js/phase3", ext: ".js"},
+	"style.css":     {dir: "css", ext: ".css"},
+	"js/chat.js":    {dir: "js/chat", ext: ".js"},
+	"js/nav.js":     {dir: "js/nav", ext: ".js"},
+	"js/media.js":   {dir: "js/media", ext: ".js"},
+	"js/init.js":    {dir: "js/init", ext: ".js"},
+	"js/phase3.js":  {dir: "js/phase3", ext: ".js"},
+	"js/cockpit.js": {dir: "js/cockpit", ext: ".js"},
 }
 
 func readEmbeddedAsset(assetPath string) ([]byte, error) {

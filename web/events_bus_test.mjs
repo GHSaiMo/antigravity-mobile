@@ -11,7 +11,7 @@ const eventsBusSrc = fs.readFileSync(path.join(__dirname, "js/shared/events_bus.
 const browserAlertsSrc = fs.readFileSync(path.join(__dirname, "js/shared/browser_alerts.js"), "utf8");
 const phase4Src = fs.readFileSync(path.join(__dirname, "js/phase4.js"), "utf8");
 const initSrc = readBundledAsset(path.join(__dirname, "js/init.js"));
-const cockpitSrc = fs.readFileSync(path.join(__dirname, "js/cockpit.js"), "utf8");
+const cockpitSrc = readBundledAsset(path.join(__dirname, "js/cockpit.js"));
 
 function loadEventsBusFactory() {
   const sandbox = {

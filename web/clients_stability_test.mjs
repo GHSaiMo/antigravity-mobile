@@ -2741,7 +2741,7 @@ test("Issue #128: browser subagent screenshot uses /api/v1/files/raw instead of 
 
 test("Quota status bar sits above sticky workbench/filter chrome and supports long-press/contextmenu quick toggles", () => {
   const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  const cockpitSrc = fs.readFileSync(path.join(__dirname, "js", "cockpit.js"), "utf8");
+  const cockpitSrc = readBundledAsset(path.join(__dirname, "js", "cockpit.js"));
   const initSrc = readBundledAsset(path.join(__dirname, "js", "init.js"));
   const navSrc = readBundledAsset(path.join(__dirname, "js", "nav.js"));
 
@@ -2840,7 +2840,7 @@ test("Desktop-synced message delivery strategy: hides merge-queue toggle when im
 test("Cloud conversations availability refresh: TTL retry, disconnected no-lockout, openNewSheet force refresh, and account switch refresh", async () => {
   const coreSrc = fs.readFileSync(path.join(__dirname, "js", "core.js"), "utf8");
   const actionsSrc = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
-  const cockpitSrc = fs.readFileSync(path.join(__dirname, "js", "cockpit.js"), "utf8");
+  const cockpitSrc = readBundledAsset(path.join(__dirname, "js", "cockpit.js"));
 
   // 1. Static guards: openNewSheet refreshes compat in parallel & re-renders on flip; account switch refreshes compat
   assert.match(actionsSrc, /refreshGatewayCompat\(true\)/);
