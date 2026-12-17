@@ -996,12 +996,12 @@ dialog::backdrop {
   padding: 1px 6px;
   border-radius: 999px;
   margin-inline-start: 2px;
-  max-width: 116px;
+  max-width: 132px;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   vertical-align: middle;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   background: var(--ios-fill);
   color: var(--ios-secondary-label);
 }

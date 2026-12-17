@@ -1037,8 +1037,9 @@ html[data-theme="dark"] .quota-vault-modal-btn.primary {
 
 .metric-box-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 6px;
 }
 
 .metric-box-title {
@@ -1060,6 +1061,7 @@ html[data-theme="dark"] .quota-vault-modal-btn.primary {
 .metric-box-value {
   font-size: 12px;
   font-weight: 700;
+  flex-shrink: 0;
   font-family: -apple-system-monospaced, "SF Pro Rounded", ui-monospace, monospace;
 }
 
@@ -1077,6 +1079,7 @@ html[data-theme="dark"] .quota-vault-modal-btn.primary {
 
 .metric-mini-track {
   height: 3px;
+  margin-top: auto;
   background: rgba(255, 255, 255, 0.1);
   border-radius: 1.5px;
   overflow: hidden;

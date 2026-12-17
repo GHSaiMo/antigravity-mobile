@@ -795,20 +795,22 @@ html[lang="ko"] {
 
 .conv-card-bottom {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 5px 8px;
   font-size: 12px;
   color: var(--ios-secondary-label);
 }
 
 .conv-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 4px 5px;
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
+  max-width: 100%;
 }
 
 .conv-meta .ws-name {
@@ -820,7 +822,7 @@ html[lang="ko"] {
   text-overflow: ellipsis;
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 180px;
+  max-width: 170px;
 }
 
 .conv-meta svg {
@@ -847,6 +849,7 @@ html[lang="ko"] {
   gap: 4px;
   white-space: nowrap;
   flex-shrink: 0;
+  margin-inline-start: auto;
   color: var(--ios-secondary-label);
   font-size: 12px;
 }

@@ -584,7 +584,7 @@
   flex: 0 1 auto;
   width: auto;
   min-width: 0;
-  max-width: 58%;
+  max-width: 68%;
   padding: 6px 8px;
   border: none;
   border-radius: 8px;
@@ -982,6 +982,24 @@
   background: transparent;
 }
 
+.ios-search-bar::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  right: -16px;
+  top: -22px;
+  bottom: calc(-14px - var(--safe-bottom));
+  z-index: -1;
+  background: linear-gradient(
+    to top,
+    var(--ios-bg) 0%,
+    var(--ios-bg) 56%,
+    color-mix(in srgb, var(--ios-bg) 82%, transparent) 78%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
 .search-capsule {
   height: 50px;
   padding: 0 18px;
@@ -1042,13 +1060,13 @@
 .chat-bottom-stack::before {
   content: "";
   position: absolute;
-  inset: -22px 0 0 0;
+  inset: -28px 0 0 0;
   z-index: -1;
   background: linear-gradient(
     to top,
     var(--ios-bg) 0%,
-    color-mix(in srgb, var(--ios-bg) 92%, transparent) 48%,
-    color-mix(in srgb, var(--ios-bg) 52%, transparent) 78%,
+    var(--ios-bg) 70%,
+    color-mix(in srgb, var(--ios-bg) 86%, transparent) 84%,
     transparent 100%
   );
   pointer-events: none;
@@ -1700,7 +1718,7 @@
   text-align-last: right;
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 56%;
+  max-width: 66%;
   overflow: hidden;
   text-overflow: ellipsis;
   outline: none;
