@@ -216,7 +216,7 @@ internal fun ConversationListContent(
     largeTitleAlphaProvider: () -> Float,
     largeTitleDragOffsetX: Float = 0f,
     topPadding: Dp,
-    onEasterEggTap: () -> Unit,
+    onLargeTitleTap: () -> Unit,
     gatewayPickerState: GatewaySlidePickerState,
     largeTitleBoundsProvider: () -> Rect,
     onLargeTitleBoundsChanged: (Rect) -> Unit,
@@ -431,7 +431,7 @@ internal fun ConversationListContent(
                             canHorizontalSwipe = { gatewayProfilesProvider().size > 1 },
                             onHorizontalDragOffsetChanged = onLargeTitleHorizontalDragOffsetChanged,
                             onHorizontalSwipe = onHorizontalCycleGateway,
-                            onShortTap = onEasterEggTap,
+                            onShortTap = onLargeTitleTap,
                             onLongPressOpened = onHeroLongPressOpened,
                             onSelectProfile = onSelectGatewayProfile,
                             onAddGateway = onAddGateway

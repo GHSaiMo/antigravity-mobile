@@ -601,8 +601,8 @@ struct NavigationBarTapHelper: UIViewRepresentable {
     let scrollToTopAnimatedToken: Int
     let scrollToBottomToken: Int
     let onTap: () -> Void
-    let canOpenCollapsedDropdown: () -> Bool
-    let onCollapsedTitleTap: (CGRect, CGSize, CGRect) -> Void
+    let canOpenTitleDropdown: () -> Bool
+    let onTitleTap: (CGRect, CGSize, CGRect) -> Void
     let canBeginLongPress: () -> Bool
     let onLongPressBegan: (CGRect, CGSize, CGRect, Bool) -> Void
     let onLongPressChanged: (CGPoint) -> Void
@@ -616,8 +616,8 @@ struct NavigationBarTapHelper: UIViewRepresentable {
         Coordinator(
             expectedLargeTitle: expectedLargeTitle,
             onTap: onTap,
-            canOpenCollapsedDropdown: canOpenCollapsedDropdown,
-            onCollapsedTitleTap: onCollapsedTitleTap,
+            canOpenTitleDropdown: canOpenTitleDropdown,
+            onTitleTap: onTitleTap,
             canBeginLongPress: canBeginLongPress,
             onLongPressBegan: onLongPressBegan,
             onLongPressChanged: onLongPressChanged,
@@ -643,8 +643,8 @@ struct NavigationBarTapHelper: UIViewRepresentable {
     func updateUIView(_ uiView: NavigationBarHookView, context: Context) {
         context.coordinator.expectedLargeTitle = expectedLargeTitle
         context.coordinator.onTap = onTap
-        context.coordinator.canOpenCollapsedDropdown = canOpenCollapsedDropdown
-        context.coordinator.onCollapsedTitleTap = onCollapsedTitleTap
+        context.coordinator.canOpenTitleDropdown = canOpenTitleDropdown
+        context.coordinator.onTitleTap = onTitleTap
         context.coordinator.canBeginLongPress = canBeginLongPress
         context.coordinator.onLongPressBegan = onLongPressBegan
         context.coordinator.onLongPressChanged = onLongPressChanged
@@ -666,8 +666,8 @@ struct NavigationBarTapHelper: UIViewRepresentable {
 
         var expectedLargeTitle: String
         var onTap: () -> Void
-        var canOpenCollapsedDropdown: () -> Bool
-        var onCollapsedTitleTap: (CGRect, CGSize, CGRect) -> Void
+        var canOpenTitleDropdown: () -> Bool
+        var onTitleTap: (CGRect, CGSize, CGRect) -> Void
         var canBeginLongPress: () -> Bool
         var onLongPressBegan: (CGRect, CGSize, CGRect, Bool) -> Void
         var onLongPressChanged: (CGPoint) -> Void
@@ -683,8 +683,8 @@ struct NavigationBarTapHelper: UIViewRepresentable {
         init(
             expectedLargeTitle: String,
             onTap: @escaping () -> Void,
-            canOpenCollapsedDropdown: @escaping () -> Bool,
-            onCollapsedTitleTap: @escaping (CGRect, CGSize, CGRect) -> Void,
+            canOpenTitleDropdown: @escaping () -> Bool,
+            onTitleTap: @escaping (CGRect, CGSize, CGRect) -> Void,
             canBeginLongPress: @escaping () -> Bool,
             onLongPressBegan: @escaping (CGRect, CGSize, CGRect, Bool) -> Void,
             onLongPressChanged: @escaping (CGPoint) -> Void,
@@ -696,8 +696,8 @@ struct NavigationBarTapHelper: UIViewRepresentable {
         ) {
             self.expectedLargeTitle = expectedLargeTitle
             self.onTap = onTap
-            self.canOpenCollapsedDropdown = canOpenCollapsedDropdown
-            self.onCollapsedTitleTap = onCollapsedTitleTap
+            self.canOpenTitleDropdown = canOpenTitleDropdown
+            self.onTitleTap = onTitleTap
             self.canBeginLongPress = canBeginLongPress
             self.onLongPressBegan = onLongPressBegan
             self.onLongPressChanged = onLongPressChanged
@@ -729,12 +729,12 @@ struct NavigationBarTapHelper: UIViewRepresentable {
             let point = gesture.location(in: navBar)
             guard let hit = titleHitTarget(for: point, in: navBar) else { return }
 
-            if hit.isCollapsedInline && canOpenCollapsedDropdown() {
+            if canOpenTitleDropdown() {
                 let window = navBar.window
                 let windowSize = window?.bounds.size ?? navBar.bounds.size
                 let anchorInWindow = navBar.convert(hit.rect, to: window)
                 let navBarFrameInWindow = navBar.convert(navBar.bounds, to: window)
-                onCollapsedTitleTap(anchorInWindow, windowSize, navBarFrameInWindow)
+                onTitleTap(anchorInWindow, windowSize, navBarFrameInWindow)
             } else {
                 onTap()
             }

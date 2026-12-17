@@ -339,7 +339,13 @@ fun ConversationListScreen(
         }
     }
 
+    val resetEasterEggTapStreak: () -> Unit = {
+        easterEggTapCount = 0
+        lastEasterEggTapTime = 0L
+    }
+
     val handleSelectGatewayProfile: (GatewayProfile) -> Unit = { profile ->
+        resetEasterEggTapStreak()
         val convs = (uiState as? ConversationListUiState.Success)?.conversations
         GatewaySwitcher.switchTo(
             profileId = profile.id,
@@ -349,6 +355,7 @@ fun ConversationListScreen(
     }
 
     val handleHorizontalCycleGateway: (Int) -> Unit = { step ->
+        resetEasterEggTapStreak()
         swipedConversationId = null
         val convs = (uiState as? ConversationListUiState.Success)?.conversations
         GatewaySwitcher.cycle(
@@ -358,7 +365,7 @@ fun ConversationListScreen(
         )
     }
 
-    val handleHeroLongPressOpened: () -> Unit = {
+    val refreshGatewaySummariesForPicker: () -> Unit = {
         swipedConversationId = null
         val convs = (uiState as? ConversationListUiState.Success)?.conversations
         if (convs != null) {
@@ -367,23 +374,95 @@ fun ConversationListScreen(
         gwStore?.refreshInactiveSummaries(force = false, minIntervalMs = 8_000L)
     }
 
+    val handleHeroLongPressOpened: () -> Unit = {
+        resetEasterEggTapStreak()
+        refreshGatewaySummariesForPicker()
+    }
+
+    val handleGatewayPickerScrimDismiss: (Boolean) -> Unit = { hitAnchor ->
+        if (!hitAnchor || showEasterEgg) {
+            resetEasterEggTapStreak()
+        } else {
+            val now = System.currentTimeMillis()
+            if (easterEggTapCount >= 1 && now - lastEasterEggTapTime <= 550L) {
+                easterEggTapCount++
+                lastEasterEggTapTime = now
+                if (easterEggTapCount >= 10) {
+                    resetEasterEggTapStreak()
+                    haptic.success()
+                    showEasterEgg = true
+                } else {
+                    haptic.light()
+                }
+            } else {
+                resetEasterEggTapStreak()
+            }
+        }
+    }
+
+    val handleMultiHostTitleTap: (Rect, Boolean) -> Unit = { anchor, centered ->
+        if (gatewayPickerState.isPresented) {
+            gatewayPickerState.dismiss()
+            handleGatewayPickerScrimDismiss(true)
+        } else {
+            var suppressedForRapidStreak = false
+            if (!showEasterEgg) {
+                val now = System.currentTimeMillis()
+                val elapsed = now - lastEasterEggTapTime
+                val inRapidStreak = (easterEggTapCount == 2 && elapsed <= 550L) ||
+                    (easterEggTapCount >= 3 && elapsed <= 1500L)
+                if (inRapidStreak) {
+                    suppressedForRapidStreak = true
+                    easterEggTapCount++
+                    lastEasterEggTapTime = now
+                    if (easterEggTapCount >= 10) {
+                        resetEasterEggTapStreak()
+                        haptic.success()
+                        showEasterEgg = true
+                    } else {
+                        haptic.light()
+                    }
+                } else {
+                    easterEggTapCount = 1
+                    lastEasterEggTapTime = now
+                }
+            }
+            if (!suppressedForRapidStreak) {
+                haptic.light()
+                refreshGatewaySummariesForPicker()
+                gatewayPickerState.openInteractive(anchor, centered = centered)
+            }
+        }
+    }
+
     val density = LocalDensity.current
     val handleCollapsedTitleTap: () -> Unit = {
-        if (hasMultipleGateways && viewModel.prefs.isPaired()) {
-            if (gatewayPickerState.isPresented) {
-                gatewayPickerState.dismiss()
+        if (hasMultipleGateways && !isDemoMode && viewModel.prefs.isPaired()) {
+            val anchor = if (inlineTitleBounds != Rect.Zero) {
+                inlineTitleBounds
             } else {
-                haptic.light()
-                handleHeroLongPressOpened()
-                val anchor = if (inlineTitleBounds != Rect.Zero) {
-                    inlineTitleBounds
-                } else {
-                    val cx = gatewayPickerState.containerSize.width / 2f
-                    val topPx = with(density) { 52.dp.toPx() }
-                    Rect(cx - 80f, topPx - 32f, cx + 80f, topPx)
-                }
-                gatewayPickerState.openInteractive(anchor, centered = true)
+                val cx = gatewayPickerState.containerSize.width / 2f
+                val topPx = with(density) { 52.dp.toPx() }
+                Rect(cx - 80f, topPx - 32f, cx + 80f, topPx)
             }
+            handleMultiHostTitleTap(anchor, true)
+        } else {
+            handleEasterEggTap()
+        }
+    }
+
+    val handleLargeTitleTap: () -> Unit = {
+        if (hasMultipleGateways && !isDemoMode && viewModel.prefs.isPaired()) {
+            val anchor = if (largeTitleBounds != Rect.Zero) {
+                largeTitleBounds
+            } else {
+                val leftPx = with(density) { 16.dp.toPx() }
+                val topPx = with(density) { 104.dp.toPx() }
+                val widthPx = with(density) { 220.dp.toPx() }
+                val heightPx = with(density) { 42.dp.toPx() }
+                Rect(leftPx, topPx, leftPx + widthPx, topPx + heightPx)
+            }
+            handleMultiHostTitleTap(anchor, false)
         } else {
             handleEasterEggTap()
         }
@@ -961,7 +1040,7 @@ fun ConversationListScreen(
                             largeTitleAlphaProvider = largeTitleAlphaProvider,
                             largeTitleDragOffsetX = animatedLargeDragX,
                             topPadding = topBarHeight,
-                            onEasterEggTap = handleEasterEggTap,
+                            onLargeTitleTap = handleLargeTitleTap,
                             gatewayPickerState = gatewayPickerState,
                             largeTitleBoundsProvider = { largeTitleBounds },
                             onLargeTitleBoundsChanged = { largeTitleBounds = it },
@@ -1329,14 +1408,20 @@ fun ConversationListScreen(
             activeProfileId = activeGatewayId,
             summaries = gatewaySummaries,
             onSelectProfile = handleSelectGatewayProfile,
-            onAddGateway = onAddGateway,
+            onAddGateway = {
+                resetEasterEggTapStreak()
+                onAddGateway()
+            },
             onRenameProfile = { profile ->
+                resetEasterEggTapStreak()
                 renamingGateway = profile
                 renameGatewayText = profile.resolvedDisplayName
             },
             onRemoveProfile = { profile ->
+                resetEasterEggTapStreak()
                 removingGateway = profile
-            }
+            },
+            onScrimDismiss = handleGatewayPickerScrimDismiss
         )
 
         // 4. Subtle 1.5s switch toast banner at top

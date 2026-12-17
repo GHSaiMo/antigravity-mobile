@@ -215,6 +215,7 @@ public struct GatewaySlidePickerOverlay: View {
     let onAddGateway: () -> Void
     let onRenameProfile: (GatewayProfile) -> Void
     let onRemoveProfile: (GatewayProfile) -> Void
+    var onScrimDismiss: ((Bool) -> Void)? = nil
 
     private var store: GatewayProfileStore { GatewayProfileStore.shared }
 
@@ -228,8 +229,11 @@ public struct GatewaySlidePickerOverlay: View {
                     .opacity(state.isInteractiveTapMode ? 0.10 : 0.04)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
-                    .onTapGesture {
+                    .onTapGesture(coordinateSpace: .global) { location in
+                        let hitAnchor = state.anchorRect != .zero
+                            && state.anchorRect.insetBy(dx: -24, dy: -16).contains(location)
                         state.dismiss()
+                        onScrimDismiss?(hitAnchor)
                     }
 
                 popoverCard(profiles: profiles, size: rect.size)
@@ -246,6 +250,7 @@ public struct GatewaySlidePickerOverlay: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .ignoresSafeArea()
+            .allowsHitTesting(state.isPresented)
             .zIndex(550)
         }
     }

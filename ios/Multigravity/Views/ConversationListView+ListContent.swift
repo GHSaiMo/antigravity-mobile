@@ -234,18 +234,12 @@ extension ConversationListView {
             gatewayPickerState: gatewayPickerState,
             onTap: { anchorRectInWindow, windowSize in
                 if shouldUseCollapsedHostHeader {
-                    if gatewayPickerState.isPresented {
-                        gatewayPickerState.dismiss()
-                        return
-                    }
-                    GatewayProfileStore.shared.updateActiveSummary(from: viewModel.conversations)
                     let columnRect: CGRect? = usesSplitLayout
                         ? CGRect(x: 0, y: 0, width: splitColumnMetrics.sidebarWidth, height: windowSize.height)
                         : nil
-                    gatewayPickerState.openInteractive(
+                    handleMultiHostTitleTap(
                         anchorRect: anchorRectInWindow,
                         containerSize: windowSize,
-                        centered: true,
                         columnRect: columnRect
                     )
                 } else {
@@ -256,6 +250,7 @@ extension ConversationListView {
                 AppSettings.shared.isPaired && !AppSettings.shared.isDemoMode
             },
             onLongPressBegan: { anchorRectInWindow, windowSize in
+                resetEasterEggTapStreak()
                 gatewayPickerState.containerSize = windowSize
                 GatewayProfileStore.shared.updateActiveSummary(from: viewModel.conversations)
                 let columnRect: CGRect? = usesSplitLayout
@@ -298,6 +293,7 @@ extension ConversationListView {
                     && !gatewayPickerState.isPresented
             },
             onHorizontalSwipe: { step in
+                resetEasterEggTapStreak()
                 UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
                 _ = GatewaySwitcher.shared.cycle(
                     step: step,

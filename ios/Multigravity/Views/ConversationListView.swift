@@ -170,6 +170,83 @@ public struct ConversationListView: View {
             }
         }
     }
+
+    func resetEasterEggTapStreak() {
+        easterEggTapCount = 0
+        lastEasterEggTapTime = .distantPast
+    }
+
+    /// Multi-host title tap coexistence:
+    /// - Tap 1 opens the host dropdown immediately (zero delay).
+    /// - Tap 2 on the title area within 0.55s dismisses the dropdown and counts toward the streak.
+    /// - Rapid taps 3..9 suppress re-opening (no flicker) and emit light haptics; tap 10 opens the easter egg.
+    func handleMultiHostTitleTap(
+        anchorRect: CGRect,
+        containerSize: CGSize,
+        columnRect: CGRect?
+    ) {
+        if gatewayPickerState.isPresented {
+            gatewayPickerState.dismiss()
+            handleGatewayPickerScrimDismiss(hitAnchor: true)
+            return
+        }
+
+        if !showEasterEgg {
+            let now = Date()
+            let elapsed = now.timeIntervalSince(lastEasterEggTapTime)
+            let inRapidStreak = (easterEggTapCount == 2 && elapsed <= 0.55)
+                || (easterEggTapCount >= 3 && elapsed <= 1.5)
+            if inRapidStreak {
+                easterEggTapCount += 1
+                lastEasterEggTapTime = now
+                if easterEggTapCount >= 10 {
+                    resetEasterEggTapStreak()
+                    let notification = UINotificationFeedbackGenerator()
+                    notification.notificationOccurred(.success)
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                        showEasterEgg = true
+                    }
+                } else {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+                return
+            }
+            easterEggTapCount = 1
+            lastEasterEggTapTime = now
+        }
+
+        GatewayProfileStore.shared.updateActiveSummary(from: viewModel.conversations)
+        gatewayPickerState.openInteractive(
+            anchorRect: anchorRect,
+            containerSize: containerSize,
+            centered: true,
+            columnRect: columnRect
+        )
+    }
+
+    func handleGatewayPickerScrimDismiss(hitAnchor: Bool) {
+        guard hitAnchor, !showEasterEgg else {
+            resetEasterEggTapStreak()
+            return
+        }
+        let now = Date()
+        if easterEggTapCount >= 1 && now.timeIntervalSince(lastEasterEggTapTime) <= 0.55 {
+            easterEggTapCount += 1
+            lastEasterEggTapTime = now
+            if easterEggTapCount >= 10 {
+                resetEasterEggTapStreak()
+                let notification = UINotificationFeedbackGenerator()
+                notification.notificationOccurred(.success)
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                    showEasterEgg = true
+                }
+            } else {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+        } else {
+            resetEasterEggTapStreak()
+        }
+    }
     
     public var body: some View {
         applyLifecycleAndRoutingModifiers(
@@ -217,6 +294,7 @@ public struct ConversationListView: View {
             GatewaySlidePickerOverlay(
                 state: gatewayPickerState,
                 onSelectProfile: { profile in
+                    resetEasterEggTapStreak()
                     _ = GatewaySwitcher.shared.switchTo(
                         profileId: profile.id,
                         currentConversations: viewModel.conversations,
@@ -224,16 +302,22 @@ public struct ConversationListView: View {
                     )
                 },
                 onAddGateway: {
+                    resetEasterEggTapStreak()
                     openAddGatewayFlow()
                 },
                 onRenameProfile: { profile in
+                    resetEasterEggTapStreak()
                     gatewayToRename = profile
                     gatewayRenameText = profile.resolvedDisplayName
                     showGatewayRenameAlert = true
                 },
                 onRemoveProfile: { profile in
+                    resetEasterEggTapStreak()
                     gatewayToRemove = profile
                     showGatewayRemoveAlert = true
+                },
+                onScrimDismiss: { hitAnchor in
+                    handleGatewayPickerScrimDismiss(hitAnchor: hitAnchor)
                 }
             )
 
@@ -550,21 +634,15 @@ public struct ConversationListView: View {
                     scrollToTopAnimatedToken: scrollToTopAnimatedToken,
                     scrollToBottomToken: scrollToBottomToken,
                     onTap: handleEasterEggTap,
-                    canOpenCollapsedDropdown: {
+                    canOpenTitleDropdown: {
                         AppSettings.shared.isPaired
                             && !AppSettings.shared.isDemoMode
                             && GatewayProfileStore.shared.hasMultipleGateways
                     },
-                    onCollapsedTitleTap: { anchorRectInWindow, windowSize, navBarFrameInWindow in
-                        if gatewayPickerState.isPresented {
-                            gatewayPickerState.dismiss()
-                            return
-                        }
-                        GatewayProfileStore.shared.updateActiveSummary(from: viewModel.conversations)
-                        gatewayPickerState.openInteractive(
+                    onTitleTap: { anchorRectInWindow, windowSize, navBarFrameInWindow in
+                        handleMultiHostTitleTap(
                             anchorRect: anchorRectInWindow,
                             containerSize: windowSize,
-                            centered: true,
                             columnRect: navBarFrameInWindow
                         )
                     },
@@ -572,6 +650,7 @@ public struct ConversationListView: View {
                         AppSettings.shared.isPaired && !AppSettings.shared.isDemoMode
                     },
                     onLongPressBegan: { anchorRectInWindow, windowSize, navBarFrameInWindow, _ in
+                        resetEasterEggTapStreak()
                         gatewayPickerState.containerSize = windowSize
                         GatewayProfileStore.shared.updateActiveSummary(from: viewModel.conversations)
                         gatewayPickerState.open(
@@ -611,6 +690,7 @@ public struct ConversationListView: View {
                             && !gatewayPickerState.isPresented
                     },
                     onHorizontalSwipe: { step in
+                        resetEasterEggTapStreak()
                         UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
                         _ = GatewaySwitcher.shared.cycle(
                             step: step,

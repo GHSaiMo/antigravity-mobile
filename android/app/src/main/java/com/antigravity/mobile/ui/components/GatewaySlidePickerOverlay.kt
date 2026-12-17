@@ -11,7 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +64,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -414,11 +416,13 @@ fun GatewaySlidePickerOverlay(
     onSelectProfile: (GatewayProfile) -> Unit,
     onAddGateway: () -> Unit,
     onRenameProfile: (GatewayProfile) -> Unit,
-    onRemoveProfile: (GatewayProfile) -> Unit
+    onRemoveProfile: (GatewayProfile) -> Unit,
+    onScrimDismiss: ((hitAnchor: Boolean) -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val latestOnScrimDismiss by rememberUpdatedState(onScrimDismiss)
 
     AnimatedVisibility(
         visible = state.isPresented,
@@ -438,15 +442,34 @@ fun GatewaySlidePickerOverlay(
 
         Box(modifier = Modifier.fillMaxSize()) {
             com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.2f) {
-            // Subtle dim scrim to dismiss on outside tap
+            // Subtle dim scrim to dismiss on outside tap (disable hit-testing immediately when
+            // dismissing so rapid multi-tap easter egg taps pass straight through to the title).
+            var scrimOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+            val anchorPadXPx = with(density) { 24.dp.toPx() }
+            val anchorPadYPx = with(density) { 16.dp.toPx() }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = if (state.isInteractiveTapMode) 0.14f else 0.05f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { state.dismiss() }
+                    .onGloballyPositioned { scrimOriginInRoot = it.positionInRoot() }
+                    .then(
+                        if (state.isPresented) {
+                            Modifier.pointerInput(Unit) {
+                                detectTapGestures { localOffset ->
+                                    val tapInRoot = scrimOriginInRoot + localOffset
+                                    val anchor = state.anchorRect
+                                    val hitAnchor = anchor != Rect.Zero &&
+                                        tapInRoot.x >= anchor.left - anchorPadXPx &&
+                                        tapInRoot.x <= anchor.right + anchorPadXPx &&
+                                        tapInRoot.y >= anchor.top - anchorPadYPx &&
+                                        tapInRoot.y <= anchor.bottom + anchorPadYPx
+                                    state.dismiss()
+                                    latestOnScrimDismiss?.invoke(hitAnchor)
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
                     )
             )
 
