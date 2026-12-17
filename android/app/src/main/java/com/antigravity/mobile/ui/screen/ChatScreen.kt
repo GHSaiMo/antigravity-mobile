@@ -237,12 +237,6 @@ import com.antigravity.mobile.ui.components.SideQuestionInlineCardsSection
 internal val BracketPlaceholderRegex = Regex("\\[[^\\[\\]\\n]+\\]")
 internal val LINE_RANGE_SUFFIX_REGEX = Regex(""":l?\d+(?:[:-]l?\d+)?$""")
 
-private sealed interface EntryScrollTarget {
-    data object Bottom : EntryScrollTarget
-    data class UnreadAgentStart(val messageId: String) : EntryScrollTarget
-    data class Bookmark(val messageId: String, val scrollOffsetPx: Int) : EntryScrollTarget
-}
-
 internal fun resolveEffectiveChatCascadeId(
     cascadeId: String,
     promotedCascadeId: String?,
@@ -301,16 +295,24 @@ fun ChatScreen(
     // 升级自检：当前 Antigravity 缺少某接口时，对应功能的入口直接不显示
     val compat by com.antigravity.mobile.data.model.GatewayCompatStore.state.collectAsStateWithLifecycle()
     val saveScrollBookmarkRef = remember(cascadeId) { arrayOf<(() -> Unit)?>(null) }
-    var hasNavigatedBack by remember(cascadeId) { mutableStateOf(false) }
+    val hasNavigatedBackState = remember(cascadeId) { mutableStateOf(false) }
+    var hasNavigatedBack by hasNavigatedBackState
     val preserveScrollOnReturnState = rememberSaveable(cascadeId) { mutableStateOf(false) }
     var preserveScrollOnReturn by preserveScrollOnReturnState
-    var savedReturnWasNearBottom by rememberSaveable(cascadeId) { mutableStateOf(true) }
-    var savedReturnAnchorMessageId by rememberSaveable(cascadeId) { mutableStateOf<String?>(null) }
-    var savedReturnAnchorOffsetPx by rememberSaveable(cascadeId) { mutableIntStateOf(0) }
-    var savedScrollIndex by rememberSaveable(cascadeId) { mutableIntStateOf(0) }
-    var savedScrollOffset by rememberSaveable(cascadeId) { mutableIntStateOf(0) }
-    var hasConsumedUnreadEntry by rememberSaveable(cascadeId) { mutableStateOf(false) }
-    var isLeavingToChild by remember(cascadeId) { mutableStateOf(false) }
+    val savedReturnWasNearBottomState = rememberSaveable(cascadeId) { mutableStateOf(true) }
+    var savedReturnWasNearBottom by savedReturnWasNearBottomState
+    val savedReturnAnchorMessageIdState = rememberSaveable(cascadeId) { mutableStateOf<String?>(null) }
+    var savedReturnAnchorMessageId by savedReturnAnchorMessageIdState
+    val savedReturnAnchorOffsetPxState = rememberSaveable(cascadeId) { mutableIntStateOf(0) }
+    var savedReturnAnchorOffsetPx by savedReturnAnchorOffsetPxState
+    val savedScrollIndexState = rememberSaveable(cascadeId) { mutableIntStateOf(0) }
+    var savedScrollIndex by savedScrollIndexState
+    val savedScrollOffsetState = rememberSaveable(cascadeId) { mutableIntStateOf(0) }
+    var savedScrollOffset by savedScrollOffsetState
+    val hasConsumedUnreadEntryState = rememberSaveable(cascadeId) { mutableStateOf(false) }
+    var hasConsumedUnreadEntry by hasConsumedUnreadEntryState
+    val isLeavingToChildState = remember(cascadeId) { mutableStateOf(false) }
+    var isLeavingToChild by isLeavingToChildState
     val normalizedInitialPromoted = initialPromotedCascadeId?.trim()?.takeIf { it.isNotEmpty() }
     var promotedCascadeId by rememberSaveable(cascadeId) { mutableStateOf(normalizedInitialPromoted) }
     val resolvedPromotedCascadeId = promotedCascadeId ?: normalizedInitialPromoted
@@ -597,7 +599,8 @@ fun ChatScreen(
     var hasUserInteracted by hasUserInteractedState
     val hasUserManuallyScrolledThisVisitState = remember(cascadeId) { mutableStateOf(false) }
     var hasUserManuallyScrolledThisVisit by hasUserManuallyScrolledThisVisitState
-    var userDragTick by remember(cascadeId) { mutableIntStateOf(0) }
+    val userDragTickState = remember(cascadeId) { mutableIntStateOf(0) }
+    var userDragTick by userDragTickState
     val entryBookmark = remember(cascadeId) {
         val cid = effectiveCascadeId
         if (isDraftCascadeId(cid) || preserveScrollOnReturn) {
@@ -615,12 +618,16 @@ fun ChatScreen(
             && initialStatus?.isRunning != true
             && isUnreadOnEntry
     }
-    var hasAppliedEntryBookmark by remember(cascadeId) { mutableStateOf(false) }
-    var lastAppliedEntryAnchorId by remember(cascadeId) { mutableStateOf<String?>(null) }
+    val hasAppliedEntryBookmarkState = remember(cascadeId) { mutableStateOf(false) }
+    var hasAppliedEntryBookmark by hasAppliedEntryBookmarkState
+    val lastAppliedEntryAnchorIdState = remember(cascadeId) { mutableStateOf<String?>(null) }
+    var lastAppliedEntryAnchorId by lastAppliedEntryAnchorIdState
     val wasUserScrollingDownState = remember(cascadeId) { mutableStateOf(false) }
     var wasUserScrollingDown by wasUserScrollingDownState
-    var previousMessageCount by remember(cascadeId) { mutableIntStateOf(uiState.messages.size) }
-    var lastTrigger by remember(cascadeId) { mutableIntStateOf(scrollToBottomTrigger) }
+    val previousMessageCountState = remember(cascadeId) { mutableIntStateOf(uiState.messages.size) }
+    var previousMessageCount by previousMessageCountState
+    val lastTriggerState = remember(cascadeId) { mutableIntStateOf(scrollToBottomTrigger) }
+    var lastTrigger by lastTriggerState
 
     // 基于真实像素距底判定是否处于最底端，避免单条几千字超长回复时仅靠 item index 误判为“贴底”
     val bottomTolerancePx = with(LocalDensity.current) { 24.dp.toPx() }
@@ -1080,7 +1087,8 @@ fun ChatScreen(
             glassMultiVisualMediaLauncher.launch(request)
         }
     }
-    var focusInputAfterCaptureDismiss by remember(cascadeId) { mutableStateOf(false) }
+    val focusInputAfterCaptureDismissState = remember(cascadeId) { mutableStateOf(false) }
+    var focusInputAfterCaptureDismiss by focusInputAfterCaptureDismissState
     val scheduleFocusAfterCaptureDismiss: () -> Unit = {
         if (focusInputAfterCaptureDismiss) {
             focusInputAfterCaptureDismiss = false
@@ -1686,825 +1694,106 @@ fun ChatScreen(
     // exiting MainActivity) and the expanded-input collapse handler after it so it takes priority.
     // In tablet split root mode, do not hijack root back to pop the detail pane; instead, restore a
     // collapsed sidebar on Back before falling through to normal Activity back behavior.
-    BackHandler(enabled = !isSplitDetail) {
-        handleBackNavigation()
-    }
-    BackHandler(enabled = isSplitDetail && !isSidebarVisible && onToggleSidebar != null) {
-        onToggleSidebar?.invoke()
-    }
-    BackHandler(enabled = isInputExpanded && !hasNavigatedBack) {
-        isInputExpanded = false
-    }
-    BackHandler(enabled = isOverviewHubExpanded && !hasNavigatedBack) {
-        isOverviewHubExpanded = false
-    }
-    BackHandler(enabled = showAttachmentSheet && useGlassAttachmentPopover && !hasNavigatedBack) {
-        showAttachmentSheet = false
-    }
-
-    fun saveCurrentScrollBookmarkAndReadState() {
-        val state = viewModel.uiState.value
-        val activeId = state.cascadeId
-        val targetId = latestEffectiveCascadeId
-        if (!latestHasInitiallyAligned || activeId.isBlank() || activeId != targetId) return
-        if (isDraftCascadeId(activeId) || state.messages.isEmpty()) return
-
-        val layoutInfo = listState.layoutInfo
-        val visibleItems = layoutInfo.visibleItemsInfo
-        val total = layoutInfo.totalItemsCount
-        if (visibleItems.isEmpty() || total == 0) return
-
-        val lastVisible = visibleItems.last()
-        val distFromBottomPx = if (lastVisible.index < total - 1) {
-            Float.MAX_VALUE
-        } else {
-            val lastItemBottom = lastVisible.offset + lastVisible.size
-            val viewportEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
-            maxOf(0f, (lastItemBottom - viewportEnd).toFloat())
-        }
-        val isAtBottomNow = latestIsNearBottom || !listState.canScrollForward || distFromBottomPx <= bookmarkBottomTolerancePx
-
-        if (!state.isRunning && !state.isAwaitingResponse) {
-            viewModel.markLocallyViewedNow(activeId)
-        }
-
-        // 铁律：仅在用户本次亲手手动滑动/跳轮打断跟底时才写入书签；
-        // 自动跟底态绝不因布局测高/异步图片/网络追加误存“幽灵书签”。
-        if (!latestHasUserInteracted || !latestHasUserManuallyScrolled) {
-            if (isAtBottomNow && !latestHasUserInteracted) {
-                com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(activeId)
-            }
-            return
-        }
-
-        if (isAtBottomNow) {
-            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(activeId)
-            return
-        }
-
-        val keyToMessageId = buildMessageRenderKeyLookup(state.messages)
-        val anchor = captureTopVisibleMessageAnchor(
-            visibleItems = visibleItems.map { item ->
-                VisibleChatItemSnapshot(
-                    key = item.key as? String,
-                    offsetPx = item.offset,
-                    sizePx = item.size
-                )
-            },
-            keyToMessageId = keyToMessageId
-        )
-        if (anchor != null) {
-            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.save(
-                activeId,
-                com.antigravity.mobile.ui.viewmodel.ChatScrollBookmark(
-                    anchorMessageId = anchor.messageId,
-                    anchorScrollOffsetPx = anchor.scrollOffsetPx
-                )
-            )
-        }
-    }
-    saveScrollBookmarkRef[0] = ::saveCurrentScrollBookmarkAndReadState
-
-    DisposableEffect(lifecycleOwner, cascadeId) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> {
-                    val state = viewModel.uiState.value
-                    val activeId = latestEffectiveCascadeId
-                    if (activeId.isNotBlank() && !state.isRunning && !state.isAwaitingResponse) {
-                        viewModel.markLocallyViewedNow(activeId)
-                    }
-                }
-                Lifecycle.Event.ON_PAUSE -> {
-                    saveCurrentScrollBookmarkAndReadState()
-                    textToolbar.hide()
-                    if (viewModel.uiState.value.cascadeId == latestEffectiveCascadeId) {
-                        viewModel.saveDraft(flushRemote = true)
-                    }
-                }
-                Lifecycle.Event.ON_STOP -> {
-                    textToolbar.hide()
-                    if (viewModel.uiState.value.cascadeId == latestEffectiveCascadeId) {
-                        viewModel.saveDraft(flushRemote = true)
-                    }
-                }
-                else -> {}
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            viewModel.onComposerFocusChanged(false)
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            if (!hasNavigatedBack) {
-                saveCurrentScrollBookmarkAndReadState()
-                runCatching { textToolbar.hide() }
-                if (viewModel.uiState.value.cascadeId == latestEffectiveCascadeId) {
-                    viewModel.saveDraft(flushRemote = true)
-                }
-            }
-        }
-    }
-
-    // 共享的 ChatViewModel 同一时刻只装载一个会话：子代理会话压栈后，返回时必须把本会话重新装回来
-    // （并按进入前「贴底自动跟底态 vs 历史阅读锚点态」精确还原滚动位置）。
-    // 使用单飞 sessionEntryJob 消除首次进入与 RESUMED 兜底并发重入及 isSessionMismatched 自取消竞态。
-    var sessionEntryJob by remember(cascadeId) { mutableStateOf<Job?>(null) }
-    var hasCompletedInitialEnter by remember(cascadeId) { mutableStateOf(false) }
-
-    suspend fun enterSession() {
-        val targetCascadeId = latestEffectiveCascadeId
-        val targetIsNew = latestEffectiveIsNewConversation
-        val returningFromChild = preserveScrollOnReturn
-        val restoreToBottom = savedReturnWasNearBottom
-        val anchorMsgId = savedReturnAnchorMessageId
-        val anchorOffsetPx = savedReturnAnchorOffsetPx
-        val fallbackIndex = savedScrollIndex
-        val fallbackOffset = savedScrollOffset
-        if (!returningFromChild) {
-            hasInitiallyAligned = false
-            hasUserInteracted = (entryBookmark != null && !entryIsUnread)
-            hasUserManuallyScrolledThisVisit = false
-            hasAppliedEntryBookmark = false
-            lastAppliedEntryAnchorId = null
-            previousMessageCount = 0
-        } else if (restoreToBottom) {
-            hasUserInteracted = false
-            wasUserScrollingDown = false
-            hasUserManuallyScrolledThisVisit = false
-            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(targetCascadeId)
-        } else {
-            hasUserInteracted = true
-            wasUserScrollingDown = false
-            hasUserManuallyScrolledThisVisit = true
-        }
-        lastTrigger = scrollToBottomTrigger
-        viewModel.initSession(
-            cascadeId = targetCascadeId,
-            initialTitle = initialTitle,
-            isNewConversation = targetIsNew,
-            isUnread = if (returningFromChild || hasConsumedUnreadEntry) false else isUnreadOnEntry,
-            conversationStatus = initialStatus
-        )
-        viewModel.refreshPermissionSettings()
-        viewModel.refreshProjectTrust()
-        if (returningFromChild) {
-            val dragTickAtStart = userDragTick
-            var restored = false
-            try {
-                val ready = withTimeoutOrNull(4000L) {
-                    snapshotFlow {
-                        val raw = rawUiState
-                        if (raw.cascadeId != targetCascadeId || raw.messages.isEmpty()) {
-                            false
-                        } else {
-                            val layout = buildChatRenderedLayout(
-                                messages = raw.messages,
-                                branchOrigin = raw.branchOrigin,
-                                showSharedBranchContext = showSharedBranchContext,
-                                hasMore = raw.hasMore,
-                                isRunning = raw.isRunning,
-                                isAwaitingResponse = raw.isAwaitingResponse
-                            )
-                            isReturnLayoutReady(
-                                currentUiCascadeId = raw.cascadeId,
-                                targetCascadeId = targetCascadeId,
-                                messageCount = raw.messages.size,
-                                expectedLazyItemCount = layout.totalLazyItemCount,
-                                measuredTotalItemsCount = listState.layoutInfo.totalItemsCount
-                            )
-                        }
-                    }.first { it }
-                } == true
-
-                if (ready) {
-                    // 等待 LazyColumn 完成本会话首帧排版后再执行 scrollToItem，避免作用到旧子代理布局或未就绪列表
-                    androidx.compose.runtime.withFrameNanos { }
-                    val currentRaw = viewModel.uiState.value
-                    if (currentRaw.cascadeId == targetCascadeId &&
-                        currentRaw.messages.isNotEmpty() &&
-                        userDragTick == dragTickAtStart
-                    ) {
-                        val total = listState.layoutInfo.totalItemsCount
-                        if (total > 0) {
-                            val renderedLayout = buildChatRenderedLayout(
-                                messages = currentRaw.messages,
-                                branchOrigin = currentRaw.branchOrigin,
-                                showSharedBranchContext = showSharedBranchContext,
-                                hasMore = currentRaw.hasMore,
-                                isRunning = currentRaw.isRunning,
-                                isAwaitingResponse = currentRaw.isAwaitingResponse
-                            )
-                            val resolvedAnchorIdx = if (restoreToBottom) {
-                                -1
-                            } else {
-                                renderedLayout.resolveItemIndex(
-                                    targetMessageId = anchorMsgId,
-                                    branchOrigin = currentRaw.branchOrigin,
-                                    showSharedBranchContext = showSharedBranchContext
-                                )
-                            }
-                            val plan = resolveReturnScrollPlan(
-                                wasNearBottom = restoreToBottom,
-                                resolvedAnchorIndex = resolvedAnchorIdx,
-                                anchorScrollOffsetPx = anchorOffsetPx,
-                                fallbackIndex = fallbackIndex,
-                                fallbackScrollOffsetPx = fallbackOffset,
-                                totalItemsCount = total
-                            )
-                            var alignedMsgCount = currentRaw.messages.size
-                            programmaticScrollGuard.run(settleDelayMs = 50L) {
-                                when (plan) {
-                                    ReturnScrollPlan.Bottom -> {
-                                        listState.scrollToItem(total - 1, 0)
-                                        androidx.compose.runtime.withFrameNanos { }
-                                        val settledRaw = viewModel.uiState.value
-                                        if (settledRaw.cascadeId == targetCascadeId &&
-                                            userDragTick == dragTickAtStart &&
-                                            !hasUserInteracted
-                                        ) {
-                                            val settledTotal = listState.layoutInfo.totalItemsCount
-                                            if (settledTotal > 0 && (listState.canScrollForward || needsBottomAnchor())) {
-                                                listState.scrollToItem(settledTotal - 1, 0)
-                                                alignedMsgCount = settledRaw.messages.size
-                                            }
-                                        }
-                                    }
-                                    is ReturnScrollPlan.Item -> {
-                                        listState.scrollToItem(plan.index, plan.scrollOffsetPx)
-                                        androidx.compose.runtime.withFrameNanos { }
-                                        val settledRaw = viewModel.uiState.value
-                                        if (settledRaw.cascadeId == targetCascadeId &&
-                                            userDragTick == dragTickAtStart &&
-                                            !listState.isScrollInProgress
-                                        ) {
-                                            val settledTotal = listState.layoutInfo.totalItemsCount
-                                            if (settledTotal > 0) {
-                                                val settledLayout = buildChatRenderedLayout(
-                                                    messages = settledRaw.messages,
-                                                    branchOrigin = settledRaw.branchOrigin,
-                                                    showSharedBranchContext = showSharedBranchContext,
-                                                    hasMore = settledRaw.hasMore,
-                                                    isRunning = settledRaw.isRunning,
-                                                    isAwaitingResponse = settledRaw.isAwaitingResponse
-                                                )
-                                                val settledAnchorIdx = settledLayout.resolveItemIndex(
-                                                    targetMessageId = anchorMsgId,
-                                                    branchOrigin = settledRaw.branchOrigin,
-                                                    showSharedBranchContext = showSharedBranchContext
-                                                )
-                                                val settledPlan = resolveReturnScrollPlan(
-                                                    wasNearBottom = false,
-                                                    resolvedAnchorIndex = settledAnchorIdx,
-                                                    anchorScrollOffsetPx = anchorOffsetPx,
-                                                    fallbackIndex = fallbackIndex,
-                                                    fallbackScrollOffsetPx = fallbackOffset,
-                                                    totalItemsCount = settledTotal
-                                                )
-                                                if (settledPlan is ReturnScrollPlan.Item) {
-                                                    val indexOff = listState.firstVisibleItemIndex != settledPlan.index &&
-                                                        (listState.firstVisibleItemIndex > settledPlan.index || listState.canScrollForward)
-                                                    val offsetOff = listState.firstVisibleItemIndex == settledPlan.index &&
-                                                        kotlin.math.abs(listState.firstVisibleItemScrollOffset - settledPlan.scrollOffsetPx) > 8
-                                                    if (indexOff || offsetOff) {
-                                                        listState.scrollToItem(settledPlan.index, settledPlan.scrollOffsetPx)
-                                                    }
-                                                }
-                                                alignedMsgCount = settledRaw.messages.size
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            previousMessageCount = alignedMsgCount
-                            hasInitiallyAligned = true
-                            hasConsumedUnreadEntry = true
-                            restored = true
-                        }
-                    }
-                }
-            } finally {
-                if (!latestIsLeavingToChild && viewModel.uiState.value.cascadeId == targetCascadeId) {
-                    if (!restored && restoreToBottom && userDragTick == dragTickAtStart) {
-                        hasInitiallyAligned = false
-                    }
-                    preserveScrollOnReturn = false
-                    savedReturnAnchorMessageId = null
-                    savedReturnAnchorOffsetPx = 0
-                }
-            }
-        }
-    }
-
-    fun requestSessionEntry(): Job {
-        sessionEntryJob?.takeIf { it.isActive }?.let { return it }
-        val job = coroutineScope.launch {
-            enterSession()
-            hasCompletedInitialEnter = true
-        }
-        sessionEntryJob = job
-        return job
-    }
-
     val hasAutoFocusedForSessionState = remember(cascadeId) { mutableStateOf(false) }
-    var hasAutoFocusedForSession by hasAutoFocusedForSessionState
     val initialKeyboardLatchState = remember(cascadeId) { mutableStateOf(effectiveIsNewConversation && initialLaunchAction == null) }
-    var initialKeyboardLatch by initialKeyboardLatchState
-    var hasConsumedInitialLaunchAction by remember(cascadeId) { mutableStateOf(false) }
-    val latestOnConsumeInitialLaunchAction by rememberUpdatedState(onConsumeInitialLaunchAction)
 
-    LaunchedEffect(isImeVisible, isInputFocused) {
-        if (isImeVisible || isInputFocused) {
-            initialKeyboardLatch = false
-        }
-    }
-
-    LaunchedEffect(cascadeId, isNewConversation) {
-        requestSessionEntry().join()
-        // Brand-new empty conversations immediately focus input & pop up keyboard without flicker,
-        // unless a one-shot capture launch action (camera / document scanner) is taking over entry.
-        if (initialLaunchAction == null && latestEffectiveIsNewConversation && !latestIsSessionMismatched && latestOwnedUiState.pendingInteraction == null && !hasAutoFocusedForSession) {
-            hasAutoFocusedForSession = true
-            delay(50)
-            if (initialKeyboardLatch && !latestIsSessionMismatched && latestOwnedUiState.messages.isEmpty() && latestOwnedUiState.pendingInteraction == null) {
-                try {
-                    focusRequester.requestFocus()
-                    keyboardController?.show()
-                } catch (_: Exception) {}
-                delay(650)
-                initialKeyboardLatch = false
-            }
-        }
-    }
-
-    LaunchedEffect(cascadeId, initialLaunchAction) {
-        val action = initialLaunchAction ?: return@LaunchedEffect
-        if (hasConsumedInitialLaunchAction) return@LaunchedEffect
-        hasAutoFocusedForSession = true
-        initialKeyboardLatch = false
-        requestSessionEntry().join()
-        delay(220)
-        if (hasConsumedInitialLaunchAction) return@LaunchedEffect
-        hasConsumedInitialLaunchAction = true
-        when (action) {
-            com.antigravity.mobile.data.service.HomeScreenQuickAction.ChatLaunchAction.CAMERA -> {
-                if (com.antigravity.mobile.ui.components.isCameraUnavailableOrRestricted(context)) {
-                    android.widget.Toast.makeText(context, "无法打开相机".loc, android.widget.Toast.LENGTH_SHORT).show()
-                    focusInputAfterCaptureDismiss = true
-                    scheduleFocusAfterCaptureDismiss()
-                } else {
-                    focusInputAfterCaptureDismiss = true
-                    val hasCameraPermission = androidx.core.content.ContextCompat.checkSelfPermission(
-                        context,
-                        android.Manifest.permission.CAMERA
-                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                    if (hasCameraPermission) {
-                        launchCamera()
-                    } else {
-                        cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
-                    }
-                }
-            }
-            com.antigravity.mobile.data.service.HomeScreenQuickAction.ChatLaunchAction.DOCUMENT_SCANNER -> {
-                if (isDocumentScannerSupported) {
-                    focusInputAfterCaptureDismiss = true
-                    launchDocumentScanner()
-                } else {
-                    android.widget.Toast.makeText(context, "当前设备暂不支持原生文档扫描".loc, android.widget.Toast.LENGTH_SHORT).show()
-                    focusInputAfterCaptureDismiss = true
-                    scheduleFocusAfterCaptureDismiss()
-                }
-            }
-        }
-        latestOnConsumeInitialLaunchAction()
-    }
-
-    // 兜底：本页回到前台（RESUMED）时，若共享 ViewModel 装载的仍是别的会话（典型：快速推栈/退栈未触发销毁重组），
-    // 通过单飞 requestSessionEntry() 恢复本会话；LaunchedEffect 仅以 isScreenResumed 为 key，
-    // 绝不因 initSession 修正 isSessionMismatched 而自取消滚动恢复。
-    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
-    val isScreenResumed = lifecycleState == Lifecycle.State.RESUMED
-    LaunchedEffect(isScreenResumed) {
-        if (!isScreenResumed) {
-            isLeavingToChild = false
-            return@LaunchedEffect
-        }
-        if (hasCompletedInitialEnter && !latestIsSessionMismatched) {
-            viewModel.refreshPermissionSettings()
-        }
-        snapshotFlow { latestIsSessionMismatched to latestIsLeavingToChild }.collect { (mismatched, leaving) ->
-            if (shouldTriggerResumedSessionRecovery(
-                    isScreenResumed = true,
-                    isSessionMismatched = mismatched,
-                    isLeavingToChild = leaving,
-                    hasNavigatedBack = latestHasNavigatedBack,
-                    effectiveCascadeId = latestEffectiveCascadeId,
-                    effectiveIsNewConversation = latestEffectiveIsNewConversation,
-                    isSessionEntryInFlight = sessionEntryJob?.isActive == true
-                )
-            ) {
-                requestSessionEntry()
-            }
-        }
-    }
-
-    LaunchedEffect(uiState.focusInputTrigger) {
-        if (!isSessionMismatched && uiState.focusInputTrigger > 0) {
-            delay(150)
-            try {
-                focusRequester.requestFocus()
-                keyboardController?.show()
-            } catch (_: Exception) {}
-        }
-    }
-
-    fun resolveRenderedMessagesAndItemIndex(targetMessageId: String?): Pair<List<com.antigravity.mobile.data.model.GatewayMessageItem>, Int> {
-        val state = viewModel.uiState.value
-        val layout = buildChatRenderedLayout(
-            messages = state.messages,
-            branchOrigin = state.branchOrigin,
-            showSharedBranchContext = showSharedBranchContext,
-            hasMore = state.hasMore,
-            isRunning = state.isRunning,
-            isAwaitingResponse = state.isAwaitingResponse
-        )
-        val resolvedIdx = layout.resolveItemIndex(
-            targetMessageId = targetMessageId,
-            branchOrigin = state.branchOrigin,
-            showSharedBranchContext = showSharedBranchContext
-        )
-        return layout.renderedMessages to resolvedIdx
-    }
-
-    /**
-     * 统一进场目标解析（三档极简确定性规则，与 iOS / Web 完全对齐）：
-     * 0. 运行中 / 流式输出 → 最底部；
-     * 1. 有新未读对话且第一次点进来 → 最新一轮 Agent 回复开头（优先于旧书签）；
-     * 2. 上次手动滑动停留在非底部位置（书签）且锚点仍在当前渲染列表内 → 恢复该书签高度；
-     * 3. 默认兜底 → 最底部。
-     */
-    fun resolveEntryTarget(): EntryScrollTarget {
-        val state = viewModel.uiState.value
-        val (renderedMessages, _) = resolveRenderedMessagesAndItemIndex(null)
-        if (renderedMessages.isEmpty()) return EntryScrollTarget.Bottom
-
-        val isActivelyRunning = state.isRunning
-            || state.isAwaitingResponse
-            || state.runningTasks.hasBlockingTasks
-            || (initialStatus?.isRunning == true)
-        if (isActivelyRunning) return EntryScrollTarget.Bottom
-
-        if (entryIsUnread && renderedMessages.lastOrNull()?.isUser != true) {
-            val lastUserIdx = renderedMessages.indexOfLast { it.isUser }
-            val agentId = if (lastUserIdx >= 0) {
-                renderedMessages.subList(lastUserIdx + 1, renderedMessages.size)
-                    .firstOrNull { it.isAgent }?.id
-            } else {
-                renderedMessages.lastOrNull { it.isAgent }?.id
-            }
-            if (agentId != null) {
-                val (_, idx) = resolveRenderedMessagesAndItemIndex(agentId)
-                if (idx >= 0) return EntryScrollTarget.UnreadAgentStart(agentId)
-            }
-        }
-
-        val bookmark = entryBookmark
-        if (bookmark != null) {
-            val (_, idx) = resolveRenderedMessagesAndItemIndex(bookmark.anchorMessageId)
-            if (idx >= 0) {
-                return EntryScrollTarget.Bookmark(bookmark.anchorMessageId, bookmark.anchorScrollOffsetPx.coerceAtLeast(0))
-            }
-        }
-        return EntryScrollTarget.Bottom
-    }
-
-    suspend fun performInitialAlignment(isPostNetworkRefresh: Boolean = false) {
-        val state = viewModel.uiState.value
-        val activeCascadeId = latestEffectiveCascadeId
-        if (state.cascadeId != activeCascadeId || state.messages.isEmpty() || preserveScrollOnReturn || hasUserManuallyScrolledThisVisit) {
-            return
-        }
-
-        val target = resolveEntryTarget()
-        if (isPostNetworkRefresh) {
-            when (target) {
-                is EntryScrollTarget.UnreadAgentStart -> {
-                    if (hasAppliedEntryBookmark && lastAppliedEntryAnchorId == target.messageId) return
-                }
-                is EntryScrollTarget.Bookmark -> {
-                    if (hasAppliedEntryBookmark) return
-                }
-                is EntryScrollTarget.Bottom -> {
-                    if (hasAppliedEntryBookmark && hasUserInteracted) return
-                }
-            }
-        }
-
-        val totalCount = listState.layoutInfo.totalItemsCount
-        val (renderedMessages, _) = resolveRenderedMessagesAndItemIndex(null)
-        val fallbackLastIndex = maxOf(0, renderedMessages.size + (if (state.hasMore) 1 else 0) + (if (state.branchOrigin != null) 1 else 0))
-        val defaultBottomIndex = if (totalCount > 0) totalCount - 1 else fallbackLastIndex
-
-        programmaticScrollGuard.run(settleDelayMs = 50L) {
-            when (target) {
-                is EntryScrollTarget.Bottom -> {
-                    if (entryBookmark != null && isPostNetworkRefresh) {
-                        // 服务端最新快照中仍无旧书签锚点：清理失效书签，安全落底
-                        com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(activeCascadeId)
-                    }
-                    hasUserInteracted = false
-                    if (defaultBottomIndex >= 0) {
-                        if (!isPostNetworkRefresh || needsBottomAnchor()) {
-                            listState.scrollToItem(defaultBottomIndex, 0)
-                        }
-                    }
-                }
-                is EntryScrollTarget.UnreadAgentStart -> {
-                    // 新未读回复优先生效，清理过时旧书签
-                    com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(activeCascadeId)
-                    val (_, idx) = resolveRenderedMessagesAndItemIndex(target.messageId)
-                    if (idx >= 0) {
-                        listState.scrollToItem(idx, 0)
-                        hasAppliedEntryBookmark = true
-                        lastAppliedEntryAnchorId = target.messageId
-                        androidx.compose.runtime.withFrameNanos { }
-                        // 若未读 Agent 回复较短、对齐后已自然触底，直接保持自动跟底态，不弹回底按钮
-                        hasUserInteracted = listState.canScrollForward && !isNearBottom
-                    } else if (defaultBottomIndex >= 0) {
-                        hasUserInteracted = false
-                        listState.scrollToItem(defaultBottomIndex, 0)
-                    }
-                }
-                is EntryScrollTarget.Bookmark -> {
-                    val (_, idx) = resolveRenderedMessagesAndItemIndex(target.messageId)
-                    if (idx >= 0) {
-                        hasUserInteracted = true
-                        listState.scrollToItem(idx, target.scrollOffsetPx.coerceAtLeast(0))
-                        hasAppliedEntryBookmark = true
-                        lastAppliedEntryAnchorId = target.messageId
-                    } else if (defaultBottomIndex >= 0) {
-                        hasUserInteracted = false
-                        listState.scrollToItem(defaultBottomIndex, 0)
-                    }
-                }
-            }
-        }
-    }
-
-    // Phase 1: 单次确定性进场对齐（等待本会话消息与 LazyColumn 条目就绪后一次性落位，杜绝多阶段定时器连跳）
-    LaunchedEffect(rawUiState.cascadeId, uiState.messages.isNotEmpty(), effectiveCascadeId, hasInitiallyAligned, preserveScrollOnReturn) {
-        if (!isSessionMismatched && uiState.messages.isNotEmpty() && !hasInitiallyAligned && !preserveScrollOnReturn) {
-            withTimeoutOrNull(600) {
-                snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
-            }
-            if (!latestIsSessionMismatched && !hasUserManuallyScrolledThisVisit && !preserveScrollOnReturn) {
-                performInitialAlignment(isPostNetworkRefresh = false)
-                // 仅当目标为底部且首帧末条超长气泡测高后仍未触底时，单帧补齐到末尾 chat_bottom_spacer
-                if (!latestIsSessionMismatched && !hasAppliedEntryBookmark && !hasUserManuallyScrolledThisVisit && !preserveScrollOnReturn) {
-                    androidx.compose.runtime.withFrameNanos { }
-                    if (!latestIsSessionMismatched && !hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
-                        val total = listState.layoutInfo.totalItemsCount
-                        if (total > 0) {
-                            programmaticScrollGuard.run(settleDelayMs = 50L) {
-                                listState.scrollToItem(total - 1, 0)
-                            }
-                        }
-                    }
-                }
-            }
-            if (!latestIsSessionMismatched) {
-                previousMessageCount = viewModel.uiState.value.messages.size
-                hasInitiallyAligned = true
-                hasConsumedUnreadEntry = true
-            }
-        }
-    }
-
-    // Phase 2: 网络首包返回后的单次补齐（新未读回复更新、书签未命中缓存、或底部新增内容时补齐；已精准落位则零跳动）
-    LaunchedEffect(entryLoadCompletedTick) {
-        if (entryLoadCompletedTick > 0
-            && !isSessionMismatched
-            && uiState.messages.isNotEmpty()
-            && !preserveScrollOnReturn
-            && !hasUserManuallyScrolledThisVisit
-        ) {
-            performInitialAlignment(isPostNetworkRefresh = true)
-            if (!latestIsSessionMismatched && !hasAppliedEntryBookmark && !hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
-                androidx.compose.runtime.withFrameNanos { }
-                if (!latestIsSessionMismatched && !hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
-                    val total = listState.layoutInfo.totalItemsCount
-                    if (total > 0) {
-                        programmaticScrollGuard.run(settleDelayMs = 50L) {
-                            listState.scrollToItem(total - 1, 0)
-                        }
-                    }
-                }
-            }
-            if (!latestIsSessionMismatched) {
-                hasInitiallyAligned = true
-                hasConsumedUnreadEntry = true
-            }
-        }
-    }
-
-    // Phase 2b: 后台同步完成（缓存 -> 实时）后统一走单次无动画进场收口（严禁绕过未读/书签锚点或启动动画扫屏）
-    var wasSyncingLive by remember(cascadeId) { mutableStateOf(false) }
-    LaunchedEffect(uiState.isSyncingLive, uiState.syncFailureWhileCached, uiState.messages.size, isSessionMismatched) {
-        if (isSessionMismatched) return@LaunchedEffect
-        val nowSyncing = uiState.isSyncingLive
-        if (shouldReconcileEntryAfterLiveSync(
-                wasSyncingLive = wasSyncingLive,
-                nowSyncingLive = nowSyncing,
-                hasSyncFailure = uiState.syncFailureWhileCached != null,
-                hasMessages = uiState.messages.isNotEmpty(),
-                hasUserManuallyScrolledThisVisit = hasUserManuallyScrolledThisVisit,
-                preserveScrollOnReturn = preserveScrollOnReturn
-            )
-        ) {
-            performInitialAlignment(isPostNetworkRefresh = true)
-            if (!latestIsSessionMismatched && !hasAppliedEntryBookmark && !hasUserManuallyScrolledThisVisit && !hasUserInteracted && needsBottomAnchor()) {
-                androidx.compose.runtime.withFrameNanos { }
-                if (!latestIsSessionMismatched && !hasUserManuallyScrolledThisVisit && !hasUserInteracted && needsBottomAnchor()) {
-                    val total = listState.layoutInfo.totalItemsCount
-                    if (total > 0) {
-                        programmaticScrollGuard.run(settleDelayMs = 50L) {
-                            listState.scrollToItem(total - 1, 0)
-                        }
-                    }
-                }
-            }
-        }
-        wasSyncingLive = nowSyncing
-    }
-
-    // Phase 3: In-session incremental scrolling (sending new message, thinking bubble, or explicit triggers)
-    LaunchedEffect(uiState.messages.size, shouldShowThinkingBubble, scrollToBottomTrigger, isSessionMismatched, preserveScrollOnReturn) {
-        if (isSessionMismatched) {
-            lastTrigger = scrollToBottomTrigger
-            return@LaunchedEffect
-        }
-        val isExplicitTrigger = scrollToBottomTrigger != lastTrigger
-        lastTrigger = scrollToBottomTrigger
-
-        if (!hasInitiallyAligned || preserveScrollOnReturn) {
-            // Guard: Initial alignment / child-return restoration handles positioning without swallowing message count deltas
-            return@LaunchedEffect
-        }
-
-        val msgSizeChanged = uiState.messages.size != previousMessageCount
-        previousMessageCount = uiState.messages.size
-
-        if (isExplicitTrigger) {
-            hasUserManuallyScrolledThisVisit = true
-            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(effectiveCascadeId)
-            performAdaptiveCardScroll(resetUserInteraction = true)
-            return@LaunchedEffect
-        }
-
-        if (msgSizeChanged || shouldShowThinkingBubble) {
-            if (!hasUserInteracted) {
-                delay(20)
-                if (hasUserInteracted || latestIsSessionMismatched) return@LaunchedEffect
-                val total = listState.layoutInfo.totalItemsCount
-                if (total > 0 && needsBottomAnchor()) {
-                    programmaticScrollGuard.run(settleDelayMs = 50L) {
-                        // 运行/流式期间使用无动画贴底，避免多阶段卡片（tools / step_plan / agent）与 rememberPacedMessage 生长跟随冲突抖动
-                        if (uiState.isRunning || uiState.isAwaitingResponse) {
-                            listState.scrollToItem(total - 1, 0)
-                        } else {
-                            listState.animateScrollToItem(total - 1)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Phase 4: 对齐 iOS：任务或队列列表数量变化时触发自适应吸附滚动（仅在自动跟底态下执行）
-    LaunchedEffect(uiState.runningTasks.size, uiState.queuedMessages.size, isSessionMismatched) {
-        if (!isSessionMismatched && hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted) {
-            performAdaptiveCardScroll(resetUserInteraction = false)
-        }
-    }
-
-    // Phase 5: 将 WindowInsets.ime.getBottom 移入 snapshotFlow，避免键盘动画期间每帧触发 ChatScreen 根重组；
-    // 同时对上推 (delta > 0) 与收起回落 (delta < 0) 均做对称贴底/校准，且不与 isInputFocused 强耦合。
-    val imeInsets = WindowInsets.ime
-    val imeDensity = LocalDensity.current
-    LaunchedEffect(cascadeId) {
-        var lastImeBottomPx = imeInsets.getBottom(imeDensity)
-        var shrinkSettleJob: Job? = null
-        snapshotFlow { imeInsets.getBottom(imeDensity) }.collect { imeBottomPx ->
-            val delta = imeBottomPx - lastImeBottomPx
-            lastImeBottomPx = imeBottomPx
-            if (delta == 0) return@collect
-            if (latestIsSessionMismatched || !hasInitiallyAligned || preserveScrollOnReturn || hasUserInteracted) return@collect
-            if (delta > 0) {
-                lastImeIncreaseAtMs[0] = android.os.SystemClock.uptimeMillis()
-                shrinkSettleJob?.cancel()
-                viewportShrinkScrollJob?.cancel()
-                if (!listState.isScrollInProgress) {
-                    val total = listState.layoutInfo.totalItemsCount
-                    if (total > 0) {
-                        programmaticScrollGuard.run {
-                            listState.scrollToItem(total - 1, 0)
-                        }
-                    }
-                }
-            } else {
-                shrinkSettleJob?.cancel()
-                shrinkSettleJob = launch {
-                    delay(if (imeBottomPx == 0) 140L else 220L)
-                    if (!latestIsSessionMismatched && hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress && needsBottomAnchor()) {
-                        performAdaptiveCardScroll(resetUserInteraction = false)
-                    }
-                }
-            }
-        }
-    }
-
-    // Phase 5: 对齐 iOS isInputFocused：仅在输入框新获焦或键盘新弹出时做贴底校准；
-    // 发送后调用 dismissKeyboard() 清除焦点（此时键盘尚未完全收起）不反向重触发滚动，
-    // 键盘收起后的留白校准统一由上方 WindowInsets.ime delta < 0 的 shrinkSettleJob 单点收敛，避免双重竞争滚动。
-    var wasInputFocused by remember(cascadeId) { mutableStateOf(isInputFocused) }
-    var wasImeVisible by remember(cascadeId) { mutableStateOf(isImeVisible) }
-    LaunchedEffect(isInputFocused, isImeVisible) {
-        val prevInputFocused = wasInputFocused
-        val prevImeVisible = wasImeVisible
-        wasInputFocused = isInputFocused
-        wasImeVisible = isImeVisible
-        if (!isSessionMismatched &&
-            !preserveScrollOnReturn &&
-            !hasUserInteracted &&
-            shouldTriggerFocusImeOpenScroll(
-                prevInputFocused = prevInputFocused,
-                isInputFocused = isInputFocused,
-                prevImeVisible = prevImeVisible,
-                isImeVisible = isImeVisible
-            ) &&
-            needsBottomAnchor()
-        ) {
-            performAdaptiveCardScroll(resetUserInteraction = false)
-        }
-    }
-
-    // 在新选项卡片出现时默认收起旧的底部软键盘；按交互稳定标识去重，避免流式/轮询刷新误关自定义回答键盘
-    val pendingInteractionKey = uiState.pendingInteraction?.let {
-        "${it.trajectoryId}:${it.stepIndex}:${it.type}:${it.title.hashCode()}"
-    }
-    LaunchedEffect(pendingInteractionKey) {
-        if (!isSessionMismatched && pendingInteractionKey != null) {
-            dismissKeyboard()
-        }
-    }
-
-    // Auto-dismiss keyboard ONLY on genuine user touch drags (DragInteraction.Start).
-    // Never dismiss from generic listState.isScrollInProgress, which can fire during programmatic
-    // scrolls or IME/viewport relayout animations and collapse the keyboard mid-typing.
-    LaunchedEffect(listState.interactionSource) {
-        listState.interactionSource.interactions.collect { interaction ->
-            if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) {
-                hasUserManuallyScrolledThisVisit = true
-                userDragTick += 1
-                adaptiveScrollJob?.cancel()
-                viewportShrinkScrollJob?.cancel()
-                // 仅在软键盘显示或输入框聚焦时收起软键盘，绝不在此处清除全局焦点，确保选中的文字选框 (SelectionContainer) 在移动屏幕时稳稳保留
-                if (shouldDismissKeyboardOnListDrag(
-                        isUserDragStart = true,
-                        isImeVisible = latestIsImeVisible,
-                        isInputFocused = latestInputFocused
-                    )
-                ) {
-                    keyboardController?.hide()
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (!isSessionMismatched && !preserveScrollOnReturn && listState.isScrollInProgress && !isProgrammaticScrolling) {
-            if (hasInitiallyAligned && hasUserManuallyScrolledThisVisit && !isNearBottom) {
-                hasUserInteracted = true
-            }
-        }
-    }
-
-    // 仅当用户主动向下手动滑回真正最底端（<= 24dp）时，才恢复自动跟底并清除历史阅读锚点
-    LaunchedEffect(isNearBottom, wasUserScrollingDown, listState.isScrollInProgress) {
-        if (!isSessionMismatched && !preserveScrollOnReturn && hasInitiallyAligned && hasUserInteracted && isNearBottom && wasUserScrollingDown && !isProgrammaticScrolling) {
-            hasUserInteracted = false
-            wasUserScrollingDown = false
-            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(effectiveCascadeId)
-        }
-    }
-
-    // 滚动停稳时实时采集/清除阅读书签（仅在真实用户手动滚动后触发，绝不因异步测高伪造用户打断）
-    LaunchedEffect(listState.isScrollInProgress, hasInitiallyAligned) {
-        if (!isSessionMismatched && hasInitiallyAligned && !listState.isScrollInProgress && !isProgrammaticScrolling && !preserveScrollOnReturn) {
-            if (hasUserManuallyScrolledThisVisit) {
-                saveCurrentScrollBookmarkAndReadState()
-            }
-        }
-    }
+    val effectsHost = ChatScreenEffectsHost(
+        cascadeId = cascadeId,
+        initialTitle = initialTitle,
+        viewModel = viewModel,
+        isNewConversation = isNewConversation,
+        isUnreadOnEntry = isUnreadOnEntry,
+        initialStatus = initialStatus,
+        initialLaunchAction = initialLaunchAction,
+        onConsumeInitialLaunchAction = onConsumeInitialLaunchAction,
+        isSplitDetail = isSplitDetail,
+        isSidebarVisible = isSidebarVisible,
+        onToggleSidebar = onToggleSidebar,
+        context = context,
+        haptic = haptic,
+        focusRequester = focusRequester,
+        keyboardController = keyboardController,
+        textToolbar = textToolbar,
+        dismissKeyboard = dismissKeyboard,
+        rawUiState = rawUiState,
+        saveScrollBookmarkRef = saveScrollBookmarkRef,
+        hasNavigatedBackState = hasNavigatedBackState,
+        preserveScrollOnReturnState = preserveScrollOnReturnState,
+        savedReturnWasNearBottomState = savedReturnWasNearBottomState,
+        savedReturnAnchorMessageIdState = savedReturnAnchorMessageIdState,
+        savedReturnAnchorOffsetPxState = savedReturnAnchorOffsetPxState,
+        savedScrollIndexState = savedScrollIndexState,
+        savedScrollOffsetState = savedScrollOffsetState,
+        hasConsumedUnreadEntryState = hasConsumedUnreadEntryState,
+        isLeavingToChildState = isLeavingToChildState,
+        effectiveCascadeId = effectiveCascadeId,
+        effectiveIsNewConversation = effectiveIsNewConversation,
+        isSessionMismatched = isSessionMismatched,
+        uiState = uiState,
+        latestEffectiveCascadeId = latestEffectiveCascadeId,
+        latestEffectiveIsNewConversation = latestEffectiveIsNewConversation,
+        latestIsSessionMismatched = latestIsSessionMismatched,
+        latestIsLeavingToChild = latestIsLeavingToChild,
+        latestHasNavigatedBack = latestHasNavigatedBack,
+        latestOwnedUiState = latestOwnedUiState,
+        handleBackNavigation = handleBackNavigation,
+        scrollToBottomTrigger = scrollToBottomTrigger,
+        entryLoadCompletedTick = entryLoadCompletedTick,
+        listState = listState,
+        colors = colors,
+        shouldShowThinkingBubble = shouldShowThinkingBubble,
+        coroutineScope = coroutineScope,
+        adaptiveScrollJob = adaptiveScrollJob,
+        viewportShrinkScrollJob = viewportShrinkScrollJob,
+        lastImeIncreaseAtMs = lastImeIncreaseAtMs,
+        programmaticScrollGuard = programmaticScrollGuard,
+        isProgrammaticScrolling = isProgrammaticScrolling,
+        isInputFocusedState = isInputFocusedState,
+        isImeVisible = isImeVisible,
+        showMcpSkillsSheetState = showMcpSkillsSheetState,
+        mcpSkillsInitialTabOverrideState = mcpSkillsInitialTabOverrideState,
+        showSwarmSheetState = showSwarmSheetState,
+        isInputExpandedState = isInputExpandedState,
+        hasInitiallyAlignedState = hasInitiallyAlignedState,
+        hasUserInteractedState = hasUserInteractedState,
+        hasUserManuallyScrolledThisVisitState = hasUserManuallyScrolledThisVisitState,
+        userDragTickState = userDragTickState,
+        entryBookmark = entryBookmark,
+        entryIsUnread = entryIsUnread,
+        hasAppliedEntryBookmarkState = hasAppliedEntryBookmarkState,
+        lastAppliedEntryAnchorIdState = lastAppliedEntryAnchorIdState,
+        wasUserScrollingDownState = wasUserScrollingDownState,
+        previousMessageCountState = previousMessageCountState,
+        lastTriggerState = lastTriggerState,
+        bookmarkBottomTolerancePx = bookmarkBottomTolerancePx,
+        isNearBottom = isNearBottom,
+        latestInputFocused = latestInputFocused,
+        latestIsImeVisible = latestIsImeVisible,
+        latestHasInitiallyAligned = latestHasInitiallyAligned,
+        latestHasUserInteracted = latestHasUserInteracted,
+        latestHasUserManuallyScrolled = latestHasUserManuallyScrolled,
+        latestIsNearBottom = latestIsNearBottom,
+        needsBottomAnchorAction = ::needsBottomAnchor,
+        performAdaptiveCardScrollAction = ::performAdaptiveCardScroll,
+        showAttachmentSheetState = showAttachmentSheetState,
+        focusInputAfterCaptureDismissState = focusInputAfterCaptureDismissState,
+        scheduleFocusAfterCaptureDismiss = scheduleFocusAfterCaptureDismiss,
+        launchCamera = launchCamera,
+        cameraPermissionLauncher = cameraPermissionLauncher,
+        isDocumentScannerSupported = isDocumentScannerSupported,
+        launchDocumentScanner = launchDocumentScanner,
+        useGlassAttachmentPopover = useGlassAttachmentPopover,
+        isOverviewHubExpandedState = isOverviewHubExpandedState,
+        showSharedBranchContextState = showSharedBranchContextState,
+        selectedGitHubPRUrlState = selectedGitHubPRUrlState,
+        pendingExternalLinkState = pendingExternalLinkState,
+        pendingExternalLinkFromModalState = pendingExternalLinkFromModalState,
+        textCopiedHintVisibleState = textCopiedHintVisibleState,
+        lifecycleOwner = lifecycleOwner,
+        hasAutoFocusedForSessionState = hasAutoFocusedForSessionState,
+        initialKeyboardLatchState = initialKeyboardLatchState,
+    )
+    effectsHost.ChatScreenLifecycleAndScrollEffects()
 
     val handleFileOrLinkClick: (String, String) -> Unit = { uri, title ->
         dismissKeyboard()
