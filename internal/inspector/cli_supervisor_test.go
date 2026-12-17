@@ -716,3 +716,132 @@ func TestInspectorExternalConflictExcludesDaemonAndAccessDenied(t *testing.T) {
 	}
 }
 
+func TestCLISupervisorRestartManaged(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
+	t.Setenv("MGY_PREFER_TARGET", "cli")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+
+	oldOverride := daemonDirOverride
+	daemonDirOverride = filepath.Join(tmpHome, "empty-daemon")
+	defer func() { daemonDirOverride = oldOverride }()
+
+	var (
+		mu       sync.Mutex
+		starts   int
+		tokens   = map[int]string{}
+		firstP   = newFakeManagedProc(8201, "")
+		secondP  = newFakeManagedProc(8202, "")
+		firstUp  atomic.Bool
+		secondUp atomic.Bool
+	)
+
+	insp := NewInspector(5 * time.Second)
+	insp.forceScanCooldown = 0
+	insp.findCandidatesFn = func(context.Context) processScanResult {
+		return processScanResult{}
+	}
+	insp.findPortsFn = func(_ context.Context, pid int) ([]int, error) {
+		switch pid {
+		case 8201:
+			if firstUp.Load() {
+				return []int{58201}, nil
+			}
+		case 8202:
+			if secondUp.Load() {
+				return []int{58202}, nil
+			}
+		}
+		return nil, nil
+	}
+	insp.verifyPortFn = func(port int, token string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		switch port {
+		case 58201:
+			return firstUp.Load() && tokens[8201] != "" && token == tokens[8201]
+		case 58202:
+			return secondUp.Load() && tokens[8202] != "" && token == tokens[8202]
+		default:
+			return false
+		}
+	}
+
+	sup := NewCLISupervisor(CLISupervisorConfig{
+		PreferCLI: true,
+		Inspector: insp,
+	})
+	// Deliberately long backoff & standby ticks to prove RestartManaged bypasses both.
+	sup.backoffSteps = []time.Duration{30 * time.Second}
+	sup.standbyTick = 30 * time.Second
+	sup.probeDelays = []time.Duration{15 * time.Millisecond, 30 * time.Millisecond, 60 * time.Millisecond}
+	sup.resolveBinaryFn = func(string) (string, error) { return "/mock/bin/agy", nil }
+	sup.startProcessFn = func(_ string, tok string) (cliManagedProcess, error) {
+		mu.Lock()
+		starts++
+		n := starts
+		mu.Unlock()
+		if n == 1 {
+			mu.Lock()
+			tokens[8201] = tok
+			mu.Unlock()
+			firstUp.Store(true)
+			return firstP, nil
+		}
+		mu.Lock()
+		tokens[8202] = tok
+		mu.Unlock()
+		firstUp.Store(false)
+		secondUp.Store(true)
+		return secondP, nil
+	}
+
+	// Before Start (idle), RestartManaged must return false.
+	if sup.RestartManaged() {
+		t.Fatalf("expected RestartManaged() == false before Start")
+	}
+
+	insp.SetManagedCandidateProvider(sup.ManagedCandidate)
+	sup.Start(context.Background())
+	defer sup.Stop()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cur := insp.Current(); cur != nil && cur.IsHealthy && cur.PID == 8201 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if cur := insp.Current(); cur == nil || cur.PID != 8201 {
+		t.Fatalf("expected Inspector connected to initial managed CLI PID 8201, got %+v", cur)
+	}
+
+	// Trigger live reload while Inspector.Current() still points to PID 8201.
+	// Supervisor must NOT enter standby or sleep for backoff; it must immediately stop 8201,
+	// spawn 8202, and re-attach Inspector to 8202.
+	if !sup.RestartManaged() {
+		t.Fatalf("expected RestartManaged() == true while managed PID 8201 is running")
+	}
+
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cur := insp.Current(); cur != nil && cur.IsHealthy && cur.PID == 8202 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if firstP.stopped.Load() != 1 {
+		t.Fatalf("expected initial managed proc PID 8201 to be stopped once, got %d", firstP.stopped.Load())
+	}
+	if st := sup.Status(); st.State != CLISupervisorRunning || st.PID != 8202 {
+		t.Fatalf("expected supervisor running PID 8202 after RestartManaged, got %+v", st)
+	}
+	if cur := insp.Current(); cur == nil || !cur.IsHealthy || cur.PID != 8202 || cur.Port != 58202 {
+		t.Fatalf("expected Inspector re-attached to PID 8202 after RestartManaged, got %+v", cur)
+	}
+}
+
+

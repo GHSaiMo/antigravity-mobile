@@ -87,7 +87,7 @@ var Features = []Feature{
 	{ID: "context_mentions", RPCs: []string{"GetMatchingContextScopeItems"}},
 	{ID: "worktree_fork", RPCs: []string{"ForkConversation", "CreateWorktree", "CheckoutWorktree", "GetWorktreeDiff", "DeleteWorktree", "CloneGitHubRepo"}},
 	{ID: "worktree_pr", RPCs: []string{"UpdatePRForWorktree"}},
-	{ID: "permissions", RPCs: []string{"GetPermissionSettings", "UpdatePermissionSettings"}},
+	{ID: "permissions", RPCs: []string{"JetboxWriteState", "UpdatePermissionSettings"}},
 	{ID: "terminals", RPCs: []string{"ListTerminals", "CreateTerminal", "StreamTerminalOutput", "SendTerminalInput", "CloseTerminal"}},
 	{ID: "subagent_collab", RPCs: []string{"SendAgentMessage", "GetAgentTeamMetadata", "SkipBrowserSubagent"}},
 	{ID: "audio_narration", RPCs: []string{"StreamAudioTranscription", "SendAudioChunk", "EndAudioSession", "StartNarration", "SendNarrationTurn", "EndNarration"}},

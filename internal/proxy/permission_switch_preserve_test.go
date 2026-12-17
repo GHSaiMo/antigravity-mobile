@@ -99,20 +99,37 @@ func TestPermissionPresetProfile_Canonical238EnumsAndNoDoubleWrite(t *testing.T)
 		t.Fatalf("expected PROCEED_IN_SANDBOX execPolicy to classify as default, got %q", mode)
 	}
 
-	// 3. When upstream UpdatePermissionSettings returns 200 OK, HandlePermissions must NOT
-	// double-write ~/.gemini/config/config.json on top of language_server.
-	var seenPreset string
+	// 3. When upstream JetboxWriteState returns 200 OK, HandlePermissions must push local
+	// userConfig.userSettings (never cloud UpdatePermissionSettings) and must NOT double-write
+	// ~/.gemini/config/config.json on top of language_server.
+	var seenPreset, seenExec, seenFile string
+	var seenSandbox *bool
+	var cloudUpdateHits atomic.Int32
 	p := newPermSwitchMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/exa.language_server_pb.LanguageServerService/FetchAdminControls":
 			_, _ = w.Write([]byte(`{}`))
 		case "/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings":
+			cloudUpdateHits.Add(1)
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"code":"failed_precondition","message":"cloud conversations are not enabled for this user"}`))
+		case "/exa.language_server_pb.LanguageServerService/JetboxWriteState":
 			var body struct {
-				Preset string `json:"preset"`
+				UserConfig struct {
+					UserSettings struct {
+						PermissionPreset             string `json:"permissionPreset"`
+						AutoExecutionPolicy          string `json:"autoExecutionPolicy"`
+						NonWorkspaceFileAccessPolicy string `json:"nonWorkspaceFileAccessPolicy"`
+						EnableTerminalSandbox        *bool  `json:"enableTerminalSandbox"`
+					} `json:"userSettings"`
+				} `json:"userConfig"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			seenPreset = body.Preset
+			seenPreset = body.UserConfig.UserSettings.PermissionPreset
+			seenExec = body.UserConfig.UserSettings.AutoExecutionPolicy
+			seenFile = body.UserConfig.UserSettings.NonWorkspaceFileAccessPolicy
+			seenSandbox = body.UserConfig.UserSettings.EnableTerminalSandbox
 			_, _ = w.Write([]byte(`{}`))
 		default:
 			http.NotFound(w, r)
@@ -124,11 +141,14 @@ func TestPermissionPresetProfile_Canonical238EnumsAndNoDoubleWrite(t *testing.T)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if seenPreset != "AGENT_PERMISSION_PRESET_TURBO" {
-		t.Fatalf("expected upstream UpdatePermissionSettings preset=AGENT_PERMISSION_PRESET_TURBO, got %q", seenPreset)
+	if cloudUpdateHits.Load() != 0 {
+		t.Fatalf("HandlePermissions must NOT call cloud UpdatePermissionSettings, got %d hits", cloudUpdateHits.Load())
+	}
+	if seenPreset != "AGENT_PERMISSION_PRESET_TURBO" || seenExec != "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" || seenFile != "AGENT_SETTING_POLICY_ALLOW" || seenSandbox == nil || *seenSandbox {
+		t.Fatalf("unexpected upstream JetboxWriteState payload: preset=%q exec=%q file=%q sandbox=%v", seenPreset, seenExec, seenFile, seenSandbox)
 	}
 	if _, err := os.Stat(resolveLocalGeminiConfigPath()); !os.IsNotExist(err) {
-		t.Fatalf("expected HandlePermissions NOT to double-write local config.json when upstream RPC succeeded")
+		t.Fatalf("expected HandlePermissions NOT to double-write local config.json when upstream JetboxWriteState succeeded")
 	}
 }
 
@@ -180,11 +200,35 @@ func TestCaptureGlobalPermissionForSwitch_EmptyWhenUnconfigured(t *testing.T) {
 	}
 }
 
+func writeTestLocalPresetConfig(t *testing.T, preset string) {
+	t.Helper()
+	cfgPath := resolveLocalGeminiConfigPath()
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"userSettings":{"permissionPreset":"`+preset+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func decodeJetboxWriteStatePreset(r *http.Request) string {
+	var body struct {
+		UserConfig struct {
+			UserSettings struct {
+				PermissionPreset string `json:"permissionPreset"`
+			} `json:"userSettings"`
+		} `json:"userConfig"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	return body.UserConfig.UserSettings.PermissionPreset
+}
+
 func TestAccountSwitchPreservesGlobalPermission_ImmediateAndDelayedReapply(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	setFastPermissionVerifyDelays(t, 20*time.Millisecond, 35*time.Millisecond)
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_TURBO")
 
 	var mu sync.Mutex
 	currentPreset := "AGENT_PERMISSION_PRESET_TURBO"
@@ -193,20 +237,15 @@ func TestAccountSwitchPreservesGlobalPermission_ImmediateAndDelayedReapply(t *te
 	p := newPermSwitchMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/exa.language_server_pb.LanguageServerService/GetPermissionSettings":
-			mu.Lock()
-			preset := currentPreset
-			mu.Unlock()
-			_, _ = w.Write([]byte(`{"globalPreset":"` + preset + `"}`))
-		case "/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings":
-			var body struct {
-				Preset string `json:"preset"`
+		case "/exa.language_server_pb.LanguageServerService/JetboxWriteState":
+			preset := decodeJetboxWriteStatePreset(r)
+			if preset != "" {
+				mu.Lock()
+				updates = append(updates, preset)
+				currentPreset = preset
+				mu.Unlock()
+				writeTestLocalPresetConfig(t, preset)
 			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			mu.Lock()
-			updates = append(updates, body.Preset)
-			currentPreset = body.Preset
-			mu.Unlock()
 			_, _ = w.Write([]byte(`{}`))
 		case "/exa.language_server_pb.LanguageServerService/FetchAdminControls":
 			_, _ = w.Write([]byte(`{}`))
@@ -229,6 +268,7 @@ func TestAccountSwitchPreservesGlobalPermission_ImmediateAndDelayedReapply(t *te
 	mu.Lock()
 	currentPreset = "AGENT_PERMISSION_PRESET_DEFAULT"
 	mu.Unlock()
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_DEFAULT")
 
 	p.FinalizeAccountSwitch(context.Background(), "next@example.com", "manual_switch", saved)
 
@@ -245,6 +285,7 @@ func TestAccountSwitchPreservesGlobalPermission_ImmediateAndDelayedReapply(t *te
 	mu.Lock()
 	currentPreset = "AGENT_PERMISSION_PRESET_DEFAULT"
 	mu.Unlock()
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_DEFAULT")
 
 	deadline := time.Now().Add(500 * time.Millisecond)
 	for time.Now().Before(deadline) {
@@ -266,6 +307,7 @@ func TestAccountSwitchPreservesGlobalPermission_UserMutationCancelsDelayedVerify
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	setFastPermissionVerifyDelays(t, 40*time.Millisecond, 40*time.Millisecond)
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_TURBO")
 
 	var mu sync.Mutex
 	currentPreset := "AGENT_PERMISSION_PRESET_TURBO"
@@ -274,20 +316,15 @@ func TestAccountSwitchPreservesGlobalPermission_UserMutationCancelsDelayedVerify
 	p := newPermSwitchMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/exa.language_server_pb.LanguageServerService/GetPermissionSettings":
-			mu.Lock()
-			preset := currentPreset
-			mu.Unlock()
-			_, _ = w.Write([]byte(`{"globalPreset":"` + preset + `"}`))
-		case "/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings":
-			var body struct {
-				Preset string `json:"preset"`
+		case "/exa.language_server_pb.LanguageServerService/JetboxWriteState":
+			preset := decodeJetboxWriteStatePreset(r)
+			if preset != "" {
+				mu.Lock()
+				updates = append(updates, preset)
+				currentPreset = preset
+				mu.Unlock()
+				writeTestLocalPresetConfig(t, preset)
 			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			mu.Lock()
-			updates = append(updates, body.Preset)
-			currentPreset = body.Preset
-			mu.Unlock()
 			_, _ = w.Write([]byte(`{}`))
 		case "/exa.language_server_pb.LanguageServerService/FetchAdminControls":
 			_, _ = w.Write([]byte(`{}`))
@@ -317,8 +354,9 @@ func TestAccountSwitchPreservesGlobalPermission_UserMutationCancelsDelayedVerify
 	if currentPreset != "AGENT_PERMISSION_PRESET_REQUEST_REVIEW" {
 		t.Fatalf("delayed verify clobbered explicit user permission choice: preset=%q updates=%v", currentPreset, updates)
 	}
-	if len(updates) != 1 || updates[0] != "AGENT_PERMISSION_PRESET_REQUEST_REVIEW" {
-		t.Fatalf("unexpected UpdatePermissionSettings history: %v", updates)
+	// Immediate restore pushed TURBO, then explicit user POST pushed REQUEST_REVIEW, and delayed verify stayed canceled.
+	if len(updates) != 2 || updates[0] != "AGENT_PERMISSION_PRESET_TURBO" || updates[1] != "AGENT_PERMISSION_PRESET_REQUEST_REVIEW" {
+		t.Fatalf("unexpected JetboxWriteState history: %v", updates)
 	}
 }
 
@@ -328,6 +366,7 @@ func TestAccountSwitchPreservesGlobalPermission_RespectsDisableTurbo(t *testing.
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("MGY_DISABLE_TURBO", "1")
 	setFastPermissionVerifyDelays(t, 15*time.Millisecond)
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_REQUEST_REVIEW")
 
 	var updateHits atomic.Int32
 	var lastPreset atomic.Value
@@ -336,15 +375,13 @@ func TestAccountSwitchPreservesGlobalPermission_RespectsDisableTurbo(t *testing.
 	p := newPermSwitchMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/exa.language_server_pb.LanguageServerService/GetPermissionSettings":
-			_, _ = w.Write([]byte(`{"globalPreset":"AGENT_PERMISSION_PRESET_REQUEST_REVIEW"}`))
-		case "/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings":
-			var body struct {
-				Preset string `json:"preset"`
+		case "/exa.language_server_pb.LanguageServerService/JetboxWriteState":
+			preset := decodeJetboxWriteStatePreset(r)
+			if preset != "" {
+				updateHits.Add(1)
+				lastPreset.Store(preset)
+				writeTestLocalPresetConfig(t, preset)
 			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			updateHits.Add(1)
-			lastPreset.Store(body.Preset)
 			_, _ = w.Write([]byte(`{}`))
 		case "/exa.language_server_pb.LanguageServerService/FetchAdminControls":
 			_, _ = w.Write([]byte(`{}`))
@@ -362,7 +399,7 @@ func TestAccountSwitchPreservesGlobalPermission_RespectsDisableTurbo(t *testing.
 	p.FinalizeAccountSwitch(context.Background(), "next@example.com", "auto_switch", "auto")
 	time.Sleep(40 * time.Millisecond)
 	if updateHits.Load() != 0 {
-		t.Fatalf("expected 0 UpdatePermissionSettings calls for turbo/auto under MGY_DISABLE_TURBO=1, got %d", updateHits.Load())
+		t.Fatalf("expected 0 JetboxWriteState calls for turbo/auto under MGY_DISABLE_TURBO=1, got %d", updateHits.Load())
 	}
 
 	// 2. Non-turbo "default" (sandbox) must still be preserved.
@@ -377,6 +414,7 @@ func TestAccountSwitchPreservesGlobalPermission_RespectsNewAccountAdminControls(
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	setFastPermissionVerifyDelays(t, 20*time.Millisecond)
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_REQUEST_REVIEW")
 
 	var mu sync.Mutex
 	adminResp := `{}`
@@ -391,20 +429,15 @@ func TestAccountSwitchPreservesGlobalPermission_RespectsNewAccountAdminControls(
 			resp := adminResp
 			mu.Unlock()
 			_, _ = w.Write([]byte(resp))
-		case "/exa.language_server_pb.LanguageServerService/GetPermissionSettings":
-			mu.Lock()
-			preset := currentPreset
-			mu.Unlock()
-			_, _ = w.Write([]byte(`{"globalPreset":"` + preset + `"}`))
-		case "/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings":
-			var body struct {
-				Preset string `json:"preset"`
+		case "/exa.language_server_pb.LanguageServerService/JetboxWriteState":
+			preset := decodeJetboxWriteStatePreset(r)
+			if preset != "" {
+				mu.Lock()
+				updates = append(updates, preset)
+				currentPreset = preset
+				mu.Unlock()
+				writeTestLocalPresetConfig(t, preset)
 			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			mu.Lock()
-			updates = append(updates, body.Preset)
-			currentPreset = body.Preset
-			mu.Unlock()
 			_, _ = w.Write([]byte(`{}`))
 		case "/exa.language_server_pb.LanguageServerService/GetUserStatus":
 			_, _ = w.Write([]byte(`{"userStatus":{"email":"corp@example.com"}}`))
@@ -418,12 +451,13 @@ func TestAccountSwitchPreservesGlobalPermission_RespectsNewAccountAdminControls(
 	// Warm old consumer account's empty AdminControls cache before switch to verify invalidation.
 	_ = p.fetchAdminControls(context.Background())
 
-	// Subtest A: New enterprise account locks permission preset -> must NOT call UpdatePermissionSettings.
+	// Subtest A: New enterprise account locks permission preset -> must NOT call JetboxWriteState.
 	mu.Lock()
 	adminResp = `{"adminControlsApplicable":true,"agentControls":{"permissionPresetLocked":true,"maxPermissionPreset":"AGENT_PERMISSION_PRESET_DEFAULT"}}`
 	currentPreset = "AGENT_PERMISSION_PRESET_REQUEST_REVIEW"
 	updates = nil
 	mu.Unlock()
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_REQUEST_REVIEW")
 
 	p.FinalizeAccountSwitch(context.Background(), "corp@example.com", "manual_switch", "turbo")
 	time.Sleep(50 * time.Millisecond)
@@ -441,6 +475,7 @@ func TestAccountSwitchPreservesGlobalPermission_RespectsNewAccountAdminControls(
 	currentPreset = "AGENT_PERMISSION_PRESET_REQUEST_REVIEW"
 	updates = nil
 	mu.Unlock()
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_REQUEST_REVIEW")
 
 	p.FinalizeAccountSwitch(context.Background(), "corp@example.com", "manual_switch", "turbo")
 
@@ -459,6 +494,7 @@ func TestAccountSwitchPreservesGlobalPermission_RespectsNewAccountAdminControls(
 	currentPreset = "AGENT_PERMISSION_PRESET_TURBO"
 	updates = nil
 	mu.Unlock()
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_TURBO")
 
 	p.FinalizeAccountSwitch(context.Background(), "corp@example.com", "manual_switch", "turbo")
 
@@ -466,7 +502,9 @@ func TestAccountSwitchPreservesGlobalPermission_RespectsNewAccountAdminControls(
 	mu.Lock()
 	adminResp = `{"adminControlsApplicable":true,"agentControls":{"permissionPresetLocked":true,"maxPermissionPreset":"AGENT_PERMISSION_PRESET_DEFAULT"}}`
 	currentPreset = "AGENT_PERMISSION_PRESET_DEFAULT"
+	updates = nil
 	mu.Unlock()
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_DEFAULT")
 
 	time.Sleep(60 * time.Millisecond)
 
@@ -483,6 +521,7 @@ func TestAccountSwitchPreservesGlobalPermission_DirectRPCAndEpochCancelDelayedVe
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	setFastPermissionVerifyDelays(t, 40*time.Millisecond)
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_TURBO")
 
 	var mu sync.Mutex
 	currentPreset := "AGENT_PERMISSION_PRESET_TURBO"
@@ -491,20 +530,15 @@ func TestAccountSwitchPreservesGlobalPermission_DirectRPCAndEpochCancelDelayedVe
 	p := newPermSwitchMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/exa.language_server_pb.LanguageServerService/GetPermissionSettings":
-			mu.Lock()
-			preset := currentPreset
-			mu.Unlock()
-			_, _ = w.Write([]byte(`{"globalPreset":"` + preset + `"}`))
-		case "/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings":
-			var body struct {
-				Preset string `json:"preset"`
+		case "/exa.language_server_pb.LanguageServerService/JetboxWriteState":
+			preset := decodeJetboxWriteStatePreset(r)
+			if preset != "" {
+				mu.Lock()
+				updates = append(updates, preset)
+				currentPreset = preset
+				mu.Unlock()
+				writeTestLocalPresetConfig(t, preset)
 			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			mu.Lock()
-			updates = append(updates, body.Preset)
-			currentPreset = body.Preset
-			mu.Unlock()
 			_, _ = w.Write([]byte(`{}`))
 		case "/exa.language_server_pb.LanguageServerService/FetchAdminControls":
 			_, _ = w.Write([]byte(`{}`))
@@ -517,31 +551,37 @@ func TestAccountSwitchPreservesGlobalPermission_DirectRPCAndEpochCancelDelayedVe
 		}
 	})
 
-	// 1. Direct ConnectRPC UpdatePermissionSettings from Desktop Web must cancel delayed verify.
+	// 1. Direct ConnectRPC JetboxWriteState (permissionPreset) from Desktop Web must cancel delayed verify.
 	p.FinalizeAccountSwitch(context.Background(), "next@example.com", "manual_switch", "turbo")
+	mu.Lock()
+	updates = nil
+	mu.Unlock()
 	recRPC := httptest.NewRecorder()
 	p.ServeHTTP(recRPC, httptest.NewRequest(http.MethodPost,
-		"/api/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings",
-		strings.NewReader(`{"preset":"AGENT_PERMISSION_PRESET_DEFAULT"}`)))
+		"/api/exa.language_server_pb.LanguageServerService/JetboxWriteState",
+		strings.NewReader(`{"userConfig":{"userSettings":{"permissionPreset":"AGENT_PERMISSION_PRESET_DEFAULT"}}}`)))
 	if recRPC.Code != http.StatusOK {
-		t.Fatalf("direct UpdatePermissionSettings RPC failed: %d %s", recRPC.Code, recRPC.Body.String())
+		t.Fatalf("direct JetboxWriteState RPC failed: %d %s", recRPC.Code, recRPC.Body.String())
 	}
 	time.Sleep(90 * time.Millisecond)
 
 	mu.Lock()
 	if currentPreset != "AGENT_PERMISSION_PRESET_DEFAULT" || len(updates) != 1 {
 		mu.Unlock()
-		t.Fatalf("direct RPC mutation should cancel delayed verify; preset=%q updates=%v", currentPreset, updates)
+		t.Fatalf("direct JetboxWriteState mutation should cancel delayed verify; preset=%q updates=%v", currentPreset, updates)
 	}
 	// 2. Subsequent external switch (InvalidateAllAccountCaches) must cancel pending delayed verify.
 	currentPreset = "AGENT_PERMISSION_PRESET_TURBO"
 	updates = nil
 	mu.Unlock()
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_TURBO")
 
 	p.FinalizeAccountSwitch(context.Background(), "next@example.com", "manual_switch", "turbo")
 	mu.Lock()
 	currentPreset = "AGENT_PERMISSION_PRESET_REQUEST_REVIEW"
+	updates = nil
 	mu.Unlock()
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_REQUEST_REVIEW")
 	p.InvalidateAllAccountCaches("external@example.com", "external_switch")
 
 	time.Sleep(90 * time.Millisecond)
@@ -557,6 +597,7 @@ func TestAccountSwitchPreservesGlobalPermission_FromPreviouslyObservedAccount(t 
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	setFastPermissionVerifyDelays(t, 20*time.Millisecond, 35*time.Millisecond)
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_TURBO")
 
 	var mu sync.Mutex
 	activeEmail := "old@example.com"
@@ -566,20 +607,15 @@ func TestAccountSwitchPreservesGlobalPermission_FromPreviouslyObservedAccount(t 
 	p := newPermSwitchMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/exa.language_server_pb.LanguageServerService/GetPermissionSettings":
-			mu.Lock()
-			preset := currentPreset
-			mu.Unlock()
-			_, _ = w.Write([]byte(`{"globalPreset":"` + preset + `"}`))
-		case "/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings":
-			var body struct {
-				Preset string `json:"preset"`
+		case "/exa.language_server_pb.LanguageServerService/JetboxWriteState":
+			preset := decodeJetboxWriteStatePreset(r)
+			if preset != "" {
+				mu.Lock()
+				updates = append(updates, preset)
+				currentPreset = preset
+				mu.Unlock()
+				writeTestLocalPresetConfig(t, preset)
 			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			mu.Lock()
-			updates = append(updates, body.Preset)
-			currentPreset = body.Preset
-			mu.Unlock()
 			_, _ = w.Write([]byte(`{}`))
 		case "/exa.language_server_pb.LanguageServerService/FetchAdminControls":
 			_, _ = w.Write([]byte(`{}`))
@@ -611,6 +647,7 @@ func TestAccountSwitchPreservesGlobalPermission_FromPreviouslyObservedAccount(t 
 	activeEmail = "next@example.com"
 	currentPreset = "AGENT_PERMISSION_PRESET_DEFAULT"
 	mu.Unlock()
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_DEFAULT")
 
 	// Concurrent external observation during owned switch must NOT fire external_switch.
 	epochBeforeOwnedObs := cockpit.CurrentAccountEpoch()
@@ -646,6 +683,7 @@ func TestAccountSwitchPreservesGlobalPermission_FromPreviouslyObservedAccount(t 
 	mu.Lock()
 	currentPreset = "AGENT_PERMISSION_PRESET_DEFAULT"
 	mu.Unlock()
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_DEFAULT")
 
 	deadline := time.Now().Add(500 * time.Millisecond)
 	for time.Now().Before(deadline) {
@@ -668,44 +706,26 @@ func TestAccountSwitchPreservesGlobalPermission_UUIDFallbackAndLocalMaskGuard(t 
 	t.Setenv("USERPROFILE", home)
 	setFastPermissionVerifyDelays(t, 25*time.Millisecond, 40*time.Millisecond)
 
-	// Pre-write local config.json with TURBO so we can also prove local fallback never masks upstream failure.
-	cfgPath := resolveLocalGeminiConfigPath()
-	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(cfgPath, []byte(`{"userSettings":{"permissionPreset":"AGENT_PERMISSION_PRESET_TURBO"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// Pre-write local config.json with TURBO so we can also prove stale local disk never masks immediate upstream sync.
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_TURBO")
 
 	var mu sync.Mutex
 	userStatusReady := false
-	permGetReady := false
 	currentPreset := "AGENT_PERMISSION_PRESET_DEFAULT"
 	var updates []string
 
 	p := newPermSwitchMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/exa.language_server_pb.LanguageServerService/GetPermissionSettings":
-			mu.Lock()
-			ready := permGetReady
-			preset := currentPreset
-			mu.Unlock()
-			if !ready {
-				// Return empty response so resolveGlobalPermissionState falls back to local config.json (Source="local").
-				_, _ = w.Write([]byte(`{}`))
-				return
+		case "/exa.language_server_pb.LanguageServerService/JetboxWriteState":
+			preset := decodeJetboxWriteStatePreset(r)
+			if preset != "" {
+				mu.Lock()
+				updates = append(updates, preset)
+				currentPreset = preset
+				mu.Unlock()
+				writeTestLocalPresetConfig(t, preset)
 			}
-			_, _ = w.Write([]byte(`{"globalPreset":"` + preset + `"}`))
-		case "/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings":
-			var body struct {
-				Preset string `json:"preset"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			mu.Lock()
-			updates = append(updates, body.Preset)
-			currentPreset = body.Preset
-			mu.Unlock()
 			_, _ = w.Write([]byte(`{}`))
 		case "/exa.language_server_pb.LanguageServerService/FetchAdminControls":
 			_, _ = w.Write([]byte(`{}`))
@@ -728,24 +748,23 @@ func TestAccountSwitchPreservesGlobalPermission_UUIDFallbackAndLocalMaskGuard(t 
 	// Prime prior account before switch.
 	p.ObserveLiveAccountEmail("old@example.com")
 
-	// FinalizeAccountSwitch runs while GetUserStatus is still 503 (fallbackIdentifier is a Cockpit UUID)
-	// and GetPermissionSettings returns {} (falling back to local TURBO).
-	// Even though local config.json has TURBO, immediate pass must NOT skip UpdatePermissionSettings!
+	// FinalizeAccountSwitch runs while GetUserStatus is still 503 (fallbackIdentifier is a Cockpit UUID).
+	// Even though local config.json already has TURBO, immediate pass must NOT skip JetboxWriteState!
 	_, epoch := p.FinalizeAccountSwitch(context.Background(), "550e8400-e29b-41d4-a716-446655440000", "manual_switch", "turbo")
 
 	mu.Lock()
 	immediateUpdates := len(updates)
 	mu.Unlock()
 	if immediateUpdates != 1 {
-		t.Fatalf("expected immediate restore to push even when local config.json has TURBO and GetPermissionSettings returned {}, got updates=%d", immediateUpdates)
+		t.Fatalf("expected immediate restore to push JetboxWriteState even when local config.json has TURBO, got updates=%d", immediateUpdates)
 	}
 
 	// Now upstream finishes booting: GetUserStatus returns next@example.com and postAuthInit resets preset to DEFAULT.
 	mu.Lock()
 	userStatusReady = true
-	permGetReady = true
 	currentPreset = "AGENT_PERMISSION_PRESET_DEFAULT"
 	mu.Unlock()
+	writeTestLocalPresetConfig(t, "AGENT_PERMISSION_PRESET_DEFAULT")
 
 	// Polling GetActiveUserStatus after boot must record next@example.com without falsely triggering external_switch
 	// against the Cockpit UUID fallback (which would bump epoch and cancel delayed verify).

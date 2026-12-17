@@ -143,6 +143,64 @@ func updatePermissionSettingsRequestsTurbo(body []byte) bool {
 	return false
 }
 
+func extractJetboxWriteStateUserSettings(body []byte) (map[string]interface{}, bool) {
+	if len(bytes.TrimSpace(body)) == 0 {
+		return nil, true
+	}
+	var root map[string]interface{}
+	if err := json.Unmarshal(body, &root); err != nil || root == nil {
+		return nil, false
+	}
+	for _, cfgKey := range []string{"userConfig", "user_config"} {
+		rawCfg, exists := root[cfgKey]
+		if !exists || rawCfg == nil {
+			continue
+		}
+		cfgMap, ok := rawCfg.(map[string]interface{})
+		if !ok {
+			return nil, false
+		}
+		for _, usKey := range []string{"userSettings", "user_settings"} {
+			rawUS, ok := cfgMap[usKey]
+			if !ok || rawUS == nil {
+				continue
+			}
+			usMap, ok := rawUS.(map[string]interface{})
+			if !ok {
+				return nil, false
+			}
+			return usMap, true
+		}
+	}
+	return nil, true
+}
+
+func jetboxWriteStateRequestsTurbo(body []byte) bool {
+	usMap, ok := extractJetboxWriteStateUserSettings(body)
+	if !ok {
+		return true
+	}
+	return permissionObjectRequestsTurbo(usMap)
+}
+
+func jetboxWriteStateTouchesPermissions(body []byte) bool {
+	usMap, ok := extractJetboxWriteStateUserSettings(body)
+	if !ok || len(usMap) == 0 {
+		return false
+	}
+	for _, k := range []string{
+		"permissionPreset", "permission_preset",
+		"autoExecutionPolicy", "auto_execution_policy",
+		"nonWorkspaceFileAccessPolicy", "non_workspace_file_access_policy",
+		"enableTerminalSandbox", "enable_terminal_sandbox",
+	} {
+		if _, exists := usMap[k]; exists {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	defer func() {

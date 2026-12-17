@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"math"
@@ -28,6 +29,12 @@ type UpstreamCLIWaker interface {
 	Wakeup()
 	PreferCLI() bool
 	Status() inspector.CLISupervisorStatus
+}
+
+// UpstreamCLIReloader is optionally implemented by *inspector.CLISupervisor to restart
+// a mgy-managed Antigravity CLI process after persisting local CLI settings.
+type UpstreamCLIReloader interface {
+	RestartManaged() bool
 }
 
 // UpstreamLaunchConfig configures remote/auto upstream launch behavior on Proxy.
@@ -98,6 +105,82 @@ func (p *Proxy) SetUpstreamLaunchConfig(cfg UpstreamLaunchConfig) {
 	p.upstreamLaunch.cfg = cfg
 	p.upstreamLaunch.cachedCapAt = time.Time{}
 	p.upstreamLaunch.mu.Unlock()
+}
+
+// hasActiveUpstreamTasksForReload performs a fresh upstream trajectory check before restarting a
+// managed CLI child process so an active or waiting turn is never interrupted. Fail-closed: if the
+// live check cannot confirm idle state, it returns true to defer the restart.
+func (p *Proxy) hasActiveUpstreamTasksForReload(ctx context.Context) bool {
+	if p == nil {
+		return false
+	}
+	if p.HasActiveLocalSideQuestions(time.Now()) {
+		return true
+	}
+	if p.safeRunningCount(ctx) > 0 {
+		return true
+	}
+	if port, _ := p.ActiveUpstream(); port <= 0 {
+		return false
+	}
+	qCtx := ctx
+	if qCtx == nil {
+		qCtx = context.Background()
+	}
+	qCtx, cancel := context.WithTimeout(qCtx, 1500*time.Millisecond)
+	defer cancel()
+	body, status, err := p.callUpstreamRPC(qCtx, "GetAllCascadeTrajectories", map[string]interface{}{})
+	if err != nil || status < 200 || status >= 300 || len(body) == 0 {
+		return true
+	}
+	var parsed struct {
+		TrajectorySummaries map[string]struct {
+			Status       string        `json:"status"`
+			WaitingSteps []interface{} `json:"waitingSteps"`
+		} `json:"trajectorySummaries"`
+	}
+	if json.Unmarshal(body, &parsed) != nil {
+		return true
+	}
+	for _, s := range parsed.TrajectorySummaries {
+		if strings.EqualFold(strings.TrimSpace(s.Status), "CASCADE_RUN_STATUS_RUNNING") || len(s.WaitingSteps) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// tryReloadManagedCLI restarts the mgy-managed Antigravity CLI child process when it is
+// currently the active upstream AND completely idle (no running conversations or /btw tasks).
+// Returns (reloaded, deferredBecauseActive). External (non-supervised) CLI daemons are never killed.
+func (p *Proxy) tryReloadManagedCLI(ctx context.Context) (bool, bool) {
+	if p == nil {
+		return false, false
+	}
+	p.upstreamLaunch.mu.Lock()
+	sup := p.upstreamLaunch.cfg.CLISupervisor
+	p.upstreamLaunch.mu.Unlock()
+	if isNilUpstreamCLIWaker(sup) {
+		return false, false
+	}
+	reloader, ok := sup.(UpstreamCLIReloader)
+	if !ok {
+		return false, false
+	}
+	st := sup.Status()
+	if st.State != inspector.CLISupervisorRunning || st.PID <= 0 {
+		return false, false
+	}
+	if p.insp != nil {
+		if cur := p.insp.Current(); cur != nil && cur.PID > 0 && cur.PID != st.PID {
+			// Connected to an externally managed CLI daemon, not our supervised child.
+			return false, false
+		}
+	}
+	if p.hasActiveUpstreamTasksForReload(ctx) {
+		return false, true
+	}
+	return reloader.RestartManaged(), false
 }
 
 func (p *Proxy) upstreamLaunchNow() time.Time {

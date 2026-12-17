@@ -169,6 +169,7 @@ type CLISupervisor struct {
 	cancel    context.CancelFunc
 	doneCh    chan struct{}
 	wakeupCh  chan struct{}
+	reloadCh  chan struct{}
 
 	// Optional test seams (nil in production).
 	resolveBinaryFn func(explicit string) (string, error)
@@ -190,6 +191,7 @@ func NewCLISupervisor(cfg CLISupervisorConfig) *CLISupervisor {
 		state:        CLISupervisorIdle,
 		doneCh:       make(chan struct{}),
 		wakeupCh:     make(chan struct{}, 1),
+		reloadCh:     make(chan struct{}, 1),
 		probeDelays:  []time.Duration{250 * time.Millisecond, 600 * time.Millisecond, 1200 * time.Millisecond, 2200 * time.Millisecond, 3800 * time.Millisecond},
 		backoffSteps: []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second},
 		stableWindow: 30 * time.Second,
@@ -317,6 +319,27 @@ func (s *CLISupervisor) Wakeup() {
 	s.notifyWakeup()
 }
 
+// RestartManaged gracefully restarts the currently running mgy-managed CLI child process
+// (with zero backoff) so it reloads updated CLI configuration such as settings.json.
+// Returns true if a managed running process was signaled to restart, or false if no managed
+// process is currently active (e.g. standby/external daemon).
+func (s *CLISupervisor) RestartManaged() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	running := s.state == CLISupervisorRunning && s.activePID > 0 && s.activeProc != nil
+	s.mu.Unlock()
+	if !running {
+		return false
+	}
+	select {
+	case s.reloadCh <- struct{}{}:
+	default:
+	}
+	return true
+}
+
 // PreferCLI reports whether this supervisor is configured to prefer Antigravity CLI over Desktop.
 func (s *CLISupervisor) PreferCLI() bool {
 	if s == nil {
@@ -420,12 +443,15 @@ func (s *CLISupervisor) runLoop(ctx context.Context) {
 	defer close(s.doneCh)
 
 	failCount := 0
+	skipExistingCheck := false
 	for {
 		if ctx.Err() != nil {
 			return
 		}
 
-		if s.hasSuitableExistingUpstream() {
+		if skipExistingCheck {
+			skipExistingCheck = false
+		} else if s.hasSuitableExistingUpstream() {
 			s.mu.Lock()
 			s.state = CLISupervisorStandby
 			s.lastErr = ""
@@ -536,6 +562,21 @@ func (s *CLISupervisor) runLoop(ctx context.Context) {
 			s.clearActiveProcess(proc)
 			slog.Info("[CLI-Supervisor] 🛑 已停止托管 Antigravity CLI 子进程", "pid", pid)
 			return
+		case <-s.reloadCh:
+			cancelProbe()
+			slog.Info("[CLI-Supervisor] 🔄 正在重启托管 Antigravity CLI 子进程以加载最新配置", "pid", pid)
+			_ = proc.Stop(s.stopTimeout)
+			waitTimer := time.NewTimer(500 * time.Millisecond)
+			select {
+			case <-waitCh:
+			case <-waitTimer.C:
+				slog.Warn("[CLI-Supervisor] Timed out waiting for child Wait() after config reload Stop", "pid", pid)
+			}
+			waitTimer.Stop()
+			s.clearActiveProcess(proc)
+			failCount = 0
+			skipExistingCheck = true
+			continue
 		case exitErr = <-waitCh:
 			cancelProbe()
 		}

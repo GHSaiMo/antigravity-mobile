@@ -40,6 +40,7 @@ type PermissionState struct {
 	CascadeMode            string `json:"cascadeMode,omitempty"`
 	IsCascadeOverride      bool   `json:"isCascadeOverride,omitempty"`
 	ConsolidatedPresets    bool   `json:"consolidatedPresets,omitempty"`
+	RestartRequired        bool   `json:"restartRequired,omitempty"`
 }
 
 // isAntigravityVersionAtLeast reports whether a version string like "2.39.0" is >= (wantMajor, wantMinor, wantPatch).
@@ -107,21 +108,27 @@ func foldConsolidatedPermissionState(state PermissionState, consolidated bool) P
 		return state
 	}
 	state.ConsolidatedPresets = true
+	strictLabel := "请求审批 (沙箱)"
+	if state.Source == "cli-settings" && !state.EnableTerminalSandbox {
+		strictLabel = "严格审批"
+	}
 	if state.Mode == "default" {
 		state.Preset = "strict"
 		state.Mode = "strict"
-		state.Label = "请求审批 (沙箱)"
+		state.Label = strictLabel
 		state.IsUnlocked = false
 		state.PermissionPreset = "AGENT_PERMISSION_PRESET_REQUEST_REVIEW"
-		state.EnableTerminalSandbox = true
+		if state.Source != "cli-settings" {
+			state.EnableTerminalSandbox = true
+		}
 	} else if state.Mode == "strict" {
-		state.Label = "请求审批 (沙箱)"
+		state.Label = strictLabel
 	}
 	if state.GlobalMode == "default" {
 		state.GlobalMode = "strict"
-		state.GlobalLabel = "请求审批 (沙箱)"
+		state.GlobalLabel = strictLabel
 	} else if state.GlobalMode == "strict" {
-		state.GlobalLabel = "请求审批 (沙箱)"
+		state.GlobalLabel = strictLabel
 	}
 	if state.CascadeMode == "default" {
 		state.CascadeMode = "strict"
@@ -339,6 +346,143 @@ func resolveLocalGeminiConfigPath() string {
 	return filepath.Join(home, ".gemini", "config", "config.json")
 }
 
+func (p *Proxy) resolveCLISettingsPath() string {
+	if p != nil {
+		if dir := strings.TrimSpace(p.resolveAntigravityHomeDir()); dir != "" {
+			return filepath.Join(dir, "settings.json")
+		}
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+}
+
+func cliToolPermissionForMode(mode string) string {
+	switch normalizeCascadePermissionMode(mode) {
+	case "turbo":
+		return "always-proceed"
+	case "auto", "default":
+		return "proceed-in-sandbox"
+	default:
+		return "request-review"
+	}
+}
+
+func classifyCLIToolPermission(raw string, consolidated bool) (preset, mode, label, upPreset, execPolicy, filePolicy string, unlocked, explicit bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "always-proceed", "always_proceed", "turbo":
+		return "auto", "turbo", "全自动 (Turbo)", "AGENT_PERMISSION_PRESET_TURBO", "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", "AGENT_SETTING_POLICY_ALLOW", true, true
+	case "proceed-in-sandbox", "proceed_in_sandbox", "auto":
+		if consolidated {
+			return "auto", "auto", "智能自动 (沙箱)", "AGENT_PERMISSION_PRESET_AUTO", "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "AGENT_SETTING_POLICY_ASK", true, true
+		}
+		return "sandbox", "default", "离席沙箱放行", "AGENT_PERMISSION_PRESET_DEFAULT", "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX", "AGENT_SETTING_POLICY_ASK", true, true
+	case "request-review", "request_review", "strict":
+		return "strict", "strict", "严格审批", "AGENT_PERMISSION_PRESET_REQUEST_REVIEW", "CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "AGENT_SETTING_POLICY_ASK", false, true
+	default:
+		return "", "", "", "", "", "", false, false
+	}
+}
+
+func readCLISettingsPermissionStateDetailed(settingsPath string, consolidated bool) (PermissionState, bool) {
+	state := PermissionState{
+		OK:                     true,
+		Preset:                 "strict",
+		Mode:                   "strict",
+		Label:                  "严格审批",
+		IsUnlocked:             false,
+		PermissionPreset:       "AGENT_PERMISSION_PRESET_REQUEST_REVIEW",
+		AutoExecutionPolicy:    "CASCADE_COMMANDS_AUTO_EXECUTION_OFF",
+		NonWorkspaceFilePolicy: "AGENT_SETTING_POLICY_ASK",
+		EnableTerminalSandbox:  false,
+		Source:                 "cli-settings",
+	}
+	if strings.TrimSpace(settingsPath) == "" {
+		return state, false
+	}
+	raw, err := os.ReadFile(settingsPath)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			slog.Warn("[Permissions] Failed to read CLI settings.json", "path", settingsPath, "err", err)
+		}
+		return state, false
+	}
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		return state, false
+	}
+	var doc map[string]interface{}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		slog.Warn("[Permissions] Failed to parse CLI settings.json", "path", settingsPath, "err", err)
+		return state, false
+	}
+	if v, ok := doc["enableTerminalSandbox"].(bool); ok {
+		state.EnableTerminalSandbox = v
+	}
+	rawTP, _ := doc["toolPermission"].(string)
+	if preset, mode, label, upPreset, execPol, filePol, unlocked, explicit := classifyCLIToolPermission(rawTP, consolidated); explicit {
+		state.Preset = preset
+		state.Mode = mode
+		state.Label = label
+		state.PermissionPreset = upPreset
+		state.AutoExecutionPolicy = execPol
+		state.NonWorkspaceFilePolicy = filePol
+		state.IsUnlocked = unlocked
+		return state, true
+	}
+	return state, false
+}
+
+func writeCLIPermissionSettings(settingsPath, mode string, consolidated bool) (PermissionState, bool, error) {
+	permissionConfigMu.Lock()
+	defer permissionConfigMu.Unlock()
+
+	doc := make(map[string]interface{})
+	fileMissing := false
+	raw, err := os.ReadFile(settingsPath)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return PermissionState{}, false, err
+		}
+		fileMissing = true
+	} else if len(strings.TrimSpace(string(raw))) > 0 {
+		if uErr := json.Unmarshal(raw, &doc); uErr != nil {
+			return PermissionState{}, false, uErr
+		}
+	}
+
+	wantToolPerm := cliToolPermissionForMode(mode)
+	prevToolPerm, _ := doc["toolPermission"].(string)
+	changed := fileMissing || !strings.EqualFold(strings.TrimSpace(prevToolPerm), wantToolPerm)
+	doc["toolPermission"] = wantToolPerm
+
+	if changed {
+		encoded, err := json.MarshalIndent(doc, "", "  ")
+		if err != nil {
+			return PermissionState{}, false, err
+		}
+		if err := writeFileAtomicSync(settingsPath, append(encoded, '\n'), 0o600); err != nil {
+			return PermissionState{}, false, err
+		}
+	}
+
+	sandbox := false
+	if v, ok := doc["enableTerminalSandbox"].(bool); ok {
+		sandbox = v
+	}
+	preset, resolvedMode, label, upPreset, execPol, filePol, unlocked, _ := classifyCLIToolPermission(wantToolPerm, consolidated)
+	return PermissionState{
+		OK:                     true,
+		Preset:                 preset,
+		Mode:                   resolvedMode,
+		Label:                  label,
+		IsUnlocked:             unlocked,
+		PermissionPreset:       upPreset,
+		AutoExecutionPolicy:    execPol,
+		NonWorkspaceFilePolicy: filePol,
+		EnableTerminalSandbox:  sandbox,
+		Source:                 "cli-settings",
+	}, changed, nil
+}
+
 func permissionPresetProfile(preset string) (label, upPreset, execPolicy, filePolicy string, sandbox bool) {
 	switch strings.ToLower(strings.TrimSpace(preset)) {
 	case "sandbox", "default", "agent_permission_preset_default":
@@ -545,55 +689,21 @@ func writeLocalPermissionPreset(preset string) (PermissionState, error) {
 	}, nil
 }
 
-func (p *Proxy) resolveGlobalPermissionState(ctx context.Context) PermissionState {
-	state := readLocalPermissionState()
-	if port, _ := p.ActiveUpstream(); port > 0 {
-		rpcCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-		body, status, err := p.callUpstreamRPC(rpcCtx, "GetPermissionSettings", map[string]interface{}{})
-		cancel()
-		if err == nil && status == http.StatusOK && len(body) > 2 {
-			var up struct {
-				GlobalPreset string `json:"globalPreset"`
-				Settings     *struct {
-					PermissionPreset       string `json:"permissionPreset"`
-					AutoExecutionPolicy    string `json:"autoExecutionPolicy"`
-					NonWorkspaceFilePolicy string `json:"nonWorkspaceFileAccessPolicy"`
-					EnableTerminalSandbox  *bool  `json:"enableTerminalSandbox"`
-				} `json:"settings"`
-			}
-			if json.Unmarshal(body, &up) == nil {
-				if up.Settings != nil && up.Settings.PermissionPreset != "" {
-					state.PermissionPreset = up.Settings.PermissionPreset
-					state.AutoExecutionPolicy = firstNonEmpty(up.Settings.AutoExecutionPolicy, state.AutoExecutionPolicy)
-					state.NonWorkspaceFilePolicy = firstNonEmpty(up.Settings.NonWorkspaceFilePolicy, state.NonWorkspaceFilePolicy)
-					if up.Settings.EnableTerminalSandbox != nil {
-						state.EnableTerminalSandbox = *up.Settings.EnableTerminalSandbox
-					} else if defSandbox, ok := defaultSandboxForUpstreamPreset(state.PermissionPreset); ok {
-						state.EnableTerminalSandbox = defSandbox
-					}
-					state.Preset, state.Mode, state.Label, state.IsUnlocked = classifyPermissionPreset(
-						state.PermissionPreset, state.AutoExecutionPolicy, state.NonWorkspaceFilePolicy,
-					)
-					state.Source = "upstream+local"
-				} else if gp := strings.TrimSpace(up.GlobalPreset); gp != "" && !strings.EqualFold(gp, "AGENT_PERMISSION_PRESET_UNSPECIFIED") {
-					label, upPreset, execPolicy, filePolicy, sandbox := permissionPresetProfile(gp)
-					canonical, mode, _, unlocked := classifyPermissionPreset(upPreset, execPolicy, filePolicy)
-					state.Preset = canonical
-					state.Mode = mode
-					state.Label = label
-					state.IsUnlocked = unlocked
-					state.PermissionPreset = upPreset
-					state.AutoExecutionPolicy = execPolicy
-					state.NonWorkspaceFilePolicy = filePolicy
-					state.EnableTerminalSandbox = sandbox
-					state.Source = "upstream+local"
-				}
-			}
-		}
+// resolveGlobalPermissionState resolves the local machine's authoritative global permission mode.
+// Multigravity manages local permissions ("This computer" on Desktop, settings.json on agy CLI)
+// and intentionally does NOT read or mutate cloud/remote permission settings via GetPermissionSettings.
+func (p *Proxy) resolveGlobalPermissionState(_ context.Context) PermissionState {
+	consolidated := p.isConsolidatedPermissionsUpstream()
+	if p != nil && p.IsCLIUpstream() {
+		state, _ := readCLISettingsPermissionStateDetailed(p.resolveCLISettingsPath(), consolidated)
+		state.GlobalMode = state.Mode
+		state.GlobalLabel = state.Label
+		return foldConsolidatedPermissionState(state, consolidated)
 	}
+	state := readLocalPermissionState()
 	state.GlobalMode = state.Mode
 	state.GlobalLabel = state.Label
-	return foldConsolidatedPermissionState(state, p.isConsolidatedPermissionsUpstream())
+	return foldConsolidatedPermissionState(state, consolidated)
 }
 
 // resolveDesktopCascadePermissionMode reads the authoritative per-conversation permission_preset
@@ -648,6 +758,12 @@ func (p *Proxy) buildCascadePermissionResponse(ctx context.Context, cascadeID st
 	globalState.CascadeMode = ""
 	globalState.IsCascadeOverride = false
 	return globalState
+}
+
+func isConversationScopedPermissionsDisabledError(rawBody []byte, detail string) bool {
+	combined := strings.ToLower(string(rawBody) + " " + detail)
+	return strings.Contains(combined, "conversation-scoped permissions are not enabled") ||
+		strings.Contains(combined, "does not own a conversation preset")
 }
 
 // HandleCascadePermissions gets or updates a single conversation's permission_preset directly in
@@ -784,16 +900,43 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 	cancel()
 
 	if rpcErr != nil {
+		slog.Warn("[Permissions] Upstream UpdateConversationAnnotations RPC failed",
+			"cascadeId", shortCascadeID(cid), "mode", normMode, "isCLI", p.IsCLIUpstream(), "err", rpcErr)
 		writeRPCError(w, http.StatusBadGateway, fmt.Sprintf("upstream UpdateConversationAnnotations failed: %v", rpcErr))
 		return
 	}
 	if status >= 400 {
-		detail := strings.TrimSpace(string(rawBody))
+		detail := extractConnectErrorMessage(rawBody, fmt.Sprintf("upstream returned HTTP %d", status))
 		if rDetail := []rune(detail); len(rDetail) > 240 {
 			detail = string(rDetail[:240])
 		}
-		if detail == "" {
-			detail = fmt.Sprintf("upstream returned HTTP %d", status)
+		slog.Warn("[Permissions] Upstream UpdateConversationAnnotations rejected",
+			"cascadeId", shortCascadeID(cid), "mode", normMode, "isCLI", p.IsCLIUpstream(), "status", status, "detail", detail)
+		if isConversationScopedPermissionsDisabledError(rawBody, detail) {
+			writeRPCError(w, http.StatusNotImplemented, i18n.T20For(
+				uiLang,
+				"当前 Antigravity 后端未启用单会话权限，请在全局设置中切换权限模式",
+				"目前 Antigravity 後端未啟用單對話權限，請在全域設定中切換權限模式",
+				"Per-conversation permissions are not enabled on this Antigravity backend; change the global permission mode in Settings instead",
+				"この Antigravity バックエンドでは会話ごとの権限が有効になっていません。設定からグローバル権限モードを切り替えてください",
+				"Bu Antigravity arka ucunda sohbet başına izinler etkin değil; bunun yerine Ayarlar'dan genel izin modunu değiştirin",
+				"Backend Antigravity này chưa bật quyền theo từng cuộc trò chuyện; hãy đổi chế độ quyền chung trong Cài đặt",
+				"이 Antigravity 백엔드에서는 대화별 권한이 활성화되어 있지 않습니다. 설정에서 전역 권한 모드를 변경하세요",
+				"As permissões por conversa não estão habilitadas neste backend do Antigravity; altere o modo de permissão global em Configurações",
+				"Разрешения для отдельных чатов не включены в этом бэкенде Antigravity; измените глобальный режим разрешений в настройках",
+				"Los permisos por conversación no están habilitados en este backend de Antigravity; cambia el modo de permisos global en Ajustes",
+				"Berechtigungen pro Unterhaltung sind auf diesem Antigravity-Backend nicht aktiviert; ändere stattdessen den globalen Berechtigungsmodus in den Einstellungen",
+				"Les autorisations par conversation ne sont pas activées sur ce backend Antigravity ; modifiez le mode d'autorisation global dans les paramètres",
+				"Izin per percakapan tidak diaktifkan pada backend Antigravity ini; ubah mode izin global di Pengaturan",
+				"แบ็กเอนด์ Antigravity นี้ไม่ได้เปิดใช้งานสิทธิ์รายบทสนทนา โปรดเปลี่ยนโหมดสิทธิ์ส่วนกลางในการตั้งค่าแทน",
+				"I permessi per singola conversazione non sono abilitati su questo backend Antigravity; modifica la modalità permessi globale nelle Impostazioni",
+				"Uprawnienia dla pojedynczej rozmowy nie są włączone w tym backendzie Antigravity; zmień globalny tryb uprawnień w Ustawieniach",
+				"الأذونات الخاصة بكل محادثة غير مفعّلة في خادم Antigravity هذا؛ غيّر وضع الأذونات العام من الإعدادات",
+				"Дозволи для окремих розмов не ввімкнено на цьому бекенді Antigravity; змініть глобальний режим дозволів у налаштуваннях",
+				"הרשאות לפי שיחה אינן מופעלות בשרת Antigravity זה; שנה את מצב ההרשאות הכללי בהגדרות",
+				"Kebenaran setiap perbualan tidak didayakan pada bahagian belakang Antigravity ini; tukar mod kebenaran global dalam Tetapan",
+			))
+			return
 		}
 		writeRPCError(w, status, detail)
 		return
@@ -892,8 +1035,8 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Antigravity 2.37.0 parity: check enterprise admin controls and validate with upstream BEFORE
-	// mutating local ~/.gemini/config/config.json so org-blocked permission escalations never persist.
+	// Antigravity 2.37.0 parity: check enterprise admin controls BEFORE mutating upstream or local
+	// config so org-blocked permission escalations never persist.
 	if port, _ := p.ActiveUpstream(); port > 0 {
 		admin := p.fetchAdminControls(r.Context())
 		if admin.Applicable {
@@ -909,6 +1052,41 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		// Antigravity CLI (`agy remote-control serve`) reads its baseline toolPermission from
+		// <cliDataDir>/settings.json rather than Desktop's config.json or cloud UpdatePermissionSettings.
+		if p.IsCLIUpstream() {
+			p.noteUserPermissionMutation()
+			settingsPath := p.resolveCLISettingsPath()
+			state, changed, err := writeCLIPermissionSettings(settingsPath, resolvedMode, consolidated)
+			if err != nil {
+				slog.Warn("[Permissions] Failed to write CLI settings.json", "path", settingsPath, "mode", resolvedMode, "err", err)
+				writeRPCError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			if changed {
+				reloaded, deferredActive := p.tryReloadManagedCLI(r.Context())
+				if reloaded {
+					slog.Info("[Permissions] Updated CLI settings.json and scheduled managed agy reload",
+						"path", settingsPath, "mode", resolvedMode, "toolPermission", cliToolPermissionForMode(resolvedMode))
+				} else if deferredActive {
+					state.RestartRequired = true
+					slog.Warn("[Permissions] Updated CLI settings.json; deferred managed agy reload while tasks are running",
+						"path", settingsPath, "mode", resolvedMode, "toolPermission", cliToolPermissionForMode(resolvedMode))
+				} else {
+					state.RestartRequired = true
+					slog.Info("[Permissions] Updated CLI settings.json; restart external agy daemon to apply new toolPermission",
+						"path", settingsPath, "mode", resolvedMode, "toolPermission", cliToolPermissionForMode(resolvedMode))
+				}
+			}
+			state.GlobalMode = state.Mode
+			state.GlobalLabel = state.Label
+			writeJSONStatus(w, http.StatusOK, foldConsolidatedPermissionState(state, consolidated))
+			return
+		}
+
+		// Antigravity Desktop ("This computer"): push directly via JetboxWriteState
+		// (userConfig.userSettings) so language_server atomically updates ~/.gemini/config/config.json
+		// and broadcasts live to Desktop Settings via JetboxSubscribeToState without touching cloud permissions.
 		upstreamOK, rejectStatus, rejectMsg := p.pushGlobalPermissionPresetUpstream(r.Context(), target)
 		if rejectStatus > 0 {
 			writeRPCError(w, rejectStatus, rejectMsg)
@@ -917,7 +1095,7 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 
 		p.noteUserPermissionMutation()
 
-		// When upstream UpdatePermissionSettings succeeds, language_server itself atomically
+		// When upstream JetboxWriteState succeeds, language_server itself atomically
 		// persists the canonical UserSettings schema (including V2 migration metadata) to
 		// ~/.gemini/config/config.json. Do NOT double-write config.json on top of it, which
 		// can race with language_server or drift from upstream's proto schema across restarts.
@@ -931,24 +1109,39 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 
 		state, err := writeLocalPermissionPreset(target)
 		if err != nil {
+			slog.Warn("[Permissions] Local config.json fallback write failed", "mode", resolvedMode, "err", err)
 			writeRPCError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		state.GlobalMode = state.Mode
 		state.GlobalLabel = state.Label
-		writeJSONStatus(w, http.StatusOK, state)
+		writeJSONStatus(w, http.StatusOK, foldConsolidatedPermissionState(state, consolidated))
 		return
 	}
 
 	p.noteUserPermissionMutation()
+	if p != nil && p.IsCLIUpstream() {
+		settingsPath := p.resolveCLISettingsPath()
+		state, _, err := writeCLIPermissionSettings(settingsPath, resolvedMode, consolidated)
+		if err != nil {
+			slog.Warn("[Permissions] Offline CLI settings.json write failed", "path", settingsPath, "mode", resolvedMode, "err", err)
+			writeRPCError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		state.GlobalMode = state.Mode
+		state.GlobalLabel = state.Label
+		writeJSONStatus(w, http.StatusOK, foldConsolidatedPermissionState(state, consolidated))
+		return
+	}
 	state, err := writeLocalPermissionPreset(target)
 	if err != nil {
+		slog.Warn("[Permissions] Offline config.json write failed", "mode", resolvedMode, "err", err)
 		writeRPCError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	state.GlobalMode = state.Mode
 	state.GlobalLabel = state.Label
-	writeJSONStatus(w, http.StatusOK, state)
+	writeJSONStatus(w, http.StatusOK, foldConsolidatedPermissionState(state, consolidated))
 }
 
 // permissionRestoreVerifyDelays controls the sequential post-switch re-verification sleeps
@@ -997,62 +1190,57 @@ func (p *Proxy) cancelPendingPermissionRestore() {
 	}
 }
 
-// pushGlobalPermissionPresetUpstream pushes a global permission preset to the active Antigravity
-// language_server via UpdatePermissionSettings (2.35+ top-level "preset" with legacy fallback).
+// pushGlobalPermissionPresetUpstream pushes the local ("This computer") global permission preset
+// to the active Antigravity Desktop language_server via JetboxWriteState (userConfig.userSettings),
+// so Desktop Settings updates live via JetboxSubscribeToState and persists ~/.gemini/config/config.json
+// without touching cloud/remote permission settings (UpdatePermissionSettings).
 // Returns (upstreamOK, rejectHTTPStatus, rejectMessage). When rejectHTTPStatus > 0, upstream
-// explicitly refused the change by policy/validation and callers must not persist or retry.
+// explicitly refused the change by policy and callers must not persist or retry.
 func (p *Proxy) pushGlobalPermissionPresetUpstream(ctx context.Context, target string) (bool, int, string) {
 	if p == nil {
 		return false, 0, ""
 	}
 	_, upPreset, execPolicy, filePolicy, sandbox := permissionPresetProfile(target)
 
-	// Antigravity 2.35+ UpdatePermissionSettingsRequest uses top-level "preset".
-	rpcCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-	upBody, status, rpcErr := p.callUpstreamRPC(rpcCtx, "UpdatePermissionSettings", map[string]interface{}{
-		"preset": upPreset,
-	})
-	cancel()
-	if rpcErr == nil && status == http.StatusOK {
-		return true, 0, ""
-	}
-	if rpcErr == nil && (status == http.StatusForbidden || status == http.StatusUnauthorized) {
-		return false, status, extractConnectErrorMessage(upBody, "permission change blocked by policy")
-	}
-
-	// Legacy fallback for older Antigravity versions expecting nested "settings".
-	rpcCtx2, cancel2 := context.WithTimeout(ctx, 1500*time.Millisecond)
-	upBody2, status2, rpcErr2 := p.callUpstreamRPC(rpcCtx2, "UpdatePermissionSettings", map[string]interface{}{
-		"settings": map[string]interface{}{
-			"permissionPreset":             upPreset,
-			"autoExecutionPolicy":          execPolicy,
-			"nonWorkspaceFileAccessPolicy": filePolicy,
-			"enableTerminalSandbox":        sandbox,
+	rpcCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	upBody, status, rpcErr := p.callUpstreamRPC(rpcCtx, "JetboxWriteState", map[string]interface{}{
+		"userConfig": map[string]interface{}{
+			"userSettings": map[string]interface{}{
+				"permissionPreset":             upPreset,
+				"autoExecutionPolicy":          execPolicy,
+				"nonWorkspaceFileAccessPolicy": filePolicy,
+				"enableTerminalSandbox":        sandbox,
+			},
 		},
 	})
-	cancel2()
-	if rpcErr2 == nil && status2 == http.StatusOK {
+	cancel()
+	if rpcErr == nil && status >= 200 && status < 300 {
 		return true, 0, ""
 	}
-	if rpcErr2 == nil && (status2 == http.StatusForbidden || status2 == http.StatusUnauthorized || status2 == http.StatusBadRequest) {
-		return false, status2, extractConnectErrorMessage(upBody2, "permission change rejected by upstream")
+	detail := extractConnectErrorMessage(upBody, "")
+	if rpcErr == nil && (status == http.StatusForbidden || status == http.StatusUnauthorized) {
+		slog.Warn("[Permissions] Upstream JetboxWriteState rejected by policy",
+			"preset", upPreset, "status", status, "detail", detail)
+		return false, status, firstNonEmpty(detail, "permission change blocked by policy")
 	}
+	slog.Warn("[Permissions] Upstream JetboxWriteState failed; falling back to local config.json",
+		"preset", upPreset, "status", status, "err", rpcErr, "detail", detail)
 	return false, 0, ""
 }
 
-// CaptureGlobalPermissionForSwitch snapshots the currently active global permission mode
+// CaptureGlobalPermissionForSwitch snapshots the currently active local global permission mode
 // ("strict" | "default" | "auto" | "turbo") immediately before a gateway-initiated account switch.
-// Returns "" if neither upstream nor local config.json holds an explicit permission setting.
-func (p *Proxy) CaptureGlobalPermissionForSwitch(ctx context.Context) string {
+// Returns "" if the active local config holds no explicit permission setting.
+func (p *Proxy) CaptureGlobalPermissionForSwitch(_ context.Context) string {
 	if p == nil {
 		return ""
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	state := p.resolveGlobalPermissionState(ctx)
-	if state.Source == "upstream+local" {
-		return normalizeCascadePermissionMode(state.Mode)
+	if p.IsCLIUpstream() {
+		cliState, explicit := readCLISettingsPermissionStateDetailed(p.resolveCLISettingsPath(), p.isConsolidatedPermissionsUpstream())
+		if explicit {
+			return normalizeCascadePermissionMode(cliState.Mode)
+		}
+		return ""
 	}
 	localState, explicit := readLocalPermissionStateDetailed()
 	if explicit {
@@ -1131,14 +1319,23 @@ func (p *Proxy) restoreGlobalPermissionAfterSwitch(ctx context.Context, wantedMo
 	}
 
 	cur := p.resolveGlobalPermissionState(ctx)
-	if cur.Source == "upstream+local" && normalizeCascadePermissionMode(cur.Mode) == effectiveMode {
-		// Still schedule delayed verification to catch async postAuthInit / Cockpit Tools overrides.
-		return true
-	}
 	if cockpit.CurrentAccountEpoch() != epoch || p.currentPermissionMutationGen() != startGen {
 		return false
 	}
 
+	if p.IsCLIUpstream() {
+		if _, changed, err := writeCLIPermissionSettings(p.resolveCLISettingsPath(), effectiveMode, p.isConsolidatedPermissionsUpstream()); err != nil {
+			slog.Warn("[Proxy] Failed to restore CLI permission preset after account switch",
+				"reason", reason, "wanted", effectiveMode, "err", err)
+		} else if changed {
+			slog.Info("[Proxy] Restored CLI global permission preset after account switch",
+				"reason", reason, "from", cur.Mode, "to", effectiveMode, "clamped", clamped)
+		}
+		return true
+	}
+
+	// Always push on the immediate pass so a newly booted language_server's in-memory UserConfigStore
+	// is synchronized even if stale pre-switch config.json on disk still reflects the old value.
 	upstreamOK, rejectStatus, rejectMsg := p.pushGlobalPermissionPresetUpstream(ctx, upstreamPresetForCanonicalMode(effectiveMode))
 	if rejectStatus > 0 {
 		slog.Info("[Proxy] Upstream policy rejected global permission restore after switch",
@@ -1211,8 +1408,23 @@ func (p *Proxy) schedulePermissionRestoreVerification(wantedMode string, epoch, 
 				return
 			}
 
-			cur := p.resolveGlobalPermissionState(vctx)
-			if cur.Source == "upstream+local" && normalizeCascadePermissionMode(cur.Mode) == effectiveMode {
+			if p.IsCLIUpstream() {
+				cliCur, explicit := readCLISettingsPermissionStateDetailed(p.resolveCLISettingsPath(), p.isConsolidatedPermissionsUpstream())
+				if explicit && normalizeCascadePermissionMode(cliCur.Mode) == effectiveMode {
+					continue
+				}
+				if vctx.Err() != nil || cockpit.CurrentAccountEpoch() != epoch || p.currentPermissionMutationGen() != startGen {
+					return
+				}
+				if _, changed, err := writeCLIPermissionSettings(p.resolveCLISettingsPath(), effectiveMode, p.isConsolidatedPermissionsUpstream()); err == nil && changed {
+					slog.Info("[Proxy] Re-applied CLI global permission preset after account switch",
+						"reason", reason, "elapsed", elapsed, "from", cliCur.Mode, "to", effectiveMode, "clamped", clamped)
+				}
+				continue
+			}
+
+			cur, explicit := readLocalPermissionStateDetailed()
+			if explicit && normalizeCascadePermissionMode(cur.Mode) == effectiveMode {
 				continue
 			}
 			if vctx.Err() != nil || cockpit.CurrentAccountEpoch() != epoch || p.currentPermissionMutationGen() != startGen {

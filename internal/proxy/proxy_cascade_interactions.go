@@ -72,6 +72,14 @@ func (p *Proxy) handleJetboxWriteState(w http.ResponseWriter, r *http.Request, r
 	defer cleanup()
 	r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 
+	if config.GetDisableTurbo() && jetboxWriteStateRequestsTurbo(bodyBytes) {
+		writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
+		return
+	}
+	if jetboxWriteStateTouchesPermissions(bodyBytes) {
+		p.noteUserPermissionMutation()
+	}
+
 	forwardBody := bodyBytes
 	touchedDeliveryStrategy := false
 	var stateReq struct {

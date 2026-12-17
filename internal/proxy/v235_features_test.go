@@ -275,12 +275,22 @@ func TestV235_PermissionPresetsDecoupleAutoAndTurbo(t *testing.T) {
 		t.Fatalf("unexpected Turbo state: %+v", stTurbo)
 	}
 
-	// 4. Upstream reporting AGENT_PERMISSION_PRESET_AUTO without explicit enableTerminalSandbox
-	// must NOT be misclassified as Turbo even when local config.json has stale TURBO/ALLOW values.
+	// 4. Local config.json reporting AGENT_PERMISSION_PRESET_AUTO without explicit enableTerminalSandbox
+	// must NOT be misclassified as Turbo, and cloud GetPermissionSettings returning TURBO or 400
+	// must NOT override local "This computer" settings.
+	cfgPath := resolveLocalGeminiConfigPath()
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"userSettings":{"permissionPreset":"AGENT_PERMISSION_PRESET_AUTO"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var cloudGetHits int
 	pUp := setupMockUpstreamProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/GetPermissionSettings") {
+			cloudGetHits++
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"settings":{"permissionPreset":"AGENT_PERMISSION_PRESET_AUTO"}}`))
+			_, _ = w.Write([]byte(`{"globalPreset":"AGENT_PERMISSION_PRESET_TURBO"}`))
 			return
 		}
 		http.NotFound(w, r)
@@ -290,10 +300,13 @@ func TestV235_PermissionPresetsDecoupleAutoAndTurbo(t *testing.T) {
 	if recGet.Code != http.StatusOK {
 		t.Fatalf("GET status=%d body=%s", recGet.Code, recGet.Body.String())
 	}
+	if cloudGetHits != 0 {
+		t.Fatalf("GET /gateway/permissions must NOT call cloud GetPermissionSettings, got %d hits", cloudGetHits)
+	}
 	var stGet PermissionState
 	_ = json.Unmarshal(recGet.Body.Bytes(), &stGet)
 	if stGet.Preset != "auto" || stGet.Mode != "auto" || !stGet.EnableTerminalSandbox || stGet.PermissionPreset != "AGENT_PERMISSION_PRESET_AUTO" {
-		t.Fatalf("upstream AGENT_PERMISSION_PRESET_AUTO misclassified: %+v", stGet)
+		t.Fatalf("local AGENT_PERMISSION_PRESET_AUTO misclassified: %+v", stGet)
 	}
 }
 
@@ -733,21 +746,34 @@ func TestPerCascadePermissionOverrideAndGlobalPresetParsing(t *testing.T) {
 	var seenGlobalUpdatePreset string
 	var rejectNextAnnotation bool
 
+	// Seed local ~/.gemini/config/config.json with Desktop's "This computer" AUTO preset.
+	cfgPath := resolveLocalGeminiConfigPath()
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"userSettings":{"permissionPreset":"AGENT_PERMISSION_PRESET_AUTO","autoExecutionPolicy":"CASCADE_COMMANDS_AUTO_EXECUTION_AUTO","nonWorkspaceFileAccessPolicy":"AGENT_SETTING_POLICY_ASK","enableTerminalSandbox":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	p := setupMockUpstreamProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case strings.HasSuffix(r.URL.Path, "/GetPermissionSettings"):
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"globalPreset":"AGENT_PERMISSION_PRESET_AUTO"}`))
-		case strings.HasSuffix(r.URL.Path, "/UpdatePermissionSettings"):
+		case strings.HasSuffix(r.URL.Path, "/JetboxWriteState"):
 			var body struct {
-				Preset string `json:"preset"`
+				UserConfig struct {
+					UserSettings struct {
+						PermissionPreset string `json:"permissionPreset"`
+					} `json:"userSettings"`
+				} `json:"userConfig"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			mu.Lock()
-			seenGlobalUpdatePreset = body.Preset
+			seenGlobalUpdatePreset = body.UserConfig.UserSettings.PermissionPreset
 			mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/GetPermissionSettings"),
+			strings.HasSuffix(r.URL.Path, "/UpdatePermissionSettings"):
+			http.Error(w, `{"code":"failed_precondition","message":"cloud conversations are not enabled for this user"}`, http.StatusBadRequest)
 		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
 			mu.Lock()
 			summaries := map[string]interface{}{
@@ -921,7 +947,8 @@ func TestPerCascadePermissionOverrideAndGlobalPresetParsing(t *testing.T) {
 		t.Fatalf("expected .pbtxt permission_preset cleared on inherit, got %q", diskPreset)
 	}
 
-	// 10. Global POST /gateway/permissions uses real 2.35+ UpdatePermissionSettingsRequest top-level "preset".
+	// 10. Global POST /gateway/permissions uses Desktop JetboxWriteState (local userConfig.userSettings),
+	// never cloud UpdatePermissionSettings.
 	recGlobPost := httptest.NewRecorder()
 	p.HandlePermissions(recGlobPost, httptest.NewRequest(http.MethodPost, "/gateway/permissions",
 		strings.NewReader(`{"mode":"auto"}`)))
@@ -929,6 +956,6 @@ func TestPerCascadePermissionOverrideAndGlobalPresetParsing(t *testing.T) {
 		t.Fatalf("global POST status=%d body=%s", recGlobPost.Code, recGlobPost.Body.String())
 	}
 	if seenGlobalUpdatePreset != "AGENT_PERMISSION_PRESET_AUTO" {
-		t.Fatalf("expected UpdatePermissionSettings top-level preset=AGENT_PERMISSION_PRESET_AUTO, got %q", seenGlobalUpdatePreset)
+		t.Fatalf("expected JetboxWriteState userSettings.permissionPreset=AGENT_PERMISSION_PRESET_AUTO, got %q", seenGlobalUpdatePreset)
 	}
 }
