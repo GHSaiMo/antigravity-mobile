@@ -13,6 +13,8 @@ const BUNDLED_ASSETS = new Map([
   ["web/js/init.js", { dir: "web/js/init", ext: ".js" }],
   ["web/js/phase3.js", { dir: "web/js/phase3", ext: ".js" }],
   ["web/js/cockpit.js", { dir: "web/js/cockpit", ext: ".js" }],
+  ["web/js/e2ee.js", { dir: "web/js/e2ee", ext: ".js" }],
+  ["web/js/actions.js", { dir: "web/js/actions", ext: ".js" }],
   ["internal/proxy/desktop_power_tools.js", { dir: "internal/proxy/desktop_power_tools", ext: ".js" }],
   ["internal/proxy/desktop_ai_assist.js", { dir: "internal/proxy/desktop_ai_assist", ext: ".js" }],
   ["internal/proxy/desktop_drafts_sync.js", { dir: "internal/proxy/desktop_drafts_sync", ext: ".js" }],

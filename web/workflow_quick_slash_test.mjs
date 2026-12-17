@@ -226,7 +226,7 @@ function loadActionsSendBtwSandbox({
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
 
-  const actionsSrc = fs.readFileSync(path.join(repoRoot, "web/js/actions.js"), "utf8");
+  const actionsSrc = readBundledAsset(path.join(repoRoot, "web/js/actions.js"));
   vm.runInContext(actionsSrc, sandbox, { filename: "web/js/actions.js" });
   if (activeDraftSession) {
     sandbox.__initialDraftSession = activeDraftSession;

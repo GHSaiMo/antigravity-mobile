@@ -10,12 +10,12 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
-const e2eeSource = fs.readFileSync(path.join(__dirname, "js/e2ee.js"), "utf8");
+const e2eeSource = readBundledAsset(path.join(__dirname, "js/e2ee.js"));
 const swSource = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
 const coreSource = fs.readFileSync(path.join(__dirname, "js/core.js"), "utf8");
 const navSource = readBundledAsset(path.join(__dirname, "js/nav.js"));
 const chatSource = readBundledAsset(path.join(__dirname, "js/chat.js"));
-const actionsSource = fs.readFileSync(path.join(__dirname, "js/actions.js"), "utf8");
+const actionsSource = readBundledAsset(path.join(__dirname, "js/actions.js"));
 const v233Source = fs.readFileSync(path.join(__dirname, "js/v233.js"), "utf8");
 const initSource = readBundledAsset(path.join(__dirname, "js/init.js"));
 const desktopOrderSource = fs.readFileSync(

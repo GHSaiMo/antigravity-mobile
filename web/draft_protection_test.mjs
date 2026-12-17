@@ -95,7 +95,7 @@ function loadDraftsSyncSandbox({ fetchHandler } = {}) {
 }
 
 test("actions.js captures cloudDraftDesc BEFORE markSentLocal and never bypasses 409 draft_in_flight", async () => {
-  const src = fs.readFileSync(path.join(__dirname, "js/actions.js"), "utf8");
+  const src = readBundledAsset(path.join(__dirname, "js/actions.js"));
   assert.ok(!src.includes("X-Mgy-Async-Media-Send"), "Block ③ async media header must not be present");
 
   const idxDesc = src.indexOf("const cloudDraftDesc =");

@@ -8,7 +8,7 @@ import { webcrypto } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const e2eeSource = fs.readFileSync(path.join(__dirname, "js", "e2ee.js"), "utf8");
+const e2eeSource = readBundledAsset(path.join(__dirname, "js", "e2ee.js"));
 const swSource = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
 const mediaSource = readBundledAsset(path.join(__dirname, "js", "media.js"));
 const sandboxHtml = fs.readFileSync(path.join(__dirname, "js", "embed_sandbox.html"), "utf8");
@@ -691,7 +691,7 @@ test("phase4.js applies post-upgrade &refresh=1 status and closes leaked remote 
 test("chat/nav/actions/msgmenu/core/cockpit/phase3 race & lifecycle hardening guards remain intact", () => {
   const chatSrc = readBundledAsset(path.join(__dirname, "js", "chat.js"));
   const navSrc = readBundledAsset(path.join(__dirname, "js", "nav.js"));
-  const actionsSrc = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
+  const actionsSrc = readBundledAsset(path.join(__dirname, "js", "actions.js"));
   const msgmenuSrc = fs.readFileSync(path.join(__dirname, "js", "msgmenu.js"), "utf8");
   const coreSrc = fs.readFileSync(path.join(__dirname, "js", "core.js"), "utf8");
   const cockpitSrc = readBundledAsset(path.join(__dirname, "js", "cockpit.js"));

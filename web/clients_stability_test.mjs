@@ -10,12 +10,12 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
-const e2eeSource = fs.readFileSync(path.join(__dirname, "js/e2ee.js"), "utf8");
+const e2eeSource = readBundledAsset(path.join(__dirname, "js/e2ee.js"));
 const swSource = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
 const coreSource = fs.readFileSync(path.join(__dirname, "js/core.js"), "utf8");
 const navSource = readBundledAsset(path.join(__dirname, "js/nav.js"));
 const chatSource = readBundledAsset(path.join(__dirname, "js/chat.js"));
-const actionsSource = fs.readFileSync(path.join(__dirname, "js/actions.js"), "utf8");
+const actionsSource = readBundledAsset(path.join(__dirname, "js/actions.js"));
 const modelsSource = fs.readFileSync(path.join(__dirname, "js/models.js"), "utf8");
 const v233Source = fs.readFileSync(path.join(__dirname, "js/v233.js"), "utf8");
 const initSource = readBundledAsset(path.join(__dirname, "js/init.js"));
@@ -1977,7 +1977,7 @@ test("sw.js skips Accept: text/event-stream on /gateway/sidecar-ui/ so SSE never
 });
 
 test("#11.6 actions.js clearWebCache preserves agy_e2ee_*/mgy_e2ee_* credentials and dirty offline drafts without calling localStorage.clear()", () => {
-  const actionsSource = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
+  const actionsSource = readBundledAsset(path.join(__dirname, "js", "actions.js"));
   assert.equal(actionsSource.includes("localStorage.clear()"), false, "clearWebCache must never call localStorage.clear()");
 
   const startIdx = actionsSource.indexOf("const CACHE_CLEAR_PRESERVE_EXACT_KEYS");
@@ -2192,7 +2192,7 @@ test("#11.2 & #11.14 sw.js preserves mgy-media-cache-v1 on activate, copies unch
 });
 
 test("#11.14 e2ee.js bypasses /mgy-i18n/ and /i18n/ static packs, uses zero-copy subarray(1), and drops post-close WS frames", async () => {
-  const e2eeSource = fs.readFileSync(path.join(__dirname, "js", "e2ee.js"), "utf8");
+  const e2eeSource = readBundledAsset(path.join(__dirname, "js", "e2ee.js"));
   assert.match(e2eeSource, /pathname\.startsWith\("\/mgy-i18n\/"\)/);
   assert.match(e2eeSource, /pathname\.startsWith\("\/i18n\/"\)/);
   assert.match(e2eeSource, /const rawPayload = plain\.subarray\(1\);/);
@@ -2683,7 +2683,7 @@ test("#11.2, #11.7, #11.9 & #11.11 Phase 2: lazy script loader, sw.js parity, MA
 });
 
 test("Web PWA Issue #127 regressions: action probe, search-clear patch guard, archived route, revert slash guard, retryable lazy stubs, and settings summary sync", () => {
-  const actionsSrc = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
+  const actionsSrc = readBundledAsset(path.join(__dirname, "js", "actions.js"));
   const gitSrc = fs.readFileSync(path.join(__dirname, "js", "git.js"), "utf8");
   const changesSrc = fs.readFileSync(path.join(__dirname, "js", "changes.js"), "utf8");
   const navSrc = readBundledAsset(path.join(__dirname, "js", "nav.js"));
@@ -2813,7 +2813,7 @@ test("Desktop-synced message delivery strategy: hides merge-queue toggle when im
   const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const initSrc = readBundledAsset(path.join(__dirname, "js", "init.js"));
   const chatSrc = readBundledAsset(path.join(__dirname, "js", "chat.js"));
-  const actionsSrc = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
+  const actionsSrc = readBundledAsset(path.join(__dirname, "js", "actions.js"));
 
   // 1. Settings subpage exposes primary Desktop-synced toggle above conditional merge-queue row
   const strategyIdx = indexHtml.indexOf('id="settings-delivery-strategy-row"');
@@ -2839,7 +2839,7 @@ test("Desktop-synced message delivery strategy: hides merge-queue toggle when im
 
 test("Cloud conversations availability refresh: TTL retry, disconnected no-lockout, openNewSheet force refresh, and account switch refresh", async () => {
   const coreSrc = fs.readFileSync(path.join(__dirname, "js", "core.js"), "utf8");
-  const actionsSrc = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
+  const actionsSrc = readBundledAsset(path.join(__dirname, "js", "actions.js"));
   const cockpitSrc = readBundledAsset(path.join(__dirname, "js", "cockpit.js"));
 
   // 1. Static guards: openNewSheet refreshes compat in parallel & re-renders on flip; account switch refreshes compat

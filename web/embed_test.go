@@ -237,6 +237,8 @@ func TestBundledWebAssetsServeAndValidate(t *testing.T) {
 		{"/js/init.js", "javascript", true},
 		{"/js/phase3.js", "javascript", true},
 		{"/js/cockpit.js", "javascript", true},
+		{"/js/e2ee.js", "javascript", true},
+		{"/js/actions.js", "javascript", true},
 	}
 
 	nodeBin, _ := exec.LookPath("node")

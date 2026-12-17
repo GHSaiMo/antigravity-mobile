@@ -27,6 +27,8 @@ test("all Web and Desktop prefs/models fetches negotiate translation providers a
     "js/init.js",
     "js/phase3.js",
     "js/cockpit.js",
+    "js/e2ee.js",
+    "js/actions.js",
   ];
   for (const dir of ["js", "js/shared"]) {
     for (const name of readdirSync(new URL(`${dir}/`, import.meta.url))) {

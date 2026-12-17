@@ -43,6 +43,8 @@ var bundledAssets = map[string]bundledAssetSpec{
 	"js/init.js":    {dir: "js/init", ext: ".js"},
 	"js/phase3.js":  {dir: "js/phase3", ext: ".js"},
 	"js/cockpit.js": {dir: "js/cockpit", ext: ".js"},
+	"js/e2ee.js":    {dir: "js/e2ee", ext: ".js"},
+	"js/actions.js": {dir: "js/actions", ext: ".js"},
 }
 
 func readEmbeddedAsset(assetPath string) ([]byte, error) {
