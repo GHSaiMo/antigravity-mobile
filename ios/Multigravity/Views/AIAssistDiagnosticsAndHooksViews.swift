@@ -611,10 +611,13 @@ struct LifecycleHooksViewerView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundColor(.primary)
                                 .lineLimit(1)
+                                .layoutPriority(1)
                             if hook.managed == true {
                                 Text("MGY")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundColor(.indigo)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
                                     .background(Capsule().fill(Color.indigo.opacity(0.14)))
@@ -623,6 +626,8 @@ struct LifecycleHooksViewerView: View {
                                 Text(hook.pluginName?.isEmpty == false ? "\(String(localized: "插件")): \(hook.pluginName!)" : String(localized: "只读"))
                                     .font(.caption2.weight(.semibold))
                                     .foregroundColor(.indigo)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
                                     .background(Capsule().fill(Color.indigo.opacity(0.14)))
@@ -631,6 +636,8 @@ struct LifecycleHooksViewerView: View {
                                 Text("Fail-Open")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundColor(.teal)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
                                     .background(Capsule().fill(Color.teal.opacity(0.14)))
@@ -639,6 +646,7 @@ struct LifecycleHooksViewerView: View {
                                 Text(src)
                                     .font(.caption2.monospaced())
                                     .foregroundColor(.secondary)
+                                    .lineLimit(1)
                             }
                         }
                         if !hook.events.isEmpty {

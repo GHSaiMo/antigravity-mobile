@@ -26,8 +26,8 @@ public final class GatewaySlidePickerState {
         static let rowSpacing: CGFloat = 4
         static let dividerBlockHeight: CGFloat = 9
         static let cardPadding: CGFloat = 6
-        static let cardMinWidth: CGFloat = 236
-        static let cardMaxWidth: CGFloat = 268
+        static let cardMinWidth: CGFloat = 264
+        static let cardMaxWidth: CGFloat = 312
         static let horizontalMargin: CGFloat = 14
         static let gapBelowTitle: CGFloat = 8
         static let bottomSafeMargin: CGFloat = 28
@@ -95,7 +95,7 @@ public final class GatewaySlidePickerState {
             return Layout.cardMaxWidth
         }
         let available = max(180, refWidth - Layout.horizontalMargin * 2)
-        return min(Layout.cardMaxWidth, max(min(Layout.cardMinWidth, available), min(available, refWidth * 0.70)))
+        return min(Layout.cardMaxWidth, max(min(Layout.cardMinWidth, available), min(available, refWidth * 0.80)))
     }
 
     public func cardHeight(profileCount: Int) -> CGFloat {
@@ -331,14 +331,17 @@ public struct GatewaySlidePickerOverlay: View {
                                 .font(.system(size: 13.5, weight: (isActive || isHovered) ? .semibold : .medium))
                                 .foregroundColor(.primary)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.9)
                                 .truncationMode(.tail)
                             if isActive {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundColor(.indigo)
+                                    .fixedSize()
                             }
                         }
                     }
+                    .layoutPriority(0.5)
 
                     Spacer(minLength: 4)
 
@@ -450,7 +453,7 @@ public struct GatewaySlidePickerOverlay: View {
             .foregroundColor(color)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 5)
             .padding(.vertical, 2.5)
             .background(Capsule().fill(color.opacity(0.14)))
     }
@@ -472,10 +475,17 @@ public struct GatewaySlidePickerOverlay: View {
                 Text(String(localized: "添加主机"))
                     .font(.system(size: 13.5, weight: isHovered ? .semibold : .medium))
                     .foregroundColor(.indigo)
-                Spacer(minLength: 4)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .allowsTightening(true)
+                    .layoutPriority(1)
+                Spacer(minLength: 6)
                 Text(cameraRestricted ? String(localized: "链接配对") : String(localized: "扫码配对"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+                    .allowsTightening(true)
             }
             .padding(.horizontal, 9)
             .frame(maxWidth: .infinity)

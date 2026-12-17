@@ -70,14 +70,31 @@ struct BankedResetsVaultSectionView: View {
     var body: some View {
         let isDark = colorScheme == .dark
         VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("额度重置保险库")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(.primary)
-                Spacer(minLength: 6)
-                Text("优先消耗最早过期")
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("额度重置保险库")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 6)
+                    Text("优先消耗最早过期")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("额度重置保险库")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                    Text("优先消耗最早过期")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
             }
 
             VStack(spacing: 0) {
@@ -125,6 +142,8 @@ struct BankedResetsVaultSectionView: View {
                                     .font(.system(size: 12.5, weight: .semibold))
                                     .foregroundColor(.white)
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.78)
+                                    .allowsTightening(true)
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
@@ -462,6 +481,7 @@ struct BankedResetsVaultSectionView: View {
                     Text("%")
                         .font(.system(size: 9, weight: .bold, design: .rounded))
                 }
+                .environment(\.layoutDirection, .leftToRight)
                 .foregroundColor(.white)
             }
         }

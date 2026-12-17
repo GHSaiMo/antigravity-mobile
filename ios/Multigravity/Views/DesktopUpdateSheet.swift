@@ -756,7 +756,7 @@ public struct DesktopUpdateSheet: View {
                             .pickerStyle(.segmented)
                             .labelsHidden()
                             .fixedSize(horizontal: true, vertical: false)
-                            .frame(minWidth: 152)
+                            .frame(minWidth: 152, alignment: .trailing)
                         }
 
                         VStack(alignment: .leading, spacing: 8) {
@@ -1010,10 +1010,14 @@ public struct DesktopUpdateSheet: View {
             Text(title)
                 .font(.system(size: 15))
                 .foregroundColor(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Spacer(minLength: 12)
             Text(value)
                 .font(.system(size: 15.5, weight: valueWeight, design: .monospaced))
                 .foregroundColor(valueColor)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 15)
