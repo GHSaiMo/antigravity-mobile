@@ -73,6 +73,29 @@ import com.antigravity.mobile.data.model.PendingInteraction
 import com.antigravity.mobile.data.model.QuestionResponse
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 
+internal data class SingleQuestionSpec(
+    val options: List<InteractionOption>,
+    val defaultOptionId: String?,
+    val isMultiSelect: Boolean,
+    val hasWriteIn: Boolean,
+    val writeInLabel: String?,
+    val writeInPlaceholder: String?,
+    val questionText: String?
+)
+
+internal fun resolveSingleQuestionSpec(interaction: PendingInteraction): SingleQuestionSpec {
+    val singleQuestion = interaction.questions?.takeIf { it.size == 1 }?.firstOrNull()
+    return SingleQuestionSpec(
+        options = interaction.options.ifEmpty { singleQuestion?.options.orEmpty() },
+        defaultOptionId = interaction.defaultOptionId ?: singleQuestion?.defaultOptionId,
+        isMultiSelect = interaction.isMultiSelect || (singleQuestion?.isMultiSelect == true),
+        hasWriteIn = interaction.hasWriteIn || (singleQuestion?.hasWriteIn == true),
+        writeInLabel = interaction.writeInLabel ?: singleQuestion?.writeInLabel,
+        writeInPlaceholder = interaction.writeInPlaceholder ?: singleQuestion?.writeInPlaceholder,
+        questionText = singleQuestion?.question?.trim()?.takeIf { it.isNotEmpty() }
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InteractionCard(
@@ -102,17 +125,17 @@ fun InteractionCard(
 
     val questions = interaction.questions
     val hasMultipleQuestions = questions != null && questions.size > 1
+    val singleSpec = remember(interaction) { resolveSingleQuestionSpec(interaction) }
     val isPermissionType = interaction.type == "permission" || interaction.type == "file_permission"
-    val isSingleMultiSelect = !hasMultipleQuestions &&
-        (interaction.isMultiSelect || (questions?.firstOrNull()?.isMultiSelect == true))
+    val isSingleMultiSelect = !hasMultipleQuestions && singleSpec.isMultiSelect
     val interactionKey = "${interaction.trajectoryId}:${interaction.stepIndex}:${interaction.title.hashCode()}"
 
     // State for single question (single-select)
     var selectedOptionId by remember(interactionKey) {
         mutableStateOf(
-            interaction.defaultOptionId
-                ?: interaction.options.firstOrNull()?.id
-                ?: if (interaction.hasWriteIn) "__write_in__" else "1"
+            singleSpec.defaultOptionId
+                ?: singleSpec.options.firstOrNull()?.id
+                ?: if (singleSpec.hasWriteIn) "__write_in__" else "1"
         )
     }
     var singleWriteInText by remember(interactionKey) { mutableStateOf("") }
@@ -253,7 +276,10 @@ fun InteractionCard(
         else -> colors.accentOrange
     }
 
-    val singleQuestionTitle = interaction.title.ifBlank { interaction.prompt ?: "需要用户审批操作".loc }
+    val singleQuestionTitle = interaction.title.ifBlank {
+        singleSpec.questionText ?: interaction.prompt ?: "需要用户审批操作".loc
+    }
+    val singleQuestionSubtitle = singleSpec.questionText?.takeIf { it != singleQuestionTitle }
     val isLongSingleQuestion = !hasMultipleQuestions && (singleQuestionTitle.contains("\n") || singleQuestionTitle.length > 48)
     val compactCategoryTitle = when {
         pg != null -> "权限确认".loc
@@ -856,13 +882,26 @@ fun InteractionCard(
                         )
                     }
                 } else {
-                    val singleHasWriteIn = interaction.hasWriteIn && interaction.options.none { it.id == "__write_in__" || it.isDeny }
-                    val displayOptions = remember(interaction) {
+                    if (!singleQuestionSubtitle.isNullOrBlank()) {
+                        SelectionContainer {
+                            Text(
+                                text = singleQuestionSubtitle,
+                                color = colors.textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = 20.sp,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    val singleHasWriteIn = singleSpec.hasWriteIn && singleSpec.options.none { it.id == "__write_in__" || it.isDeny }
+                    val displayOptions = remember(singleSpec, singleHasWriteIn) {
                         if (singleHasWriteIn) {
-                            val label = resolveWriteInLabel(interaction.writeInLabel)
-                            interaction.options + InteractionOption(id = "__write_in__", text = label)
+                            val label = resolveWriteInLabel(singleSpec.writeInLabel)
+                            singleSpec.options + InteractionOption(id = "__write_in__", text = label)
                         } else {
-                            interaction.options
+                            singleSpec.options
                         }
                     }
 
@@ -871,14 +910,14 @@ fun InteractionCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             displayOptions.forEachIndexed { optIdx, opt ->
-                                val isWriteIn = isOptionWriteIn(opt, interaction.hasWriteIn, isPermissionType)
+                                val isWriteIn = isOptionWriteIn(opt, singleSpec.hasWriteIn, isPermissionType)
                                 val isSelected = if (isSingleMultiSelect) {
                                     if (isWriteIn) singleWriteInActive else singleMultiSelectedIds.contains(opt.id)
                                 } else {
                                     selectedOptionId == opt.id
                                 }
                                 val placeholderText = resolveWriteInPlaceholder(
-                                    interaction.writeInPlaceholder,
+                                    singleSpec.writeInPlaceholder,
                                     isDeny = opt.isDeny || (isPermissionType && opt.id == "5")
                                 )
                                 OptionRow(
@@ -1047,7 +1086,7 @@ fun InteractionCard(
                             val primaryOptId = responses?.firstOrNull()?.selectedOptionIds?.firstOrNull() ?: ""
                             onSubmit(primaryOptId, null, responses)
                         } else if (isSingleMultiSelect) {
-                            val orderedIds = interaction.options.map { it.id }.filter { singleMultiSelectedIds.contains(it) }
+                            val orderedIds = singleSpec.options.map { it.id }.filter { singleMultiSelectedIds.contains(it) }
                             val trimmedWriteIn = if (singleWriteInActive) singleWriteInText.trim() else ""
                             val response = QuestionResponse(
                                 questionIndex = 0,
@@ -1058,7 +1097,7 @@ fun InteractionCard(
                             val primaryOptId = orderedIds.firstOrNull() ?: if (trimmedWriteIn.isNotEmpty()) "__write_in__" else ""
                             onSubmit(primaryOptId, trimmedWriteIn.ifBlank { null }, listOf(response))
                         } else {
-                            val selectedOpt = interaction.options.find { it.id == selectedOptionId }
+                            val selectedOpt = singleSpec.options.find { it.id == selectedOptionId }
                             val isWriteInOrDeny = selectedOptionId == "__write_in__" ||
                                 (selectedOpt?.isDeny == true) ||
                                 (isPermissionType && selectedOptionId == "5")
