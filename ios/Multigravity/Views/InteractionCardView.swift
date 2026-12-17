@@ -121,6 +121,33 @@ public struct InteractionCardView: View {
         return false
     }
 
+    private var singleQuestionFallback: InteractionQuestion? {
+        guard !hasMultipleQuestions, interaction.options.isEmpty,
+              let questions = interaction.questions, questions.count == 1 else {
+            return nil
+        }
+        return questions.first
+    }
+
+    private var singleEffectiveOptions: [InteractionOption] {
+        if !interaction.options.isEmpty {
+            return interaction.options
+        }
+        return singleQuestionFallback?.options ?? []
+    }
+
+    private var singleEffectiveHasWriteIn: Bool {
+        (interaction.hasWriteIn == true) || (singleQuestionFallback?.hasWriteIn == true)
+    }
+
+    private var singleEffectiveWriteInLabel: String? {
+        interaction.writeInLabel ?? singleQuestionFallback?.writeInLabel
+    }
+
+    private var singleEffectiveWriteInPlaceholder: String? {
+        interaction.writeInPlaceholder ?? singleQuestionFallback?.writeInPlaceholder
+    }
+
     private var isSingleMultiSelect: Bool {
         !hasMultipleQuestions && ((interaction.isMultiSelect == true) || (interaction.questions?.first?.isMultiSelect == true))
     }
@@ -165,7 +192,13 @@ public struct InteractionCardView: View {
     }
 
     private var singleQuestionTitle: String {
-        interaction.title.isEmpty ? (interaction.description ?? String(localized: "需要用户审批操作")) : interaction.title
+        if !interaction.title.isEmpty {
+            return interaction.title
+        }
+        if let qText = singleQuestionFallback?.question, !qText.isEmpty {
+            return qText
+        }
+        return interaction.description ?? String(localized: "需要用户审批操作")
     }
 
     /// 当单题问题描述较长（含换行或超过 48 字）时，将其移入统一的滚动区域，
@@ -289,7 +322,7 @@ public struct InteractionCardView: View {
         if scrollContentHeight > 0 {
             return min(scrollContentHeight, maxH)
         }
-        let optionCount = hasMultipleQuestions ? (interaction.questions?.count ?? 1) * 2 : interaction.options.count
+        let optionCount = hasMultipleQuestions ? (interaction.questions?.count ?? 1) * 2 : singleDisplayOptions.count
         let fallback = CGFloat(optionCount * 55 + (isLongSingleQuestion ? 160 : 15))
         return min(fallback, maxH)
     }
@@ -321,8 +354,11 @@ public struct InteractionCardView: View {
         self.onDictationError = onDictationError
         self.onMicrophonePermissionDenied = onMicrophonePermissionDenied
         
-        let defaultFallback = (interaction.hasWriteIn == true) ? "__write_in__" : "1"
-        let initialSelectedId = interaction.defaultOptionId ?? interaction.options.first?.id ?? defaultFallback
+        let fallbackQ = (interaction.options.isEmpty && interaction.questions?.count == 1) ? interaction.questions?.first : nil
+        let effectiveOpts = interaction.options.isEmpty ? (fallbackQ?.options ?? []) : interaction.options
+        let effectiveHasWriteIn = (interaction.hasWriteIn == true) || (fallbackQ?.hasWriteIn == true)
+        let defaultFallback = effectiveHasWriteIn ? "__write_in__" : "1"
+        let initialSelectedId = interaction.defaultOptionId ?? fallbackQ?.defaultOptionId ?? effectiveOpts.first?.id ?? defaultFallback
         _selectedOptionId = State(initialValue: initialSelectedId)
         _targetText = State(initialValue: interaction.target ?? "")
         
@@ -429,10 +465,11 @@ public struct InteractionCardView: View {
     }
 
     private var singleDisplayOptions: [InteractionOption] {
-        let hasWriteIn = (interaction.hasWriteIn == true) && !interaction.options.contains(where: { $0.id == "__write_in__" || $0.isDeny == true })
-        guard hasWriteIn else { return interaction.options }
-        let label = resolveWriteInLabel(interaction.writeInLabel)
-        return interaction.options + [InteractionOption(id: "__write_in__", text: label)]
+        let baseOptions = singleEffectiveOptions
+        let hasWriteIn = singleEffectiveHasWriteIn && !baseOptions.contains(where: { $0.id == "__write_in__" || $0.isDeny == true })
+        guard hasWriteIn else { return baseOptions }
+        let label = resolveWriteInLabel(singleEffectiveWriteInLabel)
+        return baseOptions + [InteractionOption(id: "__write_in__", text: label)]
     }
 
     private func badgeText(for option: InteractionOption, in options: [InteractionOption], index: Int) -> String {
@@ -468,7 +505,7 @@ public struct InteractionCardView: View {
             return singleWriteInActive
         }
         if selectedOptionId == "__write_in__" { return true }
-        guard interaction.hasWriteIn == true else { return false }
+        guard singleEffectiveHasWriteIn else { return false }
         if let opt = singleDisplayOptions.first(where: { $0.id == selectedOptionId }) {
             return isOptionWriteIn(opt, hasWriteIn: true)
         }
@@ -716,7 +753,7 @@ public struct InteractionCardView: View {
             let primaryOptId = responses.first?.selectedOptionIds.first ?? ""
             onSubmit(primaryOptId, nil, interaction.target, responses)
         } else if isSingleMultiSelect {
-            let orderedIds = interaction.options.map(\.id).filter { singleMultiSelectedIds.contains($0) }
+            let orderedIds = singleEffectiveOptions.map(\.id).filter { singleMultiSelectedIds.contains($0) }
             let trimmedWriteIn = singleWriteInActive
                 ? writeInText.trimmingCharacters(in: .whitespacesAndNewlines)
                 : ""
@@ -1310,7 +1347,7 @@ public struct InteractionCardView: View {
         let isMulti = isSingleMultiSelect
         VStack(spacing: 6) {
             ForEach(Array(opts.enumerated()), id: \.element.id) { optIdx, option in
-                let isWriteIn = isOptionWriteIn(option, hasWriteIn: interaction.hasWriteIn == true)
+                let isWriteIn = isOptionWriteIn(option, hasWriteIn: singleEffectiveHasWriteIn)
                 let isSelected: Bool = {
                     if isMulti {
                         return isWriteIn ? singleWriteInActive : singleMultiSelectedIds.contains(option.id)
@@ -1398,7 +1435,7 @@ public struct InteractionCardView: View {
                     
                     if isWriteIn && isSelected {
                         TextField(
-                            resolveWriteInPlaceholder(interaction.writeInPlaceholder, isDeny: isDenySelected),
+                            resolveWriteInPlaceholder(singleEffectiveWriteInPlaceholder, isDeny: isDenySelected),
                             text: $writeInText,
                             axis: .vertical
                         )
