@@ -206,7 +206,7 @@ class DesktopWorkbenchLoopbackProxy(
             if (t.isEmpty() || !t.startsWith("/") || t.startsWith("//") ||
                 t.contains('\r') || t.contains('\n') || t.contains('\\')
             ) {
-                return "/desktop?view=desktop&embed=app"
+                return "/?view=desktop&embed=app"
             }
             return t
         }
@@ -499,7 +499,7 @@ class DesktopWorkbenchLoopbackProxy(
             val encId = URLEncoder.encode(cleanCascade, "UTF-8")
             "/c/$encId?view=desktop&embed=app&lang=${URLEncoder.encode(desktopLang, "UTF-8")}"
         } else {
-            "/desktop?view=desktop&embed=app&lang=${URLEncoder.encode(desktopLang, "UTF-8")}"
+            "/?view=desktop&embed=app&lang=${URLEncoder.encode(desktopLang, "UTF-8")}"
         }
         val encTarget = URLEncoder.encode(targetPath, "UTF-8")
         return "$origin$BOOTSTRAP_PATH?s=$sessionSecret&target=$encTarget"

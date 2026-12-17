@@ -450,8 +450,8 @@ func desktopAppEmbedBridgeJS(lang string) string {
             "#mgy-app-embed-bar button,#mgy-app-embed-pill button{appearance:none;border:1px solid var(--mgy-border,rgba(148,163,184,0.22));background:var(--mgy-surface,rgba(148,163,184,0.08));color:var(--mgy-ink,var(--foreground,inherit));border-radius:8px;font-size:12px;font-weight:500;line-height:1.2;padding:6px 8px;cursor:pointer;transition:background .15s ease,opacity .15s ease;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
             "#mgy-app-embed-bar button{flex:1 1 0;min-width:0;}" +
             "#mgy-app-embed-bar button:hover,#mgy-app-embed-pill button:hover{background:var(--mgy-surface-hover,rgba(99,102,241,0.16));border-color:rgba(99,102,241,0.45);}" +
-            "#mgy-app-embed-pill{position:fixed;left:max(10px,env(safe-area-inset-left,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));z-index:2147483000;display:none;align-items:center;gap:4px;padding:4px;border-radius:999px;background:rgba(15,23,42,0.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(148,163,184,0.28);opacity:0.78;transition:opacity .15s ease;}" +
-            "@media (prefers-color-scheme: light){#mgy-app-embed-pill{background:rgba(255,255,255,0.84);color:#0f172a;border-color:rgba(15,23,42,0.12);}}" +
+            "#mgy-app-embed-pill{position:fixed;left:max(10px,env(safe-area-inset-left,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));z-index:2147483000;display:none;align-items:center;gap:4px;padding:4px;border-radius:999px;background:rgba(15,23,42,0.78);color:#f8fafc;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(148,163,184,0.32);opacity:0.86;transition:opacity .15s ease;}" +
+            "@media (prefers-color-scheme: light){#mgy-app-embed-pill{background:rgba(255,255,255,0.90);color:#0f172a;border-color:rgba(15,23,42,0.14);}}" +
             "#mgy-app-embed-pill:hover{opacity:1;}" +
             "#mgy-app-embed-pill button{border:0;background:transparent;padding:4px 8px;border-radius:999px;color:inherit;}";
           document.head.appendChild(st);

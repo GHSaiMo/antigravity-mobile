@@ -54,9 +54,9 @@ class DesktopWorkbenchLoopbackProxyTest {
         )
 
         // Bootstrap target open-redirect sanitization
-        assertEquals("/desktop?view=desktop&embed=app", DesktopWorkbenchLoopbackProxy.sanitizeBootstrapTarget("https://evil.com/phish"))
-        assertEquals("/desktop?view=desktop&embed=app", DesktopWorkbenchLoopbackProxy.sanitizeBootstrapTarget("//evil.com/phish"))
-        assertEquals("/desktop?view=desktop&embed=app", DesktopWorkbenchLoopbackProxy.sanitizeBootstrapTarget("/ok\r\nX-Injected: 1"))
+        assertEquals("/?view=desktop&embed=app", DesktopWorkbenchLoopbackProxy.sanitizeBootstrapTarget("https://evil.com/phish"))
+        assertEquals("/?view=desktop&embed=app", DesktopWorkbenchLoopbackProxy.sanitizeBootstrapTarget("//evil.com/phish"))
+        assertEquals("/?view=desktop&embed=app", DesktopWorkbenchLoopbackProxy.sanitizeBootstrapTarget("/ok\r\nX-Injected: 1"))
         assertEquals("/c/abc-1?view=desktop&embed=app", DesktopWorkbenchLoopbackProxy.sanitizeBootstrapTarget("/c/abc-1?view=desktop&embed=app"))
 
         // Redirect Location rewriting keeps same-origin upstream paths local

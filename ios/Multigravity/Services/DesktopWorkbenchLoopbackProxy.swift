@@ -104,7 +104,7 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
            let encodedID = cid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) {
             targetPath = "/c/\(encodedID)?view=desktop&embed=app&lang=\(desktopLang)"
         } else {
-            targetPath = "/desktop?view=desktop&embed=app&lang=\(desktopLang)"
+            targetPath = "/?view=desktop&embed=app&lang=\(desktopLang)"
         }
         var comps = URLComponents()
         comps.scheme = "http"
@@ -1030,7 +1030,7 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
     static func sanitizeBootstrapTarget(_ raw: String?) -> String {
         let t = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if t.isEmpty || !t.hasPrefix("/") || t.hasPrefix("//") || t.contains("\r") || t.contains("\n") || t.contains("\\") {
-            return "/desktop?view=desktop&embed=app"
+            return "/?view=desktop&embed=app"
         }
         return t
     }
