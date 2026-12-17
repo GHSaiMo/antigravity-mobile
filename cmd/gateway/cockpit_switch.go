@@ -517,29 +517,233 @@ func checkCockpitCLIProfileIsolated(args []string) (bool, string) {
 }
 
 // classifyBankedResetClaimError converts a ClaimBankedQuotaReset failure into a clean HTTP status,
-// machine-readable code, and user-safe error message.
-func classifyBankedResetClaimError(err error) (status int, code string, message string) {
+// machine-readable code, and localized user-safe error message across all 20 locales.
+func classifyBankedResetClaimError(uiLang string, err error) (status int, code string, message string) {
 	var claimErr *cockpit.BankedResetClaimError
 	if errors.As(err, &claimErr) {
 		c := strings.ToLower(strings.TrimSpace(claimErr.Code))
 		switch {
 		case c == "invalid_argument" || claimErr.StatusCode == http.StatusBadRequest:
-			return http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid banked reset request."
+			return http.StatusBadRequest, "INVALID_ARGUMENT", i18n.T20For(
+				uiLang,
+				"无效的备用重置请求。",
+				"無效的備用重設請求。",
+				"Invalid banked reset request.",
+				"無効なストックリセット要求です。",
+				"Geçersiz yedek sıfırlama isteği.",
+				"Yêu cầu đặt lại dự phòng không hợp lệ.",
+				"유효하지 않은 예비 초기화 요청입니다.",
+				"Solicitação de redefinição reservada inválida.",
+				"Некорректный запрос на использование накопленного сброса.",
+				"Solicitud de restablecimiento guardado no válida.",
+				"Ungültige Anfrage für gespeichertes Zurücksetzen.",
+				"Demande de réinitialisation en réserve invalide.",
+				"Permintaan reset cadangan tidak valid.",
+				"คำขอใช้สิทธิ์รีเซ็ตสำรองไม่ถูกต้อง",
+				"Richiesta di ripristino accumulato non valida.",
+				"Nieprawidłowe żądanie użycia zapasowego resetu.",
+				"طلب إعادة تعيين احتياطي غير صالح.",
+				"Неприпустимий запит на використання накопиченого скидання.",
+				"בקשת איפוס שמור אינה תקינה.",
+				"Permintaan tetapan semula simpanan tidak sah.",
+			)
 		case c == "not_found" || claimErr.StatusCode == http.StatusNotFound:
-			return http.StatusNotFound, "RESET_NOT_FOUND", "Banked reset not found or already redeemed."
+			return http.StatusNotFound, "RESET_NOT_FOUND", i18n.T20For(
+				uiLang,
+				"未找到该备用重置机会，或已被使用。",
+				"找不到該備用重設機會，或已被使用。",
+				"Banked reset not found or already redeemed.",
+				"ストックリセットが見つからないか、すでに使用済みです。",
+				"Yedek sıfırlama bulunamadı veya zaten kullanıldı.",
+				"Không tìm thấy lượt đặt lại dự phòng hoặc đã được sử dụng.",
+				"예비 초기화 항목을 찾을 수 없거나 이미 사용되었습니다.",
+				"Redefinição reservada não encontrada ou já resgatada.",
+				"Накопленный сброс не найден или уже использован.",
+				"Restablecimiento guardado no encontrado o ya canjeado.",
+				"Gespeichertes Zurücksetzen nicht gefunden oder bereits eingelöst.",
+				"Réinitialisation en réserve introuvable ou déjà utilisée.",
+				"Reset cadangan tidak ditemukan atau sudah digunakan.",
+				"ไม่พบสิทธิ์รีเซ็ตสำรองหรือถูกใช้ไปแล้ว",
+				"Ripristino accumulato non trovato o già riscattato.",
+				"Nie znaleziono zapasowego resetu lub został już wykorzystany.",
+				"لم يتم العثور على إعادة التعيين الاحتياطية أو تم استخدامها بالفعل.",
+				"Накопичене скидання не знайдено або вже використано.",
+				"האיפוס השמור לא נמצא או כבר נוצל.",
+				"Tetapan semula simpanan tidak ditemui atau telah ditebus.",
+			)
 		case c == "permission_denied" || claimErr.StatusCode == http.StatusForbidden:
-			return http.StatusForbidden, "PERMISSION_DENIED", "Only the plan manager can redeem this banked reset."
+			return http.StatusForbidden, "PERMISSION_DENIED", i18n.T20For(
+				uiLang,
+				"仅套餐管理员可以使用此备用重置机会。",
+				"僅方案管理員可以使用此備用重設機會。",
+				"Only the plan manager can redeem this banked reset.",
+				"このストックリセットはプラン管理者のみ使用できます。",
+				"Bu yedek sıfırlamayı yalnızca plan yöneticisi kullanabilir.",
+				"Chỉ người quản lý gói mới có thể sử dụng lượt đặt lại dự phòng này.",
+				"요금제 관리자만 이 예비 초기화를 사용할 수 있습니다.",
+				"Apenas o administrador do plano pode resgatar esta redefinição reservada.",
+				"Использовать этот накопленный сброс может только администратор плана.",
+				"Solo el administrador del plan puede canjear este restablecimiento guardado.",
+				"Nur der Plan-Administrator kann dieses gespeicherte Zurücksetzen einlösen.",
+				"Seul le gestionnaire du forfait peut utiliser cette réinitialisation en réserve.",
+				"Hanya pengelola paket yang dapat menggunakan reset cadangan ini.",
+				"เฉพาะผู้จัดการแพ็กเกจเท่านั้นที่สามารถใช้สิทธิ์รีเซ็ตสำรองนี้ได้",
+				"Solo il gestore del piano può riscattare questo ripristino accumulato.",
+				"Tylko zarządca planu może wykorzystać ten zapasowy reset.",
+				"يمكن لمدير الخطة فقط استخدام إعادة التعيين الاحتياطية هذه.",
+				"Лише адміністратор тарифного плану може використати це накопичене скидання.",
+				"רק מנהל התוכנית יכול לממש איפוס שמור זה.",
+				"Hanya pengurus pelan boleh menebus tetapan semula simpanan ini.",
+			)
 		case c == "failed_precondition" || claimErr.StatusCode == http.StatusConflict:
-			return http.StatusConflict, "NOT_CLAIMABLE", "This banked reset cannot be redeemed right now."
+			return http.StatusConflict, "NOT_CLAIMABLE", i18n.T20For(
+				uiLang,
+				"当前暂不可使用此备用重置机会。",
+				"目前暫時無法使用此備用重設機會。",
+				"This banked reset cannot be redeemed right now.",
+				"現在このストックリセットは使用できません。",
+				"Bu yedek sıfırlama şu anda kullanılamıyor.",
+				"Hiện không thể sử dụng lượt đặt lại dự phòng này.",
+				"현재 이 예비 초기화를 사용할 수 없습니다.",
+				"Esta redefinição reservada não pode ser resgatada agora.",
+				"Этот накопленный сброс сейчас нельзя использовать.",
+				"Este restablecimiento guardado no se puede canjear en este momento.",
+				"Dieses gespeicherte Zurücksetzen kann derzeit nicht eingelöst werden.",
+				"Cette réinitialisation en réserve ne peut pas être utilisée pour le moment.",
+				"Reset cadangan ini tidak dapat digunakan saat ini.",
+				"ไม่สามารถใช้สิทธิ์รีเซ็ตสำรองนี้ได้ในขณะนี้",
+				"Questo ripristino accumulato non può essere riscattato in questo momento.",
+				"Tego zapasowego resetu nie można teraz wykorzystać.",
+				"لا يمكن استخدام إعادة التعيين الاحتياطية هذه الآن.",
+				"Це накопичене скидання зараз не можна використати.",
+				"לא ניתן לממש את האיפוס השמור הזה כרגע.",
+				"Tetapan semula simpanan ini tidak dapat ditebus buat masa ini.",
+			)
 		case c == "unimplemented" || claimErr.StatusCode == http.StatusNotImplemented:
-			return http.StatusNotImplemented, "UNSUPPORTED_UPSTREAM", "Current Antigravity desktop version does not support banked quota resets."
+			return http.StatusNotImplemented, "UNSUPPORTED_UPSTREAM", i18n.T20For(
+				uiLang,
+				"当前电脑端 Antigravity 版本暂不支持额度备用重置。",
+				"目前電腦端 Antigravity 版本暫不支援額度備用重設。",
+				"Current Antigravity desktop version does not support banked quota resets.",
+				"現在の Antigravity デスクトップ版はクォータのストックリセットに対応していません。",
+				"Mevcut Antigravity masaüstü sürümü yedek kota sıfırlamasını desteklemiyor.",
+				"Phiên bản Antigravity máy tính hiện tại chưa hỗ trợ đặt lại hạn mức dự phòng.",
+				"현재 Antigravity 데스크톱 버전은 예비 할당량 초기화를 지원하지 않습니다.",
+				"A versão atual do Antigravity desktop não oferece suporte a redefinições de cota reservadas.",
+				"Текущая версия Antigravity для ПК не поддерживает накопленный сброс квоты.",
+				"La versión actual de Antigravity de escritorio no admite restablecimientos de cuota guardados.",
+				"Die aktuelle Antigravity-Desktop-Version unterstützt keine gespeicherten Kontingent-Resets.",
+				"La version actuelle d'Antigravity Desktop ne prend pas en charge les réinitialisations de quota en réserve.",
+				"Versi Antigravity desktop saat ini tidak mendukung reset kuota cadangan.",
+				"Antigravity เวอร์ชันเดสก์ท็อปปัจจุบันยังไม่รองรับการรีเซ็ตโควตาสำรอง",
+				"La versione attuale di Antigravity desktop non supporta i ripristini di quota accumulati.",
+				"Bieżąca wersja Antigravity na komputer nie obsługuje zapasowych resetów limitu.",
+				"إصدار Antigravity الحالي على سطح المكتب لا يدعم إعادة تعيين الحصة الاحتياطية.",
+				"Поточна версія Antigravity для ПК не підтримує накопичене скидання квоти.",
+				"הגרסה הנוכחית של Antigravity למחשב אינה תומכת באיפוסי מכסה שמורים.",
+				"Versi desktop Antigravity semasa tidak menyokong tetapan semula kuota simpanan.",
+			)
 		case c == "resource_exhausted" || claimErr.StatusCode == http.StatusTooManyRequests:
-			return http.StatusTooManyRequests, "RATE_LIMITED", "Too many reset attempts. Please try again in a moment."
-		default:
-			return http.StatusBadGateway, "CLAIM_FAILED", "Could not reset quota right now. Please try again in a moment."
+			return http.StatusTooManyRequests, "RATE_LIMITED", i18n.T20For(
+				uiLang,
+				"重置操作过于频繁，请稍后再试。",
+				"重設操作過於頻繁，請稍後再試。",
+				"Too many reset attempts. Please try again in a moment.",
+				"リセット試行が多すぎます。しばらくしてからもう一度お試しください。",
+				"Çok fazla sıfırlama denemesi yapıldı. Lütfen birazdan tekrar deneyin.",
+				"Quá nhiều lần thử đặt lại. Vui lòng thử lại sau giây lát.",
+				"초기화 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+				"Muitas tentativas de redefinição. Tente novamente em instantes.",
+				"Слишком много попыток сброса. Повторите попытку позже.",
+				"Demasiados intentos de restablecimiento. Inténtalo de nuevo en un momento.",
+				"Zu viele Zurücksetzungsversuche. Bitte versuche es gleich noch einmal.",
+				"Trop de tentatives de réinitialisation. Veuillez réessayer dans un instant.",
+				"Terlalu banyak percobaan reset. Silakan coba lagi sebentar lagi.",
+				"พยายามรีเซ็ตบ่อยเกินไป กรุณาลองใหม่ในอีกสักครู่",
+				"Troppi tentativi di ripristino. Riprova tra un momento.",
+				"Zbyt wiele prób resetu. Spróbuj ponownie za chwilę.",
+				"محاولات إعادة تعيين كثيرة جداً. يرجى المحاولة مرة أخرى بعد قليل.",
+				"Забагато спроб скидання. Спробуйте ще раз за мить.",
+				"יותר מדי ניסיונות איפוס. נא לנסות שוב בעוד רגע.",
+				"Terlalu banyak cubaan tetapan semula. Sila cuba lagi sebentar lagi.",
+			)
 		}
 	}
-	return http.StatusBadGateway, "CLAIM_FAILED", "Could not reset quota right now. Please try again in a moment."
+	return http.StatusBadGateway, "CLAIM_FAILED", i18n.T20For(
+		uiLang,
+		"暂时无法重置额度，请稍后重试。",
+		"暫時無法重設額度，請稍後重試。",
+		"Could not reset quota right now. Please try again in a moment.",
+		"現在クォータをリセットできません。しばらくしてからもう一度お試しください。",
+		"Kota şu anda sıfırlanamadı. Lütfen birazdan tekrar deneyin.",
+		"Hiện không thể đặt lại hạn mức. Vui lòng thử lại sau giây lát.",
+		"지금 할당량을 초기화할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+		"Não foi possível redefinir a cota agora. Tente novamente em instantes.",
+		"Не удалось сбросить квоту прямо сейчас. Повторите попытку позже.",
+		"No se pudo restablecer la cuota ahora. Inténtalo de nuevo en un momento.",
+		"Kontingent konnte derzeit nicht zurückgesetzt werden. Bitte versuche es gleich noch einmal.",
+		"Impossible de réinitialiser le quota pour le moment. Veuillez réessayer dans un instant.",
+		"Tidak dapat mereset kuota saat ini. Silakan coba lagi sebentar lagi.",
+		"ไม่สามารถรีเซ็ตโควตาได้ในขณะนี้ กรุณาลองใหม่ในอีกสักครู่",
+		"Impossibile ripristinare la quota in questo momento. Riprova tra un momento.",
+		"Nie można teraz zresetować limitu. Spróbuj ponownie za chwilę.",
+		"تعذّرت إعادة تعيين الحصة الآن. يرجى المحاولة مرة أخرى بعد قليل.",
+		"Не вдалося скинути квоту зараз. Спробуйте ще раз за мить.",
+		"לא ניתן לאפס את המכסה כרגע. נא לנסות שוב בעוד רגע.",
+		"Tidak dapat menetapkan semula kuota buat masa ini. Sila cuba lagi sebentar lagi.",
+	)
+}
+
+func bankedResetUpstreamUnavailableMessage(uiLang string) string {
+	return i18n.T20For(
+		uiLang,
+		"电脑端 Antigravity 服务暂不可用，请确认已启动后重试。",
+		"電腦端 Antigravity 服務暫時無法使用，請確認已啟動後重試。",
+		"Antigravity language server is unavailable.",
+		"Antigravity 言語サーバーに接続できません。",
+		"Antigravity dil sunucusu şu anda kullanılamıyor.",
+		"Máy chủ ngôn ngữ Antigravity hiện không khả dụng.",
+		"Antigravity 언어 서버를 사용할 수 없습니다.",
+		"O servidor de linguagem do Antigravity não está disponível.",
+		"Языковой сервер Antigravity недоступен.",
+		"El servidor de lenguaje de Antigravity no está disponible.",
+		"Der Antigravity-Sprachserver ist nicht verfügbar.",
+		"Le serveur de langage Antigravity est indisponible.",
+		"Server bahasa Antigravity tidak tersedia.",
+		"เซิร์ฟเวอร์ภาษา Antigravity ไม่พร้อมใช้งาน",
+		"Il server di linguaggio Antigravity non è disponibile.",
+		"Serwer języka Antigravity jest niedostępny.",
+		"خادم لغة Antigravity غير متاح حالياً.",
+		"Мовний сервер Antigravity недоступний.",
+		"שרת השפה של Antigravity אינו זמין.",
+		"Pelayan bahasa Antigravity tidak tersedia.",
+	)
+}
+
+func bankedResetQuotaReloadFailedMessage(uiLang string) string {
+	return i18n.T20For(
+		uiLang,
+		"额度已重置，但刷新最新配额失败，请稍后手动刷新。",
+		"額度已重設，但重新整理最新配額失敗，請稍後手動重新整理。",
+		"Failed to load updated quotas.",
+		"更新後のクォータ取得に失敗しました。",
+		"Güncellenmiş kotalar yüklenemedi.",
+		"Không thể tải hạn mức đã cập nhật.",
+		"업데이트된 할당량을 불러오지 못했습니다.",
+		"Falha ao carregar as cotas atualizadas.",
+		"Не удалось загрузить обновлённые квоты.",
+		"Error al cargar las cuotas actualizadas.",
+		"Aktualisierte Kontingente konnten nicht geladen werden.",
+		"Échec du chargement des quotas mis à jour.",
+		"Gagal memuat kuota terbaru.",
+		"โหลดโควตาที่อัปเดตไม่สำเร็จ",
+		"Impossibile caricare le quote aggiornate.",
+		"Nie udało się wczytać zaktualizowanych limitów.",
+		"فشل تحميل الحصص المحدّثة.",
+		"Не вдалося завантажити оновлені квоти.",
+		"טעינת המכסות המעודכנות נכשלה.",
+		"Gagal memuatkan kuota yang dikemas kini.",
+	)
 }
 
 func runCockpitCmd(args []string, opts globalCLIOptions) {

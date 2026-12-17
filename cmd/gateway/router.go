@@ -754,7 +754,8 @@ func buildRouterWithOptions(
 			return
 		}
 		if !cockpit.IsCockpitInstalled() {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": cockpit.AccountInstallHint(), "code": "COCKPIT_REQUIRED"})
+			msg := proxy.LocalizeAPITextForLang(proxy.ResolveDesktopLang(r), cockpit.AccountInstallHint())
+			writeJSON(w, http.StatusConflict, map[string]string{"error": msg, "code": "COCKPIT_REQUIRED"})
 			return
 		}
 		savedPermMode := p.CaptureGlobalPermissionForSwitch(r.Context())
@@ -808,20 +809,21 @@ func buildRouterWithOptions(
 			requestID = strings.TrimSpace(req.RequestIDCamel)
 		}
 
+		uiLang := proxy.ResolveDesktopLang(r)
 		qp := activeQuotaProxy(p, opts.CLIProxy)
 		if qp == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Antigravity language server is unavailable", "code": "UPSTREAM_UNAVAILABLE"})
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": bankedResetUpstreamUnavailableMessage(uiLang), "code": "UPSTREAM_UNAVAILABLE"})
 			return
 		}
 		port, token := qp.ActiveUpstream()
 		if port == 0 {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Antigravity language server is unavailable", "code": "UPSTREAM_UNAVAILABLE"})
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": bankedResetUpstreamUnavailableMessage(uiLang), "code": "UPSTREAM_UNAVAILABLE"})
 			return
 		}
 
 		claimRes, err := claimBankedQuotaResetFn(r.Context(), nil, qp.UpstreamBaseURL(port), token, resetID, requestID)
 		if err != nil {
-			status, code, msg := classifyBankedResetClaimError(err)
+			status, code, msg := classifyBankedResetClaimError(uiLang, err)
 			slog.Warn("[Cockpit] ClaimBankedQuotaReset failed", "code", code, "status", status, "err", err)
 			writeJSON(w, status, map[string]string{"error": msg, "code": code})
 			return
@@ -846,7 +848,7 @@ func buildRouterWithOptions(
 		quotas, err := cockpit.BuildQuotaResponse(live, liveEmail)
 		if err != nil {
 			slog.Warn("[Cockpit] BuildQuotaResponse after claim failed", "err", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load updated quotas", "code": "QUOTA_RELOAD_FAILED"})
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": bankedResetQuotaReloadFailedMessage(uiLang), "code": "QUOTA_RELOAD_FAILED"})
 			return
 		}
 		if liveEmail != "" {
