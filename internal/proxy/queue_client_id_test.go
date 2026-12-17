@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -10,30 +11,28 @@ import (
 // 真实实验里从 language_server 读到的队列条目 stepPayload：消息「排队消息C」，tags=["mgy-client:test-C"]。
 const realQueuedStepPayload = "CA4gAyoPCgsIxbqh1gYQ0LnsARgEmgGQARIN5o6S6Zif5raI5oGvQxoPCg3mjpLpmJ/mtojmga9DIgBiKwoaCKgK4gEUZ2VtaW5pLTMuOC1mbGFzaC1sb3cSDQjgxQgQASiA0A+4AQFqKwoaCKgK4gEUZ2VtaW5pLTMuOC1mbGFzaC1sb3cSDQjgxQgQASiA0A+4AQGCARFtZ3ktY2xpZW50OnRlc3QtQw=="
 
-func TestApplyClientMessageTag(t *testing.T) {
+func TestApplyClientMessageID(t *testing.T) {
 	m := map[string]interface{}{}
-	if !applyClientMessageTag(m, "abc-123_X") {
+	if !applyClientMessageID(m, "abc-123_X") {
 		t.Fatal("valid id must be applied")
 	}
-	tags, _ := m["tags"].([]interface{})
-	if len(tags) != 1 || tags[0] != "mgy-client:abc-123_X" {
-		t.Fatalf("tags = %v", m["tags"])
+	if m["clientMessageId"] != "abc-123_X" {
+		t.Fatalf("clientMessageId = %v", m["clientMessageId"])
 	}
-	if applyClientMessageTag(m, "abc-123_X") {
+	if _, hasTags := m["tags"]; hasTags {
+		t.Fatalf("applyClientMessageID must never inject tags, got %v", m["tags"])
+	}
+	if applyClientMessageID(m, "abc-123_X") {
 		t.Error("applying twice must be a no-op")
 	}
-	if !applyClientMessageTag(m, "other") || len(m["tags"].([]interface{})) != 2 {
-		t.Errorf("must append alongside existing tags: %v", m["tags"])
+	if !applyClientMessageID(m, "other") || m["clientMessageId"] != "other" {
+		t.Errorf("must update clientMessageId: %v", m["clientMessageId"])
 	}
 	for _, bad := range []string{"", "   ", "has space", "a:b", strings.Repeat("x", 65), "中文"} {
 		fresh := map[string]interface{}{}
-		if applyClientMessageTag(fresh, bad) || len(fresh) != 0 {
+		if applyClientMessageID(fresh, bad) || len(fresh) != 0 {
 			t.Errorf("invalid id %q must be ignored", bad)
 		}
-	}
-	weird := map[string]interface{}{"tags": "not-a-list"}
-	if applyClientMessageTag(weird, "id1") {
-		t.Error("malformed tags must be left alone")
 	}
 }
 
@@ -94,9 +93,8 @@ func TestSendTagsQueuedMessagesWithClientID(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
-	tags, _ := sent["tags"].([]interface{})
-	if len(tags) != 1 || tags[0] != "mgy-client:0b8f-uuid" {
-		t.Fatalf("queued message must carry the client id tag, got %v", sent["tags"])
+	if _, has := sent["tags"]; has {
+		t.Fatalf("queued message must not inject mgy-client tags, got %v", sent["tags"])
 	}
 	if sent["clientMessageId"] != "0b8f-uuid" {
 		t.Fatalf("message must carry native clientMessageId, got %v", sent["clientMessageId"])
@@ -135,5 +133,109 @@ func TestSendTagsQueuedMessagesWithClientID(t *testing.T) {
 	}
 	if _, has := sent["clientMessageId"]; has {
 		t.Errorf("invalid id must not set clientMessageId, got %v", sent["clientMessageId"])
+	}
+}
+
+func TestSanitizeUpstreamProxyHeaders_PreservesNativeAndStripsPrivate(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "https://127.0.0.1:43210/exa.language_server_pb.LanguageServerService/GetUserStatus", nil)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	req.Header.Set("X-Antigravity-Csrf-Token", "keep-native-csrf")
+	req.Header.Set("X-Antigravity-Model", "strip-model")
+	req.Header.Set("X-Mgy-Lang", "zh-CN")
+	req.Header.Set("X-Hub-Node", "node-1")
+	req.Header.Set("X-Forwarded-For", "198.51.100.2")
+	req.Header.Set("CF-IPCountry", "US")
+	req.Header.Set("Authorization", "Bearer gw-tok")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36")
+	req.Header.Set("Origin", "https://r-test.multigravity.app")
+	req.Header.Set("Referer", "https://r-test.multigravity.app/desk")
+	req.AddCookie(&http.Cookie{Name: "agy_session", Value: "drop"})
+	req.AddCookie(&http.Cookie{Name: "mgy_auth", Value: "drop"})
+	req.AddCookie(&http.Cookie{Name: "csrfToken", Value: "keep"})
+
+	sanitizeUpstreamProxyHeaders(req, "https://127.0.0.1:43210")
+
+	if got := req.Header.Get("X-Antigravity-Csrf-Token"); got != "keep-native-csrf" {
+		t.Errorf("X-Antigravity-Csrf-Token should be preserved, got %q", got)
+	}
+	if got := req.Header.Get("User-Agent"); !strings.HasPrefix(got, "Mozilla/5.0") {
+		t.Errorf("standard desktop browser User-Agent should be preserved, got %q", got)
+	}
+	for _, k := range []string{"X-Antigravity-Model", "X-Mgy-Lang", "X-Hub-Node", "CF-IPCountry", "Authorization"} {
+		if v := req.Header.Get(k); v != "" {
+			t.Errorf("private header %s leaked: %q", k, v)
+		}
+	}
+	xff, hasXFFKey := req.Header["X-Forwarded-For"]
+	if !hasXFFKey || xff != nil {
+		t.Errorf("X-Forwarded-For must be explicit nil entry to stop ReverseProxy re-injection, got exists=%v val=%v", hasXFFKey, xff)
+	}
+	if req.Header.Get("Origin") != "https://127.0.0.1:43210" {
+		t.Errorf("Origin = %q", req.Header.Get("Origin"))
+	}
+	if req.Header.Get("Referer") != "https://127.0.0.1:43210/exa.language_server_pb.LanguageServerService/GetUserStatus" {
+		t.Errorf("Referer = %q", req.Header.Get("Referer"))
+	}
+	if c := req.Header.Get("Cookie"); c != "csrfToken=keep" {
+		t.Errorf("Cookie = %q, want csrfToken=keep", c)
+	}
+
+	// Mobile client UAs (okhttp / CFNetwork / Multigravity) must be suppressed cleanly.
+	for _, mobileUA := range []string{"okhttp/4.12.0", "Multigravity/1.3.6", "App/1 CFNetwork/1400"} {
+		mReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43210/", nil)
+		mReq.Header.Set("User-Agent", mobileUA)
+		sanitizeUpstreamProxyHeaders(mReq, "http://127.0.0.1:43210")
+		if got := mReq.Header.Get("User-Agent"); got != "" {
+			t.Errorf("mobile UA %q was not suppressed: %q", mobileUA, got)
+		}
+	}
+}
+
+func TestManagedQueueDispatch_OmitsPrivateModelHeader(t *testing.T) {
+	var seenModelHdr string
+	var seenBody map[string]interface{}
+	var calls int32
+	p := newContractMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage") {
+			seenModelHdr = r.Header.Get("X-Antigravity-Model")
+			_ = json.NewDecoder(r.Body).Decode(&seenBody)
+			calls++
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	})
+	defer p.stopManagedQueueWatcher()
+
+	cid := "cid-mq-hdr-clean"
+	defer ClearManagedQueueStateForCascade(cid)
+	entry := p.EnqueueManagedQueueItem(cid, "cmid-mq-1", "MODEL_PLACEHOLDER_M532", map[string]interface{}{
+		"cascadeId":       cid,
+		"items":           []interface{}{map[string]interface{}{"text": "hello queue"}},
+		"clientMessageId": "cmid-mq-1",
+	})
+	payloadMap, targetModel := buildMergedDispatchPayload([]managedQueueEntry{{
+		ID:              entry.ID,
+		ClientMessageID: entry.ClientMessageID,
+		TargetModel:     "MODEL_PLACEHOLDER_M532",
+		Payload: map[string]interface{}{
+			"cascadeId":       cid,
+			"items":           []interface{}{map[string]interface{}{"text": "hello queue"}},
+			"clientMessageId": "cmid-mq-1",
+		},
+	}})
+	p.dispatchEntriesToUpstream(cid, []managedQueueEntry{{ID: entry.ID}}, payloadMap, targetModel, QueueModeMerge)
+
+	if calls != 1 {
+		t.Fatalf("expected 1 upstream SendUserCascadeMessage call, got %d", calls)
+	}
+	if seenModelHdr != "" {
+		t.Fatalf("managed queue dispatch must not send X-Antigravity-Model header, got %q", seenModelHdr)
+	}
+	if _, hasTags := seenBody["tags"]; hasTags {
+		t.Fatalf("managed queue dispatch must not inject tags, got %v", seenBody["tags"])
+	}
+	if seenBody["clientMessageId"] != "cmid-mq-1" {
+		t.Fatalf("expected native clientMessageId preserved, got %v", seenBody["clientMessageId"])
 	}
 }

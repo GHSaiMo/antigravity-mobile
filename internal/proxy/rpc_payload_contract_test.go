@@ -395,8 +395,31 @@ func TestConnectRPC_SendUserCascadeMessageFieldContract(t *testing.T) {
 		}`
 		req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", strings.NewReader(payload))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer gw-secret-token")
+		req.Header.Set("Proxy-Authorization", "Basic secret")
+		req.Header.Set("X-Device-Token", "dev-secret-1")
+		req.Header.Set("X-Auth-Token", "auth-secret-1")
+		req.Header.Set("X-Admin-Token", "admin-secret-1")
+		req.Header.Set("X-Antigravity-Model", "gemini-4-neon-high")
+		req.Header.Set("X-Model", "gemini-4-neon-high")
 		req.Header.Set("X-Client-Message-Id", "cmsg-contract-001")
+		req.Header.Set("Idempotency-Key", "idem-contract-001")
 		req.Header.Set("X-Mgy-Draft-Scope", "conv:cid-contract-send-1")
+		req.Header.Set("X-Mgy-Hub-Token", "hub-secret-1")
+		req.Header.Set("X-Mgy-E2EE-Device", "dev-e2ee-1")
+		req.Header.Set("X-Gateway-Custom", "gw-custom")
+		req.Header.Set("X-Relay-Node", "relay-hk-1")
+		req.Header.Set("X-Forwarded-For", "203.0.113.9")
+		req.Header.Set("X-Forwarded-Host", "r-demo.multigravity.app")
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("CF-Connecting-IP", "203.0.113.9")
+		req.Header.Set("CF-Ray", "12345-HKG")
+		req.Header.Set("Origin", "https://r-demo.multigravity.app")
+		req.Header.Set("Referer", "https://r-demo.multigravity.app/chat")
+		req.Header.Set("User-Agent", "Multigravity/108 CFNetwork/3826.400.120 Darwin/27.2.0")
+		req.AddCookie(&http.Cookie{Name: "agy_dt", Value: "gw-cookie-secret"})
+		req.AddCookie(&http.Cookie{Name: "mgy_lang", Value: "zh-CN"})
+		req.AddCookie(&http.Cookie{Name: "csrfToken", Value: "native-csrf-ok"})
 		req.Header.Set(headerSupersedesClientMsgID, "cmsg-old-001")
 		req.Header.Set(headerSupersedesMsgID, "queue-old-001")
 		rec := httptest.NewRecorder()
@@ -410,15 +433,35 @@ func TestConnectRPC_SendUserCascadeMessageFieldContract(t *testing.T) {
 		hdrs := capturedHeaders
 		mu.Unlock()
 
-		for _, forbidden := range []string{"model", "cascadeConfigRaw", "draftScopeKey", "useCloudDraft", "draftRev", "images"} {
+		for _, forbidden := range []string{"model", "cascadeConfigRaw", "draftScopeKey", "useCloudDraft", "draftRev", "images", "tags"} {
 			if _, exists := body[forbidden]; exists {
 				t.Errorf("forwarded SendUserCascadeMessage must strip %q, got %+v", forbidden, body)
 			}
 		}
-		for _, forbiddenHdr := range []string{"X-Mgy-Draft-Scope", headerSupersedesClientMsgID, headerSupersedesMsgID} {
+		for _, forbiddenHdr := range []string{
+			"Authorization", "Proxy-Authorization", "X-Device-Token", "X-Auth-Token", "X-Admin-Token",
+			"X-Antigravity-Model", "X-Model", "X-Client-Message-Id", "Idempotency-Key",
+			"X-Mgy-Draft-Scope", "X-Mgy-Hub-Token", "X-Mgy-E2EE-Device",
+			"X-Gateway-Custom", "X-Relay-Node",
+			"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto",
+			"CF-Connecting-IP", "CF-Ray",
+			headerSupersedesClientMsgID, headerSupersedesMsgID,
+		} {
 			if hdrs.Get(forbiddenHdr) != "" {
 				t.Errorf("forwarded headers must strip %q, got %q", forbiddenHdr, hdrs.Get(forbiddenHdr))
 			}
+		}
+		if ua := hdrs.Get("User-Agent"); ua != "" {
+			t.Errorf("mobile Multigravity User-Agent must be suppressed upstream, got %q", ua)
+		}
+		if gotOrigin := hdrs.Get("Origin"); !strings.HasPrefix(gotOrigin, "https://127.0.0.1:") && !strings.HasPrefix(gotOrigin, "http://127.0.0.1:") {
+			t.Errorf("Origin must be normalized to loopback upstream, got %q", gotOrigin)
+		}
+		if gotRef := hdrs.Get("Referer"); !strings.HasPrefix(gotRef, "https://127.0.0.1:") && !strings.HasPrefix(gotRef, "http://127.0.0.1:") {
+			t.Errorf("Referer must be normalized to loopback upstream, got %q", gotRef)
+		}
+		if gotCookie := hdrs.Get("Cookie"); strings.Contains(gotCookie, "agy_dt") || strings.Contains(gotCookie, "mgy_lang") || !strings.Contains(gotCookie, "csrfToken=native-csrf-ok") {
+			t.Errorf("forwarded Cookie must strip agy_/mgy_ while keeping native csrfToken, got %q", gotCookie)
 		}
 		if body["clientMessageId"] != "cmsg-contract-001" {
 			t.Errorf("clientMessageId = %v, want cmsg-contract-001", body["clientMessageId"])

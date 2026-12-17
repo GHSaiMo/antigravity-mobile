@@ -2128,9 +2128,6 @@ func (p *Proxy) dispatchEntriesToUpstream(cascadeID string, toSend []managedQueu
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Connect-Protocol-Version", "1")
 	req.Header.Set("x-codeium-csrf-token", token)
-	if targetModel != "" {
-		req.Header.Set("X-Antigravity-Model", targetModel)
-	}
 
 	client := p.streamClient
 	if client == nil {

@@ -626,6 +626,83 @@ func (p *Proxy) scheduleUpstreamHubTransition(port int, ensureStarted bool, forc
 	})
 }
 
+// sanitizeUpstreamProxyHeaders strips Multigravity-private, gateway-auth, and external
+// relay/CDN forwarding headers before ReverseProxy forwards a request to the local
+// Antigravity language_server, and normalizes Origin/Referer to the loopback upstream.
+func sanitizeUpstreamProxyHeaders(req *http.Request, upstreamOrigin string) {
+	if req == nil || req.Header == nil {
+		return
+	}
+	for k := range req.Header {
+		lk := strings.ToLower(k)
+		switch {
+		case lk == "authorization",
+			lk == "proxy-authorization",
+			lk == "x-device-token",
+			lk == "x-auth-token",
+			lk == "x-admin-token",
+			lk == "x-model",
+			lk == "x-client-message-id",
+			lk == "idempotency-key",
+			lk == "x-cascade-id",
+			lk == "x-file-name",
+			lk == "x-widget-lite",
+			lk == "x-exclude-archived",
+			lk == "x-ui-lang",
+			lk == "x-accept-language-override",
+			lk == "x-forwarded-for",
+			lk == "x-forwarded-host",
+			lk == "x-forwarded-proto",
+			lk == "x-forwarded-port",
+			lk == "x-real-ip",
+			lk == "forwarded",
+			lk == "true-client-ip",
+			lk == "cdn-loop",
+			strings.HasPrefix(lk, "x-mgy-"),
+			strings.HasPrefix(lk, "x-gateway-"),
+			strings.HasPrefix(lk, "x-relay-"),
+			strings.HasPrefix(lk, "x-hub-"),
+			strings.HasPrefix(lk, "cf-"),
+			(strings.HasPrefix(lk, "x-antigravity-") && lk != "x-antigravity-csrf-token"):
+			delete(req.Header, k)
+		}
+	}
+	// Explicitly set nil so net/http/httputil.ReverseProxy does not re-inject
+	// X-Forwarded-For after Director returns.
+	req.Header["X-Forwarded-For"] = nil
+
+	if ua := strings.ToLower(req.Header.Get("User-Agent")); strings.Contains(ua, "multigravity") ||
+		strings.Contains(ua, "cfnetwork") || strings.Contains(ua, "okhttp") {
+		// Suppress mobile/Multigravity client User-Agent without triggering Go's default Go-http-client UA.
+		req.Header.Set("User-Agent", "")
+	}
+
+	// Strip gateway-scoped cookies (agy_* / mgy_*) while preserving native cookies such as csrfToken.
+	if cookies := req.Cookies(); len(cookies) > 0 {
+		req.Header.Del("Cookie")
+		for _, c := range cookies {
+			lowerName := strings.ToLower(strings.TrimSpace(c.Name))
+			if strings.HasPrefix(lowerName, "agy_") || strings.HasPrefix(lowerName, "mgy_") {
+				continue
+			}
+			req.AddCookie(c)
+		}
+	}
+
+	if upstreamOrigin != "" {
+		if req.Header.Get("Origin") != "" {
+			req.Header.Set("Origin", upstreamOrigin)
+		}
+		if req.Header.Get("Referer") != "" {
+			path := "/"
+			if req.URL != nil && req.URL.Path != "" {
+				path = req.URL.Path
+			}
+			req.Header.Set("Referer", upstreamOrigin+path)
+		}
+	}
+}
+
 func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	if !info.IsHealthy || info.Port <= 0 {
 		p.mu.Lock()
@@ -691,10 +768,12 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	}
 
 	originalDirector := rp.Director
+	upstreamOrigin := fmt.Sprintf("%s://127.0.0.1:%d", scheme, port)
 
 	rp.Director = func(req *http.Request) {
 		originalDirector(req)
 		req.Host = fmt.Sprintf("127.0.0.1:%d", port)
+		sanitizeUpstreamProxyHeaders(req, upstreamOrigin)
 		req.Header.Set("x-codeium-csrf-token", token)
 		if req.Header.Get("Connect-Protocol-Version") == "" {
 			req.Header.Set("Connect-Protocol-Version", "1")

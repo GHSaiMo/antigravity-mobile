@@ -602,13 +602,9 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			writeJSONError(w, slashErr.Error(), http.StatusBadRequest)
 			return
 		}
-		// Inject native clientMessageId (Antigravity 2.30+) for all valid client message IDs,
-		// and also tag queued messages (carrying a deliveryStrategy) for backward compatibility.
+		// Inject native clientMessageId (Antigravity 2.30+) for all valid client message IDs.
+		// Never inject proprietary tags (e.g. mgy-client:) into upstream user_input.tags.
 		clientIDApplied := applyClientMessageID(rawMap, clientMsgID)
-		tagApplied := false
-		if _, queued := rawMap["deliveryStrategy"]; queued {
-			tagApplied = applyClientMessageTag(rawMap, clientMsgID)
-		}
 
 		// Short-window idempotency check: prevent duplicate triggers within 15 seconds
 		// PERF: use streaming hasher to avoid full string copy for sha256
@@ -722,7 +718,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		_, hasCfgRaw := rawMap["cascadeConfigRaw"]
 		_, hasCascadeCfg := rawMap["cascadeConfig"]
 		_, hasText := rawMap["text"]
-		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasCascadeCfg || hasText || attachmentsApplied || slashApplied || clientIDApplied || tagApplied || imagesDropped || contextItemsApplied || cloudDraftHydrated || cloudDraftStripped || draftScopeKeyStripped
+		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasCascadeCfg || hasText || attachmentsApplied || slashApplied || clientIDApplied || imagesDropped || contextItemsApplied || cloudDraftHydrated || cloudDraftStripped || draftScopeKeyStripped
 
 		if !needsModification {
 			// No changes required — forward original bytes as-is.

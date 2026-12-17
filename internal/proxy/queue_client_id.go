@@ -10,10 +10,10 @@ import (
 
 // 排队消息的客户端标识。
 //
-// SendUserCascadeMessage 不返回消息 id，客户端只能在随后的队列里按文字去猜哪条是自己刚发的。
-// 实测请求里的 tags 字段会原样存进队列条目（stepPayload 内部的 user_input.tags），
-// 所以网关把客户端已经在发的 X-Client-Message-Id 写成一个 tag，读队列时再解出来，
-// 客户端就能用 clientMessageId 精确对应到服务端 id（用于删除/立即发送），不用再按文字匹配。
+// Antigravity 2.30+ 原生支持 SendUserCascadeMessage 请求体中的 clientMessageId 字段，
+// 并会将其回写到排队条目（stepPayload 内部的 user_input.client_message_id）。
+// 网关仅写入官方原生 clientMessageId，不再向 user_input.tags 注入 mgy-client: 私有标签；
+// 读取侧仍保留对历史队列条目中旧标签的只读兼容解析。
 
 const clientTagPrefix = "mgy-client:"
 
@@ -31,31 +31,6 @@ func applyClientMessageID(rawMap map[string]interface{}, clientMsgID string) boo
 	}
 	rawMap["clientMessageId"] = clientMsgID
 	return true
-}
-
-// applyClientMessageTag adds the client message id as a tag on an outgoing SendUserCascadeMessage body.
-// It reports whether the body changed. Invalid ids are ignored (they are only used for correlation).
-func applyClientMessageTag(rawMap map[string]interface{}, clientMsgID string) bool {
-	clientMsgID = strings.TrimSpace(clientMsgID)
-	if !clientMessageIDRe.MatchString(clientMsgID) {
-		return false
-	}
-	tag := clientTagPrefix + clientMsgID
-	switch existing := rawMap["tags"].(type) {
-	case nil:
-		rawMap["tags"] = []interface{}{tag}
-		return true
-	case []interface{}:
-		for _, t := range existing {
-			if s, ok := t.(string); ok && s == tag {
-				return false
-			}
-		}
-		rawMap["tags"] = append(existing, tag)
-		return true
-	default:
-		return false
-	}
 }
 
 // stepPayloadBytes returns the decoded protobuf bytes of a pending message's stepPayload, or nil.
