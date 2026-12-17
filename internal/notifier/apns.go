@@ -278,8 +278,12 @@ func (c *APNsRelayClient) Send(ctx context.Context, payload PushPayload) error {
 			}
 			targetSubtitle := ""
 			threadID := "multigravity"
+			rcHost := strings.TrimSpace(payload.RemoteHost)
+			if !c.Redact() && rcHost != "" {
+				targetSubtitle = truncateString(SanitizePushText(rcHost), 32)
+			}
 			if t.ShowGatewayLabel {
-				if !c.Redact() {
+				if !c.Redact() && targetSubtitle == "" {
 					lbl := strings.TrimSpace(t.GatewayLabel)
 					if lbl == "" {
 						lbl = strings.TrimSpace(payload.GatewayName)

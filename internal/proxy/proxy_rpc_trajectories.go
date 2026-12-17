@@ -977,7 +977,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 					s["annotations"] = ann
 				}
 			}
-			if !isCloudSummaryMap(s) && !p.IsCloudCascade(id) {
+			if !isCloudSummaryMap(s) && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) {
 				overlayDiskReadStateInDirs(annHomeCandidates, id, s)
 			}
 		}
@@ -1101,6 +1101,16 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		if isCloud {
 			s["cloud"] = true
 		}
+		isRC, rcInstID, rcHost := p.RemoteControlMetadataForCascade(id, s)
+		if isRC && !isCloud {
+			s["remoteControl"] = true
+			if rcInstID != "" {
+				s["remoteControlInstanceId"] = rcInstID
+			}
+			if rcHost != "" {
+				s["remoteControlHost"] = rcHost
+			}
+		}
 
 		// When a conversation was explicitly moved via annotations.projectId (Antigravity 2.40.0),
 		// honor the target project or outside-of-project instead of letting stale workspaceUris pull it back.
@@ -1157,7 +1167,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		if envName != "" {
 			s["environmentName"] = envName
 		}
-		if len(wsURIs) > 0 && !isSummaryArchived(s) && !isCloud {
+		if len(wsURIs) > 0 && !isSummaryArchived(s) && !isCloud && !isRC {
 			br, pr, repoRoot, needsWarmup := cachedWorkspacePullRequest(wsURIs, port)
 			if br != "" {
 				s["currentBranch"] = br
@@ -1226,6 +1236,21 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		if pws, ok := parent["workspaceName"].(string); ok && pws != "" {
 			if cur, _ := s["workspaceName"].(string); cur == "" {
 				s["workspaceName"] = pws
+			}
+		}
+		if prc, ok := parent["remoteControl"].(bool); ok && prc {
+			if _, has := s["remoteControl"]; !has {
+				s["remoteControl"] = true
+			}
+		}
+		if prcHost, ok := parent["remoteControlHost"].(string); ok && strings.TrimSpace(prcHost) != "" {
+			if cur, _ := s["remoteControlHost"].(string); strings.TrimSpace(cur) == "" {
+				s["remoteControlHost"] = strings.TrimSpace(prcHost)
+			}
+		}
+		if prcInst, ok := parent["remoteControlInstanceId"].(string); ok && strings.TrimSpace(prcInst) != "" {
+			if cur, _ := s["remoteControlInstanceId"].(string); strings.TrimSpace(cur) == "" {
+				s["remoteControlInstanceId"] = strings.TrimSpace(prcInst)
 			}
 		}
 		if pSched, ok := parent["isScheduledTask"].(bool); ok && pSched {

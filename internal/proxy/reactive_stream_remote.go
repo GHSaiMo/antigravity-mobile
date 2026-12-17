@@ -93,10 +93,18 @@ func (h *reactiveSummariesHub) runRemoteCoordinator(ctx context.Context, p *Prox
 		return
 	}
 	backends := activeRemoteSummaryBackends()
-	if includeRemoteControlSummariesEnabled() {
-		slog.Info("[RemoteControl] 📡 MGY_INCLUDE_REMOTE_CONTROL=1 enabled; subscribing to peer Remote Control summaries on this gateway")
+	includeRC := includeRemoteControlSummariesEnabled()
+	if includeRC {
+		slog.Info("[RemoteControl] 📡 MGY_INCLUDE_REMOTE_CONTROL=1 enabled; subscribing to peer Remote Control summaries and locations on this gateway")
 	}
 	var wg sync.WaitGroup
+	if includeRC {
+		wg.Add(1)
+		safeGo("reactiveSummaries.rcLocations", func() {
+			defer wg.Done()
+			h.runRemoteControlLocations(ctx, p, port, gen)
+		})
+	}
 	for _, backend := range backends {
 		b := backend
 		wg.Add(1)
@@ -861,7 +869,29 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 			delete(h.cloudIDs, id)
 		}
 	}
+	var newlyLinkedSideIDs []string
 	for id, cp := range deltaRaw {
+		if !isInitial {
+			if curSideIDs := extractSideQuestionIDsFromRawSummary(cp); len(curSideIDs) > 0 {
+				var prevSet map[string]struct{}
+				if prevRaw := bm[id]; len(prevRaw) > 0 {
+					if prevSideIDs := extractSideQuestionIDsFromRawSummary(prevRaw); len(prevSideIDs) > 0 {
+						prevSet = make(map[string]struct{}, len(prevSideIDs))
+						for _, sid := range prevSideIDs {
+							prevSet[sid] = struct{}{}
+						}
+					}
+				}
+				for _, sid := range curSideIDs {
+					if prevSet != nil {
+						if _, existed := prevSet[sid]; existed {
+							continue
+						}
+					}
+					newlyLinkedSideIDs = append(newlyLinkedSideIDs, sid)
+				}
+			}
+		}
 		bm[id] = cp
 		if h.gatOnlyIDs != nil {
 			delete(h.gatOnlyIDs, id)
@@ -889,6 +919,14 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 			return false
 		}
 	}
+	forceLocalReconcile := false
+	for _, sid := range newlyLinkedSideIDs {
+		p.NoteActiveSideQuestion(sid)
+		if backend == backendTypeLocal {
+			MarkCascadeMutated(sid, 4*time.Second)
+			forceLocalReconcile = true
+		}
+	}
 	for id := range deltaRaw {
 		ClearExternallyEvictedCascade(id)
 	}
@@ -909,6 +947,9 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 	s.mu.Lock()
 	var observedSig uint64
 	hasSig := false
+	if forceLocalReconcile {
+		s.forceFullReconcile = true
+	}
 
 	if (s.entries != nil || s.body != nil) && s.port == port && s.token == token && !isInitial {
 		if s.entries == nil && s.body != nil {

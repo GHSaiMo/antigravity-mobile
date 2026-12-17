@@ -622,7 +622,11 @@ public final class CacheManager: @unchecked Sendable {
                     isSideQuestion: old.isSideQuestion,
                     branchParentId: old.branchParentId,
                     branchParentTitle: old.branchParentTitle,
-                    forkStepIndex: old.forkStepIndex
+                    forkStepIndex: old.forkStepIndex,
+                    repoName: old.repoName,
+                    environmentKind: old.environmentKind,
+                    environmentName: old.environmentName,
+                    remoteControlHost: old.remoteControlHost
                 )
                 items.insert(updated, at: 0)
                 memConversations = items
@@ -682,7 +686,11 @@ public final class CacheManager: @unchecked Sendable {
                     isSideQuestion: old.isSideQuestion,
                     branchParentId: old.branchParentId,
                     branchParentTitle: old.branchParentTitle,
-                    forkStepIndex: old.forkStepIndex
+                    forkStepIndex: old.forkStepIndex,
+                    repoName: old.repoName,
+                    environmentKind: old.environmentKind,
+                    environmentName: old.environmentName,
+                    remoteControlHost: old.remoteControlHost
                 )
                 items.insert(updated, at: 0)
                 self.lock.lock()
@@ -909,7 +917,11 @@ public final class CacheManager: @unchecked Sendable {
                 proceedDismissed: old.proceedDismissed,
                 actionKind: old.actionKind,
                 queuedCount: old.queuedCount,
-                activeTier: old.activeTier
+                activeTier: old.activeTier,
+                repoName: old.repoName,
+                environmentKind: old.environmentKind,
+                environmentName: old.environmentName,
+                remoteControlHost: old.remoteControlHost
             )
             memConversations = items
         }
@@ -1435,7 +1447,11 @@ public final class CacheManager: @unchecked Sendable {
             isSideQuestion: old.isSideQuestion,
             branchParentId: old.branchParentId,
             branchParentTitle: old.branchParentTitle,
-            forkStepIndex: old.forkStepIndex
+            forkStepIndex: old.forkStepIndex,
+            repoName: old.repoName,
+            environmentKind: old.environmentKind,
+            environmentName: old.environmentName,
+            remoteControlHost: old.remoteControlHost
         )
     }
     

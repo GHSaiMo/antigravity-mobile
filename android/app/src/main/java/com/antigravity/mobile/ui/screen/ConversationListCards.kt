@@ -1089,6 +1089,9 @@ fun ConversationCard(
                                 modifier = Modifier.size(12.dp)
                             )
                         }
+                        conversation.normalizedRemoteControlHost?.let { host ->
+                            RemoteControlHostBadgePill(hostName = host, compact = true)
+                        }
                     }
                     val timeStr = conversation.relativeTimeString
                     if (timeStr.isNotBlank()) {
@@ -1256,6 +1259,9 @@ fun ConversationCard(
                     modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                 ) {
                     if (isInWorkspaceFolder) {
+                        conversation.normalizedRemoteControlHost?.let { host ->
+                            RemoteControlHostBadgePill(hostName = host, compact = true)
+                        }
                         val pr = conversation.pullRequest
                         val branch = conversation.normalizedBranchName
                         when {
@@ -1385,6 +1391,9 @@ fun ConversationCard(
                                     modifier = Modifier.size(12.5.dp)
                                 )
                             }
+                        }
+                        conversation.normalizedRemoteControlHost?.let { host ->
+                            RemoteControlHostBadgePill(hostName = host, compact = true)
                         }
                         val pr = conversation.pullRequest
                         if (pr != null) {

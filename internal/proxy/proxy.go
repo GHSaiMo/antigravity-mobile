@@ -249,6 +249,9 @@ type Proxy struct {
 	activeStreamCascadeID string
 	activeStreamTitle     string
 
+	activeSideQuestionMu  sync.Mutex
+	activeSideQuestionMap map[string]watchedSideQuestion
+
 	deviceIDResolver func(r *http.Request) string
 	deviceValidator  func(deviceID string) bool
 	deviceStreamsMu  sync.RWMutex

@@ -613,6 +613,7 @@ internal fun mergeUpsertedConversation(old: ConversationItem, item: Conversation
         branchParentTitle = item.branchParentTitle?.takeIf { it.isNotBlank() } ?: old.branchParentTitle,
         forkStepIndex = mergedForkStepIndex,
         actionKind = mergedActionKind,
-        isCloud = old.isCloud || item.isCloud
+        isCloud = old.isCloud || item.isCloud,
+        remoteControlHost = item.normalizedRemoteControlHost ?: old.normalizedRemoteControlHost
     )
 }

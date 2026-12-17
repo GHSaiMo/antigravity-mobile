@@ -99,6 +99,7 @@ type PushPayload struct {
 	CascadeID   string    `json:"cascade_id,omitempty"`
 	GatewayID   string    `json:"gateway_id,omitempty"`
 	GatewayName string    `json:"gateway_name,omitempty"`
+	RemoteHost  string    `json:"remote_host,omitempty"`
 	Silent      bool      `json:"silent,omitempty"`
 	Action      string    `json:"action,omitempty"`
 	Meta        *PushMeta `json:"meta,omitempty"`
@@ -134,6 +135,7 @@ type Notifier struct {
 	upstreamIsCLI      func() bool
 	upstreamAppID      func() proxy.DesktopAppIdentity
 	approvalVerifier   func(cascadeID, approvalKey string) (bool, *proxy.TrajectoryDetails)
+	remoteHostResolver func(cascadeID string) string
 	deferredMu           sync.Mutex
 	deferredApprovals    map[string]*deferredApproval
 	inFlightApprovals    map[string]struct{}
@@ -501,6 +503,21 @@ func (n *Notifier) SetGatewayIdentity(gatewayID, gatewayName string) {
 	}
 }
 
+// SetRemoteHostResolver configures an optional callback mapping a Remote Control cascadeId
+// (e.g. rc~<instanceId>~<rawId>) to its peer machine's display name for alert & Live Activity labels.
+func (n *Notifier) SetRemoteHostResolver(fn func(cascadeID string) string) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	n.remoteHostResolver = fn
+	la := n.liveActivity
+	n.mu.Unlock()
+	if la != nil {
+		la.SetRemoteHostResolver(fn)
+	}
+}
+
 // GatewayIdentity returns the configured (gatewayID, gatewayName).
 func (n *Notifier) GatewayIdentity() (string, string) {
 	if n == nil {
@@ -666,6 +683,7 @@ func (n *Notifier) AttachAPNsClient(client *APNsRelayClient, liveActivityEnabled
 		}
 		la := NewLiveActivityDispatcher(client, liveActivityEnabled)
 		la.SetGatewayIdentity(n.gatewayID, n.gatewayName)
+		la.SetRemoteHostResolver(n.remoteHostResolver)
 		la.SetRedact(n.cfg.PushRedact)
 		la.SetDesktopMuteStartChecker(n.shouldSuppressLiveActivityStart)
 		la.SetDesktopMuteRoutineChecker(n.evaluateLiveActivityDesktopRoutine)
@@ -994,6 +1012,7 @@ func (n *Notifier) preparePayloadForDispatch(payload PushPayload) (
 	n.mu.RLock()
 	gwID := n.gatewayID
 	gwName := n.gatewayName
+	remoteHostFn := n.remoteHostResolver
 	redacted := n.cfg.PushRedact
 	webSink := n.webAlertSink
 	includeAppSenders := n.cfg.Enabled || (n.pushStore != nil && n.pushStore.HasFCMTargets())
@@ -1014,8 +1033,16 @@ func (n *Notifier) preparePayloadForDispatch(payload PushPayload) (
 	}
 	if redacted {
 		payload.GatewayName = ""
-	} else if payload.GatewayName == "" {
-		payload.GatewayName = gwName
+		payload.RemoteHost = ""
+	} else {
+		if payload.RemoteHost == "" && remoteHostFn != nil && payload.CascadeID != "" {
+			payload.RemoteHost = strings.TrimSpace(remoteHostFn(payload.CascadeID))
+		}
+		if payload.RemoteHost != "" {
+			payload.GatewayName = payload.RemoteHost
+		} else if payload.GatewayName == "" {
+			payload.GatewayName = gwName
+		}
 	}
 	if payload.Meta != nil {
 		payload.Meta = sanitizePushMeta(payload.Meta, redacted)

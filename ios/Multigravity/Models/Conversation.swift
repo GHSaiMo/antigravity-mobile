@@ -144,6 +144,7 @@ public nonisolated struct TrajectorySummary: Codable, Sendable {
     public let repoName: String?
     public let environmentKind: String?
     public let environmentName: String?
+    public let remoteControlHost: String?
     public let isScheduledTask: Bool?
     public let cloud: Bool?
     public let currentBranch: String?
@@ -283,6 +284,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
     public private(set) var repoName: String?
     public private(set) var environmentKind: String?
     public private(set) var environmentName: String?
+    public private(set) var remoteControlHost: String?
     public let isScheduledTask: Bool
     public let isCloud: Bool
     public private(set) var createdAt: Date?
@@ -352,6 +354,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         case repoName
         case environmentKind
         case environmentName
+        case remoteControlHost
         case isScheduledTask
         case isCloud
         case createdAt
@@ -397,6 +400,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.repoName = try container.decodeIfPresent(String.self, forKey: .repoName)
         self.environmentKind = try container.decodeIfPresent(String.self, forKey: .environmentKind)
         self.environmentName = try container.decodeIfPresent(String.self, forKey: .environmentName)
+        self.remoteControlHost = try container.decodeIfPresent(String.self, forKey: .remoteControlHost)
         self.isScheduledTask = try container.decodeIfPresent(Bool.self, forKey: .isScheduledTask) ?? false
         self.isCloud = try container.decodeIfPresent(Bool.self, forKey: .isCloud) ?? false
         self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
@@ -443,6 +447,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         try container.encodeIfPresent(repoName, forKey: .repoName)
         try container.encodeIfPresent(environmentKind, forKey: .environmentKind)
         try container.encodeIfPresent(environmentName, forKey: .environmentName)
+        try container.encodeIfPresent(remoteControlHost, forKey: .remoteControlHost)
         if isScheduledTask { try container.encode(isScheduledTask, forKey: .isScheduledTask) }
         if isCloud { try container.encode(isCloud, forKey: .isCloud) }
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
@@ -543,7 +548,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             activeTier: self.activeTier,
             repoName: self.repoName,
             environmentKind: self.environmentKind,
-            environmentName: self.environmentName
+            environmentName: self.environmentName,
+            remoteControlHost: self.remoteControlHost
         )
     }
 
@@ -589,7 +595,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             activeTier: self.activeTier,
             repoName: self.repoName,
             environmentKind: self.environmentKind,
-            environmentName: self.environmentName
+            environmentName: self.environmentName,
+            remoteControlHost: self.remoteControlHost
         )
     }
 
@@ -636,7 +643,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             activeTier: self.activeTier,
             repoName: self.repoName,
             environmentKind: self.environmentKind,
-            environmentName: self.environmentName
+            environmentName: self.environmentName,
+            remoteControlHost: self.remoteControlHost
         )
     }
 
@@ -682,7 +690,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             activeTier: self.activeTier,
             repoName: self.repoName,
             environmentKind: self.environmentKind,
-            environmentName: self.environmentName
+            environmentName: self.environmentName,
+            remoteControlHost: self.remoteControlHost
         )
     }
 
@@ -728,7 +737,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             activeTier: self.activeTier,
             repoName: self.repoName,
             environmentKind: self.environmentKind,
-            environmentName: self.environmentName
+            environmentName: self.environmentName,
+            remoteControlHost: self.remoteControlHost
         )
     }
 
@@ -774,7 +784,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             activeTier: self.activeTier,
             repoName: self.repoName,
             environmentKind: self.environmentKind,
-            environmentName: self.environmentName
+            environmentName: self.environmentName,
+            remoteControlHost: self.remoteControlHost
         )
     }
     
@@ -975,6 +986,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.environmentKind = trimmedEnvKind.isEmpty ? nil : trimmedEnvKind
         let trimmedEnvName = summary.environmentName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.environmentName = trimmedEnvName.isEmpty ? nil : trimmedEnvName
+        let trimmedRemoteHost = summary.remoteControlHost?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.remoteControlHost = trimmedRemoteHost.isEmpty ? nil : trimmedRemoteHost
         
         if let timeStr = summary.lastModifiedTime {
             self.lastModified = Self.ISO8601Parser.shared.parse(timeStr)
@@ -1104,7 +1117,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         activeTier: Int = -1,
         repoName: String? = nil,
         environmentKind: String? = nil,
-        environmentName: String? = nil
+        environmentName: String? = nil,
+        remoteControlHost: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -1147,6 +1161,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.repoName = repoName
         self.environmentKind = environmentKind
         self.environmentName = environmentName
+        self.remoteControlHost = remoteControlHost
     }
     
     public var effectiveCreatedAt: Date {
@@ -1174,6 +1189,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         updated.repoName = repoName ?? previous.repoName
         updated.environmentKind = environmentKind ?? previous.environmentKind
         updated.environmentName = environmentName ?? previous.environmentName
+        updated.remoteControlHost = remoteControlHost ?? previous.remoteControlHost
         return updated
     }
 
@@ -1215,6 +1231,15 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         guard let raw = currentBranch?.trimmingCharacters(in: .whitespacesAndNewlines),
               !raw.isEmpty,
               raw != "HEAD" else {
+            return nil
+        }
+        return raw
+    }
+
+    /// Trimmed Remote Control peer machine display name (e.g. "Googlebook"), or nil for local sessions.
+    public var normalizedRemoteControlHost: String? {
+        guard let raw = remoteControlHost?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else {
             return nil
         }
         return raw
@@ -1321,6 +1346,14 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
                     id: "env:remote:\(label.lowercased())",
                     title: label,
                     iconName: "server.rack",
+                    sortRank: 3
+                )
+            case "remote_control":
+                let label = nonEmptyName ?? normalizedRemoteControlHost ?? String(localized: "远程")
+                return GroupingBucket(
+                    id: "env:remote_control:\(label.lowercased())",
+                    title: label,
+                    iconName: "laptopcomputer",
                     sortRank: 3
                 )
             case "scheduled":

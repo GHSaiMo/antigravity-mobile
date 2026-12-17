@@ -989,7 +989,8 @@ internal fun ConversationListViewModel.mergeWithLocalConversations(
             stepCount = resolvedSteps,
             workspaceName = resolvedWorkspace,
             isScheduledTask = resolvedScheduled,
-            isCloud = serverItem.isCloud || (local?.isCloud == true)
+            isCloud = serverItem.isCloud || (local?.isCloud == true),
+            remoteControlHost = serverItem.normalizedRemoteControlHost ?: local?.normalizedRemoteControlHost
         )
     }
 

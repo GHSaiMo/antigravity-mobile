@@ -987,6 +987,38 @@ dialog::backdrop {
 .conv-pr-pill.draft { background: var(--ios-fill); color: var(--ios-secondary-label); }
 .conv-branch-pill { background: var(--ios-fill); color: var(--ios-secondary-label); }
 
+.conv-rc-host-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  margin-left: 2px;
+  max-width: 116px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: middle;
+  flex: 0 1 auto;
+  background: var(--ios-fill);
+  color: var(--ios-secondary-label);
+}
+
+.conv-rc-host-pill .conv-rc-host-icon {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.conv-rc-host-pill .conv-rc-host-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
 .v233-pr-pills-row {
   display: flex;
   flex-wrap: wrap;

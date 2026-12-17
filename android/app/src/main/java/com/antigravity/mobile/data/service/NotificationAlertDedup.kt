@@ -18,6 +18,19 @@ object NotificationAlertDedup {
     private val postedNotifIdsByCascade = ConcurrentHashMap<String, MutableSet<Int>>()
 
     /**
+     * Strips Antigravity Remote Control's `rc~<instanceId>~` prefix so alerts for the same
+     * underlying cascade deduplicate across direct and Remote Control gateways.
+     */
+    internal fun canonicalCascadeId(cascadeId: String?): String {
+        val trimmed = cascadeId?.trim().orEmpty()
+        if (!trimmed.startsWith("rc~")) return trimmed
+        val sep = trimmed.indexOf('~', startIndex = 3)
+        if (sep <= 3 || sep + 1 >= trimmed.length) return trimmed
+        val raw = trimmed.substring(sep + 1).trim()
+        return if (raw.isEmpty()) trimmed else raw
+    }
+
+    /**
      * Records a notification post attempt and returns `true` if the alert should be posted, or
      * `false` if an equivalent alert for the same cascade/bucket/step was already posted within
      * [windowMs] (regardless of which paired gateway delivered it).
@@ -31,7 +44,7 @@ object NotificationAlertDedup {
         nowMs: Long = System.currentTimeMillis(),
         windowMs: Long = DEFAULT_WINDOW_MS
     ): Boolean {
-        val cid = cascadeId?.trim().orEmpty()
+        val cid = canonicalCascadeId(cascadeId)
         if (cid.isEmpty()) return true
         val normBucket = bucket.trim().lowercase().ifEmpty { "alert" }
         val step = stepIndex?.takeIf { it >= 0 } ?: -1
@@ -56,7 +69,7 @@ object NotificationAlertDedup {
     /** Tracks a posted Android notification ID for [cascadeId] so cross-gateway dismissals cancel it. */
     @Synchronized
     fun recordPostedNotifId(cascadeId: String?, notifId: Int) {
-        val cid = cascadeId?.trim().orEmpty()
+        val cid = canonicalCascadeId(cascadeId)
         if (cid.isEmpty()) return
         if (postedNotifIdsByCascade.size >= MAX_ENTRIES && !postedNotifIdsByCascade.containsKey(cid)) {
             postedNotifIdsByCascade.keys.firstOrNull()?.let { postedNotifIdsByCascade.remove(it) }
@@ -68,7 +81,7 @@ object NotificationAlertDedup {
     /** Returns and clears all tracked notification IDs previously posted for [cascadeId]. */
     @Synchronized
     fun consumePostedNotifIds(cascadeId: String?): Set<Int> {
-        val cid = cascadeId?.trim().orEmpty()
+        val cid = canonicalCascadeId(cascadeId)
         if (cid.isEmpty()) return emptySet()
         return postedNotifIdsByCascade.remove(cid)?.toSet() ?: emptySet()
     }
@@ -76,7 +89,7 @@ object NotificationAlertDedup {
     /** Clears dedup entries for a cascade (e.g., on dismiss_approval or manual clear). */
     @Synchronized
     fun clearCascade(cascadeId: String?) {
-        val cid = cascadeId?.trim().orEmpty()
+        val cid = canonicalCascadeId(cascadeId)
         if (cid.isEmpty()) return
         val prefix = "$cid|"
         recentPosts.keys.removeIf { it.startsWith(prefix) }

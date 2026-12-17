@@ -99,7 +99,8 @@ data class TrajectorySummary(
     val triageBucket: String? = null,
     val activeTier: Int? = null,
     val queuedCount: Int? = null,
-    val cloud: Boolean? = null
+    val cloud: Boolean? = null,
+    val remoteControlHost: String? = null
 ) {
     val isSubagent: Boolean
         get() {
@@ -251,7 +252,8 @@ data class ConversationItem(
     val proceedDismissed: Boolean = false,
     val actionKind: String? = null,
     val queuedCount: Int = 0,
-    val isCloud: Boolean = false
+    val isCloud: Boolean = false,
+    val remoteControlHost: String? = null
 ) {
     val displayTitle: String
         get() = title.ifBlank { "未命名会话".loc }
@@ -269,6 +271,10 @@ data class ConversationItem(
             if (raw.isEmpty() || raw == "HEAD") return null
             return raw
         }
+
+    /** Trimmed Remote Control peer machine display name (e.g. "Googlebook"), or null for local sessions. */
+    val normalizedRemoteControlHost: String?
+        get() = remoteControlHost?.trim()?.takeIf { it.isNotEmpty() }
 
     /** Stable workspace folder identifier matching Desktop/Web/iOS (`chat`, `project:<id>`, `folder:<uri>`, `name:<ws>`). */
     val manualFolderId: String
@@ -351,13 +357,15 @@ data class ConversationItem(
         val resolvedCreated = createdTime?.takeIf { it.isNotBlank() } ?: previous.createdTime
         val resolvedProject = projectId?.takeIf { it.isNotBlank() } ?: previous.projectId
         val resolvedUri = workspaceUri?.takeIf { it.isNotBlank() } ?: previous.workspaceUri
-        if (resolvedCreated == createdTime && resolvedProject == projectId && resolvedUri == workspaceUri) {
+        val resolvedRemoteHost = remoteControlHost?.takeIf { it.isNotBlank() } ?: previous.remoteControlHost
+        if (resolvedCreated == createdTime && resolvedProject == projectId && resolvedUri == workspaceUri && resolvedRemoteHost == remoteControlHost) {
             return this
         }
         return copy(
             createdTime = resolvedCreated,
             projectId = resolvedProject,
-            workspaceUri = resolvedUri
+            workspaceUri = resolvedUri,
+            remoteControlHost = resolvedRemoteHost
         )
     }
 
@@ -521,7 +529,8 @@ data class ConversationItem(
                 proceedDismissed = procDismissed,
                 actionKind = summary.actionKind?.trim()?.takeIf { it.isNotEmpty() },
                 queuedCount = (summary.queuedCount ?: 0).coerceAtLeast(0),
-                isCloud = summary.cloud == true
+                isCloud = summary.cloud == true,
+                remoteControlHost = summary.remoteControlHost?.trim()?.takeIf { it.isNotEmpty() }
             )
         }
 

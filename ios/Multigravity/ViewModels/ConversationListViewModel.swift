@@ -975,7 +975,11 @@ public final class ConversationListViewModel {
                                 isSideQuestion: true,
                                 branchParentId: parentId?.isEmpty == false ? parentId : existing.branchParentId,
                                 branchParentTitle: parent?.title ?? existing.branchParentTitle,
-                                forkStepIndex: existing.forkStepIndex
+                                forkStepIndex: existing.forkStepIndex,
+                                repoName: existing.repoName,
+                                environmentKind: existing.environmentKind,
+                                environmentName: existing.environmentName,
+                                remoteControlHost: existing.remoteControlHost
                             )
                             return ContentSearchHit(result: r, item: enriched)
                         }
@@ -997,7 +1001,8 @@ public final class ConversationListViewModel {
                             lastModified: nil,
                             isSideQuestion: true,
                             branchParentId: parentId?.isEmpty == false ? parentId : nil,
-                            branchParentTitle: parent?.title
+                            branchParentTitle: parent?.title,
+                            remoteControlHost: parent?.remoteControlHost
                         )
                         return ContentSearchHit(result: r, item: synth)
                     }

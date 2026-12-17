@@ -374,13 +374,17 @@ func (f *FCMClient) sendOneRelay(
 	f.mu.RUnlock()
 
 	gwLabel := ""
-	if target.ShowGatewayLabel && !redact {
-		lbl := strings.TrimSpace(target.GatewayLabel)
-		if lbl == "" {
-			lbl = strings.TrimSpace(payload.GatewayName)
-		}
-		if lbl != "" {
-			gwLabel = truncateString(SanitizePushText(lbl), 32)
+	if !redact {
+		if rcHost := strings.TrimSpace(payload.RemoteHost); rcHost != "" {
+			gwLabel = truncateString(SanitizePushText(rcHost), 32)
+		} else if target.ShowGatewayLabel {
+			lbl := strings.TrimSpace(target.GatewayLabel)
+			if lbl == "" {
+				lbl = strings.TrimSpace(payload.GatewayName)
+			}
+			if lbl != "" {
+				gwLabel = truncateString(SanitizePushText(lbl), 32)
+			}
 		}
 	}
 
@@ -700,13 +704,17 @@ func (f *FCMClient) sendOne(
 	redact := f.redact
 	f.mu.RUnlock()
 	gwLabel := ""
-	if target.ShowGatewayLabel && !redact {
-		lbl := strings.TrimSpace(target.GatewayLabel)
-		if lbl == "" {
-			lbl = strings.TrimSpace(payload.GatewayName)
-		}
-		if lbl != "" {
-			gwLabel = truncateString(SanitizePushText(lbl), 32)
+	if !redact {
+		if rcHost := strings.TrimSpace(payload.RemoteHost); rcHost != "" {
+			gwLabel = truncateString(SanitizePushText(rcHost), 32)
+		} else if target.ShowGatewayLabel {
+			lbl := strings.TrimSpace(target.GatewayLabel)
+			if lbl == "" {
+				lbl = strings.TrimSpace(payload.GatewayName)
+			}
+			if lbl != "" {
+				gwLabel = truncateString(SanitizePushText(lbl), 32)
+			}
 		}
 	}
 

@@ -202,8 +202,9 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
     ? `<span class="conv-branch-tag">${renderSideQuestionIconHtml(11)}<span>${typeof t === "function" ? t("旁路") : "旁路"}</span></span>`
     : "";
   const scheduledIconHtml = item.isScheduledTask && !isChatWs ? renderScheduledAlarmIconHtml() : "";
+  const remoteHostBadgeHtml = typeof formatConvRemoteHostBadge === "function" ? formatConvRemoteHostBadge(item) : "";
   const subMetaHtml = isSideQuestion && item.branchParentTitle
-    ? `<span class="ws-name">${typeof t === "function" ? t("来自") : "来自"}「<span data-i18n-skip="1">${escapeHtml(item.branchParentTitle)}</span>」</span>`
+    ? `<span class="ws-name">${typeof t === "function" ? t("来自") : "来自"}「<span data-i18n-skip="1">${escapeHtml(item.branchParentTitle)}</span>」</span>${remoteHostBadgeHtml}`
     : `${isChatWs
         ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
@@ -211,7 +212,7 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
         : `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
           </svg>`}
-      <span class="ws-name"${isChatWs ? "" : ' data-i18n-skip="1"'}>${escapeHtml(wsName)}</span>${scheduledIconHtml}${formatConvPrBadge(item)}${convDraftAttBadge}${queuedPillHtml}`;
+      <span class="ws-name"${isChatWs ? "" : ' data-i18n-skip="1"'}>${escapeHtml(wsName)}</span>${scheduledIconHtml}${remoteHostBadgeHtml}${formatConvPrBadge(item)}${convDraftAttBadge}${queuedPillHtml}`;
   const muteIconHtml = !isSideQuestion && Boolean(item.annotations?.muted) ? renderMutedBellIconHtml() : "";
   const rightMetaHtml = isSideQuestion ? escapeHtml(timeStr) : `${stepCount} ${stepLabel} • ${timeStr}`;
 
@@ -446,6 +447,7 @@ function buildConversationListSignature({
       formatRelativeTime(it.lastModifiedTime),
       it.workspaceName || it.workspaceUris?.[0] || "",
       it.currentBranch || "",
+      it.remoteControlHost || "",
       pr,
       it.annotations?.pinned ? "1" : "0",
       it.annotations?.starred ? "1" : "0",

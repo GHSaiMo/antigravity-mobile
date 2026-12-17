@@ -922,6 +922,7 @@ type WatcherCascadeSnapshot struct {
 	RunningSubagents map[string]bool
 	SwarmStates      map[string]*SwarmActivityState
 	ArchivedIDs      map[string]bool
+	SideQuestionIDs  map[string]bool
 }
 
 func summaryFieldBool(s map[string]interface{}, key string) bool {
@@ -1182,8 +1183,11 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 	subagentAncestors := make(map[string]string, len(subagentIDs))
 	activeSubagentsByAncestor := make(map[string][]string)
 	idleSubagentsByAncestor := make(map[string][]string)
+	sideQuestionIDs := make(map[string]bool)
 	// Filter out internal subagent sessions while tracking parents of actively running
 	// OR waiting-with-background-work subagents (e.g. Swarm workers holding E2E/build commands or timers).
+	// Keep /btw side-question cascades in summaries so Watcher alerts on questions, approvals, and completions
+	// identically to regular conversations.
 	for id, s := range summaries {
 		if IsCascadeDeletedOrEvicted(id) {
 			delete(summaries, id)
@@ -1201,8 +1205,29 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 			}
 			delete(summaries, id)
 		} else if isSideQuestionTrajectoryMap(s, id) {
-			delete(summaries, id)
+			sideQuestionIDs[id] = true
+			if rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" || rawBusy[id] {
+				p.NoteActiveSideQuestion(id)
+			}
 		}
+	}
+
+	// Surface recently observed Remote Control /btw side questions (learned from parent
+	// annotations.sideQuestionCascadeIds) because upstream JetboxSubscribeToSummaries omits
+	// SIDE_QUESTION streams and local GetAllCascadeTrajectories does not contain remote peers.
+	for _, rcSideID := range p.SnapshotActiveRemoteSideQuestions(now) {
+		if rcSideID == "" || IsCascadeDeletedOrEvicted(rcSideID) {
+			continue
+		}
+		if _, exists := summaries[rcSideID]; exists {
+			sideQuestionIDs[rcSideID] = true
+			continue
+		}
+		summaries[rcSideID] = map[string]interface{}{
+			"status":         "CASCADE_RUN_STATUS_RUNNING",
+			"trajectoryType": "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION",
+		}
+		sideQuestionIDs[rcSideID] = true
 	}
 
 	archivedIDs := make(map[string]bool)
@@ -1300,6 +1325,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		RunningSubagents: runningSubagents,
 		SwarmStates:      swarmStates,
 		ArchivedIDs:      archivedIDs,
+		SideQuestionIDs:  sideQuestionIDs,
 	}, nil
 }
 

@@ -1,5 +1,6 @@
 package com.antigravity.mobile.data.service
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -181,5 +182,56 @@ class FcmTokenAndDedupTest {
         val consumed = NotificationAlertDedup.consumePostedNotifIds("51a44af8-e7dd-417a-a261-3e53c37c7219")
         assertTrue(consumed.contains(101) && consumed.contains(202))
         assertTrue(NotificationAlertDedup.consumePostedNotifIds("51a44af8-e7dd-417a-a261-3e53c37c7219").isEmpty())
+    }
+
+    @Test
+    fun dedupCanonicalizesRemoteControlQualifiedCascadeIds() {
+        val base = 1_800_400_000_000L
+        val rawId = "51a44af8-e7dd-417a-a261-3e53c37c7219"
+        val rcId = "rc~inst-googlebook-1~$rawId"
+
+        assertEquals(rawId, NotificationAlertDedup.canonicalCascadeId(rcId))
+        assertEquals(rawId, NotificationAlertDedup.canonicalCascadeId(rawId))
+        assertEquals("rc~malformed", NotificationAlertDedup.canonicalCascadeId("rc~malformed"))
+        assertEquals("rc~~emptyInst", NotificationAlertDedup.canonicalCascadeId("rc~~emptyInst"))
+
+        // Remote Control host gateway posts action alert with rc~ qualified ID
+        assertTrue(
+            NotificationAlertDedup.shouldPost(
+                cascadeId = rcId,
+                gatewayId = "gw_mac",
+                bucket = "action",
+                stepIndex = 7,
+                nowMs = base
+            )
+        )
+
+        // Direct gateway on the peer machine posts the same action step with raw UUID -> suppressed
+        assertFalse(
+            NotificationAlertDedup.shouldPost(
+                cascadeId = rawId,
+                gatewayId = "gw_peer",
+                bucket = "action",
+                stepIndex = 7,
+                nowMs = base + 800L
+            )
+        )
+
+        // Posted notification IDs recorded under rc~ ID can be dismissed via raw UUID and vice versa
+        NotificationAlertDedup.recordPostedNotifId(rcId, 303)
+        val consumed = NotificationAlertDedup.consumePostedNotifIds(rawId)
+        assertTrue(consumed.contains(303))
+
+        // Clearing via raw UUID clears dedup entry recorded under rc~ ID
+        NotificationAlertDedup.clearCascade(rawId)
+        assertTrue(
+            NotificationAlertDedup.shouldPost(
+                cascadeId = rcId,
+                gatewayId = "gw_mac",
+                bucket = "action",
+                stepIndex = 7,
+                nowMs = base + 1_200L
+            )
+        )
     }
 }

@@ -1280,6 +1280,8 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		setCachedCascadeTitle(sideID, title)
 	}
 	ClearTrajectoryCache(sideID)
+	MarkCascadeMutated(sideID, 4*time.Second)
+	p.NoteActiveSideQuestion(sideID)
 	p.invalidateAllTrajectories()
 	if parentID != "" {
 		p.notifyStreamTouch(parentID)
@@ -1526,6 +1528,8 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ClearTrajectoryCache(sideID)
+	MarkCascadeMutated(sideID, 4*time.Second)
+	p.NoteActiveSideQuestion(sideID)
 	p.invalidateAllTrajectories()
 	p.notifyStreamTouch(sideID)
 	if entry, ok := defaultBtwTracker.getSide(sideID); ok {
@@ -1779,6 +1783,7 @@ func (p *Proxy) handleBtwPromote(w http.ResponseWriter, r *http.Request) {
 	}
 
 	RecordDeletedCascade(sideID)
+	p.ClearActiveSideQuestion(sideID)
 	defaultBtwTracker.remove(sideID)
 	defaultBtwTracker.remove(newCID)
 	p.liveTextTranslator.PurgeCascade(sideID)

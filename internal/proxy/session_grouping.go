@@ -37,9 +37,20 @@ func resolveSessionGroupingMetadata(s map[string]interface{}, wsURIs []string, i
 		}
 	}
 
-	// Check explicit environmentId in trajectoryMetadata when present.
+	// Check explicit environmentId and Remote Control peer metadata when present.
 	metaEnvID := ""
+	isRemoteControl := false
+	rcHostName := ""
 	if s != nil {
+		if rc, ok := s["remoteControl"].(bool); ok && rc {
+			isRemoteControl = true
+		}
+		if rch, ok := s["remoteControlHost"].(string); ok {
+			rcHostName = strings.TrimSpace(rch)
+			if rcHostName != "" {
+				isRemoteControl = true
+			}
+		}
 		if meta, ok := s["trajectoryMetadata"].(map[string]interface{}); ok && meta != nil {
 			if eid, ok := meta["environmentId"].(string); ok {
 				metaEnvID = strings.TrimSpace(eid)
@@ -51,6 +62,13 @@ func resolveSessionGroupingMetadata(s map[string]interface{}, wsURIs []string, i
 	case isCloud:
 		envKind = "cloud"
 		envName = "Cloud"
+	case isRemoteControl:
+		envKind = "remote_control"
+		if rcHostName != "" {
+			envName = rcHostName
+		} else {
+			envName = "Remote"
+		}
 	case hasRemote:
 		envKind = "remote"
 		if remoteHost != "" {

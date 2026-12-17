@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LaptopMac
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
@@ -63,6 +64,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1208,6 +1211,52 @@ fun ConversationBranchBadgePill(
             fontWeight = FontWeight.Medium,
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Neutral gray capsule showing the Remote Control peer machine name (e.g. "Googlebook")
+ * alongside the workspace folder name so cross-machine sessions are identifiable at a glance.
+ */
+@Composable
+fun RemoteControlHostBadgePill(
+    hostName: String,
+    compact: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val colors = AntigravityTheme.colors
+    val tintBg = colors.textPrimary.copy(alpha = if (colors.isDark) 0.11f else 0.065f)
+    val tintFg = colors.textSecondary
+
+    Row(
+        modifier = modifier
+            .widthIn(max = 116.dp)
+            .clip(CircleShape)
+            .background(tintBg)
+            .padding(
+                horizontal = if (compact) 6.dp else 6.5.dp,
+                vertical = if (compact) 1.5.dp else 2.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.LaptopMac,
+            contentDescription = null,
+            tint = tintFg.copy(alpha = 0.85f),
+            modifier = Modifier.size(if (compact) 9.5.dp else 10.5.dp)
+        )
+        Text(
+            text = hostName,
+            color = tintFg,
+            fontSize = if (compact) 10.5.sp else 11.sp,
+            lineHeight = 14.sp,
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
     }

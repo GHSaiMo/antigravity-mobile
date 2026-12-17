@@ -106,6 +106,7 @@ type reactiveSummariesHub struct {
 	remoteUnsupported   map[string]bool
 	remoteProbeWakeCh   map[string]chan struct{}
 	remoteProbeLastWake time.Time
+	rcLocations         map[string]RemoteControlLocationInfo
 	activeDone          []chan struct{}
 }
 
@@ -222,6 +223,9 @@ func (h *reactiveSummariesHub) IsRemoteControlCascade(id string) bool {
 	if id == "" {
 		return false
 	}
+	if _, _, ok := ParseRemoteControlQualifiedID(id); ok {
+		return true
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.entriesByBackend == nil {
@@ -293,6 +297,7 @@ func (h *reactiveSummariesHub) resetStateLocked() {
 	h.remoteUnsupported = nil
 	h.remoteProbeWakeCh = nil
 	h.remoteProbeLastWake = time.Time{}
+	h.rcLocations = nil
 	if h.readyCh != nil {
 		select {
 		case <-h.readyCh:

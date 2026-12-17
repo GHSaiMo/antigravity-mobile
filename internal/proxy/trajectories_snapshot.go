@@ -26,6 +26,10 @@ var allTrajectoriesTTL = time.Second
 // Explicit mutations (invalidateAllTrajectories / MarkCascadeMutated) always reconcile immediately.
 var summariesHubReconcileInterval = 20 * time.Second
 
+// sideQuestionReconcileInterval tightens reconciliation while an active /btw side question is
+// running locally, because upstream JetboxSubscribeToSummaries intentionally omits SIDE_QUESTION frames.
+var sideQuestionReconcileInterval = 1500 * time.Millisecond
+
 // maxAllTrajectoriesBody caps the upstream list response we are willing to buffer.
 var maxAllTrajectoriesBody int64 = 128 * 1024 * 1024
 
@@ -994,12 +998,16 @@ func (p *Proxy) fetchAllTrajectoriesComplete(ctx context.Context, port int, toke
 
 	hubEntries, hasHub := p.summariesHub.SnapshotEntries(port)
 	if hasHub && len(hubEntries) > 0 && p.summariesHub.IsLive() {
+		reconcileInterval := summariesHubReconcileInterval
+		if p.HasActiveLocalSideQuestions(time.Now()) && sideQuestionReconcileInterval > 0 && sideQuestionReconcileInterval < reconcileInterval {
+			reconcileInterval = sideQuestionReconcileInterval
+		}
 		s := &p.allTrajectories
 		s.mu.Lock()
 		needReconcile := s.forceFullReconcile ||
 			s.lastFullReconcilePort != port ||
 			s.lastFullReconcileAt.IsZero() ||
-			time.Since(s.lastFullReconcileAt) >= summariesHubReconcileInterval
+			time.Since(s.lastFullReconcileAt) >= reconcileInterval
 		s.mu.Unlock()
 		if !needReconcile && !hasAnyRecentlyMutatedCascade() {
 			return hubEntries, nil, nil

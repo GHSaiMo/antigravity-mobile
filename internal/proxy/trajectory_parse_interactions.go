@@ -346,7 +346,7 @@ func buildPendingInteraction(rawResp *upstreamTrajectoryResp, steps []Trajectory
 			break
 		}
 	}
-	if rawResp.Status != "CASCADE_RUN_STATUS_RUNNING" {
+	if rawResp.Status != "CASCADE_RUN_STATUS_RUNNING" && rawResp.Status != "CASCADE_RUN_STATUS_WAITING_FOR_USER" {
 		pendingInteraction = nil
 	}
 	return pendingInteraction

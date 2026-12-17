@@ -1151,6 +1151,13 @@ window.addEventListener("mgy:languagechange", () => {
   }
 });
 
+function formatConvRemoteHostBadge(info) {
+  const host = String(info?.remoteControlHost || "").trim();
+  if (!host) return "";
+  const esc = escapeHtml(host);
+  return `<span class="conv-rc-host-pill" data-i18n-skip="1" title="${esc}"><svg class="conv-rc-host-icon" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><line x1="2" y1="20" x2="22" y2="20"></line></svg><span class="conv-rc-host-text">${esc}</span></span>`;
+}
+
 function formatConvPrBadge(info) {
   if (!info) return "";
   const pr = info.pullRequest;

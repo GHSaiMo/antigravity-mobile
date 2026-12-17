@@ -172,6 +172,7 @@ type LiveActivityDispatcher struct {
 	startDelay              time.Duration
 	gatewayID               string
 	gatewayName             string
+	remoteHostResolver      func(cascadeID string) string
 	nowFunc                 func() time.Time
 	tracks                  map[string]*liveActivityTrack  // cascadeID -> tracking state
 	endedAt                 map[string]time.Time           // cascadeID -> recent EndSession timestamp
@@ -403,6 +404,17 @@ func (d *LiveActivityDispatcher) SetGatewayIdentity(gatewayID, gatewayName strin
 	d.mu.Lock()
 	d.gatewayID = strings.TrimSpace(gatewayID)
 	d.gatewayName = strings.TrimSpace(gatewayName)
+	d.mu.Unlock()
+}
+
+// SetRemoteHostResolver configures an optional callback resolving a Remote Control cascadeId
+// to its peer machine display name for Live Activity GatewayLabel attribution.
+func (d *LiveActivityDispatcher) SetRemoteHostResolver(fn func(cascadeID string) string) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	d.remoteHostResolver = fn
 	d.mu.Unlock()
 }
 
@@ -1246,7 +1258,12 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 	}
 	gwID := d.gatewayID
 	gwName := d.gatewayName
+	remoteHostFn := d.remoteHostResolver
 	d.mu.Unlock()
+	rcHost := ""
+	if remoteHostFn != nil && cascadeID != "" {
+		rcHost = strings.TrimSpace(remoteHostFn(cascadeID))
+	}
 
 	collapseID := liveActivityCollapseID(cascadeID)
 	sendPrepared := func(item preparedTarget) {
@@ -1272,12 +1289,16 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 			req.CollapseID = ""
 			req.AttributesType = "AgentActivityAttributes"
 			gwLabel := ""
-			if target.ShowGatewayLabel && !redact {
-				gwLabel = strings.TrimSpace(target.GatewayLabel)
-				if gwLabel == "" {
-					gwLabel = gwName
+			if !redact {
+				if rcHost != "" {
+					gwLabel = truncateString(SanitizePushText(rcHost), 24)
+				} else if target.ShowGatewayLabel {
+					gwLabel = strings.TrimSpace(target.GatewayLabel)
+					if gwLabel == "" {
+						gwLabel = gwName
+					}
+					gwLabel = truncateString(SanitizePushText(gwLabel), 24)
 				}
-				gwLabel = truncateString(SanitizePushText(gwLabel), 24)
 			}
 			req.Attributes = &LiveActivityAttributes{
 				ConversationTitle: targetState.ConversationTitle,

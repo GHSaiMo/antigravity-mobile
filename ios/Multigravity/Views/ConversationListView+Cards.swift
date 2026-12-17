@@ -866,6 +866,10 @@ extension ConversationListView {
                     }
                 }
 
+                if let rcHost = item.normalizedRemoteControlHost {
+                    remoteControlHostBadge(rcHost)
+                }
+
                 Spacer(minLength: 4)
 
                 if !item.relativeTimeString.isEmpty {
@@ -908,6 +912,29 @@ extension ConversationListView {
         }
         .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 12, style: .continuous))
         .hoverEffect(.highlight)
+    }
+
+    @ViewBuilder
+    func remoteControlHostBadge(_ host: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: "laptopcomputer")
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+            Text(host)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(
+            Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.065),
+            in: Capsule()
+        )
+        .layoutPriority(0.2)
+        .allowsHitTesting(false)
     }
 
     func standardConversationCard(
@@ -1085,6 +1112,9 @@ extension ConversationListView {
             HStack {
                 HStack(spacing: 4) {
                     if isInWorkspaceFolder && settings.conversationGroupBy == .project {
+                        if let rcHost = item.normalizedRemoteControlHost {
+                            remoteControlHostBadge(rcHost)
+                        }
                         if let pr = item.pullRequest {
                             GitHubPRPillBadge(item: pr, compact: true)
                         } else if settings.showConversationBranchBadge, let branch = item.normalizedBranchName {
@@ -1156,6 +1186,11 @@ extension ConversationListView {
                                 .fixedSize()
                                 .allowsHitTesting(false)
                                 .accessibilityLabel(String(localized: "定时任务"))
+                        }
+
+                        if !(isInWorkspaceFolder && settings.conversationGroupBy == .environment),
+                           let rcHost = item.normalizedRemoteControlHost {
+                            remoteControlHostBadge(rcHost)
                         }
 
                         if let pr = item.pullRequest {
