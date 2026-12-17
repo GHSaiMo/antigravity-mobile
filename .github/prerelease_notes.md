@@ -1,20 +1,28 @@
-> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.7-beta.2`**
+> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.7-beta.3`**
 >
 > - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（仅面向尝鲜与验证用户，**不会推送给正式版用户**；`mgy update`、正式版 Android 应用内检查更新、Homebrew 与 WinGet 均自动跳过测试版）。
-> - **桌面网关更新至 `v1.3.7-beta.2`**：
+> - **桌面网关更新至 `v1.3.7-beta.3`**：
 >   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.7` 正式版后运行 `mgy update` 即可无缝升回正式版）
 >   - 首次一键安装（macOS / Linux）：`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.7-beta.2.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=93`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
-> - **iOS 测试与自签安装**（`1.3.7 Build 108`）：
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.7-beta.3.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=94`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
+> - **iOS 测试与自签安装**（`1.3.7 Build 109`）：
 >   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（带完整 APNs 与灵动岛）；
->   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.7-beta.2-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
+>   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.7-beta.3-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
 
 ---
 
 ## 🇨🇳 简体中文更新说明（较 `v1.3.6` 正式版新增）
 
-### ✨ `v1.3.7-beta.2` 新增修复（较 `beta.1`）
+### ✨ `v1.3.7-beta.3` 新增优化（较 `beta.2`）
+
+- **全端 LaTeX 数学公式排版全面升级（Android / iOS 同步）**：
+  - **简单行内公式统一走 KaTeX 渲染**：`$a_{ij} \ge 0$`、`$x_1 + x_2 = c$`、`$i=1,2,\dots,n$` 等合法行内公式不再退化为纯文本 Unicode，消除同一句话里无衬线纯文本与衬线公式混排割裂（货币 `$10`、Shell 变量 `$HOME` 与行内代码仍完整隔离）；
+  - **长行内公式智能折行与窄屏防截断**：对较长行内公式（如泰勒展开）按顶层二元运算符/关系符/逗号安全拆段并保留标准 TeX 间距，在手机窄屏自然换行不再右侧裁切；不可再分的超宽单项自动按段落可用宽度等比缩放兜底；
+  - **公式字号收敛、字号设置跟随与基线对齐**：将 KaTeX 视觉比例由默认 `1.21em` 收敛至 `1.04em` 以协调中英文正文比例（磁盘缓存升级至 `v2` 自动刷新旧图）；Android 端同步乘入 App 内字号档位与系统 `fontScale`，并基于 `baselineFromBottomDp` 对齐行内基线、为积分/求和/根号等高公式补齐呼吸间距防止上下行碰撞；
+  - **行间公式改为原生 LaTeX 留白**：移除 `$$ ... $$` 外层代码块灰底与圆角边框，改为透明居中留白（保留超宽横向滚动与长按复制 LaTeX），`\boxed{...}` 呈现原生 LaTeX 线框质感。
+
+### ✨ `v1.3.7-beta.2` 新增修复（已包含）
 
 - **彻底修复 Android 离线 KaTeX 数学公式渲染全量失效退化为纯文本兜底的问题（Android）**：
   - 修复 `KaTeXRenderEngine` 在 `shouldInterceptRequest` 中误将 `loadDataWithBaseURL` 自身产生的主框架 `data:text/html` 文档拦截为 `403 Forbidden`，导致离线公式引擎全量失效、所有块级/行内公式与矩阵行列式退化为纯文本字符拼接的回归问题（所有子资源仍严格维持 `https://katex.local/` 离线白名单与 403 拦截）；
@@ -35,9 +43,9 @@
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.3.7-beta.2`
-- **Android**：`1.3.7-beta.2`（`versionCode 93`）
-- **iOS**：`1.3.7`（Build `108`，未签名 IPA 注入 `MGYReleaseVersion = 1.3.7-beta.2`，最低支持 iOS 17.0）
+- **桌面/服务端网关 `mgy`**：`1.3.7-beta.3`
+- **Android**：`1.3.7-beta.3`（`versionCode 94`）
+- **iOS**：`1.3.7`（Build `109`，`MGYReleaseVersion = 1.3.7-beta.3`，最低支持 iOS 17.0）
 - **Web / PWA**：Service Worker `v201`
 
 ---
@@ -46,10 +54,18 @@
 
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and stable in-app updaters).
 > - **Gateway CLI**: run `mgy update --beta` (run `mgy update` once `v1.3.7` Stable ships to return seamlessly to Stable).
-> - **Android**: install `Multigravity-v1.3.7-beta.2.apk` below (same private release signing key, `versionCode=93`; beta builds auto-track rolling betas in-app and return to Stable automatically).
-> - **iOS (`1.3.7 Build 108`)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.7-beta.2-unsigned.ipa` below.
+> - **Android**: install `Multigravity-v1.3.7-beta.3.apk` below (same private release signing key, `versionCode=94`; beta builds auto-track rolling betas in-app and return to Stable automatically).
+> - **iOS (`1.3.7 Build 109`)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.7-beta.3-unsigned.ipa` below.
 
-### ✨ Highlights New in `v1.3.7-beta.2` (Since `beta.1`)
+### ✨ Highlights New in `v1.3.7-beta.3` (Since `beta.2`)
+
+- **Native-Grade LaTeX Math Typography Overhaul (Android & iOS)**:
+  - **Unified KaTeX Rendering for All Inline Math**: Simple inline formulas such as `$a_{ij} \ge 0$`, `$x_1 + x_2 = c$`, and `$i=1,2,\dots,n$` now render uniformly via offline KaTeX instead of falling back to plain sans-serif Unicode, while keeping currency (`$10`), shell variables (`$HOME`), and inline code spans protected;
+  - **Line-Wrapping for Long Inline Formulas & Anti-Clipping Guard**: Long inline expressions (e.g., Taylor expansions) now split safely at top-level binary operators, relations, and commas (never inside groups, `\left...\right`, or environments) with natural TeX spacing and zero-width wrap points, plus proportional width-cap fallback so narrow mobile screens never clip the right edge;
+  - **Normalized Sizing, Full Font-Scale Tracking & Baseline Alignment**: Calibrated KaTeX scale from `1.21em` down to `1.04em` to harmonize with CJK and Latin prose (bumping disk cache to `v2` for immediate refresh); Android now tracks both in-app font size and system `fontScale`, aligns inline math baselines using `baselineFromBottomDp`, and adds subtle vertical breathing room around tall integrals/sums/radicals to prevent line collisions;
+  - **Native Whitespace Display Math Blocks**: Removed the code-block card fill and border around `$$ ... $$` blocks in favor of clean centered whitespace (retaining horizontal scrolling and long-press LaTeX copy) so `\boxed{...}` renders cleanly as native LaTeX.
+
+### ✨ Highlights Included from `v1.3.7-beta.2`
 
 - **Fix Android Offline KaTeX Math Rendering Regression (Android)**:
   - Fixed `KaTeXRenderEngine.shouldInterceptRequest` rejecting the main-frame `data:text/html` document generated internally by `loadDataWithBaseURL` with `403 Forbidden`, which caused all Android math formulas (fractions, integrals, matrices, determinants) to fall back to plain Unicode text; subresources remain strictly allowlisted to `https://katex.local/`;
@@ -70,7 +86,7 @@
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.3.7-beta.2`
-- **Android**: `1.3.7-beta.2` (`versionCode 93`)
-- **iOS**: `1.3.7` (Build `108`, unsigned IPA stamped `MGYReleaseVersion = 1.3.7-beta.2`, iOS 17.0+)
+- **Gateway `mgy`**: `1.3.7-beta.3`
+- **Android**: `1.3.7-beta.3` (`versionCode 94`)
+- **iOS**: `1.3.7` (Build `109`, `MGYReleaseVersion = 1.3.7-beta.3`, iOS 17.0+)
 - **Web / PWA**: Service Worker `v201`
