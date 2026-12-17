@@ -260,7 +260,7 @@ public struct BankedQuotaReset: Codable, Identifiable, Sendable, Equatable {
             return String(localized: "已过期")
         }
         let days = expireDaysLeft ?? 0
-        return String(localized: "\(mmdd) 过期（剩 \(days) 天）")
+        return String(localized: "\(mmdd) 过期（剩 \(days) 天）", locale: AppUILanguage.westernDigitLocale)
     }
 
     public var isUsageBelowThreshold: Bool {

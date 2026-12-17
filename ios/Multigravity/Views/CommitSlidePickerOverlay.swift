@@ -83,9 +83,10 @@ public final class CommitSlidePickerState {
             Layout.horizontalMargin,
             containerSize.width - size.width - Layout.horizontalMargin
         )
+        let rawMinX = AppSettings.shared.isRTLLanguage ? (anchorRect.maxX - size.width) : anchorRect.minX
         let minX = containerSize.width > 0
-            ? min(max(Layout.horizontalMargin, anchorRect.minX), maxLeftX)
-            : max(Layout.horizontalMargin, anchorRect.minX)
+            ? min(max(Layout.horizontalMargin, rawMinX), maxLeftX)
+            : max(Layout.horizontalMargin, rawMinX)
         let minY = max(Layout.topSafeMargin, anchorRect.minY - Layout.gapBetweenButtonAndMenu - size.height)
         return CGRect(x: minX, y: minY, width: size.width, height: size.height)
     }
@@ -144,6 +145,7 @@ public final class CommitSlidePickerState {
 }
 
 public struct CommitSlidePickerOverlay: View {
+    @Environment(\.layoutDirection) private var layoutDirection
     @Bindable var state: CommitSlidePickerState
     let onSelect: (String) -> Void
 
@@ -206,12 +208,14 @@ public struct CommitSlidePickerOverlay: View {
                         .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
                 )
                 .shadow(color: Color.black.opacity(0.14), radius: 10, x: 0, y: 4)
+                .environment(\.layoutDirection, layoutDirection)
                 .offset(x: rect.minX, y: rect.minY)
                 .transition(.asymmetric(
-                    insertion: .scale(scale: 0.94, anchor: .bottomLeading).combined(with: .opacity),
+                    insertion: .scale(scale: 0.94, anchor: layoutDirection == .rightToLeft ? .bottomTrailing : .bottomLeading).combined(with: .opacity),
                     removal: .opacity
                 ))
             }
+            .environment(\.layoutDirection, .leftToRight)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .zIndex(500)
         }

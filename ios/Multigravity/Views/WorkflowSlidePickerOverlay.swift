@@ -115,9 +115,10 @@ public final class WorkflowSlidePickerState {
             Layout.horizontalMargin,
             containerSize.width - size.width - Layout.horizontalMargin
         )
+        let rawMinX = AppSettings.shared.isRTLLanguage ? (anchorRect.maxX - size.width) : anchorRect.minX
         let minX = containerSize.width > 0
-            ? min(max(Layout.horizontalMargin, anchorRect.minX), maxLeftX)
-            : max(Layout.horizontalMargin, anchorRect.minX)
+            ? min(max(Layout.horizontalMargin, rawMinX), maxLeftX)
+            : max(Layout.horizontalMargin, rawMinX)
         let minY = max(Layout.topSafeMargin, anchorRect.minY - Layout.gapBetweenButtonAndMenu - size.height)
         return CGRect(x: minX, y: minY, width: size.width, height: size.height)
     }
@@ -184,6 +185,7 @@ public final class WorkflowSlidePickerState {
 }
 
 public struct WorkflowSlidePickerOverlay: View {
+    @Environment(\.layoutDirection) private var layoutDirection
     @Bindable var state: WorkflowSlidePickerState
     let onSelectTemplate: (String) -> Void
     let onOpenSetup: () -> Void
@@ -204,14 +206,16 @@ public struct WorkflowSlidePickerOverlay: View {
 
                 let rect = state.cardRect
                 menuCard(size: rect.size)
+                    .environment(\.layoutDirection, layoutDirection)
                     .position(x: rect.midX, y: rect.midY)
                     .transition(
                         .asymmetric(
-                            insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .bottomLeading)),
+                            insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: layoutDirection == .rightToLeft ? .bottomTrailing : .bottomLeading)),
                             removal: .opacity
                         )
                     )
             }
+            .environment(\.layoutDirection, .leftToRight)
             .zIndex(500)
         }
     }

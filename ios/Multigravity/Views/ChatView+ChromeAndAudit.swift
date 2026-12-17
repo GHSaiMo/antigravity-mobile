@@ -1012,6 +1012,7 @@ struct ChatToolbarPrincipalView: View {
                         }()
                         HStack(spacing: 3) {
                             Image(systemName: "arrow.uturn.backward")
+                                .flipsForRightToLeftLayoutDirection(true)
                                 .font(.system(size: 9, weight: .semibold))
                             Text(parentLabel)
                                 .font(.system(size: 10, weight: .semibold))

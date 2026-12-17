@@ -171,7 +171,7 @@ public struct TextSelectionSheet: View {
         VStack(spacing: 8) {
             if !selected.isEmpty {
                 HStack(spacing: 8) {
-                    Text(String(localized: "已选 \(count) 字"))
+                    Text(String(localized: "已选 \(count) 字", locale: AppUILanguage.westernDigitLocale))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(BigBangPalette.accentIndigo)
                     Text(

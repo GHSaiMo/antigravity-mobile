@@ -999,7 +999,7 @@ public struct AccountQuotaSheet: View {
             return ""
         }()
         let remText = remAfter > 0
-            ? String(localized: "剩余 \(remAfter) 张")
+            ? String(localized: "剩余 \(remAfter) 张", locale: AppUILanguage.westernDigitLocale)
             : String(localized: "无剩余重置券")
 
         ZStack {

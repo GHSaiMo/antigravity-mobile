@@ -174,9 +174,10 @@ public final class PermissionSlidePickerState {
             Layout.horizontalMargin,
             containerSize.width - size.width - Layout.horizontalMargin
         )
+        let rawMinX = AppSettings.shared.isRTLLanguage ? (anchorRect.maxX - size.width) : anchorRect.minX
         let minX = containerSize.width > 0
-            ? min(max(Layout.horizontalMargin, anchorRect.minX), maxLeftX)
-            : max(Layout.horizontalMargin, anchorRect.minX)
+            ? min(max(Layout.horizontalMargin, rawMinX), maxLeftX)
+            : max(Layout.horizontalMargin, rawMinX)
         let minY = max(Layout.topSafeMargin, anchorRect.minY - Layout.gapBetweenButtonAndMenu - size.height)
         return CGRect(x: minX, y: minY, width: size.width, height: size.height)
     }
@@ -237,6 +238,7 @@ public final class PermissionSlidePickerState {
 }
 
 public struct PermissionSlidePickerOverlay: View {
+    @Environment(\.layoutDirection) private var layoutDirection
     @Bindable var state: PermissionSlidePickerState
     var isRunning: Bool = false
     let onSelectMode: (String) -> Void
@@ -286,6 +288,7 @@ public struct PermissionSlidePickerOverlay: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.84)
                     }
+                    .environment(\.layoutDirection, layoutDirection)
                     .foregroundColor(.orange)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
@@ -305,14 +308,16 @@ public struct PermissionSlidePickerOverlay: View {
                 }
 
                 menuCard(size: rect.size)
+                    .environment(\.layoutDirection, layoutDirection)
                     .position(x: rect.midX, y: rect.midY)
                     .transition(
                         .asymmetric(
-                            insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .bottomLeading)),
+                            insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: layoutDirection == .rightToLeft ? .bottomTrailing : .bottomLeading)),
                             removal: .opacity
                         )
                     )
             }
+            .environment(\.layoutDirection, .leftToRight)
             .zIndex(500)
         }
     }

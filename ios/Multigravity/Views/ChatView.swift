@@ -854,11 +854,11 @@ public struct ChatView: View {
                     let subCount = viewModel.subagents.filter(\.isRunning).count
                     if AppSettings.shared.taskAssistMode == .topBar && !isOverviewHubExpanded && (taskCount > 0 || subCount > 0) {
                         if taskCount > 0 && subCount > 0 {
-                            return String(localized: "终端 \(taskCount) · 子智能体 \(subCount)，打开会话概览")
+                            return String(localized: "终端 \(taskCount) · 子智能体 \(subCount)，打开会话概览", locale: AppUILanguage.westernDigitLocale)
                         } else if taskCount > 0 {
-                            return String(localized: "终端运行 \(taskCount)，打开会话概览")
+                            return String(localized: "终端运行 \(taskCount)，打开会话概览", locale: AppUILanguage.westernDigitLocale)
                         } else {
-                            return String(localized: "子智能体 \(subCount)，打开会话概览")
+                            return String(localized: "子智能体 \(subCount)，打开会话概览", locale: AppUILanguage.westernDigitLocale)
                         }
                     }
                     return String(localized: "打开会话概览")
