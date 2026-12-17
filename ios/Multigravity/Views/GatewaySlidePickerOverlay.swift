@@ -26,8 +26,8 @@ public final class GatewaySlidePickerState {
         static let rowSpacing: CGFloat = 4
         static let dividerBlockHeight: CGFloat = 9
         static let cardPadding: CGFloat = 6
-        static let cardMinWidth: CGFloat = 264
-        static let cardMaxWidth: CGFloat = 312
+        static let cardMinWidth: CGFloat = 272
+        static let cardMaxWidth: CGFloat = 340
         static let horizontalMargin: CGFloat = 14
         static let gapBelowTitle: CGFloat = 8
         static let bottomSafeMargin: CGFloat = 28
@@ -95,7 +95,7 @@ public final class GatewaySlidePickerState {
             return Layout.cardMaxWidth
         }
         let available = max(180, refWidth - Layout.horizontalMargin * 2)
-        return min(Layout.cardMaxWidth, max(min(Layout.cardMinWidth, available), min(available, refWidth * 0.80)))
+        return min(Layout.cardMaxWidth, max(min(Layout.cardMinWidth, available), min(available, refWidth * 0.85)))
     }
 
     public func cardHeight(profileCount: Int) -> CGFloat {

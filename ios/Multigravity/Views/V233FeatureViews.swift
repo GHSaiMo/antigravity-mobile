@@ -747,84 +747,28 @@ public struct BranchOriginBannerView: View {
             }
 
             if origin.isSideQuestion {
-                HStack(spacing: 6) {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        onToggleExpand()
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 9.5, weight: .bold))
-                            Text(isExpanded ? String(localized: "收起前文") : String(localized: "展开前文"))
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .lineLimit(1)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        expandPriorButton
+                        if !origin.parentCascadeId.isEmpty {
+                            returnToParentButton
                         }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundColor(.primary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(Color(uiColor: .tertiarySystemFill))
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .layoutPriority(1)
-
-                    if !origin.parentCascadeId.isEmpty {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            onReturnToParent()
-                        } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "arrow.uturn.backward")
-                                    .flipsForRightToLeftLayoutDirection(true)
-                                    .font(.system(size: 9.5, weight: .bold))
-                                Text(String(localized: "回主会话"))
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .lineLimit(1)
-                            }
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundColor(.primary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(Color(uiColor: .tertiarySystemFill))
-                            .clipShape(Capsule())
+                        Spacer(minLength: 4)
+                        if let onPromote = onPromoteToStandalone {
+                            promoteToStandaloneButton(onPromote: onPromote)
                         }
-                        .buttonStyle(.plain)
-                        .layoutPriority(1)
                     }
 
-                    Spacer(minLength: 4)
-
-                    if let onPromote = onPromoteToStandalone {
-                        let promoteDisabled = isRunning || isPromoting
-                        Button {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            onPromote()
-                        } label: {
-                            HStack(spacing: 4) {
-                                if isPromoting {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                        .tint(.white)
-                                } else {
-                                    Image(systemName: "arrow.up.right.square")
-                                        .font(.system(size: 10, weight: .bold))
-                                }
-                                Text(isPromoting ? String(localized: "转换中…") : String(localized: "转为独立对话"))
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            expandPriorButton
+                            if !origin.parentCascadeId.isEmpty {
+                                returnToParentButton
                             }
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Color.indigo)
-                            .clipShape(Capsule())
-                            .opacity(promoteDisabled ? 0.45 : 1.0)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(promoteDisabled)
-                        .layoutPriority(2)
+                        if let onPromote = onPromoteToStandalone {
+                            promoteToStandaloneButton(onPromote: onPromote)
+                        }
                     }
                 }
             } else {
@@ -873,6 +817,89 @@ public struct BranchOriginBannerView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.bottom, 4)
+    }
+
+    @ViewBuilder
+    private var expandPriorButton: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onToggleExpand()
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 9.5, weight: .bold))
+                Text(isExpanded ? String(localized: "收起前文") : String(localized: "展开前文"))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundColor(.primary)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Color(uiColor: .tertiarySystemFill))
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .layoutPriority(1)
+    }
+
+    @ViewBuilder
+    private var returnToParentButton: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onReturnToParent()
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.uturn.backward")
+                    .flipsForRightToLeftLayoutDirection(true)
+                    .font(.system(size: 9.5, weight: .bold))
+                Text(String(localized: "回主会话"))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundColor(.primary)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Color(uiColor: .tertiarySystemFill))
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .layoutPriority(1)
+    }
+
+    @ViewBuilder
+    private func promoteToStandaloneButton(onPromote: @escaping () -> Void) -> some View {
+        let promoteDisabled = isRunning || isPromoting
+        Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onPromote()
+        } label: {
+            HStack(spacing: 4) {
+                if isPromoting {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(.white)
+                } else {
+                    Image(systemName: "arrow.up.right.square")
+                        .flipsForRightToLeftLayoutDirection(true)
+                        .font(.system(size: 10, weight: .bold))
+                }
+                Text(isPromoting ? String(localized: "转换中…") : String(localized: "转为独立对话"))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundColor(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.indigo)
+            .clipShape(Capsule())
+            .opacity(promoteDisabled ? 0.45 : 1.0)
+        }
+        .buttonStyle(.plain)
+        .disabled(promoteDisabled)
+        .layoutPriority(2)
     }
 }
 
