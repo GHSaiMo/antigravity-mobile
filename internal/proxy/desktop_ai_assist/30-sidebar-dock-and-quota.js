@@ -362,6 +362,8 @@
       html.dark #mgy-desktop-sidebar-extras,
       html.dark-theme #mgy-desktop-sidebar-extras,
       html.theme-dark #mgy-desktop-sidebar-extras,
+      html[style*="color-scheme: dark"] #mgy-desktop-sidebar-extras,
+      html[style*="color-scheme:dark"] #mgy-desktop-sidebar-extras,
       [data-theme="dark"] #mgy-desktop-sidebar-extras {
         --mgy-dock-ink: #f4f4f5;
         --mgy-dock-ink-2: #d4d4d8;
@@ -404,7 +406,7 @@
         padding: 0;
         color: var(--mgy-dock-ink);
         cursor: pointer;
-        text-align: left;
+        text-align: start;
         font-size: 11.5px;
         font-weight: 560;
         letter-spacing: -0.01em;
@@ -800,6 +802,7 @@
     const extras = document.createElement("div");
     extras.id = "mgy-desktop-sidebar-extras";
     extras.setAttribute("data-mgy-ai-ui", "1");
+    if (IS_RTL) extras.setAttribute("dir", "rtl");
 
     // 1. Minimalist Architectural Quota Dock (smooth grid-template-rows collapse, zero boxy border)
     const quotaCard = document.createElement("div");

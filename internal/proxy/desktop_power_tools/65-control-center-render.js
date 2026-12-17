@@ -164,7 +164,7 @@
         </div>
         <div class="mgy-sc-sidebar-foot">
           <span data-ck-ver>Gateway</span>
-          <a href="/pwa" style="color:var(--mgy-ink-2);text-decoration:none;font-weight:500;">${esc(pick("打开 PWA ↗", "開啟 PWA ↗", "Open PWA ↗", "PWA を開く ↗", "PWA'yı Aç ↗", "Mở PWA ↗", "PWA 열기 ↗", "Abrir PWA ↗", "Открыть PWA ↗", "Abrir PWA ↗", "PWA öffnen ↗", "Ouvrir PWA ↗", "Buka PWA ↗", "เปิด PWA ↗", "Apri PWA ↗", "Otwórz PWA ↗", "فتح PWA ↗", "Відкрити PWA ↗", "פתח PWA ↗", "Buka PWA ↗"))}</a>
+          ${window.__MGY_APP_EMBED__ ? "" : `<a href="/pwa" style="color:var(--mgy-ink-2);text-decoration:none;font-weight:500;">${esc(pick("打开 PWA ↗", "開啟 PWA ↗", "Open PWA ↗", "PWA を開く ↗", "PWA'yı Aç ↗", "Mở PWA ↗", "PWA 열기 ↗", "Abrir PWA ↗", "Открыть PWA ↗", "Abrir PWA ↗", "PWA öffnen ↗", "Ouvrir PWA ↗", "Buka PWA ↗", "เปิด PWA ↗", "Apri PWA ↗", "Otwórz PWA ↗", "فتح PWA ↗", "Відкрити PWA ↗", "פתח PWA ↗", "Buka PWA ↗"))}</a>`}
         </div>
       </aside>
       <section class="mgy-sc-main">

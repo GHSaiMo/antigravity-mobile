@@ -123,15 +123,18 @@ func desktopConnectingSplashHTML(lang string) []byte {
 <html lang="%s"%s>
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>%s</title>
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=4" />
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
   <style>
-    body { background: #131313; color: #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+    * { box-sizing: border-box; }
+    body { background: #131313; color: #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 24px; text-align: center; }
     .spinner { width: 36px; height: 36px; border: 3px solid rgba(255,255,255,0.1); border-top-color: #38bdf8; border-radius: 50%%; animation: spin 0.8s linear infinite; margin-bottom: 16px; }
-    p.sub { color: #94a3b8; font-size: 14px; }
+    h2 { margin: 0 0 8px; font-size: 18px; line-height: 1.35; }
+    p.sub { margin: 0; color: #94a3b8; font-size: 14px; line-height: 1.5; max-width: 460px; }
     @media (prefers-color-scheme: light) {
       body { background: #f5f5f7; color: #1c1c1e; }
       .spinner { border-color: rgba(15,23,42,0.12); border-top-color: #007aff; }
@@ -211,11 +214,13 @@ func desktopLangSwitcherJS(lang, pref string) string {
 		autoLabel = "Auto"
 		ariaLabel = "Bahasa"
 	}
+	isRTL := i18n.IsRTL(lang)
 	return fmt.Sprintf(`      // Subtle native-matching Desktop Workbench language selector (sidebar footer next to Settings)
       (() => {
         const currentPref = %q;
         const autoLabel = %q;
         const ariaLabel = %q;
+        const isRTL = %t;
         const settingsRe = /^(Settings|系统设置|系統設定|設定|Ayarlar|Cài đặt|설정|Configurações|Настройки|Configuración|Ajustes|Einstellungen|Paramètres|Pengaturan|การตั้งค่า|Impostazioni|Ustawienia|الإعدادات|Налаштування|הגדרות|Tetapan)$/;
         function mountLangControl() {
           if (document.getElementById("mgy-desktop-lang-select")) return true;
@@ -238,6 +243,7 @@ func desktopLangSwitcherJS(lang, pref string) string {
           const parent = settingsBtn.parentElement;
           const row = document.createElement("div");
           row.id = "mgy-desktop-footer-row";
+          if (isRTL) row.setAttribute("dir", "rtl");
           row.style.cssText = "display:flex;align-items:center;gap:4px;width:100%%;";
           parent.insertBefore(row, settingsBtn);
           row.appendChild(settingsBtn);
@@ -249,7 +255,7 @@ func desktopLangSwitcherJS(lang, pref string) string {
           sel.id = "mgy-desktop-lang-select";
           sel.setAttribute("aria-label", ariaLabel);
           sel.title = ariaLabel;
-          sel.style.cssText = "flex:0 0 auto;background:transparent;color:var(--mgy-ink-2,var(--secondary-foreground,inherit));opacity:0.95;border:none;border-radius:7px;padding:4px 6px;font-size:11.5px;font-weight:500;cursor:pointer;outline:none;max-width:132px;transition:opacity 160ms cubic-bezier(0.22,1,0.36,1),color 160ms cubic-bezier(0.22,1,0.36,1),background-color 160ms cubic-bezier(0.22,1,0.36,1);";
+          sel.style.cssText = "flex:0 0 auto;background:transparent;color:var(--mgy-ink-2,var(--secondary-foreground,inherit));opacity:0.95;border:none;border-radius:7px;padding:4px 6px;font-size:11.5px;font-weight:500;cursor:pointer;outline:none;max-width:118px;min-width:0;text-overflow:ellipsis;transition:opacity 160ms cubic-bezier(0.22,1,0.36,1),color 160ms cubic-bezier(0.22,1,0.36,1),background-color 160ms cubic-bezier(0.22,1,0.36,1);";
           const opts = [
             ["auto", autoLabel],
             ["en", "English"],
@@ -336,15 +342,15 @@ func desktopLangSwitcherJS(lang, pref string) string {
         } else {
           start();
         }
-      })();`, pref, autoLabel, ariaLabel)
+      })();`, pref, autoLabel, ariaLabel, isRTL)
 }
 
 func isDesktopAppEmbedRequest(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
-	if q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("embed"))); q == "app" || q == "1" || q == "true" {
-		return true
+	if q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("embed"))); q != "" {
+		return q == "app" || q == "1" || q == "true"
 	}
 	if c, err := r.Cookie("mgy_app_embed"); err == nil {
 		v := strings.ToLower(strings.TrimSpace(c.Value))
@@ -417,6 +423,7 @@ func desktopAppEmbedBridgeJS(lang string) string {
 		nativeLabel = "Paparan Asli"
 		settingsLabel = "Tetapan Apl"
 	}
+	isRTL := i18n.IsRTL(lang)
 	return fmt.Sprintf(`      // Embedded tablet app bridge (minimal escape hatch in sidebar footer + collapsed fallback pill)
       (() => {
         window.__MGY_APP_EMBED__ = true;
@@ -424,6 +431,7 @@ func desktopAppEmbedBridgeJS(lang string) string {
         window.__MGY_APP_EMBED_MOUNTED__ = true;
         const nativeLabel = %q;
         const settingsLabel = %q;
+        const isRTL = %t;
         function postNative(action, extra) {
           const payload = Object.assign({ action }, extra || {});
           try {
@@ -446,31 +454,42 @@ func desktopAppEmbedBridgeJS(lang string) string {
           const st = document.createElement("style");
           st.id = "mgy-app-embed-css";
           st.textContent =
-            "#mgy-app-embed-bar{display:flex;align-items:center;gap:6px;width:100%%;margin-bottom:6px;}" +
-            "#mgy-app-embed-bar button,#mgy-app-embed-pill button{appearance:none;border:1px solid var(--mgy-border,rgba(148,163,184,0.22));background:var(--mgy-surface,rgba(148,163,184,0.08));color:var(--mgy-ink,var(--foreground,inherit));border-radius:8px;font-size:12px;font-weight:500;line-height:1.2;padding:6px 8px;cursor:pointer;transition:background .15s ease,opacity .15s ease;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
-            "#mgy-app-embed-bar button{flex:1 1 0;min-width:0;}" +
-            "#mgy-app-embed-bar button:hover,#mgy-app-embed-pill button:hover{background:var(--mgy-surface-hover,rgba(99,102,241,0.16));border-color:rgba(99,102,241,0.45);}" +
-            "#mgy-app-embed-pill{position:fixed;left:max(10px,env(safe-area-inset-left,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));z-index:2147483000;display:none;align-items:center;gap:4px;padding:4px;border-radius:999px;background:rgba(15,23,42,0.78);color:#f8fafc;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(148,163,184,0.32);opacity:0.86;transition:opacity .15s ease;}" +
-            "@media (prefers-color-scheme: light){#mgy-app-embed-pill{background:rgba(255,255,255,0.90);color:#0f172a;border-color:rgba(15,23,42,0.14);}}" +
+            "#mgy-app-embed-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%%;margin-bottom:6px;}" +
+            "#mgy-app-embed-bar button,#mgy-app-embed-pill button{appearance:none;border:1px solid var(--mgy-border,rgba(148,163,184,0.24));background:var(--mgy-surface-card,rgba(148,163,184,0.08));color:var(--mgy-ink,var(--foreground,inherit));border-radius:8px;font-size:12px;font-weight:500;line-height:1.25;padding:6px 8px;cursor:pointer;transition:background .15s ease,border-color .15s ease,opacity .15s ease;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
+            "#mgy-app-embed-bar button{flex:1 1 auto;min-width:0;min-height:30px;max-width:100%%;}" +
+            "#mgy-app-embed-bar button:hover{background:var(--mgy-surface-hover,rgba(99,102,241,0.16));border-color:rgba(99,102,241,0.45);}" +
+            "#mgy-app-embed-pill{--mgy-embed-pill-bg:rgba(15,23,42,0.82);--mgy-embed-pill-fg:#f8fafc;--mgy-embed-pill-border:rgba(148,163,184,0.32);--mgy-embed-pill-sep:rgba(148,163,184,0.28);--mgy-embed-pill-hover:rgba(148,163,184,0.18);position:fixed;left:max(10px,env(safe-area-inset-left,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));z-index:8040;display:none;align-items:center;gap:2px;max-width:calc(100vw - 20px);padding:4px;border-radius:999px;background:var(--mgy-embed-pill-bg);color:var(--mgy-embed-pill-fg);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--mgy-embed-pill-border);box-shadow:0 6px 20px rgba(0,0,0,0.18);opacity:0.90;transition:opacity .15s ease;}" +
+            "@media (prefers-color-scheme: light){#mgy-app-embed-pill{--mgy-embed-pill-bg:rgba(255,255,255,0.92);--mgy-embed-pill-fg:#0f172a;--mgy-embed-pill-border:rgba(15,23,42,0.14);--mgy-embed-pill-sep:rgba(15,23,42,0.14);--mgy-embed-pill-hover:rgba(15,23,42,0.07);}}" +
+            "html.light #mgy-app-embed-pill,html.light-theme #mgy-app-embed-pill,html.theme-light #mgy-app-embed-pill,body.light #mgy-app-embed-pill,body.light-theme #mgy-app-embed-pill,body.theme-light #mgy-app-embed-pill,[data-theme=\"light\"] #mgy-app-embed-pill,html[style*=\"color-scheme: light\"] #mgy-app-embed-pill,html[style*=\"color-scheme:light\"] #mgy-app-embed-pill{--mgy-embed-pill-bg:rgba(255,255,255,0.92);--mgy-embed-pill-fg:#0f172a;--mgy-embed-pill-border:rgba(15,23,42,0.14);--mgy-embed-pill-sep:rgba(15,23,42,0.14);--mgy-embed-pill-hover:rgba(15,23,42,0.07);}" +
+            "html.dark #mgy-app-embed-pill,html.dark-theme #mgy-app-embed-pill,html.theme-dark #mgy-app-embed-pill,body.dark #mgy-app-embed-pill,body.dark-theme #mgy-app-embed-pill,body.theme-dark #mgy-app-embed-pill,[data-theme=\"dark\"] #mgy-app-embed-pill,html[style*=\"color-scheme: dark\"] #mgy-app-embed-pill,html[style*=\"color-scheme:dark\"] #mgy-app-embed-pill{--mgy-embed-pill-bg:rgba(15,23,42,0.82);--mgy-embed-pill-fg:#f8fafc;--mgy-embed-pill-border:rgba(148,163,184,0.32);--mgy-embed-pill-sep:rgba(148,163,184,0.28);--mgy-embed-pill-hover:rgba(148,163,184,0.18);}" +
+            "#mgy-app-embed-pill[dir=\"rtl\"]{left:auto;right:max(10px,env(safe-area-inset-right,0px));}" +
             "#mgy-app-embed-pill:hover{opacity:1;}" +
-            "#mgy-app-embed-pill button{border:0;background:transparent;padding:4px 8px;border-radius:999px;color:inherit;}";
+            "#mgy-app-embed-pill .mgy-embed-sep{width:1px;height:14px;background:var(--mgy-embed-pill-sep);flex:0 0 auto;}" +
+            "#mgy-app-embed-pill button{border:0;background:transparent;padding:6px 10px;border-radius:999px;color:inherit;min-width:0;}" +
+            "#mgy-app-embed-pill button:hover{background:var(--mgy-embed-pill-hover);border-color:transparent;}";
           document.head.appendChild(st);
+        }
+        function makeBridgeButton(label, action) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = label;
+          btn.title = label;
+          btn.setAttribute("aria-label", label);
+          btn.addEventListener("click", () => postNative(action));
+          return btn;
         }
         function ensurePill() {
           let pill = document.getElementById("mgy-app-embed-pill");
           if (pill) return pill;
           pill = document.createElement("div");
           pill.id = "mgy-app-embed-pill";
-          const bNative = document.createElement("button");
-          bNative.type = "button";
-          bNative.textContent = nativeLabel;
-          bNative.addEventListener("click", () => postNative("exit_native"));
-          const bSettings = document.createElement("button");
-          bSettings.type = "button";
-          bSettings.textContent = settingsLabel;
-          bSettings.addEventListener("click", () => postNative("open_settings"));
-          pill.appendChild(bNative);
-          pill.appendChild(bSettings);
+          if (isRTL) pill.setAttribute("dir", "rtl");
+          const sep = document.createElement("span");
+          sep.className = "mgy-embed-sep";
+          sep.setAttribute("aria-hidden", "true");
+          pill.appendChild(makeBridgeButton(nativeLabel, "exit_native"));
+          pill.appendChild(sep);
+          pill.appendChild(makeBridgeButton(settingsLabel, "open_settings"));
           (document.body || document.documentElement).appendChild(pill);
           return pill;
         }
@@ -492,41 +511,31 @@ func desktopAppEmbedBridgeJS(lang string) string {
             if (anchor && anchor.parentElement) {
               bar = document.createElement("div");
               bar.id = "mgy-app-embed-bar";
-              const bNative = document.createElement("button");
-              bNative.type = "button";
-              bNative.textContent = nativeLabel;
-              bNative.addEventListener("click", () => postNative("exit_native"));
-              const bSettings = document.createElement("button");
-              bSettings.type = "button";
-              bSettings.textContent = settingsLabel;
-              bSettings.addEventListener("click", () => postNative("open_settings"));
-              bar.appendChild(bNative);
-              bar.appendChild(bSettings);
+              if (isRTL) bar.setAttribute("dir", "rtl");
+              bar.appendChild(makeBridgeButton(nativeLabel, "exit_native"));
+              bar.appendChild(makeBridgeButton(settingsLabel, "open_settings"));
               anchor.parentElement.insertBefore(bar, anchor);
             }
           }
           pill.style.display = isSidebarVisible() ? "none" : "flex";
         }
         function boot() {
-          let pending = false;
+          let timer = 0;
           const schedule = () => {
-            if (pending) return;
-            pending = true;
-            const run = () => { pending = false; syncControls(); };
-            if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
-            else setTimeout(run, 16);
+            if (timer) return;
+            timer = setTimeout(() => { timer = 0; syncControls(); }, 100);
           };
           syncControls();
           const obs = new MutationObserver(schedule);
           obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
-          window.addEventListener("resize", schedule, { passive: true });
+          window.addEventListener("resize", () => { if (timer) { clearTimeout(timer); timer = 0; } syncControls(); }, { passive: true });
         }
         if (document.readyState === "loading") {
           document.addEventListener("DOMContentLoaded", boot);
         } else {
           boot();
         }
-      })();`, nativeLabel, settingsLabel)
+      })();`, nativeLabel, settingsLabel, isRTL)
 }
 
 // HandleDesktopIndex serves the official desktop web index.html with live CSRF injection,
@@ -537,15 +546,26 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	isAppEmbed := isDesktopAppEmbedRequest(r)
 
 	isSecureReq := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-	if isAppEmbed && strings.TrimSpace(r.URL.Query().Get("embed")) != "" {
-		http.SetCookie(w, &http.Cookie{
-			Name:     "mgy_app_embed",
-			Value:    "1",
-			Path:     "/",
-			MaxAge:   86400 * 30,
-			SameSite: http.SameSiteLaxMode,
-			Secure:   isSecureReq,
-		})
+	if strings.TrimSpace(r.URL.Query().Get("embed")) != "" {
+		if isAppEmbed {
+			http.SetCookie(w, &http.Cookie{
+				Name:     "mgy_app_embed",
+				Value:    "1",
+				Path:     "/",
+				MaxAge:   86400 * 30,
+				SameSite: http.SameSiteLaxMode,
+				Secure:   isSecureReq,
+			})
+		} else {
+			http.SetCookie(w, &http.Cookie{
+				Name:     "mgy_app_embed",
+				Value:    "",
+				Path:     "/",
+				MaxAge:   -1,
+				SameSite: http.SameSiteLaxMode,
+				Secure:   isSecureReq,
+			})
+		}
 	}
 
 	// Persist explicit ?lang= override in cookie so subsequent /main.js and RPC calls stay aligned.

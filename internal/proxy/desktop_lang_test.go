@@ -851,4 +851,71 @@ func TestHandleDesktopIndexAppEmbedContracts(t *testing.T) {
 	if !gotEmbedCookie {
 		t.Fatal("expected mgy_app_embed=1 cookie to be set for ?embed=app")
 	}
+	for _, want := range []string{
+		`z-index:8040`,
+		`flex-wrap:wrap`,
+		`html.dark #mgy-app-embed-pill`,
+		`html.light #mgy-app-embed-pill`,
+		`color-scheme: dark`,
+		`color-scheme: light`,
+		`mgy-embed-sep`,
+		`#mgy-app-embed-pill[dir=\"rtl\"]`,
+	} {
+		if !strings.Contains(embedBody, want) {
+			t.Errorf("embed=app response missing expected bridge contract %q", want)
+		}
+	}
+	if strings.Contains(embedBody, "z-index:2147483000") {
+		t.Fatal("embed pill must stay below modals/popovers instead of z-index:2147483000")
+	}
+
+	// 4. Explicit ?embed=0 overrides stale mgy_app_embed=1 cookie and clears it
+	reqExit := httptest.NewRequest(http.MethodGet, "/desktop?lang=zh&embed=0", nil)
+	reqExit.AddCookie(&http.Cookie{Name: "mgy_app_embed", Value: "1"})
+	recExit := httptest.NewRecorder()
+	p.HandleDesktopIndex(recExit, reqExit)
+	if recExit.Code != http.StatusOK {
+		t.Fatalf("embed=0 status = %d", recExit.Code)
+	}
+	if strings.Contains(recExit.Body.String(), "__MGY_APP_EMBED_MOUNTED__") {
+		t.Fatal("?embed=0 must disable app embed bridge even when mgy_app_embed=1 cookie is present")
+	}
+	var clearedEmbedCookie bool
+	for _, c := range recExit.Result().Cookies() {
+		if c.Name == "mgy_app_embed" && c.MaxAge < 0 {
+			clearedEmbedCookie = true
+		}
+	}
+	if !clearedEmbedCookie {
+		t.Fatal("expected ?embed=0 to expire stale mgy_app_embed cookie")
+	}
+
+	// 5. RTL locales (ar, he) enable RTL direction for embed controls and lang footer row
+	for _, rtlLang := range []string{"ar", "he"} {
+		recRTL := httptest.NewRecorder()
+		p.HandleDesktopIndex(recRTL, httptest.NewRequest(http.MethodGet, "/desktop?embed=app&lang="+rtlLang, nil))
+		if recRTL.Code != http.StatusOK {
+			t.Fatalf("rtl(%s) status = %d", rtlLang, recRTL.Code)
+		}
+		if strings.Count(recRTL.Body.String(), "const isRTL = true;") < 2 {
+			t.Errorf("rtl(%s) expected isRTL=true in both lang switcher and embed bridge", rtlLang)
+		}
+	}
+
+	// 6. Offline splash includes responsive viewport meta and centered padding; bundle & interceptor contracts
+	if offBody := recOff.Body.String(); !strings.Contains(offBody, `name="viewport"`) || !strings.Contains(offBody, `text-align: center`) {
+		t.Fatal("offline desktop splash missing viewport meta or centered responsive padding")
+	}
+	if !strings.Contains(desktopAIAssistScriptRaw, `html[style*="color-scheme: dark"] #mgy-desktop-sidebar-extras`) {
+		t.Fatal("desktop_ai_assist sidebar dock missing color-scheme: dark selector")
+	}
+	if !strings.Contains(desktopAIAssistScriptRaw, `if (IS_RTL) extras.setAttribute("dir", "rtl");`) {
+		t.Fatal("desktop_ai_assist sidebar dock missing IS_RTL dir assignment")
+	}
+	if !strings.Contains(desktopPowerToolsScriptRaw, `window.__MGY_APP_EMBED__ ? ""`) {
+		t.Fatal("desktop_power_tools Control Center must hide /pwa escape link when __MGY_APP_EMBED__ is active")
+	}
+	if !strings.Contains(desktopTextInterceptorJS(i18n.LangZh), `"Search settings": "搜索设置"`) {
+		t.Fatal("desktopTextInterceptorJS(zh) missing Search settings translation")
+	}
 }

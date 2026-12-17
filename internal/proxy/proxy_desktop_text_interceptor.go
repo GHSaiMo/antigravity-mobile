@@ -76,6 +76,7 @@ func desktopTextInterceptorJS(lang string) string {
           "Thinking...": "思考中...",
           "No conversations yet": "暂无会话",
           "Pinned Conversations": "置顶会话",
+          "Search settings": "搜索设置",
           "Knowledge Work": "知识工作模式",
           "Simplified interface for research, writing, and everyday tasks.": "精简界面，适合调研、写作与日常任务。",
           "Software Engineering": "软件工程模式",
