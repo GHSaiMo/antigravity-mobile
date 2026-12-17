@@ -24,7 +24,7 @@ public struct MathBlockView: View {
     }
 
     private var fontSize: CGFloat {
-        16.5 * bodyScale
+        15.5 * bodyScale
     }
 
     private var resolvedSharePreset: ThemePreset? {
@@ -45,16 +45,6 @@ public struct MathBlockView: View {
         resolvedSharePreset.flatMap { $0.isDefaultStyle ? nil : $0.fg } ?? .primary
     }
 
-    private var cardBackground: Color {
-        resolvedSharePreset.map { $0.isDefaultStyle ? Color(uiColor: .tertiarySystemBackground).opacity(0.55) : $0.codeBlockBg }
-            ?? Color(uiColor: .tertiarySystemBackground).opacity(0.55)
-    }
-
-    private var cardBorder: Color {
-        resolvedSharePreset.map { $0.isDefaultStyle ? Color.secondary.opacity(0.18) : $0.border }
-            ?? Color.secondary.opacity(0.18)
-    }
-
     private var renderTaskKey: String {
         "\(latex)|\(fontSize)|\(effectiveIsDark)"
     }
@@ -72,16 +62,16 @@ public struct MathBlockView: View {
                 if isShareExport {
                     formulaImage(formula)
                         .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, 8)
                 } else {
                     ViewThatFits(in: .horizontal) {
                         formulaImage(formula)
-                            .padding(.horizontal, 14)
+                            .padding(.horizontal, 8)
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.vertical, 2)
                         ScrollView(.horizontal, showsIndicators: false) {
                             formulaImage(formula)
-                                .padding(.horizontal, 14)
+                                .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
                         }
                     }
@@ -93,28 +83,28 @@ public struct MathBlockView: View {
                 Group {
                     if isShareExport {
                         Text(fallbackText)
-                            .font(.system(size: 15.5 * bodyScale, design: .serif))
+                            .font(.system(size: 14.5 * bodyScale, design: .serif))
                             .foregroundColor(formulaForeground)
                             .multilineTextAlignment(.center)
-                            .padding(.horizontal, 14)
+                            .padding(.horizontal, 8)
                             .frame(maxWidth: .infinity, alignment: .center)
                     } else {
                         ViewThatFits(in: .horizontal) {
                             Text(fallbackText)
-                                .font(.system(size: 15.5 * bodyScale, design: .serif))
+                                .font(.system(size: 14.5 * bodyScale, design: .serif))
                                 .foregroundColor(formulaForeground)
                                 .lineSpacing(4)
                                 .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: true, vertical: true)
-                                .padding(.horizontal, 14)
+                                .padding(.horizontal, 8)
                                 .frame(maxWidth: .infinity, alignment: .center)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 Text(fallbackText)
-                                    .font(.system(size: 15.5 * bodyScale, design: .serif))
+                                    .font(.system(size: 14.5 * bodyScale, design: .serif))
                                     .foregroundColor(formulaForeground)
                                     .lineSpacing(4)
                                     .fixedSize(horizontal: true, vertical: true)
-                                    .padding(.horizontal, 14)
+                                    .padding(.horizontal, 8)
                             }
                         }
                     }
@@ -122,14 +112,9 @@ public struct MathBlockView: View {
             }
         }
         .environment(\.layoutDirection, .leftToRight)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
-        .background(cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(cardBorder, lineWidth: 0.8)
-        )
+        .contentShape(Rectangle())
         .contextMenu {
             if !isShareExport {
                 Button {

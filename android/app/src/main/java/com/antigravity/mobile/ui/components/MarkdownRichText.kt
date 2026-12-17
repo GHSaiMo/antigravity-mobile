@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -168,6 +170,8 @@ internal object RichTextRenderCache {
         baseFontWeight: FontWeight,
         inlineMathImages: Map<String, RenderedMathFormula>,
         fontScale: Float,
+        mathFontSizeDp: Float = baseFontSize.value,
+        maxInlineWidthDp: Float? = null,
         cacheResult: Boolean
     ): RichTextRenderData {
         if (!isCacheable(rawText, inlineMathImages)) {
@@ -177,7 +181,9 @@ internal object RichTextRenderCache {
                 baseFontSize = baseFontSize,
                 baseFontWeight = baseFontWeight,
                 inlineMathImages = inlineMathImages,
-                fontScale = fontScale
+                fontScale = fontScale,
+                mathFontSizeDp = mathFontSizeDp,
+                maxInlineWidthDp = maxInlineWidthDp
             )
         }
         val key = buildKey(rawText, colors, baseFontSize, baseFontWeight)
@@ -190,7 +196,9 @@ internal object RichTextRenderCache {
             baseFontSize = baseFontSize,
             baseFontWeight = baseFontWeight,
             inlineMathImages = inlineMathImages,
-            fontScale = fontScale
+            fontScale = fontScale,
+            mathFontSizeDp = mathFontSizeDp,
+            maxInlineWidthDp = maxInlineWidthDp
         )
         if (cacheResult && computed.inlineContent.keys.none { it.startsWith("math_") }) {
             synchronized(map) {
@@ -236,9 +244,12 @@ internal fun RichTextRenderer(
     val isExport = LocalShareExport.current
     val onLongPress = if (isSelectable) null else LocalMarkdownLongPress.current
 
-    val mathFontSizeSp = baseFontSize.value * 1.04f
+    val effectiveFontScale = if (isExport) 1.0f else density.fontScale.coerceIn(0.75f, 1.8f)
+    val mathFontSizeDp = baseFontSize.value * effectiveFontScale
+    val availableWidthDp = LocalMarkdownAvailableWidthDp.current
+        ?: (LocalConfiguration.current.screenWidthDp - 44).coerceAtLeast(160).toFloat()
     val complexFormulas = remember(text) { MathSymbolProcessor.complexInlineFormulas(text) }
-    var inlineMathMap by remember(text, mathFontSizeSp, colors.isDark) {
+    var inlineMathMap by remember(text, mathFontSizeDp, colors.isDark) {
         val initial: Map<String, RenderedMathFormula> = if (complexFormulas.isEmpty()) {
             emptyMap()
         } else {
@@ -247,11 +258,11 @@ internal fun RichTextRenderer(
                     val hit = KaTeXRenderEngine.cached(
                         latex = latex,
                         displayMode = isDisplay,
-                        fontSizeSp = mathFontSizeSp,
+                        fontSizeSp = mathFontSizeDp,
                         isDark = colors.isDark
                     )
                     if (hit != null) {
-                        put(KaTeXRenderEngine.cacheKey(latex, isDisplay, mathFontSizeSp, colors.isDark), hit)
+                        put(KaTeXRenderEngine.cacheKey(latex, isDisplay, mathFontSizeDp, colors.isDark), hit)
                     }
                 }
             }
@@ -260,17 +271,17 @@ internal fun RichTextRenderer(
     }
 
     if (complexFormulas.isNotEmpty() && !isExport) {
-        LaunchedEffect(text, mathFontSizeSp, colors.isDark) {
+        LaunchedEffect(text, mathFontSizeDp, colors.isDark) {
             val updated = inlineMathMap.toMutableMap()
             val uncached = LinkedHashMap<String, Pair<String, Boolean>>()
             var changed = false
             for ((latex, isDisplay) in complexFormulas) {
-                val key = KaTeXRenderEngine.cacheKey(latex, isDisplay, mathFontSizeSp, colors.isDark)
+                val key = KaTeXRenderEngine.cacheKey(latex, isDisplay, mathFontSizeDp, colors.isDark)
                 if (updated.containsKey(key) || uncached.containsKey(key)) continue
                 val hit = KaTeXRenderEngine.cached(
                     latex = latex,
                     displayMode = isDisplay,
-                    fontSizeSp = mathFontSizeSp,
+                    fontSizeSp = mathFontSizeDp,
                     isDark = colors.isDark
                 )
                 if (hit != null) {
@@ -294,7 +305,7 @@ internal fun RichTextRenderer(
                             context = context,
                             latex = item.first,
                             displayMode = item.second,
-                            fontSizeSp = mathFontSizeSp,
+                            fontSizeSp = mathFontSizeDp,
                             density = density.density,
                             isDark = colors.isDark
                         )
@@ -315,7 +326,7 @@ internal fun RichTextRenderer(
     }
 
     val isStreamingTail = LocalMarkdownStreamingTail.current
-    val renderData = remember(text, colors, baseFontSize, baseFontWeight, inlineMathMap, density.fontScale, isStreamingTail) {
+    val renderData = remember(text, colors, baseFontSize, baseFontWeight, inlineMathMap, density.fontScale, mathFontSizeDp, availableWidthDp, isStreamingTail) {
         RichTextRenderCache.getOrCompute(
             rawText = text,
             colors = colors,
@@ -323,6 +334,8 @@ internal fun RichTextRenderer(
             baseFontWeight = baseFontWeight,
             inlineMathImages = inlineMathMap,
             fontScale = density.fontScale,
+            mathFontSizeDp = mathFontSizeDp,
+            maxInlineWidthDp = availableWidthDp,
             cacheResult = !isStreamingTail
         )
     }
@@ -713,8 +726,55 @@ internal fun extractAnnotatedCopyText(annotated: AnnotatedString, start: Int, en
                 append(annotated.text, cursor, safeEnd)
             }
         }
-    }.replace("\u2009", "")
+    }.replace("\u2009", "").replace("\u200B", "")
     return if (raw.isBlank()) "" else raw
+}
+
+internal data class InlineMathLayoutMetrics(
+    val placeholderWidthDp: Float,
+    val placeholderHeightDp: Float,
+    val padTopDp: Float,
+    val padBottomDp: Float
+)
+
+/**
+ * Computes Compose [InlineTextContent] placeholder dimensions and asymmetric vertical padding so
+ * the rendered KaTeX math baseline aligns accurately with surrounding CJK/Latin text under
+ * [PlaceholderVerticalAlign.TextCenter], tall formulas keep comfortable line breathing room,
+ * and indivisible wide chunks never clip past the viewport edge.
+ */
+internal fun computeInlineMathLayout(
+    widthDp: Float,
+    heightDp: Float,
+    baselineFromBottomDp: Float,
+    bodyFontSizeDp: Float,
+    maxWidthDp: Float?
+): InlineMathLayoutMetrics {
+    val safeW = widthDp.coerceAtLeast(1f)
+    val safeH = heightDp.coerceAtLeast(1f)
+    val safeBase = baselineFromBottomDp.coerceIn(0f, safeH)
+    val scale = if (maxWidthDp != null && maxWidthDp > 24f && safeW > maxWidthDp) {
+        (maxWidthDp / safeW).coerceIn(0.35f, 1f)
+    } else {
+        1f
+    }
+    val scaledW = safeW * scale
+    val scaledH = safeH * scale
+    val descent = safeBase * scale
+    val ascent = (scaledH - descent).coerceAtLeast(0f)
+    val textMidAboveBaseline = bodyFontSizeDp * 0.32f
+    val rawDelta = 2f * textMidAboveBaseline + descent - ascent
+    val maxShift = minOf(scaledH * 0.45f, 10f)
+    val delta = rawDelta.coerceIn(-maxShift, maxShift)
+    val breathing = if (scaledH > bodyFontSizeDp * 1.35f) 1.5f else 0f
+    val padTop = (if (delta > 0f) delta else 0f) + breathing
+    val padBottom = (if (delta < 0f) -delta else 0f) + breathing
+    return InlineMathLayoutMetrics(
+        placeholderWidthDp = scaledW,
+        placeholderHeightDp = scaledH + padTop + padBottom,
+        padTopDp = padTop,
+        padBottomDp = padBottom
+    )
 }
 
 internal fun buildRichTextRenderData(
@@ -723,7 +783,9 @@ internal fun buildRichTextRenderData(
     baseFontSize: TextUnit,
     baseFontWeight: FontWeight,
     inlineMathImages: Map<String, RenderedMathFormula> = emptyMap(),
-    fontScale: Float = 1f
+    fontScale: Float = 1f,
+    mathFontSizeDp: Float = baseFontSize.value * fontScale.coerceIn(0.75f, 1.8f),
+    maxInlineWidthDp: Float? = null
 ): RichTextRenderData {
     data class ExtractedInlineMath(
         val token: String,
@@ -753,12 +815,20 @@ internal fun buildRichTextRenderData(
                     }
                 }
                 is MathSymbolProcessor.InlineMathSegment.Math -> {
-                    val trimmed = seg.latex.trim()
-                    val token = "\uE020M${extractedMath.size}\uE021"
-                    val normalizedForFallback = if (seg.isDisplay) trimmed.replace("\\\\", "\n") else trimmed
-                    val fallback = MathSymbolProcessor.cleanMathExpression(normalizedForFallback)
-                    extractedMath.add(ExtractedInlineMath(token, trimmed, seg.isDisplay, fallback))
-                    sb.append(token)
+                    val chunks = MathSymbolProcessor.inlineKaTeXChunks(seg.latex, seg.isDisplay)
+                    chunks.forEachIndexed { chunkIdx, chunk ->
+                        if (chunkIdx > 0) sb.append('\u200B')
+                        val token = "\uE020M${extractedMath.size}\uE021"
+                        extractedMath.add(
+                            ExtractedInlineMath(
+                                token = token,
+                                latex = chunk.renderLatex,
+                                isDisplay = chunk.isDisplay,
+                                fallback = chunk.fallbackText
+                            )
+                        )
+                        sb.append(token)
+                    }
                 }
             }
         }
@@ -780,7 +850,6 @@ internal fun buildRichTextRenderData(
     processed = unwrapBacktickBold(processed)
     processed = normalizeBoldSpaces(processed)
 
-    val mathFontSizeSp = baseFontSize.value * 1.04f
     val safeFontScale = fontScale.coerceAtLeast(0.5f)
     fun expandMathTokensToPlain(s: String): String {
         if (extractedMath.isEmpty() || !s.contains('\uE020')) return s
@@ -893,10 +962,10 @@ internal fun buildRichTextRenderData(
                 val idx = match.groupValues[1].toIntOrNull()
                 val item = idx?.let { extractedMath.getOrNull(it) }
                 if (item != null) {
-                    val shouldUseRich = item.isDisplay || MathSymbolProcessor.needsRichMathRendering(item.latex)
+                    val shouldUseRich = item.isDisplay || MathSymbolProcessor.shouldRenderInlineKaTeX(item.latex)
                     val formula = if (shouldUseRich) {
-                        val key = KaTeXRenderEngine.cacheKey(item.latex, item.isDisplay, mathFontSizeSp, colors.isDark)
-                        inlineMathImages[key] ?: KaTeXRenderEngine.cached(item.latex, item.isDisplay, mathFontSizeSp, colors.isDark)
+                        val key = KaTeXRenderEngine.cacheKey(item.latex, item.isDisplay, mathFontSizeDp, colors.isDark)
+                        inlineMathImages[key] ?: KaTeXRenderEngine.cached(item.latex, item.isDisplay, mathFontSizeDp, colors.isDark)
                     } else {
                         null
                     }
@@ -905,20 +974,34 @@ internal fun buildRichTextRenderData(
                         appendInlineContent(id = inlineId, alternateText = item.fallback.ifEmpty { " " })
                         lastEmittedChar = item.fallback.lastOrNull() ?: ' '
                         val tintFilter = if (formula.isMonochrome) ColorFilter.tint(colors.textPrimary) else null
+                        val layout = computeInlineMathLayout(
+                            widthDp = formula.widthDp,
+                            heightDp = formula.heightDp,
+                            baselineFromBottomDp = formula.baselineFromBottomDp,
+                            bodyFontSizeDp = mathFontSizeDp,
+                            maxWidthDp = maxInlineWidthDp
+                        )
                         inlineContentMap[inlineId] = InlineTextContent(
                             placeholder = Placeholder(
-                                width = (formula.widthDp / safeFontScale).sp,
-                                height = (formula.heightDp / safeFontScale).sp,
+                                width = (layout.placeholderWidthDp / safeFontScale).sp,
+                                height = (layout.placeholderHeightDp / safeFontScale).sp,
                                 placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
                             )
                         ) {
-                            Image(
-                                bitmap = formula.imageBitmap,
-                                contentDescription = item.fallback,
-                                contentScale = ContentScale.Fit,
-                                colorFilter = tintFilter,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = layout.padTopDp.dp, bottom = layout.padBottomDp.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    bitmap = formula.imageBitmap,
+                                    contentDescription = item.fallback,
+                                    contentScale = ContentScale.Fit,
+                                    colorFilter = tintFilter,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     } else {
                         appendPlainRun(item.fallback, isBold, isItalic, isStrike, isHighlight)

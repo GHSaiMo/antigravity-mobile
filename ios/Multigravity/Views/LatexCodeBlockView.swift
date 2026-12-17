@@ -61,7 +61,7 @@ public struct LatexCodeBlockView: View {
     }
 
     private var fontSize: CGFloat {
-        16.5 * bodyScale
+        15.5 * bodyScale
     }
 
     private var effectiveIsDark: Bool {

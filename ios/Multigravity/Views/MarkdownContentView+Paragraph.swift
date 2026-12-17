@@ -11,6 +11,7 @@ struct MathAwareInlineTextView: View {
     let isStreaming: Bool
 
     @Environment(\.isShareExport) private var isShareExport
+    @Environment(\.markdownAvailableWidth) private var markdownAvailableWidth
     @State private var inlineMathImages: [String: RenderedMathFormula] = [:]
 
     init(text: String, size: CGFloat = 15, weight: Font.Weight = .regular, colorScheme: ColorScheme, isStreaming: Bool = false) {
@@ -55,7 +56,7 @@ struct MathAwareInlineTextView: View {
             )
         } else {
             let isDark = (colorScheme == .dark)
-            let mathFontSize = size * 1.04
+            let mathFontSize = size
             let taskKey = "\(text)|\(mathFontSize)|\(isDark)|\(isStreaming)"
             renderStyledText(
                 MarkdownContentView.renderRichText(
@@ -65,7 +66,8 @@ struct MathAwareInlineTextView: View {
                     colorScheme: colorScheme,
                     inlineMathImages: inlineMathImages,
                     isStreaming: isStreaming,
-                    enableInlineCopyLinks: !isShareExport
+                    enableInlineCopyLinks: !isShareExport,
+                    maxInlineWidth: markdownAvailableWidth
                 )
             )
             .task(id: taskKey) {

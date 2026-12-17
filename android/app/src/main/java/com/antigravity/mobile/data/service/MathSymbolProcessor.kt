@@ -1365,6 +1365,291 @@ object MathSymbolProcessor {
         return latex.contains("\\color") || latex.contains("\\textcolor") || latex.contains("\\colorbox") || latex.contains("\\fcolorbox")
     }
 
+    /**
+     * A single KaTeX-renderable chunk of an inline or display formula.
+     * Long inline formulas are split at safe top-level binary/relation/comma boundaries so narrow
+     * mobile viewports wrap naturally instead of clipping off the right edge.
+     */
+    data class InlineMathChunk(
+        val renderLatex: String,
+        val fallbackText: String,
+        val isDisplay: Boolean
+    )
+
+    /**
+     * All valid inline math segments extracted by [splitInlineMathPreservingCodeSpans] (which
+     * already filters out currency, shell variables, and code spans) should render through KaTeX
+     * for uniform Computer Modern typography; KaTeX syntax failures fall back cleanly to Unicode.
+     */
+    fun shouldRenderInlineKaTeX(latex: String): Boolean {
+        return latex.trim().isNotEmpty()
+    }
+
+    private val breakableBinRelCommands = setOf(
+        "pm", "mp", "times", "cdot", "oplus", "otimes", "cup", "cap",
+        "le", "leq", "leqslant", "ge", "geq", "geqslant", "ne", "neq",
+        "approx", "equiv", "sim", "simeq", "cong", "propto", "triangleq", "coloneqq",
+        "to", "rightarrow", "Rightarrow", "leftrightarrow", "Leftrightarrow",
+        "implies", "iff", "mapsto", "in", "notin", "subset", "subseteq", "supset", "supseteq",
+        "land", "lor", "wedge", "vee",
+        "longrightarrow", "Longrightarrow", "longleftrightarrow", "Longleftrightarrow"
+    )
+
+    private val nonSplittableTopLevelCommands = setOf(
+        "over", "choose", "atop",
+        "displaystyle", "textstyle", "scriptstyle", "scriptscriptstyle",
+        "bf", "it", "rm", "sf", "tt", "cal", "Bbb", "frak", "boldmath",
+        "color", "textcolor", "colorbox", "fcolorbox"
+    )
+
+    /**
+     * Splits a long inline LaTeX expression at safe depth-0 binary operators, relations, or commas
+     * (never inside `{...}`, `(...)`, `[...]`, `\{...\}`, `\left...\right`, or `\begin...\end`).
+     * Non-final chunks ending in a binary/relation operator receive a trailing empty group `{}`
+     * for KaTeX rendering so TeX preserves natural binary/relation spacing on both sides.
+     */
+    fun splitBreakableInlineLatex(
+        latex: String,
+        minTotalLen: Int = 22,
+        minChunkLen: Int = 10,
+        minTailLen: Int = 5
+    ): List<InlineMathChunk> {
+        val trimmed = latex.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        fun singleChunk() = listOf(
+            InlineMathChunk(
+                renderLatex = trimmed,
+                fallbackText = cleanMathExpression(trimmed),
+                isDisplay = false
+            )
+        )
+        if (trimmed.length < minTotalLen || hasExplicitColor(trimmed)) {
+            return singleChunk()
+        }
+
+        // Token kind before current position:
+        // 0 = start/open/op/punct (next +/- is unary), 1 = operand (next +/- is binary)
+        var prevWasOperand = false
+        var braceDepth = 0
+        var escapedBraceDepth = 0
+        var parenDepth = 0
+        var bracketDepth = 0
+        var leftRightDepth = 0
+        var envDepth = 0
+
+        data class BreakCandidate(val endIdx: Int, val needsEmptyGroup: Boolean)
+        val candidates = ArrayList<BreakCandidate>()
+
+        val n = trimmed.length
+        var i = 0
+        fun atTopLevel(): Boolean =
+            braceDepth == 0 && escapedBraceDepth == 0 && parenDepth == 0 &&
+                bracketDepth == 0 && leftRightDepth == 0 && envDepth == 0
+
+        fun consumeLeftRightDelim(startIdx: Int): Int {
+            var j = startIdx
+            while (j < n && trimmed[j].isWhitespace()) j++
+            if (j >= n) return j
+            if (trimmed[j] == '\\') {
+                if (j + 1 >= n) return n
+                val next = trimmed[j + 1]
+                if (next.isLetter()) {
+                    var k = j + 2
+                    while (k < n && trimmed[k].isLetter()) k++
+                    return k
+                }
+                return j + 2
+            }
+            return j + 1
+        }
+
+        while (i < n) {
+            val ch = trimmed[i]
+            if (ch.isWhitespace()) {
+                i++
+                continue
+            }
+            if (ch == '\\') {
+                if (i + 1 >= n) break
+                val next = trimmed[i + 1]
+                if (!next.isLetter()) {
+                    when (next) {
+                        '{' -> {
+                            escapedBraceDepth++
+                            prevWasOperand = false
+                        }
+                        '}' -> {
+                            escapedBraceDepth--
+                            if (escapedBraceDepth < 0) return singleChunk()
+                            prevWasOperand = true
+                        }
+                        else -> {
+                            // Spacing commands like \, \; \: \! or escaped punctuation
+                            prevWasOperand = (next != ',' && next != ';' && next != ':')
+                        }
+                    }
+                    i += 2
+                    continue
+                }
+                var k = i + 2
+                while (k < n && trimmed[k].isLetter()) k++
+                val cmd = trimmed.substring(i + 1, k)
+                when (cmd) {
+                    "left" -> {
+                        leftRightDepth++
+                        i = consumeLeftRightDelim(k)
+                        prevWasOperand = false
+                        continue
+                    }
+                    "right" -> {
+                        leftRightDepth--
+                        if (leftRightDepth < 0) return singleChunk()
+                        i = consumeLeftRightDelim(k)
+                        prevWasOperand = true
+                        continue
+                    }
+                    "begin" -> {
+                        envDepth++
+                        prevWasOperand = false
+                        i = k
+                        continue
+                    }
+                    "end" -> {
+                        envDepth--
+                        if (envDepth < 0) return singleChunk()
+                        prevWasOperand = true
+                        i = k
+                        continue
+                    }
+                }
+                if (atTopLevel() && cmd in nonSplittableTopLevelCommands) {
+                    return singleChunk()
+                }
+                if (atTopLevel() && cmd in breakableBinRelCommands && prevWasOperand) {
+                    var afterWs = k
+                    while (afterWs < n && trimmed[afterWs].isWhitespace()) afterWs++
+                    val hasScript = afterWs < n && (trimmed[afterWs] == '_' || trimmed[afterWs] == '^')
+                    if (!hasScript) {
+                        candidates.add(BreakCandidate(k, needsEmptyGroup = true))
+                    }
+                    prevWasOperand = false
+                } else {
+                    prevWasOperand = true
+                }
+                i = k
+                continue
+            }
+
+            when (ch) {
+                '{' -> {
+                    braceDepth++
+                    prevWasOperand = false
+                }
+                '}' -> {
+                    braceDepth--
+                    if (braceDepth < 0) return singleChunk()
+                    prevWasOperand = true
+                }
+                '(' -> {
+                    parenDepth++
+                    prevWasOperand = false
+                }
+                ')' -> {
+                    parenDepth--
+                    if (parenDepth < 0) return singleChunk()
+                    prevWasOperand = true
+                }
+                '[' -> {
+                    bracketDepth++
+                    prevWasOperand = false
+                }
+                ']' -> {
+                    bracketDepth--
+                    if (bracketDepth < 0) return singleChunk()
+                    prevWasOperand = true
+                }
+                '+', '-' -> {
+                    if (atTopLevel() && prevWasOperand) {
+                        candidates.add(BreakCandidate(i + 1, needsEmptyGroup = true))
+                    }
+                    prevWasOperand = false
+                }
+                '=', '<', '>' -> {
+                    if (atTopLevel() && prevWasOperand) {
+                        // Keep compound ASCII relations like <=, >=, == intact
+                        val nextCh = if (i + 1 < n) trimmed[i + 1] else '\u0000'
+                        if (nextCh != '=' && nextCh != '<' && nextCh != '>') {
+                            candidates.add(BreakCandidate(i + 1, needsEmptyGroup = true))
+                        }
+                    }
+                    prevWasOperand = false
+                }
+                ',', ';' -> {
+                    if (atTopLevel() && prevWasOperand) {
+                        candidates.add(BreakCandidate(i + 1, needsEmptyGroup = false))
+                    }
+                    prevWasOperand = false
+                }
+                ':' -> {
+                    // Keep ':=' together so the break lands after '='
+                    val nextCh = if (i + 1 < n) trimmed[i + 1] else '\u0000'
+                    prevWasOperand = (nextCh == '=')
+                }
+                else -> {
+                    prevWasOperand = true
+                }
+            }
+            i++
+        }
+
+        if (!atTopLevel() || candidates.isEmpty()) {
+            return singleChunk()
+        }
+
+        val chunks = ArrayList<InlineMathChunk>()
+        var chunkStart = 0
+        for (cand in candidates) {
+            if (cand.endIdx <= chunkStart) continue
+            val rawSlice = trimmed.substring(chunkStart, cand.endIdx).trim()
+            val remaining = trimmed.substring(cand.endIdx).trim()
+            if (rawSlice.length >= minChunkLen && remaining.length >= minTailLen) {
+                val renderLatex = if (cand.needsEmptyGroup) "$rawSlice {}" else rawSlice
+                val fb = cleanMathExpression(rawSlice).let { if (it.isEmpty()) "" else "$it " }
+                chunks.add(InlineMathChunk(renderLatex = renderLatex, fallbackText = fb, isDisplay = false))
+                chunkStart = cand.endIdx
+            }
+        }
+        if (chunks.isEmpty()) {
+            return singleChunk()
+        }
+        val tail = trimmed.substring(chunkStart).trim()
+        if (tail.isNotEmpty()) {
+            chunks.add(
+                InlineMathChunk(
+                    renderLatex = tail,
+                    fallbackText = cleanMathExpression(tail),
+                    isDisplay = false
+                )
+            )
+        }
+        return if (chunks.size <= 1) singleChunk() else chunks
+    }
+
+    fun inlineKaTeXChunks(latex: String, isDisplay: Boolean): List<InlineMathChunk> {
+        val trimmed = latex.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        if (isDisplay) {
+            return listOf(
+                InlineMathChunk(
+                    renderLatex = trimmed,
+                    fallbackText = cleanMathExpression(trimmed.replace("\\\\", "\n")),
+                    isDisplay = true
+                )
+            )
+        }
+        return splitBreakableInlineLatex(trimmed)
+    }
+
     fun complexInlineFormulas(text: String): List<Pair<String, Boolean>> {
         if (!text.contains('$') && !text.contains("\\(") && !text.contains("\\[")) return emptyList()
         val segments = splitInlineMathPreservingCodeSpans(text)
@@ -1374,10 +1659,12 @@ object MathSymbolProcessor {
             if (seg is InlineMathSegment.Math) {
                 val trimmed = seg.latex.trim()
                 if (trimmed.isEmpty()) continue
-                if (seg.isDisplay || needsRichMathRendering(trimmed)) {
-                    val key = "${if (seg.isDisplay) "D" else "I"}:$trimmed"
-                    if (seen.add(key)) {
-                        result.add(trimmed to seg.isDisplay)
+                if (seg.isDisplay || shouldRenderInlineKaTeX(trimmed)) {
+                    for (chunk in inlineKaTeXChunks(trimmed, seg.isDisplay)) {
+                        val key = "${if (chunk.isDisplay) "D" else "I"}:${chunk.renderLatex}"
+                        if (seen.add(key)) {
+                            result.add(chunk.renderLatex to chunk.isDisplay)
+                        }
                     }
                 }
             }

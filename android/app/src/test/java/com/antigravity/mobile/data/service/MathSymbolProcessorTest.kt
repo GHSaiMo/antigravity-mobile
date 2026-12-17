@@ -303,4 +303,53 @@ class MathSymbolProcessorTest {
         val closedCode = closed.single() as MarkdownBlock.CodeBlock
         assertTrue("Closed fence must have isClosed=true", closedCode.isClosed)
     }
+
+    @Test
+    fun `simple inline formulas route uniformly to KaTeX while currency and shell vars stay excluded`() {
+        val text = "对于任意 \$i=1,2,\\dots,n\$，若 \$a_{ij} \\ge 0\$、\$b_j > 0\$，同时满足 \$x_1 + x_2 = c\$，预算 \$10 到 \$20 且 \$HOME/bin 不变。"
+        val formulas = MathSymbolProcessor.complexInlineFormulas(text)
+        assertEquals(
+            listOf(
+                "i=1,2,\\dots,n" to false,
+                "a_{ij} \\ge 0" to false,
+                "b_j > 0" to false,
+                "x_1 + x_2 = c" to false
+            ),
+            formulas
+        )
+    }
+
+    @Test
+    fun `splitBreakableInlineLatex wraps long inline formulas at top-level operators without breaking groups`() {
+        val taylor = "f(x) = f(x_0) + f'(x_0)(x - x_0) + \\frac{f''(x_0)}{2!}(x - x_0)^2 + \\cdots + \\frac{f^{(n)}(x_0)}{n!}(x - x_0)^n + R_n(x)"
+        val chunks = MathSymbolProcessor.splitBreakableInlineLatex(taylor)
+        assertTrue("Long Taylor expansion must split into multiple breakable chunks: $chunks", chunks.size >= 4)
+
+        // None of the chunks may have unbalanced parentheses or braces (e.g. must never split inside `(x - x_0)` or `\frac{...}{...}`).
+        for (chunk in chunks) {
+            assertEquals("Unbalanced parens in chunk: ${chunk.renderLatex}", chunk.renderLatex.count { it == '(' }, chunk.renderLatex.count { it == ')' })
+            assertEquals("Unbalanced braces in chunk: ${chunk.renderLatex}", chunk.renderLatex.count { it == '{' }, chunk.renderLatex.count { it == '}' })
+        }
+        // Non-final binary-op chunks must include trailing `{}` for proper TeX binary spacing.
+        assertTrue(chunks.first().renderLatex.endsWith("+ {}"))
+        assertFalse(chunks.last().renderLatex.endsWith("{}"))
+        assertTrue(chunks.last().renderLatex.contains("R_n(x)"))
+
+        // Short formulas and near-tail operators must stay atomic (no orphan `= 0`).
+        assertEquals(1, MathSymbolProcessor.splitBreakableInlineLatex("a_{ij} \\ge 0").size)
+        assertEquals(1, MathSymbolProcessor.splitBreakableInlineLatex("\\lambda_i g_i(x^*) = 0").size)
+
+        // Operators inside \left...\right or \begin{...}...\end{...} must never be split.
+        val leftRight = "\\left(a_1 + a_2 + a_3 + a_4 + a_5\\right)"
+        assertEquals(1, MathSymbolProcessor.splitBreakableInlineLatex(leftRight).size)
+
+        val envExpr = "\\begin{pmatrix} a + b & c + d \\\\ e + f & g + h \\end{pmatrix}"
+        assertEquals(1, MathSymbolProcessor.splitBreakableInlineLatex(envExpr).size)
+
+        // Top-level state-switch (\color / \over) safely bails out to a single chunk.
+        val colored = "\\color{red} a_1 + a_2 + a_3 + a_4 + a_5 + a_6"
+        assertEquals(1, MathSymbolProcessor.splitBreakableInlineLatex(colored).size)
+        val infixOver = "a_1 + a_2 + a_3 \\over b_1 + b_2 + b_3"
+        assertEquals(1, MathSymbolProcessor.splitBreakableInlineLatex(infixOver).size)
+    }
 }

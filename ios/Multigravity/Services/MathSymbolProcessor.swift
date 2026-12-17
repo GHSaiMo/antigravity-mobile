@@ -1651,8 +1651,252 @@ public enum MathSymbolProcessor: Sendable {
     public static func hasExplicitColor(_ latex: String) -> Bool {
         latex.contains(#"\color"#) || latex.contains(#"\textcolor"#) || latex.contains(#"\colorbox"#) || latex.contains(#"\fcolorbox"#)
     }
-    
-    /// Quick check whether a raw Markdown string contains any inline math requiring KaTeX rendering.
+
+    /// A single KaTeX-renderable chunk of an inline or display formula.
+    /// Long inline formulas are split at safe top-level binary/relation/comma boundaries so narrow
+    /// mobile viewports wrap naturally instead of clipping off the right edge.
+    public struct InlineMathChunk: Equatable {
+        public let renderLatex: String
+        public let fallbackText: String
+        public let isDisplay: Bool
+    }
+
+    /// All valid inline math segments extracted by `splitInlineMathPreservingCodeSpans` (which
+    /// already filters out currency, shell variables, and code spans) should render through KaTeX
+    /// for uniform Computer Modern typography; syntax errors fall back cleanly to Unicode.
+    public static func shouldRenderInlineKaTeX(_ latex: String) -> Bool {
+        !latex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private static let breakableBinRelCommands: Set<String> = [
+        "pm", "mp", "times", "cdot", "oplus", "otimes", "cup", "cap",
+        "le", "leq", "leqslant", "ge", "geq", "geqslant", "ne", "neq",
+        "approx", "equiv", "sim", "simeq", "cong", "propto", "triangleq", "coloneqq",
+        "to", "rightarrow", "Rightarrow", "leftrightarrow", "Leftrightarrow",
+        "implies", "iff", "mapsto", "in", "notin", "subset", "subseteq", "supset", "supseteq",
+        "land", "lor", "wedge", "vee",
+        "longrightarrow", "Longrightarrow", "longleftrightarrow", "Longleftrightarrow"
+    ]
+
+    private static let nonSplittableTopLevelCommands: Set<String> = [
+        "over", "choose", "atop",
+        "displaystyle", "textstyle", "scriptstyle", "scriptscriptstyle",
+        "bf", "it", "rm", "sf", "tt", "cal", "Bbb", "frak", "boldmath",
+        "color", "textcolor", "colorbox", "fcolorbox"
+    ]
+
+    /// Splits a long inline LaTeX expression at safe depth-0 binary operators, relations, or commas
+    /// (never inside `{...}`, `(...)`, `[...]`, `\{...\}`, `\left...\right`, or `\begin...\end`).
+    /// Non-final chunks ending in a binary/relation operator receive a trailing empty group `{}`
+    /// for KaTeX rendering so TeX preserves natural binary/relation spacing on both sides.
+    public static func splitBreakableInlineLatex(
+        _ latex: String,
+        minTotalLen: Int = 22,
+        minChunkLen: Int = 10,
+        minTailLen: Int = 5
+    ) -> [InlineMathChunk] {
+        let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        func singleChunk() -> [InlineMathChunk] {
+            [InlineMathChunk(renderLatex: trimmed, fallbackText: cleanMathExpression(trimmed), isDisplay: false)]
+        }
+        let chars = Array(trimmed)
+        let n = chars.count
+        if n < minTotalLen || hasExplicitColor(trimmed) {
+            return singleChunk()
+        }
+
+        var prevWasOperand = false
+        var braceDepth = 0
+        var escapedBraceDepth = 0
+        var parenDepth = 0
+        var bracketDepth = 0
+        var leftRightDepth = 0
+        var envDepth = 0
+
+        var candidates: [(endIdx: Int, needsEmptyGroup: Bool)] = []
+
+        func atTopLevel() -> Bool {
+            braceDepth == 0 && escapedBraceDepth == 0 && parenDepth == 0
+                && bracketDepth == 0 && leftRightDepth == 0 && envDepth == 0
+        }
+
+        func consumeLeftRightDelim(from startIdx: Int) -> Int {
+            var j = startIdx
+            while j < n && chars[j].isWhitespace { j += 1 }
+            guard j < n else { return j }
+            if chars[j] == "\\" {
+                guard j + 1 < n else { return n }
+                if chars[j + 1].isLetter {
+                    var k = j + 2
+                    while k < n && chars[k].isLetter { k += 1 }
+                    return k
+                }
+                return j + 2
+            }
+            return j + 1
+        }
+
+        var i = 0
+        while i < n {
+            let ch = chars[i]
+            if ch.isWhitespace {
+                i += 1
+                continue
+            }
+            if ch == "\\" {
+                guard i + 1 < n else { break }
+                let next = chars[i + 1]
+                if !next.isLetter {
+                    switch next {
+                    case "{":
+                        escapedBraceDepth += 1
+                        prevWasOperand = false
+                    case "}":
+                        escapedBraceDepth -= 1
+                        if escapedBraceDepth < 0 { return singleChunk() }
+                        prevWasOperand = true
+                    default:
+                        prevWasOperand = (next != "," && next != ";" && next != ":")
+                    }
+                    i += 2
+                    continue
+                }
+                var k = i + 2
+                while k < n && chars[k].isLetter { k += 1 }
+                let cmd = String(chars[(i + 1)..<k])
+                switch cmd {
+                case "left":
+                    leftRightDepth += 1
+                    i = consumeLeftRightDelim(from: k)
+                    prevWasOperand = false
+                    continue
+                case "right":
+                    leftRightDepth -= 1
+                    if leftRightDepth < 0 { return singleChunk() }
+                    i = consumeLeftRightDelim(from: k)
+                    prevWasOperand = true
+                    continue
+                case "begin":
+                    envDepth += 1
+                    prevWasOperand = false
+                    i = k
+                    continue
+                case "end":
+                    envDepth -= 1
+                    if envDepth < 0 { return singleChunk() }
+                    prevWasOperand = true
+                    i = k
+                    continue
+                default:
+                    break
+                }
+                if atTopLevel() && nonSplittableTopLevelCommands.contains(cmd) {
+                    return singleChunk()
+                }
+                if atTopLevel() && breakableBinRelCommands.contains(cmd) && prevWasOperand {
+                    var afterWs = k
+                    while afterWs < n && chars[afterWs].isWhitespace { afterWs += 1 }
+                    let hasScript = afterWs < n && (chars[afterWs] == "_" || chars[afterWs] == "^")
+                    if !hasScript {
+                        candidates.append((endIdx: k, needsEmptyGroup: true))
+                    }
+                    prevWasOperand = false
+                } else {
+                    prevWasOperand = true
+                }
+                i = k
+                continue
+            }
+
+            switch ch {
+            case "{":
+                braceDepth += 1
+                prevWasOperand = false
+            case "}":
+                braceDepth -= 1
+                if braceDepth < 0 { return singleChunk() }
+                prevWasOperand = true
+            case "(":
+                parenDepth += 1
+                prevWasOperand = false
+            case ")":
+                parenDepth -= 1
+                if parenDepth < 0 { return singleChunk() }
+                prevWasOperand = true
+            case "[":
+                bracketDepth += 1
+                prevWasOperand = false
+            case "]":
+                bracketDepth -= 1
+                if bracketDepth < 0 { return singleChunk() }
+                prevWasOperand = true
+            case "+", "-":
+                if atTopLevel() && prevWasOperand {
+                    candidates.append((endIdx: i + 1, needsEmptyGroup: true))
+                }
+                prevWasOperand = false
+            case "=", "<", ">":
+                if atTopLevel() && prevWasOperand {
+                    let nextCh: Character? = (i + 1 < n) ? chars[i + 1] : nil
+                    if nextCh != "=" && nextCh != "<" && nextCh != ">" {
+                        candidates.append((endIdx: i + 1, needsEmptyGroup: true))
+                    }
+                }
+                prevWasOperand = false
+            case ",", ";":
+                if atTopLevel() && prevWasOperand {
+                    candidates.append((endIdx: i + 1, needsEmptyGroup: false))
+                }
+                prevWasOperand = false
+            case ":":
+                let nextCh: Character? = (i + 1 < n) ? chars[i + 1] : nil
+                prevWasOperand = (nextCh == "=")
+            default:
+                prevWasOperand = true
+            }
+            i += 1
+        }
+
+        if !atTopLevel() || candidates.isEmpty {
+            return singleChunk()
+        }
+
+        var chunks: [InlineMathChunk] = []
+        var chunkStart = 0
+        for cand in candidates {
+            guard cand.endIdx > chunkStart else { continue }
+            let rawSlice = String(chars[chunkStart..<cand.endIdx]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let remaining = String(chars[cand.endIdx..<n]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if rawSlice.count >= minChunkLen && remaining.count >= minTailLen {
+                let renderLatex = cand.needsEmptyGroup ? "\(rawSlice) {}" : rawSlice
+                let cleaned = cleanMathExpression(rawSlice)
+                let fb = cleaned.isEmpty ? "" : "\(cleaned) "
+                chunks.append(InlineMathChunk(renderLatex: renderLatex, fallbackText: fb, isDisplay: false))
+                chunkStart = cand.endIdx
+            }
+        }
+        if chunks.isEmpty {
+            return singleChunk()
+        }
+        let tail = String(chars[chunkStart..<n]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tail.isEmpty {
+            chunks.append(InlineMathChunk(renderLatex: tail, fallbackText: cleanMathExpression(tail), isDisplay: false))
+        }
+        return chunks.count <= 1 ? singleChunk() : chunks
+    }
+
+    public static func inlineKaTeXChunks(_ latex: String, isDisplay: Bool) -> [InlineMathChunk] {
+        let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        if isDisplay {
+            let normalized = trimmed.replacingOccurrences(of: #"\\\\"#, with: "\n")
+            return [InlineMathChunk(renderLatex: trimmed, fallbackText: cleanMathExpression(normalized), isDisplay: true)]
+        }
+        return splitBreakableInlineLatex(trimmed)
+    }
+
+    /// Quick check returning all inline KaTeX formula chunks to prefetch/render for a Markdown string.
     public static func complexInlineFormulas(in text: String) -> [(latex: String, isDisplay: Bool)] {
         guard text.contains("$") || text.contains(#"\("#) || text.contains(#"\["#) else { return [] }
         let segments = splitInlineMathPreservingCodeSpans(in: text)
@@ -1662,10 +1906,12 @@ public enum MathSymbolProcessor: Sendable {
             if case .math(let latex, let isDisplay) = seg {
                 let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { continue }
-                if isDisplay || needsRichMathRendering(trimmed) {
-                    let key = "\(isDisplay ? "D" : "I"):\(trimmed)"
-                    if seen.insert(key).inserted {
-                        result.append((trimmed, isDisplay))
+                if isDisplay || shouldRenderInlineKaTeX(trimmed) {
+                    for chunk in inlineKaTeXChunks(trimmed, isDisplay: isDisplay) {
+                        let key = "\(chunk.isDisplay ? "D" : "I"):\(chunk.renderLatex)"
+                        if seen.insert(key).inserted {
+                            result.append((chunk.renderLatex, chunk.isDisplay))
+                        }
                     }
                 }
             }

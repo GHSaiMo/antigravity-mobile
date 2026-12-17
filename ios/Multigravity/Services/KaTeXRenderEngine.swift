@@ -13,6 +13,32 @@ public struct RenderedMathFormula: @unchecked Sendable {
     public let baselineFromBottom: CGFloat
     /// True when the formula carries no explicit `\color` directive and can be tinted with `.template`.
     public let isMonochrome: Bool
+
+    /// Returns a proportionally downscaled formula when an indivisible inline chunk still exceeds
+    /// the available paragraph width so narrow screens never clip the right edge.
+    public func fitted(maxWidth: CGFloat?) -> RenderedMathFormula {
+        guard let maxWidth, maxWidth > 24, width > maxWidth, width > 0 else {
+            return self
+        }
+        let scale = max(0.35, min(1.0, maxWidth / width))
+        let newW = width * scale
+        let newH = height * scale
+        let newBase = baselineFromBottom * scale
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = max(1.0, image.scale)
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: newW, height: newH), format: format)
+        let scaled = renderer.image { _ in
+            image.draw(in: CGRect(x: 0, y: 0, width: newW, height: newH))
+        }.withRenderingMode(image.renderingMode)
+        return RenderedMathFormula(
+            image: scaled,
+            width: newW,
+            height: newH,
+            baselineFromBottom: newBase,
+            isMonochrome: isMonochrome
+        )
+    }
 }
 
 private final class RenderedMathCacheEntry: NSObject {
@@ -28,13 +54,14 @@ private final class RenderedMathCacheEntry: NSObject {
 /// cache hits decode synchronously on the first frame after app relaunch or memory pressure.
 private final class KaTeXDiskCache: @unchecked Sendable {
     private static let magic: [UInt8] = [0x4D, 0x47, 0x59, 0x4B] // "MGYK"
-    private static let formatVersion: UInt8 = 1
+    private static let formatVersion: UInt8 = 2
     private static let headerSize = 24
     private static let maxDiskBytes: Int64 = 32 * 1024 * 1024 // 32 MB ceiling
     private static let maxDiskFiles = 900
     private static let pruneInterval = 32
 
     private let directoryURL: URL?
+    private let legacyV1URL: URL?
     private let ioQueue = DispatchQueue(label: "com.multigravity.katex.diskcache", qos: .utility)
     private let indexLock = NSLock()
     private var knownHashes: Set<String> = []
@@ -44,15 +71,19 @@ private final class KaTeXDiskCache: @unchecked Sendable {
     init() {
         let fm = FileManager.default
         if let cachesDir = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
-            let dir = cachesDir
-                .appendingPathComponent("KaTeXFormulaCache", isDirectory: true)
-                .appendingPathComponent("v1", isDirectory: true)
+            let root = cachesDir.appendingPathComponent("KaTeXFormulaCache", isDirectory: true)
+            let dir = root.appendingPathComponent("v2", isDirectory: true)
             self.directoryURL = dir
+            self.legacyV1URL = root.appendingPathComponent("v1", isDirectory: true)
             ioQueue.async { [weak self] in
+                if let old = self?.legacyV1URL, FileManager.default.fileExists(atPath: old.path) {
+                    try? FileManager.default.removeItem(at: old)
+                }
                 self?.loadIndexAndPruneIfNeeded()
             }
         } else {
             self.directoryURL = nil
+            self.legacyV1URL = nil
             self.indexLoaded = true
         }
     }
@@ -303,7 +334,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
     private static let defaultStageSize = CGSize(width: 1200, height: 480)
     private static let idleTeardownNanoseconds: UInt64 = 45_000_000_000 // 45s foreground keep-alive
     private static let batchCoalesceNanoseconds: UInt64 = 6_000_000 // 6ms micro-batch window
-    private static let maxBatchJobs = 8
+    private static let maxBatchJobs = 16
 
     private var webView: WKWebView?
     private var hostContainer: UIView?
@@ -1187,8 +1218,13 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
           color: #000000;
           white-space: nowrap;
         }
+        #stage .katex,
+        .batch-row .katex {
+          font-size: 1.04em !important;
+          line-height: 1.18 !important;
+        }
         #stage.display-mode {
-          padding: 3px 5px;
+          padding: 3px 4px;
         }
         #stage .katex-display,
         .batch-row .katex-display {
@@ -1229,7 +1265,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
           white-space: nowrap;
         }
         .batch-row.display-mode {
-          padding: 3px 5px;
+          padding: 3px 4px;
         }
       </style>
       <script src="katex.min.js"></script>
@@ -1325,7 +1361,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
           const probeRect = probe.getBoundingClientRect();
           const left = Math.max(0, Math.floor(Math.min(stageRect.left, formulaRect.left, htmlRect.left)));
           const top = Math.max(0, Math.floor(Math.min(stageRect.top, formulaRect.top, htmlRect.top)));
-          const right = Math.ceil(Math.max(stageRect.right, formulaRect.right, htmlRect.right) + 4);
+          const right = Math.ceil(Math.max(stageRect.right, formulaRect.right, htmlRect.right) + 2);
           const bottom = Math.ceil(Math.max(stageRect.bottom, formulaRect.bottom, htmlRect.bottom) + 2);
           const w = Math.max(1, right - left);
           const h = Math.max(1, bottom - top);
@@ -1411,7 +1447,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             var probeRect = n.probe.getBoundingClientRect();
             var left = Math.max(0, Math.floor(Math.min(rowRect.left, formulaRect.left, htmlRect.left)));
             var top = Math.max(0, Math.floor(Math.min(rowRect.top, formulaRect.top, htmlRect.top)));
-            var right = Math.ceil(Math.max(rowRect.right, formulaRect.right, htmlRect.right) + 4);
+            var right = Math.ceil(Math.max(rowRect.right, formulaRect.right, htmlRect.right) + 2);
             var bottom = Math.ceil(Math.max(rowRect.bottom, formulaRect.bottom, htmlRect.bottom) + 2);
             var w = Math.max(1, right - left);
             var h = Math.max(1, bottom - top);

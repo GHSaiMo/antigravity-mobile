@@ -11,7 +11,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -128,9 +130,22 @@ fun MarkdownContentView(
         }
     }
 
+    val densityPx = LocalDensity.current.density
+    var measuredWidthDp by remember { mutableStateOf<Float?>(null) }
+
     val body: @Composable () -> Unit = {
+    CompositionLocalProvider(LocalMarkdownAvailableWidthDp provides measuredWidthDp) {
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { sz ->
+                if (sz.width > 0 && densityPx > 0f) {
+                    val dpW = sz.width / densityPx
+                    if (measuredWidthDp == null || kotlin.math.abs(measuredWidthDp!! - dpW) > 1f) {
+                        measuredWidthDp = dpW
+                    }
+                }
+            },
         verticalArrangement = Arrangement.spacedBy(blockSpacing)
     ) {
         val lastBlock = blocks.lastOrNull()
@@ -407,6 +422,7 @@ fun MarkdownContentView(
             }
             }
         }
+    }
     }
     }
 

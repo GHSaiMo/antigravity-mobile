@@ -74,12 +74,12 @@ data class RenderedMathFormula(
 /**
  * Persistent L2 disk cache for rendered KaTeX formulas.
  * Stores a 24-byte little-endian metadata header followed by lossless PNG bytes under
- * `<cacheDir>/katex_formula_cache/v1/<sha256>.mgyk`, guarded by an in-memory filename set so
+ * `<cacheDir>/katex_formula_cache/v2/<sha256>.mgyk`, guarded by an in-memory filename set so
  * cache misses perform zero filesystem I/O while hits decode synchronously on Frame 0.
  */
 private object KaTeXDiskCache {
     private val MAGIC = byteArrayOf(0x4D, 0x47, 0x59, 0x4B) // "MGYK"
-    private const val FORMAT_VERSION: Byte = 1
+    private const val FORMAT_VERSION: Byte = 2
     private const val HEADER_SIZE = 24
     private const val MAX_DISK_BYTES = 32L * 1024L * 1024L // 32 MiB ceiling
     private const val MAX_DISK_FILES = 900
@@ -87,6 +87,8 @@ private object KaTeXDiskCache {
 
     @Volatile
     private var cacheDir: File? = null
+    @Volatile
+    private var legacyV1Dir: File? = null
     @Volatile
     private var indexLoaded = false
     private val indexLoadStarted = AtomicBoolean(false)
@@ -97,10 +99,16 @@ private object KaTeXDiskCache {
     fun init(appContext: Context) {
         if (cacheDir == null) {
             val base = runCatching { appContext.cacheDir }.getOrNull() ?: return
-            cacheDir = File(File(base, "katex_formula_cache"), "v1")
+            val root = File(base, "katex_formula_cache")
+            cacheDir = File(root, "v2")
+            legacyV1Dir = File(root, "v1")
         }
         if (indexLoadStarted.compareAndSet(false, true)) {
             MultigravityApplication.appScope.launch(Dispatchers.IO) {
+                runCatching {
+                    val oldDir = legacyV1Dir
+                    if (oldDir != null && oldDir.exists()) oldDir.deleteRecursively()
+                }
                 loadIndexAndPrune()
             }
         }
@@ -290,7 +298,7 @@ object KaTeXRenderEngine {
     private const val MAX_CACHE_BYTES = 36 * 1024 * 1024 // 36 MiB bitmap budget
     private const val MIN_ENTRY_BYTES = 1024
     private const val BATCH_COALESCE_MS = 6L
-    private const val MAX_BATCH_JOBS = 16
+    private const val MAX_BATCH_JOBS = 24
 
     private data class CacheEntry(
         val formula: RenderedMathFormula?,
@@ -1842,7 +1850,7 @@ window.__renderFormula = async function(reqId, latex, displayMode, fontSizePx, t
     const formulaRect = formulaEl.getBoundingClientRect();
     const katexRect = katexEl.getBoundingClientRect();
     const probeRect = probe.getBoundingClientRect();
-    const w = Math.ceil(Math.max(stageRect.width, formulaRect.right, katexRect.right) + 4);
+    const w = Math.ceil(Math.max(stageRect.width, formulaRect.right, katexRect.right) + 2);
     const h = Math.ceil(Math.max(stageRect.height, formulaRect.bottom, katexRect.bottom) + 2);
     const baselineFromBottom = Math.max(0, h - probeRect.bottom);
     KaTeXBridge.onRendered(reqId, true, w, h, baselineFromBottom, false, '');
@@ -1922,7 +1930,7 @@ window.__renderBatch = async function(reqId, items) {
       var probeRect = n.probe.getBoundingClientRect();
       var left = Math.max(0, Math.floor(Math.min(rowRect.left, formulaRect.left, katexRect.left)));
       var top = Math.max(0, Math.floor(Math.min(rowRect.top, formulaRect.top, katexRect.top)));
-      var right = Math.ceil(Math.max(rowRect.right, formulaRect.right, katexRect.right) + 4);
+      var right = Math.ceil(Math.max(rowRect.right, formulaRect.right, katexRect.right) + 2);
       var bottom = Math.ceil(Math.max(rowRect.bottom, formulaRect.bottom, katexRect.bottom) + 2);
       var w = Math.max(1, right - left);
       var h = Math.max(1, bottom - top);
@@ -1982,8 +1990,13 @@ window.__renderBatch = async function(reqId, items) {
       color: #000000;
       white-space: nowrap;
     }
+    #stage .katex,
+    .batch-row .katex {
+      font-size: 1.04em !important;
+      line-height: 1.18 !important;
+    }
     #stage.display-mode {
-      padding: 3px 5px;
+      padding: 3px 4px;
     }
     #stage .katex-display,
     .batch-row .katex-display {
@@ -2024,7 +2037,7 @@ window.__renderBatch = async function(reqId, items) {
       white-space: nowrap;
     }
     .batch-row.display-mode {
-      padding: 3px 5px;
+      padding: 3px 4px;
     }
   </style>
   <script src="https://katex.local/katex.min.js"></script>

@@ -77,6 +77,7 @@ internal val LocalMarkdownSelectable = compositionLocalOf { true }
 internal val LocalMarkdownLongPress = compositionLocalOf<(() -> Unit)?> { null }
 internal val LocalInsideSelectionContainer = compositionLocalOf { false }
 internal val LocalMarkdownStreamingTail = compositionLocalOf { false }
+internal val LocalMarkdownAvailableWidthDp = compositionLocalOf<Float?> { null }
 
 @Composable
 internal fun HeadingBlockView(
@@ -521,6 +522,7 @@ internal fun BulletListBlockView(
     indents: List<Int> = emptyList()
 ) {
     val bodyScale = if (LocalShareExport.current) 1.0f else LocalMarkdownBodyScale.current
+    val parentAvailW = LocalMarkdownAvailableWidthDp.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEachIndexed { idx, item ->
             val level = indents.getOrElse(idx) { 0 }.coerceIn(0, 4)
@@ -530,10 +532,12 @@ internal fun BulletListBlockView(
                 1 -> "◦"
                 else -> "▪"
             }
+            val startPadDp = level * 14f * bodyScale
+            val itemAvailW = parentAvailW?.let { (it - startPadDp - 22f).coerceAtLeast(120f) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = (level * 14f * bodyScale).dp),
+                    .padding(start = startPadDp.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -547,11 +551,13 @@ internal fun BulletListBlockView(
                     )
                 }
                 Box(modifier = Modifier.weight(1f)) {
-                    ParagraphBlockView(
-                        text = parsed.content,
-                        colors = colors,
-                        onPlanClick = onPlanClick
-                    )
+                    CompositionLocalProvider(LocalMarkdownAvailableWidthDp provides itemAvailW) {
+                        ParagraphBlockView(
+                            text = parsed.content,
+                            colors = colors,
+                            onPlanClick = onPlanClick
+                        )
+                    }
                 }
             }
         }
@@ -566,6 +572,8 @@ internal fun OrderedListBlockView(
     onPlanClick: ((String, String) -> Unit)?
 ) {
     val bodyScale = if (LocalShareExport.current) 1.0f else LocalMarkdownBodyScale.current
+    val parentAvailW = LocalMarkdownAvailableWidthDp.current
+    val itemAvailW = parentAvailW?.let { (it - 28f).coerceAtLeast(120f) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEachIndexed { idx, item ->
             val parsed = parseTaskListItem(item)
@@ -586,11 +594,13 @@ internal fun OrderedListBlockView(
                     )
                 }
                 Box(modifier = Modifier.weight(1f)) {
-                    ParagraphBlockView(
-                        text = displayContent,
-                        colors = colors,
-                        onPlanClick = onPlanClick
-                    )
+                    CompositionLocalProvider(LocalMarkdownAvailableWidthDp provides itemAvailW) {
+                        ParagraphBlockView(
+                            text = displayContent,
+                            colors = colors,
+                            onPlanClick = onPlanClick
+                        )
+                    }
                 }
             }
         }

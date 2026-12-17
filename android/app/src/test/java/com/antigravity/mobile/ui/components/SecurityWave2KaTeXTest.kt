@@ -247,4 +247,48 @@ class SecurityWave2KaTeXTest {
         assertTrue("Undefined katex must report non-syntax error code", bootstrap.contains("katex_undefined"))
         assertTrue(KaTeXRenderEngine.formatDiagnosticSummary().contains("ready="))
     }
+
+    @Test
+    fun rendererHtmlAndInlineMathLayout_alignScaleAndCapWideFormulas() {
+        val html = KaTeXRenderEngine.RENDERER_HTML
+        assertTrue(
+            "KaTeX CSS must normalize default 1.21em down to match CJK/Latin body text",
+            html.contains("font-size: 1.04em !important;")
+        )
+
+        // Subscript-heavy inline formula gets positive top padding so baseline aligns with text.
+        val subLayout = computeInlineMathLayout(
+            widthDp = 48f,
+            heightDp = 18f,
+            baselineFromBottomDp = 6.5f,
+            bodyFontSizeDp = 15f,
+            maxWidthDp = 320f
+        )
+        assertEquals(48f, subLayout.placeholderWidthDp, 0.01f)
+        assertTrue("Subscript formula should add top padding to raise baseline", subLayout.padTopDp > 0f)
+        assertEquals(0f, subLayout.padBottomDp, 0.01f)
+
+        // Tall inline formula (e.g. integral/sum) receives vertical breathing room on both top and bottom.
+        val tallLayout = computeInlineMathLayout(
+            widthDp = 96f,
+            heightDp = 34f,
+            baselineFromBottomDp = 13f,
+            bodyFontSizeDp = 15f,
+            maxWidthDp = 320f
+        )
+        assertTrue("Tall formula must preserve breathing room above", tallLayout.padTopDp >= 1.5f)
+        assertTrue("Tall formula must preserve breathing room below", tallLayout.padBottomDp >= 1.5f)
+        assertEquals(34f + tallLayout.padTopDp + tallLayout.padBottomDp, tallLayout.placeholderHeightDp, 0.01f)
+
+        // Indivisible wide formula wider than available viewport must scale down instead of clipping.
+        val wideLayout = computeInlineMathLayout(
+            widthDp = 500f,
+            heightDp = 28f,
+            baselineFromBottomDp = 8f,
+            bodyFontSizeDp = 15f,
+            maxWidthDp = 250f
+        )
+        assertEquals(250f, wideLayout.placeholderWidthDp, 0.01f)
+        assertTrue("Scaled height must shrink proportionally", wideLayout.placeholderHeightDp < 24f)
+    }
 }

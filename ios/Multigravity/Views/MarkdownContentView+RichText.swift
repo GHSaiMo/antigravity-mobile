@@ -440,7 +440,8 @@ extension MarkdownContentView {
         colorScheme: ColorScheme? = nil,
         inlineMathImages: [String: RenderedMathFormula] = [:],
         isStreaming: Bool = false,
-        enableInlineCopyLinks: Bool = true
+        enableInlineCopyLinks: Bool = true,
+        maxInlineWidth: CGFloat? = nil
     ) -> Text {
         let hasInlineMathDelimiters = rawText.contains("$") || rawText.contains(#"\("#) || rawText.contains(#"\["#)
         let canUsePreparedCache = inlineMathImages.isEmpty && !hasInlineMathDelimiters
@@ -487,12 +488,22 @@ extension MarkdownContentView {
                         rebuilt.append(s)
                     }
                 case .math(let latex, let isDisplay):
-                    let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let token = "\u{E020}M\(extractedMath.count)\u{E021}"
-                    let normalizedForFallback = isDisplay ? trimmed.replacingOccurrences(of: #"\\\\"#, with: "\n") : trimmed
-                    let fallback = MathSymbolProcessor.cleanMathExpression(normalizedForFallback)
-                    extractedMath.append(ExtractedInlineMath(token: token, latex: trimmed, isDisplay: isDisplay, fallback: fallback))
-                    rebuilt.append(token)
+                    let chunks = MathSymbolProcessor.inlineKaTeXChunks(latex, isDisplay: isDisplay)
+                    for (chunkIdx, chunk) in chunks.enumerated() {
+                        if chunkIdx > 0 {
+                            rebuilt.append("\u{200B}")
+                        }
+                        let token = "\u{E020}M\(extractedMath.count)\u{E021}"
+                        extractedMath.append(
+                            ExtractedInlineMath(
+                                token: token,
+                                latex: chunk.renderLatex,
+                                isDisplay: chunk.isDisplay,
+                                fallback: chunk.fallbackText
+                            )
+                        )
+                        rebuilt.append(token)
+                    }
                 }
             }
             text = rebuilt
@@ -599,10 +610,10 @@ extension MarkdownContentView {
         
         if !extractedMath.isEmpty {
             let isDark = (colorScheme == .dark)
-            let mathFontSize = size * 1.04
+            let mathFontSize = size
             for item in extractedMath {
                 guard let tokenRange = attr.range(of: item.token) else { continue }
-                let shouldUseRich = item.isDisplay || MathSymbolProcessor.needsRichMathRendering(item.latex)
+                let shouldUseRich = item.isDisplay || MathSymbolProcessor.shouldRenderInlineKaTeX(item.latex)
                 if shouldUseRich {
                     let key = KaTeXRenderEngine.cacheKey(
                         latex: item.latex,
@@ -617,7 +628,7 @@ extension MarkdownContentView {
                         isDark: isDark
                     )
                     if let formula {
-                        overlayOps.append(.mathImage(formula: formula, range: tokenRange))
+                        overlayOps.append(.mathImage(formula: formula.fitted(maxWidth: maxInlineWidth), range: tokenRange))
                         continue
                     }
                 }
@@ -632,7 +643,7 @@ extension MarkdownContentView {
         if !overlayOps.isEmpty {
             overlayOps.removeAll(keepingCapacity: true)
             let isDark = (colorScheme == .dark)
-            let mathFontSize = size * 1.04
+            let mathFontSize = size
             for item in extractedMath {
                 guard let tokenRange = attr.range(of: item.token) else { continue }
                 let key = KaTeXRenderEngine.cacheKey(
@@ -647,7 +658,7 @@ extension MarkdownContentView {
                     fontSize: mathFontSize,
                     isDark: isDark
                 ) {
-                    overlayOps.append(.mathImage(formula: formula, range: tokenRange))
+                    overlayOps.append(.mathImage(formula: formula.fitted(maxWidth: maxInlineWidth), range: tokenRange))
                 }
             }
         }

@@ -44,12 +44,14 @@ internal fun MathBlockView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current.density
+    val densityObj = LocalDensity.current
+    val density = densityObj.density
     val clipboardManager = LocalClipboardManager.current
     val haptic = rememberHaptic()
     val isExport = LocalShareExport.current
     val bodyScale = if (isExport) 1.0f else LocalMarkdownBodyScale.current
-    val fontSizeSp = 16.5f * bodyScale
+    val effectiveFontScale = if (isExport) 1.0f else densityObj.fontScale.coerceIn(0.75f, 1.8f)
+    val fontSizeSp = 15.5f * bodyScale * effectiveFontScale
 
     var rendered by remember(latex, fontSizeSp, colors.isDark) {
         mutableStateOf(
@@ -74,9 +76,7 @@ internal fun MathBlockView(
         )
     }
 
-    val shape = RoundedCornerShape(10.dp)
-    val cardBg = colors.codeBlockBg.copy(alpha = if (colors.isDark) 0.72f else 0.85f)
-    val cardBorder = colors.border.copy(alpha = 0.65f)
+    val shape = RoundedCornerShape(8.dp)
 
     DisableSelection {
         androidx.compose.runtime.CompositionLocalProvider(
@@ -86,8 +86,6 @@ internal fun MathBlockView(
             modifier = modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(cardBg)
-                .border(0.8.dp, cardBorder, shape)
                 .then(
                     if (isExport) Modifier else Modifier.combinedClickable(
                         onClick = {},
@@ -98,10 +96,10 @@ internal fun MathBlockView(
                         }
                     )
                 )
-                .padding(vertical = 12.dp),
+                .padding(vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
-            val availWidthDp = (maxWidth - 28.dp).coerceAtLeast(1.dp)
+            val availWidthDp = (maxWidth - 16.dp).coerceAtLeast(1.dp)
             val formula = rendered
             if (formula != null) {
                 val colorFilter = if (formula.isMonochrome) ColorFilter.tint(colors.textPrimary) else null
@@ -118,7 +116,7 @@ internal fun MathBlockView(
                         contentScale = ContentScale.Fit,
                         colorFilter = colorFilter,
                         modifier = Modifier
-                            .padding(horizontal = 14.dp)
+                            .padding(horizontal = 8.dp)
                             .size(
                                 width = (formula.widthDp * scale).dp,
                                 height = (formula.heightDp * scale).dp
@@ -129,7 +127,7 @@ internal fun MathBlockView(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp),
+                            .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Image(
@@ -150,7 +148,7 @@ internal fun MathBlockView(
                         contentScale = ContentScale.Fit,
                         colorFilter = colorFilter,
                         modifier = Modifier
-                            .padding(horizontal = 14.dp)
+                            .padding(horizontal = 8.dp)
                             .size(
                                 width = formula.widthDp.dp,
                                 height = formula.heightDp.dp
@@ -165,15 +163,15 @@ internal fun MathBlockView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (isExport) Modifier else Modifier.horizontalScroll(rememberScrollState()))
-                        .padding(horizontal = 14.dp),
+                        .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = fallbackText,
                         color = colors.textPrimary,
-                        fontSize = (15.5f * bodyScale).sp,
+                        fontSize = (14.5f * bodyScale).sp,
                         fontFamily = FontFamily.Serif,
-                        lineHeight = (22f * bodyScale).sp,
+                        lineHeight = (21f * bodyScale).sp,
                         textAlign = TextAlign.Center
                     )
                 }
