@@ -27,7 +27,7 @@ import (
 // Version represents the Multigravity Gateway release version.
 // Keep in sync with android/app/build.gradle.kts (versionName); Makefile and
 // .github/workflows/release.yml override this at build time via -ldflags -X main.Version.
-var Version = "1.3.7-beta.1"
+var Version = "1.3.7-beta.2"
 
 // envDisabled reports whether an opt-out switch is explicitly turned off ("0", "false", "off", "no").
 func envDisabled(name string) bool {
