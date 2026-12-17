@@ -383,6 +383,18 @@ let isInteractionCardExpanded = false;
 let isInteractionDiffExpanded = false;
 let currentPendingInteractionSig = "";
 
+function resolveSingleQuestionSpec(interaction) {
+  const q0 = (interaction?.questions && interaction.questions.length === 1) ? interaction.questions[0] : null;
+  const topOptions = Array.isArray(interaction?.options) ? interaction.options : [];
+  const options = topOptions.length > 0 ? topOptions : (Array.isArray(q0?.options) ? q0.options : []);
+  const hasWriteIn = Boolean(interaction?.hasWriteIn || q0?.hasWriteIn);
+  const writeInLabel = interaction?.writeInLabel || q0?.writeInLabel || "";
+  const writeInPlaceholder = interaction?.writeInPlaceholder || q0?.writeInPlaceholder || "";
+  const defaultOptionId = interaction?.defaultOptionId || q0?.defaultOptionId || "";
+  const title = interaction?.title || interaction?.description || q0?.question || "";
+  return { q0, options, hasWriteIn, writeInLabel, writeInPlaceholder, defaultOptionId, title };
+}
+
 function updatePendingInteraction(interaction, isRunning) {
   const container = document.getElementById("interaction-card-container");
   if (!container) return;
@@ -429,8 +441,9 @@ function updatePendingInteraction(interaction, isRunning) {
   currentPendingInteraction = interaction;
   currentPendingInteractionSig = payloadSig;
 
+  const singleSpec = resolveSingleQuestionSpec(interaction);
   if (isIdentityChanged) {
-    selectedInteractionOptionId = interaction.defaultOptionId || interaction.options?.[0]?.id || (interaction.hasWriteIn ? "__write_in__" : "");
+    selectedInteractionOptionId = singleSpec.defaultOptionId || singleSpec.options[0]?.id || (singleSpec.hasWriteIn ? "__write_in__" : "");
     singleMultiSelections = [];
     singleWriteInActive = false;
     singleWriteInText = "";
@@ -441,7 +454,7 @@ function updatePendingInteraction(interaction, isRunning) {
     isInteractionCardExpanded = false;
     isInteractionDiffExpanded = false;
   } else if (!selectedInteractionOptionId) {
-    selectedInteractionOptionId = interaction.defaultOptionId || interaction.options?.[0]?.id || (interaction.hasWriteIn ? "__write_in__" : "");
+    selectedInteractionOptionId = singleSpec.defaultOptionId || singleSpec.options[0]?.id || (singleSpec.hasWriteIn ? "__write_in__" : "");
   }
 
   if (!isDifferent) {
@@ -714,11 +727,12 @@ function renderInteractionCard(resetScroll = false) {
     iconSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`;
   }
 
-  const singleTitle = interaction.title || interaction.description || "需要确认或授权";
+  const singleSpec = resolveSingleQuestionSpec(interaction);
+  const singleTitle = singleSpec.title || tr("需要确认或授权");
   const isLongSingleQuestion = !hasMultiQuestions && (singleTitle.includes("\n") || singleTitle.length > 48);
   const headerTitleText = hasMultiQuestions
-    ? `需要确认规格 (${interaction.questions.length} 个问题)`
-    : (isLongSingleQuestion ? resolveCompactInteractionCategory(interaction) : singleTitle);
+    ? tr(`需要确认规格 (${interaction.questions.length} 个问题)`)
+    : (isLongSingleQuestion ? tr(resolveCompactInteractionCategory(interaction)) : singleTitle);
 
   let contentHtml = '';
   if (hasMultiQuestions) {
@@ -727,7 +741,7 @@ function renderInteractionCard(resetScroll = false) {
         ${interaction.questions.map((q, qIdx) => {
           const isQMulti = Boolean(q.isMultiSelect);
           const hasWriteIn = q.hasWriteIn && !(q.options || []).some(o => o.id === '__write_in__' || o.isDeny);
-          const writeInLabel = resolveWriteInLabel(q.writeInLabel);
+          const writeInLabel = tr(resolveWriteInLabel(q.writeInLabel));
           const opts = hasWriteIn
             ? [...(q.options || []), { id: '__write_in__', text: writeInLabel }]
             : (q.options || []);
@@ -755,7 +769,7 @@ function renderInteractionCard(resetScroll = false) {
                     <div class="interaction-option-item ${isSelected ? 'selected' : ''}" data-q-idx="${qIdx}" data-opt-id="${escapeHtml(opt.id)}" data-is-multi="${isQMulti ? '1' : '0'}" data-is-writein="${isWriteIn ? '1' : '0'}" style="display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px; border-radius: 6px; cursor: pointer; background: ${isSelected ? 'rgba(59,130,246,0.12)' : 'var(--bg-tertiary, rgba(255,255,255,0.04))'}; border: 1px solid ${isSelected ? '#3b82f6' : 'transparent'};">
                       <span class="interaction-option-badge ${toggleCls}" style="margin-top: 1px; font-size: 11px; font-weight: bold; font-family: monospace; color: ${isSelected ? '#3b82f6' : 'var(--text-secondary)'}; flex-shrink: 0;">[${escapeHtml(badge)}]</span>
                       ${isWriteIn && isSelected ? `
-                        <input type="text" class="interaction-multi-write-in-input" data-q-idx="${qIdx}" placeholder="${escapeHtml(resolveWriteInPlaceholder(q.writeInPlaceholder, false))}" value="${escapeHtml(multiQuestionWriteIns[qIdx] || '')}" style="flex: 1; font-size: 12.5px; border: none; background: transparent; color: var(--text-primary); outline: none; padding: 0;" />
+                        <input type="text" class="interaction-multi-write-in-input" data-q-idx="${qIdx}" placeholder="${escapeHtml(tr(resolveWriteInPlaceholder(q.writeInPlaceholder, false)))}" value="${escapeHtml(multiQuestionWriteIns[qIdx] || '')}" style="flex: 1; font-size: 12.5px; border: none; background: transparent; color: var(--text-primary); outline: none; padding: 0;" />
                       ` : `
                         <span class="interaction-option-label" style="font-size: 12.5px; line-height: 1.4; color: ${isSelected ? 'var(--text-primary)' : 'var(--text-secondary)'}; white-space: normal; word-break: break-word; flex: 1;">${escapeHtml(isWriteIn && multiQuestionWriteIns[qIdx] ? multiQuestionWriteIns[qIdx] : label)}</span>
                       `}
@@ -770,19 +784,20 @@ function renderInteractionCard(resetScroll = false) {
       </div>
     `;
   } else {
-    const hasWriteIn = interaction.hasWriteIn && !(interaction.options || []).some(o => o.id === '__write_in__' || o.isDeny);
-    const writeInLabel = resolveWriteInLabel(interaction.writeInLabel);
+    const singleOptions = singleSpec.options;
+    const hasWriteIn = singleSpec.hasWriteIn && !singleOptions.some(o => o.id === '__write_in__' || o.isDeny);
+    const writeInLabel = tr(resolveWriteInLabel(singleSpec.writeInLabel));
     const displayOptions = hasWriteIn
-      ? [...(interaction.options || []), { id: '__write_in__', text: writeInLabel }]
-      : (interaction.options || []);
+      ? [...singleOptions, { id: '__write_in__', text: writeInLabel }]
+      : singleOptions;
     const selectedOpt = displayOptions.find(o => o.id === selectedInteractionOptionId) || displayOptions[0];
     const isDenyOrWriteIn = selectedOpt?.isDeny || (isPermission && selectedInteractionOptionId === "5") || selectedInteractionOptionId === "__write_in__" || selectedOpt?.id === "no" || selectedOpt?.id?.toLowerCase().includes("deny");
-    const isNumeric = (interaction.options || []).length > 0 && (interaction.options || []).every(o => !isNaN(parseInt(o.id, 10)));
+    const isNumeric = singleOptions.length > 0 && singleOptions.every(o => !isNaN(parseInt(o.id, 10)));
 
     contentHtml = `
       <div class="interaction-options-list" style="display: flex; flex-direction: column; gap: 6px;">
         ${displayOptions.map((opt, idx) => {
-          const isWriteIn = isInteractionOptionWriteIn(opt, interaction.hasWriteIn, isPermission);
+          const isWriteIn = isInteractionOptionWriteIn(opt, singleSpec.hasWriteIn, isPermission);
           const isSelected = isSingleMultiSelect
             ? (isWriteIn ? singleWriteInActive : singleMultiSelections.includes(opt.id))
             : (opt.id === selectedInteractionOptionId);
@@ -793,7 +808,7 @@ function renderInteractionCard(resetScroll = false) {
             <div class="interaction-option-item ${isSelected ? 'selected' : ''}" data-opt-id="${escapeHtml(opt.id)}" data-is-multi="${isSingleMultiSelect ? '1' : '0'}" data-is-writein="${isWriteIn ? '1' : '0'}" style="display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 8px; cursor: pointer; background: ${isSelected ? 'rgba(59,130,246,0.12)' : 'var(--bg-tertiary, rgba(255,255,255,0.04))'}; border: 1px solid ${isSelected ? '#3b82f6' : 'transparent'};">
               <span class="interaction-option-badge ${toggleCls}" style="margin-top: 1px; font-size: 11px; font-weight: bold; font-family: monospace; color: ${isSelected ? '#3b82f6' : 'var(--text-secondary)'}; flex-shrink: 0;">[${escapeHtml(badge)}]</span>
               ${isWriteIn && isSelected ? `
-                <input type="text" id="interaction-write-in-input" class="interaction-write-in-input" placeholder="${escapeHtml(resolveWriteInPlaceholder(interaction.writeInPlaceholder, isDenyOrWriteIn))}" value="${escapeHtml(singleWriteInText)}" style="flex: 1; font-size: 13px; border: none; background: transparent; color: var(--text-primary); outline: none; padding: 0;" />
+                <input type="text" id="interaction-write-in-input" class="interaction-write-in-input" placeholder="${escapeHtml(tr(resolveWriteInPlaceholder(singleSpec.writeInPlaceholder, isDenyOrWriteIn)))}" value="${escapeHtml(singleWriteInText)}" style="flex: 1; font-size: 13px; border: none; background: transparent; color: var(--text-primary); outline: none; padding: 0;" />
               ` : `
                 <span class="interaction-option-label" style="font-size: 13px; line-height: 1.45; color: ${isSelected ? 'var(--text-primary)' : 'var(--text-secondary)'}; white-space: normal; word-break: break-word; flex: 1;">${escapeHtml(isWriteIn && singleWriteInText ? singleWriteInText : label)}</span>
               `}
@@ -846,7 +861,7 @@ function renderInteractionCard(resetScroll = false) {
           ${isSingleMultiSelect ? multiSelectBadgeHtml : ''}
         </div>
         <button type="button" id="btn-interaction-expand" class="btn-interaction-expand" style="display: ${isInteractionCardExpanded ? 'inline-flex' : 'none'}; align-items: center; gap: 3px; padding: 3px 9px; border-radius: 999px; border: none; background: var(--bg-tertiary, rgba(255,255,255,0.08)); color: var(--text-secondary); font-size: 11.5px; cursor: pointer; flex-shrink: 0;">
-          <span>${isInteractionCardExpanded ? '收起' : '展开'}</span>
+          <span>${escapeHtml(isInteractionCardExpanded ? tr('收起') : tr('展开'))}</span>
           <span>${isInteractionCardExpanded ? '▾' : '▴'}</span>
         </button>
       </div>
@@ -867,7 +882,7 @@ function renderInteractionCard(resetScroll = false) {
 
       <div class="interaction-card-actions" style="display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-color, rgba(255,255,255,0.08)); flex-shrink: 0;">
         ${window.WorkbenchPrefs?.isFloatingComposerEnabled?.() ? `<button type="button" id="btn-interaction-ignore" class="btn-interaction-skip" ${isSubmittingInteraction ? 'disabled' : ''} style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-color); background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 12.5px;">${escapeHtml(tr("忽略"))}</button>` : ''}
-        <button type="button" id="btn-interaction-skip" class="btn-interaction-skip" ${isSubmittingInteraction ? 'disabled' : ''} style="flex: 1; text-align: center; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border-color); background: transparent; color: var(--text-secondary); cursor: pointer;">跳过</button>
+        <button type="button" id="btn-interaction-skip" class="btn-interaction-skip" ${isSubmittingInteraction ? 'disabled' : ''} style="flex: 1; text-align: center; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border-color); background: transparent; color: var(--text-secondary); cursor: pointer;">${escapeHtml(tr("跳过"))}</button>
         <button type="button" id="btn-interaction-submit" class="btn-interaction-submit" ${(isSubmittingInteraction || !canSubmit) ? 'disabled' : ''} style="flex: 1; text-align: center; padding: 8px 16px; border-radius: 8px; border: none; background: #2563eb; color: white; font-weight: 600; cursor: ${(isSubmittingInteraction || !canSubmit) ? 'not-allowed' : 'pointer'}; opacity: ${(isSubmittingInteraction || !canSubmit) ? '0.45' : '1'};">
           <span>${escapeHtml(submitLabelText)}</span>
         </button>
@@ -1144,7 +1159,8 @@ async function handleInteractionSubmit(isSkip) {
         selectedOptionId = "";
         writeInText = "";
       } else {
-        const orderedIds = (interaction.options || []).map(o => o.id).filter(id => singleMultiSelections.includes(id));
+        const singleOptions = resolveSingleQuestionSpec(interaction).options;
+        const orderedIds = singleOptions.map(o => o.id).filter(id => singleMultiSelections.includes(id));
         const trimmedWriteIn = singleWriteInActive ? singleWriteInText.trim() : "";
         questionResponses = [{
           questionIndex: 0,
@@ -1160,7 +1176,7 @@ async function handleInteractionSubmit(isSkip) {
       writeInText = writeInInput ? writeInInput.value.trim() : "";
     }
 
-    const selectedOpt = interaction.options?.find(o => o.id === selectedOptionId);
+    const selectedOpt = resolveSingleQuestionSpec(interaction).options.find(o => o.id === selectedOptionId);
     const isPermissionInteraction = interaction.type === "permission" || interaction.type === "file_permission";
     const isDeny = Boolean(selectedOpt?.isDeny) || (isPermissionInteraction && (selectedOptionId === "5" || selectedOptionId === "__write_in__"));
 

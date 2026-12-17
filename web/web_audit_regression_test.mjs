@@ -2154,3 +2154,127 @@ test("AUDIT-BUG-09 (Behavioral): cross-chat & media lifecycle races fixed across
   assert.match(readWeb("js", "shared", "browser_alerts.js"), /if \(state\.dedupMap\.size > 128\)/);
   assert.match(readWeb("sw.js"), /const safeAscii = valStr[\s\S]*?respHeaders\.set\(k, safeAscii\)/);
 });
+
+test("InteractionCard single-question fallback: renders and submits questions[0] options when top-level options is empty", async () => {
+  const chatSrc = readWeb("js", "chat.js");
+  let containerHtml = "";
+  let containerHidden = true;
+  const postedPayloads = [];
+  const containerStub = {
+    classList: {
+      add: (c) => { if (c === "hidden") containerHidden = true; },
+      remove: (c) => { if (c === "hidden") containerHidden = false; },
+      contains: (c) => (c === "hidden" ? containerHidden : false),
+    },
+    get innerHTML() { return containerHtml; },
+    set innerHTML(v) { containerHtml = String(v); },
+    get firstElementChild() { return containerHtml ? {} : null; },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const ctx = {
+    window: { t: (s) => s, Phase3: {}, WorkbenchPrefs: {} },
+    document: {
+      getElementById: (id) => (id === "interaction-card-container" ? containerStub : null),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      documentElement: { dir: "ltr" },
+    },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    location: { origin: "http://127.0.0.1:9800", protocol: "http:", host: "127.0.0.1:9800", href: "http://127.0.0.1:9800/" },
+    activeCascadeId: "cid-single-q",
+    activeWs: null,
+    currentTrajectories: {},
+    escapeHtml: (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
+    authHeaders: () => ({}),
+    showToast: () => {},
+    triggerHaptic: () => {},
+    fetch: async (url, opts) => {
+      if (String(url) === "/gateway/cascade/interaction") {
+        postedPayloads.push(JSON.parse(opts.body));
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+    URL,
+    URLSearchParams,
+    console,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    Map,
+    Set,
+    WeakMap,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    JSON,
+    Math,
+    Date,
+    RegExp,
+    Error,
+    Promise,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(chatSrc, ctx, { filename: "web/js/chat.js#single-q-fallback" });
+  ctx.loadChat = () => Promise.resolve();
+
+  // Case 1: Single-select payload with empty top-level options and options inside questions[0]
+  ctx.updatePendingInteraction({
+    stepIndex: 7,
+    type: "ask_question",
+    options: [],
+    questions: [
+      {
+        question: "Confirm Rollout Strategy",
+        defaultOptionId: "canary",
+        hasWriteIn: true,
+        writeInLabel: "Custom rollout",
+        writeInPlaceholder: "Describe rollout...",
+        options: [
+          { id: "canary", text: "Canary 10% first", scope: 2 },
+          { id: "full", text: "Immediate 100%", scope: 1 },
+        ],
+      },
+    ],
+  }, true);
+
+  assert.equal(containerHidden, false, "single-question interaction card must become visible");
+  assert.match(containerHtml, /Confirm Rollout Strategy/, "must fall back to questions[0].question for title");
+  assert.match(containerHtml, /data-opt-id="canary"/, "must render questions[0] option canary");
+  assert.match(containerHtml, /data-opt-id="full"/, "must render questions[0] option full");
+  assert.match(containerHtml, /data-opt-id="__write_in__"/, "must render write-in option from questions[0].hasWriteIn");
+  assert.match(containerHtml, /Custom rollout/, "must use questions[0].writeInLabel");
+
+  await ctx.handleInteractionSubmit(false);
+  assert.equal(postedPayloads.length, 1);
+  assert.equal(postedPayloads[0].optionId, "canary");
+  assert.equal(postedPayloads[0].scope, 2);
+
+  // Case 2: Single-question multi-select payload with empty top-level options
+  ctx.updatePendingInteraction({
+    stepIndex: 8,
+    type: "ask_question",
+    options: [],
+    questions: [
+      {
+        question: "Select target environments",
+        isMultiSelect: true,
+        options: [
+          { id: "staging", text: "Staging" },
+          { id: "prod", text: "Production" },
+        ],
+      },
+    ],
+  }, true);
+  vm.runInContext('singleMultiSelections = ["prod", "staging"];', ctx);
+  await ctx.handleInteractionSubmit(false);
+  assert.equal(postedPayloads.length, 2);
+  assert.deepEqual(postedPayloads[1].questionResponses, [
+    { questionIndex: 0, selectedOptionIds: ["staging", "prod"], writeInResponse: "", skipped: false },
+  ]);
+  assert.equal(postedPayloads[1].optionId, "staging");
+});
