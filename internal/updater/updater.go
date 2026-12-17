@@ -215,7 +215,7 @@ func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang
 			InstallMethod: "unsupported",
 		}
 	}
-	targetPath, err := ResolveExecutablePath(targetPathOverride)
+	targetPath, err := resolveExecutablePathForLang(targetPathOverride, l)
 	if err != nil {
 		return SelfUpdateCapability{
 			CanUpdate:     false,
@@ -706,7 +706,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		return res, nil
 	}
 
-	targetPath, err := ResolveExecutablePath(o.TargetPath)
+	targetPath, err := resolveExecutablePathForLang(o.TargetPath, l)
 	if err != nil {
 		return nil, err
 	}
@@ -1238,7 +1238,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 				}
 			}
 
-			if err := extractBinary(archivePath, stagedPath, o.GOOS); err != nil {
+			if err := extractBinaryForLang(archivePath, stagedPath, o.GOOS, l); err != nil {
 				_ = os.Remove(stagedPath)
 				fmt.Fprintf(o.Out, i18n.T20For(l,
 					"⚠️  归档解压失败 (%v)，切换备用源...\n",
@@ -1271,7 +1271,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 			}
 
 			if !o.SkipVerifyExec {
-				if err := verifyBinaryExecutableForOS(ctx, stagedPath, o.GOOS); err != nil {
+				if err := verifyBinaryExecutableForOSLang(ctx, stagedPath, o.GOOS, l); err != nil {
 					_ = os.Remove(stagedPath)
 					if isFatalVerifyExecError(err) {
 						return nil, err
@@ -1325,7 +1325,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 				"מחליף את קובץ ההרצה של השער...",
 				"Menggantikan binari gateway...",
 			))
-			if err := replaceBinary(stagedPath, targetPath, o.GOOS); err != nil {
+			if err := replaceBinaryForLang(stagedPath, targetPath, o.GOOS, l); err != nil {
 				_ = os.Remove(stagedPath)
 				return nil, fmt.Errorf(i18n.T20For(l,
 					"替换可执行文件失败: %w",

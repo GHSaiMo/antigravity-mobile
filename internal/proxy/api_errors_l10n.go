@@ -958,6 +958,50 @@ var apiExactL10n = map[string]l10n19{
 		"HTTP 401 Unauthorized (โทเค็นไม่ถูกต้อง)", "HTTP 401 Unauthorized (token non valido)", "HTTP 401 Unauthorized (nieprawidłowy token)", "HTTP 401 Unauthorized (رمز غير صالح)",
 		"HTTP 401 Unauthorized (неправильний або недійсний токен)", "HTTP 401 Unauthorized (אסימון שגוי או לא תקין)", "HTTP 401 Unauthorized (token tidak sah)",
 	},
+
+	// Native Memory & Rules validation / persistence errors
+	"无效的 Native Memory scope 或路径": {
+		"無效的 Native Memory scope 或路徑", "Invalid Native Memory scope or path", "無効な Native Memory スコープまたはパスです", "Geçersiz Native Memory kapsamı veya yolu",
+		"Phạm vi hoặc đường dẫn Native Memory không hợp lệ", "유효하지 않은 Native Memory 범위 또는 경로입니다", "Escopo ou caminho do Native Memory inválido", "Недопустимая область или путь Native Memory",
+		"Ámbito o ruta de Native Memory no válidos", "Ungültiger Native-Memory-Bereich oder -Pfad", "Portée ou chemin Native Memory invalide", "Cakupan atau jalur Native Memory tidak valid",
+		"ขอบเขตหรือเส้นทาง Native Memory ไม่ถูกต้อง", "Ambito o percorso Native Memory non valido", "Nieprawidłowy zakres lub ścieżka Native Memory", "نطاق أو مسار Native Memory غير صالح",
+		"Неприпустима область або шлях Native Memory", "טווח או נתיב Native Memory לא תקין", "Skop atau laluan Native Memory tidak sah",
+	},
+	"删除 Native Memory 失败": {
+		"刪除 Native Memory 失敗", "Failed to delete Native Memory", "Native Memory の削除に失敗しました", "Native Memory silinemedi",
+		"Xóa Native Memory thất bại", "Native Memory 삭제에 실패했습니다", "Falha ao excluir Native Memory", "Не удалось удалить Native Memory",
+		"Error al eliminar Native Memory", "Löschen von Native Memory fehlgeschlagen", "Échec de la suppression de Native Memory", "Gagal menghapus Native Memory",
+		"ลบ Native Memory ไม่สำเร็จ", "Impossibile eliminare Native Memory", "Nie udało się usunąć Native Memory", "فشل حذف Native Memory",
+		"Не вдалося видалити Native Memory", "מחיקת Native Memory נכשלה", "Gagal memadam Native Memory",
+	},
+	"保存 Native Memory 失败": {
+		"儲存 Native Memory 失敗", "Failed to save Native Memory", "Native Memory の保存に失敗しました", "Native Memory kaydedilemedi",
+		"Lưu Native Memory thất bại", "Native Memory 저장에 실패했습니다", "Falha ao salvar Native Memory", "Не удалось сохранить Native Memory",
+		"Error al guardar Native Memory", "Speichern von Native Memory fehlgeschlagen", "Échec de l'enregistrement de Native Memory", "Gagal menyimpan Native Memory",
+		"บันทึก Native Memory ไม่สำเร็จ", "Impossibile salvare Native Memory", "Nie udało się zapisać Native Memory", "فشل حفظ Native Memory",
+		"Не вдалося зберегти Native Memory", "שמירת Native Memory נכשלה", "Gagal menyimpan Native Memory",
+	},
+	"未指定工作区路径": {
+		"未指定工作區路徑", "Workspace path is required", "ワークスペースパスが指定されていません", "Çalışma alanı yolu belirtilmedi",
+		"Chưa chỉ định đường dẫn không gian làm việc", "작업 영역 경로가 지정되지 않았습니다", "Caminho do espaço de trabalho não especificado", "Путь к рабочей области не указан",
+		"No se especificó la ruta del espacio de trabajo", "Arbeitsbereichspfad nicht angegeben", "Chemin de l'espace de travail non spécifié", "Jalur ruang kerja tidak ditentukan",
+		"ไม่ได้ระบุเส้นทางพื้นที่ทำงาน", "Percorso dell'area di lavoro non specificato", "Nie podano ścieżki obszaru roboczego", "لم يتم تحديد مسار مساحة العمل",
+		"Шлях до робочої області не вказано", "נתיב סביבת העבודה לא צוין", "Laluan ruang kerja tidak dinyatakan",
+	},
+	"路径不在允许的记忆与规则目录内": {
+		"路徑不在允許的記憶與規則目錄內", "Path is outside the allowed memories and rules directories", "パスが許可されたメモリ・ルールディレクトリ外です", "Yol izin verilen bellek ve kural dizinlerinin dışında",
+		"Đường dẫn nằm ngoài thư mục bộ nhớ và quy tắc được phép", "경로가 허용된 메모리 및 규칙 디렉터리 밖에 있습니다", "O caminho está fora dos diretórios de memórias e regras permitidos", "Путь находится вне разрешённых каталогов памяти и правил",
+		"La ruta está fuera de los directorios de memorias y reglas permitidos", "Pfad liegt außerhalb der erlaubten Speicher- und Regelverzeichnisse", "Le chemin se trouve hors des répertoires de mémoires et de règles autorisés", "Jalur berada di luar direktori memori dan aturan yang diizinkan",
+		"เส้นทางอยู่นอกโฟลเดอร์หน่วยความจำและกฎที่อนุญาต", "Il percorso è al di fuori delle directory consentite per memorie e regole", "Ścieżka znajduje się poza dozwolonymi katalogami pamięci i reguł", "المسار خارج مجلدات الذاكرة والقواعد المسموح بها",
+		"Шлях виходить за межі дозволених каталогів пам'яті та правил", "הנתיב מחוץ לתיקיות הזיכרון והכללים המורשות", "Laluan berada di luar direktori memori dan peraturan yang dibenarkan",
+	},
+	"拒绝写入非法或符号链接路径": {
+		"拒絕寫入非法或符號連結路徑", "Refusing to write to an invalid or symlink path", "不正なパスまたはシンボリックリンクへの書き込みを拒否しました", "Geçersiz veya sembolik bağlantı yoluna yazma reddedildi",
+		"Từ chối ghi vào đường dẫn không hợp lệ hoặc liên kết tượng trưng", "유효하지 않거나 심볼릭 링크인 경로에 쓰기가 거부되었습니다", "Recusado gravar em caminho inválido ou link simbólico", "Отказ в записи в недопустимый путь или символическую ссылку",
+		"Se rechazó escribir en una ruta no válida o un enlace simbólico", "Schreiben in ungültigen Pfad oder Symlink abgelehnt", "Écriture refusée vers un chemin invalide ou un lien symbolique", "Menolak menulis ke jalur tidak valid atau tautan simbolis",
+		"ปฏิเสธการเขียนไปยังเส้นทางที่ไม่ถูกต้องหรือซิมลิงก์", "Scrittura rifiutata su percorso non valido o collegamento simbolico", "Odmowa zapisu do nieprawidłowej ścieżki lub dowiązania symbolicznego", "تم رفض الكتابة إلى مسار غير صالح أو رابط رمزي",
+		"Відмова у записі до неприпустимого шляху або символічного посилання", "נדחתה כתיבה לנתיב לא חוקי או קישור סימבולי", "Menolak penulisan ke laluan tidak sah atau pautan simbolik",
+	},
 }
 
 var apiPrefixL10n = []apiPrefixRule{

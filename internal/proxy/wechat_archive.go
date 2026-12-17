@@ -946,6 +946,7 @@ func (p *Proxy) resolveSafeZipPath(ctx context.Context, uri, cascadeID string) (
 
 // HandleWeChatChatArchive handles GET /api/v1/files/wechat-chat?uri=...&cascade_id=...
 func (p *Proxy) HandleWeChatChatArchive(w http.ResponseWriter, r *http.Request) {
+	w = wrapLangResponseWriter(w, r)
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -983,6 +984,7 @@ func (p *Proxy) HandleWeChatChatArchive(w http.ResponseWriter, r *http.Request) 
 
 // HandleZipEntry handles GET /api/v1/files/zip-entry?uri=...&entry=...&thumb=1
 func (p *Proxy) HandleZipEntry(w http.ResponseWriter, r *http.Request) {
+	w = wrapLangResponseWriter(w, r)
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return

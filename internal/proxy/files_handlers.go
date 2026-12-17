@@ -216,6 +216,7 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 
 // HandleFileContent handles GET /api/v1/files/content?uri=...&cascade_id=...
 func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
+	w = wrapLangResponseWriter(w, r)
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -347,6 +348,7 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 // HandleFileRaw streams binary or raw file contents with proper Content-Disposition and Range support.
 // GET /api/v1/files/raw?uri=...&cascade_id=...
 func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
+	w = wrapLangResponseWriter(w, r)
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return

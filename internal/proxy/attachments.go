@@ -491,6 +491,7 @@ func writeAttachmentError(w http.ResponseWriter, status int, code, msg string) {
 //
 // The body is the raw file. Headers: X-File-Name (URL-encoded, required).
 func (p *Proxy) HandleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
+	w = wrapLangResponseWriter(w, r)
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return

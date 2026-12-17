@@ -671,6 +671,15 @@ func LocalizePendingInteractionForLang(pi *PendingInteraction, lang string) *Pen
 		}
 	}
 
+	if locLbl := localizeWriteInFieldText(resolved, pi.WriteInLabel); locLbl != pi.WriteInLabel {
+		cp.WriteInLabel = locLbl
+		changed = true
+	}
+	if locPh := localizeWriteInFieldText(resolved, pi.WriteInPlaceholder); locPh != pi.WriteInPlaceholder {
+		cp.WriteInPlaceholder = locPh
+		changed = true
+	}
+
 	if len(pi.Questions) > 0 {
 		var qCopy []InteractionQuestion
 		for i := range pi.Questions {
@@ -898,6 +907,13 @@ func formatRetriedCountForLang(resolved string, n int) string {
 		}
 		return fmt.Sprintf("retried %d times", n)
 	}
+}
+
+func localizeErrorMessageForLang(raw, lang string) string {
+	if raw == "" {
+		return raw
+	}
+	return localizeErrorRetryTextForLang(i18n.ResolveLang(lang), raw)
 }
 
 func localizeErrorRetryTextForLang(resolved, text string) string {

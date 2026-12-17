@@ -191,10 +191,14 @@ func downloadFileWithSHA256(
 }
 
 func extractBinary(archivePath, destPath, goos string) error {
+	return extractBinaryForLang(archivePath, destPath, goos, i18n.GetLang())
+}
+
+func extractBinaryForLang(archivePath, destPath, goos, lang string) error {
 	if strings.HasSuffix(strings.ToLower(archivePath), ".zip") {
-		return extractBinaryFromZip(archivePath, destPath, goos)
+		return extractBinaryFromZipForLang(archivePath, destPath, goos, lang)
 	}
-	return extractBinaryFromTarGz(archivePath, destPath, goos)
+	return extractBinaryFromTarGzForLang(archivePath, destPath, goos, lang)
 }
 
 func isCandidateBinaryName(name, goos string) bool {
@@ -206,6 +210,11 @@ func isCandidateBinaryName(name, goos string) bool {
 }
 
 func extractBinaryFromTarGz(archivePath, destPath, goos string) error {
+	return extractBinaryFromTarGzForLang(archivePath, destPath, goos, i18n.GetLang())
+}
+
+func extractBinaryFromTarGzForLang(archivePath, destPath, goos, lang string) error {
+	l := i18n.ResolveLang(lang)
 	f, err := os.Open(archivePath)
 	if err != nil {
 		return err
@@ -235,7 +244,7 @@ func extractBinaryFromTarGz(archivePath, destPath, goos string) error {
 		}
 		return writeStagedBinary(destPath, tr)
 	}
-	return fmt.Errorf("%s", i18n.T20(
+	return fmt.Errorf("%s", i18n.T20For(l,
 		"归档中未找到 mgy 可执行文件",
 		"封存檔中未找到 mgy 執行檔",
 		"mgy binary not found in archive",
@@ -260,6 +269,11 @@ func extractBinaryFromTarGz(archivePath, destPath, goos string) error {
 }
 
 func extractBinaryFromZip(archivePath, destPath, goos string) error {
+	return extractBinaryFromZipForLang(archivePath, destPath, goos, i18n.GetLang())
+}
+
+func extractBinaryFromZipForLang(archivePath, destPath, goos, lang string) error {
+	l := i18n.ResolveLang(lang)
 	zr, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return fmt.Errorf("zip reader: %w", err)
@@ -281,7 +295,7 @@ func extractBinaryFromZip(archivePath, destPath, goos string) error {
 		_ = rc.Close()
 		return err
 	}
-	return fmt.Errorf("%s", i18n.T20(
+	return fmt.Errorf("%s", i18n.T20For(l,
 		"zip 归档中未找到 mgy.exe 可执行文件",
 		"zip 封存檔中未找到 mgy.exe 執行檔",
 		"mgy.exe binary not found in zip archive",
@@ -356,6 +370,11 @@ func verifyBinaryExecutable(ctx context.Context, binPath string) error {
 }
 
 func verifyBinaryExecutableForOS(ctx context.Context, binPath, goos string) error {
+	return verifyBinaryExecutableForOSLang(ctx, binPath, goos, i18n.GetLang())
+}
+
+func verifyBinaryExecutableForOSLang(ctx context.Context, binPath, goos, lang string) error {
+	l := i18n.ResolveLang(lang)
 	timeout := verifyBinaryTimeout(goos)
 	if timeout <= 0 {
 		timeout = 10 * time.Second
@@ -364,7 +383,7 @@ func verifyBinaryExecutableForOS(ctx context.Context, binPath, goos string) erro
 	defer cancel()
 	out, err := procutil.HideWindow(exec.CommandContext(vctx, binPath, "version")).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf(i18n.T20(
+		return fmt.Errorf(i18n.T20For(l,
 			"执行新版本 `mgy version` 失败: %w (%s)",
 			"執行新版本 `mgy version` 失敗: %w (%s)",
 			"failed to execute new `mgy version`: %w (%s)",
@@ -388,7 +407,7 @@ func verifyBinaryExecutableForOS(ctx context.Context, binPath, goos string) erro
 		), err, strings.TrimSpace(string(out)))
 	}
 	if !strings.Contains(string(out), "Multigravity (mgy)") {
-		return fmt.Errorf(i18n.T20(
+		return fmt.Errorf(i18n.T20For(l,
 			"新版本输出异常: %q",
 			"新版本輸出異常: %q",
 			"unexpected output from new binary: %q",
@@ -431,6 +450,11 @@ func IsBinaryLockedError(err error) bool {
 }
 
 func replaceBinary(stagedPath, targetPath, goos string) error {
+	return replaceBinaryForLang(stagedPath, targetPath, goos, i18n.GetLang())
+}
+
+func replaceBinaryForLang(stagedPath, targetPath, goos, lang string) error {
+	l := i18n.ResolveLang(lang)
 	if goos != "windows" {
 		if err := os.Rename(stagedPath, targetPath); err != nil {
 			if IsBinaryLockedError(err) {
@@ -455,7 +479,7 @@ func replaceBinary(stagedPath, targetPath, goos string) error {
 	if _, err := os.Stat(targetPath); err == nil {
 		hadExisting = true
 		if err := os.Rename(targetPath, oldPath); err != nil {
-			outErr := fmt.Errorf(i18n.T20(
+			outErr := fmt.Errorf(i18n.T20For(l,
 				"无法备份旧版可执行文件: %w",
 				"無法備份舊版執行檔: %w",
 				"failed to back up previous binary: %w",

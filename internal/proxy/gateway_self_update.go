@@ -279,7 +279,7 @@ func (p *Proxy) inspectSelfUpdateCapability(curVer, lang string) updater.SelfUpd
 	return updater.InspectSelfUpdateCapabilityForLang("", curVer, lang)
 }
 
-func (p *Proxy) checkLatestSelfTag(ctx context.Context, curVer, channel string, force bool) (string, error) {
+func (p *Proxy) checkLatestSelfTag(ctx context.Context, curVer, channel string, force bool, lang string) (string, error) {
 	if channel == selfUpdateChannelBeta {
 		if p.selfUpdateCheckBetaFn != nil {
 			return p.selfUpdateCheckBetaFn(ctx, curVer, force)
@@ -290,6 +290,7 @@ func (p *Proxy) checkLatestSelfTag(ctx context.Context, curVer, channel string, 
 		tag, _, err := updater.CheckLatestBetaCached(ctx, curVer, force, updater.Options{
 			CurrentVersion: curVer,
 			Beta:           true,
+			Lang:           lang,
 		})
 		return tag, err
 	}
@@ -298,6 +299,7 @@ func (p *Proxy) checkLatestSelfTag(ctx context.Context, curVer, channel string, 
 	}
 	tag, _, err := updater.CheckLatestCached(ctx, curVer, force, updater.Options{
 		CurrentVersion: curVer,
+		Lang:           lang,
 	})
 	return tag, err
 }
@@ -421,7 +423,7 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 	} else {
 		ctx, cancel := context.WithTimeout(r.Context(), selfUpdateCheckTimeout)
 		defer cancel()
-		tag, err := p.checkLatestSelfTag(ctx, curVer, channel, forceRefresh)
+		tag, err := p.checkLatestSelfTag(ctx, curVer, channel, forceRefresh, uiLang)
 		latestTag = strings.TrimSpace(tag)
 		if err != nil {
 			checkErrMsg = err.Error()

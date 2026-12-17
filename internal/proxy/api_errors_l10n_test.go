@@ -44,6 +44,12 @@ func TestLocalizeAPITextForLang_All20LocalesNoCJKLeak(t *testing.T) {
 		"正在拉取仓库数据 (65%)…",
 		"仓库已克隆至 /tmp/repo，但加入项目列表失败: 无效的工作区路径",
 		"@worker-1 请汇报当前进展与卡点",
+		"无效的 Native Memory scope 或路径",
+		"删除 Native Memory 失败",
+		"保存 Native Memory 失败",
+		"未指定工作区路径",
+		"路径不在允许的记忆与规则目录内",
+		"拒绝写入非法或符号链接路径",
 	}
 
 	for _, s := range samples {
@@ -322,5 +328,127 @@ func TestTrajectoryL10n_OutlineRetryUploadedDurationAndUntitled_All20Locales(t *
 	}
 	if msgs[0].Text != "API error (attempt 2/9 · 已重试 2 次): timeout" {
 		t.Fatalf("original error msg mutated: %q", msgs[0].Text)
+	}
+}
+
+func TestDirectProxyHandlers_LocalizeErrorsWithoutServeHTTP(t *testing.T) {
+	t.Setenv("MGY_INBOX_DIR", t.TempDir())
+	p := &Proxy{}
+	allNonZh := []string{
+		i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi,
+		i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe,
+		i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl,
+		i18n.LangAr, i18n.LangUk, i18n.LangHe, i18n.LangMs,
+	}
+
+	// Direct mux invocation (bypassing Proxy.ServeHTTP) must still localize empty_file errors.
+	for _, lang := range allNonZh {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/attachments", nil)
+		req.Header.Set("X-File-Name", "empty.txt")
+		req.Header.Set("Accept-Language", lang)
+		rec := httptest.NewRecorder()
+		p.HandleAttachmentUpload(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("lang=%s status = %d, want 400: %s", lang, rec.Code, rec.Body.String())
+		}
+		var body map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("lang=%s decode: %v", lang, err)
+		}
+		msg := body["message"]
+		if msg == "" || msg == "文件为空" {
+			t.Fatalf("lang=%s empty_file message not localized: %q", lang, msg)
+		}
+		if lang != i18n.LangZhHant && lang != i18n.LangJa && containsHanRune(msg) {
+			t.Errorf("lang=%s empty_file leaked Han rune: %q", lang, msg)
+		}
+	}
+
+	// Direct mux invocation with corrupt PNG bytes must localize validateUploadedImageFile error.
+	badPNGReq := httptest.NewRequest(http.MethodPost, "/api/v1/attachments", bytes.NewReader([]byte("not-a-valid-png-header")))
+	badPNGReq.Header.Set("X-File-Name", "broken.png")
+	badPNGReq.Header.Set("Accept-Language", "ru-RU")
+	badPNGRec := httptest.NewRecorder()
+	p.HandleAttachmentUpload(badPNGRec, badPNGReq)
+	if badPNGRec.Code != http.StatusBadRequest {
+		t.Fatalf("corrupt png status = %d, want 400: %s", badPNGRec.Code, badPNGRec.Body.String())
+	}
+	var badPNGBody map[string]string
+	if err := json.Unmarshal(badPNGRec.Body.Bytes(), &badPNGBody); err != nil {
+		t.Fatalf("decode corrupt png body: %v", err)
+	}
+	if badPNGBody["message"] == "" || containsHanRune(badPNGBody["message"]) {
+		t.Fatalf("corrupt png ru error leaked Han or empty: %q", badPNGBody["message"])
+	}
+
+	// Invalid per-conversation permission mode must interpolate rawTarget in all 20 locales (including ar, uk, he).
+	const badMode = "bogus_mode_xyz"
+	for _, lang := range append([]string{i18n.LangZh}, allNonZh...) {
+		req := httptest.NewRequest(http.MethodPost, "/gateway/cascade/permissions", bytes.NewBufferString(`{"cascadeId":"abc12345","mode":"`+badMode+`"}`))
+		req.Header.Set("Accept-Language", lang)
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("lang=%s status = %d, want 400: %s", lang, rec.Code, rec.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("lang=%s decode: %v", lang, err)
+		}
+		errMsg, _ := body["error"].(string)
+		if !strings.Contains(errMsg, badMode) {
+			t.Errorf("lang=%s invalid permission mode missing rawTarget %q: %q", lang, badMode, errMsg)
+		}
+		if lang != i18n.LangZh && lang != i18n.LangZhHant && lang != i18n.LangJa && containsHanRune(errMsg) {
+			t.Errorf("lang=%s invalid permission mode leaked Han rune: %q", lang, errMsg)
+		}
+	}
+}
+
+func TestTrajectoryL10n_TopLevelWriteInAndErrorMessage_All20Locales(t *testing.T) {
+	allNonZh := []string{
+		i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi,
+		i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe,
+		i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl,
+		i18n.LangAr, i18n.LangUk, i18n.LangHe, i18n.LangMs,
+	}
+
+	origPI := &PendingInteraction{
+		Type:               "ask_user",
+		Title:              "需要你的输入",
+		WriteInLabel:       "填写 target_branch",
+		WriteInPlaceholder: "输入 target_branch...",
+		Questions: []InteractionQuestion{
+			{
+				Question:           "Branch?",
+				WriteInLabel:       "填写 target_branch",
+				WriteInPlaceholder: "输入 target_branch...",
+			},
+		},
+	}
+
+	const rawErr = "API error (attempt 2/9 · 已重试 2 次): timeout"
+	for _, lang := range allNonZh {
+		locPI := LocalizePendingInteractionForLang(origPI, lang)
+		if locPI.WriteInLabel == "" || !strings.Contains(locPI.WriteInLabel, "target_branch") {
+			t.Errorf("lang=%s top-level WriteInLabel invalid: %q", lang, locPI.WriteInLabel)
+		}
+		if locPI.WriteInPlaceholder == "" || !strings.Contains(locPI.WriteInPlaceholder, "target_branch") {
+			t.Errorf("lang=%s top-level WriteInPlaceholder invalid: %q", lang, locPI.WriteInPlaceholder)
+		}
+		if lang != i18n.LangZhHant && lang != i18n.LangJa {
+			if containsHanRune(locPI.WriteInLabel) || containsHanRune(locPI.WriteInPlaceholder) {
+				t.Errorf("lang=%s top-level WriteIn leaked Han: label=%q placeholder=%q", lang, locPI.WriteInLabel, locPI.WriteInPlaceholder)
+			}
+		}
+
+		locErr := localizeErrorRetryTextForLang(i18n.ResolveLang(lang), rawErr)
+		if lang != i18n.LangZhHant && lang != i18n.LangJa && containsHanRune(locErr) {
+			t.Errorf("lang=%s top-level ErrorMessage leaked Han: %q", lang, locErr)
+		}
+	}
+
+	if origPI.WriteInLabel != "填写 target_branch" || origPI.WriteInPlaceholder != "输入 target_branch..." {
+		t.Fatalf("original PendingInteraction WriteIn fields mutated: %+v", origPI)
 	}
 }

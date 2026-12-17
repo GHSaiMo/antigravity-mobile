@@ -1013,6 +1013,7 @@ type CascadeStepsResponse struct {
 // HandleCascadeSteps serves GET /gateway/cascade/steps?cascadeId=<id>&offset=<int>&limit=<int>
 // so Web PWA clients receiving a windowed init slice (latest 120 steps) can fetch earlier steps on demand.
 func (p *Proxy) HandleCascadeSteps(w http.ResponseWriter, r *http.Request) {
+	w = wrapLangResponseWriter(w, r)
 	if r.Method != http.MethodGet {
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		return

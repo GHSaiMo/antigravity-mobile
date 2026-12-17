@@ -809,25 +809,29 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 	}
 	normMode, isInherit, ok := parseCascadePermissionMode(rawTarget)
 	if !ok {
-		writeRPCError(w, http.StatusBadRequest, i18n.T20For(
+		writeRPCError(w, http.StatusBadRequest, i18n.Sprintf20For(
 			uiLang,
-			"无效的权限模式: "+rawTarget,
-			"無效的權限模式: "+rawTarget,
-			"Invalid permission mode: "+rawTarget,
-			"無効な権限モード: "+rawTarget,
-			"Geçersiz izin modu: "+rawTarget,
-			"Chế độ quyền không hợp lệ: "+rawTarget,
-			"유효하지 않은 권한 모드: "+rawTarget,
-			"Modo de permissão inválido: "+rawTarget,
-			"Недопустимый режим разрешений: "+rawTarget,
-			"Modo de permisos no válido: "+rawTarget,
-			"Ungültiger Berechtigungsmodus: "+rawTarget,
-			"Mode d'autorisation invalide : "+rawTarget,
-			"Mode izin tidak valid: "+rawTarget,
-			"โหมดสิทธิ์ไม่ถูกต้อง: "+rawTarget,
-			"Modalità permessi non valida: "+rawTarget,
-			"Nieprawidłowy tryb uprawnień: "+rawTarget,
-			"وضع أذونات غير صالح: ", "Неприпустимий режим дозволів: ", "מצב הרשאות לא תקין: ", "Mod kebenaran tidak sah: "+rawTarget,
+			"无效的权限模式: %s",
+			"無效的權限模式: %s",
+			"Invalid permission mode: %s",
+			"無効な権限モード: %s",
+			"Geçersiz izin modu: %s",
+			"Chế độ quyền không hợp lệ: %s",
+			"유효하지 않은 권한 모드: %s",
+			"Modo de permissão inválido: %s",
+			"Недопустимый режим разрешений: %s",
+			"Modo de permisos no válido: %s",
+			"Ungültiger Berechtigungsmodus: %s",
+			"Mode d'autorisation invalide : %s",
+			"Mode izin tidak valid: %s",
+			"โหมดสิทธิ์ไม่ถูกต้อง: %s",
+			"Modalità permessi non valida: %s",
+			"Nieprawidłowy tryb uprawnień: %s",
+			"وضع أذونات غير صالح: %s",
+			"Неприпустимий режим дозволів: %s",
+			"מצב הרשאות לא תקין: %s",
+			"Mod kebenaran tidak sah: %s",
+			rawTarget,
 		))
 		return
 	}

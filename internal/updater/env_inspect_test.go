@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 	"unicode"
+
+	"antigravity-mobile/internal/i18n"
 )
 
 func TestIsContainerCgroupContent(t *testing.T) {
@@ -207,6 +209,10 @@ func TestRun_FastFailsOnFatalVerifyExecError(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	prevLang := i18n.GetLang()
+	i18n.SetLang(i18n.LangZh)
+	t.Cleanup(func() { i18n.SetLang(prevLang) })
+
 	var out bytes.Buffer
 	_, err := Run(context.Background(), Options{
 		CurrentVersion:    "1.3.6",
@@ -227,7 +233,53 @@ func TestRun_FastFailsOnFatalVerifyExecError(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected ENOEXEC error from invalid binary self-check")
 	}
+	if containsHanRunes(err.Error()) || !strings.Contains(err.Error(), "failed to execute new") {
+		t.Fatalf("expected English fast-fail exec error under zh host locale, got: %v", err)
+	}
 	if hits := downloadHits.Load(); hits != 1 {
 		t.Fatalf("expected fast-fail after 1 verified download on fatal exec error, got %d download hits (err=%v)", hits, err)
+	}
+}
+
+func TestUpdaterHelpersForLang_All20LocalesUnderChineseHost(t *testing.T) {
+	prevLang := i18n.GetLang()
+	i18n.SetLang(i18n.LangZh)
+	t.Cleanup(func() { i18n.SetLang(prevLang) })
+
+	tmpDir := t.TempDir()
+	emptyTar := filepath.Join(tmpDir, "empty.tar.gz")
+	if err := os.WriteFile(emptyTar, makeTarGz(t, "README.txt", []byte("hello")), 0644); err != nil {
+		t.Fatal(err)
+	}
+	badBin := filepath.Join(tmpDir, "not-mgy")
+	if err := os.WriteFile(badBin, []byte("#!/bin/sh\necho wrong-output\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	allNonZh := []string{
+		i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi,
+		i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe,
+		i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl,
+		i18n.LangAr, i18n.LangUk, i18n.LangHe, i18n.LangMs,
+	}
+
+	for _, lang := range allNonZh {
+		err := extractBinaryForLang(emptyTar, filepath.Join(tmpDir, "out-"+lang), "linux", lang)
+		if err == nil {
+			t.Fatalf("lang=%s expected missing binary error", lang)
+		}
+		if lang != i18n.LangZhHant && lang != i18n.LangJa && containsHanRunes(err.Error()) {
+			t.Errorf("lang=%s extractBinaryForLang leaked Han under zh host: %v", lang, err)
+		}
+
+		if runtime.GOOS != "windows" {
+			vErr := verifyBinaryExecutableForOSLang(context.Background(), badBin, runtime.GOOS, lang)
+			if vErr == nil {
+				t.Fatalf("lang=%s expected verify error for unexpected output", lang)
+			}
+			if lang != i18n.LangZhHant && lang != i18n.LangJa && containsHanRunes(vErr.Error()) {
+				t.Errorf("lang=%s verifyBinaryExecutableForOSLang leaked Han under zh host: %v", lang, vErr)
+			}
+		}
 	}
 }

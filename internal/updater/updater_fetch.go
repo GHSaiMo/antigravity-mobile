@@ -962,12 +962,17 @@ func waitWithContext(ctx context.Context, d time.Duration) bool {
 
 // ResolveExecutablePath resolves the real on-disk executable path (following symlinks).
 func ResolveExecutablePath(override string) (string, error) {
+	return resolveExecutablePathForLang(override, i18n.GetLang())
+}
+
+func resolveExecutablePathForLang(override, lang string) (string, error) {
+	l := i18n.ResolveLang(lang)
 	exePath := strings.TrimSpace(override)
 	if exePath == "" {
 		var err error
 		exePath, err = os.Executable()
 		if err != nil {
-			return "", fmt.Errorf(i18n.T20(
+			return "", fmt.Errorf(i18n.T20For(l,
 				"无法定位当前可执行文件路径: %w",
 				"無法定位目前執行檔路徑: %w",
 				"failed to locate current executable path: %w",
