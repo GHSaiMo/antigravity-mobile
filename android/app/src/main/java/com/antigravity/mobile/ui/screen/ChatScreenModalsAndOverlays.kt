@@ -1217,7 +1217,7 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Close,
-                                                    contentDescription = "Remove image",
+                                                    contentDescription = "移除".loc,
                                                     tint = Color.White,
                                                     modifier = Modifier.size(12.dp)
                                                 )

@@ -617,13 +617,13 @@ private fun StepPlanChecklistBox(
                     when (item.status) {
                         "done" -> Icon(
                             imageVector = Icons.Default.CheckCircleOutline,
-                            contentDescription = "Done",
+                            contentDescription = "完成".loc,
                             tint = colors.textSecondary,
                             modifier = Modifier.size(15.dp)
                         )
                         "failed" -> Icon(
                             imageVector = Icons.Default.ErrorOutline,
-                            contentDescription = "Failed",
+                            contentDescription = "执行失败".loc,
                             tint = colors.accentRed,
                             modifier = Modifier.size(15.dp)
                         )
@@ -632,7 +632,7 @@ private fun StepPlanChecklistBox(
                         } else {
                             Icon(
                                 imageVector = Icons.Default.PauseCircleOutline,
-                                contentDescription = "Paused",
+                                contentDescription = "已暂停".loc,
                                 tint = colors.textSecondary,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -661,7 +661,7 @@ private fun StepPlanChecklistBox(
                         }
                         else -> Icon(
                             imageVector = Icons.Default.RadioButtonUnchecked,
-                            contentDescription = "Pending",
+                            contentDescription = "等待中".loc,
                             tint = colors.textSecondary.copy(alpha = 0.75f),
                             modifier = Modifier.size(15.dp)
                         )
@@ -794,7 +794,7 @@ fun CollapsibleThinkingBlock(
         ) {
             Icon(
                 imageVector = Icons.Default.Psychology,
-                contentDescription = "Thinking",
+                contentDescription = "思考中".loc,
                 tint = colors.accentIndigo,
                 modifier = Modifier.size(13.dp)
             )

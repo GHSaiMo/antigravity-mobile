@@ -2707,4 +2707,57 @@ class L10nTest {
             L10n.setLanguagePreference("system")
         }
     }
+
+    @Test
+    fun testAndroidPlatformLeakAndDemoModeLocalizationRegression() {
+        val prevLocale = Locale.getDefault()
+        try {
+            // DE: no iPhone mention on Android, consistent 5 Std. vault scope, localized workflow label
+            L10n.setLanguagePreference("de")
+            val deGatewayUpdate = "「%s」将下载校验最新 mgy 网关并重启，期间手机会短暂断开并自动恢复连接。".loc("Mac")
+            assertFalse("Android DE pack must not mention iPhone", deGatewayUpdate.contains("iPhone", ignoreCase = true))
+            assertTrue("Android DE pack should mention Smartphone", deGatewayUpdate.contains("Smartphone"))
+            assertEquals("5 Std. + Woche", "5h + 周限".loc)
+            assertEquals("Nur 5 Std.", "仅 5h".loc)
+            assertEquals("Testen & Beheben", "测试修复".loc)
+
+            // AR / HE / IT / PL: no untranslated English "Demo Mode" leaks
+            val demoModeKeys = listOf(
+                "演示模式",
+                "体验演示模式（无需连接电脑）",
+                "体验演示模式",
+                "没有安装网关？体验演示模式",
+                "当前为演示模式，数据均为模拟，不会连接任何电脑。",
+                "确定退出演示模式？",
+                "退出演示模式",
+                "将退出演示模式并回到欢迎页，演示数据会被清除。",
+                "开启演示模式时，所有示例工程与会话均在设备本地离线生成，不会发起网络请求。",
+                "请先完成配对，再分享文件到 Multigravity",
+                "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。",
+                "演示模式暂不支持实时语音通话，请发送文字或体验离线演示对话"
+            )
+            for (lang in listOf("ar", "he", "it", "pl")) {
+                L10n.setLanguagePreference(lang)
+                for (key in demoModeKeys) {
+                    val localized = key.loc
+                    assertFalse(
+                        "Pack $lang must localize Demo Mode for key '$key' (got '$localized')",
+                        localized.contains("Demo Mode", ignoreCase = true)
+                    )
+                }
+            }
+
+            // KO: no CJK corner bracket leakage
+            L10n.setLanguagePreference("ko")
+            val koGeminiHint = "前往「设置 → Gemini API 密钥」检查或重新填写个人密钥".loc
+            assertFalse("KO pack must not contain CJK 「」 brackets", koGeminiHint.contains("「") || koGeminiHint.contains("」"))
+
+            // TH: localized Workspace Hooks
+            L10n.setLanguagePreference("th")
+            assertEquals("Hooks เวิร์กสเปซ", "工作区 Hooks".loc)
+        } finally {
+            Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference("system")
+        }
+    }
 }

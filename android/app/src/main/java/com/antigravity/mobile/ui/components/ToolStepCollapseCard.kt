@@ -1704,7 +1704,7 @@ private fun DesktopToolStepRow(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ErrorOutline,
-                                contentDescription = "Error",
+                                contentDescription = "错误".loc,
                                 tint = colors.accentRed,
                                 modifier = Modifier
                                     .padding(top = 1.dp)
@@ -1787,7 +1787,7 @@ private fun DesktopTerminalCard(
                 ) {
                     Icon(
                         imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
-                        contentDescription = "Copy command",
+                        contentDescription = "复制命令".loc,
                         tint = if (copied) colors.accentGreen else colors.textSecondary,
                         modifier = Modifier
                             .size(15.dp)

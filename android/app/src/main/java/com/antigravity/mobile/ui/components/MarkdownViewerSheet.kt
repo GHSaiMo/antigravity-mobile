@@ -486,7 +486,7 @@ fun MarkdownViewerSheet(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "Proceed",
+                                contentDescription = "继续执行".loc,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))

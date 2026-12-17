@@ -543,7 +543,7 @@ fun AgentEmbedView(
                         IconButton(onClick = { isFullscreen = false }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = "返回".loc,
                                 tint = colors.textPrimary
                             )
                         }

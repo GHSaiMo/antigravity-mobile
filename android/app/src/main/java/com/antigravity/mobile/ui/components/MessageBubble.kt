@@ -294,7 +294,7 @@ fun MessageBubble(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Warning,
-                        contentDescription = "Error",
+                        contentDescription = "错误".loc,
                         tint = colors.accentRed,
                         modifier = Modifier.size(15.dp)
                     )

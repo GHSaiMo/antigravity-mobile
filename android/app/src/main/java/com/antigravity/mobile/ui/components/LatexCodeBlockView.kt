@@ -223,7 +223,7 @@ internal fun LatexCodeBlockView(
                         ) {
                             Icon(
                                 imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
-                                contentDescription = "Copy",
+                                contentDescription = "复制".loc,
                                 tint = if (copied) colors.accentIndigo else colors.textSecondary,
                                 modifier = Modifier.size(12.dp)
                             )

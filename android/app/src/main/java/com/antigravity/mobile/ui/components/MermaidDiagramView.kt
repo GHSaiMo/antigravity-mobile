@@ -203,7 +203,7 @@ fun MermaidDiagramView(
                 ) {
                     Icon(
                         imageVector = if (isCopied) Icons.Default.Check else Icons.Default.ContentCopy,
-                        contentDescription = "Copy",
+                        contentDescription = "复制".loc,
                         tint = if (isCopied) colors.accentIndigo else colors.textSecondary,
                         modifier = Modifier.size(12.dp)
                     )
@@ -473,7 +473,7 @@ fun MermaidDiagramView(
                         IconButton(onClick = { isFullscreen = false }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = "返回".loc,
                                 tint = colors.textPrimary
                             )
                         }

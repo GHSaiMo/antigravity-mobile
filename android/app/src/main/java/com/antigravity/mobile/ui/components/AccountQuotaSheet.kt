@@ -377,7 +377,7 @@ fun AccountQuotaSheet(
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = "Refresh",
+                                contentDescription = "刷新".loc,
                                 tint = colors.accentBlue,
                                 modifier = Modifier.size(19.dp)
                             )

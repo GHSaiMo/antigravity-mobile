@@ -550,7 +550,7 @@ internal fun MainSettingsContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Paired",
+                                contentDescription = "已配对".loc,
                                 tint = colors.accentGreen,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -599,7 +599,7 @@ internal fun MainSettingsContent(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Paired",
+                                    contentDescription = "已配对".loc,
                                     tint = colors.accentGreen,
                                     modifier = Modifier.size(16.dp)
                                 )

@@ -334,7 +334,7 @@ internal fun MarkdownImageView(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Description,
-                            contentDescription = "Failed",
+                            contentDescription = "执行失败".loc,
                             tint = colors.textMuted,
                             modifier = Modifier.size(16.dp)
                         )

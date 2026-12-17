@@ -207,7 +207,7 @@ class DemoGatewayTest {
 
             com.antigravity.mobile.ui.util.L10n.setLanguagePreference("it")
             DemoGateway.reset()
-            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Demo Mode (Offline)"))
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Modalità demo (offline)"))
             val itQuotas = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body
             assertTrue(itQuotas.contains("Principale (Demo)"))
             assertTrue(itQuotas.contains("Reset quota"))
@@ -215,7 +215,7 @@ class DemoGatewayTest {
 
             com.antigravity.mobile.ui.util.L10n.setLanguagePreference("pl")
             DemoGateway.reset()
-            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Demo Mode (Offline)"))
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Tryb demo (offline)"))
             val plQuotas = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body
             assertTrue(plQuotas.contains("Główne (Demo)"))
             assertTrue(plQuotas.contains("Reset limitu"))
@@ -223,7 +223,7 @@ class DemoGatewayTest {
 
             com.antigravity.mobile.ui.util.L10n.setLanguagePreference("ar")
             DemoGateway.reset()
-            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Demo Mode (غير متصل)"))
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("الوضع التجريبي (غير متصل)"))
             val arQuotas = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body
             assertTrue(arQuotas.contains("الرئيسي (تجريبي)"))
             assertTrue(arQuotas.contains("إعادة تعيين الحصة"))

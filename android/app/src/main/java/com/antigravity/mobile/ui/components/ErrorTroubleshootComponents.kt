@@ -133,7 +133,7 @@ fun ErrorDiagnosticStateView(
         ) {
             Icon(
                 imageVector = Icons.Default.Warning,
-                contentDescription = "Error",
+                contentDescription = "错误".loc,
                 tint = accent,
                 modifier = Modifier.size(28.dp)
             )
@@ -498,7 +498,7 @@ fun ChatErrorBanner(
     ) {
         Icon(
             imageVector = Icons.Default.Warning,
-            contentDescription = "Error",
+            contentDescription = "错误".loc,
             tint = accent,
             modifier = Modifier.size(16.dp)
         )
@@ -536,7 +536,7 @@ fun ChatErrorBanner(
         ) {
             Icon(
                 imageVector = Icons.Default.Close,
-                contentDescription = "Close",
+                contentDescription = "关闭".loc,
                 tint = colors.textSecondary,
                 modifier = Modifier.size(15.dp)
             )
@@ -629,7 +629,7 @@ fun ErrorTroubleshootSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Warning,
-                        contentDescription = "Error",
+                        contentDescription = "错误".loc,
                         tint = accent,
                         modifier = Modifier.size(20.dp)
                     )
@@ -945,7 +945,7 @@ fun GuidedBubbleErrorCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Warning,
-                        contentDescription = "Error",
+                        contentDescription = "错误".loc,
                         tint = accent,
                         modifier = Modifier.size(15.dp)
                     )
@@ -1070,7 +1070,7 @@ fun GuidedBubbleErrorCard(
                 ) {
                     Icon(
                         imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
-                        contentDescription = "Copy",
+                        contentDescription = "复制".loc,
                         tint = if (copied) colors.accentGreen else colors.textSecondary,
                         modifier = Modifier.size(13.dp)
                     )
@@ -1290,7 +1290,7 @@ private fun TechnicalDetailSection(
             ) {
                 Icon(
                     imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
-                    contentDescription = "Copy",
+                    contentDescription = "复制".loc,
                     tint = if (copied) colors.accentGreen else colors.accentIndigo,
                     modifier = Modifier.size(14.dp)
                 )

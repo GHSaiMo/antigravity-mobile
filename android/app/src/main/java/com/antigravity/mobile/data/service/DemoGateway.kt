@@ -755,7 +755,7 @@ object DemoGateway {
                 put("gatewayVersion", "1.3.1")
                 put("os", "darwin")
                 put("platform", "macos")
-                put("hostname", t("演示模式（本地离线）", "Demo Mode (Offline)", "デモモード（オフライン）", zhHant = "演示模式（本機離線）", tr = "Demo Modu (Çevrimdışı)", vi = "Chế độ Demo (Ngoại tuyến)", ko = "데모 모드 (오프라인)", ptBR = "Modo Demo (Offline)", ru = "Демо-режим (офлайн)", es = "Modo Demo (sin conexión)", de = "Demo-Modus (Offline)", fr = "Mode Démo (Hors ligne)", id = "Mode Demo (Offline)", th = "โหมดสาธิต (ออฟไลน์)", it = "Demo Mode (Offline)", pl = "Demo Mode (Offline)", ar = "Demo Mode (غير متصل)", uk = "Демо-режим (офлайн)", he = "מצב הדגמה (לא מקוון)", ms = "Mod Demo (Luar Talian)"))
+                put("hostname", t("演示模式（本地离线）", "Demo Mode (Offline)", "デモモード（オフライン）", zhHant = "演示模式（本機離線）", tr = "Demo Modu (Çevrimdışı)", vi = "Chế độ Demo (Ngoại tuyến)", ko = "데모 모드 (오프라인)", ptBR = "Modo Demo (Offline)", ru = "Демо-режим (офлайн)", es = "Modo Demo (sin conexión)", de = "Demo-Modus (Offline)", fr = "Mode Démo (Hors ligne)", id = "Mode Demo (Offline)", th = "โหมดสาธิต (ออฟไลน์)", it = "Modalità demo (offline)", pl = "Tryb demo (offline)", ar = "الوضع التجريبي (غير متصل)", uk = "Демо-режим (офлайн)", he = "מצב הדגמה (לא מקוון)", ms = "Mod Demo (Luar Talian)"))
                 put("upstream", "antigravity")
                 put("upstreamConnected", true)
                 put("capabilities", buildJsonArray {

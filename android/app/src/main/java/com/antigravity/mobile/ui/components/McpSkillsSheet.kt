@@ -683,7 +683,7 @@ fun McpSkillsSheet(
                     if (searchText.isNotEmpty()) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Clear",
+                            contentDescription = "清除".loc,
                             tint = colors.textMuted,
                             modifier = Modifier
                                 .size(18.dp)

@@ -812,7 +812,7 @@ fun OnboardingGuideView(
                 ) {
                     Icon(
                         imageVector = Icons.Default.QrCodeScanner,
-                        contentDescription = "Scan",
+                        contentDescription = "文稿".loc,
                         tint = Color.White,
                         modifier = Modifier.size(18.dp)
                     )

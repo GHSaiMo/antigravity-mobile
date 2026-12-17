@@ -125,7 +125,7 @@ fun WorkflowStageCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.AccountTree,
-                            contentDescription = "Workflow",
+                            contentDescription = "工作流".loc,
                             tint = colors.accentIndigo,
                             modifier = Modifier.size(16.dp)
                         )

@@ -136,7 +136,7 @@ fun DiffViewerDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
+                                contentDescription = "关闭".loc,
                                 tint = colors.textSecondary,
                                 modifier = Modifier.size(18.dp)
                             )
