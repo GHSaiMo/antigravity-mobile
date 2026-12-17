@@ -440,13 +440,24 @@ class DesktopWorkbenchLoopbackProxy(
                 try {
                     val client = ss.accept()
                     activeSockets.add(client)
-                    workerExec.execute {
-                        try {
-                            handleClientSocket(client)
-                        } finally {
-                            activeSockets.remove(client)
-                            runCatching { client.close() }
+                    try {
+                        workerExec.execute {
+                            try {
+                                handleClientSocket(client)
+                            } catch (e: IOException) {
+                                // Expected when WebView aborts/cancels a loopback request mid-response (Broken pipe / reset).
+                                Log.d(TAG, "Loopback client socket closed: ${e.message}")
+                            } catch (t: Throwable) {
+                                Log.w(TAG, "Loopback worker error: ${t.message}", t)
+                            } finally {
+                                activeSockets.remove(client)
+                                runCatching { client.close() }
+                            }
                         }
+                    } catch (e: java.util.concurrent.RejectedExecutionException) {
+                        activeSockets.remove(client)
+                        runCatching { client.close() }
+                        break
                     }
                 } catch (e: IOException) {
                     if (running.get() && !ss.isClosed) {
@@ -690,56 +701,61 @@ class DesktopWorkbenchLoopbackProxy(
                 sb.append(name).append(": ").append(value).append("\r\n")
             }
 
-            if (isHead || noBodyStatus) {
-                if (knownLen >= 0L && isHead) {
-                    sb.append("Content-Length: ").append(knownLen).append("\r\n")
+            return try {
+                if (isHead || noBodyStatus) {
+                    if (knownLen >= 0L && isHead) {
+                        sb.append("Content-Length: ").append(knownLen).append("\r\n")
+                    }
+                    sb.append("Connection: ").append(if (shouldKeepAlive) "keep-alive" else "close").append("\r\n\r\n")
+                    output.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
+                    output.flush()
+                    return shouldKeepAlive
                 }
-                sb.append("Connection: ").append(if (shouldKeepAlive) "keep-alive" else "close").append("\r\n\r\n")
+
+                if (knownLen >= 0L) {
+                    sb.append("Content-Length: ").append(knownLen).append("\r\n")
+                    sb.append("Connection: ").append(if (shouldKeepAlive) "keep-alive" else "close").append("\r\n\r\n")
+                    output.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
+                    if (knownLen > 0L && body != null) {
+                        body.byteStream().use { bs ->
+                            val buf = ByteArray(16384)
+                            while (true) {
+                                val n = bs.read(buf)
+                                if (n <= 0) break
+                                output.write(buf, 0, n)
+                            }
+                        }
+                    }
+                    output.flush()
+                    return shouldKeepAlive
+                }
+
+                // Unknown length (e.g. chunked or SSE): stream via HTTP/1.1 chunked encoding.
+                sb.append("Transfer-Encoding: chunked\r\n")
+                sb.append("Connection: close\r\n\r\n")
                 output.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
                 output.flush()
-                return shouldKeepAlive
-            }
-
-            if (knownLen >= 0L) {
-                sb.append("Content-Length: ").append(knownLen).append("\r\n")
-                sb.append("Connection: ").append(if (shouldKeepAlive) "keep-alive" else "close").append("\r\n\r\n")
-                output.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
-                if (knownLen > 0L && body != null) {
+                if (body != null) {
                     body.byteStream().use { bs ->
                         val buf = ByteArray(16384)
                         while (true) {
                             val n = bs.read(buf)
                             if (n <= 0) break
+                            output.write(Integer.toHexString(n).toByteArray(Charsets.US_ASCII))
+                            output.write("\r\n".toByteArray(Charsets.US_ASCII))
                             output.write(buf, 0, n)
+                            output.write("\r\n".toByteArray(Charsets.US_ASCII))
+                            output.flush()
                         }
                     }
                 }
+                output.write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                 output.flush()
-                return shouldKeepAlive
+                false
+            } catch (e: IOException) {
+                Log.d(TAG, "Loopback HTTP write aborted for ${req.path}: ${e.message}")
+                false
             }
-
-            // Unknown length (e.g. chunked or SSE): stream via HTTP/1.1 chunked encoding.
-            sb.append("Transfer-Encoding: chunked\r\n")
-            sb.append("Connection: close\r\n\r\n")
-            output.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
-            output.flush()
-            if (body != null) {
-                body.byteStream().use { bs ->
-                    val buf = ByteArray(16384)
-                    while (true) {
-                        val n = bs.read(buf)
-                        if (n <= 0) break
-                        output.write(Integer.toHexString(n).toByteArray(Charsets.US_ASCII))
-                        output.write("\r\n".toByteArray(Charsets.US_ASCII))
-                        output.write(buf, 0, n)
-                        output.write("\r\n".toByteArray(Charsets.US_ASCII))
-                        output.flush()
-                    }
-                }
-            }
-            output.write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
-            output.flush()
-            return false
         }
     }
 
