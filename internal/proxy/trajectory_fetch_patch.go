@@ -1320,6 +1320,8 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		}
 	}
 
+	p.maybeAutoTranslateWatcherSummaries(summaries, archivedIDs, sideQuestionIDs)
+
 	return &WatcherCascadeSnapshot{
 		Summaries:        summaries,
 		RunningSubagents: runningSubagents,

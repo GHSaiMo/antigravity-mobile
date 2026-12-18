@@ -3532,3 +3532,274 @@ func TestOpenAIRecommendedModelsAndRanking(t *testing.T) {
 		}
 	}
 }
+
+func TestTitleTranslator_BackgroundReactiveStreamWithoutClients(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	home := testutil.TempHome(t)
+
+	oldDebounce := titleTranslateDebounce
+	titleTranslateDebounce = 15 * time.Millisecond
+	t.Cleanup(func() { titleTranslateDebounce = oldDebounce })
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
+
+	// Enable title auto-translation (zh-Hans, builtin engine) without connecting any mobile/Web client.
+	enableReq := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs",
+		strings.NewReader(`{"engineMode":"builtin","titleTranslateEnabled":true,"titleTranslateLang":"zh-Hans","titleTranslateLangName":"Simplified Chinese"}`))
+	enableRec := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(enableRec, enableReq)
+	if enableRec.Code != http.StatusOK {
+		t.Fatalf("enable prefs status = %d: %s", enableRec.Code, enableRec.Body.String())
+	}
+
+	// Pre-write a manual disk rename for conv-pc-disk-renamed to ensure background translation honors Desktop .pbtxt renames.
+	annDir := filepath.Join(home, ".gemini", "antigravity", "annotations")
+	if err := os.MkdirAll(annDir, 0o700); err != nil {
+		t.Fatalf("mkdir annotations: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(annDir, "conv-pc-disk-renamed.pbtxt"), []byte("title: \"My Custom Desktop Title\"\n"), 0o600); err != nil {
+		t.Fatalf("write disk annotation: %v", err)
+	}
+	invalidateAnnotationCache("conv-pc-disk-renamed")
+
+	var mu sync.Mutex
+	written := map[string]string{}
+	writeCh := make(chan string, 4)
+	p.titleWriteHook = func(ctx context.Context, cascadeID, title string) error {
+		mu.Lock()
+		written[cascadeID] = title
+		mu.Unlock()
+		writeCh <- cascadeID
+		return nil
+	}
+
+	var modelCalls atomic.Int32
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		modelCalls.Add(1)
+		return "重构网关重试循环", nil
+	}
+
+	beforeStr := time.Now().Add(-5 * time.Minute).UTC().Format(time.RFC3339Nano)
+	futureStr := time.Now().Add(5 * time.Second).UTC().Format(time.RFC3339Nano)
+
+	// Step 1: PC creates a new conversation whose title has not yet been generated -> 0 model calls.
+	p.applyReactiveSummaryUpdates(41234, "tok", map[string]json.RawMessage{
+		"conv-pc-new": json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_RUNNING","summary":"","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+	}, false)
+	time.Sleep(50 * time.Millisecond)
+	if got := modelCalls.Load(); got != 0 {
+		t.Fatalf("expected 0 model calls before PC generates a title, got %d", got)
+	}
+
+	// Step 2: Remote Control peer updates must NEVER be auto-translated locally.
+	p.applyReactiveSummaryUpdatesForBackend(41234, "tok", backendTypeRemoteControl, map[string]json.RawMessage{
+		"conv-rc-peer": json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Peer Machine English Session","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+	}, false)
+
+	// Step 3: PC generates English title for conv-pc-new alongside ineligible entries (old, subagent, disk-renamed, offline remote mirror).
+	p.applyReactiveSummaryUpdates(41234, "tok", map[string]json.RawMessage{
+		"conv-pc-new": json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_RUNNING","summary":"Refactor Gateway Retry Loop","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+		"conv-pc-old": json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Historical Session Before Enable","createdTime":%q,"lastModifiedTime":%q}`, beforeStr, futureStr)),
+		"conv-pc-subagent": json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_RUNNING","summary":"Research Subagent Task","trajectoryMetadata":{"parentConversationId":"conv-pc-new"},"createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+		"conv-pc-disk-renamed": json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Auto Generated English Summary","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+		"conv-rc-mirror": json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Cached Peer Mirror Session","offlineRemoteControlCache":true,"createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+	}, false)
+
+	select {
+	case cid := <-writeCh:
+		if cid != "conv-pc-new" {
+			t.Fatalf("unexpected cascade written: %q", cid)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for background reactive auto title translation")
+	}
+
+	// Allow any stray timers to settle and verify only conv-pc-new was written once.
+	time.Sleep(60 * time.Millisecond)
+	mu.Lock()
+	if len(written) != 1 || written["conv-pc-new"] != "重构网关重试循环" {
+		t.Fatalf("unexpected written titles: %+v", written)
+	}
+	mu.Unlock()
+	if got := modelCalls.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 model call, got %d", got)
+	}
+
+	// Step 4: Echoing the updated translated summary frame must trigger 0 extra model calls.
+	p.applyReactiveSummaryUpdates(41234, "tok", map[string]json.RawMessage{
+		"conv-pc-new": json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Refactor Gateway Retry Loop","annotations":{"title":"重构网关重试循环"},"createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+	}, false)
+	time.Sleep(50 * time.Millisecond)
+	if got := modelCalls.Load(); got != 1 {
+		t.Fatalf("expected 0 extra model calls after translated echo, got %d", got)
+	}
+}
+
+func TestTitleTranslator_BackgroundReactiveSnapshotColdStart(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	testutil.TempHome(t)
+
+	oldDebounce := titleTranslateDebounce
+	titleTranslateDebounce = 15 * time.Millisecond
+	t.Cleanup(func() { titleTranslateDebounce = oldDebounce })
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
+
+	enableReq := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs",
+		strings.NewReader(`{"engineMode":"builtin","titleTranslateEnabled":true,"titleTranslateLang":"zh-Hans","titleTranslateLangName":"Simplified Chinese"}`))
+	enableRec := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(enableRec, enableReq)
+	if enableRec.Code != http.StatusOK {
+		t.Fatalf("enable prefs status = %d: %s", enableRec.Code, enableRec.Body.String())
+	}
+
+	var mu sync.Mutex
+	written := map[string]string{}
+	writeCh := make(chan string, 4)
+	p.titleWriteHook = func(ctx context.Context, cascadeID, title string) error {
+		mu.Lock()
+		written[cascadeID] = title
+		mu.Unlock()
+		writeCh <- cascadeID
+		return nil
+	}
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		return "修复启动同步标题", nil
+	}
+
+	beforeStr := time.Now().Add(-10 * time.Minute).UTC().Format(time.RFC3339Nano)
+	futureStr := time.Now().Add(5 * time.Second).UTC().Format(time.RFC3339Nano)
+
+	// Mark conv-rc-only as belonging solely to BACKEND_TYPE_REMOTE_CONTROL in summariesHub.
+	p.summariesHub.mu.Lock()
+	p.summariesHub.entriesByBackend = map[string]map[string]json.RawMessage{
+		backendTypeRemoteControl: {
+			"conv-rc-only": json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Remote Control Peer Session","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+		},
+	}
+	p.summariesHub.mu.Unlock()
+
+	// Cold start: p.allTrajectories.entries is nil (no client has fetched yet), initial burst arrives.
+	p.applyReactiveSummarySnapshot(41234, "tok", map[string]json.RawMessage{
+		"conv-old-burst": json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Old Historical Session","createdTime":%q,"lastModifiedTime":%q}`, beforeStr, beforeStr)),
+		"conv-pc-burst":  json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Fix Startup Sync Title","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+		"conv-rc-only":   json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Remote Control Peer Session","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+	})
+
+	select {
+	case cid := <-writeCh:
+		if cid != "conv-pc-burst" {
+			t.Fatalf("unexpected cascade written: %q", cid)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for cold-start burst auto title translation")
+	}
+
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(written) != 1 || written["conv-pc-burst"] != "修复启动同步标题" {
+		t.Fatalf("unexpected written titles on cold start: %+v", written)
+	}
+}
+
+func TestTitleTranslator_BackgroundWatcherSnapshotFallback(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	testutil.TempHome(t)
+
+	oldDebounce := titleTranslateDebounce
+	titleTranslateDebounce = 15 * time.Millisecond
+	t.Cleanup(func() { titleTranslateDebounce = oldDebounce })
+
+	beforeStr := time.Now().Add(-10 * time.Minute).UTC().Format(time.RFC3339Nano)
+	futureStr := time.Now().Add(5 * time.Second).UTC().Format(time.RFC3339Nano)
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"trajectorySummaries":{`+
+				`"conv-watcher-new":{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Debug Windows Watcher Fallback","stepCount":2,"createdTime":%q,"lastModifiedTime":%q},`+
+				`"conv-watcher-old":{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Old Historical Conversation","stepCount":2,"createdTime":%q,"lastModifiedTime":%q},`+
+				`"conv-watcher-arch":{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Archived Future Conversation","annotations":{"archived":true},"stepCount":2,"createdTime":%q,"lastModifiedTime":%q},`+
+				`"conv-watcher-sub":{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Child Subagent Task","trajectoryMetadata":{"parentConversationId":"conv-watcher-new"},"stepCount":2,"createdTime":%q,"lastModifiedTime":%q},`+
+				`"conv-watcher-rc":{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Remote Control Cached Mirror","offlineRemoteControlCache":true,"stepCount":2,"createdTime":%q,"lastModifiedTime":%q}`+
+				`}}`,
+				futureStr, futureStr,
+				beforeStr, futureStr,
+				futureStr, futureStr,
+				futureStr, futureStr,
+				futureStr, futureStr,
+			)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, portStr, err := net.SplitHostPort(srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatalf("split host port: %v", err)
+	}
+	var port int
+	if _, err := fmt.Sscanf(portStr, "%d", &port); err != nil {
+		t.Fatalf("parse port %q: %v", portStr, err)
+	}
+
+	p := &Proxy{
+		shortClient:  srv.Client(),
+		mediumClient: srv.Client(),
+		activePort:   port,
+		activeToken:  "tok",
+	}
+	t.Cleanup(p.Shutdown)
+
+	enableReq := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs",
+		strings.NewReader(`{"engineMode":"builtin","titleTranslateEnabled":true,"titleTranslateLang":"zh-Hans","titleTranslateLangName":"Simplified Chinese"}`))
+	enableRec := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(enableRec, enableReq)
+	if enableRec.Code != http.StatusOK {
+		t.Fatalf("enable prefs status = %d: %s", enableRec.Code, enableRec.Body.String())
+	}
+
+	var mu sync.Mutex
+	written := map[string]string{}
+	writeCh := make(chan string, 4)
+	p.titleWriteHook = func(ctx context.Context, cascadeID, title string) error {
+		mu.Lock()
+		written[cascadeID] = title
+		mu.Unlock()
+		writeCh <- cascadeID
+		return nil
+	}
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		return "排查 Windows 后台监听兜底", nil
+	}
+
+	// Simulate background Watcher polling without any mobile/Web client ever calling GetAllCascadeTrajectories.
+	snap, err := p.FetchWatcherCascadeSnapshot(0, time.Now())
+	if err != nil {
+		t.Fatalf("FetchWatcherCascadeSnapshot: %v", err)
+	}
+	if _, ok := snap.Summaries["conv-watcher-new"]; !ok {
+		t.Fatalf("expected conv-watcher-new in watcher snapshot")
+	}
+
+	select {
+	case cid := <-writeCh:
+		if cid != "conv-watcher-new" {
+			t.Fatalf("unexpected cascade written: %q", cid)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for watcher fallback auto title translation")
+	}
+
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(written) != 1 || written["conv-watcher-new"] != "排查 Windows 后台监听兜底" {
+		t.Fatalf("unexpected written titles from watcher fallback: %+v", written)
+	}
+}

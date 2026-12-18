@@ -140,6 +140,16 @@ func (p *Proxy) onTitleTranslateEnabled() {
 		}
 	}
 	p.allTrajectories.mu.Unlock()
+	if len(existingIDs) == 0 {
+		if port, _ := p.ActiveUpstream(); port > 0 {
+			if hubSnap, ok := p.summariesHub.SnapshotEntries(port); ok && len(hubSnap) > 0 {
+				existingIDs = make([]string, 0, len(hubSnap))
+				for id := range hubSnap {
+					existingIDs = append(existingIDs, id)
+				}
+			}
+		}
+	}
 
 	ts := &p.titleTranslator
 	ts.mu.Lock()
@@ -721,49 +731,63 @@ func isAutoTruncatedSummaryTitle(annTitle, summaryTitle string) bool {
 	return len(prefix) >= 8 && strings.HasPrefix(summaryTitle, prefix)
 }
 
+func isSummaryAfterEnabledAt(s map[string]interface{}, enabledAt time.Time) bool {
+	if enabledAt.IsZero() {
+		return true
+	}
+	if createdAt, hasCreated := parseSummaryTimestamp(s["createdTime"]); hasCreated {
+		return !createdAt.Before(enabledAt)
+	}
+	if modTime, hasMod := parseSummaryTimestamp(s["lastModifiedTime"]); hasMod {
+		return !modTime.Before(enabledAt)
+	}
+	return false
+}
+
 func extractFutureTitleCandidate(id string, s map[string]interface{}, raw *rawSummaryTitles, enabledAt time.Time, targetLang string) (titleCandidate, bool) {
-	if id == "" || !cascadeIDRe.MatchString(id) || IsDeletedCascade(id) {
+	return extractFutureTitleCandidateInDirs(id, s, raw, enabledAt, targetLang, nil)
+}
+
+func extractFutureTitleCandidateInDirs(id string, s map[string]interface{}, raw *rawSummaryTitles, enabledAt time.Time, targetLang string, annHomeCandidates []string) (titleCandidate, bool) {
+	if id == "" || !cascadeIDRe.MatchString(id) || IsCascadeDeletedOrEvicted(id) {
 		return titleCandidate{}, false
 	}
-	if isSubagentTrajectoryMap(s, id) || isSideQuestionTrajectoryMap(s, id) {
+	if isSubagentTrajectoryMap(s, id) || isSideQuestionTrajectoryMap(s, id) || isRemoteControlMirrorSummary(s) {
+		return titleCandidate{}, false
+	}
+	if rc, ok := s["remoteControl"].(bool); ok && rc {
 		return titleCandidate{}, false
 	}
 
-	archived := false
+	hasExplicitArchived := false
 	var annTitle string
 	if ann, ok := s["annotations"].(map[string]interface{}); ok && ann != nil {
 		if a, ok := ann["archived"].(bool); ok {
-			archived = a
+			hasExplicitArchived = true
+			if a {
+				return titleCandidate{}, false
+			}
 		}
 		if t, ok := ann["title"].(string); ok {
 			annTitle = strings.TrimSpace(t)
 		}
 	}
-	if !archived {
-		if diskArch, found := readAnnotationArchived(id); found && diskArch {
-			archived = true
+	if !hasExplicitArchived {
+		if topArch, ok := s["archived"].(bool); ok && topArch {
+			return titleCandidate{}, false
 		}
-	}
-	if archived {
-		return titleCandidate{}, false
 	}
 
 	// Only translate conversations created AFTER title translation was enabled.
 	// Never touch pre-existing conversations even if they receive new messages later.
-	createdAt, hasCreated := parseSummaryTimestamp(s["createdTime"])
-	modTime, hasMod := parseSummaryTimestamp(s["lastModifiedTime"])
-	if !enabledAt.IsZero() {
-		if hasCreated {
-			if createdAt.Before(enabledAt) {
-				return titleCandidate{}, false
-			}
-		} else if hasMod {
-			if modTime.Before(enabledAt) {
-				return titleCandidate{}, false
-			}
-		} else {
-			return titleCandidate{}, false
-		}
+	if !isSummaryAfterEnabledAt(s, enabledAt) {
+		return titleCandidate{}, false
+	}
+	modTime, _ := parseSummaryTimestamp(s["lastModifiedTime"])
+
+	annFields := readAnnotationFieldsInDirs(annHomeCandidates, id)
+	if !hasExplicitArchived && annFields.hasArchived && annFields.archived {
+		return titleCandidate{}, false
 	}
 
 	summaryTitle := ""
@@ -773,6 +797,11 @@ func extractFutureTitleCandidate(id string, s map[string]interface{}, raw *rawSu
 	if raw != nil {
 		annTitle = strings.TrimSpace(raw.annTitle)
 		summaryTitle = strings.TrimSpace(raw.summaryTitle)
+	}
+	if annTitle == "" && !isCloudSummaryMap(s) {
+		if diskTitle := strings.TrimSpace(annFields.title); diskTitle != "" && diskTitle != "未命名会话" {
+			annTitle = diskTitle
+		}
 	}
 	// If annotations.title already differs from upstream summary, the title was either
 	// manually renamed by the user or already overwritten by a prior translation.
@@ -830,6 +859,7 @@ func (p *Proxy) maybeAutoTranslateSummaries(summaries map[string]map[string]inte
 		return
 	}
 
+	annHomeCandidates := p.antigravityHomeCandidates()
 	now := time.Now()
 	ts := &p.titleTranslator
 	ts.mu.Lock()
@@ -853,7 +883,7 @@ func (p *Proxy) maybeAutoTranslateSummaries(summaries map[string]map[string]inte
 				raw = &rt
 			}
 		}
-		cand, eligible := extractFutureTitleCandidate(id, s, raw, enabledAt, targetLang)
+		cand, eligible := extractFutureTitleCandidateInDirs(id, s, raw, enabledAt, targetLang, annHomeCandidates)
 		if !eligible {
 			continue
 		}
@@ -867,6 +897,188 @@ func (p *Proxy) maybeAutoTranslateSummaries(summaries map[string]map[string]inte
 		}
 		ts.debounceTmr = time.AfterFunc(titleTranslateDebounce, p.drainAutoTitleQueue)
 	}
+}
+
+// maybeAutoTranslateRawSummaries inspects raw JetboxSubscribeToSummaries frames (incremental
+// deltas or full-burst snapshots) in the background so PC-created conversations get their
+// titles auto-translated and written back even when no mobile or Web client is connected.
+func (p *Proxy) maybeAutoTranslateRawSummaries(rawEntries map[string]json.RawMessage, sigByID map[string]uint64, backend string) {
+	if p == nil || len(rawEntries) == 0 || backend == backendTypeRemoteControl {
+		return
+	}
+	prefs := p.AIAssistPrefs()
+	if !prefs.TitleTranslateEnabled {
+		return
+	}
+	targetLang, _ := normalizeTitleTargetLang(prefs.TitleTranslateLang, prefs.TitleTranslateLangName)
+	if isEnglishLangTag(targetLang) || !p.IsTranslationAvailable() {
+		return
+	}
+	enabledAt, ok := parseSummaryTimestamp(prefs.TitleTranslateEnabledAt)
+	if !ok {
+		return
+	}
+
+	now := time.Now()
+	ts := &p.titleTranslator
+	ts.mu.Lock()
+	ts.ensureInitLocked()
+	var candidateRaw map[string]json.RawMessage
+	for id, raw := range rawEntries {
+		if len(raw) == 0 || !cascadeIDRe.MatchString(id) || IsCascadeDeletedOrEvicted(id) {
+			continue
+		}
+		if ts.baselineIDs[id] || ts.handled[id] || ts.inFlightAuto[id] {
+			continue
+		}
+		if retryAt, backedOff := ts.failBackoff[id]; backedOff && now.Before(retryAt) {
+			continue
+		}
+		if _, queued := ts.pendingAuto[id]; queued {
+			continue
+		}
+		if candidateRaw == nil {
+			candidateRaw = make(map[string]json.RawMessage)
+		}
+		candidateRaw[id] = raw
+	}
+	ts.mu.Unlock()
+	if len(candidateRaw) == 0 {
+		return
+	}
+
+	parsedEntries := decodeRawSummariesCached(candidateRaw, sigByID)
+	if len(parsedEntries) == 0 {
+		return
+	}
+
+	knownSubagents := make(map[string]struct{})
+	for _, children := range snapshotSubagentLinks() {
+		for _, cid := range children {
+			knownSubagents[cid] = struct{}{}
+		}
+	}
+	hierarchyMu.RLock()
+	for id := range parsedEntries {
+		if hm, ok := hierarchyCache[id]; ok && (hm.parentID != "" || hm.depth > 0) {
+			knownSubagents[id] = struct{}{}
+		}
+	}
+	hierarchyMu.RUnlock()
+
+	var eligible map[string]map[string]interface{}
+	var needHierarchy map[string]map[string]interface{}
+	for id, cs := range parsedEntries {
+		if cs == nil || cs.data == nil || !cs.hasTitle || cs.isSubagent || cs.isSideQuestion || cs.archived {
+			continue
+		}
+		if _, isSub := knownSubagents[id]; isSub {
+			continue
+		}
+		if !isSummaryAfterEnabledAt(cs.data, enabledAt) {
+			continue
+		}
+		if isRemoteControlMirrorSummary(cs.data) || p.IsRemoteControlCascade(id) {
+			continue
+		}
+		if eligible == nil {
+			eligible = make(map[string]map[string]interface{})
+		}
+		eligible[id] = cs.data
+		if cs.parentID == "" {
+			if needHierarchy == nil {
+				needHierarchy = make(map[string]map[string]interface{})
+			}
+			needHierarchy[id] = shallowCopySummaryMap(cs.data)
+		}
+	}
+	if len(eligible) == 0 {
+		return
+	}
+
+	if len(needHierarchy) > 0 {
+		annHomeCandidates := p.antigravityHomeCandidates()
+		hCtx, hCancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		EnrichSummariesHierarchyForDB(hCtx, p.getAntigravityDBPathInDirs(annHomeCandidates), needHierarchy)
+		hCancel()
+		for id, enriched := range needHierarchy {
+			if isSubagentTrajectoryMap(enriched, id) {
+				delete(eligible, id)
+			}
+		}
+		if len(eligible) == 0 {
+			return
+		}
+	}
+
+	p.maybeAutoTranslateSummaries(eligible, nil)
+}
+
+// maybeAutoTranslateWatcherSummaries serves as a background fallback for Watcher scans
+// (covering older Antigravity builds without JetboxSubscribeToSummaries and GAT-reconciled updates).
+func (p *Proxy) maybeAutoTranslateWatcherSummaries(summaries map[string]map[string]interface{}, archivedIDs, sideQuestionIDs map[string]bool) {
+	if p == nil || len(summaries) == 0 {
+		return
+	}
+	prefs := p.AIAssistPrefs()
+	if !prefs.TitleTranslateEnabled {
+		return
+	}
+	targetLang, _ := normalizeTitleTargetLang(prefs.TitleTranslateLang, prefs.TitleTranslateLangName)
+	if isEnglishLangTag(targetLang) || !p.IsTranslationAvailable() {
+		return
+	}
+	enabledAt, ok := parseSummaryTimestamp(prefs.TitleTranslateEnabledAt)
+	if !ok {
+		return
+	}
+
+	now := time.Now()
+	ts := &p.titleTranslator
+	ts.mu.Lock()
+	ts.ensureInitLocked()
+	var postEnableIDs []string
+	for id, s := range summaries {
+		if s == nil || archivedIDs[id] || sideQuestionIDs[id] {
+			continue
+		}
+		if !cascadeIDRe.MatchString(id) || IsCascadeDeletedOrEvicted(id) {
+			continue
+		}
+		if ts.baselineIDs[id] || ts.handled[id] || ts.inFlightAuto[id] {
+			continue
+		}
+		if retryAt, backedOff := ts.failBackoff[id]; backedOff && now.Before(retryAt) {
+			continue
+		}
+		if _, queued := ts.pendingAuto[id]; queued {
+			continue
+		}
+		if !isSummaryAfterEnabledAt(s, enabledAt) {
+			continue
+		}
+		postEnableIDs = append(postEnableIDs, id)
+	}
+	ts.mu.Unlock()
+	if len(postEnableIDs) == 0 {
+		return
+	}
+
+	var eligible map[string]map[string]interface{}
+	for _, id := range postEnableIDs {
+		s := summaries[id]
+		if s == nil || isRemoteControlMirrorSummary(s) || p.IsRemoteControlCascade(id) {
+			continue
+		}
+		if eligible == nil {
+			eligible = make(map[string]map[string]interface{}, len(postEnableIDs))
+		}
+		eligible[id] = s
+	}
+	if len(eligible) == 0 {
+		return
+	}
+	p.maybeAutoTranslateSummaries(eligible, nil)
 }
 
 func (p *Proxy) drainAutoTitleQueue() {

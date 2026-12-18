@@ -758,6 +758,7 @@ func (p *Proxy) applyReactiveSummarySnapshotWithAuth(port int, token string, sna
 		observedSig uint64
 		hasSig      bool
 		droppedIDs  []string
+		snapSigByID map[string]uint64
 	)
 	if s.flight == nil && s.entries != nil && s.port == port && s.token == token {
 		merged := snapshot
@@ -792,6 +793,7 @@ func (p *Proxy) applyReactiveSummarySnapshotWithAuth(port int, token string, sna
 		s.fetchedAt = time.Now()
 		s.gen++
 		observedSig, hasSig = parsed.computeListSignature()
+		snapSigByID = parsed.sigByID
 	}
 	s.mu.Unlock()
 
@@ -804,6 +806,7 @@ func (p *Proxy) applyReactiveSummarySnapshotWithAuth(port int, token string, sna
 	} else {
 		p.events.requestCheck()
 	}
+	p.maybeAutoTranslateRawSummaries(snapshot, snapSigByID, "")
 }
 
 // applyReactiveSummaryUpdates merges live JetboxSubscribeToSummaries deltas into p.allTrajectories
@@ -998,6 +1001,9 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 		p.observeListSignature(context.Background(), observedSig)
 	} else {
 		p.events.requestCheck()
+	}
+	if len(deltaRaw) > 0 {
+		p.maybeAutoTranslateRawSummaries(deltaRaw, deltaSigs, backend)
 	}
 	return true
 }
