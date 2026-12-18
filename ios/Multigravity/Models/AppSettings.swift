@@ -1002,6 +1002,8 @@ public final class AppSettings {
         guard !isDemoMode, isPaired else { return }
         async let remoteTask = try? APIClient.shared.fetchUIPreferences(baseURL: baseURL)
         async let queueStateTask = try? APIClient.shared.fetchQueueModeState(baseURL: baseURL)
+        async let fileLimitsTask = try? APIClient.shared.fetchFileTransferLimits(baseURL: baseURL)
+        _ = await fileLimitsTask
         if let queueState = await queueStateTask {
             if messageDeliveryStrategy != queueState.deliveryStrategy {
                 messageDeliveryStrategy = queueState.deliveryStrategy

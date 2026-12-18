@@ -1135,10 +1135,11 @@ function initApp() {
     });
   }
 
-  // File Preview & Streaming Download Size Limits (synced with /gateway/file-limits, 64MB relay cap enforced server-side)
+  // File Preview, Download & Upload Size Limits (synced with /gateway/file-limits, 64MB relay cap enforced server-side)
   const maxPreviewSelect = document.getElementById("settings-max-preview-mb");
   const maxDownloadSelect = document.getElementById("settings-max-download-mb");
-  const syncFileLimitsSelects = (prevMB, dlMB) => {
+  const maxUploadSelect = document.getElementById("settings-max-upload-mb");
+  const syncFileLimitsSelects = (prevMB, dlMB, upMB) => {
     if (typeof prevMB === "number" && prevMB >= 5) {
       try { localStorage.setItem("mgy_max_preview_mb", String(prevMB)); } catch (_) {}
       if (maxPreviewSelect && Array.from(maxPreviewSelect.options).some((o) => Number(o.value) === prevMB)) {
@@ -1151,32 +1152,52 @@ function initApp() {
         maxDownloadSelect.value = String(dlMB);
       }
     }
+    if (typeof upMB === "number" && upMB >= 10) {
+      const clampedUp = window.V233?.setConfiguredMaxUploadMB
+        ? window.V233.setConfiguredMaxUploadMB(upMB)
+        : Math.min(4096, Math.round(upMB));
+      try { localStorage.setItem("mgy_max_upload_mb", String(clampedUp)); } catch (_) {}
+      if (maxUploadSelect) {
+        if (!Array.from(maxUploadSelect.options).some((o) => Number(o.value) === clampedUp)) {
+          const opt = document.createElement("option");
+          opt.value = String(clampedUp);
+          opt.textContent = clampedUp >= 1024 && clampedUp % 1024 === 0
+            ? `${clampedUp / 1024} GB (LAN)`
+            : clampedUp > 64
+              ? `${clampedUp} MB (LAN)`
+              : `${clampedUp} MB`;
+          maxUploadSelect.appendChild(opt);
+        }
+        maxUploadSelect.value = String(clampedUp);
+      }
+    }
   };
   try {
     const savedPrev = Number(localStorage.getItem("mgy_max_preview_mb") || "20");
     const savedDlRaw = localStorage.getItem("mgy_max_download_mb");
     const savedDl = savedDlRaw === null ? 0 : Number(savedDlRaw);
-    syncFileLimitsSelects(savedPrev, savedDl);
+    const savedUp = Number(localStorage.getItem("mgy_max_upload_mb") || "200");
+    syncFileLimitsSelects(savedPrev, savedDl, savedUp);
   } catch (_) {}
   (async () => {
     try {
       const boot = typeof window.fetchGatewayBootstrap === "function" ? await window.fetchGatewayBootstrap(false) : null;
       if (boot && boot.fileLimits && typeof boot.fileLimits === "object") {
-        syncFileLimitsSelects(boot.fileLimits.maxPreviewMB, boot.fileLimits.maxDownloadMB);
+        syncFileLimitsSelects(boot.fileLimits.maxPreviewMB, boot.fileLimits.maxDownloadMB, boot.fileLimits.maxUploadMB);
         return;
       }
     } catch (_) {}
     fetch("/gateway/file-limits", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB);
+        if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB, d.maxUploadMB);
       })
       .catch(() => {});
   })();
   if (maxPreviewSelect) {
     maxPreviewSelect.addEventListener("change", (e) => {
       const v = Number(e.target.value) || 20;
-      syncFileLimitsSelects(v, undefined);
+      syncFileLimitsSelects(v, undefined, undefined);
       fetch("/gateway/file-limits", {
         method: "POST",
         credentials: "same-origin",
@@ -1184,14 +1205,14 @@ function initApp() {
         body: JSON.stringify({ maxPreviewMB: v }),
       })
         .then((r) => (r.ok ? r.json() : null))
-        .then((d) => { if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB); })
+        .then((d) => { if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB, d.maxUploadMB); })
         .catch(() => {});
     });
   }
   if (maxDownloadSelect) {
     maxDownloadSelect.addEventListener("change", (e) => {
       const v = Number(e.target.value) || 0;
-      syncFileLimitsSelects(undefined, v);
+      syncFileLimitsSelects(undefined, v, undefined);
       fetch("/gateway/file-limits", {
         method: "POST",
         credentials: "same-origin",
@@ -1199,7 +1220,22 @@ function initApp() {
         body: JSON.stringify({ maxDownloadMB: v }),
       })
         .then((r) => (r.ok ? r.json() : null))
-        .then((d) => { if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB); })
+        .then((d) => { if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB, d.maxUploadMB); })
+        .catch(() => {});
+    });
+  }
+  if (maxUploadSelect) {
+    maxUploadSelect.addEventListener("change", (e) => {
+      const v = Number(e.target.value) || 200;
+      syncFileLimitsSelects(undefined, undefined, v);
+      fetch("/gateway/file-limits", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ maxUploadMB: v }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB, d.maxUploadMB); })
         .catch(() => {});
     });
   }

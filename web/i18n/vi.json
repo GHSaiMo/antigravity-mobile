@@ -3267,7 +3267,9 @@
     "断开 SSH 连接失败": "Ngắt kết nối SSH thất bại",
     "跳过操作失败": "Bỏ qua thao tác thất bại",
     "添加白名单失败": "Thêm vào danh sách cho phép thất bại",
-    "发送终端输入失败": "Gửi dữ liệu đầu vào terminal thất bại"
+    "发送终端输入失败": "Gửi dữ liệu đầu vào terminal thất bại",
+    "单文件上传上限": "Giới hạn tải lên mỗi tệp",
+    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Kiểm soát giới hạn xem trước, tải xuống và tải lên tệp đính kèm; đồng bộ tức thì tới cổng kết nối cục bộ (giới hạn cứng Relay 64 MB)."
   },
   "rules": [
     [
@@ -3659,8 +3661,8 @@
       "Mô hình hiện tại: $1 · Chạm để chuyển nhanh mục ưa thích · Nhấn giữ/nhấp chuột phải để chọn"
     ],
     [
-      "^「(.+)」超过中继\\s*(\\d+)\\s*MB\\s*上限（局域网直连最高支持\\s*200\\s*MB）$",
-      "\"$1\" vượt quá giới hạn $2 MB của Relay (tối đa 200 MB qua LAN nội bộ)"
+      "^「(.+)」超过中继\\s*(\\d+)\\s*MB\\s*上限（局域网直连最高支持\\s*(\\d+)\\s*MB）$",
+      "\"$1\" vượt quá giới hạn $2 MB của Relay (tối đa $3 MB qua LAN nội bộ)"
     ],
     [
       "^「(.+)」超过\\s*(\\d+)\\s*MB\\s*上传上限$",

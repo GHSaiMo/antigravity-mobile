@@ -267,22 +267,30 @@ func isRelayAttachmentRequest(r *http.Request) bool {
 	return e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context())
 }
 
-// DirectAttachmentRouteMaxBytes returns the HTTP body ceiling for direct (non-relay)
-// POST /api/v1/attachments uploads so media files up to 200 MB are not truncated by the
-// global 64 MiB RPC middleware.
-func DirectAttachmentRouteMaxBytes() int64 {
-	mediaCap := int64(defaultMaxMediaUploadMB) * 1024 * 1024
-	if envCap := int64(envInt("MGY_MAX_UPLOAD_MB", 0)) * 1024 * 1024; envCap > mediaCap {
-		return envCap
+// EffectiveMaxUploadMB returns the active single-file direct upload limit in MiB.
+// Explicit MGY_MAX_UPLOAD_MB env overrides take precedence; otherwise the user-configured
+// FileTransferPrefs.MaxUploadMB (default 200 MiB) applies across all file kinds.
+func EffectiveMaxUploadMB() int {
+	if strings.TrimSpace(os.Getenv("MGY_MAX_UPLOAD_MB")) != "" {
+		return envInt("MGY_MAX_UPLOAD_MB", DefaultMaxUploadMB)
 	}
-	return mediaCap
+	return normalizeMaxUploadMB(GetActiveFileTransferPrefs().MaxUploadMB)
 }
 
-func maxUploadBytesForKind(kind string) int64 {
-	if strings.TrimSpace(os.Getenv("MGY_MAX_UPLOAD_MB")) == "" && isLargeMediaKind(kind) {
-		return int64(defaultMaxMediaUploadMB) * 1024 * 1024
+// DirectAttachmentRouteMaxBytes returns the HTTP body ceiling for direct (non-relay)
+// POST /api/v1/attachments uploads so large files up to the configured upload limit are
+// streamed to disk instead of truncated by the global 64 MiB RPC middleware.
+func DirectAttachmentRouteMaxBytes() int64 {
+	effCap := int64(EffectiveMaxUploadMB()) * 1024 * 1024
+	relayFloor := int64(defaultRelayMaxUploadMB) * 1024 * 1024
+	if effCap > relayFloor {
+		return effCap
 	}
-	return int64(envInt("MGY_MAX_UPLOAD_MB", defaultMaxUploadMB)) * 1024 * 1024
+	return relayFloor
+}
+
+func maxUploadBytesForKind(_ string) int64 {
+	return int64(EffectiveMaxUploadMB()) * 1024 * 1024
 }
 
 func maxUploadBytesForRequest(r *http.Request, kind string) (maxBytes int64, relayCapped bool) {
@@ -303,7 +311,11 @@ func tooLargeAttachmentMessage(limitBytes int64, relayCapped bool) string {
 		limitMB = 1
 	}
 	if relayCapped {
-		return fmt.Sprintf("当前通过中继连接，单文件上限 %dMB（局域网直连最高支持 %dMB）", limitMB, defaultMaxMediaUploadMB)
+		directMB := EffectiveMaxUploadMB()
+		if directMB < int(limitMB) {
+			directMB = int(limitMB)
+		}
+		return fmt.Sprintf("当前通过中继连接，单文件上限 %dMB（局域网直连最高支持 %dMB）", limitMB, directMB)
 	}
 	return fmt.Sprintf("文件超过 %dMB 上限", limitMB)
 }
@@ -671,8 +683,12 @@ func resolveAttachmentRefs(ids []string) ([]Attachment, error) {
 		}
 		out = append(out, a)
 	}
-	totalLimit := int64(maxAttachmentsTotal)
-	if hasMedia {
+	singleLimit := int64(EffectiveMaxUploadMB()) * 1024 * 1024
+	totalLimit := singleLimit * 2
+	if totalLimit < maxAttachmentsTotal {
+		totalLimit = maxAttachmentsTotal
+	}
+	if hasMedia && totalLimit < maxMediaAttachmentsTotal {
 		totalLimit = maxMediaAttachmentsTotal
 	}
 	if total > totalLimit {

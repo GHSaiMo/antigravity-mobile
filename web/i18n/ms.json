@@ -3267,7 +3267,9 @@
     "断开 SSH 连接失败": "Gagal memutuskan sambungan SSH",
     "跳过操作失败": "Gagal melangkau langkah",
     "添加白名单失败": "Gagal menambah ke senarai dibenarkan",
-    "发送终端输入失败": "Gagal menghantar input terminal"
+    "发送终端输入失败": "Gagal menghantar input terminal",
+    "单文件上传上限": "Had Muat Naik Satu Fail",
+    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Mengawal had saiz pratonton, muat turun dan muat naik lampiran; disegerakkan secara langsung ke gerbang tempatan (had keras Relay 64 MB)."
   },
   "rules": [
     [
@@ -3659,8 +3661,8 @@
       "Model semasa: $1 · Ketik untuk tukar kegemaran · Tekan lama/klik kanan untuk pilih"
     ],
     [
-      "^「(.+)」超过中继\\s*(\\d+)\\s*MB\\s*上限（局域网直连最高支持\\s*200\\s*MB）$",
-      "\"$1\" melebihi had Relay $2 MB (sehingga 200 MB melalui LAN tempatan)"
+      "^「(.+)」超过中继\\s*(\\d+)\\s*MB\\s*上限（局域网直连最高支持\\s*(\\d+)\\s*MB）$",
+      "\"$1\" melebihi had Relay $2 MB (sehingga $3 MB melalui LAN tempatan)"
     ],
     [
       "^「(.+)」超过\\s*(\\d+)\\s*MB\\s*上传上限$",

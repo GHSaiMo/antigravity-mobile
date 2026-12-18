@@ -23,7 +23,7 @@ func TestFileTransferPrefsAndStreamingDownloadLimits(t *testing.T) {
 
 	p := &Proxy{}
 
-	// 1. Default limits: MaxPreviewMB=20, MaxDownloadMB=0 (unlimited on LAN; Relay hard-capped at 64 MiB)
+	// 1. Default limits: MaxPreviewMB=20, MaxDownloadMB=0 (unlimited on LAN), MaxUploadMB=200 (Relay hard-capped at 64 MiB)
 	getRec := httptest.NewRequest(http.MethodGet, "/gateway/file-limits", nil)
 	w1 := httptest.NewRecorder()
 	p.HandleFileLimits(w1, getRec)
@@ -34,19 +34,19 @@ func TestFileTransferPrefsAndStreamingDownloadLimits(t *testing.T) {
 	if err := json.Unmarshal(w1.Body.Bytes(), &prefs); err != nil {
 		t.Fatal(err)
 	}
-	if prefs.MaxPreviewMB != 20 || prefs.MaxDownloadMB != 0 {
+	if prefs.MaxPreviewMB != 20 || prefs.MaxDownloadMB != 0 || prefs.MaxUploadMB != 200 {
 		t.Fatalf("unexpected default prefs: %+v", prefs)
 	}
 
-	// 2. Update limits via POST and verify preview clamps <= download when download > 0
-	postBody := []byte(`{"maxPreviewMB":100,"maxDownloadMB":32}`)
+	// 2. Update limits via POST and verify preview clamps <= download when download > 0, while maxUploadMB persists independently
+	postBody := []byte(`{"maxPreviewMB":100,"maxDownloadMB":32,"maxUploadMB":500}`)
 	w2 := httptest.NewRecorder()
 	p.HandleFileLimits(w2, httptest.NewRequest(http.MethodPost, "/gateway/file-limits", bytes.NewReader(postBody)))
 	if w2.Code != http.StatusOK {
 		t.Fatalf("POST /gateway/file-limits status = %d: %s", w2.Code, w2.Body.String())
 	}
-	if got := GetActiveFileTransferPrefs(); got.MaxPreviewMB != 32 || got.MaxDownloadMB != 32 {
-		t.Fatalf("clamped prefs = %+v, want 32 / 32", got)
+	if got := GetActiveFileTransferPrefs(); got.MaxPreviewMB != 32 || got.MaxDownloadMB != 32 || got.MaxUploadMB != 500 {
+		t.Fatalf("clamped prefs = %+v, want 32 / 32 / 500", got)
 	}
 
 	postBody2 := []byte(`{"maxPreviewMB":20,"maxDownloadMB":200}`)
@@ -55,8 +55,19 @@ func TestFileTransferPrefsAndStreamingDownloadLimits(t *testing.T) {
 	if w2b.Code != http.StatusOK {
 		t.Fatalf("POST /gateway/file-limits status = %d: %s", w2b.Code, w2b.Body.String())
 	}
-	if got := GetActiveFileTransferPrefs(); got.MaxPreviewMB != 20 || got.MaxDownloadMB != 200 {
-		t.Fatalf("updated prefs = %+v, want 20 / 200", got)
+	if got := GetActiveFileTransferPrefs(); got.MaxPreviewMB != 20 || got.MaxDownloadMB != 200 || got.MaxUploadMB != 500 {
+		t.Fatalf("updated prefs = %+v, want 20 / 200 / 500", got)
+	}
+
+	// Verify upload limit normalization (clamps <10 to 10, >4096 to 4096, <=0 to default 200)
+	if got, err := p.ApplyFileTransferPrefsPatch(FileTransferPrefsPatch{MaxUploadMB: intPtr(3)}); err != nil || got.MaxUploadMB != 10 {
+		t.Fatalf("low upload clamp = (%+v, %v), want 10", got, err)
+	}
+	if got, err := p.ApplyFileTransferPrefsPatch(FileTransferPrefsPatch{MaxUploadMB: intPtr(9999)}); err != nil || got.MaxUploadMB != 4096 {
+		t.Fatalf("high upload clamp = (%+v, %v), want 4096", got, err)
+	}
+	if got, err := p.ApplyFileTransferPrefsPatch(FileTransferPrefsPatch{MaxUploadMB: intPtr(200)}); err != nil || got.MaxUploadMB != 200 {
+		t.Fatalf("reset upload = (%+v, %v), want 200", got, err)
 	}
 
 	// 3. Verify patchDesktopFileLimits replaces all 5 real Antigravity 2.37.0 signatures cleanly

@@ -720,7 +720,10 @@ struct FilesAndStorageSettingsView: View {
     @State private var settings = AppSettings.shared
     @Binding var maxPreviewMB: Int
     @Binding var maxDownloadMB: Int
+    @Binding var maxUploadMB: Int
     @Binding var localCacheBytes: Int64?
+
+    private static let uploadPresetMBs = [64, 200, 500, 1024, 2048]
 
     var body: some View {
         Form {
@@ -743,6 +746,7 @@ struct FilesAndStorageSettingsView: View {
                                 await MainActor.run {
                                     maxPreviewMB = updated.maxPreviewMB
                                     maxDownloadMB = updated.maxDownloadMB
+                                    maxUploadMB = updated.maxUploadMB
                                 }
                             }
                         }
@@ -763,6 +767,31 @@ struct FilesAndStorageSettingsView: View {
                                 await MainActor.run {
                                     maxPreviewMB = updated.maxPreviewMB
                                     maxDownloadMB = updated.maxDownloadMB
+                                    maxUploadMB = updated.maxUploadMB
+                                }
+                            }
+                        }
+                    }
+
+                    Picker("单文件上传上限", selection: $maxUploadMB) {
+                        if !Self.uploadPresetMBs.contains(maxUploadMB) {
+                            Text(verbatim: "\(maxUploadMB) MB").tag(maxUploadMB)
+                        }
+                        Text("64 MB (Relay 上限)").tag(64)
+                        Text("200 MB (仅局域网)").tag(200)
+                        Text("500 MB (仅局域网)").tag(500)
+                        Text("1 GB (仅局域网)").tag(1024)
+                        Text("2 GB (仅局域网)").tag(2048)
+                    }
+                    .onChange(of: maxUploadMB) { _, newValue in
+                        ShareExtensionHandoff.saveConfiguredMaxUploadMB(newValue)
+                        guard let gwUrl = settings.gatewayURL else { return }
+                        Task {
+                            if let updated = try? await APIClient.shared.updateFileTransferLimits(maxUploadMB: newValue, baseURL: gwUrl) {
+                                await MainActor.run {
+                                    maxPreviewMB = updated.maxPreviewMB
+                                    maxDownloadMB = updated.maxDownloadMB
+                                    maxUploadMB = updated.maxUploadMB
                                 }
                             }
                         }

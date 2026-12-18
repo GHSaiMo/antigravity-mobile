@@ -216,9 +216,16 @@ public enum AttachmentRules {
         return largeMediaExtensions.contains(ext)
     }
 
+    public static var configuredMaxUploadMB: Int {
+        ShareExtensionHandoff.configuredMaxUploadMB()
+    }
+
+    public static var configuredMaxUploadBytes: Int64 {
+        Int64(configuredMaxUploadMB) * 1024 * 1024
+    }
+
     public static func maxFileBytes(for name: String, isRelay: Bool, forceVideo: Bool = false) -> Int64 {
-        let isLarge = forceVideo || isLargeMediaName(name)
-        let directCap = isLarge ? maxMediaFileBytes : maxFileBytes
+        let directCap = configuredMaxUploadBytes
         return isRelay ? min(directCap, maxRelayMediaFileBytes) : directCap
     }
 
@@ -292,19 +299,22 @@ public enum AttachmentRules {
         }
         let isVideo = forceVideo || isVideoName(name)
         let isLarge = isVideo || isLargeMediaName(name)
+        let directCap = configuredMaxUploadBytes
         let fileCap = maxFileBytes(for: name, isRelay: isRelay, forceVideo: forceVideo)
+        let relayCapped = isRelay && directCap > fileCap
         if size > fileCap {
             if isVideo {
                 return .oversizedVideo(maxBytes: fileCap, isRelay: isRelay)
             }
             let capMB = fileCap / 1024 / 1024
-            if isRelay && isLarge {
-                return .rejected(String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 200MB）：\(name)", locale: AppUILanguage.westernDigitLocale))
+            if relayCapped {
+                let directMB = configuredMaxUploadMB
+                return .rejected(String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 \(directMB)MB）：\(name)", locale: AppUILanguage.westernDigitLocale))
             }
             return .rejected(String(localized: "文件超过 \(capMB)MB：\(name)", locale: AppUILanguage.westernDigitLocale))
         }
         let hasMedia = isLarge || existing.contains { isLargeMediaName($0.name) }
-        let totalCap = hasMedia ? maxMediaTotalBytes : maxTotalBytes
+        let totalCap = max(hasMedia ? maxMediaTotalBytes : maxTotalBytes, directCap * 2)
         let existingBytes = existing.reduce(Int64(0)) { $0 + $1.size }
         if existingBytes + size > totalCap {
             if isVideo {
@@ -327,8 +337,9 @@ public enum AttachmentRules {
             return reason
         case .oversizedVideo(let maxBytes, let relay):
             let capMB = maxBytes / 1024 / 1024
-            if relay {
-                return String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 200MB）：\(name)", locale: AppUILanguage.westernDigitLocale)
+            let directMB = configuredMaxUploadMB
+            if relay && directMB > Int(capMB) {
+                return String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 \(directMB)MB）：\(name)", locale: AppUILanguage.westernDigitLocale)
             }
             return String(localized: "文件超过 \(capMB)MB：\(name)", locale: AppUILanguage.westernDigitLocale)
         }

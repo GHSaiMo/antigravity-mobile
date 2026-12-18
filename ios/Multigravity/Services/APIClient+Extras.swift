@@ -671,44 +671,79 @@ extension APIClient {
     public struct FileTransferLimits: Codable, Equatable, Sendable {
         public let maxPreviewMB: Int
         public let maxDownloadMB: Int
+        public let maxUploadMB: Int
         public let updatedAtMs: Int64?
 
-        public init(maxPreviewMB: Int = 50, maxDownloadMB: Int = 0, updatedAtMs: Int64? = nil) {
+        public init(
+            maxPreviewMB: Int = 20,
+            maxDownloadMB: Int = 0,
+            maxUploadMB: Int = ShareExtensionHandoff.defaultMaxUploadMB,
+            updatedAtMs: Int64? = nil
+        ) {
             self.maxPreviewMB = maxPreviewMB
             self.maxDownloadMB = maxDownloadMB
+            self.maxUploadMB = ShareExtensionHandoff.normalizedMaxUploadMB(maxUploadMB)
             self.updatedAtMs = updatedAtMs
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case maxPreviewMB
+            case maxDownloadMB
+            case maxUploadMB
+            case updatedAtMs
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.maxPreviewMB = try c.decodeIfPresent(Int.self, forKey: .maxPreviewMB) ?? 20
+            self.maxDownloadMB = try c.decodeIfPresent(Int.self, forKey: .maxDownloadMB) ?? 0
+            let rawUpload = try c.decodeIfPresent(Int.self, forKey: .maxUploadMB) ?? ShareExtensionHandoff.defaultMaxUploadMB
+            self.maxUploadMB = ShareExtensionHandoff.normalizedMaxUploadMB(rawUpload)
+            self.updatedAtMs = try c.decodeIfPresent(Int64.self, forKey: .updatedAtMs)
         }
     }
 
     private struct FileTransferLimitsPatch: Encodable {
         let maxPreviewMB: Int?
         let maxDownloadMB: Int?
+        let maxUploadMB: Int?
     }
 
-    /// 读取网关持久化的大文件在线预览/下载上限（GET /gateway/file-limits）。
+    /// 读取网关持久化的大文件在线预览/下载/上传上限（GET /gateway/file-limits）。
     public func fetchFileTransferLimits(baseURL: URL) async throws -> FileTransferLimits {
-        try await gatewayJSONRequest(
+        let limits: FileTransferLimits = try await gatewayJSONRequest(
             method: "GET",
             path: "gateway/file-limits",
             baseURL: baseURL,
             failurePrefix: String(localized: "获取文件传输限额失败")
         )
+        ShareExtensionHandoff.saveConfiguredMaxUploadMB(limits.maxUploadMB)
+        return limits
     }
 
-    /// 更新网关持久化的大文件在线预览/下载上限（POST /gateway/file-limits）。
+    /// 更新网关持久化的大文件在线预览/下载/上传上限（POST /gateway/file-limits）。
     public func updateFileTransferLimits(
         maxPreviewMB: Int? = nil,
         maxDownloadMB: Int? = nil,
+        maxUploadMB: Int? = nil,
         baseURL: URL
     ) async throws -> FileTransferLimits {
-        let body = try JSONEncoder().encode(FileTransferLimitsPatch(maxPreviewMB: maxPreviewMB, maxDownloadMB: maxDownloadMB))
-        return try await gatewayJSONRequest(
+        let body = try JSONEncoder().encode(
+            FileTransferLimitsPatch(
+                maxPreviewMB: maxPreviewMB,
+                maxDownloadMB: maxDownloadMB,
+                maxUploadMB: maxUploadMB
+            )
+        )
+        let limits: FileTransferLimits = try await gatewayJSONRequest(
             method: "POST",
             path: "gateway/file-limits",
             bodyData: body,
             baseURL: baseURL,
             failurePrefix: String(localized: "保存文件传输限额失败")
         )
+        ShareExtensionHandoff.saveConfiguredMaxUploadMB(limits.maxUploadMB)
+        return limits
     }
 
     // MARK: - Roaming UI Preferences (/gateway/ui-preferences)

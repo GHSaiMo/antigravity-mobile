@@ -13,23 +13,27 @@ import (
 
 const (
 	DefaultMaxPreviewMB  = 20
-	DefaultMaxDownloadMB = 0 // 0 means unlimited on LAN direct HTTP streaming (Relay stays hard-capped at 64 MiB)
+	DefaultMaxDownloadMB = 0   // 0 means unlimited on LAN direct HTTP streaming (Relay stays hard-capped at 64 MiB)
+	DefaultMaxUploadMB   = 200 // Default single-file upload limit on direct LAN (Relay stays hard-capped at 64 MiB)
 )
 
-// FileTransferPrefs stores user-configurable inline preview and file download size limits (in MiB).
+// FileTransferPrefs stores user-configurable inline preview, file download, and attachment upload size limits (in MiB).
 // MaxPreviewMB caps in-browser / inline file preview so oversized files are blocked from preview
 // and offered as direct disk-streamed downloads instead.
 // MaxDownloadMB caps single-file downloads on LAN (0 = unlimited); over E2EE relay transport,
-// single-file preview and download are always hard-capped at 64 MiB regardless of this setting.
+// single-file preview, download, and upload are always hard-capped at 64 MiB regardless of this setting.
+// MaxUploadMB caps single-file attachment uploads on direct LAN (default 200 MiB, configurable 10..4096 MiB).
 type FileTransferPrefs struct {
 	MaxPreviewMB  int   `json:"maxPreviewMB"`
 	MaxDownloadMB int   `json:"maxDownloadMB"`
+	MaxUploadMB   int   `json:"maxUploadMB"`
 	UpdatedAtMs   int64 `json:"updatedAtMs"`
 }
 
 type FileTransferPrefsPatch struct {
 	MaxPreviewMB  *int `json:"maxPreviewMB,omitempty"`
 	MaxDownloadMB *int `json:"maxDownloadMB,omitempty"`
+	MaxUploadMB   *int `json:"maxUploadMB,omitempty"`
 }
 
 var (
@@ -39,6 +43,7 @@ var (
 	fileTransferPrefsState  = FileTransferPrefs{
 		MaxPreviewMB:  DefaultMaxPreviewMB,
 		MaxDownloadMB: DefaultMaxDownloadMB,
+		MaxUploadMB:   DefaultMaxUploadMB,
 	}
 )
 
@@ -72,6 +77,19 @@ func normalizeMaxDownloadMB(v int) int {
 	return v
 }
 
+func normalizeMaxUploadMB(v int) int {
+	if v <= 0 {
+		return DefaultMaxUploadMB
+	}
+	if v < 10 {
+		return 10
+	}
+	if v > 4096 { // 4 GiB ceiling aligned with default inbox quota
+		return 4096
+	}
+	return v
+}
+
 func ensureFileTransferPrefsLoadedLocked() {
 	wantPath := fileTransferPrefsFilePath()
 	if fileTransferPrefsLoaded && fileTransferPrefsPath == wantPath {
@@ -81,6 +99,7 @@ func ensureFileTransferPrefsLoadedLocked() {
 	fileTransferPrefsState = FileTransferPrefs{
 		MaxPreviewMB:  DefaultMaxPreviewMB,
 		MaxDownloadMB: DefaultMaxDownloadMB,
+		MaxUploadMB:   DefaultMaxUploadMB,
 	}
 	fileTransferPrefsLoaded = true
 
@@ -94,6 +113,7 @@ func ensureFileTransferPrefsLoadedLocked() {
 	}
 	fileTransferPrefsState.MaxPreviewMB = normalizeMaxPreviewMB(disk.MaxPreviewMB)
 	fileTransferPrefsState.MaxDownloadMB = normalizeMaxDownloadMB(disk.MaxDownloadMB)
+	fileTransferPrefsState.MaxUploadMB = normalizeMaxUploadMB(disk.MaxUploadMB)
 	if fileTransferPrefsState.MaxDownloadMB > 0 && fileTransferPrefsState.MaxPreviewMB > fileTransferPrefsState.MaxDownloadMB {
 		fileTransferPrefsState.MaxPreviewMB = fileTransferPrefsState.MaxDownloadMB
 	}
@@ -127,7 +147,7 @@ func ResetFileTransferPrefsCache() {
 	fileTransferPrefsMu.Unlock()
 }
 
-// ApplyFileTransferPrefsPatch updates and persists file preview/download limits.
+// ApplyFileTransferPrefsPatch updates and persists file preview/download/upload limits.
 func (p *Proxy) ApplyFileTransferPrefsPatch(patch FileTransferPrefsPatch) (FileTransferPrefs, error) {
 	fileTransferPrefsMu.Lock()
 	ensureFileTransferPrefsLoadedLocked()
@@ -139,12 +159,16 @@ func (p *Proxy) ApplyFileTransferPrefsPatch(patch FileTransferPrefsPatch) (FileT
 	if patch.MaxDownloadMB != nil {
 		fileTransferPrefsState.MaxDownloadMB = normalizeMaxDownloadMB(*patch.MaxDownloadMB)
 	}
+	if patch.MaxUploadMB != nil {
+		fileTransferPrefsState.MaxUploadMB = normalizeMaxUploadMB(*patch.MaxUploadMB)
+	}
 	if fileTransferPrefsState.MaxDownloadMB > 0 && fileTransferPrefsState.MaxPreviewMB > fileTransferPrefsState.MaxDownloadMB {
 		fileTransferPrefsState.MaxPreviewMB = fileTransferPrefsState.MaxDownloadMB
 	}
 
 	changed := fileTransferPrefsState.MaxPreviewMB != prev.MaxPreviewMB ||
 		fileTransferPrefsState.MaxDownloadMB != prev.MaxDownloadMB ||
+		fileTransferPrefsState.MaxUploadMB != prev.MaxUploadMB ||
 		fileTransferPrefsState.UpdatedAtMs == 0
 
 	if changed {

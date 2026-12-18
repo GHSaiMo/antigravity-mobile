@@ -3336,5 +3336,10 @@
   "工作台加载失败": "Çalışma alanı yüklenemedi",
   "正在唤醒电脑端 Antigravity...": "Bilgisayarda Antigravity uyandırılıyor...",
   "正在等待电脑端 Antigravity 启动...": "Bilgisayarda Antigravity'nin başlaması bekleniyor...",
-  "启动超时，请确认电脑端已弹出或重试。": "Başlatma zaman aşımına uğradı. Bilgisayarınızı kontrol edin veya tekrar deneyin."
+  "启动超时，请确认电脑端已弹出或重试。": "Başlatma zaman aşımına uğradı. Bilgisayarınızı kontrol edin veya tekrar deneyin.",
+  "单文件上传上限": "Tek Dosya Yükleme Sınırı",
+  "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": "Ek önizleme/indirme/yükleme boyut sınırlarını ve yerel önbellek politikasını yönetin.",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）：%3$s": "Relay ile bağlı: dosya başına en fazla %1$d MB (LAN üzerinden %2$d MB'a kadar): %3$s",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）": "Relay ile bağlı: dosya başına en fazla %1$d MB (LAN üzerinden %2$d MB'a kadar)",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Relay ile bağlı: dosya başına en fazla %1$d MB (LAN üzerinden %2$d MB'a kadar)."
 }

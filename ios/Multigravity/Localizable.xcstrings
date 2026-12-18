@@ -432511,6 +432511,626 @@
           }
         }
       }
+    },
+    "单文件上传上限": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حد رفع الملف الواحد"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upload-Limit pro Datei"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Single-File Upload Limit"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Límite de subida por archivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite d'envoi par fichier"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מגבלת העלאה לקובץ בודד"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batas Unggahan per File"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite caricamento singolo file"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "単一ファイルアップロード上限"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단일 파일 업로드 한도"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Had Muat Naik Satu Fail"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limit wysyłania pojedynczego pliku"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite de Envio por Arquivo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Лимит отправки файла"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ขีดจำกัดการอัปโหลดต่อไฟล์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tek Dosya Yükleme Sınırı"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ліміт надсилання файлу"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giới hạn tải lên mỗi tệp"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单文件上传上限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "單檔上傳上限"
+          }
+        }
+      }
+    },
+    "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إدارة حدود حجم المعاينة والتنزيل والرفع للمرفقات وسياسات التخزين المؤقت المحلي."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwalte Größenlimits für Vorschau, Download und Upload sowie lokale Cache-Richtlinien."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage attachment preview/download/upload size limits and local rolling cache policies."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Administra los límites de vista previa, descarga y subida de adjuntos y la caché local."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gérez les limites d'aperçu, de téléchargement et d'envoi des pièces jointes ainsi que le cache local."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נהל מגבלות גודל לתצוגה מקדימה, הורדה והעלאה של קבצים מצורפים ומדיניות מטמון מקומי."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kelola batas ukuran pratinjau/unduhan/unggahan lampiran dan kebijakan cache lokal."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestisci i limiti di anteprima, download e caricamento degli allegati e le regole della cache locale."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添付ファイルのプレビュー・ダウンロード・アップロード上限とローカルキャッシュ方針を管理します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "첨부 파일 미리보기/다운로드/업로드 크기 한도와 로컬 캐시 정책을 관리합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Urus had saiz pratonton/muat turun/muat naik lampiran dan dasar cache tempatan."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zarządzaj limitami podglądu, pobierania i wysyłania załączników oraz polityką pamięci podręcznej."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerencie os limites de pré-visualização, download e envio de anexos e a política de cache local."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Управление лимитами предпросмотра, загрузки и отправки вложений, а также локальным кэшем."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "จัดการขีดจำกัดขนาดการดูตัวอย่าง ดาวน์โหลด อัปโหลดไฟล์แนบ และนโยบายแคชในเครื่อง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ek önizleme/indirme/yükleme boyut sınırlarını ve yerel önbellek politikalarını yönetin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Керування лімітами перегляду, завантаження й надсилання вкладень та локальним кешем."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quản lý giới hạn xem trước/tải xuống/tải lên tệp đính kèm và chính sách bộ nhớ đệm cục bộ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理附件预览/下载/上传体积限额与本地滚动缓存策略。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理附件預覽/下載/上傳體積限額與本地捲動快取策略。"
+          }
+        }
+      }
+    },
+    "当前通过中继连接，单文件上限 %lldMB（局域网直连最高 %lldMB）：%@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متصل عبر Relay: الحد %lld MB لكل ملف (حتى %lld MB عبر LAN): %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Über Relay verbunden: max. %lld MB pro Datei (bis %lld MB im LAN): %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected via relay: %lld MB limit per file (up to %lld MB on LAN): %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado por Relay: límite de %lld MB por archivo (hasta %lld MB en LAN): %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté via Relais : limite de %lld Mo par fichier (jusqu'à %lld Mo en LAN) : %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מחובר דרך Relay: מגבלת %lld MB לקובץ (עד %lld MB ב-LAN): %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terhubung lewat relay: batas %lld MB per file (hingga %lld MB di LAN): %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connesso via Relay: limite %lld MB per file (fino a %lld MB in LAN): %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リレー接続中は1ファイル上限 %lldMB（LAN直結時は最大%lldMB）：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay로 연결됨: 파일당 %lld MB 제한(LAN에서는 최대 %lld MB): %@"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disambungkan melalui Relay: had %lld MB setiap fail (sehingga %lld MB pada LAN): %@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Połączono przez Relay: limit %lld MB na plik (do %lld MB w LAN): %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado via Relay: limite de %lld MB por arquivo (até %lld MB na LAN): %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Через Relay: до %lld МБ на файл (до %lld МБ по LAN): %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เชื่อมต่อผ่าน Relay: จำกัดไฟล์ละ %lld MB (ผ่าน LAN สูงสุด %lld MB): %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay ile bağlı: dosya başına %lld MB sınırı (LAN üzerinden en fazla %lld MB): %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підключено через ретранслятор: ліміт %lld МБ на файл (до %lld МБ у LAN): %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã kết nối qua Relay: giới hạn %lld MB mỗi tệp (tối đa %lld MB qua LAN): %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前通过中继连接，单文件上限 %lldMB（局域网直连最高 %lldMB）：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前透過中繼連線，單一檔案上限 %lldMB（區域網路直連最高 %lldMB）：%@"
+          }
+        }
+      }
+    },
+    "当前通过中继连接，单文件上限 %lldMB（局域网直连最高 %lldMB）": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متصل عبر Relay: الحد %lld MB لكل ملف (حتى %lld MB عبر LAN)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Über Relay verbunden: max. %lld MB pro Datei (bis %lld MB im LAN)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected via relay: %lld MB limit per file (up to %lld MB on LAN)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado por Relay: límite de %lld MB por archivo (hasta %lld MB en LAN)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté via Relais : limite de %lld Mo par fichier (jusqu'à %lld Mo en LAN)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מחובר דרך Relay: מגבלת %lld MB לקובץ (עד %lld MB ב-LAN)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terhubung lewat relay: batas %lld MB per file (hingga %lld MB di LAN)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connesso via Relay: limite %lld MB per file (fino a %lld MB in LAN)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リレー接続中は1ファイル上限 %lldMB（LAN直結時は最大%lldMB）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay를 통해 연결됨: 파일당 최대 %lld MB (LAN 직접 연결 시 최대 %lld MB)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disambungkan melalui Relay: had %lld MB setiap fail (sehingga %lld MB pada LAN)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Połączono przez Relay: limit %lld MB na plik (do %lld MB w LAN)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado via relay: limite de %lld MB por arquivo (até %lld MB na LAN)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Через Relay: до %lld МБ на файл (до %lld МБ по LAN)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เชื่อมต่อผ่าน Relay: จำกัดไฟล์ละ %lld MB (ผ่าน LAN สูงสุด %lld MB)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay ile bağlı: dosya başına %lld MB sınırı (LAN üzerinden en fazla %lld MB)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підключено через ретранслятор: ліміт %lld МБ на файл (до %lld МБ у LAN)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang kết nối qua Relay: giới hạn %lld MB mỗi tệp (tối đa %lld MB qua LAN)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前通过中继连接，单文件上限 %lldMB（局域网直连最高 %lldMB）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前透過中繼連線，單一檔案上限 %lldMB（區域網路直連最高 %lldMB）"
+          }
+        }
+      }
+    },
+    "当前通过中继连接，单文件上限 %lldMB（局域网直连最高支持 %lldMB）。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متصل عبر Relay: حتى %lld MB لكل ملف (حتى %lld MB عبر LAN المحلي)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Über Relay verbunden: bis zu %lld MB pro Datei (bis zu %lld MB im lokalen LAN)."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected via relay: up to %lld MB per file (up to %lld MB on local LAN)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado por Relay: hasta %lld MB por archivo (hasta %lld MB en LAN local)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté via Relais : jusqu'à %lld Mo par fichier (jusqu'à %lld Mo en LAN local)."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מחובר דרך Relay: עד %lld MB לקובץ (עד %lld MB ב-LAN מקומי)."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terhubung lewat relay: hingga %lld MB per file (hingga %lld MB di LAN lokal)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connesso via Relay: fino a %lld MB per file (fino a %lld MB in LAN locale)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リレー接続中の1ファイル上限は %lldMB です（LAN直結時は最大%lldMB）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay로 연결되어 있어 파일당 최대 %lld MB까지 전송할 수 있어요(로컬 LAN에서는 최대 %lld MB)."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disambungkan melalui Relay: sehingga %lld MB setiap fail (sehingga %lld MB pada LAN tempatan)."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Połączono przez Relay: do %lld MB na plik (do %lld MB w lokalnym LAN)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado via Relay: até %lld MB por arquivo (até %lld MB na LAN local)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Через Relay: до %lld МБ на файл (до %lld МБ в локальной сети)."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เชื่อมต่อผ่าน Relay: สูงสุดไฟล์ละ %lld MB (ผ่าน LAN สูงสุด %lld MB)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay ile bağlı: dosya başına en fazla %lld MB (yerel LAN üzerinden en fazla %lld MB)."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підключено через ретранслятор: до %lld МБ на файл (до %lld МБ у локальній LAN)."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã kết nối qua Relay: tối đa %lld MB mỗi tệp (tối đa %lld MB qua LAN nội bộ)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前通过中继连接，单文件上限 %lldMB（局域网直连最高支持 %lldMB）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前透過中繼連線，單一檔案上限 %lldMB（區域網路直連最高支援 %lldMB）。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

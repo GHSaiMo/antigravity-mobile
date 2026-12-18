@@ -607,6 +607,7 @@ internal fun PreferencesManager.pushRoamingPref(call: suspend (ApiClient) -> Res
 internal suspend fun PreferencesManager.syncUIPreferencesFromGatewayImpl() {
     if (!isPaired() || isDemoMode || DemoGateway.isEnabled) return
     val client = ApiClient.defaultInstance ?: return
+    client.fetchFileTransferLimits()
     client.fetchQueueModeState().onSuccess { qState ->
         if (messageDeliveryStrategy != qState.deliveryStrategy) {
             messageDeliveryStrategy = qState.deliveryStrategy

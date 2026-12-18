@@ -739,6 +739,10 @@ func TestBuildTrajectoryMessages_NonImageMediaDoesNotBecomeImageURL(t *testing.T
 
 func TestAttachmentUploadRelayVsDirectLimit(t *testing.T) {
 	setupInbox(t)
+	tmpData := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpData)
+	ResetFileTransferPrefsCache()
+	t.Cleanup(ResetFileTransferPrefsCache)
 	t.Setenv("MGY_MAX_UPLOAD_MB", "")
 
 	if defaultInboxQuotaMB != 4096 {
@@ -752,14 +756,17 @@ func TestAttachmentUploadRelayVsDirectLimit(t *testing.T) {
 	if lim, capped := maxUploadBytesForRequest(directReq, "video"); lim != 200*1024*1024 || capped {
 		t.Fatalf("direct video limit = (%d, %v), want (200MB, false)", lim, capped)
 	}
+	if lim, capped := maxUploadBytesForRequest(directReq, "archive"); lim != 200*1024*1024 || capped {
+		t.Fatalf("direct archive (e.g. WeChat zip) limit = (%d, %v), want (200MB, false)", lim, capped)
+	}
 
 	relayReq := httptest.NewRequest(http.MethodPost, "/api/v1/attachments", nil)
 	relayReq = relayReq.WithContext(e2ee.WithRelayTransport(relayReq.Context()))
 	if lim, capped := maxUploadBytesForRequest(relayReq, "video"); lim != 64*1024*1024 || !capped {
 		t.Fatalf("relay video limit = (%d, %v), want (64MB, true)", lim, capped)
 	}
-	if lim, capped := maxUploadBytesForRequest(relayReq, "document"); lim != 50*1024*1024 || capped {
-		t.Fatalf("relay document limit = (%d, %v), want (50MB, false)", lim, capped)
+	if lim, capped := maxUploadBytesForRequest(relayReq, "document"); lim != 64*1024*1024 || !capped {
+		t.Fatalf("relay document limit = (%d, %v), want (64MB, true)", lim, capped)
 	}
 
 	// Declared Content-Length > 64MB on relay is rejected with relay-specific 413 message.
@@ -774,6 +781,39 @@ func TestAttachmentUploadRelayVsDirectLimit(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "64MB") || !strings.Contains(rec.Body.String(), "200MB") {
 		t.Fatalf("relay 413 body missing expected hint: %s", rec.Body.String())
+	}
+
+	// Raising FileTransferPrefs.MaxUploadMB to 1024MB dynamically lifts direct cap and route cap
+	// while keeping Relay strictly capped at 64MB and reflecting 1024MB in the LAN hint.
+	p := &Proxy{}
+	if _, err := p.ApplyFileTransferPrefsPatch(FileTransferPrefsPatch{MaxUploadMB: intPtr(1024)}); err != nil {
+		t.Fatalf("ApplyFileTransferPrefsPatch(1024): %v", err)
+	}
+	if got := DirectAttachmentRouteMaxBytes(); got != 1024*1024*1024 {
+		t.Fatalf("DirectAttachmentRouteMaxBytes(1024) = %d, want 1024MB", got)
+	}
+	if lim, capped := maxUploadBytesForRequest(directReq, "archive"); lim != 1024*1024*1024 || capped {
+		t.Fatalf("direct archive limit @1024MB = (%d, %v), want (1024MB, false)", lim, capped)
+	}
+	if lim, capped := maxUploadBytesForRequest(relayReq, "archive"); lim != 64*1024*1024 || !capped {
+		t.Fatalf("relay archive limit @1024MB = (%d, %v), want (64MB, true)", lim, capped)
+	}
+	overRelay1024 := httptest.NewRequest(http.MethodPost, "/api/v1/attachments", nil)
+	overRelay1024 = overRelay1024.WithContext(e2ee.WithRelayTransport(overRelay1024.Context()))
+	overRelay1024.Header.Set("X-File-Name", "wechat_chat.zip")
+	overRelay1024.ContentLength = 80 * 1024 * 1024
+	rec1024 := httptest.NewRecorder()
+	p.HandleAttachmentUpload(rec1024, overRelay1024)
+	if rec1024.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec1024.Body.String(), "64MB") || !strings.Contains(rec1024.Body.String(), "1024MB") {
+		t.Fatalf("relay 80MB @1024MB got %d body=%s", rec1024.Code, rec1024.Body.String())
+	}
+
+	// Stricter user cap (32MB < 64MB) applies on both direct LAN and Relay without claiming relay-capped.
+	if _, err := p.ApplyFileTransferPrefsPatch(FileTransferPrefsPatch{MaxUploadMB: intPtr(32)}); err != nil {
+		t.Fatalf("ApplyFileTransferPrefsPatch(32): %v", err)
+	}
+	if lim, capped := maxUploadBytesForRequest(relayReq, "document"); lim != 32*1024*1024 || capped {
+		t.Fatalf("relay document limit @32MB = (%d, %v), want (32MB, false)", lim, capped)
 	}
 }
 

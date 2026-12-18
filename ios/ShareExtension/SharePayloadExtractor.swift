@@ -59,7 +59,7 @@ nonisolated enum SharePayloadExtractor {
         let forbiddenSymlinkPrefixes: [String]
 
         init(
-            maxCopyBytes: Int64 = ShareExtensionHandoff.maxCopyBytes,
+            maxCopyBytes: Int64 = ShareExtensionHandoff.effectiveMaxCopyBytes,
             forbiddenSymlinkPrefixes: [String]? = nil
         ) {
             self.maxCopyBytes = maxCopyBytes

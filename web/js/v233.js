@@ -4,8 +4,9 @@
 // and 200 MB Audio/Video/.amr & PDF/Code modal preview.
 
 (function () {
-  const MAX_GENERAL_UPLOAD_BYTES = 50 * 1024 * 1024;
-  const MAX_MEDIA_UPLOAD_BYTES = 200 * 1024 * 1024;
+  const DEFAULT_MAX_UPLOAD_MB = 200;
+  const MIN_MAX_UPLOAD_MB = 10;
+  const MAX_CONFIGURABLE_UPLOAD_MB = 4096;
   const MAX_RELAY_UPLOAD_BYTES = 64 * 1024 * 1024;
 
   const AUDIO_EXTS = new Set(["mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "wma", "amr", "caf"]);
@@ -71,8 +72,26 @@
     }
   }
 
-  function maxUploadBytesForFile(file) {
-    const base = isAudioOrVideoFile(file) ? MAX_MEDIA_UPLOAD_BYTES : MAX_GENERAL_UPLOAD_BYTES;
+  function getConfiguredMaxUploadMB() {
+    try {
+      const v = Number(localStorage.getItem("mgy_max_upload_mb") || String(DEFAULT_MAX_UPLOAD_MB));
+      if (Number.isFinite(v) && v >= MIN_MAX_UPLOAD_MB) {
+        return Math.min(MAX_CONFIGURABLE_UPLOAD_MB, Math.round(v));
+      }
+    } catch (_) {}
+    return DEFAULT_MAX_UPLOAD_MB;
+  }
+
+  function setConfiguredMaxUploadMB(mb) {
+    const v = Number(mb);
+    if (!Number.isFinite(v) || v < MIN_MAX_UPLOAD_MB) return getConfiguredMaxUploadMB();
+    const clamped = Math.min(MAX_CONFIGURABLE_UPLOAD_MB, Math.round(v));
+    try { localStorage.setItem("mgy_max_upload_mb", String(clamped)); } catch (_) {}
+    return clamped;
+  }
+
+  function maxUploadBytesForFile(_file) {
+    const base = getConfiguredMaxUploadMB() * 1024 * 1024;
     if (isRelayUploadActive()) {
       return Math.min(base, MAX_RELAY_UPLOAD_BYTES);
     }
@@ -2076,6 +2095,8 @@
     openSettingsSubpage,
     isAudioOrVideoFile,
     isRelayUploadActive,
+    getConfiguredMaxUploadMB,
+    setConfiguredMaxUploadMB,
     maxUploadBytesForFile,
     hydrateChatPRPills,
     checkWorkspaceTrust,

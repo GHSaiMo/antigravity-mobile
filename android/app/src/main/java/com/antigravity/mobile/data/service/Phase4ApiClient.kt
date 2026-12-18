@@ -374,16 +374,28 @@ suspend fun ApiClient.setCascadeMuted(cascadeId: String, muted: Boolean): Result
     }).mapCatching { json.decodeFromString(it) }
 
 suspend fun ApiClient.fetchFileTransferLimits(): Result<FileTransferLimits> =
-    p3Get("/gateway/file-limits").mapCatching { json.decodeFromString(it) }
+    p3Get("/gateway/file-limits").mapCatching {
+        val parsed = json.decodeFromString<FileTransferLimits>(it)
+        val normUpload = AttachmentRules.setConfiguredMaxUploadMB(parsed.maxUploadMB)
+        prefs.maxUploadMB = normUpload
+        parsed.copy(maxUploadMB = normUpload)
+    }
 
 suspend fun ApiClient.updateFileTransferLimits(
     maxPreviewMB: Int? = null,
-    maxDownloadMB: Int? = null
+    maxDownloadMB: Int? = null,
+    maxUploadMB: Int? = null
 ): Result<FileTransferLimits> =
     p3PostJson("/gateway/file-limits", buildJsonObject {
         if (maxPreviewMB != null) put("maxPreviewMB", maxPreviewMB)
         if (maxDownloadMB != null) put("maxDownloadMB", maxDownloadMB)
-    }).mapCatching { json.decodeFromString(it) }
+        if (maxUploadMB != null) put("maxUploadMB", maxUploadMB)
+    }).mapCatching {
+        val parsed = json.decodeFromString<FileTransferLimits>(it)
+        val normUpload = AttachmentRules.setConfiguredMaxUploadMB(parsed.maxUploadMB)
+        prefs.maxUploadMB = normUpload
+        parsed.copy(maxUploadMB = normUpload)
+    }
 
 suspend fun ApiClient.fetchConversationOrder(): Result<ConversationOrderPrefs> =
     p3Get("/gateway/conversation-order").mapCatching { json.decodeFromString(it) }

@@ -13,10 +13,28 @@ object AttachmentRules {
     const val MAX_FILE_BYTES: Long = 50L * 1024 * 1024
     const val MAX_MEDIA_FILE_BYTES: Long = 200L * 1024 * 1024
     const val MAX_RELAY_MEDIA_FILE_BYTES: Long = 64L * 1024 * 1024
+    const val DEFAULT_MAX_UPLOAD_MB: Int = 200
+    const val MIN_MAX_UPLOAD_MB: Int = 10
+    const val MAX_CONFIGURABLE_UPLOAD_MB: Int = 4096
     const val MAX_FILES_PER_MESSAGE = 24
     const val MAX_TOTAL_BYTES: Long = 100L * 1024 * 1024
     const val MAX_MEDIA_TOTAL_BYTES: Long = 400L * 1024 * 1024
     const val BLOCK_HEADER = "📎 附件（已上传到本机，可直接读取）："
+
+    @Volatile
+    var configuredMaxUploadMB: Int = DEFAULT_MAX_UPLOAD_MB
+        private set
+
+    fun normalizeMaxUploadMB(raw: Int): Int =
+        if (raw <= 0) DEFAULT_MAX_UPLOAD_MB else raw.coerceIn(MIN_MAX_UPLOAD_MB, MAX_CONFIGURABLE_UPLOAD_MB)
+
+    fun setConfiguredMaxUploadMB(raw: Int): Int {
+        val norm = normalizeMaxUploadMB(raw)
+        configuredMaxUploadMB = norm
+        return norm
+    }
+
+    fun configuredMaxUploadBytes(): Long = configuredMaxUploadMB.toLong() * 1024L * 1024L
 
     fun localizedBlockHeader(): String = BLOCK_HEADER.loc
 
@@ -88,7 +106,7 @@ object AttachmentRules {
         largeMediaExtensions.contains(name.substringAfterLast('.', "").lowercase())
 
     fun maxFileBytesFor(name: String, isRelay: Boolean): Long {
-        val directCap = if (isLargeMediaName(name)) MAX_MEDIA_FILE_BYTES else MAX_FILE_BYTES
+        val directCap = configuredMaxUploadBytes()
         return if (isRelay) minOf(directCap, MAX_RELAY_MEDIA_FILE_BYTES) else directCap
     }
 
@@ -135,22 +153,23 @@ object AttachmentRules {
         }
         val isVideo = isVideoName(name) || isVideoMime(mimeType)
         val effectiveLargeMedia = isLargeMediaName(name) || isVideo
-        val directCap = if (effectiveLargeMedia) MAX_MEDIA_FILE_BYTES else MAX_FILE_BYTES
+        val directCap = configuredMaxUploadBytes()
         val fileCap = if (isRelay) minOf(directCap, MAX_RELAY_MEDIA_FILE_BYTES) else directCap
+        val relayCapped = isRelay && directCap > fileCap
         if (size > fileCap) {
             if (isVideo) {
                 return ValidationOutcome.OversizedVideo(maxBytes = fileCap, isRelay = isRelay)
             }
             val limitMB = fileCap / 1024 / 1024
-            val msg = if (isRelay && effectiveLargeMedia) {
-                "当前通过中继连接，单文件上限 %1\$dMB（局域网直连最高 200MB）：%2\$s".loc(limitMB, name)
+            val msg = if (relayCapped) {
+                "当前通过中继连接，单文件上限 %1\$dMB（局域网直连最高 %2\$dMB）：%3\$s".loc(limitMB, configuredMaxUploadMB, name)
             } else {
                 "文件超过 %1\$dMB：%2\$s".loc(limitMB, name)
             }
             return ValidationOutcome.Rejected(msg)
         }
         val hasMedia = effectiveLargeMedia || existing.any { isLargeMediaName(it.name) }
-        val totalCap = if (hasMedia) MAX_MEDIA_TOTAL_BYTES else MAX_TOTAL_BYTES
+        val totalCap = maxOf(if (hasMedia) MAX_MEDIA_TOTAL_BYTES else MAX_TOTAL_BYTES, directCap * 2L)
         if (existing.sumOf { it.size } + size > totalCap) {
             if (isVideo) {
                 val remainingTotal = (totalCap - existing.sumOf { it.size }).coerceAtMost(fileCap)
@@ -175,8 +194,8 @@ object AttachmentRules {
             is ValidationOutcome.Rejected -> outcome.reason
             is ValidationOutcome.OversizedVideo -> {
                 val limitMB = outcome.maxBytes / 1024 / 1024
-                if (outcome.isRelay) {
-                    "当前通过中继连接，单文件上限 %1\$dMB（局域网直连最高 200MB）：%2\$s".loc(limitMB, name)
+                if (outcome.isRelay && configuredMaxUploadMB > limitMB.toInt()) {
+                    "当前通过中继连接，单文件上限 %1\$dMB（局域网直连最高 %2\$dMB）：%3\$s".loc(limitMB, configuredMaxUploadMB, name)
                 } else {
                     "文件超过 %1\$dMB：%2\$s".loc(limitMB, name)
                 }

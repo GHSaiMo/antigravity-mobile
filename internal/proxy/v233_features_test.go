@@ -479,7 +479,11 @@ func TestBtwStartAndReplyContextItemsAndImageValidation(t *testing.T) {
 
 func TestLargeMedia200MBLimitsAndAMR(t *testing.T) {
 	setupInbox(t)
-	// Without explicit MGY_MAX_UPLOAD_MB override, audio/video allows 200 MB while docs stay 50 MB.
+	tmpData := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpData)
+	ResetFileTransferPrefsCache()
+	t.Cleanup(ResetFileTransferPrefsCache)
+	// Without explicit MGY_MAX_UPLOAD_MB override, all file kinds follow FileTransferPrefs.MaxUploadMB (default 200 MB).
 	t.Setenv("MGY_MAX_UPLOAD_MB", "")
 	if got := maxUploadBytesForKind("audio"); got != 200*1024*1024 {
 		t.Fatalf("audio maxUploadBytes = %d, want 200MB", got)
@@ -487,8 +491,8 @@ func TestLargeMedia200MBLimitsAndAMR(t *testing.T) {
 	if got := maxUploadBytesForKind("video"); got != 200*1024*1024 {
 		t.Fatalf("video maxUploadBytes = %d, want 200MB", got)
 	}
-	if got := maxUploadBytesForKind("document"); got != 50*1024*1024 {
-		t.Fatalf("document maxUploadBytes = %d, want 50MB", got)
+	if got := maxUploadBytesForKind("document"); got != 200*1024*1024 {
+		t.Fatalf("document maxUploadBytes = %d, want 200MB", got)
 	}
 
 	if !supportsNativeAttachment(Attachment{Kind: "audio", Size: 180 * 1024 * 1024}) {

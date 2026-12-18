@@ -366,7 +366,7 @@ final class ShareViewController: UIViewController {
                         fallbackExtension: concreteExt
                     )
                     let byteCount = Int64(data.count)
-                    if byteCount > ShareExtensionHandoff.maxCopyBytes {
+                    if byteCount > ShareExtensionHandoff.effectiveMaxCopyBytes {
                         continuation.resume(returning: ShareExtensionHandoff.FileEntry(
                             storedName: "",
                             originalName: displayName,

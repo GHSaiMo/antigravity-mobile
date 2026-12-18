@@ -40,13 +40,12 @@ extension APIClient {
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         let encodedName = displayName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? displayName
         request.setValue(encodedName, forHTTPHeaderField: "X-File-Name")
-        request.timeoutInterval = 120
+        let uploadStartedAt = CFAbsoluteTimeGetCurrent()
+        let uploadBytes = ((try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.size] as? NSNumber)?.int64Value ?? 0
+        request.timeoutInterval = uploadBytes > 500 * 1024 * 1024 ? 600 : (uploadBytes > 100 * 1024 * 1024 ? 300 : 120)
         if let token = KeychainHelper.shared.read(key: .deviceToken), !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
-        
-        let uploadStartedAt = CFAbsoluteTimeGetCurrent()
-        let uploadBytes = ((try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.size] as? NSNumber)?.int64Value ?? 0
         let uploadHost = endpoint.host ?? "unknown"
         let reqEpoch = GatewayRuntimeState.shared.epoch
         let requiresE2EE = !isDemoEndpoint && E2EECrypto.shared.requiresEncryption(url: endpoint)

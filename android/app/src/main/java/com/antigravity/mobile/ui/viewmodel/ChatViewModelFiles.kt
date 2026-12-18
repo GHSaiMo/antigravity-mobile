@@ -150,8 +150,9 @@ internal fun ChatViewModel.addFilesFromUris(context: Context, uris: List<Uri>) {
                 continue
             }
             val isVideoCandidate = AttachmentRules.isVideoName(name) || AttachmentRules.isVideoMime(mimeType)
+            val videoCopyCap = maxOf(MAX_VIDEO_COPY_BYTES, AttachmentRules.configuredMaxUploadBytes() + 1L)
             val copyCapBytes = if (isVideoCandidate) {
-                MAX_VIDEO_COPY_BYTES
+                videoCopyCap
             } else {
                 AttachmentRules.maxFileBytesFor(name, isRelay) + 1L
             }
@@ -165,7 +166,7 @@ internal fun ChatViewModel.addFilesFromUris(context: Context, uris: List<Uri>) {
             } catch (_: Exception) {
                 -1L
             }
-            if (copied < 0 || (isVideoCandidate && copied > MAX_VIDEO_COPY_BYTES)) {
+            if (copied < 0 || (isVideoCandidate && copied > videoCopyCap)) {
                 target.delete()
                 rejected.add("无法读取文件：%s".loc(name))
                 continue
@@ -417,11 +418,13 @@ internal fun ChatViewModel.startUpload(cid: String, fileId: String) {
     val isRelay = apiClient.isRelayUploadActive()
     val localFile = File(file.localPath)
     val actualSize = if (localFile.exists()) localFile.length() else file.size
+    val directCap = AttachmentRules.configuredMaxUploadBytes()
     val activeCap = AttachmentRules.maxFileBytesFor(file.name, isRelay)
     if (actualSize > activeCap) {
         val capMB = activeCap / 1024 / 1024
-        val msg = if (isRelay && AttachmentRules.isLargeMediaName(file.name)) {
-            "当前通过中继连接，单文件上限 %dMB（局域网直连最高 200MB）".loc(capMB)
+        val relayCapped = isRelay && directCap > activeCap
+        val msg = if (relayCapped) {
+            "当前通过中继连接，单文件上限 %1\$dMB（局域网直连最高 %2\$dMB）".loc(capMB, AttachmentRules.configuredMaxUploadMB)
         } else {
             "文件超过 %1\$dMB：%2\$s".loc(capMB, file.name)
         }

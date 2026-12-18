@@ -350,9 +350,7 @@ public final class ShareInbox {
             let name = Self.sanitizeSingleFileName(rawName)
             let ext = (name as NSString).pathExtension.lowercased()
             let isImage = descriptor.forceImage ?? Self.imageExtensions.contains(ext)
-            let preCap = isImage
-                ? AttachmentRules.maxFileBytes
-                : (AttachmentRules.isLargeMediaName(name) ? AttachmentRules.maxMediaFileBytes : AttachmentRules.maxFileBytes)
+            let preCap = AttachmentRules.configuredMaxUploadBytes
 
             if let oversizedBytes = descriptor.oversizedBytes, oversizedBytes > preCap {
                 let mb = preCap / 1024 / 1024
@@ -415,8 +413,9 @@ public final class ShareInbox {
             let reason: String? = {
                 if size <= 0 { return String(localized: "文件为空：\(name)") }
                 if isImage {
-                    return size > AttachmentRules.maxFileBytes
-                        ? String(localized: "文件超过 \(AttachmentRules.maxFileBytes / 1024 / 1024)MB：\(name)", locale: AppUILanguage.westernDigitLocale)
+                    let imgCap = AttachmentRules.configuredMaxUploadBytes
+                    return size > imgCap
+                        ? String(localized: "文件超过 \(imgCap / 1024 / 1024)MB：\(name)", locale: AppUILanguage.westernDigitLocale)
                         : nil
                 }
                 return AttachmentRules.validate(name: name, size: size, existing: [])

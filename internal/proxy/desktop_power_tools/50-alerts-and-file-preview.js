@@ -460,6 +460,7 @@
   // ---- Feature 6: Configurable File Inline Preview Limit & Direct Disk-Streamed Download ----
 
   const DEFAULT_MAX_PREVIEW_MB = 20;
+  const DEFAULT_MAX_UPLOAD_MB = 200;
   const RELAY_MAX_SINGLE_FILE_MB = 64;
 
   function isRelayOriginDesktop() {
@@ -493,6 +494,10 @@
     if (dlSel && Array.from(dlSel.options).some((o) => Number(o.value) === fileLimitPrefs.maxDownloadMB)) {
       dlSel.value = String(fileLimitPrefs.maxDownloadMB);
     }
+    const upSel = modal.querySelector('[data-roam-fl="maxUploadMB"]');
+    if (upSel && Array.from(upSel.options).some((o) => Number(o.value) === fileLimitPrefs.maxUploadMB)) {
+      upSel.value = String(fileLimitPrefs.maxUploadMB);
+    }
   }
 
   const fileLimitPrefs = {
@@ -509,6 +514,12 @@
         const v = Number(raw);
         return Number.isFinite(v) && v >= 0 ? v : 0;
       } catch (_) { return 0; }
+    })(),
+    maxUploadMB: (() => {
+      try {
+        const v = Number(localStorage.getItem("mgy_max_upload_mb") || String(DEFAULT_MAX_UPLOAD_MB));
+        return Number.isFinite(v) && v >= 10 ? v : DEFAULT_MAX_UPLOAD_MB;
+      } catch (_) { return DEFAULT_MAX_UPLOAD_MB; }
     })()
   };
 
@@ -524,6 +535,11 @@
       if (fileLimitPrefs.maxDownloadMB !== d.maxDownloadMB) changed = true;
       fileLimitPrefs.maxDownloadMB = d.maxDownloadMB;
       try { localStorage.setItem("mgy_max_download_mb", String(d.maxDownloadMB)); } catch (_) {}
+    }
+    if (typeof d.maxUploadMB === "number" && d.maxUploadMB >= 10) {
+      if (fileLimitPrefs.maxUploadMB !== d.maxUploadMB) changed = true;
+      fileLimitPrefs.maxUploadMB = d.maxUploadMB;
+      try { localStorage.setItem("mgy_max_upload_mb", String(d.maxUploadMB)); } catch (_) {}
     }
     return changed;
   }
@@ -552,6 +568,10 @@
       fileLimitPrefs.maxDownloadMB = patch.maxDownloadMB;
       try { localStorage.setItem("mgy_max_download_mb", String(patch.maxDownloadMB)); } catch (_) {}
     }
+    if (typeof patch.maxUploadMB === "number") {
+      fileLimitPrefs.maxUploadMB = patch.maxUploadMB;
+      try { localStorage.setItem("mgy_max_upload_mb", String(patch.maxUploadMB)); } catch (_) {}
+    }
     try {
       const res = await fetch("/gateway/file-limits", {
         method: "POST",
@@ -576,6 +596,12 @@
 
   window.__mgyPreviewLimitBytes = function(_isMedia) {
     const raw = Number(fileLimitPrefs.maxPreviewMB) > 0 ? Number(fileLimitPrefs.maxPreviewMB) : DEFAULT_MAX_PREVIEW_MB;
+    const eff = isRelayOriginDesktop() ? Math.min(raw, RELAY_MAX_SINGLE_FILE_MB) : raw;
+    return eff * 1024 * 1024;
+  };
+
+  window.__mgyUploadLimitBytes = function() {
+    const raw = Number(fileLimitPrefs.maxUploadMB) >= 10 ? Number(fileLimitPrefs.maxUploadMB) : DEFAULT_MAX_UPLOAD_MB;
     const eff = isRelayOriginDesktop() ? Math.min(raw, RELAY_MAX_SINGLE_FILE_MB) : raw;
     return eff * 1024 * 1024;
   };

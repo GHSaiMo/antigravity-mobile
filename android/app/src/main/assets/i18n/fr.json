@@ -3336,5 +3336,10 @@
   "工作台加载失败": "Échec du chargement du Workbench",
   "正在唤醒电脑端 Antigravity...": "Lancement d'Antigravity sur votre ordinateur...",
   "正在等待电脑端 Antigravity 启动...": "En attente du démarrage d'Antigravity sur l'ordinateur...",
-  "启动超时，请确认电脑端已弹出或重试。": "Délai de lancement dépassé. Vérifiez votre ordinateur ou réessayez."
+  "启动超时，请确认电脑端已弹出或重试。": "Délai de lancement dépassé. Vérifiez votre ordinateur ou réessayez.",
+  "单文件上传上限": "Limite d'envoi par fichier",
+  "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": "Gérez les limites d'aperçu, de téléchargement et d'envoi des pièces jointes ainsi que la politique de cache local.",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）：%3$s": "Connecté par relais : max. %1$d Mo par fichier (jusqu'à %2$d Mo en LAN) : %3$s",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）": "Connecté par relais : max. %1$d Mo par fichier (jusqu'à %2$d Mo en LAN)",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Connecté par relais : max. %1$d Mo par fichier (jusqu'à %2$d Mo en LAN)."
 }

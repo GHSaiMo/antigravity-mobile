@@ -3336,5 +3336,10 @@
   "工作台加载失败": "Gagal memuat Workbench",
   "正在唤醒电脑端 Antigravity...": "Menjalankan Antigravity di komputer...",
   "正在等待电脑端 Antigravity 启动...": "Menunggu Antigravity di komputer mulai berjalan...",
-  "启动超时，请确认电脑端已弹出或重试。": "Waktu peluncuran habis. Periksa komputer Anda atau coba lagi."
+  "启动超时，请确认电脑端已弹出或重试。": "Waktu peluncuran habis. Periksa komputer Anda atau coba lagi.",
+  "单文件上传上限": "Batas Unggahan per File",
+  "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": "Kelola batas ukuran pratinjau/unduhan/unggahan lampiran dan kebijakan cache lokal.",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）：%3$s": "Terhubung via relay: maks %1$d MB per file (hingga %2$d MB lewat LAN): %3$s",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）": "Terhubung via relay: maks %1$d MB per file (hingga %2$d MB lewat LAN)",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Terhubung via relay: maks %1$d MB per file (hingga %2$d MB lewat LAN)."
 }

@@ -3361,3 +3361,72 @@ test("sidecar SDK context bridge integrates with preload.js across top-level win
   assert.equal(desktop.cssProps.size, 0, "desktop workbench iframe must not mutate CSS vars");
   assert.equal(desktop.postedMessages.length, 0, "desktop workbench iframe must not emit duplicate postMessage events");
 });
+
+test("Configurable maxUploadMB syncs across Web PWA, Desktop Control Center, and enforces 64MB relay hard cap", () => {
+  const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const initSrc = readBundledAsset(path.join(__dirname, "js", "init.js"));
+  const v233Src = fs.readFileSync(path.join(__dirname, "js", "v233.js"), "utf8");
+  const coreSrc = fs.readFileSync(path.join(__dirname, "js", "core.js"), "utf8");
+  const desktopSrc = readBundledAsset(path.join(__dirname, "..", "internal", "proxy", "desktop_power_tools.js"));
+
+  assert.match(indexHtml, /id="settings-max-upload-mb"/);
+  assert.match(initSrc, /getElementById\("settings-max-upload-mb"\)/);
+  assert.match(initSrc, /boot\.fileLimits\.maxUploadMB/);
+  assert.match(initSrc, /JSON\.stringify\(\{\s*maxUploadMB:\s*v\s*\}\)/);
+  assert.match(coreSrc, /window\.V233\?\.getConfiguredMaxUploadMB/);
+  assert.match(desktopSrc, /data-roam-fl="maxUploadMB"/);
+  assert.match(desktopSrc, /window\.__mgyUploadLimitBytes\s*=/);
+
+  // Execute V233 upload limit helpers inside a clean VM sandbox
+  const storage = new Map();
+  let relayActive = false;
+  const ctx = {
+    window: {
+      __MGY_E2EE__: { isRelayOrigin: () => relayActive },
+      addEventListener() {},
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+    },
+    document: {
+      documentElement: { setAttribute() {}, removeAttribute() {}, classList: { toggle() {}, add() {}, remove() {} } },
+      body: { classList: { toggle() {}, add() {}, remove() {} } },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      addEventListener() {},
+      readyState: "complete",
+    },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    URL,
+    Set,
+    Map,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    RegExp,
+    Date,
+    console,
+  };
+  vm.createContext(ctx);
+  vm.runInNewContext(v233Src, ctx, { filename: "web/js/v233.js" });
+
+  const v233 = ctx.window.V233;
+  assert.equal(v233.getConfiguredMaxUploadMB(), 200, "default maxUploadMB should be 200 MB");
+  assert.equal(v233.maxUploadBytesForFile({ name: "wechat_chat.zip", type: "application/zip" }), 200 * 1024 * 1024);
+
+  v233.setConfiguredMaxUploadMB(1024);
+  assert.equal(v233.getConfiguredMaxUploadMB(), 1024);
+  assert.equal(v233.maxUploadBytesForFile({ name: "wechat_chat.zip", type: "application/zip" }), 1024 * 1024 * 1024);
+
+  relayActive = true;
+  assert.equal(v233.maxUploadBytesForFile({ name: "wechat_chat.zip", type: "application/zip" }), 64 * 1024 * 1024, "relay must hard-cap uploads at 64 MB");
+
+  v233.setConfiguredMaxUploadMB(32);
+  assert.equal(v233.maxUploadBytesForFile({ name: "report.pdf", type: "application/pdf" }), 32 * 1024 * 1024, "stricter user cap must apply even over relay");
+});

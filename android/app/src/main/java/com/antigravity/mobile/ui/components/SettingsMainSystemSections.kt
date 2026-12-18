@@ -845,7 +845,7 @@ internal fun ColumnScope.SettingsMainSystemSections(
 
     SettingsSection(
         title = "文件与存储".loc,
-        footer = "管理附件预览/下载体积限额与本地滚动缓存策略。".loc
+        footer = "管理附件预览/下载/上传体积限额与本地滚动缓存策略。".loc
     ) {
         Column(
             modifier = Modifier

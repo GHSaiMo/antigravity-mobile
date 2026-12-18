@@ -751,11 +751,14 @@ internal fun FilesAndStorageSubpageContent(prefs: PreferencesManager) {
 
     var maxPreviewMB by remember { mutableIntStateOf(20) }
     var maxDownloadMB by remember { mutableIntStateOf(0) }
+    var maxUploadMB by remember { mutableIntStateOf(prefs.maxUploadMB) }
     var showPreviewMenu by remember { mutableStateOf(false) }
     var showDownloadMenu by remember { mutableStateOf(false) }
+    var showUploadMenu by remember { mutableStateOf(false) }
     val limitsScope = rememberCoroutineScope()
     val previewOptions = remember { listOf(20, 50, 100, 200, 500) }
     val downloadOptions = remember { listOf(64, 200, 500, 1024, 2048, 0) }
+    val uploadOptions = remember { listOf(64, 200, 500, 1024, 2048) }
     val mbUnit = when {
         L10n.isRu() || L10n.isUk() -> "МБ"
         L10n.isFr() -> "Mo"
@@ -786,6 +789,7 @@ internal fun FilesAndStorageSubpageContent(prefs: PreferencesManager) {
             ApiClient.defaultInstance?.fetchFileTransferLimits()?.onSuccess { lim ->
                 maxPreviewMB = if (lim.maxPreviewMB in previewOptions) lim.maxPreviewMB else 20
                 maxDownloadMB = if (lim.maxDownloadMB in downloadOptions) lim.maxDownloadMB else 0
+                maxUploadMB = lim.maxUploadMB
             }
         }
     }
@@ -850,6 +854,7 @@ internal fun FilesAndStorageSubpageContent(prefs: PreferencesManager) {
                                             ApiClient.defaultInstance?.updateFileTransferLimits(maxPreviewMB = mb)?.onSuccess { lim ->
                                                 maxPreviewMB = lim.maxPreviewMB
                                                 maxDownloadMB = lim.maxDownloadMB
+                                                maxUploadMB = lim.maxUploadMB
                                             }
                                         }
                                     }
@@ -892,6 +897,51 @@ internal fun FilesAndStorageSubpageContent(prefs: PreferencesManager) {
                                             ApiClient.defaultInstance?.updateFileTransferLimits(maxDownloadMB = mb)?.onSuccess { lim ->
                                                 maxPreviewMB = lim.maxPreviewMB
                                                 maxDownloadMB = lim.maxDownloadMB
+                                                maxUploadMB = lim.maxUploadMB
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showUploadMenu = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "单文件上传上限".loc,
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(text = formatLimitMB(maxUploadMB, true), color = colors.textSecondary, fontSize = 14.sp, maxLines = 1, softWrap = false)
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        DropdownMenu(expanded = showUploadMenu, onDismissRequest = { showUploadMenu = false }) {
+                            uploadOptions.forEach { mb ->
+                                DropdownMenuItem(
+                                    text = { Text(formatLimitMB(mb, true), color = if (mb == maxUploadMB) colors.accentBlue else colors.textPrimary) },
+                                    onClick = {
+                                        showUploadMenu = false
+                                        maxUploadMB = mb
+                                        prefs.maxUploadMB = mb
+                                        limitsScope.launch {
+                                            ApiClient.defaultInstance?.updateFileTransferLimits(maxUploadMB = mb)?.onSuccess { lim ->
+                                                maxPreviewMB = lim.maxPreviewMB
+                                                maxDownloadMB = lim.maxDownloadMB
+                                                maxUploadMB = lim.maxUploadMB
                                             }
                                         }
                                     }

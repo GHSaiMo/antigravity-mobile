@@ -3336,5 +3336,10 @@
   "工作台加载失败": "Impossibile caricare il Workbench",
   "正在唤醒电脑端 Antigravity...": "Avvio di Antigravity sul computer...",
   "正在等待电脑端 Antigravity 启动...": "In attesa dell'avvio di Antigravity sul computer...",
-  "启动超时，请确认电脑端已弹出或重试。": "Timeout di avvio. Controlla il computer o riprova."
+  "启动超时，请确认电脑端已弹出或重试。": "Timeout di avvio. Controlla il computer o riprova.",
+  "单文件上传上限": "Limite caricamento singolo file",
+  "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": "Gestisci i limiti di anteprima, download e caricamento degli allegati e la politica di cache locale.",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）：%3$s": "Connesso tramite Relay: max %1$d MB per file (fino a %2$d MB su LAN): %3$s",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）": "Connesso tramite Relay: max %1$d MB per file (fino a %2$d MB su LAN)",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Connesso tramite Relay: max %1$d MB per file (fino a %2$d MB su LAN)."
 }

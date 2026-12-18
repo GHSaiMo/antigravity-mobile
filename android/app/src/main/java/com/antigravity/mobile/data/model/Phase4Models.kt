@@ -547,8 +547,9 @@ data class MuteCascadeResponse(
 
 @Serializable
 data class FileTransferLimits(
-    val maxPreviewMB: Int = 50,
+    val maxPreviewMB: Int = 20,
     val maxDownloadMB: Int = 0,
+    val maxUploadMB: Int = 200,
     val updatedAtMs: Long = 0L
 )
 

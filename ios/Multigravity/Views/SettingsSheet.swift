@@ -49,6 +49,7 @@ public struct SettingsSheet: View {
     @State private var probeTask: Task<Void, Never>? = nil
     @State private var maxPreviewMB: Int = 20
     @State private var maxDownloadMB: Int = 0
+    @State private var maxUploadMB: Int = ShareExtensionHandoff.configuredMaxUploadMB()
     @State private var localCacheBytes: Int64? = nil
     @State private var settingsSearchQuery: String = ""
     public let linkMonitor: ConversationEventsClient?
@@ -739,12 +740,13 @@ public struct SettingsSheet: View {
                 // MARK: - 7. 文件与存储（一级页仅保留「当前本地缓存」二级入口与「清空本地缓存」）
                 Section(
                     header: Text("文件与存储"),
-                    footer: Text("管理附件预览/下载体积限额与本地滚动缓存策略。")
+                    footer: Text("管理附件预览/下载/上传体积限额与本地滚动缓存策略。")
                 ) {
                     NavigationLink {
                         FilesAndStorageSettingsView(
                             maxPreviewMB: $maxPreviewMB,
                             maxDownloadMB: $maxDownloadMB,
+                            maxUploadMB: $maxUploadMB,
                             localCacheBytes: $localCacheBytes
                         )
                     } label: {
@@ -1111,6 +1113,7 @@ public struct SettingsSheet: View {
                     if let lim = resolvedLimits {
                         maxPreviewMB = lim.maxPreviewMB
                         maxDownloadMB = lim.maxDownloadMB
+                        maxUploadMB = lim.maxUploadMB
                     }
                     if let qState = resolvedQueueState {
                         if settings.messageDeliveryStrategy != qState.deliveryStrategy {
@@ -1688,6 +1691,7 @@ extension SettingsSheet {
                             FilesAndStorageSettingsView(
                                 maxPreviewMB: $maxPreviewMB,
                                 maxDownloadMB: $maxDownloadMB,
+                                maxUploadMB: $maxUploadMB,
                                 localCacheBytes: $localCacheBytes
                             )
                         }

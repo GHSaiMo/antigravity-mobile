@@ -3336,5 +3336,10 @@
   "工作台加载失败": "Không thể tải Workbench",
   "正在唤醒电脑端 Antigravity...": "Đang khởi chạy Antigravity trên máy tính...",
   "正在等待电脑端 Antigravity 启动...": "Đang chờ Antigravity trên máy tính khởi động...",
-  "启动超时，请确认电脑端已弹出或重试。": "Hết thời gian chờ khởi chạy. Hãy kiểm tra máy tính hoặc thử lại."
+  "启动超时，请确认电脑端已弹出或重试。": "Hết thời gian chờ khởi chạy. Hãy kiểm tra máy tính hoặc thử lại.",
+  "单文件上传上限": "Giới hạn tải lên mỗi tệp",
+  "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": "Quản lý giới hạn xem trước/tải xuống/tải lên tệp đính kèm và chính sách bộ nhớ đệm cục bộ.",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）：%3$s": "Đang kết nối qua Relay: tối đa %1$d MB mỗi tệp (tối đa %2$d MB qua LAN): %3$s",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）": "Đang kết nối qua Relay: tối đa %1$d MB mỗi tệp (tối đa %2$d MB qua LAN)",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Đang kết nối qua Relay: tối đa %1$d MB mỗi tệp (tối đa %2$d MB qua LAN)."
 }

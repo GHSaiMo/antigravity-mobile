@@ -610,11 +610,14 @@ extension ChatViewModel {
 
         let isRelay = apiClient.isRelayUploadActive(baseURL: baseURL)
         let actualSize = ((try? FileManager.default.attributesOfItem(atPath: localURL.path))?[.size] as? NSNumber)?.int64Value ?? file.size
+        let directCap = AttachmentRules.configuredMaxUploadBytes
         let activeCap = AttachmentRules.maxFileBytes(for: file.name, isRelay: isRelay)
         if actualSize > activeCap {
             let capMB = activeCap / 1024 / 1024
-            let msg = (isRelay && AttachmentRules.isLargeMediaName(file.name))
-                ? String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 200MB）", locale: AppUILanguage.westernDigitLocale)
+            let directMB = AttachmentRules.configuredMaxUploadMB
+            let relayCapped = isRelay && directCap > activeCap
+            let msg = relayCapped
+                ? String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 \(directMB)MB）", locale: AppUILanguage.westernDigitLocale)
                 : String(localized: "文件超过 \(capMB)MB：\(file.name)", locale: AppUILanguage.westernDigitLocale)
             updateFile(fileId, persist: true) {
                 $0.state = .failed

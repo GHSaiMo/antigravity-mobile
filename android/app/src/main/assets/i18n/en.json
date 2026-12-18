@@ -3336,5 +3336,10 @@
   "工作台加载失败": "Failed to load workbench",
   "正在唤醒电脑端 Antigravity...": "Waking Antigravity on your computer...",
   "正在等待电脑端 Antigravity 启动...": "Waiting for Antigravity Desktop to start...",
-  "启动超时，请确认电脑端已弹出或重试。": "Launch timed out. Check your computer or try again."
+  "启动超时，请确认电脑端已弹出或重试。": "Launch timed out. Check your computer or try again.",
+  "单文件上传上限": "Single-File Upload Limit",
+  "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": "Manage attachment preview/download/upload size limits and local rolling cache policy.",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）：%3$s": "Connected via relay: max %1$d MB per file (up to %2$d MB over LAN): %3$s",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）": "Connected via relay: max %1$d MB per file (up to %2$d MB over LAN)",
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Connected via relay: max %1$d MB per file (up to %2$d MB over LAN)."
 }

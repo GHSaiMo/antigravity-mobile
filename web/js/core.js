@@ -1419,13 +1419,17 @@ function handleFilesSelected(files) {
 
     const isAV = window.V233?.isAudioOrVideoFile?.(file);
     const isRelay = window.V233?.isRelayUploadActive?.() || false;
+    const directLimitMB = window.V233?.getConfiguredMaxUploadMB
+      ? window.V233.getConfiguredMaxUploadMB()
+      : 200;
     const maxBytes = window.V233?.maxUploadBytesForFile
       ? window.V233.maxUploadBytesForFile(file)
-      : 50 * 1024 * 1024;
+      : directLimitMB * 1024 * 1024;
     if (file.size > maxBytes) {
       const limitMB = Math.round(maxBytes / (1024 * 1024));
-      const overMsg = isRelay && isAV
-        ? `「${file.name}」超过中继 ${limitMB} MB 上限（局域网直连最高支持 200 MB）`
+      const relayCapped = isRelay && directLimitMB > limitMB;
+      const overMsg = relayCapped
+        ? `「${file.name}」超过中继 ${limitMB} MB 上限（局域网直连最高支持 ${directLimitMB} MB）`
         : `「${file.name}」超过 ${limitMB} MB 上传上限`;
       if (typeof showToast === "function") showToast(overMsg, 3600);
       else if (window.MgyDialog?.alert) window.MgyDialog.alert(typeof t === "function" ? t(overMsg) : overMsg);

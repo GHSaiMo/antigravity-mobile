@@ -20,47 +20,71 @@ class AttachmentRelayAndE2eeTest {
     @Test
     fun attachmentRules_direct200MB_vs_relay64MB() {
         val mb = 1024L * 1024L
+        AttachmentRules.setConfiguredMaxUploadMB(AttachmentRules.DEFAULT_MAX_UPLOAD_MB)
+        try {
+            // Direct connection: 190 MB video & 120 MB archive allowed under 200 MB default, 205 MB video triggers OversizedVideo
+            assertTrue(
+                AttachmentRules.checkFile("demo.mp4", 190L * mb, emptyList(), isRelay = false)
+                    is AttachmentRules.ValidationOutcome.Allowed
+            )
+            assertTrue(
+                AttachmentRules.checkFile("wechat_chat.zip", 120L * mb, emptyList(), isRelay = false)
+                    is AttachmentRules.ValidationOutcome.Allowed
+            )
+            val directOver = AttachmentRules.checkFile("demo.mp4", 205L * mb, emptyList(), isRelay = false)
+            assertTrue(directOver is AttachmentRules.ValidationOutcome.OversizedVideo)
+            directOver as AttachmentRules.ValidationOutcome.OversizedVideo
+            assertEquals(200L * mb, directOver.maxBytes)
+            assertEquals(false, directOver.isRelay)
 
-        // Direct connection: 190 MB video allowed, 205 MB video triggers OversizedVideo(200MB, isRelay=false)
-        assertTrue(
-            AttachmentRules.checkFile("demo.mp4", 190L * mb, emptyList(), isRelay = false)
-                is AttachmentRules.ValidationOutcome.Allowed
-        )
-        val directOver = AttachmentRules.checkFile("demo.mp4", 205L * mb, emptyList(), isRelay = false)
-        assertTrue(directOver is AttachmentRules.ValidationOutcome.OversizedVideo)
-        directOver as AttachmentRules.ValidationOutcome.OversizedVideo
-        assertEquals(200L * mb, directOver.maxBytes)
-        assertEquals(false, directOver.isRelay)
+            // Relay pool: 64 MB allowed, 65 MB video triggers OversizedVideo(64MB, isRelay=true), 65 MB zip rejected
+            assertTrue(
+                AttachmentRules.checkFile("demo.mov", 64L * mb, emptyList(), isRelay = true)
+                    is AttachmentRules.ValidationOutcome.Allowed
+            )
+            val relayOver = AttachmentRules.checkFile("demo.mov", 65L * mb, emptyList(), isRelay = true)
+            assertTrue(relayOver is AttachmentRules.ValidationOutcome.OversizedVideo)
+            relayOver as AttachmentRules.ValidationOutcome.OversizedVideo
+            assertEquals(64L * mb, relayOver.maxBytes)
+            assertEquals(true, relayOver.isRelay)
+            assertTrue(
+                AttachmentRules.checkFile("wechat_chat.zip", 65L * mb, emptyList(), isRelay = true)
+                    is AttachmentRules.ValidationOutcome.Rejected
+            )
 
-        // Relay pool: 64 MB video allowed, 65 MB video triggers OversizedVideo(64MB, isRelay=true)
-        assertTrue(
-            AttachmentRules.checkFile("demo.mov", 64L * mb, emptyList(), isRelay = true)
-                is AttachmentRules.ValidationOutcome.Allowed
-        )
-        val relayOver = AttachmentRules.checkFile("demo.mov", 65L * mb, emptyList(), isRelay = true)
-        assertTrue(relayOver is AttachmentRules.ValidationOutcome.OversizedVideo)
-        relayOver as AttachmentRules.ValidationOutcome.OversizedVideo
-        assertEquals(64L * mb, relayOver.maxBytes)
-        assertEquals(true, relayOver.isRelay)
+            // Raising configuredMaxUploadMB to 1024 MB allows 800 MB archive on direct LAN, keeps Relay capped at 64 MB
+            AttachmentRules.setConfiguredMaxUploadMB(1024)
+            assertTrue(
+                AttachmentRules.checkFile("wechat_chat.zip", 800L * mb, emptyList(), isRelay = false)
+                    is AttachmentRules.ValidationOutcome.Allowed
+            )
+            assertEquals(1024L * mb, AttachmentRules.maxFileBytesFor("wechat_chat.zip", isRelay = false))
+            assertEquals(64L * mb, AttachmentRules.maxFileBytesFor("wechat_chat.zip", isRelay = true))
 
-        // General non-media document remains capped at 50 MB in both modes
-        assertTrue(
-            AttachmentRules.checkFile("spec.pdf", 51L * mb, emptyList(), isRelay = false)
-                is AttachmentRules.ValidationOutcome.Rejected
-        )
+            // Stricter configuredMaxUploadMB (32 MB < 64 MB) applies even over Relay
+            AttachmentRules.setConfiguredMaxUploadMB(32)
+            assertEquals(32L * mb, AttachmentRules.maxFileBytesFor("spec.pdf", isRelay = true))
+            assertTrue(
+                AttachmentRules.checkFile("spec.pdf", 40L * mb, emptyList(), isRelay = false)
+                    is AttachmentRules.ValidationOutcome.Rejected
+            )
 
-        // T3-008: Unified per-message attachment cap is 24 (matching Gateway maxAttachmentsPerMsg = 24)
-        assertEquals(24, AttachmentRules.MAX_FILES_PER_MESSAGE)
-        val existing23 = (1..23).map { i -> AttachmentFile(name = "f$i.txt", size = 1024L, localPath = "") }
-        assertTrue(
-            AttachmentRules.checkFile("f24.txt", 1024L, existing23, isRelay = false)
-                is AttachmentRules.ValidationOutcome.Allowed
-        )
-        val existing24 = existing23 + AttachmentFile(name = "f24.txt", size = 1024L, localPath = "")
-        assertTrue(
-            AttachmentRules.checkFile("f25.txt", 1024L, existing24, isRelay = false)
-                is AttachmentRules.ValidationOutcome.Rejected
-        )
+            // T3-008: Unified per-message attachment cap is 24 (matching Gateway maxAttachmentsPerMsg = 24)
+            AttachmentRules.setConfiguredMaxUploadMB(AttachmentRules.DEFAULT_MAX_UPLOAD_MB)
+            assertEquals(24, AttachmentRules.MAX_FILES_PER_MESSAGE)
+            val existing23 = (1..23).map { i -> AttachmentFile(name = "f$i.txt", size = 1024L, localPath = "") }
+            assertTrue(
+                AttachmentRules.checkFile("f24.txt", 1024L, existing23, isRelay = false)
+                    is AttachmentRules.ValidationOutcome.Allowed
+            )
+            val existing24 = existing23 + AttachmentFile(name = "f24.txt", size = 1024L, localPath = "")
+            assertTrue(
+                AttachmentRules.checkFile("f25.txt", 1024L, existing24, isRelay = false)
+                    is AttachmentRules.ValidationOutcome.Rejected
+            )
+        } finally {
+            AttachmentRules.setConfiguredMaxUploadMB(AttachmentRules.DEFAULT_MAX_UPLOAD_MB)
+        }
     }
 
     @Test

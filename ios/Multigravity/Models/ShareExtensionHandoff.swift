@@ -16,8 +16,44 @@ nonisolated public enum ShareExtensionHandoff {
     public static let maxBatchAge: TimeInterval = 24 * 60 * 60
     public static let maxOrphanAge: TimeInterval = 5 * 60
     public static let maxFilesPerBatch = 20
-    /// Hard staging copy cap inside the memory-constrained extension process (above the 200 MB direct media limit).
+    /// Baseline staging copy cap inside the memory-constrained extension process (above the 200 MB default upload limit).
     public static let maxCopyBytes: Int64 = 250 * 1024 * 1024
+
+    public static let maxUploadMBDefaultsKey = "mgy_max_upload_mb"
+    public static let defaultMaxUploadMB: Int = 200
+    public static let minMaxUploadMB: Int = 10
+    public static let maxConfigurableUploadMB: Int = 4096
+
+    public static func normalizedMaxUploadMB(_ raw: Int) -> Int {
+        guard raw > 0 else { return defaultMaxUploadMB }
+        return min(maxConfigurableUploadMB, max(minMaxUploadMB, raw))
+    }
+
+    public static func configuredMaxUploadMB() -> Int {
+        if let shared = UserDefaults(suiteName: appGroupID) {
+            let v = shared.integer(forKey: maxUploadMBDefaultsKey)
+            if v >= minMaxUploadMB {
+                return normalizedMaxUploadMB(v)
+            }
+        }
+        let local = UserDefaults.standard.integer(forKey: maxUploadMBDefaultsKey)
+        if local >= minMaxUploadMB {
+            return normalizedMaxUploadMB(local)
+        }
+        return defaultMaxUploadMB
+    }
+
+    public static func saveConfiguredMaxUploadMB(_ raw: Int) {
+        let normalized = normalizedMaxUploadMB(raw)
+        UserDefaults.standard.set(normalized, forKey: maxUploadMBDefaultsKey)
+        UserDefaults(suiteName: appGroupID)?.set(normalized, forKey: maxUploadMBDefaultsKey)
+    }
+
+    /// Active staging copy cap inside ShareExtension: scales up with the gateway-synced upload limit
+    /// because payload extraction streams in fixed ~256 KB chunks.
+    public static var effectiveMaxCopyBytes: Int64 {
+        max(maxCopyBytes, Int64(configuredMaxUploadMB()) * 1024 * 1024)
+    }
 
     public static var appGroupID: String {
         if let configured = Bundle.main.object(forInfoDictionaryKey: "MGYAppGroupIdentifier") as? String,

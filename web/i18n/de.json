@@ -3267,7 +3267,9 @@
     "断开 SSH 连接失败": "SSH-Verbindung konnte nicht getrennt werden",
     "跳过操作失败": "Schritt konnte nicht übersprungen werden",
     "添加白名单失败": "Hinzufügen zur Erlaubnisliste fehlgeschlagen",
-    "发送终端输入失败": "Terminaleingabe konnte nicht gesendet werden"
+    "发送终端输入失败": "Terminaleingabe konnte nicht gesendet werden",
+    "单文件上传上限": "Upload-Limit pro Datei",
+    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Steuert die Größenlimits für Vorschau, Download und Upload von Anhängen; wird live mit dem lokalen Gateway synchronisiert (festes Relay-Limit 64 MB)."
   },
   "rules": [
     [
@@ -3659,8 +3661,8 @@
       "Aktuelles Modell: $1 · Tippen für Favoriten · Gedrückt halten/Rechtsklick zur Auswahl"
     ],
     [
-      "^「(.+)」超过中继\\s*(\\d+)\\s*MB\\s*上限（局域网直连最高支持\\s*200\\s*MB）$",
-      "\"$1\" überschreitet das Relay-Limit von $2 MB (bis zu 200 MB im lokalen LAN)"
+      "^「(.+)」超过中继\\s*(\\d+)\\s*MB\\s*上限（局域网直连最高支持\\s*(\\d+)\\s*MB）$",
+      "\"$1\" überschreitet das Relay-Limit von $2 MB (bis zu $3 MB im lokalen LAN)"
     ],
     [
       "^「(.+)」超过\\s*(\\d+)\\s*MB\\s*上传上限$",

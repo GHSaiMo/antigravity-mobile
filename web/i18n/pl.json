@@ -3267,7 +3267,9 @@
     "断开 SSH 连接失败": "Nie udało się rozłączyć SSH",
     "跳过操作失败": "Nie udało się pominąć kroku",
     "添加白名单失败": "Nie udało się dodać do listy dozwolonych",
-    "发送终端输入失败": "Nie udało się wysłać danych do terminala"
+    "发送终端输入失败": "Nie udało się wysłać danych do terminala",
+    "单文件上传上限": "Limit wysyłania pojedynczego pliku",
+    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Określa limity rozmiaru podglądu, pobierania i wysyłania załączników; synchronizuje się na żywo z lokalnym gatewayem (twardy limit Relay 64 MB)."
   },
   "rules": [
     [
@@ -3659,8 +3661,8 @@
       "Bieżący model: $1 · Klik — przełącz ulubione · Przytrzymaj/PPM — wybierz"
     ],
     [
-      "^「(.+)」超过中继\\s*(\\d+)\\s*MB\\s*上限（局域网直连最高支持\\s*200\\s*MB）$",
-      "„$1” przekracza limit Relay $2 MB (do 200 MB w bezpośrednim LAN)"
+      "^「(.+)」超过中继\\s*(\\d+)\\s*MB\\s*上限（局域网直连最高支持\\s*(\\d+)\\s*MB）$",
+      "„$1” przekracza limit Relay $2 MB (do $3 MB w bezpośrednim LAN)"
     ],
     [
       "^「(.+)」超过\\s*(\\d+)\\s*MB\\s*上传上限$",

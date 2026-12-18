@@ -1030,8 +1030,18 @@
                   <option value="0" data-i18n="不限制">不限制</option>
                 </select>
               </div>
+              <div class="ios-cell between">
+                <span class="cell-label" data-i18n="单文件上传上限">单文件上传上限</span>
+                <select id="settings-max-upload-mb" class="settings-select-inline">
+                  <option value="64">64 MB (Relay)</option>
+                  <option value="200" selected>200 MB (LAN)</option>
+                  <option value="500">500 MB (LAN)</option>
+                  <option value="1024">1 GB (LAN)</option>
+                  <option value="2048">2 GB (LAN)</option>
+                </select>
+              </div>
             </div>
-            <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="控制附件在线预览与单文件下载的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。">控制附件在线预览与单文件下载的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。</div>
+            <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。">控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。</div>
 
             <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="本地滚动缓存">本地滚动缓存</div>
             <div class="ios-grouped-section">
@@ -2213,7 +2223,7 @@
   <script defer src="/js/shared/drafts_sync.js?v=7"></script>
   <script defer src="/js/e2ee.js?v=16"></script>
   <script defer src="/js/error_diagnostics.js?v=14"></script>
-  <script defer src="/js/core.js?v=75"></script>
+  <script defer src="/js/core.js?v=76"></script>
   <script defer src="/js/nav.js?v=92"></script>
   <script defer src="/js/wechat_archive.js?v=4"></script>
   <script defer src="/js/chat.js?v=87"></script>
@@ -2227,9 +2237,9 @@
   <script defer src="/js/subagents.js?v=8"></script>
   <script defer src="/js/swarm.js?v=17"></script>
   <script defer src="/js/phase3.js?v=39"></script>
-  <script defer src="/js/v233.js?v=30"></script>
+  <script defer src="/js/v233.js?v=31"></script>
   <script defer src="/js/push_channels.js?v=8"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=98"></script>
+  <script defer src="/js/init.js?v=99"></script>
 </body>
 </html>

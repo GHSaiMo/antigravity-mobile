@@ -251,6 +251,12 @@
       dlValues.push(...nonZero, 0);
     }
     const dlOpts = dlValues.map((v) => ({ v, l: formatFileLimitOption(v, true) }));
+    const upValues = [64, 200, 500, 1024, 2048];
+    if (fileLimitPrefs.maxUploadMB >= 10 && !upValues.includes(fileLimitPrefs.maxUploadMB)) {
+      upValues.push(fileLimitPrefs.maxUploadMB);
+      upValues.sort((a, b) => a - b);
+    }
+    const upOpts = upValues.map((v) => ({ v, l: formatFileLimitOption(v, true) }));
     return `
       <div class="mgy-sc-sec-title">
         <span>${esc(pick("全端同步（含当前电脑端）", "全端同步（含目前電腦端）", "All Devices (Including This Desktop Web)", "全端末同期（PC Web 含む）", "Tüm Cihazlar (Bu Masaüstü Web Dahil)", "Mọi thiết bị (gồm Web máy tính này)", "모든 기기 (이 데스크톱 웹 포함)", "Todos os dispositivos (incl. este Desktop Web)", "Все устройства (включая этот ПК)", "Todos los dispositivos (incl. esta web)", "Alle Geräte (inkl. Desktop-Web)", "Tous les appareils (y compris ce Desktop Web)", "Semua Perangkat (Termasuk Desktop Web Ini)", "ทุกอุปกรณ์ (รวมถึง Desktop Web นี้)", "Tutti i dispositivi (incluso questo Desktop Web)", "Wszystkie urządzenia (w tym ten Desktop Web)", "كل الأجهزة (بما في ذلك ويب سطح المكتب الحالي)", "Усі пристрої (включно з цією вебверсією)", "כל המכשירים (כולל הווב השולחני הזה)", "Semua Peranti (Termasuk Web Desktop Ini)"))}</span>
@@ -285,6 +291,15 @@
           </div>
           <select class="mgy-sc-select" data-roam-fl="maxDownloadMB">
             ${dlOpts.map((o) => `<option value="${o.v}"${fileLimitPrefs.maxDownloadMB === o.v ? " selected" : ""}>${esc(o.l)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="mgy-sc-row">
+          <div class="mgy-sc-row-main">
+            <div class="mgy-sc-row-title">${esc(T.fileUploadTitle)}</div>
+            <div class="mgy-sc-row-desc">${esc(T.fileUploadDesc)}</div>
+          </div>
+          <select class="mgy-sc-select" data-roam-fl="maxUploadMB">
+            ${upOpts.map((o) => `<option value="${o.v}"${fileLimitPrefs.maxUploadMB === o.v ? " selected" : ""}>${esc(o.l)}</option>`).join("")}
           </select>
         </div>
       </div>

@@ -846,8 +846,9 @@ extension ChatView {
     var oversizedVideoAlertMessage: String {
         guard let first = viewModel.pendingOversizedVideos.first else { return "" }
         let capMB = max(Int64(1), first.maxBytes / 1_048_576)
-        let channelHint = first.isRelay
-            ? String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高支持 200MB）。", locale: AppUILanguage.westernDigitLocale)
+        let directMB = AttachmentRules.configuredMaxUploadMB
+        let channelHint = (first.isRelay && directMB > Int(capMB))
+            ? String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高支持 \(directMB)MB）。", locale: AppUILanguage.westernDigitLocale)
             : String(localized: "当前单文件上限 \(capMB)MB。", locale: AppUILanguage.westernDigitLocale)
         if viewModel.pendingOversizedVideos.count == 1 {
             let sizeStr = formatFileSize(first.sizeBytes)

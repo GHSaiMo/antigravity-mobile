@@ -3267,7 +3267,9 @@
     "断开 SSH 连接失败": "SSH bağlantısı kesilemedi",
     "跳过操作失败": "Adım atlanamadı",
     "添加白名单失败": "İzin listesine eklenemedi",
-    "发送终端输入失败": "Terminal girdisi gönderilemedi"
+    "发送终端输入失败": "Terminal girdisi gönderilemedi",
+    "单文件上传上限": "Tek Dosya Yükleme Sınırı",
+    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Ek önizleme, indirme ve yükleme boyut sınırlarını kontrol eder; yerel ağ geçidine anında eşitlenir (Relay kesin sınırı 64 MB)."
   },
   "rules": [
     [
@@ -3659,8 +3661,8 @@
       "Mevcut model: $1 · Favoriler arası geçiş için dokun · Seçmek için uzun bas/sağ tıkla"
     ],
     [
-      "^「(.+)」超过中继\\s*(\\d+)\\s*MB\\s*上限（局域网直连最高支持\\s*200\\s*MB）$",
-      "\"$1\", $2 MB Relay sınırını aşıyor (yerel LAN üzerinde 200 MB'ye kadar)"
+      "^「(.+)」超过中继\\s*(\\d+)\\s*MB\\s*上限（局域网直连最高支持\\s*(\\d+)\\s*MB）$",
+      "\"$1\", $2 MB Relay sınırını aşıyor (yerel LAN üzerinde $3 MB'ye kadar)"
     ],
     [
       "^「(.+)」超过\\s*(\\d+)\\s*MB\\s*上传上限$",

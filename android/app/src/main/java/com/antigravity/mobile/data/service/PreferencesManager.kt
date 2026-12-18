@@ -124,6 +124,7 @@ class PreferencesManager internal constructor(
     @Volatile internal var lastRemoteUIPrefsUpdatedAtMs: Long = 0L
 
     init {
+        AttachmentRules.setConfiguredMaxUploadMB(maxUploadMB)
         val hadDisplayOptionsMigratedV1 = prefs.getBoolean(KEY_DISPLAY_OPTIONS_MIGRATED_V1, false)
         if (!prefs.contains(KEY_USE_FLOATING_OVERVIEW_HUB)) {
             val hasExistingInstallSignals = hadDisplayOptionsMigratedV1 ||
@@ -493,6 +494,20 @@ class PreferencesManager internal constructor(
 
     internal val _mediaCacheMaxMBFlow = MutableStateFlow(mediaCacheMaxMB)
     val mediaCacheMaxMBFlow: StateFlow<Int> = _mediaCacheMaxMBFlow.asStateFlow()
+
+    /** 网关同步的单文件直连上传上限 MB（默认 200 MB，范围 10..4096 MB） */
+    var maxUploadMB: Int
+        get() = AttachmentRules.normalizeMaxUploadMB(
+            prefs.getInt(KEY_MAX_UPLOAD_MB, AttachmentRules.DEFAULT_MAX_UPLOAD_MB)
+        )
+        set(value) {
+            val clamped = AttachmentRules.setConfiguredMaxUploadMB(value)
+            prefs.edit().putInt(KEY_MAX_UPLOAD_MB, clamped).apply()
+            _maxUploadMBFlow.value = clamped
+        }
+
+    internal val _maxUploadMBFlow = MutableStateFlow(maxUploadMB)
+    val maxUploadMBFlow: StateFlow<Int> = _maxUploadMBFlow.asStateFlow()
 
     /** 首页：会话卡片 Git 分支标签（设备本地，默认关闭） */
     var showConversationBranchBadge: Boolean
@@ -1656,6 +1671,7 @@ class PreferencesManager internal constructor(
         internal const val KEY_IS_DEMO_MODE = "is_demo_mode"
         internal const val KEY_CACHE_RETENTION_DAYS = "cache_retention_days_v1"
         internal const val KEY_MEDIA_CACHE_MAX_MB = "media_cache_max_mb_v1"
+        internal const val KEY_MAX_UPLOAD_MB = "max_upload_mb_v1"
         internal const val KEY_TABLET_SPLIT_LAYOUT_ENABLED = "tablet_split_layout_enabled"
         internal const val KEY_TABLET_DESKTOP_WORKBENCH_ENABLED = "tablet_desktop_workbench_enabled"
         internal const val MAX_MEM_DRAFT_IMAGES_KB = 16 * 1024

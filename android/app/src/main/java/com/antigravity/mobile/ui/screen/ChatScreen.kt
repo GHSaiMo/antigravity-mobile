@@ -1634,8 +1634,9 @@ fun ChatScreen(
         val pendingVideos = uiState.pendingOversizedVideos
         val first = pendingVideos.first()
         val capMB = (first.maxBytes / (1024L * 1024L)).coerceAtLeast(1L)
-        val channelHint = if (first.isRelay) {
-            "当前通过中继连接，单文件上限 %dMB（局域网直连最高支持 200MB）。".loc(capMB)
+        val directMB = com.antigravity.mobile.data.service.AttachmentRules.configuredMaxUploadMB
+        val channelHint = if (first.isRelay && directMB > capMB.toInt()) {
+            "当前通过中继连接，单文件上限 %1\$dMB（局域网直连最高支持 %2\$dMB）。".loc(capMB, directMB)
         } else {
             "当前单文件上限 %dMB。".loc(capMB)
         }
