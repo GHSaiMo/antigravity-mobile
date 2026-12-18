@@ -34,6 +34,22 @@ func (p *Proxy) ParseTrajectoryDetailsWithCache(rawResp *upstreamTrajectoryResp,
 	duration := trajectoryDuration(steps)
 
 	activeModel, activeConfig := resolveActiveModelForMode(rawResp, p.allowSyntheticOrchestrator())
+	histActiveModelName := liveModels.displayName(activeModel)
+	if activeModel != "" {
+		isCLI := p != nil && p.IsCLIUpstream()
+		if resolved := liveModels.resolveSendableModelForUpstream(activeModel, isCLI); resolved.Downgraded && resolved.CanonicalName != "" {
+			activeModel = resolved.CanonicalName
+			if len(activeConfig) > 0 && resolved.Enum != "" {
+				var cfgObj interface{}
+				if json.Unmarshal(activeConfig, &cfgObj) == nil {
+					cfgObj = applyModelToCascadeConfigForMode(cfgObj, resolved.Enum, resolved.CanonicalName, p != nil && p.allowSyntheticOrchestrator())
+					if patchedBytes, err := json.Marshal(cfgObj); err == nil {
+						activeConfig = patchedBytes
+					}
+				}
+			}
+		}
+	}
 	var activeConfigStr string
 	if len(activeConfig) > 0 {
 		activeConfigStr = string(activeConfig)
@@ -72,12 +88,15 @@ func (p *Proxy) ParseTrajectoryDetailsWithCache(rawResp *upstreamTrajectoryResp,
 			}
 		}
 		if subagentModel == "" {
-			subagentModel = strings.TrimSpace(activeModelName)
+			subagentModel = strings.TrimSpace(histActiveModelName)
 		}
 	}
 	registerTrajectorySubagentLinks(rawResp.Trajectory.CascadeID, parentID, subagents, allMessages)
 	finalStatus, latestTurnErrorText := resolveFinalStatus(rawResp.Status, steps, lastUserInputIdx)
 	hasError := finalStatus == "CASCADE_RUN_STATUS_ERROR"
+	if hasError && isModelUnavailableErrorText(latestTurnErrorText) {
+		p.TriggerModelAndTierRecheck("trajectory_model_error")
+	}
 	suggestedResponses := extractSuggestedResponses(steps, lastUserInputIdx, finalStatus)
 	taskProgress := extractLatestTaskProgress(steps, lastUserInputIdx)
 	activePlan, activeFocus, activeFocusStartedAt := extractActiveTurnPlanAndFocus(steps, lastUserInputIdx)

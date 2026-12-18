@@ -397,13 +397,31 @@ func (p *Proxy) GetActiveUserStatusContext(ctx context.Context) (email string, n
 
 	var data struct {
 		UserStatus struct {
-			Name  string `json:"name"`
-			Email string `json:"email"`
+			Name     string `json:"name"`
+			Email    string `json:"email"`
+			UserTier struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"userTier"`
+			PlanStatus struct {
+				PlanInfo struct {
+					PlanName string `json:"planName"`
+				} `json:"planInfo"`
+			} `json:"planStatus"`
 		} `json:"userStatus"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
 		return "", "", err
 	}
+
+	rawTier := strings.TrimSpace(data.UserStatus.UserTier.Name)
+	if rawTier == "" {
+		rawTier = strings.TrimSpace(data.UserStatus.UserTier.ID)
+	}
+	if rawTier == "" {
+		rawTier = strings.TrimSpace(data.UserStatus.PlanStatus.PlanInfo.PlanName)
+	}
+	normTier := cockpit.NormalizeSubscriptionTier(rawTier)
 
 	email = strings.TrimSpace(data.UserStatus.Email)
 	name = strings.TrimSpace(data.UserStatus.Name)
@@ -411,16 +429,30 @@ func (p *Proxy) GetActiveUserStatusContext(ctx context.Context) (email string, n
 		lower := strings.ToLower(email)
 		p.userStatusMu.Lock()
 		prevObserved := p.lastObservedAccountEmail
+		prevTier := p.lastObservedAccountTier
 		suppressExternal := p.ownedAccountSwitchDepth > 0
+		emailChanged := prevObserved != "" && prevObserved != lower
+		tierChanged := !emailChanged && prevObserved == lower && prevTier != "" && normTier != "" && prevTier != normTier
 		p.lastObservedAccountEmail = lower
+		if emailChanged {
+			p.lastObservedAccountTier = normTier
+		} else if normTier != "" {
+			p.lastObservedAccountTier = normTier
+		}
 		p.cachedUserEmail = email
 		p.cachedUserName = name
 		p.cachedUserPort = port
 		p.cachedUserAt = time.Now()
 		p.userStatusMu.Unlock()
-		if !suppressExternal && prevObserved != "" && prevObserved != lower {
-			slog.Info("[Proxy] Detected external account switch via GetActiveUserStatus", "from", prevObserved, "to", lower)
-			p.InvalidateAllAccountCaches(email, "external_switch")
+		if !suppressExternal && (emailChanged || tierChanged) {
+			reason := "external_switch"
+			if emailChanged {
+				slog.Info("[Proxy] Detected external account switch via GetActiveUserStatus", "from", prevObserved, "to", lower, "tier", normTier)
+			} else {
+				reason = "tier_changed"
+				slog.Info("[Proxy] Detected account subscription tier change via GetActiveUserStatus", "email", lower, "fromTier", prevTier, "toTier", normTier)
+			}
+			p.InvalidateAllAccountCachesWithTier(email, normTier, reason)
 			// Re-populate the fresh user email we just retrieved.
 			p.userStatusMu.Lock()
 			p.cachedUserEmail = email
@@ -458,19 +490,41 @@ func (p *Proxy) BeginOwnedAccountSwitch() func() {
 // observed account email and triggers full account cache invalidation + account_switched broadcast
 // if the account changed externally (e.g. inside Antigravity Desktop or Cockpit Tools).
 func (p *Proxy) ObserveLiveAccountEmail(email string) {
+	p.ObserveLiveAccountStatus(email, "")
+}
+
+// ObserveLiveAccountStatus compares a freshly retrieved live account email and optional subscription
+// tier against previously observed values, invalidating caches and broadcasting account_switched on
+// either an external account switch or a same-email tier change (e.g. Pro -> Free).
+func (p *Proxy) ObserveLiveAccountStatus(email, tier string) {
 	trimmed := strings.TrimSpace(email)
 	if p == nil || trimmed == "" {
 		return
 	}
 	lower := strings.ToLower(trimmed)
+	normTier := cockpit.NormalizeSubscriptionTier(tier)
 	p.userStatusMu.Lock()
 	prev := p.lastObservedAccountEmail
+	prevTier := p.lastObservedAccountTier
 	suppressExternal := p.ownedAccountSwitchDepth > 0
+	emailChanged := prev != "" && prev != lower
+	tierChanged := !emailChanged && prev == lower && prevTier != "" && normTier != "" && prevTier != normTier
 	p.lastObservedAccountEmail = lower
+	if emailChanged {
+		p.lastObservedAccountTier = normTier
+	} else if normTier != "" {
+		p.lastObservedAccountTier = normTier
+	}
 	p.userStatusMu.Unlock()
-	if !suppressExternal && prev != "" && prev != lower {
-		slog.Info("[Proxy] Detected external account switch", "from", prev, "to", lower)
-		p.InvalidateAllAccountCaches(trimmed, "external_switch")
+	if !suppressExternal && (emailChanged || tierChanged) {
+		reason := "external_switch"
+		if emailChanged {
+			slog.Info("[Proxy] Detected external account switch", "from", prev, "to", lower, "tier", normTier)
+		} else {
+			reason = "tier_changed"
+			slog.Info("[Proxy] Detected account subscription tier change", "email", lower, "fromTier", prevTier, "toTier", normTier)
+		}
+		p.InvalidateAllAccountCachesWithTier(trimmed, normTier, reason)
 	}
 }
 
@@ -478,6 +532,12 @@ func (p *Proxy) ObserveLiveAccountEmail(email string) {
 // model/desktop caches across the gateway, and broadcasts an account_switched event over
 // /gateway/events so Desktop Web, Mobile Web, and iOS synchronize immediately.
 func (p *Proxy) InvalidateAllAccountCaches(email, reason string) uint64 {
+	return p.InvalidateAllAccountCachesWithTier(email, "", reason)
+}
+
+// InvalidateAllAccountCachesWithTier behaves like InvalidateAllAccountCaches while preserving
+// the newly observed normalized subscription tier (when known) for subsequent tier-change checks.
+func (p *Proxy) InvalidateAllAccountCachesWithTier(email, tier, reason string) uint64 {
 	epoch := cockpit.BumpAccountEpoch()
 	cockpit.InvalidateQuotaCache()
 	liveModels.invalidate()
@@ -489,20 +549,81 @@ func (p *Proxy) InvalidateAllAccountCaches(email, reason string) uint64 {
 	p.builtinPrimaryRejected.Store(false)
 	p.cancelPendingPermissionRestore()
 	p.invalidateDesktopRPCCaches()
+	normTier := cockpit.NormalizeSubscriptionTier(tier)
 	p.userStatusMu.Lock()
 	p.cachedUserEmail = ""
 	p.cachedUserName = ""
 	p.cachedUserPort = 0
 	p.cachedUserAt = time.Time{}
 	if trimmed := strings.TrimSpace(email); trimmed != "" {
-		p.lastObservedAccountEmail = strings.ToLower(trimmed)
+		lower := strings.ToLower(trimmed)
+		if p.lastObservedAccountEmail != lower {
+			p.lastObservedAccountEmail = lower
+			p.lastObservedAccountTier = normTier
+		} else if normTier != "" {
+			p.lastObservedAccountTier = normTier
+		}
+	} else if normTier != "" {
+		p.lastObservedAccountTier = normTier
 	}
 	p.userStatusMu.Unlock()
+	p.warmLiveModels()
 	p.summariesHub.OnAccountSwitched(p)
 	p.invalidateProjectsCache()
 	p.invalidateAllTrajectories()
 	p.BroadcastAccountSwitched(email, epoch, reason)
 	return epoch
+}
+
+const modelTierRecheckCooldown = 15 * time.Second
+
+// TriggerModelAndTierRecheck asynchronously re-queries GetUserStatus and GetAvailableModels
+// (rate-limited to once per modelTierRecheckCooldown) when an upstream send or trajectory turn
+// reports a model-unavailable/subscription-gate error. This catches same-email Pro -> Free
+// downgrades or vendor model removals immediately without waiting for the 5-minute model cache TTL.
+func (p *Proxy) TriggerModelAndTierRecheck(reason string) {
+	if p == nil {
+		return
+	}
+	if port, _ := p.ActiveUpstream(); port == 0 {
+		return
+	}
+	now := time.Now()
+	p.userStatusMu.Lock()
+	if !p.lastModelTierRecheckAt.IsZero() && now.Sub(p.lastModelTierRecheckAt) < modelTierRecheckCooldown {
+		p.userStatusMu.Unlock()
+		return
+	}
+	p.lastModelTierRecheckAt = now
+	p.cachedUserAt = time.Time{}
+	p.userStatusMu.Unlock()
+
+	safeGo("proxy.recheckModelAndTier", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), liveModelsTimeout+2*time.Second)
+		defer cancel()
+
+		beforeEpoch := cockpit.CurrentAccountEpoch()
+		beforeSig := liveModels.selectableOptionSignature(p.IsCLIUpstream())
+
+		email, _, _ := p.GetActiveUserStatusContext(ctx)
+		if cockpit.CurrentAccountEpoch() != beforeEpoch {
+			// GetActiveUserStatusContext already detected an email or tier change, invalidated
+			// liveModels, and broadcast account_switched. Force-complete model refresh now.
+			_ = p.syncLiveModels(ctx, true, 0)
+			return
+		}
+
+		if err := p.syncLiveModels(ctx, true, 0); err != nil {
+			return
+		}
+		afterSig := liveModels.selectableOptionSignature(p.IsCLIUpstream())
+		if beforeSig != "" && afterSig != "" && beforeSig != afterSig {
+			slog.Info("[Proxy] Live selectable model catalog changed after model error recheck",
+				"reason", reason, "email", email)
+			p.invalidateAllTrajectories()
+			p.BroadcastAccountSwitched(email, cockpit.BumpAccountEpoch(), "models_changed")
+		}
+	})
 }
 
 // FinalizeAccountSwitch runs after an explicit or automatic account switch: it invalidates all
@@ -527,6 +648,7 @@ func (p *Proxy) FinalizeAccountSwitch(ctx context.Context, fallbackIdentifier, r
 	p.cachedUserPort = 0
 	p.cachedUserAt = time.Time{}
 	p.lastObservedAccountEmail = ""
+	p.lastObservedAccountTier = ""
 	p.userStatusMu.Unlock()
 
 	epoch := cockpit.BumpAccountEpoch()
@@ -584,6 +706,7 @@ func (p *Proxy) SyncSiblingAccountSwitch(ctx context.Context, email string, epoc
 	p.cachedUserName = ""
 	p.cachedUserPort = 0
 	p.cachedUserAt = time.Time{}
+	p.lastObservedAccountTier = ""
 	if strings.Contains(trimmed, "@") {
 		p.lastObservedAccountEmail = strings.ToLower(trimmed)
 	} else {

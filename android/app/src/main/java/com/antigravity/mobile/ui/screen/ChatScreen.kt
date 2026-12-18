@@ -1326,6 +1326,9 @@ fun ChatScreen(
     }
     val selectedQuotaBucket by voicePrefs.selectedQuotaBucketFlow.collectAsState()
     val modelCatalog by voicePrefs.modelCatalogFlow.collectAsState()
+    LaunchedEffect(modelCatalog) {
+        viewModel.revalidateActiveModelAgainstCatalog(modelCatalog)
+    }
 
     val shouldCollapseTools = !showToolDetails
     val isSessionRunning = uiState.isRunning || uiState.isAwaitingResponse

@@ -1053,6 +1053,13 @@ func extractStoredAccountQuota(raw any) *storedAccountQuota {
 	return &sq
 }
 
+// NormalizeSubscriptionTier maps raw Antigravity / Cockpit tier strings
+// (e.g. "g1-ultra-tier", "g1-pro-tier", "enterprise-tier", "free-tier") to
+// "ULTRA", "ENTERPRISE", "TEAMS", "PRO", "FREE", or "".
+func NormalizeSubscriptionTier(raw string) string {
+	return normalizeSubscriptionTier(raw)
+}
+
 // normalizeSubscriptionTier maps Cockpit Tools' raw subscription_tier string
 // (e.g. "g1-ultra-tier", "g1-pro-tier", "enterprise-tier", "free-tier") to
 // "ULTRA", "ENTERPRISE", "TEAMS", "PRO", "FREE", or "".

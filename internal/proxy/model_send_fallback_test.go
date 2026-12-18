@@ -9,7 +9,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/testutil"
 )
 
@@ -444,5 +446,189 @@ func TestSanitizeCascadeConfigModelForSend_RevalidatesQueuedPayloadAfterAccountS
 	pCfg, _ := patched.(map[string]interface{})["plannerConfig"].(map[string]interface{})
 	if pCfg["planModel"] != "MODEL_PLACEHOLDER_M532" {
 		t.Errorf("sanitized planModel = %v, want MODEL_PLACEHOLDER_M532", pCfg["planModel"])
+	}
+}
+
+func TestResolveSendableModel_NonCuratedFreeTierDowngradesButKeepsHistoryName(t *testing.T) {
+	resetLiveModels(t)
+	g := "MODEL_PROVIDER_GOOGLE"
+	a := "MODEL_PROVIDER_ANTHROPIC"
+
+	// Simulate a Free account where GetAvailableModels still contains Pro models in raw `models`
+	// (so old trajectories can still resolve their display names via byEnum), but agentModelSorts
+	// (curated) only exposes Free-tier models.
+	seedLiveModelsForSendTest(t, map[string]upstreamModel{
+		"gemini-4-neon-high":     {DisplayName: "Gemini 4 Neon (High)", Model: "MODEL_PLACEHOLDER_M532", ModelProvider: g, Recommended: false},
+		"claude-opus-5-5-high":   {DisplayName: "Claude Opus 5.5 (High)", Model: "MODEL_PLACEHOLDER_M402", ModelProvider: a, Recommended: true, TagTitle: "Paid Pro"},
+		"gemini-4-hydrogen-high": {DisplayName: "Gemini 4 Hydrogen (High)", Model: "MODEL_PLACEHOLDER_M525", ModelProvider: g, Recommended: true},
+		"gemini-3.8-flash-high":  {DisplayName: "Gemini 3.8 Flash (High)", Model: "MODEL_PLACEHOLDER_M318", ModelProvider: g, Recommended: true},
+	}, []string{"gemini-4-hydrogen-high", "gemini-3.8-flash-high"}, "gemini-4-hydrogen-high", nil)
+
+	// History display lookup must remain intact.
+	if name := liveModels.displayName("MODEL_PLACEHOLDER_M532"); name != "Gemini 4 Neon (High)" {
+		t.Fatalf("displayName(M532) = %q, want Gemini 4 Neon (High)", name)
+	}
+
+	// Non-curated Pro models must downgrade to the Free account's selectable model.
+	for _, req := range []string{"gemini-4-neon-high", "MODEL_PLACEHOLDER_M532", "claude-opus-5-5-high", "MODEL_PLACEHOLDER_M402"} {
+		got := liveModels.resolveSendableModel(req)
+		if !got.Downgraded {
+			t.Errorf("resolveSendableModel(%q) was not downgraded on Free tier: %+v", req, got)
+		}
+		if got.CanonicalName != "gemini-4-hydrogen-high" || got.Enum != "MODEL_PLACEHOLDER_M525" {
+			t.Errorf("resolveSendableModel(%q) = (%q, %q), want (gemini-4-hydrogen-high, MODEL_PLACEHOLDER_M525)", req, got.CanonicalName, got.Enum)
+		}
+	}
+}
+
+func TestParseTrajectoryDetails_DowngradesStaleProActiveModelOnFreeAccount(t *testing.T) {
+	resetLiveModels(t)
+	g := "MODEL_PROVIDER_GOOGLE"
+
+	seedLiveModelsForSendTest(t, map[string]upstreamModel{
+		"gemini-4-neon-high":     {DisplayName: "Gemini 4 Neon (High)", Model: "MODEL_PLACEHOLDER_M532", ModelProvider: g, Recommended: false},
+		"gemini-4-hydrogen-high": {DisplayName: "Gemini 4 Hydrogen (High)", Model: "MODEL_PLACEHOLDER_M525", ModelProvider: g, Recommended: true},
+	}, []string{"gemini-4-hydrogen-high"}, "gemini-4-hydrogen-high", nil)
+
+	var raw upstreamTrajectoryResp
+	if err := json.Unmarshal([]byte(`{
+		"status": "CASCADE_RUN_STATUS_IDLE",
+		"trajectory": {
+			"cascadeId": "old-pro-cas-1",
+			"executorMetadatas": [
+				{
+					"cascadeConfig": {
+						"plannerConfig": {
+							"planModel": "MODEL_PLACEHOLDER_M532",
+							"requestedModel": {"model": "MODEL_PLACEHOLDER_M532"},
+							"modelName": "gemini-4-neon-high"
+						}
+					}
+				}
+			],
+			"steps": [
+				{
+					"type": "CORTEX_STEP_TYPE_USER_INPUT",
+					"status": "CORTEX_STEP_STATUS_DONE",
+					"userInput": {
+						"userResponse": "hello from pro era"
+					}
+				}
+			]
+		}
+	}`), &raw); err != nil {
+		t.Fatalf("unmarshal trajectory fixture: %v", err)
+	}
+
+	details := (&Proxy{}).ParseTrajectoryDetails(&raw)
+	if details.ActiveModel != "gemini-4-hydrogen-high" {
+		t.Fatalf("ActiveModel = %q, want gemini-4-hydrogen-high", details.ActiveModel)
+	}
+	if details.ActiveModelName != "Gemini 4 Hydrogen (High)" {
+		t.Fatalf("ActiveModelName = %q, want Gemini 4 Hydrogen (High)", details.ActiveModelName)
+	}
+	if strings.Contains(details.CascadeConfigRaw, "MODEL_PLACEHOLDER_M532") {
+		t.Fatalf("CascadeConfigRaw still carries stale M532: %s", details.CascadeConfigRaw)
+	}
+	if !strings.Contains(details.CascadeConfigRaw, "MODEL_PLACEHOLDER_M525") {
+		t.Fatalf("CascadeConfigRaw missing downgraded M525: %s", details.CascadeConfigRaw)
+	}
+}
+
+func TestGetActiveUserStatus_DetectsSameEmailProToFreeTierDowngrade(t *testing.T) {
+	resetLiveModels(t)
+	testutil.TempHome(t)
+
+	var mu sync.Mutex
+	currentTier := "g1-pro-tier"
+	modelsHits := 0
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		tier := currentTier
+		mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetUserStatus"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"userStatus":{"name":"Alice","email":"alice@example.com","userTier":{"id":"` + tier + `","name":"` + tier + `"}}}`))
+		case strings.HasSuffix(r.URL.Path, "/GetAvailableModels"):
+			mu.Lock()
+			modelsHits++
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			if tier == "g1-pro-tier" {
+				_, _ = w.Write([]byte(`{"response":{"defaultAgentModelId":"gemini-4-neon-high","models":{"gemini-4-neon-high":{"displayName":"Gemini 4 Neon (High)","model":"MODEL_PLACEHOLDER_M532","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true}},"agentModelSorts":[{"displayName":"Recommended","groups":[{"modelIds":["gemini-4-neon-high"]}]}]}}`))
+			} else {
+				_, _ = w.Write([]byte(`{"response":{"defaultAgentModelId":"gemini-4-hydrogen-high","models":{"gemini-4-hydrogen-high":{"displayName":"Gemini 4 Hydrogen (High)","model":"MODEL_PLACEHOLDER_M525","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true}},"agentModelSorts":[{"displayName":"Recommended","groups":[{"modelIds":["gemini-4-hydrogen-high"]}]}]}}`))
+			}
+		case strings.HasSuffix(r.URL.Path, "/GetMendelFlags"):
+			_, _ = w.Write([]byte(`{"experimentConfig":{"experiments":[]}}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	// Initial Pro observation + model load.
+	if email, _, err := p.GetActiveUserStatus(); err != nil || email != "alice@example.com" {
+		t.Fatalf("initial GetActiveUserStatus = (%q, %v)", email, err)
+	}
+	if err := p.syncLiveModels(context.Background(), true, 0); err != nil {
+		t.Fatalf("initial syncLiveModels: %v", err)
+	}
+	epochBefore := cockpit.CurrentAccountEpoch()
+
+	// Same email, tier unchanged (or empty tier) must NOT invalidate.
+	p.ObserveLiveAccountStatus("alice@example.com", "PRO")
+	p.ObserveLiveAccountStatus("alice@example.com", "")
+	if cockpit.CurrentAccountEpoch() != epochBefore {
+		t.Fatalf("spurious epoch bump on unchanged/empty tier")
+	}
+
+	// Same email expires Pro -> Free.
+	mu.Lock()
+	currentTier = "free-tier"
+	mu.Unlock()
+	p.invalidateUserStatusCache()
+
+	if _, _, err := p.GetActiveUserStatus(); err != nil {
+		t.Fatalf("second GetActiveUserStatus: %v", err)
+	}
+	if cockpit.CurrentAccountEpoch() <= epochBefore {
+		t.Fatalf("expected AccountEpoch bump on same-email Pro -> Free tier downgrade")
+	}
+
+	// Wait briefly for warmLiveModels / refresh and verify Free model is now active.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if snap, ok := liveModels.snapshot(); ok && len(snap.Models) == 1 && snap.Models[0].ID == "gemini-4-hydrogen-high" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	got := liveModels.resolveSendableModel("gemini-4-neon-high")
+	if !got.Downgraded || got.CanonicalName != "gemini-4-hydrogen-high" {
+		t.Fatalf("post-downgrade resolveSendableModel(gemini-4-neon-high) = %+v, want downgrade to gemini-4-hydrogen-high", got)
+	}
+}
+
+func TestIsModelUnavailableErrorText(t *testing.T) {
+	for _, s := range []string{
+		"Model unavailable for current account",
+		"This model requires Pro subscription",
+		"Invalid model: MODEL_PLACEHOLDER_M535",
+		"Model is not available on your plan",
+	} {
+		if !isModelUnavailableErrorText(s) {
+			t.Errorf("expected true for %q", s)
+		}
+	}
+	for _, s := range []string{
+		"",
+		"HTTP 429 Too Many Requests: quota exhausted",
+		"context deadline exceeded",
+		"connection refused",
+	} {
+		if isModelUnavailableErrorText(s) {
+			t.Errorf("expected false for %q", s)
+		}
 	}
 }

@@ -207,7 +207,7 @@ func (r *modelRegistry) resolveSendableOrchestratorLocked(req, baseEnum string, 
 	if useSynthetic {
 		// Exact hit in live orchSpecs with both planner and executor verified sendable.
 		if spec, ok := r.orchSpecs[lower]; ok {
-			if r.isSendableEnumLocked(spec.PlannerEnum) && r.isSendableEnumLocked(spec.ExecutionEnum) {
+			if r.isSendableEnumLocked(spec.PlannerEnum) && r.isSendableExecutorEnumLocked(spec.ExecutionEnum) {
 				return resolvedSendModel{
 					Enum:          normalizeLegacyEnum(spec.PlannerEnum),
 					CanonicalName: spec.ID,
@@ -368,7 +368,7 @@ func (r *modelRegistry) bestLiveOrchSpecLocked(family, requestedEffort string) (
 	if fam := strings.ToLower(strings.TrimSpace(family)); fam != "" {
 		for _, eff := range effortFallbackOrder(requestedEffort) {
 			if spec, ok := r.orchSpecs["gemini-pro-orchestrator-"+fam+"-"+eff]; ok {
-				if r.isSendableEnumLocked(spec.PlannerEnum) && r.isSendableEnumLocked(spec.ExecutionEnum) {
+				if r.isSendableEnumLocked(spec.PlannerEnum) && r.isSendableExecutorEnumLocked(spec.ExecutionEnum) {
 					return spec, true
 				}
 			}
@@ -377,7 +377,7 @@ func (r *modelRegistry) bestLiveOrchSpecLocked(family, requestedEffort string) (
 	}
 	for _, want := range preferredDefaults["orchestrator"] {
 		if spec, ok := r.orchSpecs[strings.ToLower(want)]; ok {
-			if r.isSendableEnumLocked(spec.PlannerEnum) && r.isSendableEnumLocked(spec.ExecutionEnum) {
+			if r.isSendableEnumLocked(spec.PlannerEnum) && r.isSendableExecutorEnumLocked(spec.ExecutionEnum) {
 				return spec, true
 			}
 		}
@@ -387,7 +387,7 @@ func (r *modelRegistry) bestLiveOrchSpecLocked(family, requestedEffort string) (
 			continue
 		}
 		if spec, ok := r.orchSpecs[strings.ToLower(opt.ID)]; ok {
-			if r.isSendableEnumLocked(spec.PlannerEnum) && r.isSendableEnumLocked(spec.ExecutionEnum) {
+			if r.isSendableEnumLocked(spec.PlannerEnum) && r.isSendableExecutorEnumLocked(spec.ExecutionEnum) {
 				return spec, true
 			}
 		}
@@ -400,6 +400,29 @@ func (r *modelRegistry) isSendableEnumLocked(enum string) bool {
 	return ok
 }
 
+func (r *modelRegistry) isSendableExecutorEnumLocked(enum string) bool {
+	ok, _ := r.checkSendableExecutorEnumLocked(enum)
+	return ok
+}
+
+func (r *modelRegistry) checkSendableExecutorEnumLocked(enum string) (bool, string) {
+	if ok, _ := r.checkSendableEnumLocked(enum, ""); ok {
+		return true, ""
+	}
+	norm := normalizeLegacyEnum(strings.TrimSpace(enum))
+	if norm == "" {
+		return false, "empty_enum"
+	}
+	for _, opt := range r.orchExecutorOptions {
+		if normalizeLegacyEnum(strings.TrimSpace(opt.Enum)) == norm &&
+			!r.unavailableIDs[strings.ToLower(strings.TrimSpace(opt.ID))] &&
+			!isUnavailableModelTag(opt.Tag) {
+			return true, ""
+		}
+	}
+	return r.checkSendableEnumLocked(enum, "")
+}
+
 func (r *modelRegistry) checkSendableEnumLocked(enum, reqID string) (bool, string) {
 	norm := normalizeLegacyEnum(strings.TrimSpace(enum))
 	if norm == "" {
@@ -410,18 +433,78 @@ func (r *modelRegistry) checkSendableEnumLocked(enum, reqID string) (bool, strin
 			return false, "marked_unavailable"
 		}
 	}
+	// Only models present in the live selectable catalog (r.options / r.rawOptions) are
+	// sendable on the active account. Non-curated, non-recommended, or plan-gated models
+	// remain in r.byEnum strictly for historical display-name lookups and must downgrade.
+	for _, list := range [][]ModelOption{r.options, r.rawOptions} {
+		for _, opt := range list {
+			if normalizeLegacyEnum(strings.TrimSpace(opt.Enum)) != norm {
+				continue
+			}
+			if r.unavailableIDs[strings.ToLower(strings.TrimSpace(opt.ID))] || isUnavailableModelTag(opt.Tag) {
+				return false, "marked_unavailable"
+			}
+			return true, ""
+		}
+	}
 	if opt, ok := r.byEnum[norm]; ok && strings.TrimSpace(opt.Enum) != "" {
 		if r.unavailableIDs[strings.ToLower(strings.TrimSpace(opt.ID))] || isUnavailableModelTag(opt.Tag) {
 			return false, "marked_unavailable"
 		}
-		return true, ""
-	}
-	for _, opt := range r.options {
-		if opt.Enum == norm && !r.unavailableIDs[strings.ToLower(strings.TrimSpace(opt.ID))] {
-			return true, ""
-		}
 	}
 	return false, "not_in_live_models"
+}
+
+// selectableOptionSignature returns a deterministic fingerprint of the active selectable model IDs
+// so reactive rechecks can detect tier/model-gate changes even if GetUserStatus.userTier lags.
+func (r *modelRegistry) selectableOptionSignature(isCLI bool) string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	opts := r.activeOptionsLocked(isCLI)
+	if len(opts) == 0 {
+		return ""
+	}
+	ids := make([]string, 0, len(opts))
+	for _, opt := range opts {
+		if id := strings.ToLower(strings.TrimSpace(opt.ID)); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return strings.Join(ids, ",")
+}
+
+// isModelUnavailableErrorText detects upstream errors indicating the requested model is not
+// available or not entitled for the active account tier (e.g. after Pro -> Free downgrade).
+// Generic rate-limit / quota exhaustion messages are intentionally excluded.
+func isModelUnavailableErrorText(msg string) bool {
+	lower := strings.ToLower(strings.TrimSpace(msg))
+	if lower == "" {
+		return false
+	}
+	for _, needle := range []string{
+		"model unavailable",
+		"model is unavailable",
+		"model is not available",
+		"model not available",
+		"model not found",
+		"unsupported model",
+		"invalid model",
+		"not eligible for this model",
+		"not available on your",
+		"not available for your",
+		"requires a pro",
+		"requires pro",
+		"requires ultra",
+		"requires a paid",
+		"upgrade to pro",
+		"upgrade your plan",
+		"plan does not include",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *modelRegistry) fallbackRegularModelLocked(hintID, hintEnum, hintProvider string) (id, enum string) {
@@ -623,7 +706,7 @@ func sanitizeCascadeConfigModelForSendMode(cfgObj interface{}, cascadeID, source
 			}
 		} else {
 			var execReason string
-			execOK, execReason = liveModels.checkSendableEnumLocked(execModel, "")
+			execOK, execReason = liveModels.checkSendableExecutorEnumLocked(execModel)
 			if !execOK && reason == "" {
 				reason = "config_executor_" + execReason
 			}

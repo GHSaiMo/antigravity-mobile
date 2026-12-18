@@ -1180,14 +1180,35 @@ public final class ChatViewModel {
     public func syncModel(from raw: String?) {
         guard !hasUserManuallySelectedModel else { return }
         guard let raw = raw, !raw.isEmpty else { return }
+        let catalog = ModelCatalogStore.shared.catalog
         let target = ModelDefaultsLogic.resolveActive(
             raw: raw,
             current: activeModel,
             geminiDefault: settings.favoriteModel1,
-            claudeDefault: settings.favoriteModel2
+            claudeDefault: settings.favoriteModel2,
+            catalog: catalog
         )
         if activeModel != target {
             activeModel = target
+            if target.caseInsensitiveCompare(raw.trimmingCharacters(in: .whitespacesAndNewlines)) != .orderedSame {
+                activeModelName = nil
+            }
+        }
+    }
+
+    /// 实时模型目录刷新后（如切号或同账号 Pro 降级 Free）重新校验当前已打开会话的选中模型，
+    /// 若已不在可用目录内则自动平滑回落，避免老会话沿用过期高级模型持续报错。
+    public func revalidateActiveModelAgainstCatalog() {
+        guard let catalog = ModelCatalogStore.shared.catalog, catalog.isLive else { return }
+        let validated = ModelDefaultsLogic.validatedActive(
+            activeModel,
+            favorite1: settings.favoriteModel1,
+            catalog: catalog
+        )
+        if validated.caseInsensitiveCompare(activeModel) != .orderedSame {
+            activeModel = validated
+            activeModelName = nil
+            hasUserManuallySelectedModel = false
         }
     }
     
@@ -1466,6 +1487,7 @@ public final class ChatViewModel {
         self.hasResolvedSessionModel = resolvedFromSessionCache
         self.activeModel = initialModel
         self.activeModelName = initialModelName
+        self.revalidateActiveModelAgainstCatalog()
         
         self.setupStreamClient()
         

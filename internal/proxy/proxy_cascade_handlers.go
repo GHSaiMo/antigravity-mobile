@@ -1132,6 +1132,9 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		slog.Warn("⚠️  [Proxy] SendUserCascadeMessage upstream produced no response", "cascadeId", shortCascadeID(cascadeID))
 	} else {
 		annotateUpstreamErrorHeader(w.Header(), rw.statusCode, respBody)
+		if rw.statusCode >= http.StatusBadRequest && isModelUnavailableErrorText(string(respBody)) {
+			p.TriggerModelAndTierRecheck("send_model_error")
+		}
 		w.WriteHeader(rw.statusCode)
 		w.Write(respBody)
 		safePreview := truncateUTF8(string(respBody), 256)

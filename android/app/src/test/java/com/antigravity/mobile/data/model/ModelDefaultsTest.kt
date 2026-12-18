@@ -305,4 +305,50 @@ class ModelDefaultsTest {
         }
         assertEquals(flattenedFamilies, sorted.map { it.id })
     }
+
+    @Test
+    fun `validatedActive and resolveActive downgrade stale Pro and Orchestrator models on Free catalog`() {
+        val freeCatalog = ModelsResponse(
+            models = listOf(
+                ModelOption(id = "gemini-4-hydrogen-high", name = "Gemini 4 Hydrogen (High)", provider = "gemini", enum = "MODEL_PLACEHOLDER_M525"),
+                ModelOption(id = "gemini-4-hydrogen-medium", name = "Gemini 4 Hydrogen (Medium)", provider = "gemini", enum = "MODEL_PLACEHOLDER_M526"),
+                ModelOption(id = "gemini-3.8-flash-high", name = "Gemini 3.8 Flash (High)", provider = "gemini", enum = "MODEL_PLACEHOLDER_M318")
+            ),
+            defaults = mapOf("gemini" to "gemini-4-hydrogen-high"),
+            live = true
+        )
+
+        // Old Pro conversation model falls back to active Free default.
+        assertEquals(
+            "gemini-4-hydrogen-high",
+            ModelDefaults.resolveActive(
+                raw = "gemini-4-neon-high",
+                current = "gemini-4-neon-high",
+                geminiDefault = "gemini-4-hydrogen-high",
+                claudeDefault = "gemini-3.8-flash-high",
+                catalog = freeCatalog
+            )
+        )
+        // Old Claude model falls back to favorite1 when Free account has no Claude models.
+        assertEquals(
+            "gemini-4-hydrogen-high",
+            ModelDefaults.validatedActive("claude-opus-5-5-high", "gemini-4-hydrogen-high", freeCatalog)
+        )
+        // Old Orchestrator Hydrogen Medium degrades to Hydrogen Medium (preserving effort).
+        assertEquals(
+            "gemini-4-hydrogen-medium",
+            ModelDefaults.validatedActive("gemini-pro-orchestrator-hydrogen-medium", "gemini-4-hydrogen-high", freeCatalog)
+        )
+        // Same-family effort downgrade: Hydrogen XHigh -> Hydrogen High.
+        assertEquals(
+            "gemini-4-hydrogen-high",
+            ModelDefaults.validatedActive("gemini-4-hydrogen-xhigh", "gemini-3.8-flash-high", freeCatalog)
+        )
+        // Offline / non-live catalog must NOT alter saved model.
+        val offlineCatalog = freeCatalog.copy(live = false)
+        assertEquals(
+            "gemini-4-neon-high",
+            ModelDefaults.validatedActive("gemini-4-neon-high", "gemini-4-hydrogen-high", offlineCatalog)
+        )
+    }
 }

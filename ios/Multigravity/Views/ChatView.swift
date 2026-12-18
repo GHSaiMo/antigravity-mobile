@@ -938,11 +938,14 @@ public struct ChatView: View {
         if let url = AppSettings.shared.serverURL {
             Task { @MainActor in
                 await ModelCatalogStore.shared.refreshIfNeeded(settings: AppSettings.shared, baseURL: url)
+                viewModel.revalidateActiveModelAgainstCatalog()
                 if !viewModel.isDraftConversation && !viewModel.hasUserManuallySelectedModel && !viewModel.hasResolvedSessionModel,
                    let desktopModel = ModelCatalogStore.shared.catalog?.desktopActiveModel,
                    !desktopModel.isEmpty {
                     viewModel.syncModel(from: desktopModel)
-                    if let dName = ModelCatalogStore.shared.catalog?.desktopActiveModelName, !dName.isEmpty {
+                    if let dName = ModelCatalogStore.shared.catalog?.desktopActiveModelName,
+                       !dName.isEmpty,
+                       viewModel.activeModel.caseInsensitiveCompare(desktopModel) == .orderedSame {
                         viewModel.activeModelName = dName
                     }
                 }

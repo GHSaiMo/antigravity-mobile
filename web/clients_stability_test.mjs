@@ -1198,6 +1198,34 @@ test("Web PWA prioritizes session activeModel over global desktopActiveModel and
     false,
     "web/js/chat.js must prioritize activeModel over desktopActiveModel"
   );
+
+  // 8. When the active account downgrades from Pro to Free (live catalog drops Neon),
+  // applyModelCatalog AND syncActiveModel must automatically downgrade the open old conversation
+  // off the unavailable Pro model instead of leaving it stuck on a failing model.
+  sandbox.applyModelCatalog({
+    live: true,
+    models: [
+      { id: "gemini-4-hydrogen-high", name: "Gemini 4 Hydrogen (High)", provider: "gemini", enum: "MODEL_PLACEHOLDER_M525" },
+      { id: "gemini-3.8-flash-high", name: "Gemini 3.8 Flash (High)", provider: "gemini", enum: "MODEL_PLACEHOLDER_M318" },
+    ],
+    defaults: { gemini: "gemini-4-hydrogen-high" },
+  }, { fromCache: false, adoptRemote: true });
+  assert.equal(
+    vm.runInContext("activeModel", sandbox),
+    "gemini-4-hydrogen-high",
+    "applyModelCatalog must downgrade unavailable Pro activeModel on an open old conversation"
+  );
+  assert.equal(
+    vm.runInContext("hasUserManuallySelectedModel", sandbox),
+    false,
+    "downgrading an unavailable manual selection should clear stale manual lock"
+  );
+  sandbox.syncActiveModel("gemini-4-neon-high");
+  assert.equal(
+    vm.runInContext("activeModel", sandbox),
+    "gemini-4-hydrogen-high",
+    "syncActiveModel must not re-apply an unavailable Pro model from an old trajectory"
+  );
 });
 
 test("e2ee.js forwards mgy_lang cookie (never auth cookies) and browser Accept-Language inside encrypted RPC and bypasses /gateway/desktop-bundle.js", async () => {

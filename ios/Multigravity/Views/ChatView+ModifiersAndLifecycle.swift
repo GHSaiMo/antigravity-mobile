@@ -278,6 +278,9 @@ extension ChatView {
                     scheduleFavoriteModelsTipIfNeeded()
                 }
             }
+            .onChange(of: ModelCatalogStore.shared.catalog) { _, _ in
+                viewModel.revalidateActiveModelAgainstCatalog()
+            }
             .onChange(of: viewModel.suggestedResponses) { _, _ in
                 if hasVisibleSuggestedResponsesNow {
                     dismissModelLongPressTip()

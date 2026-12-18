@@ -1094,30 +1094,152 @@ object ModelDefaults {
         else -> geminiDefault
     }
 
+    private fun resolvedPlannerModelId(orchestratorId: String): String? {
+        val lower = orchestratorId.trim().lowercase()
+        if (lower.isEmpty()) return null
+        when (lower) {
+            "gemini-pro-orchestrator-neon", "orchestrator-neon" -> return "gemini-4-neon-high"
+            "gemini-pro-orchestrator", "gemini-pro-coordinator", "orchestrator-carbon" -> return "gemini-4-carbon-high"
+            "gemini-pro-orchestrator-argon", "orchestrator-argon" -> return "gemini-4-argon-high"
+        }
+        val prefix = "gemini-pro-orchestrator-"
+        if (!lower.startsWith(prefix)) return null
+        val rest = lower.removePrefix(prefix)
+        val suffixes = listOf(
+            "-extra-high" to "xhigh",
+            "-xhigh" to "xhigh",
+            "-high" to "high",
+            "-medium" to "medium",
+            "-low" to "low"
+        )
+        var basePart = ""
+        var normEffort = ""
+        for ((suffix, norm) in suffixes) {
+            if (rest.endsWith(suffix) && rest.length > suffix.length) {
+                basePart = rest.removeSuffix(suffix)
+                normEffort = norm
+                break
+            }
+        }
+        if (basePart.isEmpty() || normEffort.isEmpty()) return null
+        return when (basePart) {
+            "neon", "carbon", "argon", "hydrogen" -> "gemini-4-$basePart-$normEffort"
+            "opus-5-5", "sonnet-5-5" -> "claude-$basePart-$normEffort"
+            else -> null
+        }
+    }
+
+    private fun splitModelBaseAndEffort(id: String): Pair<String, String> {
+        val lower = id.trim().lowercase()
+        val suffixes = listOf(
+            "-extra-high" to "xhigh",
+            "-xhigh" to "xhigh",
+            "-high" to "high",
+            "-medium" to "medium",
+            "-low" to "low"
+        )
+        for ((suffix, norm) in suffixes) {
+            if (lower.endsWith(suffix) && lower.length > suffix.length) {
+                return lower.removeSuffix(suffix) to norm
+            }
+        }
+        return lower to ""
+    }
+
+    private fun effortFallbackOrder(effort: String): List<String> = when (effort.lowercase()) {
+        "xhigh" -> listOf("high", "medium", "low")
+        "high" -> listOf("medium", "xhigh", "low")
+        "medium" -> listOf("high", "low", "xhigh")
+        "low" -> listOf("medium", "high", "xhigh")
+        else -> listOf("high", "medium", "xhigh", "low")
+    }
+
+    /**
+     * 校验会话当前选中模型是否仍在实时可选目录中；若因账号降级（如 Pro -> Free）或切号不可用，
+     * 按「同家族就近档位 -> 同厂商实时默认 -> 首选常用模型 -> 网关全局默认」自动回落。
+     * 非实时目录（离线/冷启动）不做任何改动。
+     */
+    fun validatedActive(
+        model: String,
+        favorite1: String,
+        catalog: ModelsResponse?
+    ): String {
+        val trimmed = model.trim()
+        if (trimmed.isEmpty() || catalog == null || !catalog.live || catalog.models.isEmpty()) {
+            return model
+        }
+        val selectable = catalog.models.filterNot { isExcludedPickerModelId(it.id) }
+        if (selectable.isEmpty()) return model
+
+        selectable.firstOrNull { it.id.equals(trimmed, ignoreCase = true) }?.let { return it.id }
+
+        val candidateHint = resolvedPlannerModelId(trimmed) ?: trimmed
+        selectable.firstOrNull { it.id.equals(candidateHint, ignoreCase = true) }?.let { return it.id }
+
+        val (base, effort) = splitModelBaseAndEffort(candidateHint)
+        if (base.isNotEmpty()) {
+            for (wantEffort in effortFallbackOrder(effort)) {
+                selectable.firstOrNull { opt ->
+                    val (oBase, oEff) = splitModelBaseAndEffort(opt.id)
+                    oBase == base && oEff == wantEffort
+                }?.let { return it.id }
+            }
+            selectable.firstOrNull { splitModelBaseAndEffort(it.id).first == base }?.let { return it.id }
+        }
+
+        val targetProvider = providerKind(candidateHint)
+        if (targetProvider != "orchestrator" && targetProvider != "other") {
+            catalog.defaults[targetProvider]?.let { def ->
+                selectable.firstOrNull { it.id.equals(def, ignoreCase = true) }?.let { return it.id }
+            }
+            selectable.firstOrNull { opt ->
+                val k = providerKind(opt.id)
+                k != "orchestrator" && (opt.provider.equals(targetProvider, ignoreCase = true) || k == targetProvider)
+            }?.let { return it.id }
+        }
+
+        val fav1 = favorite1.trim()
+        if (fav1.isNotEmpty()) {
+            selectable.firstOrNull { it.id.equals(fav1, ignoreCase = true) }?.let { return it.id }
+        }
+        for (prov in listOf("gemini", "claude")) {
+            catalog.defaults[prov]?.let { def ->
+                selectable.firstOrNull { it.id.equals(def, ignoreCase = true) }?.let { return it.id }
+            }
+        }
+        return selectable.firstOrNull()?.id ?: model
+    }
+
     /**
      * 网关推送的 activeModel 如何落到界面状态：
-     * - 为空：保持当前；
-     * - 已是可读模型 id：原样保留，让后续消息继续用该会话实际的模型；
-     * - 只拿到未解析的裸枚举（MODEL_...）：优先用静态枚举反查，再退回该厂商的默认模型。
+     * - 为空：保持当前（若实时目录已就绪仍会校验可用性）；
+     * - 拿到裸枚举（MODEL_...）：优先查实时目录与静态枚举映射；
+     * - 传入实时目录（`catalog.live == true`）且目标模型已不可用时，自动回落至当前账号可用模型。
      */
     fun resolveActive(
         raw: String?,
         current: String,
         geminiDefault: String,
         claudeDefault: String,
-        orchestratorDefault: String = FALLBACK_ORCHESTRATOR
+        orchestratorDefault: String = FALLBACK_ORCHESTRATOR,
+        catalog: ModelsResponse? = null
     ): String {
         val value = raw?.trim().orEmpty()
-        if (value.isEmpty()) return current
-        if (value.startsWith("MODEL_", ignoreCase = true)) {
-            STATIC_ID_BY_ENUM[value.uppercase()]?.let { return it }
-            return when (providerKind(value)) {
-                "claude" -> claudeDefault
-                "orchestrator" -> orchestratorDefault
-                else -> geminiDefault
-            }
+        if (value.isEmpty()) {
+            return validatedActive(current, favorite1 = geminiDefault, catalog = catalog)
         }
-        return value
+        val resolved = if (value.startsWith("MODEL_", ignoreCase = true)) {
+            catalog?.models?.firstOrNull { it.enum.equals(value, ignoreCase = true) }?.id
+                ?: STATIC_ID_BY_ENUM[value.uppercase()]
+                ?: when (providerKind(value)) {
+                    "claude" -> claudeDefault
+                    "orchestrator" -> orchestratorDefault
+                    else -> geminiDefault
+                }
+        } else {
+            value
+        }
+        return validatedActive(resolved, favorite1 = geminiDefault, catalog = catalog)
     }
 
     /** 设置里保存的默认模型已不在实时列表时，换成网关建议的默认值。 */

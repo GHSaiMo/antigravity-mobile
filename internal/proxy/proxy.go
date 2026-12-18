@@ -320,13 +320,16 @@ type Proxy struct {
 	authStatusFlights      flightGroup[cachedRPCResponse]
 
 	// userStatusMu caches GetActiveUserStatus (email/name) for activeUserStatusTTL and tracks
-	// the last observed live account email to detect external IDE/Cockpit account switches.
+	// the last observed live account email & subscription tier to detect external IDE/Cockpit
+	// account switches and same-email subscription tier changes (e.g. Pro -> Free).
 	userStatusMu             sync.RWMutex
 	cachedUserEmail          string
 	cachedUserName           string
 	cachedUserPort           int
 	cachedUserAt             time.Time
 	lastObservedAccountEmail string
+	lastObservedAccountTier  string
+	lastModelTierRecheckAt   time.Time
 	ownedAccountSwitchDepth  int
 
 	// Active WebSocket connection tracking for graceful shutdown and device revocation

@@ -287,7 +287,10 @@ extension ChatViewModel {
                 self.syncModel(from: alignedModel)
             }
         }
-        if !self.hasUserManuallySelectedModel, let name = alignedName, !name.isEmpty, self.activeModelName != name {
+        if !self.hasUserManuallySelectedModel,
+           let name = alignedName, !name.isEmpty,
+           alignedModel == nil || self.activeModel.caseInsensitiveCompare(alignedModel!) == .orderedSame,
+           self.activeModelName != name {
             self.activeModelName = name
         }
         if let started = payload.startedAt, !started.isEmpty, self.startedAt != started {

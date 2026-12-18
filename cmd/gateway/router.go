@@ -677,7 +677,11 @@ func buildRouterWithOptions(
 			return
 		}
 		if liveEmail != "" {
-			p.ObserveLiveAccountEmail(liveEmail)
+			liveTier := ""
+			if hasLive && quotas != nil && quotas.CurrentAccount != nil && strings.EqualFold(quotas.CurrentAccount.Email, liveEmail) {
+				liveTier = quotas.CurrentAccount.SubscriptionTier
+			}
+			p.ObserveLiveAccountStatus(liveEmail, liveTier)
 		}
 		writeJSON(w, http.StatusOK, localizeQuotaResponseForLang(quotas, proxy.ResolveDesktopLang(r)))
 		if hasLive && quotaAlerter != nil {
@@ -724,7 +728,11 @@ func buildRouterWithOptions(
 		quotas.CooldownRemainingSec = outcome.CooldownRemainingSec
 		slog.Info("[Cockpit] Quota refresh handled", "mode", mode, "status", outcome.Status, "cooldown_remaining_sec", outcome.CooldownRemainingSec)
 		if liveEmail != "" {
-			p.ObserveLiveAccountEmail(liveEmail)
+			liveTier := ""
+			if live != nil {
+				liveTier = live.SubscriptionTier
+			}
+			p.ObserveLiveAccountStatus(liveEmail, liveTier)
 		}
 		if outcome.Status == cockpit.RefreshStatusRefreshed {
 			p.BroadcastQuotaChanged(liveEmail, cockpit.CurrentAccountEpoch(), "manual_refresh")
@@ -852,7 +860,11 @@ func buildRouterWithOptions(
 			return
 		}
 		if liveEmail != "" {
-			p.ObserveLiveAccountEmail(liveEmail)
+			liveTier := ""
+			if live != nil {
+				liveTier = live.SubscriptionTier
+			}
+			p.ObserveLiveAccountStatus(liveEmail, liveTier)
 		}
 		p.BroadcastQuotaChanged(liveEmail, cockpit.CurrentAccountEpoch(), "banked_reset_claimed")
 		writeJSON(w, http.StatusOK, localizeQuotaResponseForLang(quotas, proxy.ResolveDesktopLang(r)))

@@ -423,7 +423,11 @@ extension ChatViewModel {
                     self.syncModel(from: alignedModel)
                 }
             }
-            if !self.hasUserManuallySelectedModel && !isBackgroundPoll, let name = alignedName, !name.isEmpty { self.activeModelName = name }
+            if !self.hasUserManuallySelectedModel && !isBackgroundPoll,
+               let name = alignedName, !name.isEmpty,
+               alignedModel == nil || self.activeModel.caseInsensitiveCompare(alignedModel!) == .orderedSame {
+                self.activeModelName = name
+            }
             if let started = result.startedAt, !started.isEmpty { self.startedAt = started }
             if let cm = result.contextMeter { self.contextMeter = cm }
             if let swarm = result.swarm {

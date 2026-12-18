@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"path/filepath"
+	"strings"
 
 	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/config"
@@ -87,7 +88,11 @@ func startGatewayQuotaGuardian(gp gatewayQuotaGuardianParams) *cockpit.QuotaAler
 			}
 		}
 		alertCfg.OnSnapshot = func(q *cockpit.CockpitQuotaResponse, liveEmail string) {
-			p.ObserveLiveAccountEmail(liveEmail)
+			liveTier := ""
+			if q != nil && q.CurrentAccount != nil && strings.EqualFold(q.CurrentAccount.Email, liveEmail) {
+				liveTier = q.CurrentAccount.SubscriptionTier
+			}
+			p.ObserveLiveAccountStatus(liveEmail, liveTier)
 			if config.StrictAntigravityDataDirEnabled() {
 				return
 			}

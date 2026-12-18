@@ -1173,29 +1173,133 @@ public enum ModelDefaultsLogic {
         }
     }
 
+    /// 拆出模型家族前缀与思考档位后缀（用于老会话不可用模型按同家族就近降级）。
+    private static func splitModelBaseAndEffort(_ id: String) -> (base: String, effort: String) {
+        let lower = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let suffixes: [(suffix: String, norm: String)] = [
+            ("-extra-high", "xhigh"),
+            ("-xhigh", "xhigh"),
+            ("-high", "high"),
+            ("-medium", "medium"),
+            ("-low", "low"),
+        ]
+        for item in suffixes where lower.hasSuffix(item.suffix) && lower.count > item.suffix.count {
+            return (String(lower.dropLast(item.suffix.count)), item.norm)
+        }
+        return (lower, "")
+    }
+
+    private static func effortFallbackOrder(for effort: String) -> [String] {
+        switch effort.lowercased() {
+        case "xhigh": return ["high", "medium", "low"]
+        case "high": return ["medium", "xhigh", "low"]
+        case "medium": return ["high", "low", "xhigh"]
+        case "low": return ["medium", "high", "xhigh"]
+        default: return ["high", "medium", "xhigh", "low"]
+        }
+    }
+
+    /// 校验会话当前选中模型是否仍在实时可选目录中；若因账号降级（如 Pro -> Free）或切号不可用，
+    /// 按「同家族就近档位 -> 同厂商实时默认 -> 首选常用模型 -> 网关全局默认」自动回落。
+    /// 非实时目录（离线/冷启动）不做任何改动。
+    public static func validatedActive(
+        _ model: String,
+        favorite1: String,
+        catalog: ModelsResponse?
+    ) -> String {
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let catalog,
+              catalog.isLive,
+              !catalog.models.isEmpty else {
+            return model
+        }
+        let selectable = catalog.models.filter { !isExcludedPickerModelID($0.id) }
+        guard !selectable.isEmpty else { return model }
+
+        if let exact = selectable.first(where: { $0.id.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            return exact.id
+        }
+
+        // Orchestrator 不可用时，优先匹配同名底层常规模型家族（如 Orch Neon High -> Neon High -> Hydrogen）。
+        let candidateHint = resolvedPlannerModelID(forOrchestratorID: trimmed) ?? trimmed
+        if let exactHint = selectable.first(where: { $0.id.caseInsensitiveCompare(candidateHint) == .orderedSame }) {
+            return exactHint.id
+        }
+
+        let (base, effort) = splitModelBaseAndEffort(candidateHint)
+        if !base.isEmpty {
+            for wantEffort in effortFallbackOrder(for: effort) {
+                if let match = selectable.first(where: { opt in
+                    let (oBase, oEff) = splitModelBaseAndEffort(opt.id)
+                    return oBase == base && oEff == wantEffort
+                }) {
+                    return match.id
+                }
+            }
+            if let sameFamily = selectable.first(where: { splitModelBaseAndEffort($0.id).base == base }) {
+                return sameFamily.id
+            }
+        }
+
+        let targetProvider = providerKind(forID: candidateHint).rawValue
+        if targetProvider != "orchestrator" && targetProvider != "other" {
+            if let def = catalog.defaults[targetProvider],
+               let match = selectable.first(where: { $0.id.caseInsensitiveCompare(def) == .orderedSame }) {
+                return match.id
+            }
+            if let sameProv = selectable.first(where: {
+                let k = providerKind(forID: $0.id).rawValue
+                return k != "orchestrator" && ($0.provider.lowercased() == targetProvider || k == targetProvider)
+            }) {
+                return sameProv.id
+            }
+        }
+
+        let fav1 = favorite1.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !fav1.isEmpty,
+           let favMatch = selectable.first(where: { $0.id.caseInsensitiveCompare(fav1) == .orderedSame }) {
+            return favMatch.id
+        }
+        for prov in ["gemini", "claude"] {
+            if let def = catalog.defaults[prov],
+               let match = selectable.first(where: { $0.id.caseInsensitiveCompare(def) == .orderedSame }) {
+                return match.id
+            }
+        }
+        return selectable.first?.id ?? model
+    }
+
     /// 网关推送的 activeModel 如何落到界面状态：
-    /// 为空保持当前；已是可读模型 id 则原样保留（让后续消息继续用该会话实际的模型）；
-    /// 只拿到未解析的裸枚举（MODEL_...）时优先用静态枚举反查，再退回该厂商的默认模型。
+    /// 为空保持当前；拿到裸枚举（MODEL_...）时优先查实时目录与静态枚举映射；
+    /// 当传入实时目录（`catalog.isLive == true`）且目标模型已不可用时自动回落至当前账号可用模型。
     public static func resolveActive(
         raw: String?,
         current: String,
         geminiDefault: String,
         claudeDefault: String,
-        orchestratorDefault: String = fallbackOrchestrator
+        orchestratorDefault: String = fallbackOrchestrator,
+        catalog: ModelsResponse? = nil
     ) -> String {
         let value = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.isEmpty { return current }
+        if value.isEmpty {
+            return validatedActive(current, favorite1: geminiDefault, catalog: catalog)
+        }
+        var resolved = value
         if value.uppercased().hasPrefix("MODEL_") {
-            if let known = staticIDByEnum[value] {
-                return known
-            }
-            switch providerKind(forID: value) {
-            case .claude: return claudeDefault
-            case .orchestrator: return orchestratorDefault
-            case .gemini, .other: return geminiDefault
+            if let liveMatch = catalog?.models.first(where: { $0.enum?.caseInsensitiveCompare(value) == .orderedSame })?.id {
+                resolved = liveMatch
+            } else if let known = staticIDByEnum[value] {
+                resolved = known
+            } else {
+                switch providerKind(forID: value) {
+                case .claude: resolved = claudeDefault
+                case .orchestrator: resolved = orchestratorDefault
+                case .gemini, .other: resolved = geminiDefault
+                }
             }
         }
-        return value
+        return validatedActive(resolved, favorite1: geminiDefault, catalog: catalog)
     }
 
     /// 设置里保存的默认模型已不在实时列表时，换成网关建议的默认值。兜底（非实时）列表不触发重置。
