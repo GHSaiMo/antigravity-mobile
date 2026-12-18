@@ -57,6 +57,7 @@ sealed class MarkdownBlock {
     data class Image(override val id: String, val alt: String, val url: String) : MarkdownBlock()
     data class AgentEmbed(override val id: String, val src: String) : MarkdownBlock()
     data class PluginCard(override val id: String, val pluginId: String) : MarkdownBlock()
+    data class AutomationCard(override val id: String, val sidecarId: String) : MarkdownBlock()
     data class Carousel(
         override val id: String,
         val slides: List<MarkdownCarouselSlide>

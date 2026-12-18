@@ -433,6 +433,9 @@ public struct CascadePluginItem: Codable, Sendable, Identifiable, Equatable {
     public let enabled: Bool
     public let installed: Bool
     public let blockedByOrgPolicy: Bool
+    public let needsReview: Bool
+    public let hasHooks: Bool
+    public let hooksJson: String?
     public let kind: String?
     public let icon: String?
     public let authStatus: String?
@@ -446,7 +449,7 @@ public struct CascadePluginItem: Codable, Sendable, Identifiable, Equatable {
     public let updateCatalogId: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, catalogId, name, description, version, enabled, installed, blockedByOrgPolicy
+        case id, catalogId, name, description, version, enabled, installed, blockedByOrgPolicy, needsReview, hasHooks, hooksJson
         case kind, icon, authStatus, authAction, authPlugin, authProvider, authMcpServer, authReason, accounts
         case updateAvailableVersion, updateCatalogId
     }
@@ -463,6 +466,9 @@ public struct CascadePluginItem: Codable, Sendable, Identifiable, Equatable {
         self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
         self.installed = try c.decodeIfPresent(Bool.self, forKey: .installed) ?? false
         self.blockedByOrgPolicy = try c.decodeIfPresent(Bool.self, forKey: .blockedByOrgPolicy) ?? false
+        self.needsReview = try c.decodeIfPresent(Bool.self, forKey: .needsReview) ?? false
+        self.hasHooks = try c.decodeIfPresent(Bool.self, forKey: .hasHooks) ?? false
+        self.hooksJson = try c.decodeIfPresent(String.self, forKey: .hooksJson)
         self.kind = try c.decodeIfPresent(String.self, forKey: .kind)
         self.icon = try c.decodeIfPresent(String.self, forKey: .icon)
         self.authStatus = try c.decodeIfPresent(String.self, forKey: .authStatus)

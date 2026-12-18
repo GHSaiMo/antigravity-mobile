@@ -177,7 +177,7 @@ extension ChatView {
     }
     
     func compressAndResizeImage(_ uiImage: UIImage) -> Data? {
-        let maxDim: CGFloat = 1600
+        let maxDim: CGFloat = 2000
         let size = uiImage.size
         let targetImage: UIImage
         if size.width > maxDim || size.height > maxDim {

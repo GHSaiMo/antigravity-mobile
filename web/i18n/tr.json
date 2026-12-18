@@ -3269,7 +3269,15 @@
     "添加白名单失败": "İzin listesine eklenemedi",
     "发送终端输入失败": "Terminal girdisi gönderilemedi",
     "单文件上传上限": "Tek Dosya Yükleme Sınırı",
-    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Ek önizleme, indirme ve yükleme boyut sınırlarını kontrol eder; yerel ağ geçidine anında eşitlenir (Relay kesin sınırı 64 MB)."
+    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Ek önizleme, indirme ve yükleme boyut sınırlarını kontrol eder; yerel ağ geçidine anında eşitlenir (Relay kesin sınırı 64 MB).",
+    "查看工具参数": "Araç argümanlarını göster",
+    "待审核": "İnceleme gerekiyor",
+    "定时自动化": "Zamanlanmış otomasyon",
+    "查看详情": "Ayrıntıları gör",
+    "立即启用": "Etkinleştir",
+    "启用中...": "Etkinleştiriliyor...",
+    "插件已暂停待审核，请在桌面端确认并启用。": "Eklenti inceleme için duraklatıldı. Masaüstünde inceleyip etkinleştirin.",
+    "定时自动化任务，点击查看详情或直接启用。": "Zamanlanmış otomasyon. Ayrıntıları görmek veya etkinleştirmek için dokunun."
   },
   "rules": [
     [

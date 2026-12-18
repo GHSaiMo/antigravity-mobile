@@ -3341,5 +3341,13 @@
   "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": "Zarządzaj limitami podglądu, pobierania i wysyłania załączników oraz polityką pamięci podręcznej.",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）：%3$s": "Połączenie przez Relay: maks. %1$d MB na plik (do %2$d MB w LAN): %3$s",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）": "Połączenie przez Relay: maks. %1$d MB na plik (do %2$d MB w LAN)",
-  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Połączenie przez Relay: maks. %1$d MB na plik (do %2$d MB w sieci LAN)."
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Połączenie przez Relay: maks. %1$d MB na plik (do %2$d MB w sieci LAN).",
+  "查看工具参数": "Pokaż argumenty narzędzia",
+  "待审核": "Wymaga przeglądu",
+  "定时自动化": "Zaplanowana automatyzacja",
+  "查看详情": "Zobacz szczegóły",
+  "立即启用": "Włącz",
+  "启用中...": "Włączanie...",
+  "插件已暂停待审核，请在桌面端确认并启用。": "Wtyczka jest wstrzymana do przeglądu. Sprawdź ją i włącz na komputerze.",
+  "定时自动化任务，点击查看详情或直接启用。": "Zaplanowana automatyzacja. Dotknij, aby zobaczyć szczegóły lub ją włączyć."
 }

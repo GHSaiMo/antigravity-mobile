@@ -3269,7 +3269,15 @@
     "添加白名单失败": "Hinzufügen zur Erlaubnisliste fehlgeschlagen",
     "发送终端输入失败": "Terminaleingabe konnte nicht gesendet werden",
     "单文件上传上限": "Upload-Limit pro Datei",
-    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Steuert die Größenlimits für Vorschau, Download und Upload von Anhängen; wird live mit dem lokalen Gateway synchronisiert (festes Relay-Limit 64 MB)."
+    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Steuert die Größenlimits für Vorschau, Download und Upload von Anhängen; wird live mit dem lokalen Gateway synchronisiert (festes Relay-Limit 64 MB).",
+    "查看工具参数": "Tool-Argumente anzeigen",
+    "待审核": "Überprüfung erforderlich",
+    "定时自动化": "Geplante Automatisierung",
+    "查看详情": "Details anzeigen",
+    "立即启用": "Aktivieren",
+    "启用中...": "Wird aktiviert...",
+    "插件已暂停待审核，请在桌面端确认并启用。": "Das Plugin ist zur Überprüfung pausiert. Prüfe und aktiviere es auf dem Desktop.",
+    "定时自动化任务，点击查看详情或直接启用。": "Geplante Automatisierung. Tippen zum Anzeigen oder Aktivieren."
   },
   "rules": [
     [

@@ -753,6 +753,12 @@
       this.renderToolsTab(false);
     },
 
+    openAutomationDetail(sidecarId) {
+      this._creatingAutomation = false;
+      this._selectedAutomationId = String(sidecarId || "").trim() || null;
+      this.openToolsBoard("automations");
+    },
+
     closeToolsBoard() {
       document.getElementById("sheet-tools")?.classList.add("hidden");
       if (this.activeTerminalWs) {
@@ -1171,7 +1177,11 @@
                 <div class="p3-row-sub">${escapeHtml(pl.description || pl.version || "")}</div>
               </div>
               <div class="p3-row-actions">
-                <span class="p3-badge">${pl.enabled === false ? "停用" : "启用"}</span>
+                ${pl.needsReview
+                  ? `<span class="p3-badge" style="background:rgba(245,158,11,0.16);color:#f59e0b;">${escapeHtml(tr("待审核"))}</span>`
+                  : pl.blockedByOrgPolicy
+                    ? `<span class="p3-badge" style="background:rgba(245,158,11,0.16);color:#f59e0b;">${escapeHtml(tr("组织禁用"))}</span>`
+                    : `<span class="p3-badge">${escapeHtml(tr(pl.enabled === false ? "停用" : "启用"))}</span>`}
                 ${pl.installed !== false && pid ? `<button type="button" class="p3-mini-btn danger" data-plugin-del="${escapeHtml(pid)}">卸载</button>` : ""}
               </div>
             </div>`;

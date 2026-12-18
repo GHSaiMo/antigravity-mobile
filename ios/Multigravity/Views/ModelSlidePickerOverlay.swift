@@ -484,6 +484,7 @@ public extension ModelProviderKind {
 
 public struct ModelSlidePickerOverlay: View {
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var state: ModelSlidePickerState
     var isRunning: Bool = false
     let onSelectModel: (String) -> Void
@@ -557,6 +558,25 @@ public struct ModelSlidePickerOverlay: View {
             }
             .environment(\.layoutDirection, .leftToRight)
             .zIndex(500)
+            .task(id: state.isPresented) {
+                guard state.isPresented else { return }
+                await refreshQuotaOnce()
+                while !Task.isCancelled && state.isPresented {
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    guard !Task.isCancelled && state.isPresented else { break }
+                    if scenePhase == .active {
+                        await refreshQuotaOnce()
+                    }
+                }
+            }
+        }
+    }
+
+    private func refreshQuotaOnce() async {
+        let settings = AppSettings.shared
+        guard settings.isPaired, settings.shouldShowModelPickerQuota, let url = settings.serverURL else { return }
+        if let fetched = try? await APIClient.shared.fetchCockpitQuotas(baseURL: url) {
+            ModelPickerQuotaCache.shared.account = fetched.currentAccount
         }
     }
 

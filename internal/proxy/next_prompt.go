@@ -1,9 +1,13 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"strings"
 	"sync"
@@ -30,6 +34,7 @@ const (
 type nextPromptCacheEntry struct {
 	TurnKey    string
 	Suggestion string
+	Source     string // SuggestionSourceNative or SuggestionSourcePredicted
 	Abstained  bool
 	UpdatedAt  time.Time
 }
@@ -728,10 +733,91 @@ func sanitizeNextPromptSuggestionWithReason(raw string, checklist nextPromptChec
 	return s, ""
 }
 
+// canUseUpstreamSuggestedUserInput reports whether the currently connected upstream
+// can be queried for Antigravity 2.42+ native GetSuggestedUserInput suggestions.
+func (p *Proxy) canUseUpstreamSuggestedUserInput() bool {
+	if p == nil {
+		return false
+	}
+	port, _ := p.ActiveUpstream()
+	if port <= 0 {
+		return false
+	}
+	known, supported := p.hasUpstreamLSRPC("GetSuggestedUserInput")
+	return !known || supported
+}
+
+// callUpstreamSuggestedUserInput invokes Antigravity 2.42+ GetSuggestedUserInput(cascadeId).
+// Returns empty string (with nil or non-nil err) when upstream has no suggestion or does not support the RPC.
+func (p *Proxy) callUpstreamSuggestedUserInput(ctx context.Context, cascadeID string) (string, error) {
+	if p == nil || cascadeID == "" {
+		return "", nil
+	}
+	port, token := p.ActiveUpstream()
+	if port <= 0 {
+		return "", fmt.Errorf("upstream unavailable")
+	}
+	client := p.shortClient
+	if client == nil {
+		client = p.mediumClient
+	}
+	if client == nil {
+		return "", fmt.Errorf("http client unavailable")
+	}
+	body, err := json.Marshal(map[string]string{"cascadeId": cascadeID})
+	if err != nil {
+		return "", err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	u := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetSuggestedUserInput")
+	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, u, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	if token != "" {
+		req.Header.Set("x-codeium-csrf-token", token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return "", fmt.Errorf("GetSuggestedUserInput HTTP %d", resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		SuggestedUserInput string `json:"suggestedUserInput"`
+		StepIndex          int    `json:"stepIndex"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", err
+	}
+	text := strings.TrimSpace(redactSensitiveForAI(out.SuggestedUserInput))
+	if text == "" {
+		return "", nil
+	}
+	if idx := strings.IndexByte(text, '\n'); idx >= 0 {
+		text = strings.TrimSpace(text[:idx])
+	}
+	if utf8.RuneCountInString(text) > nextPromptMaxSugRunes {
+		text = truncateRunesTail(text, nextPromptMaxSugRunes)
+	}
+	return text, nil
+}
+
 // ResolveOrScheduleNextPrompt returns effective (suggestedResponses, source) for an active stream frame.
-// When native suggestions exist, they are returned untouched ("native").
-// Otherwise, if NextPromptEnabled is on, cached predictions are returned immediately ("predicted") or
-// an asynchronous prediction is scheduled once per turnKey and pushes back via notifyStreamTouch.
+// When native step suggestions exist, they are returned untouched ("native").
+// Otherwise, if NextPromptEnabled is on, cached suggestions are returned immediately ("native" or "predicted") or
+// an asynchronous lookup is scheduled once per turnKey — preferring Antigravity 2.42+ native GetSuggestedUserInput
+// before falling back to MGY's LLM next-prompt predictor — and pushes back via notifyStreamTouch.
 func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *TrajectoryDetails, rawResp *upstreamTrajectoryResp, allowSchedule bool) ([]string, string) {
 	if details == nil {
 		return nil, ""
@@ -739,7 +825,12 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 	if len(details.SuggestedResponses) > 0 {
 		return details.SuggestedResponses, SuggestionSourceNative
 	}
-	if p == nil || !p.AIAssistPrefs().NextPromptEnabled || !p.IsNextPromptAvailable() {
+	if p == nil || !p.AIAssistPrefs().NextPromptEnabled {
+		return nil, ""
+	}
+	canNative := p.canUseUpstreamSuggestedUserInput()
+	canPredict := p.IsNextPromptAvailable()
+	if !canNative && !canPredict {
 		return nil, ""
 	}
 
@@ -761,7 +852,11 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 		if entry.Abstained || entry.Suggestion == "" {
 			return nil, ""
 		}
-		return []string{entry.Suggestion}, SuggestionSourcePredicted
+		src := entry.Source
+		if src == "" {
+			src = SuggestionSourcePredicted
+		}
+		return []string{entry.Suggestion}, src
 	}
 
 	if !allowSchedule {
@@ -790,7 +885,11 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 	p.nextPrompt.inFlight[cascadeID] = turnKey
 	p.nextPrompt.mu.Unlock()
 
-	prompt, checklist := buildNextPromptInput(cascadeID, details)
+	var prompt string
+	var checklist nextPromptChecklist
+	if canPredict {
+		prompt, checklist = buildNextPromptInput(cascadeID, details)
+	}
 
 	safeGo("nextPrompt.predict", func() {
 		defer func() {
@@ -805,6 +904,36 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 		ctx, cancel := context.WithTimeout(context.Background(), nextPromptTimeout)
 		defer cancel()
 
+		// 1. Prefer Antigravity 2.42+ native GetSuggestedUserInput RPC (zero extra LLM token cost).
+		if canNative {
+			nativeText, nativeErr := p.callUpstreamSuggestedUserInput(ctx, cascadeID)
+			if nativeErr == nil && nativeText != "" {
+				p.nextPrompt.put(cascadeID, nextPromptCacheEntry{
+					TurnKey:    turnKey,
+					Suggestion: nativeText,
+					Source:     SuggestionSourceNative,
+					Abstained:  false,
+					UpdatedAt:  time.Now(),
+				})
+				slog.Info("[NextPrompt] ✨ native GetSuggestedUserInput",
+					"cascade_id", shortCascadeID(cascadeID),
+					"took_ms", time.Since(startedAt).Milliseconds(),
+					"suggestion", nativeText,
+				)
+				p.notifyStreamTouch(cascadeID)
+				return
+			}
+			if !canPredict {
+				p.nextPrompt.put(cascadeID, nextPromptCacheEntry{
+					TurnKey:   turnKey,
+					Abstained: true,
+					UpdatedAt: time.Now(),
+				})
+				return
+			}
+		}
+
+		// 2. Fallback to MGY's configured AI Assist predictor.
 		rawText, usedModel, err := p.CallNextPromptModelResponse(ctx, prompt)
 		tookMs := time.Since(startedAt).Milliseconds()
 		if err != nil {
@@ -826,6 +955,7 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 		p.nextPrompt.put(cascadeID, nextPromptCacheEntry{
 			TurnKey:    turnKey,
 			Suggestion: cleaned,
+			Source:     SuggestionSourcePredicted,
 			Abstained:  cleaned == "",
 			UpdatedAt:  time.Now(),
 		})

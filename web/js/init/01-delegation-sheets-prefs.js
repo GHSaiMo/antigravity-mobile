@@ -76,6 +76,15 @@ function initApp() {
       if (typeof window.authPluginFromCard === "function") {
         window.authPluginFromCard(btn);
       }
+    } else if (action === "enable-automation-card") {
+      if (typeof window.enableAutomationFromCard === "function") {
+        window.enableAutomationFromCard(btn);
+      }
+    } else if (action === "open-automation-card") {
+      const sidecarId = btn.dataset.sidecarId || btn.closest(".automation-card-view")?.dataset.sidecarId || "";
+      if (typeof window.openAutomationFromCard === "function") {
+        window.openAutomationFromCard(sidecarId);
+      }
     } else if (action === "remove-pending-image") {
       if (btn.dataset.id && typeof removePendingImage === "function") {
         removePendingImage(btn.dataset.id);

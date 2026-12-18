@@ -3341,5 +3341,13 @@
   "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": "Administra los límites de vista previa, descarga y subida de adjuntos y la política de caché local.",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）：%3$s": "Conectado por relay: máx. %1$d MB por archivo (hasta %2$d MB por LAN): %3$s",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）": "Conectado por relay: máx. %1$d MB por archivo (hasta %2$d MB por LAN)",
-  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Conectado por relay: máx. %1$d MB por archivo (hasta %2$d MB por LAN)."
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Conectado por relay: máx. %1$d MB por archivo (hasta %2$d MB por LAN).",
+  "查看工具参数": "Mostrar argumentos de la herramienta",
+  "待审核": "Requiere revisión",
+  "定时自动化": "Automatización programada",
+  "查看详情": "Ver detalles",
+  "立即启用": "Activar",
+  "启用中...": "Activando...",
+  "插件已暂停待审核，请在桌面端确认并启用。": "El complemento está en pausa para revisión. Revísalo y actívalo en el escritorio.",
+  "定时自动化任务，点击查看详情或直接启用。": "Automatización programada. Toca para ver detalles o activarla."
 }

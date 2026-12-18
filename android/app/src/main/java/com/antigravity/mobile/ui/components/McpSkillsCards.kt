@@ -970,15 +970,31 @@ internal fun McpPluginCard(
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (plugin.installed) {
+                    val statusLabel = when {
+                        plugin.blockedByOrgPolicy -> "组织禁用".loc
+                        plugin.needsReview -> "待审核".loc
+                        plugin.enabled -> "已启用".loc
+                        else -> "已停用".loc
+                    }
+                    val statusColor = when {
+                        plugin.blockedByOrgPolicy || plugin.needsReview -> colors.accentOrange
+                        plugin.enabled -> colors.accentGreen
+                        else -> colors.textSecondary
+                    }
+                    val statusBg = when {
+                        plugin.blockedByOrgPolicy || plugin.needsReview -> colors.accentOrange.copy(alpha = 0.14f)
+                        plugin.enabled -> colors.accentGreen.copy(alpha = 0.12f)
+                        else -> colors.surfaceVariant
+                    }
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (plugin.enabled) colors.accentGreen.copy(alpha = 0.12f) else colors.surfaceVariant)
+                            .background(statusBg)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = if (plugin.enabled) "已启用".loc else "已停用".loc,
-                            color = if (plugin.enabled) colors.accentGreen else colors.textSecondary,
+                            text = statusLabel,
+                            color = statusColor,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,

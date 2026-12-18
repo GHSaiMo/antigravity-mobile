@@ -13,9 +13,12 @@ import (
 var desktopConversationOrderJS string
 
 type desktopOrderPatch struct {
-	name string
-	re   *regexp.Regexp
-	repl string
+	name     string
+	re       *regexp.Regexp
+	repl     string
+	altRe    *regexp.Regexp
+	altRepl  string
+	optional bool // legacy feature-flag unblock already natively enabled in Antigravity 2.42+
 }
 
 // The desktop workbench is served by Antigravity. These structural regex signatures target the
@@ -56,13 +59,15 @@ var desktopConversationOrderPatches = []desktopOrderPatch{
 		repl: `function ${1}(a,b,c){if(mgyDesktopConversationOrder.byCreation)return mgyDesktopConversationOrder.sortIDs(b,d=>mgyDesktopConversationOrder.creationTime(a?.summaries?.[d]));return c==="last_user_prompt"?`,
 	},
 	{
-		name: "general_settings_control",
-		re:   regexp.MustCompile(`title:"General",description:"Configure agent execution, queued message delivery, and permissions\."\},([a-zA-Z0-9_$]+)\.createElement\("div",\{className:"space-y-6"\},`),
-		repl: `title:"General",description:"Configure agent execution, queued message delivery, and permissions."},${1}.createElement("div",{className:"space-y-6"},mgyDesktopConversationOrder.control(${1}.createElement),`,
+		name:    "general_settings_control",
+		re:      regexp.MustCompile(`title:"General",description:"Configure agent execution, queued message delivery, and permissions\."\},([a-zA-Z0-9_$]+)\.createElement\("div",\{className:"space-y-6"\},`),
+		repl:    `title:"General",description:"Configure agent execution, queued message delivery, and permissions."},${1}.createElement("div",{className:"space-y-6"},mgyDesktopConversationOrder.control(${1}.createElement),`,
+		altRe:   regexp.MustCompile(`(\{title:[a-zA-Z0-9_$]+,description:[a-zA-Z0-9_$]+\},([a-zA-Z0-9_$]+)\.createElement\("div",\{className:"space-y-6"\},)([a-zA-Z0-9_$]+&&[a-zA-Z0-9_$]+\.createElement\([a-zA-Z0-9_$]+,\{title:[a-zA-Z0-9_$]+,id:"general-interface-layout"\})`),
+		altRepl: `${1}mgyDesktopConversationOrder.control(${2}.createElement),${3}`,
 	},
 	{
 		name: "sidebar_sort_lock_flag",
-		re:   regexp.MustCompile(`("projectsSortBy",[^,]+,[^,]+,"last_updated"\),([a-zA-Z0-9_$]+)=)([a-zA-Z0-9_$]+&&a==="sidebar"&&)`),
+		re:   regexp.MustCompile(`("projectsSortBy",[^,]+,[^,]+,"last_updated"\),([a-zA-Z0-9_$]+)=)([a-zA-Z0-9_$]+&&(?:\()?a==="sidebar"(?:\|\|[a-zA-Z0-9_$]+\))?&&)`),
 		repl: `${1}!mgyDesktopConversationOrder.byCreation&&${3}`,
 	},
 	{
@@ -77,7 +82,7 @@ var desktopConversationOrderPatches = []desktopOrderPatch{
 	},
 	{
 		name: "sort_mode_change_callback",
-		re:   regexp.MustCompile(`var ([a-zA-Z0-9_$]+)=\(0,([a-zA-Z0-9_$]+)\.useCallback\)\(([a-zA-Z0-9_$]+)=>\{([a-zA-Z0-9_$]+)===\s*"custom"&&([a-zA-Z0-9_$]+)\.length===0&&([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)\.map\(([a-zA-Z0-9_$]+)=>[a-zA-Z0-9_$]+\.cascadeId\)\);([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+\)\}`),
+		re:   regexp.MustCompile(`var ([a-zA-Z0-9_$]+)=\(0,([a-zA-Z0-9_$]+)\.useCallback\)\(([a-zA-Z0-9_$]+)=>\s*\{([a-zA-Z0-9_$]+)===\s*"custom"&&([a-zA-Z0-9_$]+)\.length===0&&([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)\.map\(([a-zA-Z0-9_$]+)=>[a-zA-Z0-9_$]+\.cascadeId\)\);([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+\)\}`),
 		repl: `var ${1}=(0,${2}.useCallback)(${3}=>{if(mgyDesktopConversationOrder.byCreation&&${3}!=="custom"){${12}(${3});mgyDesktopConversationOrder.changeMode("activity");return}${4}==="custom"&&${5}.length===0&&${6}(${7}(${8},${9},${10}).map(${11}=>${11}.cascadeId));${12}(${3})}`,
 	},
 	{
@@ -136,18 +141,20 @@ var desktopConversationOrderPatches = []desktopOrderPatch{
 		repl: `${1}${2}`,
 	},
 	{
-		name: "sortable_list_flag_enable",
-		re:   regexp.MustCompile(`(function [a-zA-Z0-9_$]+\(a,b,c=!1,d\)\{var f=)[a-zA-Z0-9_$]+\(\),`),
-		repl: `${1}!0,`,
+		name:     "sortable_list_flag_enable",
+		re:       regexp.MustCompile(`(function [a-zA-Z0-9_$]+\(a,b,c=!1,d\)\{var f=)[a-zA-Z0-9_$]+\(\),`),
+		repl:     `${1}!0,`,
+		optional: true,
 	},
 	{
-		name: "sortable_project_ids_ref",
-		re:   regexp.MustCompile(`([a-zA-Z0-9_$]+\.current=)[a-zA-Z0-9_$]+\?([a-zA-Z0-9_$]+\.map\([a-zA-Z0-9_$]+=>[a-zA-Z0-9_$]+\.id\)):\[\];`),
-		repl: `${1}${2};`,
+		name:     "sortable_project_ids_ref",
+		re:       regexp.MustCompile(`([a-zA-Z0-9_$]+\.current=)[a-zA-Z0-9_$]+\?([a-zA-Z0-9_$]+\.map\([a-zA-Z0-9_$]+=>[a-zA-Z0-9_$]+\.id\)):\[\];`),
+		repl:     `${1}${2};`,
+		optional: true,
 	},
 	{
 		name: "sortable_project_filter_memo",
-		re:   regexp.MustCompile(`(var [a-zA-Z0-9_$]+=\(0,[a-zA-Z0-9_$]+\.useMemo\)\(\(\)=>)\([a-zA-Z0-9_$]+\?([a-zA-Z0-9_$]+):d\)(\.filter\([a-zA-Z0-9_$]+=>[a-zA-Z0-9_$]+\.has\([a-zA-Z0-9_$]+\.id\)\),)`),
+		re:   regexp.MustCompile(`(var [a-zA-Z0-9_$]+=\(0,[a-zA-Z0-9_$]+\.useMemo\)\(\(\)=>)\([a-zA-Z0-9_$]+\?([a-zA-Z0-9_$]+):[a-zA-Z0-9_$]+\)(\.filter\([a-zA-Z0-9_$]+=>[a-zA-Z0-9_$]+\.has\([a-zA-Z0-9_$]+\.id\)\),)`),
 		repl: `${1}${2}${3}`,
 	},
 	{
@@ -157,8 +164,8 @@ var desktopConversationOrderPatches = []desktopOrderPatch{
 	},
 	{
 		name: "merged_project_groups_memo",
-		re:   regexp.MustCompile(`([a-zA-Z0-9_$]+=\(0,[a-zA-Z0-9_$]+\.useMemo\)\(\(\)=>)[a-zA-Z0-9_$]+\?([a-zA-Z0-9_$]+\(([a-zA-Z0-9_$]+),d\)):d,\[[a-zA-Z0-9_$]+,([a-zA-Z0-9_$]+),d\]\)`),
-		repl: `${1}${2},[${4},d])`,
+		re:   regexp.MustCompile(`([a-zA-Z0-9_$]+=\(0,[a-zA-Z0-9_$]+\.useMemo\)\(\(\)=>)[a-zA-Z0-9_$]+\?([a-zA-Z0-9_$]+\(([a-zA-Z0-9_$]+),[a-zA-Z0-9_$]+\)):[a-zA-Z0-9_$]+,\[[a-zA-Z0-9_$]+,([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\]\)`),
+		repl: `${1}${2},[${4},${5}])`,
 	},
 	{
 		name: "pinned_row_subtitle_indented_guard",
@@ -167,7 +174,7 @@ var desktopConversationOrderPatches = []desktopOrderPatch{
 	},
 	{
 		name: "pinned_row_indicator_indented",
-		re:   regexp.MustCompile(`(b==="sidebar"&&[a-zA-Z0-9_$]+&&)([a-zA-Z0-9_$]+)(&&[a-zA-Z0-9_$]+\.createElement\([a-zA-Z0-9_$]+,\{name:"keep",\s*size:14,\s*className:"text-muted-foreground shrink-0",\s*"data-testid":"conversation-pinned-indicator"\}\))`),
+		re:   regexp.MustCompile(`(b===\s*"sidebar"&&[a-zA-Z0-9_$]+&&)([a-zA-Z0-9_$]+)(&&[a-zA-Z0-9_$]+\.createElement\([a-zA-Z0-9_$]+,\{name:"keep",\s*size:14,\s*className:"text-muted-foreground shrink-0",\s*"data-testid":"conversation-pinned-indicator"\}\))`),
 		repl: `${1}(${2}||__MGY_INDENTED__)${3}`,
 	},
 	{
@@ -183,9 +190,11 @@ var desktopConversationOrderPatches = []desktopOrderPatch{
 		// getBoundingClientRect().top lags behind mid-transition; read the target virtualizer translateY
 		// directly from inline style.transform (+ parent top) so slotOffsets & listTop are exact immediately
 		// and immune to both CSS transition lag and D(I) drag-shift transforms.
-		name: "folder_drag_remeasure_sync",
-		re:   regexp.MustCompile(`(([a-zA-Z0-9_$]+)=[a-zA-Z0-9_$]+;[a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\?\.getBoundingClientRect\(\);[a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\?\.scrollTop\?\?0;let [a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\?\.top\?\?[a-zA-Z0-9_$]+\?\.top\?\?0,\{topBound:[a-zA-Z0-9_$]+,bottomBound:[a-zA-Z0-9_$]+\}=([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+,([a-zA-Z0-9_$]+)\);[\s\S]{0,420}?[a-zA-Z0-9_$]+\.current\?\.\(!0\);)([a-zA-Z0-9_$]+)&&requestAnimationFrame\(\(\)=>\{([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+=>\{if\(![a-zA-Z0-9_$]+\)return [a-zA-Z0-9_$]+;var [a-zA-Z0-9_$]+=([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\.current\.map\([a-zA-Z0-9_$]+=>([a-zA-Z0-9_$]+)\.current\.get\([a-zA-Z0-9_$]+\)\?\.getBoundingClientRect\(\)\.top\),[a-zA-Z0-9_$]+\.slotHeight\);[a-zA-Z0-9_$]+=\{\.\.\.[a-zA-Z0-9_$]+,slotOffsets:[a-zA-Z0-9_$]+,clickOffset:[a-zA-Z0-9_$]+\.clickOffset-\(\([a-zA-Z0-9_$]+\[[a-zA-Z0-9_$]+\.draggedIndex\]\?\?0\)-\([a-zA-Z0-9_$]+\.slotOffsets\[[a-zA-Z0-9_$]+\.draggedIndex\]\?\?0\)\)\};return\{\.\.\.[a-zA-Z0-9_$]+,dropIndex:([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+\)\}\}\)\}\)`),
-		repl: `${1}${5}&&(()=>{var _yt=_e=>{if(!_e)return void 0;if(_e.style&&_e.style.position==="absolute"){var _m=/^translateY\((-?[\d.]+)px\)/.exec(_e.style.transform||""),_p=_e.parentElement?.getBoundingClientRect();if(_m&&_p)return _p.top+parseFloat(_m[1])}return _e.getBoundingClientRect().top},_mr=()=>{${6}(_v=>{if(!_v)return _v;var _fe=${9}.current.get(${8}.current[0]),_fr=_fe?.getBoundingClientRect(),_pr=_fe?.parentElement?.getBoundingClientRect(),_se=${2},_sr=_se?.getBoundingClientRect(),_st=_se?.scrollTop??_v.currentScrollTop,_sh=_fr&&_fr.height>0?_fr.height:_v.slotHeight,_tops=${8}.current.map(_id=>_yt(${9}.current.get(_id))),_lt=_tops[0];if(_lt===void 0){for(var _i=1;_i<_tops.length;_i++){if(_tops[_i]!==void 0){_lt=_tops[_i]-_i*_sh;break}}}if(_lt===void 0)_lt=_pr?.top??_v.listTop;var _b=${3}(_sr,{top:_lt},_pr,${4}),_so=${7}(_tops,_sh);_v={..._v,slotHeight:_sh,slotOffsets:_so,listTop:_lt,initialScrollTop:_st,currentScrollTop:_st,topBound:_b.topBound,bottomBound:_b.bottomBound};return{..._v,dropIndex:${10}(_v)}})};requestAnimationFrame(()=>{_mr();requestAnimationFrame(_mr)});setTimeout(_mr,180)})()`,
+		name:    "folder_drag_remeasure_sync",
+		re:      regexp.MustCompile(`(([a-zA-Z0-9_$]+)=[a-zA-Z0-9_$]+;[a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\?\.getBoundingClientRect\(\);[a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\?\.scrollTop\?\?0;let [a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\?\.top\?\?[a-zA-Z0-9_$]+\?\.top\?\?0,\{topBound:[a-zA-Z0-9_$]+,bottomBound:[a-zA-Z0-9_$]+\}=([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+,([a-zA-Z0-9_$]+)\);[\s\S]{0,420}?[a-zA-Z0-9_$]+\.current\?\.\(!0\);)([a-zA-Z0-9_$]+)&&requestAnimationFrame\(\(\)=>\{([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+=>\{if\(![a-zA-Z0-9_$]+\)return [a-zA-Z0-9_$]+;var [a-zA-Z0-9_$]+=([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\.current\.map\([a-zA-Z0-9_$]+=>([a-zA-Z0-9_$]+)\.current\.get\([a-zA-Z0-9_$]+\)\?\.getBoundingClientRect\(\)\.top\),[a-zA-Z0-9_$]+\.slotHeight\);[a-zA-Z0-9_$]+=\{\.\.\.[a-zA-Z0-9_$]+,slotOffsets:[a-zA-Z0-9_$]+,clickOffset:[a-zA-Z0-9_$]+\.clickOffset-\(\([a-zA-Z0-9_$]+\[[a-zA-Z0-9_$]+\.draggedIndex\]\?\?0\)-\([a-zA-Z0-9_$]+\.slotOffsets\[[a-zA-Z0-9_$]+\.draggedIndex\]\?\?0\)\)\};return\{\.\.\.[a-zA-Z0-9_$]+,dropIndex:([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+\)\}\}\)\}\)`),
+		repl:    `${1}${5}&&(()=>{var _yt=_e=>{if(!_e)return void 0;if(_e.style&&_e.style.position==="absolute"){var _m=/^translateY\((-?[\d.]+)px\)/.exec(_e.style.transform||""),_p=_e.parentElement?.getBoundingClientRect();if(_m&&_p)return _p.top+parseFloat(_m[1])}return _e.getBoundingClientRect().top},_mr=()=>{${6}(_v=>{if(!_v)return _v;var _fe=${9}.current.get(${8}.current[0]),_fr=_fe?.getBoundingClientRect(),_pr=_fe?.parentElement?.getBoundingClientRect(),_se=${2},_sr=_se?.getBoundingClientRect(),_st=_se?.scrollTop??_v.currentScrollTop,_sh=_fr&&_fr.height>0?_fr.height:_v.slotHeight,_tops=${8}.current.map(_id=>_yt(${9}.current.get(_id))),_lt=_tops[0];if(_lt===void 0){for(var _i=1;_i<_tops.length;_i++){if(_tops[_i]!==void 0){_lt=_tops[_i]-_i*_sh;break}}}if(_lt===void 0)_lt=_pr?.top??_v.listTop;var _b=${3}(_sr,{top:_lt},_pr,${4}),_so=${7}(_tops,_sh);_v={..._v,slotHeight:_sh,slotOffsets:_so,listTop:_lt,initialScrollTop:_st,currentScrollTop:_st,topBound:_b.topBound,bottomBound:_b.bottomBound};return{..._v,dropIndex:${10}(_v)}})};requestAnimationFrame(()=>{_mr();requestAnimationFrame(_mr)});setTimeout(_mr,180)})()`,
+		altRe:   regexp.MustCompile(`(([a-zA-Z0-9_$]+)\.current=[a-zA-Z0-9_$]+;[a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\?\.getBoundingClientRect\(\);[a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\?\.scrollTop\?\?0;var [a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\?\.top\?\?[a-zA-Z0-9_$]+\?\.top\?\?0,\{topBound:[a-zA-Z0-9_$]+,bottomBound:[a-zA-Z0-9_$]+\}=([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\);[\s\S]{0,420}?[a-zA-Z0-9_$]+\?\.\(!0\);)([a-zA-Z0-9_$]+)&&\(([a-zA-Z0-9_$]+)\.current!==null&&\(cancelAnimationFrame\([a-zA-Z0-9_$]+\.current\),[a-zA-Z0-9_$]+\.current=null\),[a-zA-Z0-9_$]+\.current=requestAnimationFrame\(\(\)=>\{[a-zA-Z0-9_$]+\.current=null;([a-zA-Z0-9_$]+\.setDragState)\([a-zA-Z0-9_$]+=>\{if\(![a-zA-Z0-9_$]+\)return [a-zA-Z0-9_$]+;var [a-zA-Z0-9_$]+=([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\.current\.map\([a-zA-Z0-9_$]+=>([a-zA-Z0-9_$]+)\.get\([a-zA-Z0-9_$]+\)\?\.getBoundingClientRect\(\)\.top\),[a-zA-Z0-9_$]+\.slotHeight\);[a-zA-Z0-9_$]+=\{\.\.\.[a-zA-Z0-9_$]+,slotOffsets:[a-zA-Z0-9_$]+,clickOffset:[a-zA-Z0-9_$]+\.clickOffset-\(\([a-zA-Z0-9_$]+\[[a-zA-Z0-9_$]+\.draggedIndex\]\?\?0\)-\([a-zA-Z0-9_$]+\.slotOffsets\[[a-zA-Z0-9_$]+\.draggedIndex\]\?\?0\)\)\};return\{\.\.\.[a-zA-Z0-9_$]+,dropIndex:([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+,\s*[a-zA-Z0-9_$]+\.current\.length\)\}\}\)\}\)\)`),
+		altRepl: `${1}${4}&&(()=>{var _yt=_e=>{if(!_e)return void 0;if(_e.style&&_e.style.position==="absolute"){var _m=/^translateY\((-?[\d.]+)px\)/.exec(_e.style.transform||""),_p=_e.parentElement?.getBoundingClientRect();if(_m&&_p)return _p.top+parseFloat(_m[1])}return _e.getBoundingClientRect().top},_mr=()=>{${6}(_v=>{if(!_v)return _v;var _fe=${9}.get(${8}.current[0]),_fr=_fe?.getBoundingClientRect(),_pr=_fe?.parentElement?.getBoundingClientRect(),_se=${2}.current,_sr=_se?.getBoundingClientRect(),_st=_se?.scrollTop??_v.currentScrollTop,_sh=_fr&&_fr.height>0?_fr.height:_v.slotHeight,_tops=${8}.current.map(_id=>_yt(${9}.get(_id))),_lt=_tops[0];if(_lt===void 0){for(var _i=1;_i<_tops.length;_i++){if(_tops[_i]!==void 0){_lt=_tops[_i]-_i*_sh;break}}}if(_lt===void 0)_lt=_pr?.top??_v.listTop;var _b=${3}(_sr,{top:_lt},_pr),_so=${7}(_tops,_sh);_v={..._v,slotHeight:_sh,slotOffsets:_so,listTop:_lt,initialScrollTop:_st,currentScrollTop:_st,topBound:_b.topBound,bottomBound:_b.bottomBound};return{..._v,dropIndex:${10}(_v,${8}.current.length)}})};if(${5}.current!==null){cancelAnimationFrame(${5}.current);${5}.current=null}${5}.current=requestAnimationFrame(()=>{${5}.current=null;_mr();requestAnimationFrame(_mr)});setTimeout(_mr,180)})()`,
 	},
 }
 
@@ -201,15 +210,28 @@ func patchDesktopConversationOrder(raw []byte, lang string) []byte {
 	replacements := make([]replacement, 0, len(desktopConversationOrderPatches))
 	var missed []string
 	for _, patch := range desktopConversationOrderPatches {
-		matches := patch.re.FindAllSubmatchIndex(raw, 2)
+		activeRe := patch.re
+		activeRepl := patch.repl
+		matches := activeRe.FindAllSubmatchIndex(raw, 2)
+		if len(matches) != 1 && patch.altRe != nil {
+			altMatches := patch.altRe.FindAllSubmatchIndex(raw, 2)
+			if len(altMatches) == 1 {
+				activeRe = patch.altRe
+				activeRepl = patch.altRepl
+				matches = altMatches
+			}
+		}
 		if len(matches) != 1 {
+			if patch.optional && len(matches) == 0 {
+				continue
+			}
 			missed = append(missed, patch.name+"(count="+strconv.Itoa(len(matches))+")")
 			continue
 		}
 		loc := matches[0]
 		matched := raw[loc[0]:loc[1]]
-		replTemplate := strings.ReplaceAll(patch.repl, "__MGY_INDENTED__", indentedVar)
-		expanded := patch.re.Expand(nil, []byte(replTemplate), raw, loc)
+		replTemplate := strings.ReplaceAll(activeRepl, "__MGY_INDENTED__", indentedVar)
+		expanded := activeRe.Expand(nil, []byte(replTemplate), raw, loc)
 		replacements = append(replacements, replacement{old: string(matched), new: string(expanded)})
 	}
 	if len(missed) > 0 {

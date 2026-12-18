@@ -1234,8 +1234,8 @@ function removePendingAttachment(id) {
   }
 }
 
-// Phone photos are 3-12 MB, so shrink them like the iOS app does before uploading: longest side 1600 px, JPEG.
-const UPLOAD_IMAGE_MAX_DIM = 1600;
+// Phone photos are 3-12 MB, so shrink them like Antigravity 2.42+ does before uploading: longest side 2000 px, JPEG.
+const UPLOAD_IMAGE_MAX_DIM = 2000;
 const UPLOAD_IMAGE_JPEG_QUALITY = 0.8;
 const UPLOAD_IMAGE_KEEP_BELOW_BYTES = 1.5 * 1024 * 1024;
 

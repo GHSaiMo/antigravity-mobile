@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -432,6 +434,24 @@ fun ModelSlidePickerOverlay(
     val quotaAccount by ModelPickerQuotaCache.account.collectAsState()
     val quotaEnabled by ModelPickerQuotaCache.enabled.collectAsState()
     val quotaWeekly by ModelPickerQuotaCache.weekly.collectAsState()
+    val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+
+    LaunchedEffect(state.isPresented, quotaEnabled) {
+        if (!state.isPresented || !quotaEnabled) return@LaunchedEffect
+        val prefs = com.antigravity.mobile.data.service.PreferencesManager.shared(context.applicationContext)
+        if (!prefs.isPaired()) return@LaunchedEffect
+        val client = com.antigravity.mobile.data.service.ApiClient.defaultInstance
+            ?: com.antigravity.mobile.data.service.ApiClient(context.applicationContext, prefs)
+        while (state.isPresented) {
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                client.fetchCockpitQuotas().onSuccess { resp ->
+                    ModelPickerQuotaCache.account.value = resp.currentAccount
+                }
+            }
+            kotlinx.coroutines.delay(5_000L)
+        }
+    }
 
     AnimatedVisibility(
         visible = state.isPresented,

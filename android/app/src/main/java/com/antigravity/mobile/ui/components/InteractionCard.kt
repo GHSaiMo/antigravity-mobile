@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Difference
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FileDownload
@@ -296,6 +297,7 @@ fun InteractionCard(
     // 默认自适应高度，只有超出半屏才截断至半屏，支持一键扩展到会话全屏（严格不超过可用高度，避免遮挡顶栏或挤没底部按钮）
     var isExpanded by remember(interactionKey) { mutableStateOf(false) }
     var isDiffExpanded by remember(interactionKey) { mutableStateOf(false) }
+    var isToolArgsExpanded by remember(interactionKey) { mutableStateOf(false) }
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val effectiveAvailable = maxAvailableHeight ?: (screenHeight * 0.72f)
     val maxAllowedHeight = (effectiveAvailable - 16.dp).coerceAtLeast(200.dp)
@@ -603,7 +605,11 @@ fun InteractionCard(
                     }
                 } else {
                     // Target / Command Monospace Preview Box
-                    val displayTarget = if (!preview?.displayPath.isNullOrBlank() && interaction.type != "run_command") {
+                    val trimmedToolArgs = interaction.toolArguments?.trim().orEmpty()
+                    val hideRedundantMcpTarget = interaction.type == "mcp" && trimmedToolArgs.isNotEmpty()
+                    val displayTarget = if (hideRedundantMcpTarget) {
+                        null
+                    } else if (!preview?.displayPath.isNullOrBlank() && interaction.type != "run_command") {
                         preview?.displayPath
                     } else {
                         interaction.target ?: interaction.command
@@ -678,6 +684,81 @@ fun InteractionCard(
                                 }
                             }
                         }
+                        }
+                    }
+                }
+
+                // Collapsible Tool Arguments (Antigravity 2.42.0 MCP & Elicitation)
+                val toolArgsText = interaction.toolArguments?.trim().orEmpty()
+                if (toolArgsText.isNotEmpty() && (interaction.type == "mcp" || interaction.type == "elicitation")) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surfaceVariant.copy(alpha = 0.75f))
+                                .clickable {
+                                    haptic.light()
+                                    isToolArgsExpanded = !isToolArgsExpanded
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Code,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "查看工具参数".loc,
+                                color = colors.textPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            Icon(
+                                imageVector = if (isToolArgsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = isToolArgsExpanded,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            val argsVertScroll = rememberScrollState()
+                            val argsHorizScroll = rememberScrollState()
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
+                            ) {
+                                SelectionContainer {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 160.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(colors.surfaceVariant)
+                                            .verticalScroll(argsVertScroll)
+                                            .horizontalScroll(argsHorizScroll)
+                                            .padding(8.dp)
+                                    ) {
+                                        Text(
+                                            text = toolArgsText,
+                                            color = colors.textPrimary,
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

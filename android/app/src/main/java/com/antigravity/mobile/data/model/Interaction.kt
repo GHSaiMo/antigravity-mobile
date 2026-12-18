@@ -78,6 +78,7 @@ data class PendingInteraction(
     val stepIndex: Int = 0,
     val title: String = "",
     val target: String? = null,
+    val toolArguments: String? = null,
     val action: String? = null,
     val description: String? = null,
     val permissionGrant: PermissionGrantDetails? = null,

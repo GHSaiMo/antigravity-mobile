@@ -381,6 +381,7 @@ type PendingInteraction struct {
 	StepIndex               int                      `json:"stepIndex"`
 	Title                   string                   `json:"title"`
 	Target                  string                   `json:"target,omitempty"`
+	ToolArguments           string                   `json:"toolArguments,omitempty"`
 	SuggestedDirectoryScope string                   `json:"suggestedDirectoryScope,omitempty"`
 	Action                  string                   `json:"action,omitempty"`
 	Description        string                   `json:"description,omitempty"`

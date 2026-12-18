@@ -992,6 +992,9 @@ func buildRouterWithOptions(
 	rootMux.HandleFunc("GET /diff_worker.js", p.HandleDesktopStatic)
 	rootMux.HandleFunc("GET /audio_processor.js", p.HandleDesktopStatic)
 	rootMux.HandleFunc("GET /icon.png", p.HandleDesktopStatic)
+	rootMux.HandleFunc("GET /antigravityCascadeDone.mp3", p.HandleDesktopStatic)
+	rootMux.HandleFunc("GET /antigravityActionRequired.mp3", p.HandleDesktopStatic)
+	rootMux.Handle("/workers/", http.HandlerFunc(p.HandleDesktopStatic))
 	rootMux.Handle("/symbols-icons/", http.HandlerFunc(p.HandleDesktopStatic))
 	rootMux.Handle("/i18n/", http.HandlerFunc(p.HandleDesktopStatic))
 

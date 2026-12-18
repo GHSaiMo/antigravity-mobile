@@ -236,7 +236,7 @@ function isHtmlBlockTagStart(trimmed, tagName) {
 }
 
 function replacePluginCardsOutsideCode(md) {
-  if (!md || !/<plugin-card\b/i.test(md)) return md;
+  if (!md || (!/<plugin-card\b/i.test(md) && !/<automation-card\b/i.test(md))) return md;
   const lines = md.split("\n");
   let fenceChar = "";
   let fenceLen = 0;
@@ -250,13 +250,15 @@ function replacePluginCardsOutsideCode(md) {
         fenceLen = openMatch[1].length;
         continue;
       }
-      if (/<plugin-card\b/i.test(line)) {
-        // Skip inline backtick spans while replacing standalone <plugin-card ...> tags
+      if (/<(?:plugin-card|automation-card)\b/i.test(line)) {
+        // Skip inline backtick spans while replacing standalone <plugin-card ...> and <automation-card ...> tags
         lines[i] = line.replace(
-          /(`+)[^`]*\1|<plugin-card\s+catalog-id=["']([^"']+)["'][^>]*>(?:<\/plugin-card>)?/gi,
-          (match, ticks, id) => {
+          /(`+)[^`]*\1|<plugin-card\b[^>]*?\bcatalog-id=["']([^"']+)["'][^>]*>(?:<\/plugin-card>)?|<automation-card\b[^>]*?\bsidecar-id=["']([^"']+)["'][^>]*>(?:<\/automation-card>)?/gi,
+          (match, ticks, pluginId, sidecarId) => {
             if (ticks) return match;
-            return `\n\n:::plugin-card ${id}:::\n\n`;
+            if (pluginId) return `\n\n:::plugin-card ${pluginId}:::\n\n`;
+            if (sidecarId) return `\n\n:::automation-card ${sidecarId}:::\n\n`;
+            return match;
           }
         );
       }
@@ -381,6 +383,28 @@ function renderMarkdown(md, options = {}) {
       `);
       if (typeof scheduleHydratePluginCards === "function") {
         scheduleHydratePluginCards();
+      }
+      i++;
+      continue;
+    }
+
+    if (trimmed.startsWith(":::automation-card")) {
+      const match = trimmed.match(/:::automation-card\s+([^\s:]+)/);
+      const sidecarId = match ? match[1] : "";
+      blocks.push(`
+        <div class="automation-card-view" data-sidecar-id="${escapeHtml(sidecarId)}">
+          <div class="automation-card-header">
+            <span class="automation-card-title">⏱ ${escapeHtml(sidecarId || _mdT("定时自动化"))}</span>
+            <div class="automation-card-actions">
+              <button class="automation-card-detail-btn" type="button" data-action="open-automation-card" data-sidecar-id="${escapeHtml(sidecarId)}">${escapeHtml(_mdT("查看详情"))}</button>
+            </div>
+          </div>
+          <div class="automation-card-meta"></div>
+          <div class="automation-card-desc">${escapeHtml(_mdT("定时自动化任务，点击查看详情或直接启用。"))}</div>
+        </div>
+      `);
+      if (typeof scheduleHydrateAutomationCards === "function") {
+        scheduleHydrateAutomationCards();
       }
       i++;
       continue;
@@ -785,6 +809,7 @@ function renderMarkdown(md, options = {}) {
           isHtmlBlockTagStart(nTrimmed, "details") ||
           nTrimmed.startsWith(":::math-block ") ||
           nTrimmed.startsWith(":::plugin-card") ||
+          nTrimmed.startsWith(":::automation-card") ||
           matchTopLevelMathEnvOpen(nTrimmed) ||
           nTrimmed.startsWith("```") ||
           nTrimmed.startsWith("~~~") ||

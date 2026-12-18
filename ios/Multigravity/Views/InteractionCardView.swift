@@ -60,6 +60,7 @@ public struct InteractionCardView: View {
     // Expandable card state (default: adaptive height up to ~half chat area, expandable to full chat area without overlapping nav bar)
     @State private var isExpanded: Bool = false
     @State private var isDiffExpanded: Bool = false
+    @State private var isToolArgsExpanded: Bool = false
     @State private var scrollContentHeight: CGFloat = 0
     @State private var headerHeight: CGFloat = 28
 
@@ -942,7 +943,10 @@ public struct InteractionCardView: View {
             .background(Color(uiColor: .tertiarySystemFill).opacity(0.8))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         } else {
+            let trimmedToolArgs = (interaction.toolArguments ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let hideRedundantMcpTarget = interaction.type == "mcp" && !trimmedToolArgs.isEmpty
             let displayTarget: String = {
+                if hideRedundantMcpTarget { return "" }
                 if let dp = approvalPreview?.displayPath, !dp.isEmpty, interaction.type != "run_command" {
                     return dp
                 }
@@ -992,6 +996,57 @@ public struct InteractionCardView: View {
                 + Text(suffix).font(boldFont).foregroundColor(.primary)
         }
         return Text(raw).font(boldFont).foregroundColor(.primary)
+    }
+
+    @ViewBuilder
+    private var toolArgumentsView: some View {
+        let trimmedArgs = (interaction.toolArguments ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedArgs.isEmpty && (interaction.type == "mcp" || interaction.type == "elicitation") {
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        isToolArgsExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "curlybraces")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.secondary)
+
+                        Text(String(localized: "查看工具参数"))
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundColor(.primary)
+
+                        Spacer(minLength: 4)
+
+                        Image(systemName: isToolArgsExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color(uiColor: .tertiarySystemFill).opacity(0.75))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
+                if isToolArgsExpanded {
+                    ScrollView([.vertical, .horizontal], showsIndicators: true) {
+                        Text(trimmedArgs)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundColor(.primary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                    }
+                    .frame(maxHeight: 160)
+                    .background(Color(uiColor: .tertiarySystemFill))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .environment(\.layoutDirection, .leftToRight)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -1606,6 +1661,8 @@ public struct InteractionCardView: View {
 
                             targetBoxView
 
+                            toolArgumentsView
+
                             compactDiffPreviewView
 
                             if hasMultipleQuestions, let questions = interaction.questions {
@@ -1707,6 +1764,7 @@ public struct InteractionCardView: View {
             }
             .onChange(of: interaction.id) { _, _ in
                 isDiffExpanded = false
+                isToolArgsExpanded = false
                 scrollToWriteInTask?.cancel()
                 scrollToWriteInTask = nil
                 stopWriteInDictation()

@@ -3341,5 +3341,13 @@
   "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": "Manage attachment preview/download/upload size limits and local rolling cache policy.",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）：%3$s": "Connected via relay: max %1$d MB per file (up to %2$d MB over LAN): %3$s",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）": "Connected via relay: max %1$d MB per file (up to %2$d MB over LAN)",
-  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Connected via relay: max %1$d MB per file (up to %2$d MB over LAN)."
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Connected via relay: max %1$d MB per file (up to %2$d MB over LAN).",
+  "查看工具参数": "Show tool arguments",
+  "待审核": "Needs review",
+  "定时自动化": "Scheduled automation",
+  "查看详情": "View details",
+  "立即启用": "Enable",
+  "启用中...": "Enabling...",
+  "插件已暂停待审核，请在桌面端确认并启用。": "Plugin is paused for review. Review and enable it on desktop.",
+  "定时自动化任务，点击查看详情或直接启用。": "Scheduled automation. Tap to view details or enable."
 }

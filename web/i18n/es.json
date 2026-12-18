@@ -3269,7 +3269,15 @@
     "添加白名单失败": "Error al añadir a la lista permitida",
     "发送终端输入失败": "Error al enviar la entrada al terminal",
     "单文件上传上限": "Límite de subida por archivo",
-    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Controla los límites de vista previa, descarga y subida de adjuntos; se sincroniza en tiempo real con el gateway local (tope fijo de 64 MB por Relay)."
+    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Controla los límites de vista previa, descarga y subida de adjuntos; se sincroniza en tiempo real con el gateway local (tope fijo de 64 MB por Relay).",
+    "查看工具参数": "Mostrar argumentos de la herramienta",
+    "待审核": "Requiere revisión",
+    "定时自动化": "Automatización programada",
+    "查看详情": "Ver detalles",
+    "立即启用": "Activar",
+    "启用中...": "Activando...",
+    "插件已暂停待审核，请在桌面端确认并启用。": "El complemento está en pausa para revisión. Revísalo y actívalo en el escritorio.",
+    "定时自动化任务，点击查看详情或直接启用。": "Automatización programada. Toca para ver detalles o activarla."
   },
   "rules": [
     [

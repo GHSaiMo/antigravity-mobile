@@ -353,6 +353,7 @@ public struct PendingInteraction: Codable, Sendable, Identifiable, Hashable {
     public let stepIndex: Int
     public let title: String
     public let target: String?
+    public let toolArguments: String?
     public let action: String?
     public let description: String?
     public let permissionGrant: PermissionGrantDetails?
@@ -372,6 +373,7 @@ public struct PendingInteraction: Codable, Sendable, Identifiable, Hashable {
         stepIndex: Int,
         title: String,
         target: String? = nil,
+        toolArguments: String? = nil,
         action: String? = nil,
         description: String? = nil,
         permissionGrant: PermissionGrantDetails? = nil,
@@ -390,6 +392,7 @@ public struct PendingInteraction: Codable, Sendable, Identifiable, Hashable {
         self.stepIndex = stepIndex
         self.title = title
         self.target = target
+        self.toolArguments = toolArguments
         self.action = action
         self.description = description
         self.permissionGrant = permissionGrant
@@ -405,7 +408,7 @@ public struct PendingInteraction: Codable, Sendable, Identifiable, Hashable {
     }
     
     enum CodingKeys: String, CodingKey {
-        case type, trajectoryId, stepIndex, title, target, action, description, permissionGrant, workflowApproval, approvalPreview
+        case type, trajectoryId, stepIndex, title, target, toolArguments, action, description, permissionGrant, workflowApproval, approvalPreview
         case options, isMultiSelect, defaultOptionId, hasWriteIn, writeInLabel, writeInPlaceholder, questions
     }
     
@@ -416,6 +419,7 @@ public struct PendingInteraction: Codable, Sendable, Identifiable, Hashable {
         self.stepIndex = try container.decodeIfPresent(Int.self, forKey: .stepIndex) ?? 0
         self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
         self.target = try container.decodeIfPresent(String.self, forKey: .target)
+        self.toolArguments = try container.decodeIfPresent(String.self, forKey: .toolArguments)
         self.action = try container.decodeIfPresent(String.self, forKey: .action)
         self.description = try container.decodeIfPresent(String.self, forKey: .description)
         self.permissionGrant = try container.decodeIfPresent(PermissionGrantDetails.self, forKey: .permissionGrant)

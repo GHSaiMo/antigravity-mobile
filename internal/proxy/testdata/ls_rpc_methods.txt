@@ -1,5 +1,5 @@
 # language_server RPC baseline
-# generated: 2026-12-15 ide_version: 2.41.1 count: 415
+# generated: 2026-12-18 ide_version: 2.42.0 count: 426
 AcknowledgeCascadeCodeEdit
 AcknowledgeCodeActionStep
 AddEnvironmentToProject
@@ -67,8 +67,10 @@ DetectExternalAgentMigrations
 DisableAgent
 DiscardFileChanges
 DisconnectMcpOAuth
+DisconnectRemoteControlSession
 DisconnectRemotePlugin
 DismissMarketplacePluginUpdates
+DismissNuxEvent
 DownloadBuildWithGooglePlugin
 DumpFlightRecorder
 DumpPprof
@@ -180,6 +182,7 @@ GetSidecars
 GetSlashCommands
 GetStandaloneDir
 GetStatus
+GetSuggestedUserInput
 GetTokenBase
 GetTrajectoryFileDiffs
 GetTrajectoryTurns
@@ -275,8 +278,10 @@ ManageAgentMembership
 ManageConversationSidecar
 ManageSidecar
 MergeAgentRemoteTopics
+MintRemoteControlPairingSecret
 OpenRiftWorkspace
 OpenUrl
+PauseRemoteControl
 PreviewAgentRemoteTopicRoute
 ProjectUpdatesStream
 ProvideCompletionFeedback
@@ -310,12 +315,14 @@ ResolveAgentTopicMergeSuggestion
 ResolveCommandPlugin
 ResolveContextUri
 ResolveFolder
+ResolveRemoteControlPairing
 ResolveSidecarConfig
 ResolveWorkspaceUrlPreview
 Restart
 RetrieveUserQuotaSummary
 RevertToCascadeStep
 RevokePluginPermissionGrant
+RotateRemoteControlHostIdentity
 RunCommand
 RunTrigger
 SaveMediaAsArtifact
@@ -378,8 +385,11 @@ StreamSearchCode
 StreamTerminalOutput
 StreamTerminalShellCommand
 SubmitLoginAuthCode
+SubscribeRemoteControlPendingPairings
+SubscribeRemoteControlSessions
 SubscribeToAgentBrowserRequests
 SubscribeToMcpServerStates
+SubscribeToNuxes
 SubscribeToPlugins
 SubscribeToRemoteControlLocations
 SubscribeToSidecars
@@ -387,6 +397,7 @@ SwitchLoginToAuthCode
 SyncAgentEnvironment
 ToggleMcpServer
 UnmergeAgentRemoteTopic
+UnpairRemoteControlDevice
 UpdateAgent
 UpdateAgentBrowserSubscription
 UpdateAgentConfig

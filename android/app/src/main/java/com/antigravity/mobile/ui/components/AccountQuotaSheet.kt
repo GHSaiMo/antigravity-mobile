@@ -148,7 +148,12 @@ fun AccountQuotaSheet(
     LaunchedEffect(selectedTab) {
         if (selectedTab == 0) {
             currentOnLazyRefresh()
-            return@LaunchedEffect
+            while (true) {
+                kotlinx.coroutines.delay(5_000L)
+                if (lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    currentOnLazyRefresh()
+                }
+            }
         }
         if (selectedTab != 1) return@LaunchedEffect
         currentOnLoadTokenHistory(false)

@@ -837,10 +837,11 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	htmlStr = reDesktopFontStylesheet.ReplaceAllString(htmlStr, "")
 
 	// 6. Cache-busting + language-keyed query parameters on static assets
-	htmlStr = strings.ReplaceAll(htmlStr, `src="/main.js"`, fmt.Sprintf(`src="/main.js?v=%s&lang=%s"`, desktopAssetVersion, lang))
-	htmlStr = strings.ReplaceAll(htmlStr, `src="/prism_bundle.js"`, fmt.Sprintf(`src="/prism_bundle.js?v=%s"`, desktopAssetVersion))
-	htmlStr = strings.ReplaceAll(htmlStr, `href="/jetbox.css"`, fmt.Sprintf(`href="/jetbox.css?v=%s"`, desktopAssetVersion))
-	htmlStr = strings.ReplaceAll(htmlStr, `href="/compiled_tailwind.css"`, fmt.Sprintf(`href="/compiled_tailwind.css?v=%s"`, desktopAssetVersion))
+	//    (matches both bare paths in <=2.41 and hashed ?v=<hash> paths introduced in 2.42.0)
+	htmlStr = reDesktopMainJSSrc.ReplaceAllLiteralString(htmlStr, fmt.Sprintf(`src="/main.js?v=%s&lang=%s"`, desktopAssetVersion, lang))
+	htmlStr = reDesktopPrismJSSrc.ReplaceAllLiteralString(htmlStr, fmt.Sprintf(`src="/prism_bundle.js?v=%s"`, desktopAssetVersion))
+	htmlStr = reDesktopJetboxCSSHref.ReplaceAllLiteralString(htmlStr, fmt.Sprintf(`href="/jetbox.css?v=%s"`, desktopAssetVersion))
+	htmlStr = reDesktopTailwindCSSRef.ReplaceAllLiteralString(htmlStr, fmt.Sprintf(`href="/compiled_tailwind.css?v=%s"`, desktopAssetVersion))
 
 	// 7. Icons, metadata, system font fallback, E2EE transport shim, bootstrap, telemetry/font blocker,
 	//    ancestor-safe text interceptor, lang switcher, zh-only legacy theme migration, rpc-mux, and immutable external bundle

@@ -257,14 +257,23 @@ extension McpSkillsSheet {
 
                         HStack(spacing: 6) {
                             if plugin.installed {
-                                Text(plugin.enabled ? String(localized: "已启用") : String(localized: "已停用"))
+                                let badgeTitle: String = {
+                                    if plugin.blockedByOrgPolicy { return String(localized: "组织禁用") }
+                                    if plugin.needsReview { return String(localized: "待审核") }
+                                    return plugin.enabled ? String(localized: "已启用") : String(localized: "已停用")
+                                }()
+                                let badgeColor: Color = {
+                                    if plugin.blockedByOrgPolicy || plugin.needsReview { return .orange }
+                                    return plugin.enabled ? .green : .secondary
+                                }()
+                                Text(badgeTitle)
                                     .font(.system(size: 10.5, weight: .medium))
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
-                                    .foregroundColor(plugin.enabled ? .green : .secondary)
+                                    .foregroundColor(badgeColor)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 1.5)
-                                    .background((plugin.enabled ? Color.green : Color.secondary).opacity(0.12))
+                                    .background(badgeColor.opacity(0.12))
                                     .clipShape(Capsule())
                             }
 

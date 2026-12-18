@@ -896,6 +896,7 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 
 	envCSRF := upstreamCSRFTokenOverride()
 	cliMissingCSRF := false
+	desktopMissingCSRF := false
 	daemonPIDs := make(map[int]struct{}, len(daemonCands))
 	for _, dc := range daemonCands {
 		if dc.PID > 0 && strings.TrimSpace(dc.CSRFToken) != "" {
@@ -980,6 +981,10 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 					observedMissingCSRFPIDs = append(observedMissingCSRFPIDs, cand.PID)
 				}
 			}
+		} else if !cand.IsCLI && cand.CSRFToken == "" && envCSRF == "" && cand.Priority > 0 && cand.PID > 0 {
+			if _, isDaemon := daemonPIDs[cand.PID]; !isDaemon {
+				desktopMissingCSRF = true
+			}
 		}
 	}
 
@@ -997,6 +1002,14 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 		reason = ReasonCLIMissingCSRF
 	case matchedScopedCandidates > 0 || (scope != ScopeCLIOnly && procRes.AppRunning):
 		reason = ReasonLSNotReady
+	}
+	if desktopMissingCSRF && reason == ReasonLSNotReady {
+		i.mu.RLock()
+		alreadyLogged := i.lastLoggedReason == ReasonLSNotReady
+		i.mu.RUnlock()
+		if !alreadyLogged {
+			slog.Warn("[Inspector] ⚠️  检测到 Antigravity 2.42+ Desktop language_server 已监听本地端口，但未找到对应的 daemon/hub_*.json 且命令行不再携带 --csrf_token（Token 已迁至进程环境变量）；请确认 ~/.gemini/antigravity/daemon 目录可读或通过 MGY_ANTIGRAVITY_DATA_DIR 指定实际数据目录")
+		}
 	}
 	i.markUnhealthyWithReason(reason)
 	i.recordFailedScan()
@@ -1136,12 +1149,13 @@ func (i *Inspector) verifyPortWithScheme(port int, csrfToken, scheme string) boo
 }
 
 type daemonDiscoveryInfo struct {
-	PID       int    `json:"pid"`
-	HTTPSPort int    `json:"httpsPort"`
-	HTTPPort  int    `json:"httpPort"`
-	LSPPort   int    `json:"lspPort"`
-	LSVersion string `json:"lsVersion"`
-	CSRFToken string `json:"csrfToken"`
+	PID           int    `json:"pid"`
+	HTTPSPort     int    `json:"httpsPort"`
+	HTTPPort      int    `json:"httpPort"`
+	LSPPort       int    `json:"lspPort"`
+	LSVersion     string `json:"lsVersion"`
+	CSRFToken     string `json:"csrfToken"`
+	SubclientType string `json:"subclientType,omitempty"`
 }
 
 var daemonDirOverride string

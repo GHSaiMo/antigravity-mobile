@@ -3341,5 +3341,13 @@
   "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": "Quản lý giới hạn xem trước/tải xuống/tải lên tệp đính kèm và chính sách bộ nhớ đệm cục bộ.",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）：%3$s": "Đang kết nối qua Relay: tối đa %1$d MB mỗi tệp (tối đa %2$d MB qua LAN): %3$s",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）": "Đang kết nối qua Relay: tối đa %1$d MB mỗi tệp (tối đa %2$d MB qua LAN)",
-  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Đang kết nối qua Relay: tối đa %1$d MB mỗi tệp (tối đa %2$d MB qua LAN)."
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Đang kết nối qua Relay: tối đa %1$d MB mỗi tệp (tối đa %2$d MB qua LAN).",
+  "查看工具参数": "Xem tham số công cụ",
+  "待审核": "Cần xem xét",
+  "定时自动化": "Tự động hóa theo lịch",
+  "查看详情": "Xem chi tiết",
+  "立即启用": "Bật ngay",
+  "启用中...": "Đang bật...",
+  "插件已暂停待审核，请在桌面端确认并启用。": "Plugin đang tạm dừng để xem xét. Hãy kiểm tra và bật trên máy tính.",
+  "定时自动化任务，点击查看详情或直接启用。": "Tác vụ tự động theo lịch. Chạm để xem chi tiết hoặc bật ngay."
 }

@@ -49,6 +49,8 @@ public enum MarkdownPlainText {
                 parts.append(String(localized: "[交互组件: \(filename)]"))
             case .pluginCard(_, let catalogId):
                 parts.append(String(localized: "[推荐插件: \(catalogId)]"))
+            case .automationCard(_, let sidecarId):
+                parts.append("[\(String(localized: "定时自动化")): \(sidecarId)]")
             case .carousel(_, let slides):
                 let slideTexts = slides.map { convert($0.content) }
                 parts.append(slideTexts.joined(separator: "\n\n"))

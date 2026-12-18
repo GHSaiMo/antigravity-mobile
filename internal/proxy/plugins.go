@@ -19,9 +19,12 @@ type PluginItem struct {
 	Name               string   `json:"name"`
 	Description        string   `json:"description,omitempty"`
 	Version            string   `json:"version,omitempty"`
-	Enabled            bool     `json:"enabled"`
-	Installed          bool     `json:"installed"`
-	BlockedByOrgPolicy bool     `json:"blockedByOrgPolicy,omitempty"`
+	Enabled                bool     `json:"enabled"`
+	Installed              bool     `json:"installed"`
+	NeedsReview            bool     `json:"needsReview,omitempty"`
+	HasHooks               bool     `json:"hasHooks,omitempty"`
+	HooksJSON              string   `json:"hooksJson,omitempty"`
+	BlockedByOrgPolicy     bool     `json:"blockedByOrgPolicy,omitempty"`
 	Kind               string   `json:"kind,omitempty"`
 	Icon               string   `json:"icon,omitempty"`
 	AuthStatus         string   `json:"authStatus,omitempty"`
@@ -268,6 +271,10 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 				IsGlobal      bool   `json:"isGlobal"`
 				IsBuiltin     bool   `json:"isBuiltin"`
 				Kind          string `json:"kind"`
+				HooksJSON     string `json:"hooksJson"`
+				UserConfig    *struct {
+					DisabledForReview bool `json:"disabledForReview"`
+				} `json:"userConfig"`
 				InstalledFrom *struct {
 					ID        string   `json:"id"`
 					BundleIDs []string `json:"bundleIds"`
@@ -364,6 +371,13 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 
+				needsReview := pl.Disabled && pl.UserConfig != nil && pl.UserConfig.DisabledForReview
+				hooksJSON := strings.TrimSpace(pl.HooksJSON)
+				hasHooks := hooksJSON != "" && hooksJSON != "{}" && hooksJSON != "null"
+				if len(hooksJSON) > 16*1024 {
+					hooksJSON = hooksJSON[:16*1024] + "…"
+				}
+
 				catalogID := strings.TrimSpace(pl.CatalogID)
 				if catalogID == "" && pl.InstalledFrom != nil {
 					catalogID = strings.TrimSpace(pl.InstalledFrom.ID)
@@ -383,6 +397,9 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 					Version:            pl.Version,
 					Enabled:            enabled,
 					Installed:          true,
+					NeedsReview:        needsReview,
+					HasHooks:           hasHooks,
+					HooksJSON:          hooksJSON,
 					BlockedByOrgPolicy: blockedByOrg,
 					Kind:               kind,
 				})

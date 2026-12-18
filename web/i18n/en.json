@@ -3269,7 +3269,15 @@
     "添加白名单失败": "Failed to add to allowlist",
     "发送终端输入失败": "Failed to send terminal input",
     "单文件上传上限": "Single-File Upload Limit",
-    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Controls attachment inline preview, download, and upload size limits; syncs live to your local gateway (64 MB relay hard cap)."
+    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Controls attachment inline preview, download, and upload size limits; syncs live to your local gateway (64 MB relay hard cap).",
+    "查看工具参数": "Show tool arguments",
+    "待审核": "Needs review",
+    "定时自动化": "Scheduled automation",
+    "查看详情": "View details",
+    "立即启用": "Enable",
+    "启用中...": "Enabling...",
+    "插件已暂停待审核，请在桌面端确认并启用。": "Plugin is paused for review. Review and enable it on desktop.",
+    "定时自动化任务，点击查看详情或直接启用。": "Scheduled automation. Tap to view details or enable."
   },
   "rules": [
     [

@@ -1046,8 +1046,17 @@ function initModelSettings() {
 
 // Web 端长按 / 右键全模型二级菜单（蓝色 Gemini / 橙色 Claude / 石墨钛灰 Orchestrator；二级菜单 Low -> Medium -> High -> Extra，默认 Medium）
 let webPickerState = null;
+let _webModelPickerQuotaTimer = null;
+
+function stopWebModelPickerQuotaTimer() {
+  if (_webModelPickerQuotaTimer) {
+    clearInterval(_webModelPickerQuotaTimer);
+    _webModelPickerQuotaTimer = null;
+  }
+}
 
 function dismissWebModelPicker() {
+  stopWebModelPickerQuotaTimer();
   const overlay = document.getElementById("model-picker-overlay");
   if (overlay) {
     overlay.classList.add("hidden");
@@ -1186,6 +1195,22 @@ function openWebModelPicker(anchorEl) {
   webPickerState = { rows, anchor, hoveredIdx };
   renderWebModelPicker();
   overlay.classList.remove("hidden");
+  stopWebModelPickerQuotaTimer();
+  if (typeof fetchCockpitQuotas === "function") {
+    Promise.resolve(fetchCockpitQuotas(false)).then(() => {
+      if (webPickerState) renderWebModelPicker();
+    }).catch(() => {});
+    _webModelPickerQuotaTimer = setInterval(() => {
+      if (!webPickerState) {
+        stopWebModelPickerQuotaTimer();
+        return;
+      }
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      Promise.resolve(fetchCockpitQuotas(false)).then(() => {
+        if (webPickerState) renderWebModelPicker();
+      }).catch(() => {});
+    }, 5000);
+  }
 }
 
 function renderWebModelPicker() {

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.Report
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,6 +42,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.antigravity.mobile.data.model.AutomationEventItem
+import com.antigravity.mobile.data.model.AutomationSidecarItem
+import com.antigravity.mobile.data.model.AutomationsResponse
 import com.antigravity.mobile.data.model.CascadePluginItem
 import com.antigravity.mobile.data.model.CascadePluginsResponse
 import com.antigravity.mobile.data.model.OAuthStartResponse
@@ -61,6 +65,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import com.antigravity.mobile.data.service.FileIconResolver
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -953,6 +958,7 @@ internal sealed interface PluginCardAuthTarget {
 internal sealed interface PluginCardResolvedState {
     data object NotInstalled : PluginCardResolvedState
     data class InstalledReady(val displayName: String?) : PluginCardResolvedState
+    data class InstalledNeedsReview(val displayName: String?) : PluginCardResolvedState
     data class InstalledDisabled(val displayName: String?, val blockedByOrg: Boolean) : PluginCardResolvedState
     data class InstalledNeedsAuth(
         val displayName: String?,
@@ -1047,6 +1053,9 @@ internal object PluginCardCatalogCache {
         val displayName = plugin.name.trim().takeIf { it.isNotEmpty() }
         if (plugin.blockedByOrgPolicy) {
             return PluginCardResolvedState.InstalledDisabled(displayName, blockedByOrg = true)
+        }
+        if (plugin.needsReview) {
+            return PluginCardResolvedState.InstalledNeedsReview(displayName)
         }
         if (!plugin.enabled) {
             return PluginCardResolvedState.InstalledDisabled(displayName, blockedByOrg = false)
@@ -1150,6 +1159,7 @@ internal fun PluginCardBlockView(
     val accentColor = when (val st = resolvedState) {
         is PluginCardResolvedState.NotInstalled -> colors.accentIndigo
         is PluginCardResolvedState.InstalledReady -> colors.accentGreen
+        is PluginCardResolvedState.InstalledNeedsReview -> colors.accentOrange
         is PluginCardResolvedState.InstalledNeedsAuth -> colors.accentOrange
         is PluginCardResolvedState.InstalledDisabled -> if (st.blockedByOrg) colors.accentOrange else colors.textSecondary
     }
@@ -1159,6 +1169,8 @@ internal fun PluginCardBlockView(
             "来自 Antigravity 插件市场。点击一键安装后将自动为您续接当前对话。".loc
         is PluginCardResolvedState.InstalledReady ->
             "插件已安装并就绪。".loc
+        is PluginCardResolvedState.InstalledNeedsReview ->
+            "插件已暂停待审核，请在桌面端确认并启用。".loc
         is PluginCardResolvedState.InstalledDisabled ->
             if (st.blockedByOrg) "该插件已被组织策略禁用。".loc
             else "插件已安装但已禁用，请前往插件管理启用。".loc
@@ -1211,6 +1223,22 @@ internal fun PluginCardBlockView(
                         Text(
                             text = "已安装".loc,
                             color = colors.accentGreen,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                is PluginCardResolvedState.InstalledNeedsReview -> {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.accentOrange.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "待审核".loc,
+                            color = colors.accentOrange,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -1361,6 +1389,279 @@ internal fun PluginCardBlockView(
                     refreshStatus(forceRefresh = true)
                 }
             }
+        )
+    }
+}
+
+internal object AutomationCardCatalogCache {
+    private const val TTL_MS = 15_000L
+
+    private data class Entry(
+        val baseUrl: String,
+        val fetchedAtMs: Long,
+        val response: AutomationsResponse
+    )
+
+    private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+    private var cached: Entry? = null
+    private var inFlightBaseUrl: String? = null
+    private var inFlight: Deferred<Result<AutomationsResponse>>? = null
+
+    suspend fun fetch(client: ApiClient, forceRefresh: Boolean = false): Result<AutomationsResponse> {
+        val baseKey = client.currentBaseUrl.orEmpty()
+        if (baseKey.isBlank()) {
+            return Result.failure(IllegalStateException("未配置网关地址".loc))
+        }
+        val now = System.currentTimeMillis()
+        val deferred: Deferred<Result<AutomationsResponse>> = mutex.withLock {
+            val cur = cached
+            if (!forceRefresh && cur != null && cur.baseUrl == baseKey && (now - cur.fetchedAtMs) < TTL_MS) {
+                return Result.success(cur.response)
+            }
+            val running = inFlight
+            if (!forceRefresh && running != null && running.isActive && inFlightBaseUrl == baseKey) {
+                running
+            } else {
+                val created = cacheScope.async { client.fetchAutomationsData() }
+                inFlightBaseUrl = baseKey
+                inFlight = created
+                created
+            }
+        }
+        val result = deferred.await()
+        mutex.withLock {
+            if (inFlight === deferred) {
+                inFlight = null
+                inFlightBaseUrl = null
+            }
+            result.onSuccess { resp ->
+                cached = Entry(baseKey, System.currentTimeMillis(), resp)
+            }
+        }
+        return result
+    }
+
+    fun invalidate() {
+        cached = null
+        inFlight = null
+        inFlightBaseUrl = null
+    }
+}
+
+@Composable
+internal fun AutomationCardBlockView(
+    sidecarId: String,
+    colors: AppColors,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptic = com.antigravity.mobile.ui.util.rememberHaptic()
+
+    var sidecar by remember(sidecarId) { mutableStateOf<AutomationSidecarItem?>(null) }
+    var allEvents by remember(sidecarId) { mutableStateOf<List<AutomationEventItem>>(emptyList()) }
+    var isEnabling by remember(sidecarId) { mutableStateOf(false) }
+    var errorMsg by remember(sidecarId) { mutableStateOf<String?>(null) }
+    var showDetailDialog by remember(sidecarId) { mutableStateOf(false) }
+
+    fun getPrefs(): PreferencesManager = PreferencesManager.shared(context.applicationContext)
+    fun getClient(): ApiClient = ApiClient.defaultInstance ?: ApiClient(context.applicationContext, getPrefs())
+
+    suspend fun refreshData(forceRefresh: Boolean) {
+        AutomationCardCatalogCache.fetch(getClient(), forceRefresh = forceRefresh).onSuccess { resp ->
+            allEvents = resp.events
+            val target = sidecarId.trim()
+            sidecar = resp.automations.firstOrNull { it.targetSidecarId == target || it.id == target || it.name == target }
+        }
+    }
+
+    LaunchedEffect(sidecarId) {
+        refreshData(forceRefresh = false)
+    }
+
+    val item = sidecar
+    val accentColor = when {
+        item == null -> colors.accentIndigo
+        item.status.equals("ERROR", ignoreCase = true) -> colors.accentOrange
+        item.isRunning -> colors.accentGreen
+        else -> colors.accentIndigo
+    }
+    val titleText = item?.name?.trim()?.takeIf { it.isNotEmpty() } ?: sidecarId
+    val subtitleText = errorMsg
+        ?: item?.description?.trim()?.takeIf { it.isNotEmpty() }
+        ?: item?.prompt?.trim()?.takeIf { it.isNotEmpty() }
+        ?: "定时自动化任务，点击查看详情或直接启用。".loc
+
+    DisableSelection {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(accentColor.copy(alpha = 0.08f))
+                .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Schedule,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = titleText,
+                        color = colors.textPrimary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (item != null && !item.isRunning) {
+                        Button(
+                            onClick = {
+                                if (isEnabling) return@Button
+                                haptic.medium()
+                                isEnabling = true
+                                errorMsg = null
+                                scope.launch {
+                                    val res = getClient().manageAutomation("start", item.targetSidecarId)
+                                    res.onSuccess {
+                                        AutomationCardCatalogCache.invalidate()
+                                        refreshData(forceRefresh = true)
+                                    }.onFailure { err ->
+                                        errorMsg = err.message
+                                    }
+                                    isEnabling = false
+                                }
+                            },
+                            enabled = !isEnabling,
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            if (isEnabling) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 1.6.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Text("立即启用".loc, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    } else if (item?.isRunning == true) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.accentGreen.copy(alpha = 0.14f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "已启用".loc,
+                                color = colors.accentGreen,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    if (item != null) {
+                        OutlinedButton(
+                            onClick = { showDetailDialog = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Text("查看详情".loc, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+
+            Text(
+                text = subtitleText,
+                color = if (errorMsg != null) Color(0xFFEF4444) else colors.textSecondary,
+                fontSize = 11.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (item != null) {
+                val cron = item.cronExpression?.trim().orEmpty()
+                val tz = item.timeZone?.trim().orEmpty()
+                val model = item.model?.trim().orEmpty()
+                if (cron.isNotEmpty() || tz.isNotEmpty() || model.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (cron.isNotEmpty()) {
+                            AutomationMetaChip(cron, colors, monospaced = true)
+                        }
+                        if (tz.isNotEmpty()) {
+                            AutomationMetaChip(tz, colors, monospaced = false)
+                        }
+                        if (model.isNotEmpty()) {
+                            AutomationMetaChip(model, colors, monospaced = false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDetailDialog && item != null) {
+        AutomationDetailDialog(
+            sidecar = item,
+            allEvents = allEvents,
+            apiClient = getClient(),
+            prefs = getPrefs(),
+            initialEditPrompt = false,
+            onRefresh = {
+                AutomationCardCatalogCache.invalidate()
+                refreshData(forceRefresh = true)
+            },
+            onDismiss = { showDetailDialog = false },
+            onSelectConversation = null
+        )
+    }
+}
+
+@Composable
+private fun AutomationMetaChip(
+    text: String,
+    colors: AppColors,
+    monospaced: Boolean
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(colors.surfaceVariant)
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = text,
+            color = colors.textSecondary,
+            fontSize = 10.5.sp,
+            fontFamily = if (monospaced) FontFamily.Monospace else FontFamily.Default,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

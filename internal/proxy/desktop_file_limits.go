@@ -28,7 +28,7 @@ var desktopFileLimitPatches = []desktopFileLimitPatch{
 	},
 	{
 		name: "error_blocked_msg",
-		re:   regexp.MustCompile(`if\(([a-zA-Z0-9_$]+)&&[a-zA-Z0-9_$]+\.size>([a-zA-Z0-9_$]+)\)return\{type:"error",error:(?:` + "`File exceeds the \\$\\{[a-zA-Z0-9_$]+/1048576\\}MB display limit \\(\\$\\{Math\\.ceil\\([a-zA-Z0-9_$]+\\.size/1048576\\)\\}MB\\), so it can't be opened or downloaded here\\.`" + `|"File exceeds the "\+String\([a-zA-Z0-9_$]+/1048576\)\+"MB display limit \("\+\s*String\(Math\.ceil\([a-zA-Z0-9_$]+\.size/1048576\)\)\+"MB\), so it can't be opened or downloaded here\.")\};`),
+		re:   regexp.MustCompile(`if\(([a-zA-Z0-9_$]+)&&[a-zA-Z0-9_$]+\.size>([a-zA-Z0-9_$]+)\)return\{type:"error",error:(?:` + "`File exceeds the \\$\\{[a-zA-Z0-9_$]+/1048576\\}MB display limit \\(\\$\\{Math\\.ceil\\([a-zA-Z0-9_$]+\\.size/1048576\\)\\}MB\\), so it can't be opened or downloaded here\\.`" + `|"File exceeds the "\+String\([a-zA-Z0-9_$]+/1048576\)\+"MB display limit \("\+\s*String\(Math\.ceil\([a-zA-Z0-9_$]+\.size/1048576\)\)\+"MB\), so it can't be opened or downloaded here\."|chrome\.i18n\.getMessage\("[^"]+",\[String\(Math\.ceil\([a-zA-Z0-9_$]+\.size/\s*1048576\)\),String\([a-zA-Z0-9_$]+/\s*1048576\)\]\))\};`),
 		repl: "if(${1}&&${1}.size>${2})return{type:\"error\",error:window.__mgyPreviewBlockedMsg?window.__mgyPreviewBlockedMsg(${1}.size,${2}):`File exceeds the $${Math.round(${2}/1048576)}MB preview limit ($${Math.ceil(${1}.size/1048576)}MB). Inline preview is disabled; use Direct Download below.`,mgyDownloadUri:a.toString(),mgyFileSize:${1}.size,mgyConvId:c?.conversationId};",
 	},
 	{
@@ -38,7 +38,7 @@ var desktopFileLimitPatches = []desktopFileLimitPatch{
 	},
 	{
 		name: "render_direct_download_btn",
-		re:   regexp.MustCompile(`(a\.type==="error"&&a\.error&&([a-zA-Z0-9_$]+)\.createElement\("p",\{className:" text-secondary-foreground mt-4 max-w-full px-16"\},\na\.error\))`),
+		re:   regexp.MustCompile(`(a\.type==="error"&&a\.error&&([a-zA-Z0-9_$]+)\.createElement\("p",\{className:" text-secondary-foreground mt-4 max-w-full px-16"\},\s*a\.error\))`),
 		repl: `${1},a.type==="error"&&a.mgyDownloadUri&&window.__mgyRenderDirectDownloadBtn&&window.__mgyRenderDirectDownloadBtn(${2},a.mgyDownloadUri,a.mgyConvId,a.mgyFileSize)`,
 	},
 	{

@@ -930,6 +930,9 @@ function resolvePluginCardState(catalogId, data) {
   if (matched.blockedByOrgPolicy) {
     return { kind: "installed_disabled", blockedByOrg: true, displayName };
   }
+  if (matched.needsReview) {
+    return { kind: "installed_needs_review", displayName, hasHooks: Boolean(matched.hasHooks) };
+  }
   if (matched.enabled === false) {
     return { kind: "installed_disabled", blockedByOrg: false, displayName };
   }
@@ -1029,6 +1032,15 @@ function applyPluginCardStateToElement(card, state) {
     badge.textContent = _mdT("已安装");
     setControl(badge);
     if (descEl) descEl.textContent = _mdT("插件已安装并就绪。");
+  } else if (state.kind === "installed_needs_review") {
+    card.classList.add("plugin-card-needs-auth");
+    const badge = document.createElement("span");
+    badge.className = "plugin-card-badge plugin-card-badge-warn";
+    badge.textContent = _mdT("待审核");
+    setControl(badge);
+    if (descEl) {
+      descEl.textContent = _mdT("插件已暂停待审核，请在桌面端确认并启用。");
+    }
   } else if (state.kind === "installed_disabled") {
     card.classList.add(state.blockedByOrg ? "plugin-card-blocked" : "plugin-card-disabled");
     const badge = document.createElement("span");
@@ -1127,6 +1139,103 @@ function scheduleHydratePluginCards() {
   }
 }
 
+const _automationCardCache = {
+  data: null,
+  fetchedAt: 0,
+  ttlMs: 15000,
+  inFlight: null,
+  hydrateScheduled: false,
+};
+
+async function fetchAutomationCardCatalog(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && _automationCardCache.data && (now - _automationCardCache.fetchedAt) < _automationCardCache.ttlMs) {
+    return _automationCardCache.data;
+  }
+  if (!forceRefresh && _automationCardCache.inFlight) {
+    return _automationCardCache.inFlight;
+  }
+  const req = fetch("/gateway/automations")
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const json = await res.json().catch(() => null);
+      const list = Array.isArray(json?.schedules) ? json.schedules : (Array.isArray(json?.automations) ? json.automations : null);
+      if (list) {
+        _automationCardCache.data = list;
+        _automationCardCache.fetchedAt = Date.now();
+        return list;
+      }
+      return null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (_automationCardCache.inFlight === req) {
+        _automationCardCache.inFlight = null;
+      }
+    });
+  _automationCardCache.inFlight = req;
+  return req;
+}
+
+function applyAutomationCardStateToElement(card, schedule) {
+  if (!card) return;
+  const sidecarId = card.dataset.sidecarId || "";
+  card.classList.remove("automation-card-active", "automation-card-paused");
+  const titleEl = card.querySelector(".automation-card-title");
+  const actionsEl = card.querySelector(".automation-card-actions");
+  const metaEl = card.querySelector(".automation-card-meta");
+  const descEl = card.querySelector(".automation-card-desc");
+
+  if (!schedule) {
+    if (titleEl) titleEl.textContent = `⏱ ${sidecarId || _mdT("定时自动化")}`;
+    return;
+  }
+
+  const isRunning = Boolean(schedule.enabled || /^(running|ready)$/i.test(schedule.status || ""));
+  card.classList.add(isRunning ? "automation-card-active" : "automation-card-paused");
+  if (titleEl) {
+    titleEl.textContent = `⏱ ${schedule.name || sidecarId || _mdT("定时自动化")}`;
+  }
+  if (actionsEl) {
+    const parts = [];
+    if (!isRunning) {
+      parts.push(`<button class="automation-card-enable-btn" type="button" data-action="enable-automation-card" data-sidecar-id="${escapeHtml(schedule.id || sidecarId)}">${escapeHtml(_mdT("立即启用"))}</button>`);
+    } else {
+      parts.push(`<span class="plugin-card-badge plugin-card-badge-ready">${escapeHtml(_mdT("已启用"))}</span>`);
+    }
+    parts.push(`<button class="automation-card-detail-btn" type="button" data-action="open-automation-card" data-sidecar-id="${escapeHtml(schedule.id || sidecarId)}">${escapeHtml(_mdT("查看详情"))}</button>`);
+    actionsEl.innerHTML = parts.join("");
+  }
+  if (metaEl) {
+    const chips = [];
+    if (schedule.cronExpression) chips.push(`<span class="automation-card-chip" dir="ltr">${escapeHtml(schedule.cronExpression)}</span>`);
+    if (schedule.timeZone) chips.push(`<span class="automation-card-chip" dir="ltr">${escapeHtml(schedule.timeZone)}</span>`);
+    if (schedule.model) chips.push(`<span class="automation-card-chip" dir="ltr">${escapeHtml(schedule.model)}</span>`);
+    metaEl.innerHTML = chips.join("");
+  }
+  if (descEl) {
+    const summary = String(schedule.description || schedule.prompt || "").replace(/\s+/g, " ").trim();
+    descEl.textContent = summary ? summary.slice(0, 140) : _mdT("定时自动化任务，点击查看详情或直接启用。");
+  }
+}
+
+function scheduleHydrateAutomationCards() {
+  if (typeof document === "undefined" || typeof document.querySelectorAll !== "function" || typeof fetch !== "function") return;
+  if (_automationCardCache.hydrateScheduled) return;
+  _automationCardCache.hydrateScheduled = true;
+  const run = () => {
+    _automationCardCache.hydrateScheduled = false;
+    if (typeof window !== "undefined" && typeof window.hydrateAutomationCards === "function") {
+      window.hydrateAutomationCards(false);
+    }
+  };
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(run);
+  } else {
+    setTimeout(run, 16);
+  }
+}
+
 if (typeof window !== "undefined") {
   window.invalidatePluginCardCache = function() {
     _pluginCardCache.data = null;
@@ -1144,6 +1253,60 @@ if (typeof window !== "undefined") {
       const state = resolvePluginCardState(pluginId, data);
       applyPluginCardStateToElement(card, state);
     });
+  };
+
+  window.invalidateAutomationCardCache = function() {
+    _automationCardCache.data = null;
+    _automationCardCache.fetchedAt = 0;
+  };
+
+  window.hydrateAutomationCards = async function(forceRefresh = false) {
+    if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+    const cards = Array.from(document.querySelectorAll(".automation-card-view"));
+    if (cards.length === 0) return;
+    const list = await fetchAutomationCardCatalog(forceRefresh);
+    if (!Array.isArray(list)) return;
+    cards.forEach((card) => {
+      const sid = String(card.dataset.sidecarId || "").trim();
+      const matched = list.find((s) => String(s?.id || "").trim() === sid || String(s?.name || "").trim() === sid);
+      applyAutomationCardStateToElement(card, matched || null);
+    });
+  };
+
+  window.enableAutomationFromCard = async function(btn) {
+    if (!btn || btn.disabled) return;
+    const sidecarId = String(btn.dataset.sidecarId || btn.closest(".automation-card-view")?.dataset.sidecarId || "").trim();
+    if (!sidecarId) return;
+    btn.disabled = true;
+    const origText = btn.textContent;
+    btn.textContent = _mdT("启用中...");
+    try {
+      const res = await fetch("/gateway/automations/manage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sidecarId, action: "start" }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || d.message || `HTTP ${res.status}`);
+      }
+      window.invalidateAutomationCardCache();
+      await window.hydrateAutomationCards(true);
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = origText;
+      if (typeof showToast === "function") {
+        showToast(err?.message || String(err), 3000);
+      }
+    }
+  };
+
+  window.openAutomationFromCard = function(sidecarId) {
+    if (typeof window.Phase3Manager?.openAutomationDetail === "function") {
+      window.Phase3Manager.openAutomationDetail(sidecarId);
+    } else if (typeof window.Phase3Manager?.openToolsBoard === "function") {
+      window.Phase3Manager.openToolsBoard("automations");
+    }
   };
 
   window.authPluginFromCard = async function(btn) {

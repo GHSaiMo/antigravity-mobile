@@ -3341,5 +3341,13 @@
   "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": "Verwalte Größenlimits für Vorschau, Download und Upload sowie lokale Cache-Richtlinien.",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）：%3$s": "Über Relay verbunden: max. %1$d MB pro Datei (bis zu %2$d MB über LAN): %3$s",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）": "Über Relay verbunden: max. %1$d MB pro Datei (bis zu %2$d MB über LAN)",
-  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Über Relay verbunden: max. %1$d MB pro Datei (bis zu %2$d MB über LAN)."
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Über Relay verbunden: max. %1$d MB pro Datei (bis zu %2$d MB über LAN).",
+  "查看工具参数": "Tool-Argumente anzeigen",
+  "待审核": "Überprüfung erforderlich",
+  "定时自动化": "Geplante Automatisierung",
+  "查看详情": "Details anzeigen",
+  "立即启用": "Aktivieren",
+  "启用中...": "Wird aktiviert...",
+  "插件已暂停待审核，请在桌面端确认并启用。": "Das Plugin ist zur Überprüfung pausiert. Prüfe und aktiviere es auf dem Desktop.",
+  "定时自动化任务，点击查看详情或直接启用。": "Geplante Automatisierung. Tippen zum Anzeigen oder Aktivieren."
 }

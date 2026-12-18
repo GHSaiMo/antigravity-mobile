@@ -843,6 +843,28 @@ function switchQuotaSheetTab(targetTab) {
   }
 }
 
+let _quotaSheetPollTimer = null;
+
+function stopQuotaSheetPollTimer() {
+  if (_quotaSheetPollTimer) {
+    clearInterval(_quotaSheetPollTimer);
+    _quotaSheetPollTimer = null;
+  }
+}
+
+function startQuotaSheetPollTimer() {
+  stopQuotaSheetPollTimer();
+  _quotaSheetPollTimer = setInterval(() => {
+    const sheet = document.getElementById("sheet-quota");
+    if (!sheet || sheet.classList.contains("hidden")) {
+      stopQuotaSheetPollTimer();
+      return;
+    }
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    fetchCockpitQuotas(false);
+  }, 5000);
+}
+
 function openQuotaSheet(initialTab) {
   const sheet = document.getElementById("sheet-quota");
   if (sheet) {
@@ -857,6 +879,7 @@ function openQuotaSheet(initialTab) {
       renderQuotaSheet(currentCockpitQuotas);
     }
     fetchCockpitQuotas(false);
+    startQuotaSheetPollTimer();
     if (effectiveTab === "realtime") {
       triggerLazyBackupRefresh();
     }
@@ -867,6 +890,7 @@ function openQuotaSheet(initialTab) {
 }
 
 function closeQuotaSheet() {
+  stopQuotaSheetPollTimer();
   const sheet = document.getElementById("sheet-quota");
   if (sheet) {
     sheet.classList.add("hidden");

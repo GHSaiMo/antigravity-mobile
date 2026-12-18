@@ -172,7 +172,7 @@ nonisolated enum BigBangTokenizer {
                 case .frontmatter(_, let raw, _):
                     let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !clean.isEmpty { rawBlocks.append(RawBlock(text: clean, isCode: true, isHeading: false)) }
-                case .divider, .image, .agentEmbed, .pluginCard:
+                case .divider, .image, .agentEmbed, .pluginCard, .automationCard:
                     break
                 case .carousel(_, let slides):
                     for slide in slides {

@@ -405,6 +405,17 @@ fun MarkdownContentView(
                     }
                 }
 
+                is MarkdownBlock.AutomationCard -> {
+                    if (isExport) {
+                        ShareExportPlaceholder("${"定时自动化".loc}：${block.sidecarId}")
+                    } else {
+                        AutomationCardBlockView(
+                            sidecarId = block.sidecarId,
+                            colors = colors
+                        )
+                    }
+                }
+
                 is MarkdownBlock.Carousel -> {
                     if (isExport) {
                         ShareExportPlaceholder("图片轮播（%d 张），请在 App 中查看".loc(block.slides.size))

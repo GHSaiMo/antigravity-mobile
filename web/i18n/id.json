@@ -3269,7 +3269,15 @@
     "添加白名单失败": "Gagal menambahkan ke daftar izin",
     "发送终端输入失败": "Gagal mengirim input terminal",
     "单文件上传上限": "Batas Unggahan per File",
-    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Mengatur batas ukuran pratinjau, unduhan, dan unggahan lampiran; disinkronkan langsung ke gateway lokal (batas keras Relay 64 MB)."
+    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Mengatur batas ukuran pratinjau, unduhan, dan unggahan lampiran; disinkronkan langsung ke gateway lokal (batas keras Relay 64 MB).",
+    "查看工具参数": "Tampilkan argumen alat",
+    "待审核": "Perlu ditinjau",
+    "定时自动化": "Otomatisasi terjadwal",
+    "查看详情": "Lihat detail",
+    "立即启用": "Aktifkan",
+    "启用中...": "Mengaktifkan...",
+    "插件已暂停待审核，请在桌面端确认并启用。": "Plugin dijeda untuk ditinjau. Tinjau dan aktifkan di desktop.",
+    "定时自动化任务，点击查看详情或直接启用。": "Otomatisasi terjadwal. Ketuk untuk melihat detail atau mengaktifkan."
   },
   "rules": [
     [

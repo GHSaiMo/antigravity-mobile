@@ -62,6 +62,7 @@ object MarkdownPlainText {
                 is MarkdownBlock.Image -> block.alt.takeIf { it.isNotBlank() }
                 is MarkdownBlock.AgentEmbed -> "[交互组件: %s]".loc(block.src.substringAfterLast('/'))
                 is MarkdownBlock.PluginCard -> "[推荐插件: %s]".loc(block.pluginId)
+                is MarkdownBlock.AutomationCard -> "[${"定时自动化".loc}: ${block.sidecarId}]"
                 is MarkdownBlock.Carousel -> block.slides.joinToString("\n\n") { convert(it.content) }
             }
         }

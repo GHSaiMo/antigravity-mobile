@@ -3341,5 +3341,13 @@
   "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": "Ek önizleme/indirme/yükleme boyut sınırlarını ve yerel önbellek politikasını yönetin.",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）：%3$s": "Relay ile bağlı: dosya başına en fazla %1$d MB (LAN üzerinden %2$d MB'a kadar): %3$s",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）": "Relay ile bağlı: dosya başına en fazla %1$d MB (LAN üzerinden %2$d MB'a kadar)",
-  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Relay ile bağlı: dosya başına en fazla %1$d MB (LAN üzerinden %2$d MB'a kadar)."
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Relay ile bağlı: dosya başına en fazla %1$d MB (LAN üzerinden %2$d MB'a kadar).",
+  "查看工具参数": "Araç argümanlarını göster",
+  "待审核": "İnceleme gerekiyor",
+  "定时自动化": "Zamanlanmış otomasyon",
+  "查看详情": "Ayrıntıları gör",
+  "立即启用": "Etkinleştir",
+  "启用中...": "Etkinleştiriliyor...",
+  "插件已暂停待审核，请在桌面端确认并启用。": "Eklenti inceleme için duraklatıldı. Masaüstünde inceleyip etkinleştirin.",
+  "定时自动化任务，点击查看详情或直接启用。": "Zamanlanmış otomasyon. Ayrıntıları görmek veya etkinleştirmek için dokunun."
 }

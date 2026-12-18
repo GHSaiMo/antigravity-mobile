@@ -364,6 +364,14 @@ public enum MarkdownParser {
                 i += 1
                 continue
             }
+
+            // Standalone automation card line: <automation-card sidecar-id="..."></automation-card>
+            if let sidecarId = parseStandaloneAutomationCard(trimmed) {
+                blocks.append(.automationCard(id: "block-\(blockIdx)", sidecarId: sidecarId))
+                blockIdx += 1
+                i += 1
+                continue
+            }
             
             // Blockquote & GitHub Alert (> [!NOTE], > [!TIP], > ...)
             if trimmed.hasPrefix(">") {
@@ -447,7 +455,7 @@ public enum MarkdownParser {
                     i += 1
                     continue
                 }
-                if nTrimmed.isEmpty || nTrimmed.hasPrefix(">") || nTrimmed.hasPrefix("```") || nTrimmed.hasPrefix("~~~") || nTrimmed.hasPrefix("$$") || nTrimmed.hasPrefix(#"\["#) || LaTeXDocumentConverter.matchTopLevelMathEnvOpen(nTrimmed) != nil || nTrimmed.hasPrefix("#") || nTrimmed == "---" || nTrimmed == "***" || nTrimmed == "___" || (nTrimmed.hasPrefix("|") && nTrimmed.hasSuffix("|")) || (nTrimmed.contains("|") && (i + 1 < lines.count) && isTableSeparatorLine(lines[i + 1])) || isBulletListItem(nTrimmed) || parseOrderedListItem(nTrimmed) != nil || parseStandaloneImage(nTrimmed) != nil || parseStandaloneAgentEmbed(nTrimmed) != nil || parseStandalonePluginCard(nTrimmed) != nil {
+                if nTrimmed.isEmpty || nTrimmed.hasPrefix(">") || nTrimmed.hasPrefix("```") || nTrimmed.hasPrefix("~~~") || nTrimmed.hasPrefix("$$") || nTrimmed.hasPrefix(#"\["#) || LaTeXDocumentConverter.matchTopLevelMathEnvOpen(nTrimmed) != nil || nTrimmed.hasPrefix("#") || nTrimmed == "---" || nTrimmed == "***" || nTrimmed == "___" || (nTrimmed.hasPrefix("|") && nTrimmed.hasSuffix("|")) || (nTrimmed.contains("|") && (i + 1 < lines.count) && isTableSeparatorLine(lines[i + 1])) || isBulletListItem(nTrimmed) || parseOrderedListItem(nTrimmed) != nil || parseStandaloneImage(nTrimmed) != nil || parseStandaloneAgentEmbed(nTrimmed) != nil || parseStandalonePluginCard(nTrimmed) != nil || parseStandaloneAutomationCard(nTrimmed) != nil {
                     break
                 }
                 paraLines.append(nextLine)
@@ -610,6 +618,54 @@ public enum MarkdownParser {
             return nil
         }
         return card.catalogId
+    }
+
+    // MARK: - Automation Card syntax (<automation-card sidecar-id="..."></automation-card>)
+
+    private static let automationCardRegex = try? NSRegularExpression(
+        pattern: #"<automation-card\b[^>]*?\bsidecar-id=["']([^"']+)["'][^>]*>(?:\s*<\/automation-card>)?"#,
+        options: [.caseInsensitive]
+    )
+
+    static func findAutomationCards(in text: String) -> [(sidecarId: String, range: NSRange)] {
+        guard text.range(of: "automation-card", options: .caseInsensitive) != nil, let regex = automationCardRegex else { return [] }
+        let ns = text as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        let codeSpans = text.contains("`") ? codeSpanIndexSet(in: text) : IndexSet()
+        var results: [(sidecarId: String, range: NSRange)] = []
+
+        for match in regex.matches(in: text, range: full) {
+            let range = match.range
+            guard range.location != NSNotFound, range.length > 0 else { continue }
+            if !codeSpans.intersection(IndexSet(integersIn: range.location ..< (range.location + range.length))).isEmpty {
+                continue
+            }
+            if match.numberOfRanges > 1 {
+                let idRange = match.range(at: 1)
+                if idRange.location != NSNotFound {
+                    let sidecarId = ns.substring(with: idRange).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !sidecarId.isEmpty {
+                        results.append((sidecarId: sidecarId, range: range))
+                    }
+                }
+            }
+        }
+        return results
+    }
+
+    static func parseStandaloneAutomationCard(_ trimmed: String) -> String? {
+        let cards = findAutomationCards(in: trimmed)
+        guard cards.count == 1 else { return nil }
+        let card = cards[0]
+        let ns = trimmed as NSString
+        let before = ns.substring(to: card.range.location)
+        let afterStart = card.range.location + card.range.length
+        let after = afterStart < ns.length ? ns.substring(from: afterStart) : ""
+        guard before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              after.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        return card.sidecarId
     }
 
     // MARK: - Display Math Boundary Helpers
@@ -802,6 +858,7 @@ public enum MarkdownParser {
         case image(alt: String, url: String, range: NSRange)
         case agentEmbed(src: String, range: NSRange)
         case pluginCard(catalogId: String, range: NSRange)
+        case automationCard(sidecarId: String, range: NSRange)
         case mathBlock(latex: String, range: NSRange)
         
         var range: NSRange {
@@ -809,6 +866,7 @@ public enum MarkdownParser {
             case .image(_, _, let range): return range
             case .agentEmbed(_, let range): return range
             case .pluginCard(_, let range): return range
+            case .automationCard(_, let range): return range
             case .mathBlock(_, let range): return range
             }
         }
@@ -818,9 +876,10 @@ public enum MarkdownParser {
         let images = findImages(in: text)
         let embeds = findAgentEmbeds(in: text)
         let pluginCards = findPluginCards(in: text)
+        let automationCards = findAutomationCards(in: text)
         let multilineMath = findMultilineDisplayMath(in: text)
         
-        if images.isEmpty && embeds.isEmpty && pluginCards.isEmpty && multilineMath.isEmpty {
+        if images.isEmpty && embeds.isEmpty && pluginCards.isEmpty && automationCards.isEmpty && multilineMath.isEmpty {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return [] }
             let block = MarkdownBlock.paragraph(id: "block-\(blockIdx)", text: text)
@@ -837,6 +896,9 @@ public enum MarkdownParser {
         }
         for card in pluginCards {
             allItems.append(.pluginCard(catalogId: card.catalogId, range: card.range))
+        }
+        for card in automationCards {
+            allItems.append(.automationCard(sidecarId: card.sidecarId, range: card.range))
         }
         for math in multilineMath {
             allItems.append(.mathBlock(latex: math.latex, range: math.range))
@@ -876,6 +938,8 @@ public enum MarkdownParser {
                 blocks.append(.agentEmbed(id: "block-\(blockIdx)", src: src))
             case .pluginCard(let catalogId, _):
                 blocks.append(.pluginCard(id: "block-\(blockIdx)", catalogId: catalogId))
+            case .automationCard(let sidecarId, _):
+                blocks.append(.automationCard(id: "block-\(blockIdx)", sidecarId: sidecarId))
             case .mathBlock(let latex, _):
                 blocks.append(.mathBlock(id: "block-\(blockIdx)", latex: latex))
             }

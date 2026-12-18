@@ -324,6 +324,14 @@ public struct MarkdownContentView: View {
                 PluginCardBlockView(catalogId: catalogId, conversationId: currentCascadeId)
                     .background(ChatMediaMarker(id: block.id, source: catalogId))
             }
+
+        case .automationCard(_, let sidecarId):
+            if isShareExport {
+                shareExportPlaceholder("\(String(localized: "定时自动化"))：\(sidecarId)")
+            } else {
+                AutomationCardBlockView(sidecarId: sidecarId)
+                    .background(ChatMediaMarker(id: block.id, source: sidecarId))
+            }
             
         case .carousel(_, let slides):
             if isShareExport {
@@ -394,6 +402,7 @@ enum PluginCardAuthTarget: Equatable, Sendable {
 enum PluginCardResolvedState: Equatable, Sendable {
     case notInstalled
     case installedReady(displayName: String?)
+    case installedNeedsReview(displayName: String?)
     case installedDisabled(displayName: String?, blockedByOrg: Bool)
     case installedNeedsAuth(displayName: String?, action: PluginCardAuthTarget?, reason: String?)
 }
@@ -499,6 +508,9 @@ final class PluginCardCatalogCache {
         if plugin.blockedByOrgPolicy {
             return .installedDisabled(displayName: effectiveDisplayName, blockedByOrg: true)
         }
+        if plugin.needsReview {
+            return .installedNeedsReview(displayName: effectiveDisplayName)
+        }
         if !plugin.enabled {
             return .installedDisabled(displayName: effectiveDisplayName, blockedByOrg: false)
         }
@@ -590,6 +602,7 @@ private struct PluginCardBlockView: View {
         switch resolvedState {
         case .notInstalled: return .blue
         case .installedReady: return .green
+        case .installedNeedsReview: return .orange
         case .installedNeedsAuth: return .orange
         case .installedDisabled(_, let blockedByOrg): return blockedByOrg ? .orange : .secondary
         }
@@ -601,6 +614,8 @@ private struct PluginCardBlockView: View {
             return String(localized: "来自插件市场，安装后自动续聊恢复任务。")
         case .installedReady:
             return String(localized: "插件已安装并就绪。")
+        case .installedNeedsReview:
+            return String(localized: "插件已暂停待审核，请在桌面端确认并启用。")
         case .installedDisabled(_, let blockedByOrg):
             return blockedByOrg
                 ? String(localized: "该插件已被组织策略禁用。")
@@ -668,6 +683,11 @@ private struct PluginCardBlockView: View {
             Label("已安装", systemImage: "checkmark.circle.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(.green)
+
+        case .installedNeedsReview:
+            Label(String(localized: "待审核"), systemImage: "exclamationmark.shield.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.orange)
 
         case .installedDisabled(_, let blockedByOrg):
             Label(blockedByOrg ? String(localized: "组织禁用") : String(localized: "已禁用"), systemImage: blockedByOrg ? "lock.fill" : "pause.circle.fill")
@@ -798,6 +818,242 @@ private struct PluginCardBlockView: View {
                 statusText = String(localized: "安装失败: \(error.localizedDescription)")
             }
             isInstalling = false
+        }
+    }
+}
+
+@MainActor
+final class AutomationCardCatalogCache {
+    static let shared = AutomationCardCatalogCache()
+
+    private struct CacheEntry {
+        let baseURL: String
+        let fetchedAt: Date
+        let response: AutomationsResponse
+    }
+
+    private let ttl: TimeInterval = 15
+    private var cache: CacheEntry?
+    private var inFlightBaseURL: String?
+    private var inFlightTask: Task<AutomationsResponse, Error>?
+
+    func fetch(baseURL: URL, forceRefresh: Bool = false) async throws -> AutomationsResponse {
+        let key = baseURL.absoluteString
+        if !forceRefresh,
+           let entry = cache,
+           entry.baseURL == key,
+           Date().timeIntervalSince(entry.fetchedAt) < ttl {
+            return entry.response
+        }
+        if !forceRefresh,
+           let existing = inFlightTask,
+           inFlightBaseURL == key {
+            return try await existing.value
+        }
+        let task = Task<AutomationsResponse, Error> {
+            try await APIClient.shared.fetchAutomations(baseURL: baseURL)
+        }
+        inFlightBaseURL = key
+        inFlightTask = task
+        do {
+            let resp = try await task.value
+            if inFlightBaseURL == key {
+                cache = CacheEntry(baseURL: key, fetchedAt: Date(), response: resp)
+                inFlightTask = nil
+                inFlightBaseURL = nil
+            }
+            return resp
+        } catch {
+            if inFlightBaseURL == key {
+                inFlightTask = nil
+                inFlightBaseURL = nil
+            }
+            throw error
+        }
+    }
+
+    func invalidate() {
+        cache = nil
+        inFlightTask?.cancel()
+        inFlightTask = nil
+        inFlightBaseURL = nil
+    }
+}
+
+private struct AutomationCardBlockView: View {
+    let sidecarId: String
+
+    @State private var sidecar: AutomationSidecarItem? = nil
+    @State private var allEvents: [AutomationEventItem] = []
+    @State private var isEnabling = false
+    @State private var statusText: String? = nil
+    @State private var showDetailSheet = false
+
+    private var accentColor: Color {
+        guard let item = sidecar else { return .indigo }
+        if item.status.lowercased() == "error" { return .orange }
+        return item.isRunning ? .green : .indigo
+    }
+
+    private var titleText: String {
+        if let name = sidecar?.name.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
+        return sidecarId
+    }
+
+    private var subtitleText: String {
+        if let statusText, !statusText.isEmpty { return statusText }
+        if let desc = sidecar?.description?.trimmingCharacters(in: .whitespacesAndNewlines), !desc.isEmpty {
+            return desc
+        }
+        if let prompt = sidecar?.prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty {
+            return prompt
+        }
+        return String(localized: "定时自动化任务，点击查看详情或直接启用。")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "clock.badge.checkmark")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(accentColor)
+
+                Text(titleText)
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 6)
+
+                HStack(spacing: 6) {
+                    if let item = sidecar, !item.isRunning {
+                        Button(action: enableAutomation) {
+                            if isEnabling {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Text(String(localized: "立即启用"))
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.indigo)
+                        .controlSize(.small)
+                        .disabled(isEnabling)
+                    } else if sidecar?.isRunning == true {
+                        Label(String(localized: "已启用"), systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(.green)
+                    }
+
+                    if sidecar != nil {
+                        Button(action: { showDetailSheet = true }) {
+                            Text(String(localized: "查看详情"))
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+            }
+
+            Text(subtitleText)
+                .font(.system(size: 12))
+                .foregroundColor(.secondary)
+                .lineLimit(2)
+
+            if let item = sidecar {
+                let cron = (item.cronExpression ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let tz = (item.timeZone ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let model = (item.model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cron.isEmpty || !tz.isEmpty || !model.isEmpty {
+                    HStack(spacing: 6) {
+                        if !cron.isEmpty {
+                            metaChip(cron, monospaced: true)
+                        }
+                        if !tz.isEmpty {
+                            metaChip(tz, monospaced: false)
+                        }
+                        if !model.isEmpty {
+                            metaChip(model, monospaced: false)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(accentColor.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(accentColor.opacity(0.28), lineWidth: 0.8)
+        )
+        .task(id: sidecarId) {
+            await loadAutomation(forceRefresh: false)
+        }
+        .sheet(isPresented: $showDetailSheet) {
+            if let item = sidecar {
+                NavigationStack {
+                    AutomationDetailView(
+                        sidecar: item,
+                        allEvents: allEvents,
+                        initialEditPrompt: false,
+                        onRefresh: {
+                            AutomationCardCatalogCache.shared.invalidate()
+                            await loadAutomation(forceRefresh: true)
+                        },
+                        onDeleted: {
+                            AutomationCardCatalogCache.shared.invalidate()
+                            sidecar = nil
+                            showDetailSheet = false
+                        },
+                        onSelectConversation: nil
+                    )
+                }
+            }
+        }
+    }
+
+    private func metaChip(_ text: String, monospaced: Bool) -> some View {
+        Text(text)
+            .font(monospaced ? .system(size: 10.5, weight: .medium, design: .monospaced) : .system(size: 10.5, weight: .medium))
+            .foregroundColor(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color(uiColor: .tertiarySystemFill))
+            .clipShape(Capsule())
+    }
+
+    private func loadAutomation(forceRefresh: Bool) async {
+        guard let baseURL = AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL else { return }
+        guard let resp = try? await AutomationCardCatalogCache.shared.fetch(baseURL: baseURL, forceRefresh: forceRefresh) else {
+            return
+        }
+        allEvents = resp.events
+        let target = sidecarId.trimmingCharacters(in: .whitespacesAndNewlines)
+        sidecar = resp.automations.first(where: { $0.id == target || $0.name == target })
+    }
+
+    private func enableAutomation() {
+        guard let baseURL = AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL else {
+            statusText = String(localized: "未连接网关")
+            return
+        }
+        isEnabling = true
+        statusText = nil
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        Task {
+            defer { isEnabling = false }
+            do {
+                try await APIClient.shared.manageAutomation(action: "start", sidecarId: sidecarId, baseURL: baseURL)
+                AutomationCardCatalogCache.shared.invalidate()
+                await loadAutomation(forceRefresh: true)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } catch {
+                statusText = error.localizedDescription
+            }
         }
     }
 }

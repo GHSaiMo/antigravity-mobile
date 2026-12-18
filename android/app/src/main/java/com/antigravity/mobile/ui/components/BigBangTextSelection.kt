@@ -283,7 +283,8 @@ object BigBangTokenizer {
                     is MarkdownBlock.Divider,
                     is MarkdownBlock.Image,
                     is MarkdownBlock.AgentEmbed,
-                    is MarkdownBlock.PluginCard -> Unit
+                    is MarkdownBlock.PluginCard,
+                    is MarkdownBlock.AutomationCard -> Unit
                 }
             }
         }

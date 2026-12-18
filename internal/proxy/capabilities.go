@@ -109,6 +109,7 @@ var Features = []Feature{
 	{ID: "native_memory", RPCs: []string{"ListNativeMemories", "GetNativeMemory", "PutNativeMemory", "DeleteNativeMemory", "ClearNativeMemories"}},
 	{ID: "project_archive", RPCs: []string{"SetProjectArchived"}},
 	{ID: "remote_tools", RPCs: []string{"CreateProject", "UpdateAgentRemoteSession", "UploadRemoteSkill", "DeleteRemoteSkill", "ListRemotePlugins", "DisconnectRemotePlugin", "SetDefaultRemotePlugin"}},
+	{ID: "suggested_user_input", RPCs: []string{"GetSuggestedUserInput"}},
 }
 
 // Compatibility is the result of comparing the running language_server with what the gateway needs.

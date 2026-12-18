@@ -475,6 +475,14 @@ object MarkdownParser {
                 continue
             }
 
+            // 6b3. Standalone automation card: <automation-card sidecar-id="..."></automation-card>
+            val standaloneAutomation = parseStandaloneAutomationCard(trimmed)
+            if (standaloneAutomation != null) {
+                blocks.add(MarkdownBlock.AutomationCard("block-${blockIdx++}", standaloneAutomation))
+                i++
+                continue
+            }
+
             // 6c. Blockquote & GitHub Alerts (> [!NOTE], > [!TIP], > ...)
             if (trimmed.startsWith(">")) {
                 val quoteLines = mutableListOf<String>()
@@ -555,7 +563,8 @@ object MarkdownParser {
                     ORDERED_LIST_REGEX.containsMatchIn(nTrimmed) ||
                     parseStandaloneImage(nTrimmed) != null ||
                     parseStandaloneAgentEmbed(nTrimmed) != null ||
-                    parseStandalonePluginCard(nTrimmed) != null
+                    parseStandalonePluginCard(nTrimmed) != null ||
+                    parseStandaloneAutomationCard(nTrimmed) != null
                 ) {
                     break
                 }
@@ -582,9 +591,10 @@ object MarkdownParser {
         val imagesInPara = findImages(paraText)
         val embedsInPara = findAgentEmbeds(paraText)
         val pluginsInPara = findPluginCards(paraText)
+        val automationsInPara = findAutomationCards(paraText)
         val multilineMathInPara = findMultilineDisplayMath(paraText)
 
-        if (imagesInPara.isEmpty() && embedsInPara.isEmpty() && pluginsInPara.isEmpty() && multilineMathInPara.isEmpty()) {
+        if (imagesInPara.isEmpty() && embedsInPara.isEmpty() && pluginsInPara.isEmpty() && automationsInPara.isEmpty() && multilineMathInPara.isEmpty()) {
             val trimmed = paraText.trim()
             if (trimmed.isNotEmpty()) {
                 blocks.add(MarkdownBlock.Paragraph("block-${blockIdx++}", paraText))
@@ -596,6 +606,7 @@ object MarkdownParser {
         imagesInPara.forEach { allItems.add(ParagraphInlineItem.Img(it.alt, it.url, it.range)) }
         embedsInPara.forEach { allItems.add(ParagraphInlineItem.Embed(it.src, it.range)) }
         pluginsInPara.forEach { allItems.add(ParagraphInlineItem.PluginCardItem(it.pluginId, it.range)) }
+        automationsInPara.forEach { allItems.add(ParagraphInlineItem.AutomationCardItem(it.sidecarId, it.range)) }
         multilineMathInPara.forEach { allItems.add(ParagraphInlineItem.MathBlockItem(it.latex, it.range)) }
         allItems.sortBy { it.range.first }
 
@@ -621,6 +632,7 @@ object MarkdownParser {
                 is ParagraphInlineItem.Img -> blocks.add(MarkdownBlock.Image("block-${blockIdx++}", item.alt, item.url))
                 is ParagraphInlineItem.Embed -> blocks.add(MarkdownBlock.AgentEmbed("block-${blockIdx++}", item.src))
                 is ParagraphInlineItem.PluginCardItem -> blocks.add(MarkdownBlock.PluginCard("block-${blockIdx++}", item.pluginId))
+                is ParagraphInlineItem.AutomationCardItem -> blocks.add(MarkdownBlock.AutomationCard("block-${blockIdx++}", item.sidecarId))
                 is ParagraphInlineItem.MathBlockItem -> blocks.add(MarkdownBlock.MathBlock("block-${blockIdx++}", item.latex))
             }
             curIdx = item.range.last + 1
@@ -1254,10 +1266,38 @@ object MarkdownParser {
         return if (before.isEmpty() && after.isEmpty()) item.pluginId else null
     }
 
+    private val automationCardRegex = Regex("""<automation-card\b[^>]*?\bsidecar-id=["']([^"']+)["'][^>]*>(?:\s*<\/automation-card>)?""", RegexOption.IGNORE_CASE)
+
+    private data class FoundAutomationCard(val sidecarId: String, val range: IntRange)
+
+    private fun findAutomationCards(text: String): List<FoundAutomationCard> {
+        if (!text.contains("automation-card", ignoreCase = true)) return emptyList()
+        val codeSpans = inlineCodeSpanRanges(text)
+        val results = mutableListOf<FoundAutomationCard>()
+        automationCardRegex.findAll(text).forEach { match ->
+            if (isInsideCodeSpan(match.range.first, codeSpans)) return@forEach
+            val sid = match.groups[1]?.value?.trim().orEmpty()
+            if (sid.isNotEmpty()) {
+                results.add(FoundAutomationCard(sid, match.range))
+            }
+        }
+        return results.sortedBy { it.range.first }
+    }
+
+    private fun parseStandaloneAutomationCard(trimmed: String): String? {
+        val found = findAutomationCards(trimmed)
+        if (found.size != 1) return null
+        val item = found[0]
+        val before = trimmed.substring(0, item.range.first).trim()
+        val after = trimmed.substring(item.range.last + 1).trim()
+        return if (before.isEmpty() && after.isEmpty()) item.sidecarId else null
+    }
+
     private sealed class ParagraphInlineItem(val range: IntRange) {
         class Img(val alt: String, val url: String, range: IntRange) : ParagraphInlineItem(range)
         class Embed(val src: String, range: IntRange) : ParagraphInlineItem(range)
         class PluginCardItem(val pluginId: String, range: IntRange) : ParagraphInlineItem(range)
+        class AutomationCardItem(val sidecarId: String, range: IntRange) : ParagraphInlineItem(range)
         class MathBlockItem(val latex: String, range: IntRange) : ParagraphInlineItem(range)
     }
 

@@ -742,9 +742,10 @@
 
   function mountInNativeGeneralSettings() {
     const orderSelect = document.getElementById("mgy-desktop-conversation-order");
-    if (!orderSelect) return;
-    const orderCard = orderSelect.closest("div.rounded-lg.border");
-    const parentCol = orderCard ? orderCard.parentElement : null;
+    const orderCard = orderSelect ? orderSelect.closest("div.rounded-lg.border") : null;
+    const layoutAnchor = !orderCard ? document.getElementById("general-interface-layout") : null;
+    const anchorEl = orderCard || layoutAnchor;
+    const parentCol = anchorEl ? anchorEl.parentElement : null;
     if (!parentCol) return;
 
     let sec = parentCol.querySelector("#mgy-native-file-limits-section");
@@ -753,8 +754,10 @@
       sec.id = "mgy-native-file-limits-section";
       sec.setAttribute("data-mgy-ai-ui", "1");
       if (IS_RTL) sec.setAttribute("dir", "rtl");
-      if (orderCard.nextSibling) {
+      if (orderCard && orderCard.nextSibling) {
         parentCol.insertBefore(sec, orderCard.nextSibling);
+      } else if (layoutAnchor) {
+        parentCol.insertBefore(sec, layoutAnchor);
       } else {
         parentCol.appendChild(sec);
       }

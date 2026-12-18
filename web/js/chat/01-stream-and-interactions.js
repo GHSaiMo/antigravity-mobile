@@ -820,9 +820,14 @@ function renderInteractionCard(resetScroll = false) {
     `;
   }
 
-  const displayTarget = (preview && preview.displayPath && interaction.type !== "run_command")
-    ? preview.displayPath
-    : (interaction.target || "");
+  const rawToolArgs = typeof interaction.toolArguments === "string" ? interaction.toolArguments.trim() : "";
+  const showToolArgsDisclosure = Boolean(rawToolArgs && (isMcp || isElicitation));
+  const hideRedundantMcpTarget = isMcp && showToolArgsDisclosure;
+  const displayTarget = hideRedundantMcpTarget
+    ? ""
+    : ((preview && preview.displayPath && interaction.type !== "run_command")
+      ? preview.displayPath
+      : (interaction.target || ""));
   const cwdText = (preview && preview.cwd) ? preview.cwd : "";
   const riskBannerHtml = riskSummary ? `
     <div class="interaction-risk-banner ${riskSummary.level === "high" ? "is-high" : "is-medium"}">
@@ -846,6 +851,12 @@ function renderInteractionCard(resetScroll = false) {
       ${displayTarget ? `<div>${formatBoldTargetHtml(displayTarget)}</div>` : ""}
       ${cwdText ? `<div class="interaction-target-cwd">📁 ${escapeHtml(cwdText)}</div>` : ""}
     </div>
+  ` : "";
+  const toolArgsHtml = showToolArgsDisclosure ? `
+    <details class="interaction-tool-args">
+      <summary>${escapeHtml(tr("查看工具参数"))}</summary>
+      <pre><code>${escapeHtml(rawToolArgs)}</code></pre>
+    </details>
   ` : "";
 
   const cardMaxHeight = isInteractionCardExpanded ? 'min(76dvh, 660px)' : 'min(54dvh, 420px)';
@@ -874,6 +885,8 @@ function renderInteractionCard(resetScroll = false) {
         ${riskBannerHtml}
 
         ${targetBoxHtml}
+
+        ${toolArgsHtml}
 
         ${diffHtml}
 

@@ -122,10 +122,11 @@ func isWhitelistedStaticOrProbePath(path string) bool {
 	// Web directory and static assets (including read-only Desktop Workbench bundles so E2EE relay
 	// browsers can load JS/CSS without plaintext auth cookies; HTML/CSRF/APIs remain authenticated)
 	if strings.HasPrefix(path, "/web/") || strings.HasPrefix(path, "/icons/") ||
-		strings.HasPrefix(path, "/symbols-icons/") ||
+		strings.HasPrefix(path, "/symbols-icons/") || strings.HasPrefix(path, "/workers/") ||
 		path == "/main.js" || path == "/jetbox.css" || path == "/compiled_tailwind.css" ||
 		path == "/prism_bundle.js" || path == "/diff_worker.js" || path == "/audio_processor.js" ||
-		path == "/icon.png" || path == "/gateway/desktop-bundle.js" {
+		path == "/icon.png" || path == "/antigravityCascadeDone.mp3" || path == "/antigravityActionRequired.mp3" ||
+		path == "/gateway/desktop-bundle.js" {
 		return true
 	}
 
@@ -579,6 +580,7 @@ func isDesktopWorkbenchRequest(r *http.Request) bool {
 	if path == "/desktop" || strings.HasPrefix(path, "/desktop/") ||
 		path == "/main.js" || path == "/prism_bundle.js" ||
 		path == "/diff_worker.js" || path == "/audio_processor.js" ||
+		strings.HasPrefix(path, "/workers/") ||
 		path == "/gateway/desktop-bundle.js" {
 		return true
 	}

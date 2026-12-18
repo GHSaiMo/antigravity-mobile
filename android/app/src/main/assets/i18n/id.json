@@ -3341,5 +3341,13 @@
   "管理附件预览/下载/上传体积限额与本地滚动缓存策略。": "Kelola batas ukuran pratinjau/unduhan/unggahan lampiran dan kebijakan cache lokal.",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）：%3$s": "Terhubung via relay: maks %1$d MB per file (hingga %2$d MB lewat LAN): %3$s",
   "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高 %2$dMB）": "Terhubung via relay: maks %1$d MB per file (hingga %2$d MB lewat LAN)",
-  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Terhubung via relay: maks %1$d MB per file (hingga %2$d MB lewat LAN)."
+  "当前通过中继连接，单文件上限 %1$dMB（局域网直连最高支持 %2$dMB）。": "Terhubung via relay: maks %1$d MB per file (hingga %2$d MB lewat LAN).",
+  "查看工具参数": "Tampilkan argumen alat",
+  "待审核": "Perlu ditinjau",
+  "定时自动化": "Otomatisasi terjadwal",
+  "查看详情": "Lihat detail",
+  "立即启用": "Aktifkan",
+  "启用中...": "Mengaktifkan...",
+  "插件已暂停待审核，请在桌面端确认并启用。": "Plugin dijeda untuk ditinjau. Tinjau dan aktifkan di desktop.",
+  "定时自动化任务，点击查看详情或直接启用。": "Otomatisasi terjadwal. Ketuk untuk melihat detail atau mengaktifkan."
 }

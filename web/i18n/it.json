@@ -3269,7 +3269,15 @@
     "添加白名单失败": "Impossibile aggiungere all'elenco consentiti",
     "发送终端输入失败": "Impossibile inviare l'input al terminale",
     "单文件上传上限": "Limite caricamento singolo file",
-    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Controlla i limiti di anteprima, download e caricamento degli allegati; sincronizzato in tempo reale con il gateway locale (limite fisso Relay 64 MB)."
+    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Controlla i limiti di anteprima, download e caricamento degli allegati; sincronizzato in tempo reale con il gateway locale (limite fisso Relay 64 MB).",
+    "查看工具参数": "Mostra argomenti dello strumento",
+    "待审核": "Da rivedere",
+    "定时自动化": "Automazione pianificata",
+    "查看详情": "Visualizza dettagli",
+    "立即启用": "Attiva",
+    "启用中...": "Attivazione...",
+    "插件已暂停待审核，请在桌面端确认并启用。": "Il plugin è in pausa per la revisione. Controllalo e attivalo sul desktop.",
+    "定时自动化任务，点击查看详情或直接启用。": "Automazione pianificata. Tocca per vedere i dettagli o attivarla."
   },
   "rules": [
     [

@@ -461,7 +461,7 @@ public struct AccountQuotaSheet: View {
                 guard let onAppearFetch = onAppearFetch else { return }
                 await onAppearFetch()
                 while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 30_000_000_000)
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
                     guard !Task.isCancelled else { break }
                     if scenePhase == .active {
                         await onAppearFetch()

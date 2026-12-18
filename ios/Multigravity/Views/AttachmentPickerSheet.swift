@@ -1569,7 +1569,7 @@ private struct PhotoGridSlideSelectBridge: UIViewRepresentable {
 
 /// Loads full-size images for the photos selected in `AttachmentPickerSheet`.
 enum PhotoAssetLoader {
-    static func loadImages(_ assets: [PHAsset], maxDimension: CGFloat = 1600) async -> [UIImage] {
+    static func loadImages(_ assets: [PHAsset], maxDimension: CGFloat = 2000) async -> [UIImage] {
         var images: [UIImage] = []
         for asset in assets {
             if let img = await loadImage(asset, maxDimension: maxDimension) {

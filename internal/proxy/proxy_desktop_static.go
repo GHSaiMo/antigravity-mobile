@@ -31,6 +31,9 @@ func IsDesktopStaticPath(path string) bool {
 		path == "/diff_worker.js" ||
 		path == "/audio_processor.js" ||
 		path == "/icon.png" ||
+		path == "/antigravityCascadeDone.mp3" ||
+		path == "/antigravityActionRequired.mp3" ||
+		strings.HasPrefix(path, "/workers/") ||
 		strings.HasPrefix(path, "/symbols-icons/") ||
 		strings.HasPrefix(path, "/i18n/")
 }
@@ -138,6 +141,10 @@ var (
 	reDesktopCSRF           = regexp.MustCompile(`"csrfToken":"[^"]*"`)
 	reDesktopProduct        = regexp.MustCompile(`"productName":"[^"]*"`)
 	reDesktopTitle          = regexp.MustCompile(`(?i)<title>[^<]*</title>`)
+	reDesktopMainJSSrc      = regexp.MustCompile(`src="/main\.js(?:\?[^"]*)?"`)
+	reDesktopPrismJSSrc     = regexp.MustCompile(`src="/prism_bundle\.js(?:\?[^"]*)?"`)
+	reDesktopJetboxCSSHref  = regexp.MustCompile(`href="/jetbox\.css(?:\?[^"]*)?"`)
+	reDesktopTailwindCSSRef = regexp.MustCompile(`href="/compiled_tailwind\.css(?:\?[^"]*)?"`)
 	reDesktopPreconnect     = regexp.MustCompile(`(?s)<link\s+rel="preconnect"\s+href="https?://(?:fonts\.|[a-z0-9-]+\.)?gstatic\.com[^"]*"\s*(?:crossorigin)?\s*/?>\s*`)
 	reDesktopFontPreconnect = regexp.MustCompile(`(?s)<link\s+rel="preconnect"\s+href="https?://fonts\.googleapis\.com[^"]*"\s*(?:crossorigin)?\s*/?>\s*`)
 	reDesktopFontStylesheet = regexp.MustCompile(`(?is)<link\s+[^>]*href=["']https?://fonts\.(?:googleapis|gstatic)\.com[^"']*["'][^>]*>\s*`)
@@ -607,6 +614,59 @@ func isValidDesktopI18nPath(rawPath, decodedPath string) bool {
 	return strings.ToLower(path.Ext(rel)) == ".json"
 }
 
+func isValidDesktopWorkerPath(rawPath, decodedPath string) bool {
+	candidates := []string{decodedPath}
+	if rawPath != "" {
+		candidates = append(candidates, rawPath)
+	}
+	for _, p := range candidates {
+		if !strings.HasPrefix(p, "/workers/") || len(p) <= len("/workers/") || len(p) > 128 {
+			return false
+		}
+		if strings.HasSuffix(p, "/") {
+			return false
+		}
+		if strings.Contains(p, "..") || strings.ContainsAny(p, "%\\?#") {
+			return false
+		}
+		for i := 0; i < len(p); i++ {
+			c := p[i]
+			if c < 0x20 || c == 0x7f {
+				return false
+			}
+		}
+		if path.Clean(p) != p {
+			return false
+		}
+	}
+	if rawPath != "" && rawPath != decodedPath {
+		return false
+	}
+	rel := strings.TrimPrefix(decodedPath, "/workers/")
+	segs := strings.Split(rel, "/")
+	if len(segs) > 2 {
+		return false
+	}
+	for _, seg := range segs {
+		if seg == "" || seg == "." || seg == ".." || strings.HasPrefix(seg, ".") {
+			return false
+		}
+		for i := 0; i < len(seg); i++ {
+			c := seg[i]
+			isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+			if !isAlphaNum && c != '.' && c != '_' && c != '-' {
+				return false
+			}
+		}
+	}
+	switch strings.ToLower(path.Ext(rel)) {
+	case ".js", ".mjs", ".wasm":
+		return true
+	default:
+		return false
+	}
+}
+
 func validateDesktopStaticRequestPath(u *url.URL) (cleanPath string, status int, ok bool) {
 	if u == nil {
 		return "", http.StatusBadRequest, false
@@ -619,6 +679,12 @@ func validateDesktopStaticRequestPath(u *url.URL) (cleanPath string, status int,
 	}
 	if strings.HasPrefix(u.Path, "/i18n/") || strings.HasPrefix(u.RawPath, "/i18n/") {
 		if !isValidDesktopI18nPath(u.RawPath, u.Path) {
+			return "", http.StatusBadRequest, false
+		}
+		return u.Path, http.StatusOK, true
+	}
+	if strings.HasPrefix(u.Path, "/workers/") || strings.HasPrefix(u.RawPath, "/workers/") {
+		if !isValidDesktopWorkerPath(u.RawPath, u.Path) {
 			return "", http.StatusBadRequest, false
 		}
 		return u.Path, http.StatusOK, true
@@ -670,12 +736,16 @@ func desktopStaticContentTypeForPath(cleanPath, upstreamCT string) string {
 		return trimmed
 	}
 	switch ext {
-	case ".js":
+	case ".js", ".mjs":
 		return "application/javascript; charset=utf-8"
+	case ".wasm":
+		return "application/wasm"
 	case ".css":
 		return "text/css; charset=utf-8"
 	case ".png":
 		return "image/png"
+	case ".mp3":
+		return "audio/mpeg"
 	default:
 		return "application/octet-stream"
 	}
@@ -698,7 +768,7 @@ func (p *Proxy) desktopStaticNoRedirectClient() *http.Client {
 
 func (p *Proxy) fetchDesktopStaticAsset(ctx context.Context, port int, token, assetPath string, maxBodyBytes int64) (rawBytes []byte, headers http.Header, status int, errBody []byte, err error) {
 	targetURL := (&url.URL{
-		Scheme: "https",
+		Scheme: p.upstreamSchemeForPort(port),
 		Host:   fmt.Sprintf("127.0.0.1:%d", port),
 		Path:   assetPath,
 	}).String()

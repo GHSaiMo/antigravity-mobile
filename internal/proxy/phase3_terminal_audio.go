@@ -638,15 +638,20 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 		httpReq.Header.Set("x-codeium-csrf-token", token)
 	}
 
+	uiLang := resolveRequestUILang(r)
 	resp, err := p.streamingHTTPClient().Do(httpReq)
 	if err != nil {
 		log.Printf("[Dictate] ❌ 请求上游 StreamAudioTranscription 失败: %v", err)
 		p.triggerBackgroundRescanOnUpstreamError(port)
-		_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": err.Error()})
+		friendlyMsg, errCode := classifyDictationError(uiLang, err.Error())
+		payload := map[string]interface{}{"type": "error", "error": friendlyMsg}
+		if errCode != "" {
+			payload["code"] = errCode
+		}
+		_ = writeJSONMsg(payload)
 		return
 	}
 	defer resp.Body.Close()
-	uiLang := resolveRequestUILang(r)
 	if resp.StatusCode != http.StatusOK {
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		msg := extractConnectErrorMessage(errBody, fmt.Sprintf("upstream HTTP %d", resp.StatusCode))
@@ -669,10 +674,15 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if !gotComplete && ctx.Err() == nil {
 				errMsg := LocalizeAPITextForLang(uiLang, "上游听写流已断开")
+				errCode := ""
 				if streamErr != nil && streamErr != io.EOF {
-					errMsg = streamErr.Error()
+					errMsg, errCode = classifyDictationError(uiLang, streamErr.Error())
 				}
-				_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": errMsg})
+				payload := map[string]interface{}{"type": "error", "error": errMsg}
+				if errCode != "" {
+					payload["code"] = errCode
+				}
+				_ = writeJSONMsg(payload)
 			}
 			cancel()
 			// Unblock main loop's conn.ReadMessage() immediately so client doesn't hang up to 70s.

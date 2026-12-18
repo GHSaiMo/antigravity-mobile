@@ -3269,7 +3269,15 @@
     "添加白名单失败": "Gagal menambah ke senarai dibenarkan",
     "发送终端输入失败": "Gagal menghantar input terminal",
     "单文件上传上限": "Had Muat Naik Satu Fail",
-    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Mengawal had saiz pratonton, muat turun dan muat naik lampiran; disegerakkan secara langsung ke gerbang tempatan (had keras Relay 64 MB)."
+    "控制附件在线预览、下载与上传的体积上限，修改后实时同步至本机网关（中继硬上限 64 MB）。": "Mengawal had saiz pratonton, muat turun dan muat naik lampiran; disegerakkan secara langsung ke gerbang tempatan (had keras Relay 64 MB).",
+    "查看工具参数": "Tunjukkan argumen alat",
+    "待审核": "Perlu semakan",
+    "定时自动化": "Automasi berjadual",
+    "查看详情": "Lihat butiran",
+    "立即启用": "Dayakan",
+    "启用中...": "Sedang mendayakan...",
+    "插件已暂停待审核，请在桌面端确认并启用。": "Pemalam dijeda untuk semakan. Semak dan dayakannya di desktop.",
+    "定时自动化任务，点击查看详情或直接启用。": "Automasi berjadual. Ketik untuk melihat butiran atau mendayakan."
   },
   "rules": [
     [

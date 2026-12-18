@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -322,6 +323,7 @@ func buildPendingInteraction(rawResp *upstreamTrajectoryResp, steps []Trajectory
 						pi.Target = args
 					}
 				}
+				pi.ToolArguments = formatInteractionToolArguments(pi.Target)
 				pi.Options = []InteractionOption{
 					{ID: "1", Text: "允许执行", Scope: 1},
 					{ID: "2", Text: "拒绝", IsDeny: true},
@@ -339,6 +341,13 @@ func buildPendingInteraction(rawResp *upstreamTrajectoryResp, steps []Trajectory
 				if req.Elicitation.URL != "" {
 					pi.Target = req.Elicitation.URL
 				}
+				rawArgs := ""
+				if s.McpTool != nil && strings.TrimSpace(s.McpTool.ArgumentsJson) != "" {
+					rawArgs = s.McpTool.ArgumentsJson
+				} else {
+					rawArgs = extractStepToolArgsJSON(s)
+				}
+				pi.ToolArguments = formatInteractionToolArguments(rawArgs)
 				applyElicitationSchema(pi, req.Elicitation.RequestedSchemaJSON, req.Elicitation.Message)
 			}
 			pi.ApprovalPreview = buildApprovalPreview(pi, s, rawResp.Trajectory.WorkspaceUris)
@@ -506,6 +515,26 @@ func applyDenyWriteIn(pi *PendingInteraction) {
 	pi.HasWriteIn = true
 	pi.WriteInLabel = "No"
 	pi.WriteInPlaceholder = "(tell the agent what to do instead)"
+}
+
+// formatInteractionToolArguments normalizes and pretty-prints MCP tool arguments JSON (bounded to 16 KiB)
+// so clients can render Antigravity 2.42+ "Show tool arguments" disclosures consistently across platforms.
+func formatInteractionToolArguments(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
+		return ""
+	}
+	const maxArgBytes = 16 * 1024
+	if json.Valid([]byte(trimmed)) {
+		var buf bytes.Buffer
+		if err := json.Indent(&buf, []byte(trimmed), "", "  "); err == nil {
+			trimmed = buf.String()
+		}
+	}
+	if len(trimmed) > maxArgBytes {
+		return truncateGraphemeSafe(trimmed, maxArgBytes, "…")
+	}
+	return trimmed
 }
 
 // applyPermissionOptions installs the standard allow-once / allow-always / deny choices.
