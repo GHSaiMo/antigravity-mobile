@@ -1509,6 +1509,75 @@ fun ChatScreen(
     var pendingForkStepIndex by pendingForkStepIndexState
     val showSharedBranchContextState = remember(cascadeId) { mutableStateOf(false) }
     var showSharedBranchContext by showSharedBranchContextState
+
+    fun jumpToMessage(
+        turn: com.antigravity.mobile.data.model.ConversationTurn,
+        messageId: String?
+    ) {
+        if (messageId.isNullOrBlank()) {
+            jumpToTurn(turn)
+            return
+        }
+        val snapshot = viewModel.uiState.value
+        if (snapshot.messages.none { it.id == messageId }) {
+            jumpToTurn(turn)
+            return
+        }
+        activeTurnJumpJob?.cancel()
+        adaptiveScrollJob?.cancel()
+        viewportShrinkScrollJob?.cancel()
+        lockedTurnIndex = turn.turnIndex
+        hasUserInteracted = true
+        hasUserManuallyScrolledThisVisit = true
+        activeTurnJumpJob = coroutineScope.launch {
+            programmaticScrollGuard.run(settleDelayMs = 50L) {
+                jumpTransitionDimmed = false
+                jumpingToTurnIndex = null
+                val currentState = viewModel.uiState.value
+                var effectiveShowShared = showSharedBranchContext
+                var renderedLayout = buildChatRenderedLayout(
+                    messages = currentState.messages,
+                    branchOrigin = currentState.branchOrigin,
+                    showSharedBranchContext = effectiveShowShared,
+                    hasMore = currentState.hasMore,
+                    isRunning = currentState.isRunning,
+                    isAwaitingResponse = currentState.isAwaitingResponse
+                )
+                if (!effectiveShowShared &&
+                    currentState.branchOrigin?.isSideQuestion == true &&
+                    renderedLayout.sharedPrefixMessages.any { it.id == messageId }
+                ) {
+                    showSharedBranchContext = true
+                    effectiveShowShared = true
+                    renderedLayout = buildChatRenderedLayout(
+                        messages = currentState.messages,
+                        branchOrigin = currentState.branchOrigin,
+                        showSharedBranchContext = true,
+                        hasMore = currentState.hasMore,
+                        isRunning = currentState.isRunning,
+                        isAwaitingResponse = currentState.isAwaitingResponse
+                    )
+                    androidx.compose.runtime.withFrameNanos { }
+                }
+                val scrollIdx = renderedLayout.resolveItemIndex(
+                    targetMessageId = messageId,
+                    branchOrigin = currentState.branchOrigin,
+                    showSharedBranchContext = effectiveShowShared
+                )
+                if (scrollIdx >= 0) {
+                    val distance = kotlin.math.abs(listState.firstVisibleItemIndex - scrollIdx)
+                    if (distance > 30) {
+                        listState.scrollToItem(scrollIdx)
+                    } else {
+                        listState.animateScrollToItem(scrollIdx)
+                    }
+                    highlightedTurnMessageId = renderedLayout.absorbedToHeadId[messageId] ?: messageId
+                } else {
+                    jumpToTurn(turn)
+                }
+            }
+        }
+    }
     val showPromoteSideQuestionDialogState = remember(cascadeId) { mutableStateOf(false) }
     var showPromoteSideQuestionDialog by showPromoteSideQuestionDialogState
     val selectedGitHubPRUrlState = remember { mutableStateOf<String?>(null) }
@@ -1957,6 +2026,7 @@ fun ChatScreen(
         openSubagent = openSubagent,
         openChildConversation = openChildConversation,
         jumpToTurn = ::jumpToTurn,
+        jumpToMessage = ::jumpToMessage,
         handleFloatingCardToggle = ::handleFloatingCardToggle,
         isRefreshing = isRefreshing,
         pullRefreshState = pullRefreshState,

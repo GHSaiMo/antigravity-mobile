@@ -3371,5 +3371,18 @@
   "当前已选择自定义 STT，但尚未配置 Base URL；点进上方补全接口地址后生效。": "Custom STT is selected, but Base URL is not set yet. Tap above to add your endpoint URL.",
   "说明：Antigravity 原生语音听写通过本地上游语音通道实时转写，无需额外配置。若希望离线本地识别（如 SenseVoice / Whisper.cpp）或使用自有 STT 服务，可切换为自定义 OpenAI 兼容 STT。": "Note: Antigravity Native streams dictation through the local upstream voice channel with zero setup. Switch to Custom OpenAI-Compatible STT to use offline SenseVoice / Whisper.cpp or your own transcription service.",
   "自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。": "Custom STT sends WAV audio directly to the Base URL above (/v1/audio/transcriptions) and fails closed on errors without falling back to Google. API Key is optional for localhost / LAN endpoints.",
-  "请先填写自定义 STT 的 Base URL": "Please enter a Base URL for custom STT first"
+  "请先填写自定义 STT 的 Base URL": "Please enter a Base URL for custom STT first",
+  "搜索当前对话内容...": "Search this conversation...",
+  "清除搜索": "Clear search",
+  "较早轮次仅搜摘要": "Earlier turns: summary only",
+  "未找到匹配内容": "No matching content",
+  "较早未加载的历史轮次仅检索提问摘要，可返回顶部加载更多后再搜": "Unloaded earlier turns only search prompt summaries. Load older messages at the top to search full content.",
+  "提问": "Prompt",
+  "回复": "Reply",
+  "工具": "Tool",
+  "报错": "Error",
+  "步骤": "Steps",
+  "问答": "Q&A",
+  "大纲": "Outline",
+  "共 %1$d 条匹配 · %2$d 轮": "%1$d matches · %2$d turns"
 }

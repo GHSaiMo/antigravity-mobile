@@ -3371,5 +3371,18 @@
   "当前已选择自定义 STT，但尚未配置 Base URL；点进上方补全接口地址后生效。": "Đã chọn STT tùy chỉnh nhưng chưa đặt Base URL. Nhấn ở trên để nhập địa chỉ điểm cuối.",
   "说明：Antigravity 原生语音听写通过本地上游语音通道实时转写，无需额外配置。若希望离线本地识别（如 SenseVoice / Whisper.cpp）或使用自有 STT 服务，可切换为自定义 OpenAI 兼容 STT。": "Lưu ý: Antigravity Gốc phiên âm trực tiếp không cần cấu hình thêm. Chuyển sang STT tương thích OpenAI tùy chỉnh để dùng SenseVoice / Whisper.cpp cục bộ hoặc dịch vụ STT riêng.",
   "自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。": "STT tùy chỉnh gửi trực tiếp âm thanh WAV tới Base URL ở trên (/v1/audio/transcriptions) và báo lỗi ngay khi thất bại, không quay về Google. Có thể để trống API Key cho máy chủ cục bộ / LAN.",
-  "请先填写自定义 STT 的 Base URL": "Vui lòng nhập Base URL cho STT tùy chỉnh trước"
+  "请先填写自定义 STT 的 Base URL": "Vui lòng nhập Base URL cho STT tùy chỉnh trước",
+  "搜索当前对话内容...": "Tìm trong cuộc trò chuyện này...",
+  "清除搜索": "Xóa tìm kiếm",
+  "较早轮次仅搜摘要": "Lượt cũ: chỉ tìm tóm tắt",
+  "未找到匹配内容": "Không tìm thấy nội dung khớp",
+  "较早未加载的历史轮次仅检索提问摘要，可返回顶部加载更多后再搜": "Các lượt cũ chưa tải chỉ tìm trong tóm tắt câu hỏi. Hãy tải thêm tin nhắn cũ ở đầu cuộc trò chuyện để tìm toàn bộ.",
+  "提问": "Câu hỏi",
+  "回复": "Trả lời",
+  "工具": "Công cụ",
+  "报错": "Lỗi",
+  "步骤": "Các bước",
+  "问答": "Hỏi đáp",
+  "大纲": "Tóm tắt",
+  "共 %1$d 条匹配 · %2$d 轮": "%1$d kết quả · %2$d lượt"
 }

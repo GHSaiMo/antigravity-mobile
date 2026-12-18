@@ -3371,5 +3371,18 @@
   "当前已选择自定义 STT，但尚未配置 Base URL；点进上方补全接口地址后生效。": "Özel STT seçili ancak Base URL henüz ayarlanmadı. Uç nokta adresini girmek için yukarı dokunun.",
   "说明：Antigravity 原生语音听写通过本地上游语音通道实时转写，无需额外配置。若希望离线本地识别（如 SenseVoice / Whisper.cpp）或使用自有 STT 服务，可切换为自定义 OpenAI 兼容 STT。": "Not: Antigravity Yerel dikte ek kurulum olmadan çalışır. Çevrimdışı SenseVoice / Whisper.cpp veya kendi STT servisiniz için Özel OpenAI Uyumlu STT'ye geçin.",
   "自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。": "Özel STT, WAV sesini doğrudan yukarıdaki Base URL'ye (/v1/audio/transcriptions) gönderir ve hata durumunda Google'a düşmez. Yerel/LAN uç noktalar için API anahtarı isteğe bağlıdır.",
-  "请先填写自定义 STT 的 Base URL": "Lütfen önce özel STT için bir Base URL girin"
+  "请先填写自定义 STT 的 Base URL": "Lütfen önce özel STT için bir Base URL girin",
+  "搜索当前对话内容...": "Bu sohbette ara...",
+  "清除搜索": "Aramayı temizle",
+  "较早轮次仅搜摘要": "Önceki turlar: yalnızca özet",
+  "未找到匹配内容": "Eşleşen içerik bulunamadı",
+  "较早未加载的历史轮次仅检索提问摘要，可返回顶部加载更多后再搜": "Yüklenmemiş önceki turlarda yalnızca istem özetleri aranır. Tam içerik için üstten eski mesajları yükleyin.",
+  "提问": "İstem",
+  "回复": "Yanıt",
+  "工具": "Araç",
+  "报错": "Hata",
+  "步骤": "Adımlar",
+  "问答": "S&C",
+  "大纲": "Özet",
+  "共 %1$d 条匹配 · %2$d 轮": "%1$d eşleşme · %2$d tur"
 }

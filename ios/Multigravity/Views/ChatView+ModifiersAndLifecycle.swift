@@ -466,6 +466,9 @@ extension ChatView {
                     onSelectTurn: { turn in
                         jumpToTurn(turn)
                     },
+                    onSelectMessage: { turn, messageId in
+                        jumpToMessage(in: turn, messageId: messageId)
+                    },
                     onJumpToTop: {
                         if let firstTurn = viewModel.turns.first {
                             jumpToTurn(firstTurn)

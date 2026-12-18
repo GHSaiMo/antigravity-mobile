@@ -3371,5 +3371,18 @@
   "当前已选择自定义 STT，但尚未配置 Base URL；点进上方补全接口地址后生效。": "Wybrano własne STT, ale brakuje Base URL. Dotknij powyżej, aby wpisać adres punktu końcowego.",
   "说明：Antigravity 原生语音听写通过本地上游语音通道实时转写，无需额外配置。若希望离线本地识别（如 SenseVoice / Whisper.cpp）或使用自有 STT 服务，可切换为自定义 OpenAI 兼容 STT。": "Uwaga: Natywny Antigravity transkrybuje w czasie rzeczywistym bez dodatkowej konfiguracji. Przełącz na własne STT zgodne z OpenAI, aby używać lokalnego SenseVoice / Whisper.cpp lub własnej usługi.",
   "自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。": "Własne STT wysyła dźwięk WAV bezpośrednio pod powyższy Base URL (/v1/audio/transcriptions) i przy błędzie nie wraca do Google. Klucz API jest opcjonalny dla serwerów lokalnych / LAN.",
-  "请先填写自定义 STT 的 Base URL": "Najpierw wpisz adres Base URL dla własnego STT"
+  "请先填写自定义 STT 的 Base URL": "Najpierw wpisz adres Base URL dla własnego STT",
+  "搜索当前对话内容...": "Szukaj w tej rozmowie...",
+  "清除搜索": "Wyczyść wyszukiwanie",
+  "较早轮次仅搜摘要": "Wcześniejsze tury: tylko skróty",
+  "未找到匹配内容": "Nie znaleziono pasujących treści",
+  "较早未加载的历史轮次仅检索提问摘要，可返回顶部加载更多后再搜": "Niezaładowane wcześniejsze tury przeszukują tylko skróty. Załaduj starsze wiadomości u góry, aby przeszukać całość.",
+  "提问": "Pytanie",
+  "回复": "Odpowiedź",
+  "工具": "Narzędzie",
+  "报错": "Błąd",
+  "步骤": "Kroki",
+  "问答": "Q&A",
+  "大纲": "Zarys",
+  "共 %1$d 条匹配 · %2$d 轮": "%1$d wyników · %2$d tur"
 }

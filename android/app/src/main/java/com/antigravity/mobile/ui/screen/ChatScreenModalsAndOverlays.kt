@@ -256,6 +256,10 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
                 showNavigatorSheet = false
                 jumpToTurn(turn)
             },
+            onSelectMessage = { turn, messageId ->
+                showNavigatorSheet = false
+                jumpToMessage(turn, messageId)
+            },
             onJumpToTop = {
                 showNavigatorSheet = false
                 val firstTurn = turns.firstOrNull()

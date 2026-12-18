@@ -14,6 +14,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.*
@@ -23,23 +26,40 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.ConversationChapter
+import com.antigravity.mobile.data.model.ConversationSearchEngine
+import com.antigravity.mobile.data.model.ConversationSearchHit
+import com.antigravity.mobile.data.model.ConversationSearchRange
+import com.antigravity.mobile.data.model.ConversationSearchSource
+import com.antigravity.mobile.data.model.ConversationSearchSummary
 import com.antigravity.mobile.data.model.ConversationTurn
+import com.antigravity.mobile.data.model.IndexedConversationSearch
 import com.antigravity.mobile.ui.screen.AntigravityVoiceIcon
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,6 +69,7 @@ fun ConversationNavigatorSheet(
     currentTurnIndex: Int?,
     isLoadingChapterTitles: Boolean = false,
     onSelectTurn: (ConversationTurn) -> Unit,
+    onSelectMessage: ((ConversationTurn, String?) -> Unit)? = null,
     onJumpToTop: () -> Unit,
     onJumpToBottom: () -> Unit,
     onDismiss: () -> Unit,
@@ -57,8 +78,33 @@ fun ConversationNavigatorSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val colors = AntigravityTheme.colors
     val coroutineScope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var collapsedChapterIds by remember { mutableStateOf(setOf<String>()) }
     val allCollapsed = chapters.isNotEmpty() && chapters.all { it.id in collapsedChapterIds }
+    var searchQuery by remember { mutableStateOf("") }
+    var isSearchFocused by remember { mutableStateOf(false) }
+    var searchSummary by remember { mutableStateOf<ConversationSearchSummary?>(null) }
+    var cachedSearchIndex by remember { mutableStateOf<Pair<List<ConversationTurn>, IndexedConversationSearch>?>(null) }
+    val trimmedQuery = remember(searchQuery) { searchQuery.trim() }
+    val isSearchActive = trimmedQuery.isNotEmpty()
+    val turnsById = remember(turns) { turns.associateBy { it.id } }
+
+    LaunchedEffect(trimmedQuery, turns) {
+        if (trimmedQuery.isEmpty()) {
+            searchSummary = null
+            return@LaunchedEffect
+        }
+        delay(100L)
+        val indexed = cachedSearchIndex?.takeIf { it.first === turns }?.second ?: withContext(Dispatchers.Default) {
+            ConversationSearchEngine.index(turns)
+        }.also { built ->
+            cachedSearchIndex = turns to built
+        }
+        searchSummary = withContext(Dispatchers.Default) {
+            ConversationSearchEngine.searchIndexed(query = trimmedQuery, indexed = indexed)
+        }
+    }
     var selectedChapterId by remember {
         mutableStateOf(
             chapters.lastOrNull()?.id
@@ -127,8 +173,201 @@ fun ConversationNavigatorSheet(
                         .fillMaxWidth()
                         .weight(1f)
                         .padding(horizontal = 16.dp)
-                        .padding(top = 14.dp)
+                        .padding(top = 12.dp)
                 ) {
+            // In-conversation keyword search bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(colors.surface)
+                    .border(
+                        width = 1.dp,
+                        color = if (isSearchFocused) colors.accentIndigo.copy(alpha = 0.48f) else colors.border.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(11.dp)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = if (isSearchFocused || isSearchActive) colors.accentIndigo else colors.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = "搜索当前对话内容...".loc,
+                            fontSize = 14.sp,
+                            color = colors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = colors.textPrimary,
+                            fontSize = 14.sp
+                        ),
+                        cursorBrush = SolidColor(colors.accentIndigo),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { isSearchFocused = it.isFocused }
+                    )
+                }
+                if (searchQuery.isNotEmpty()) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    IconButton(
+                        onClick = {
+                            searchQuery = ""
+                            searchSummary = null
+                        },
+                        modifier = Modifier.size(22.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "清除搜索".loc,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (isSearchActive) {
+                val summary = searchSummary
+                if (summary != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (summary.hits.isEmpty()) {
+                                "未找到匹配内容".loc
+                            } else {
+                                "共 %1\$d 条匹配 · %2\$d 轮".loc(summary.hits.size, summary.matchedTurnCount)
+                            },
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (summary.hasUnloadedTurns) {
+                            Text(
+                                text = "较早轮次仅搜摘要".loc,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surface)
+                                    .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    if (summary.hits.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .padding(horizontal = 24.dp, vertical = 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                tint = colors.textMuted.copy(alpha = 0.55f),
+                                modifier = Modifier.size(32.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "未找到匹配内容".loc,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary
+                            )
+                            if (summary.hasUnloadedTurns) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "较早未加载的历史轮次仅检索提问摘要，可返回顶部加载更多后再搜".loc,
+                                    fontSize = 12.5.sp,
+                                    color = colors.textSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(bottom = 32.dp)
+                        ) {
+                            items(
+                                items = summary.hits,
+                                key = { it.id }
+                            ) { hit ->
+                                val matchedTurn = turnsById[hit.turnId]
+                                if (matchedTurn != null) {
+                                    SearchResultCardItem(
+                                        hit = hit,
+                                        isCurrent = hit.turnIndex == currentTurnIndex,
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                            onDismiss()
+                                            if (onSelectMessage != null) {
+                                                onSelectMessage(matchedTurn, hit.messageId)
+                                            } else {
+                                                onSelectTurn(matchedTurn)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.accentIndigo
+                        )
+                    }
+                }
+            } else {
 
             // Summary banner
             Row(
@@ -564,10 +803,182 @@ fun ConversationNavigatorSheet(
                     }
                 }
             }
+            }
         }
     }
 }
 }
+}
+
+@Composable
+private fun SearchResultCardItem(
+    hit: ConversationSearchHit,
+    isCurrent: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val tealAccent = Color(0xFF0D9488)
+    val sourceTint = when (hit.source) {
+        ConversationSearchSource.USER,
+        ConversationSearchSource.SUBAGENT,
+        ConversationSearchSource.ANSWERED_QUESTION,
+        ConversationSearchSource.VOICE -> colors.accentIndigo
+        ConversationSearchSource.AGENT,
+        ConversationSearchSource.WORKFLOW -> colors.accentBlue
+        ConversationSearchSource.THINKING,
+        ConversationSearchSource.ARTIFACT,
+        ConversationSearchSource.STEP_PLAN -> tealAccent
+        ConversationSearchSource.TOOL -> colors.accentGreen
+        ConversationSearchSource.ERROR -> colors.accentOrange
+        ConversationSearchSource.OUTLINE -> colors.textSecondary
+    }
+    val sourceLabel = when (hit.source) {
+        ConversationSearchSource.USER -> "提问".loc
+        ConversationSearchSource.AGENT -> "回复".loc
+        ConversationSearchSource.THINKING -> "思考".loc
+        ConversationSearchSource.TOOL -> "工具".loc
+        ConversationSearchSource.ERROR -> "报错".loc
+        ConversationSearchSource.ARTIFACT -> "产物".loc
+        ConversationSearchSource.SUBAGENT -> "子代理".loc
+        ConversationSearchSource.WORKFLOW -> "工作流".loc
+        ConversationSearchSource.STEP_PLAN -> "步骤".loc
+        ConversationSearchSource.ANSWERED_QUESTION -> "问答".loc
+        ConversationSearchSource.VOICE -> "语音".loc
+        ConversationSearchSource.OUTLINE -> "大纲".loc
+    }
+    val highlightedText = remember(hit.snippet, hit.highlights, colors.accentIndigo) {
+        buildHighlightedSnippet(
+            snippet = hit.snippet,
+            ranges = hit.highlights,
+            highlightColor = colors.accentIndigo
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surface)
+            .border(
+                width = if (isCurrent) 1.2.dp else 0.5.dp,
+                color = if (isCurrent) colors.accentIndigo.copy(alpha = 0.5f) else colors.border,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(12.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (isCurrent) colors.accentIndigo else colors.accentIndigo.copy(alpha = 0.12f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "第 ${hit.turnIndex} 轮".loc,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isCurrent) Color.White else colors.accentIndigo,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(sourceTint.copy(alpha = 0.12f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = sourceLabel,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = sourceTint,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                if (hit.hitCount > 1) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "${hit.hitCount} 处".loc,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                val timeLabel = remember(hit.timestamp) {
+                    com.antigravity.mobile.data.model.MessageTimestampFormatter.outlineLabel(hit.timestamp)
+                }
+                if (!timeLabel.isNullOrBlank()) {
+                    Text(
+                        text = timeLabel,
+                        fontSize = 11.sp,
+                        color = colors.textSecondary.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        softWrap = false,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                    contentDescription = null,
+                    tint = colors.textSecondary.copy(alpha = 0.5f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(7.dp))
+
+            Text(
+                text = highlightedText,
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp,
+                color = colors.textPrimary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private fun buildHighlightedSnippet(
+    snippet: String,
+    ranges: List<ConversationSearchRange>,
+    highlightColor: Color
+) = buildAnnotatedString {
+    append(snippet)
+    val len = snippet.length
+    for (range in ranges) {
+        val s = range.start.coerceIn(0, len)
+        val e = range.end.coerceIn(0, len)
+        if (e > s) {
+            addStyle(
+                style = SpanStyle(
+                    color = highlightColor,
+                    background = highlightColor.copy(alpha = 0.16f),
+                    fontWeight = FontWeight.SemiBold
+                ),
+                start = s,
+                end = e
+            )
+        }
+    }
 }
 
 private sealed interface NavigatorRowItem {

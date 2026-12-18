@@ -3371,5 +3371,18 @@
   "当前已选择自定义 STT，但尚未配置 Base URL；点进上方补全接口地址后生效。": "STT tersuai dipilih, tetapi Base URL belum ditetapkan. Ketik di atas untuk memasukkan alamat titik akhir.",
   "说明：Antigravity 原生语音听写通过本地上游语音通道实时转写，无需额外配置。若希望离线本地识别（如 SenseVoice / Whisper.cpp）或使用自有 STT 服务，可切换为自定义 OpenAI 兼容 STT。": "Nota: Antigravity Asal menyalin pertuturan masa nyata tanpa tetapan tambahan. Tukar kepada STT Serasi OpenAI untuk SenseVoice / Whisper.cpp tempatan atau perkhidmatan STT anda sendiri.",
   "自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。": "STT tersuai menghantar audio WAV terus ke Base URL di atas (/v1/audio/transcriptions) tanpa kembali kepada Google apabila gagal. API Key pilihan untuk perkhidmatan tempatan / LAN.",
-  "请先填写自定义 STT 的 Base URL": "Sila masukkan Base URL untuk STT tersuai dahulu"
+  "请先填写自定义 STT 的 Base URL": "Sila masukkan Base URL untuk STT tersuai dahulu",
+  "搜索当前对话内容...": "Cari dalam perbualan ini...",
+  "清除搜索": "Kosongkan carian",
+  "较早轮次仅搜摘要": "Giliran lama: ringkasan sahaja",
+  "未找到匹配内容": "Tiada kandungan yang sepadan",
+  "较早未加载的历史轮次仅检索提问摘要，可返回顶部加载更多后再搜": "Giliran lama yang belum dimuatkan hanya mencari ringkasan. Muatkan mesej lama di bahagian atas untuk carian penuh.",
+  "提问": "Soalan",
+  "回复": "Balasan",
+  "工具": "Alat",
+  "报错": "Ralat",
+  "步骤": "Langkah",
+  "问答": "Soal Jawab",
+  "大纲": "Rangka",
+  "共 %1$d 条匹配 · %2$d 轮": "%1$d padanan · %2$d giliran"
 }

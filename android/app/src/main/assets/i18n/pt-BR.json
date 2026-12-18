@@ -3371,5 +3371,18 @@
   "当前已选择自定义 STT，但尚未配置 Base URL；点进上方补全接口地址后生效。": "STT personalizado selecionado, mas sem Base URL. Toque acima para informar o endereço do endpoint.",
   "说明：Antigravity 原生语音听写通过本地上游语音通道实时转写，无需额外配置。若希望离线本地识别（如 SenseVoice / Whisper.cpp）或使用自有 STT 服务，可切换为自定义 OpenAI 兼容 STT。": "Nota: O Antigravity Nativo transcreve em tempo real sem configuração extra. Mude para STT compatível com OpenAI para usar SenseVoice / Whisper.cpp local ou seu próprio serviço.",
   "自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。": "O STT personalizado envia áudio WAV diretamente para a Base URL acima (/v1/audio/transcriptions) e não recorre ao Google em caso de erro. API Key é opcional para endpoints locais/LAN.",
-  "请先填写自定义 STT 的 Base URL": "Informe primeiro a Base URL do STT personalizado"
+  "请先填写自定义 STT 的 Base URL": "Informe primeiro a Base URL do STT personalizado",
+  "搜索当前对话内容...": "Buscar nesta conversa...",
+  "清除搜索": "Limpar busca",
+  "较早轮次仅搜摘要": "Turnos anteriores: só resumo",
+  "未找到匹配内容": "Nenhum conteúdo encontrado",
+  "较早未加载的历史轮次仅检索提问摘要，可返回顶部加载更多后再搜": "Turnos anteriores não carregados pesquisam apenas resumos. Carregue mensagens mais antigas no topo para busca completa.",
+  "提问": "Pergunta",
+  "回复": "Resposta",
+  "工具": "Ferramenta",
+  "报错": "Erro",
+  "步骤": "Etapas",
+  "问答": "P&R",
+  "大纲": "Resumo",
+  "共 %1$d 条匹配 · %2$d 轮": "%1$d resultados · %2$d turnos"
 }

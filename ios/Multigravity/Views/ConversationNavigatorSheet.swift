@@ -8,11 +8,45 @@ public struct ConversationNavigatorSheet: View {
     public let currentTurnIndex: Int?
     public let isLoadingChapterTitles: Bool
     public let onSelectTurn: (ConversationTurn) -> Void
+    public let onSelectMessage: ((ConversationTurn, String?) -> Void)?
     public let onJumpToTop: () -> Void
     public let onJumpToBottom: () -> Void
     
     @State private var collapsedChapterIds: Set<String> = []
     @State private var selectedChapterId: String? = nil
+    @State private var searchQuery: String = ""
+    @State private var searchSummary: ConversationSearchSummary? = nil
+    @State private var cachedIndex: ConversationSearchEngine.IndexedConversation? = nil
+    @State private var cachedIndexFingerprint: Int = 0
+    @FocusState private var isSearchFieldFocused: Bool
+
+    private struct SearchTaskID: Equatable {
+        let query: String
+        let fingerprint: Int
+    }
+
+    private var turnsFingerprint: Int {
+        var hasher = Hasher()
+        hasher.combine(turns.count)
+        for turn in turns {
+            hasher.combine(turn.id)
+            hasher.combine(turn.messages.count)
+            hasher.combine(turn.isLoaded)
+            if let lastMsg = turn.messages.last {
+                hasher.combine(lastMsg.id)
+                hasher.combine(lastMsg.content.count)
+            }
+        }
+        return hasher.finalize()
+    }
+
+    private var trimmedSearchQuery: String {
+        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isSearchActive: Bool {
+        !trimmedSearchQuery.isEmpty
+    }
     
     private struct ScrollTarget: Equatable {
         let id: String
@@ -43,6 +77,7 @@ public struct ConversationNavigatorSheet: View {
         currentTurnIndex: Int? = nil,
         isLoadingChapterTitles: Bool = false,
         onSelectTurn: @escaping (ConversationTurn) -> Void,
+        onSelectMessage: ((ConversationTurn, String?) -> Void)? = nil,
         onJumpToTop: @escaping () -> Void,
         onJumpToBottom: @escaping () -> Void
     ) {
@@ -51,6 +86,7 @@ public struct ConversationNavigatorSheet: View {
         self.currentTurnIndex = currentTurnIndex
         self.isLoadingChapterTitles = isLoadingChapterTitles
         self.onSelectTurn = onSelectTurn
+        self.onSelectMessage = onSelectMessage
         self.onJumpToTop = onJumpToTop
         self.onJumpToBottom = onJumpToBottom
     }
@@ -59,80 +95,366 @@ public struct ConversationNavigatorSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 12) {
-                    headerSummaryBanner
-                    
-                    if chapters.count > 1 {
-                        chapterJumpBar
-                    } else if let first = chapters.first, first.isAiTitled {
-                        singleChapterAIBanner(first)
+                    inConversationSearchBar
+
+                    if !isSearchActive {
+                        headerSummaryBanner
+                        
+                        if chapters.count > 1 {
+                            chapterJumpBar
+                        } else if let first = chapters.first, first.isAiTitled {
+                            singleChapterAIBanner(first)
+                        }
+                    } else if let summary = searchSummary {
+                        searchStatusBar(summary)
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 14)
+                .padding(.top, 12)
                 
-                ScrollView(.vertical, showsIndicators: true) {
-                    ScrollViewReader { verticalScrollProxy in
-                        LazyVStack(alignment: .leading, spacing: 18) {
-                            if chapters.count > 1 {
-                                // 多章节呈现
-                                ForEach(chapters) { chapter in
-                                    chapterSection(chapter: chapter)
-                                        .id(chapter.id)
+                if isSearchActive {
+                    searchResultsContent
+                } else {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        ScrollViewReader { verticalScrollProxy in
+                            LazyVStack(alignment: .leading, spacing: 18) {
+                                if chapters.count > 1 {
+                                    // 多章节呈现
+                                    ForEach(chapters) { chapter in
+                                        chapterSection(chapter: chapter)
+                                            .id(chapter.id)
+                                    }
+                                } else {
+                                    // 单章节平铺呈现
+                                    turnsTimelineList(turns: turns)
                                 }
-                            } else {
-                                // 单章节平铺呈现
-                                turnsTimelineList(turns: turns)
+                                Color.clear
+                                    .frame(height: 1)
+                                    .id("nav-bottom-sentinel")
                             }
-                            Color.clear
-                                .frame(height: 1)
-                                .id("nav-bottom-sentinel")
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 4)
-                        .padding(.bottom, 36)
-                        .onChange(of: scrollTarget) { _, target in
-                            guard let target = target else { return }
-                            withAnimation(.easeInOut(duration: 0.28)) {
-                                verticalScrollProxy.scrollTo(target.id, anchor: target.anchor)
-                            }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                                withAnimation(.easeOut(duration: 0.18)) {
+                            .padding(.horizontal, 16)
+                            .padding(.top, 4)
+                            .padding(.bottom, 36)
+                            .onChange(of: scrollTarget) { _, target in
+                                guard let target = target else { return }
+                                withAnimation(.easeInOut(duration: 0.28)) {
                                     verticalScrollProxy.scrollTo(target.id, anchor: target.anchor)
                                 }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                                    withAnimation(.easeOut(duration: 0.18)) {
+                                        verticalScrollProxy.scrollTo(target.id, anchor: target.anchor)
+                                    }
+                                }
                             }
-                        }
-                        .onAppear {
-                            if selectedChapterId == nil {
-                                selectedChapterId = chapters.last?.id
-                            }
-                            verticalScrollProxy.scrollTo("nav-bottom-sentinel", anchor: .bottom)
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                            .onAppear {
+                                if selectedChapterId == nil {
+                                    selectedChapterId = chapters.last?.id
+                                }
                                 verticalScrollProxy.scrollTo("nav-bottom-sentinel", anchor: .bottom)
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                                    verticalScrollProxy.scrollTo("nav-bottom-sentinel", anchor: .bottom)
+                                }
+                                if #unavailable(iOS 18.0) {
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+                                        verticalScrollProxy.scrollTo("nav-bottom-sentinel", anchor: .bottom)
+                                    }
+                                }
                             }
-                            if #unavailable(iOS 18.0) {
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+                            .onChange(of: chapters.count) { _, _ in
+                                if selectedChapterId == nil {
+                                    selectedChapterId = chapters.last?.id
                                     verticalScrollProxy.scrollTo("nav-bottom-sentinel", anchor: .bottom)
                                 }
                             }
                         }
-                        .onChange(of: chapters.count) { _, _ in
-                            if selectedChapterId == nil {
-                                selectedChapterId = chapters.last?.id
-                                verticalScrollProxy.scrollTo("nav-bottom-sentinel", anchor: .bottom)
-                            }
-                        }
                     }
+                    .scrollDismissesKeyboard(.interactively)
+                    .mgyDefaultScrollAnchor(.bottom, for: .initialOffset)
+                    .mgyDefaultScrollAnchor(.top, for: .alignment)
+                    .mgyDefaultScrollAnchor(.top, for: .sizeChanges)
                 }
-                .mgyDefaultScrollAnchor(.bottom, for: .initialOffset)
-                .mgyDefaultScrollAnchor(.top, for: .alignment)
-                .mgyDefaultScrollAnchor(.top, for: .sizeChanges)
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("对话大纲与步骤导轨")
             .navigationBarTitleDisplayMode(.inline)
+            .task(id: SearchTaskID(query: searchQuery, fingerprint: turnsFingerprint)) {
+                let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else {
+                    searchSummary = nil
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                guard !Task.isCancelled else { return }
+                let fp = turnsFingerprint
+                let indexed: ConversationSearchEngine.IndexedConversation
+                if let existing = cachedIndex, cachedIndexFingerprint == fp {
+                    indexed = existing
+                } else {
+                    let built = ConversationSearchEngine.index(turns: turns)
+                    cachedIndex = built
+                    cachedIndexFingerprint = fp
+                    indexed = built
+                }
+                let result = await Task.detached(priority: .userInitiated) {
+                    ConversationSearchMatcher.search(
+                        query: trimmed,
+                        documents: indexed.documents,
+                        hasUnloadedTurns: indexed.hasUnloadedTurns
+                    )
+                }.value
+                guard !Task.isCancelled else { return }
+                searchSummary = result
+            }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+    }
+
+    // MARK: - In-Conversation Search
+
+    @ViewBuilder
+    private var inConversationSearchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(isSearchFieldFocused || isSearchActive ? .indigo : .secondary)
+
+            TextField(String(localized: "搜索当前对话内容..."), text: $searchQuery)
+                .font(.system(size: 14))
+                .foregroundColor(.primary)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .focused($isSearchFieldFocused)
+                .onSubmit {
+                    isSearchFieldFocused = false
+                }
+
+            if !searchQuery.isEmpty {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    searchQuery = ""
+                    searchSummary = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundColor(.secondary.opacity(0.75))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "清除搜索"))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke(isSearchFieldFocused ? Color.indigo.opacity(0.45) : Color.secondary.opacity(0.14), lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private func searchStatusBar(_ summary: ConversationSearchSummary) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Text(
+                summary.hits.isEmpty
+                    ? String(localized: "未找到匹配内容")
+                    : String(localized: "共 \(summary.hits.count) 条匹配 · \(summary.matchedTurnCount) 轮", locale: AppUILanguage.westernDigitLocale)
+            )
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundColor(.secondary)
+            .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            if summary.hasUnloadedTurns {
+                Text("较早轮次仅搜摘要")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground))
+                    .clipShape(Capsule())
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 2)
+    }
+
+    @ViewBuilder
+    private var searchResultsContent: some View {
+        if let summary = searchSummary {
+            if summary.hits.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundColor(.secondary.opacity(0.55))
+                    Text("未找到匹配内容")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundColor(.primary)
+                    if summary.hasUnloadedTurns {
+                        Text("较早未加载的历史轮次仅检索提问摘要，可返回顶部加载更多后再搜")
+                            .font(.system(size: 12.5))
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 28)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.bottom, 40)
+            } else {
+                let turnsById = Dictionary(uniqueKeysWithValues: turns.map { ($0.id, $0) })
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(summary.hits) { hit in
+                            if let matchedTurn = turnsById[hit.turnId] {
+                                searchResultCard(hit: hit, turn: matchedTurn)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 2)
+                    .padding(.bottom, 36)
+                }
+                .scrollDismissesKeyboard(.interactively)
+            }
+        } else {
+            VStack {
+                ProgressView()
+                    .tint(.indigo)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func searchResultCard(hit: ConversationSearchHit, turn: ConversationTurn) -> some View {
+        let isCurrent = (hit.turnIndex == currentTurnIndex)
+        let sourceTint = searchSourceColor(hit.source)
+        Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            isSearchFieldFocused = false
+            dismiss()
+            if let onSelectMessage = onSelectMessage {
+                onSelectMessage(turn, hit.messageId)
+            } else {
+                onSelectTurn(turn)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .center, spacing: 6) {
+                    Text("第 \(hit.turnIndex) 轮")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundColor(isCurrent ? .white : .indigo)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(isCurrent ? Color.indigo : Color.indigo.opacity(0.12))
+                        .clipShape(Capsule())
+
+                    Text(searchSourceLabel(hit.source))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundColor(sourceTint)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2.5)
+                        .background(sourceTint.opacity(0.12))
+                        .clipShape(Capsule())
+
+                    if hit.hitCount > 1 {
+                        Text(String(localized: "\(hit.hitCount) 处", locale: AppUILanguage.westernDigitLocale))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundColor(.secondary)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if let timeLabel = MessageTimestampFormatter.outlineLabel(for: hit.timestamp) {
+                        Text(timeLabel)
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundColor(.secondary.opacity(0.85))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+
+                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color.secondary.opacity(0.4))
+                }
+
+                Text(highlightedSnippet(hit.snippet, ranges: hit.highlights))
+                    .font(.system(size: 13.5))
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(12)
+            .background(Color(uiColor: .secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(isCurrent ? Color.indigo.opacity(0.45) : Color.clear, lineWidth: 1.2)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func highlightedSnippet(_ snippet: String, ranges: [ConversationSearchRange]) -> AttributedString {
+        var attributed = AttributedString(snippet)
+        attributed.foregroundColor = .primary
+        let count = snippet.count
+        for range in ranges {
+            guard range.start >= 0, range.end <= count, range.start < range.end else { continue }
+            let lower = snippet.index(snippet.startIndex, offsetBy: range.start)
+            let upper = snippet.index(snippet.startIndex, offsetBy: range.end)
+            if let attrLower = AttributedString.Index(lower, within: attributed),
+               let attrUpper = AttributedString.Index(upper, within: attributed) {
+                attributed[attrLower..<attrUpper].foregroundColor = .indigo
+                attributed[attrLower..<attrUpper].backgroundColor = Color.indigo.opacity(0.16)
+                attributed[attrLower..<attrUpper].font = .system(size: 13.5, weight: .semibold)
+            }
+        }
+        return attributed
+    }
+
+    private func searchSourceLabel(_ source: ConversationSearchSource) -> String {
+        switch source {
+        case .user: return String(localized: "提问")
+        case .agent: return String(localized: "回复")
+        case .thinking: return String(localized: "思考")
+        case .tool: return String(localized: "工具")
+        case .error: return String(localized: "报错")
+        case .artifact: return String(localized: "产物")
+        case .subagent: return String(localized: "子代理")
+        case .workflow: return String(localized: "工作流")
+        case .stepPlan: return String(localized: "步骤")
+        case .answeredQuestion: return String(localized: "问答")
+        case .voice: return String(localized: "语音")
+        case .outline: return String(localized: "大纲")
+        }
+    }
+
+    private func searchSourceColor(_ source: ConversationSearchSource) -> Color {
+        switch source {
+        case .user, .subagent, .answeredQuestion, .voice:
+            return .indigo
+        case .agent, .workflow:
+            return .blue
+        case .thinking, .artifact, .stepPlan:
+            return .teal
+        case .tool:
+            return .green
+        case .error:
+            return .orange
+        case .outline:
+            return .secondary
+        }
     }
     
     // MARK: - Summary Banner

@@ -1663,6 +1663,24 @@ extension ChatView {
         return viewModel.messages[..<index].last { grouping.groupByHeadId[$0.id] != nil }?.id ?? id
     }
 
+    func jumpToMessage(in turn: ConversationTurn, messageId: String?) {
+        guard let messageId, !messageId.isEmpty,
+              viewModel.messages.contains(where: { $0.id == messageId }) else {
+            jumpToTurn(turn)
+            return
+        }
+        activeTurnJumpTask?.cancel()
+        scrollHUD.cancelScrollHealAndJumpTasks()
+        scrollHUD.enterUserBrowsing()
+        scrollHUD.isNearBottom = false
+        activeTurnJumpTask = nil
+        jumpTransitionDimmed = false
+        jumpingToTurnIndex = nil
+        scrollHUD.lockedTurnIndex = turn.turnIndex
+        scrollHUD.currentVisibleTurnIndex = turn.turnIndex
+        targetScrollTurnId = messageId
+    }
+
     func jumpToTurn(_ turn: ConversationTurn) {
         activeTurnJumpTask?.cancel()
         scrollHUD.cancelScrollHealAndJumpTasks()

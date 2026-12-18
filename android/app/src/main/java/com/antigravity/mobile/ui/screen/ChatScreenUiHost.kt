@@ -300,6 +300,7 @@ internal class ChatScreenUiHost(
     val openSubagent: (com.antigravity.mobile.data.model.SubagentItem) -> Unit,
     val openChildConversation: (String, String) -> Unit,
     val jumpToTurn: (com.antigravity.mobile.data.model.ConversationTurn) -> Unit,
+    val jumpToMessage: (com.antigravity.mobile.data.model.ConversationTurn, String?) -> Unit,
     val handleFloatingCardToggle: (Boolean) -> Unit,
     val isRefreshing: Boolean,
     val pullRefreshState: androidx.compose.material3.pulltorefresh.PullToRefreshState,
