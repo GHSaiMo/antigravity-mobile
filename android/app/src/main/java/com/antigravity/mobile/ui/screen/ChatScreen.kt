@@ -1799,15 +1799,6 @@ fun ChatScreen(
         dismissKeyboard()
         val clean = uri.trim()
         val lower = clean.lowercase()
-        val pathLower = lower.substringBefore('#').substringBefore('?').replace(LINE_RANGE_SUFFIX_REGEX, "")
-        val uriFileName = com.antigravity.mobile.data.service.FileIconResolver.extractFileNameFromUri(clean)
-        val decodedTitle = try {
-            URLDecoder.decode(title.replace("+", "%2B"), "UTF-8")
-        } catch (_: Exception) {
-            title
-        }.trim()
-        val displayTitle = decodedTitle.ifBlank { uriFileName }
-        val effectiveFileName = uriFileName.ifBlank { displayTitle }
 
         // 0. Native Sidecar UI links (sidecar://<id>/...)
         if (lower.startsWith("sidecar://")) {
@@ -1853,50 +1844,20 @@ fun ChatScreen(
                 haptic.light()
                 com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(context, clean)
             }
-        } else if (!com.antigravity.mobile.data.service.FileIconResolver.isScriptFile(clean) &&
-            (uriFileName.isNotEmpty() || !com.antigravity.mobile.data.service.FileIconResolver.isScriptFile(displayTitle))
-        ) {
-            val isZipFile = lower.endsWith(".zip") || effectiveFileName.lowercase().endsWith(".zip") ||
-                lower.contains(".zip?") || lower.contains(".zip#")
-            if (isZipFile) {
-                haptic.medium()
-                if (com.antigravity.mobile.data.service.FileIconResolver.isWeChatChatArchive(effectiveFileName) ||
-                    com.antigravity.mobile.data.service.FileIconResolver.isWeChatChatArchive(clean)
-                ) {
-                    viewModel.openWeChatArchive(clean, effectiveFileName)
-                } else {
-                    viewModel.downloadAndPreviewDocument(clean, effectiveFileName, displayTitle)
+        } else {
+            when (val route = com.antigravity.mobile.data.service.LocalFileLinkRouter.route(clean, title)) {
+                is com.antigravity.mobile.data.service.LocalFileLinkRoute.WeChatArchive -> {
+                    haptic.medium()
+                    viewModel.openWeChatArchive(route.uri, route.fileName)
                 }
-            } else if (com.antigravity.mobile.data.service.FileIconResolver.isPreviewableDocument(clean) ||
-                com.antigravity.mobile.data.service.FileIconResolver.isPreviewableDocument(effectiveFileName)
-            ) {
-                haptic.medium()
-                viewModel.downloadAndPreviewDocument(clean, effectiveFileName, displayTitle)
-            } else if (com.antigravity.mobile.data.service.FileIconResolver.isMarkdownDocument(clean) ||
-                com.antigravity.mobile.data.service.FileIconResolver.isMarkdownDocument(effectiveFileName) ||
-                com.antigravity.mobile.data.service.LaTeXDocumentConverter.isLatexDocumentPath(clean) ||
-                com.antigravity.mobile.data.service.LaTeXDocumentConverter.isLatexDocumentPath(effectiveFileName) ||
-                lower.contains("/brain/") || lower.contains("/static/artifacts/") ||
-                lower.contains("implementation_plan") || lower.contains("walkthrough")
-            ) {
-                // 2. Markdown, LaTeX & Plan Artifacts
-                val docTitle = when {
-                    title.isNotBlank() && !com.antigravity.mobile.data.service.FileIconResolver.isMarkdownDocument(title) -> title
-                    lower.contains("walkthrough") -> "Walkthrough"
-                    lower.contains("implementation_plan") -> "Implementation Plan"
-                    title.isNotBlank() -> title
-                    else -> effectiveFileName
+                is com.antigravity.mobile.data.service.LocalFileLinkRoute.DownloadAndPreview -> {
+                    haptic.medium()
+                    viewModel.downloadAndPreviewDocument(route.uri, route.fileName, route.displayTitle)
                 }
-                viewModel.openMarkdownViewer(clean, docTitle)
-            } else if ((clean.startsWith("http://") || clean.startsWith("https://")) &&
-                GitHubPRLinkExtractor.parseUrl(clean) != null
-            ) {
-                haptic.light()
-                selectedGitHubPRUrl = clean
-            } else if (clean.startsWith("http://") || clean.startsWith("https://")) {
-                // 3. External Web links (Open in immersive in-app Chrome Custom Tabs)
-                haptic.light()
-                com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(context, clean)
+                is com.antigravity.mobile.data.service.LocalFileLinkRoute.MarkdownViewer -> {
+                    viewModel.openMarkdownViewer(route.uri, route.title)
+                }
+                com.antigravity.mobile.data.service.LocalFileLinkRoute.BlockedOrIgnored -> Unit
             }
         }
     }

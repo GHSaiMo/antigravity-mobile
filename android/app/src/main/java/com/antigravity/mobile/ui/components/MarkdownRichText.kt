@@ -527,7 +527,9 @@ internal fun RichTextRenderer(
                                 // Only inspect decodedTitle when the URL itself has no filename segment, so descriptive
                                 // link labels mentioning a source filename don't block opening .html / .md / .pdf targets.
                                 val urlHasFileName = FileIconResolver.extractFileNameFromUri(url).isNotEmpty()
-                                if (FileIconResolver.isScriptFile(url) || (!urlHasFileName && FileIconResolver.isScriptFile(decodedTitle))) {
+                                if (FileIconResolver.isBlockedExecutableFile(url) ||
+                                    (!urlHasFileName && FileIconResolver.isBlockedExecutableFile(decodedTitle))
+                                ) {
                                     return@let
                                 }
 
@@ -1105,7 +1107,7 @@ internal fun buildRichTextRenderData(
                         val effectiveBold = isBold || isInnerBold
                         val isExternalWeb = isExternalWebUrl(linkUrl)
                         val isPlan = !isExternalWeb && (linkUrl.contains("implementation_plan") || linkUrl.contains("walkthrough"))
-                        val isScript = !isExternalWeb && (FileIconResolver.isScriptFile(linkUrl) || FileIconResolver.isScriptFile(cleanTitle))
+                        val isScript = !isExternalWeb && (FileIconResolver.isBlockedExecutableFile(linkUrl) || FileIconResolver.isBlockedExecutableFile(cleanTitle))
 
                         // 1. Resolve SVG Icon (1:1 with iOS resolveIcon); skip local file icons on external web URLs
                         val linkAnnotationStart = length
@@ -1358,7 +1360,7 @@ private val BARE_LOCAL_PATH_SAFE_EXTENSIONS = setOf(
     "mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp", "flv",
     "m4a", "mp3", "wav", "aac", "caf", "flac", "ogg", "oga", "opus", "amr", "wma",
     "zip"
-)
+) + com.antigravity.mobile.data.service.LocalFileLinkRouter.bareLocalPathExtraExtensions
 
 private val BARE_LOCAL_PATH_STOP_CHARS = setOf(
     '<', '>', '"', '\'', '`', ']', '}',
@@ -1935,7 +1937,9 @@ internal fun autoLinkBareLocalPaths(text: String): String {
                         val dotIdx = fileName.lastIndexOf('.')
                         if (dotIdx > 0 && dotIdx < fileName.length - 1) {
                             val ext = fileName.substring(dotIdx + 1).lowercase()
-                            if (ext in BARE_LOCAL_PATH_SAFE_EXTENSIONS) {
+                            if (ext in BARE_LOCAL_PATH_SAFE_EXTENSIONS &&
+                                !com.antigravity.mobile.data.service.LocalFileLinkRouter.isSensitiveOrUnsafePath(basePath, basePath, fileName)
+                            ) {
                                 val uri = buildFileUri(basePath)
                                 out.append('[').append(candidate).append("](").append(uri).append(')')
                                 i = end

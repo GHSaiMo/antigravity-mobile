@@ -547,22 +547,6 @@ extension ChatView {
             return .handled
         }
 
-        let clean = url.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
-        let unescaped = clean.removingPercentEncoding ?? clean
-        let lower = unescaped.lowercased()
-        let pathLower = url.path.lowercased()
-        let fileTargetURI: String = {
-            if url.scheme?.lowercased() == "file",
-               var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-                comps.fragment = nil
-                comps.query = nil
-                if let stripped = comps.url?.absoluteString, !stripped.isEmpty {
-                    return stripped
-                }
-            }
-            return unescaped
-        }()
-
         // 0. Native Sidecar UI links (sidecar://<id>/...)
         if url.scheme?.lowercased() == "sidecar" {
             let sidecarId = (url.host ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -667,95 +651,30 @@ extension ChatView {
             return .handled
         }
 
-        let uriParam = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "uri" })?.value
-        let decodedFileName: String = {
-            if let param = uriParam, !param.isEmpty {
-                let fn = (param as NSString).lastPathComponent.removingPercentEncoding ?? (param as NSString).lastPathComponent
-                if !fn.isEmpty && fn != "raw" { return fn }
-            }
-            if let last = url.lastPathComponent.removingPercentEncoding, !last.isEmpty, last != "raw" {
-                return last
-            }
-            let fn = (unescaped as NSString).lastPathComponent
-            return fn.isEmpty ? String(localized: "文档详情") : fn
-        }()
-        
-        let uriLower = (uriParam ?? "").lowercased()
-        let uriPathLower = uriLower.split(separator: "#", maxSplits: 1).first
-            .flatMap { $0.split(separator: "?", maxSplits: 1).first }
-            .map(String.init) ?? uriLower
-        let isZipFile = lower.hasSuffix(".zip") || pathLower.hasSuffix(".zip") || uriLower.hasSuffix(".zip") ||
-            lower.contains(".zip?") || lower.contains(".zip#")
-        if isZipFile {
+        // 1. Local file:// and gateway raw/artifact links (configs, documents, media, markdown, and safe fallback download)
+        switch LocalFileLinkRouter.route(url: url, defaultTitle: String(localized: "文档详情")) {
+        case .weChatArchive(let targetURI, let fileName):
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            if FileIconResolver.isWeChatChatArchive(decodedFileName) || FileIconResolver.isWeChatChatArchive(fileTargetURI) {
-                viewModel.openWeChatArchive(uri: fileTargetURI, fileName: decodedFileName)
-            } else {
-                viewModel.downloadAndPreviewDocument(uri: fileTargetURI, fileName: decodedFileName, isHTML: false)
-            }
+            viewModel.openWeChatArchive(uri: targetURI, fileName: fileName)
             return .handled
-        }
-
-        // 1. Images, Presentations, Videos, Audio & Office documents (PNG, JPG, MP4, MOV, M4A, MP3, PPTX, PPT, KEY, DOCX, XLSX, PDF, HTML, etc.)
-        let isHTML = lower.hasSuffix(".html") || lower.hasSuffix(".htm") ||
-            pathLower.hasSuffix(".html") || pathLower.hasSuffix(".htm") ||
-            uriLower.hasSuffix(".html") || uriLower.hasSuffix(".htm") ||
-            uriPathLower.hasSuffix(".html") || uriPathLower.hasSuffix(".htm") ||
-            lower.contains(".html?") || lower.contains(".htm?") ||
-            lower.contains(".html#") || lower.contains(".htm#")
-        let documentExtensions = [".pptx", ".ppt", ".key", ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".numbers", ".pages", ".ipynb", ".html", ".htm", ".txt", ".csv", ".json", ".log", ".r"]
-        let imageExtensions = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".heif", ".bmp", ".svg", ".ico", ".tiff", ".tif"]
-        let videoExtensions = [".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".3gp", ".ts", ".flv"]
-        let audioExtensions = [".m4a", ".mp3", ".wav", ".aac", ".caf", ".flac", ".ogg", ".oga", ".opus", ".amr", ".wma"]
-        let allPreviewExtensions = documentExtensions + imageExtensions + videoExtensions + audioExtensions
-        
-        let isPreviewableFile = allPreviewExtensions.contains { ext in
-            lower.hasSuffix(ext) || pathLower.hasSuffix(ext) || uriPathLower.hasSuffix(ext) || lower.contains(ext + "?") || lower.contains(ext + "#")
-        }
-        
-        if isPreviewableFile {
+        case .downloadAndPreview(let targetURI, let fileName, let isHTML):
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            viewModel.downloadAndPreviewDocument(uri: fileTargetURI, fileName: decodedFileName, isHTML: isHTML)
+            viewModel.downloadAndPreviewDocument(uri: targetURI, fileName: fileName, isHTML: isHTML)
             return .handled
-        }
-        
-        // 2. Markdown, LaTeX & Plan Artifacts
-        let markdownExtensions = [".md", ".markdown", ".rmd", ".rmarkdown", ".tex", ".latex"]
-        let isMarkdownArtifact = markdownExtensions.contains { ext in
-            lower.hasSuffix(ext) || pathLower.hasSuffix(ext) || uriPathLower.hasSuffix(ext) ||
-            lower.contains(ext + "#") || lower.contains(ext + "?")
-        } || lower.contains("implementation_plan") || lower.contains("walkthrough") ||
-            lower.contains("/brain/") || lower.contains("/static/artifacts/")
-        if isMarkdownArtifact {
+        case .markdownViewer(let targetURI, let title, let isWalkthrough, let isImplementationPlan):
             let docTitle: String = {
-                if lower.contains("walkthrough") {
+                if isWalkthrough {
                     return String(localized: "演练总结")
-                } else if lower.contains("implementation_plan") {
+                } else if isImplementationPlan {
                     return String(localized: "实施方案")
                 }
-                return decodedFileName
+                return title
             }()
-            viewModel.openMarkdownViewer(uri: fileTargetURI, title: docTitle)
+            viewModel.openMarkdownViewer(uri: targetURI, title: docTitle)
+            return .handled
+        case .blockedOrIgnored:
             return .handled
         }
-        
-        // 3. GitHub Pull Request links (live status + details before opening Safari)
-        if let scheme = url.scheme?.lowercased(), (scheme == "http" || scheme == "https"),
-           GitHubPRLinkExtractor.parse(url: url) != nil {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            selectedGitHubPRItem = IdentifiableURL(url: MarkdownContentView.canonicalWebURL(url))
-            return .handled
-        }
-
-        // 4. External Web links (Open in immersive in-app Safari)
-        if let scheme = url.scheme?.lowercased(), (scheme == "http" || scheme == "https") {
-            let webURL = MarkdownContentView.canonicalWebURL(url)
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            viewModel.openInAppBrowser(url: webURL)
-            return .handled
-        }
-        
-        return .handled
     }
     
     @ViewBuilder

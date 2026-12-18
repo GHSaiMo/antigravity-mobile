@@ -252,11 +252,15 @@ fun DocumentPreviewSheet(
                             MarkdownDocumentViewer(file = file, colors = colors, isLatex = isLatexExt)
                         }
                     }
-                    "txt", "json", "csv", "log", "xml", "yaml", "yml", "sh", "py", "js", "ts", "kt", "swift", "r" -> {
-                        TextDocumentViewer(file = file, colors = colors)
+                    "txt", "json", "jsonc", "json5", "jsonl", "ndjson", "csv", "tsv", "log",
+                    "xml", "yaml", "yml", "toml", "ini", "cfg", "conf", "ovpn", "properties",
+                    "plist", "pac", "list", "rules", "sgmodule", "stoverride", "snippet",
+                    "srt", "vtt", "ass", "sub", "ics", "vcf", "gpx", "kml",
+                    "sh", "py", "js", "ts", "kt", "swift", "r" -> {
+                        TextDocumentViewer(file = file, displayTitle = decodedTitle, colors = colors)
                     }
                     else -> {
-                        OfficeDocumentFallback(file = file, colors = colors)
+                        OfficeDocumentFallback(file = file, colors = colors, displayTitle = decodedTitle)
                     }
                 }
             }
@@ -2049,63 +2053,94 @@ private fun MarkdownDocumentViewer(file: File, colors: AppColors, isLatex: Boole
     }
 }
 
+private sealed class TextPreviewLoadState {
+    data object Loading : TextPreviewLoadState()
+    data object BinaryFallback : TextPreviewLoadState()
+    data class Loaded(val chunks: List<String>) : TextPreviewLoadState()
+}
+
+private fun hasBinaryNullBytePrefix(file: File, sampleBytes: Int = 8192): Boolean {
+    return runCatching {
+        file.inputStream().use { input ->
+            val buf = ByteArray(sampleBytes)
+            val n = input.read(buf)
+            if (n <= 0) return@use false
+            for (i in 0 until n) {
+                if (buf[i] == 0.toByte()) return@use true
+            }
+            false
+        }
+    }.getOrDefault(false)
+}
+
 @Composable
-private fun TextDocumentViewer(file: File, colors: AppColors) {
+private fun TextDocumentViewer(file: File, colors: AppColors, displayTitle: String = file.name) {
     val truncatedNotice = "... [文件过大，已截断后续内容预览] ...".loc
     val readErrorFormat = "无法读取文件内容: %s".loc
-    val chunksState by produceState<List<String>?>(initialValue = null, key1 = file) {
+    val previewState by produceState<TextPreviewLoadState>(initialValue = TextPreviewLoadState.Loading, key1 = file) {
         value = withContext(Dispatchers.IO) {
             try {
-                file.bufferedReader(Charsets.UTF_8).useLines { seq ->
-                    buildSafeTextPreviewChunks(
-                        lines = seq,
-                        truncatedNotice = truncatedNotice
-                    )
+                if (hasBinaryNullBytePrefix(file)) {
+                    TextPreviewLoadState.BinaryFallback
+                } else {
+                    val chunks = file.bufferedReader(Charsets.UTF_8).useLines { seq ->
+                        buildSafeTextPreviewChunks(
+                            lines = seq,
+                            truncatedNotice = truncatedNotice
+                        )
+                    }
+                    TextPreviewLoadState.Loaded(chunks)
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
                 DiagnosticLogStore.recordError("DocumentPreviewSheet", "Failed to read text preview", t)
-                listOf(String.format(readErrorFormat, t.message.orEmpty()))
+                TextPreviewLoadState.Loaded(listOf(String.format(readErrorFormat, t.message.orEmpty())))
             }
         }
     }
-    val currentChunks = chunksState
-    if (currentChunks == null) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = colors.accentIndigo)
+    when (val state = previewState) {
+        TextPreviewLoadState.Loading -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = colors.accentIndigo)
+            }
         }
-    } else {
-                    CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
-                        val horizScroll = rememberScrollState()
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(vertical = 12.dp)
-                        ) {
-                            itemsIndexed(currentChunks, key = { index, _ -> index }) { _, chunk ->
-                                SelectionContainer {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(horizScroll)
-                                            .padding(horizontal = 16.dp)
-                                    ) {
-                                        Text(
-                                            text = chunk,
-                                            color = colors.textPrimary,
-                                            fontSize = 12.5.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            lineHeight = 18.sp,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
-                            }
-                            item(key = "bottom_nav_spacer") {
-                                Spacer(modifier = Modifier.navigationBarsPadding().height(8.dp))
+        TextPreviewLoadState.BinaryFallback -> {
+            OfficeDocumentFallback(file = file, colors = colors, displayTitle = displayTitle)
+        }
+        is TextPreviewLoadState.Loaded -> {
+            val currentChunks = state.chunks
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                val horizScroll = rememberScrollState()
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(vertical = 12.dp)
+                ) {
+                    itemsIndexed(currentChunks, key = { index, _ -> index }) { _, chunk ->
+                        SelectionContainer {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(horizScroll)
+                                    .padding(horizontal = 16.dp)
+                            ) {
+                                Text(
+                                    text = chunk,
+                                    color = colors.textPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    lineHeight = 18.sp,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
+                    item(key = "bottom_nav_spacer") {
+                        Spacer(modifier = Modifier.navigationBarsPadding().height(8.dp))
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -2114,11 +2149,13 @@ private fun OfficeDocumentFallback(
     file: File,
     colors: AppColors,
     customMessage: String? = null,
+    displayTitle: String = file.name,
     onRetry: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val haptic = rememberHaptic()
+    val shownName = displayTitle.ifBlank { file.name }
     val sizeStr = remember(file) {
         val bytes = file.length()
         if (bytes < 1024) "$bytes B"
@@ -2151,7 +2188,7 @@ private fun OfficeDocumentFallback(
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = file.name,
+            text = shownName,
             color = colors.textPrimary,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
@@ -2223,9 +2260,28 @@ private fun OfficeDocumentFallback(
 
         OutlinedButton(
             onClick = {
+                haptic.medium()
+                shareDocument(context, file, shownName)
+            },
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth(0.75f)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Share,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(text = "分享文件".loc, fontSize = 14.sp)
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedButton(
+            onClick = {
                 haptic.light()
                 coroutineScope.launch {
-                    saveFileToDownloads(context, file, file.name)
+                    saveFileToDownloads(context, file, resolveExportFileName(shownName, file))
                 }
             },
             shape = RoundedCornerShape(10.dp),
@@ -2297,12 +2353,15 @@ suspend fun saveFileToDownloads(context: Context, file: File, displayName: Strin
         var insertedUri: Uri? = null
         try {
             val mimeType = getMimeType(file)
+            // MediaStore rejects wildcard "*/*" on some Android Q+ builds and appends ".txt" if an unknown
+            // extension is paired with "text/plain"; use "application/octet-stream" to preserve exact extensions like .conf.
+            val mediaStoreMimeType = if (mimeType == "*/*") "application/octet-stream" else mimeType
             val isImage = mimeType.startsWith("image/")
             val isVideo = mimeType.startsWith("video/")
             val resolver = context.contentResolver
             val contentValues = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, safeDisplayName)
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.MIME_TYPE, mediaStoreMimeType)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val relativePath = when {
                         isImage -> Environment.DIRECTORY_PICTURES + "/Antigravity"

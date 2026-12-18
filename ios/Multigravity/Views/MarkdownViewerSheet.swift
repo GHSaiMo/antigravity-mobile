@@ -19,8 +19,14 @@ public struct MarkdownViewerSheet: View {
     @State private var previewImage: IdentifiableImage? = nil
     @State private var isShowingDocumentPicker: Bool = false
     @State private var toastSuccessMessage: String? = nil
+    @State private var toastErrorMessage: String? = nil
     @State private var previewQuickLookURL: URL? = nil
     @State private var previewQuickLookTitle: String = ""
+    @State private var previewHTMLURL: URL? = nil
+    @State private var previewHTMLTitle: String = ""
+    @State private var isDownloadingLinkedFile: Bool = false
+    @State private var downloadingLinkedFileName: String = ""
+    @State private var linkedFileDownloadTask: Task<Void, Never>? = nil
     @State private var artifactSnapshots: [ArtifactSnapshotItem] = []
     @State private var selectedSnapshot: ArtifactSnapshotItem? = nil
     @State private var showSnapshotsSheet: Bool = false
@@ -429,9 +435,51 @@ public struct MarkdownViewerSheet: View {
                 )
                 .shadow(color: Color.black.opacity(0.18), radius: 20, x: 0, y: 8)
                 .transition(.scale(scale: 0.85).combined(with: .opacity))
+            } else if let err = toastErrorMessage {
+                VStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 36, weight: .semibold))
+                        .foregroundColor(.orange)
+                    Text(err)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.primary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .background(.ultraThinMaterial)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(Color.primary.opacity(0.08), lineWidth: 0.8)
+                )
+                .shadow(color: Color.black.opacity(0.18), radius: 20, x: 0, y: 8)
+                .transition(.scale(scale: 0.85).combined(with: .opacity))
+            } else if isDownloadingLinkedFile {
+                VStack(spacing: 12) {
+                    ProgressView()
+                        .scaleEffect(1.1)
+                    Text(downloadingLinkedFileName.isEmpty ? String(localized: "正在下载文件") : downloadingLinkedFileName)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .background(.ultraThinMaterial)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(Color.primary.opacity(0.08), lineWidth: 0.8)
+                )
+                .shadow(color: Color.black.opacity(0.18), radius: 20, x: 0, y: 8)
+                .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.78), value: toastSuccessMessage)
+        .animation(.spring(response: 0.3, dampingFraction: 0.78), value: toastErrorMessage)
+        .animation(.easeInOut(duration: 0.15), value: isDownloadingLinkedFile)
         .fullScreenCover(item: $previewImage) { item in
             ImageViewerSheet(item: item)
                 .presentationBackground(.clear)
@@ -452,60 +500,62 @@ public struct MarkdownViewerSheet: View {
                 pendingExternalLink = PendingExternalLink(url: webURL, displayTitle: title)
                 return .handled
             }
-            let clean = url.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
-            let unescaped = clean.removingPercentEncoding ?? clean
-            let lower = unescaped.lowercased()
-            let pathLower = url.path.lowercased()
-            let uriParam = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "uri" })?.value
-            let decodedFileName: String = {
-                if let param = uriParam, !param.isEmpty {
-                    let fn = (param as NSString).lastPathComponent.removingPercentEncoding ?? (param as NSString).lastPathComponent
-                    if !fn.isEmpty && fn != "raw" { return fn }
-                }
-                if let last = url.lastPathComponent.removingPercentEncoding, !last.isEmpty, last != "raw" {
-                    return last
-                }
-                return (unescaped as NSString).lastPathComponent
-            }()
-            
-            let videoExtensions = [".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".3gp"]
-            let isVideo = videoExtensions.contains { ext in
-                lower.hasSuffix(ext) || pathLower.hasSuffix(ext) || (uriParam?.lowercased().hasSuffix(ext) ?? false)
-            }
-            if isVideo {
-                if let baseURL = AppSettings.shared.serverURL {
-                    let resolved = APIClient.shared.resolveMediaURL(clean, baseURL: baseURL, cascadeId: cascadeId)
-                    if let videoURL = URL(string: resolved),
-                       let scheme = videoURL.scheme?.lowercased(),
-                       (scheme == "http" || scheme == "https") {
-                        previewQuickLookTitle = decodedFileName
-                        previewQuickLookURL = videoURL
+            let route = LocalFileLinkRouter.route(url: url, defaultTitle: String(localized: "文档详情"))
+            switch route {
+            case .blockedOrIgnored:
+                return .handled
+            case .weChatArchive(let targetURI, let fileName):
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                downloadAndPresentLinkedFile(uri: targetURI, fileName: fileName, isHTML: false)
+                return .handled
+            case .downloadAndPreview(let targetURI, let fileName, let isHTML):
+                let ext = LocalFileLinkRouter.extractSafeExtension(from: fileName)
+                    .isEmpty ? LocalFileLinkRouter.extractSafeExtension(from: targetURI)
+                    : LocalFileLinkRouter.extractSafeExtension(from: fileName)
+                if LocalFileLinkRouter.videoExtensions.contains(ext) {
+                    if let baseURL = AppSettings.shared.serverURL {
+                        let resolved = APIClient.shared.resolveMediaURL(targetURI, baseURL: baseURL, cascadeId: cascadeId)
+                        if let videoURL = URL(string: resolved),
+                           let scheme = videoURL.scheme?.lowercased(),
+                           (scheme == "http" || scheme == "https") {
+                            previewQuickLookTitle = fileName
+                            previewQuickLookURL = videoURL
+                            return .handled
+                        }
+                    } else if let scheme = url.scheme?.lowercased(), (scheme == "http" || scheme == "https") {
+                        previewQuickLookTitle = fileName
+                        previewQuickLookURL = url
+                        return .handled
                     }
-                } else if let scheme = url.scheme?.lowercased(), (scheme == "http" || scheme == "https") {
-                    previewQuickLookTitle = decodedFileName
-                    previewQuickLookURL = url
                 }
+                if LocalFileLinkRouter.imageExtensions.contains(ext) {
+                    let base = AppSettings.shared.serverURL ?? URL(string: "http://127.0.0.1:58900")!
+                    let resolved = APIClient.shared.resolveMediaURL(targetURI, baseURL: base, cascadeId: cascadeId)
+                    if let imgURL = URL(string: resolved) {
+                        previewImage = IdentifiableImage(url: imgURL)
+                        return .handled
+                    }
+                }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                downloadAndPresentLinkedFile(uri: targetURI, fileName: fileName, isHTML: isHTML)
+                return .handled
+            case .markdownViewer(let targetURI, let title, _, _):
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                downloadAndPresentLinkedFile(uri: targetURI, fileName: title, isHTML: false)
                 return .handled
             }
-            
-            let imageExtensions = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".heif", ".bmp", ".svg", ".ico", ".tiff", ".tif"]
-            let isImage = imageExtensions.contains { ext in
-                lower.hasSuffix(ext) || pathLower.hasSuffix(ext) || (uriParam?.lowercased().hasSuffix(ext) ?? false)
-            }
-            if isImage {
-                let resolved = APIClient.shared.resolveMediaURL(clean, baseURL: AppSettings.shared.serverURL ?? URL(string: "http://127.0.0.1:58900")!, cascadeId: cascadeId)
-                if let imgURL = URL(string: resolved) {
-                    previewImage = IdentifiableImage(url: imgURL)
-                    return .handled
-                }
-            }
-            return .handled
         })
         .onChange(of: data.uri) { _, _ in
             pendingExternalLink = nil
+            linkedFileDownloadTask?.cancel()
+            linkedFileDownloadTask = nil
+            isDownloadingLinkedFile = false
         }
         .onDisappear {
             pendingExternalLink = nil
+            linkedFileDownloadTask?.cancel()
+            linkedFileDownloadTask = nil
+            isDownloadingLinkedFile = false
         }
         .externalLinkActionDialog(pending: $pendingExternalLink) { url in
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -520,6 +570,76 @@ public struct MarkdownViewerSheet: View {
                     previewQuickLookURL = nil
                 }
                 .presentationDragIndicator(.visible)
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { previewHTMLURL != nil },
+            set: { if !$0 { previewHTMLURL = nil } }
+        )) {
+            if let htmlURL = previewHTMLURL {
+                HTMLPreviewSheet(url: htmlURL, title: previewHTMLTitle) {
+                    previewHTMLURL = nil
+                }
+                .presentationDragIndicator(.visible)
+            }
+        }
+    }
+
+    private func showErrorToast(_ msg: String) {
+        toastErrorMessage = msg
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+            if toastErrorMessage == msg {
+                toastErrorMessage = nil
+            }
+        }
+    }
+
+    private func downloadAndPresentLinkedFile(uri: String, fileName: String, isHTML: Bool) {
+        linkedFileDownloadTask?.cancel()
+        linkedFileDownloadTask = nil
+
+        guard let baseURL = AppSettings.shared.serverURL ?? AppSettings.shared.gatewayURL else {
+            if let cached = DocumentCacheManager.shared.getCachedDocument(for: uri, fileName: fileName, cascadeId: cascadeId) {
+                let resolvedName = cached.fileName ?? fileName
+                if isHTML {
+                    previewHTMLTitle = resolvedName
+                    previewHTMLURL = cached.url
+                } else {
+                    previewQuickLookTitle = resolvedName
+                    previewQuickLookURL = cached.url
+                }
+            } else {
+                showErrorToast(String(localized: "未连接到网关服务器"))
+            }
+            return
+        }
+
+        downloadingLinkedFileName = fileName
+        isDownloadingLinkedFile = true
+        let cid = cascadeId
+        linkedFileDownloadTask = Task { @MainActor in
+            defer {
+                isDownloadingLinkedFile = false
+                linkedFileDownloadTask = nil
+            }
+            do {
+                let (localURL, resolvedName) = try await APIClient.shared.downloadFile(
+                    uri: uri,
+                    cascadeId: cid,
+                    baseURL: baseURL,
+                    revalidateCache: true
+                )
+                guard !Task.isCancelled else { return }
+                if isHTML {
+                    previewHTMLTitle = resolvedName
+                    previewHTMLURL = localURL
+                } else {
+                    previewQuickLookTitle = resolvedName
+                    previewQuickLookURL = localURL
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                showErrorToast(String(localized: "下载文档失败: \(error.localizedDescription)"))
             }
         }
     }

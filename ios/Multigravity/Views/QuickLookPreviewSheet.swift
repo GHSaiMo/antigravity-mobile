@@ -8,6 +8,7 @@ import LinkPresentation
 import AVKit
 import AVFoundation
 import Combine
+import CryptoKit
 
 // MARK: - Native QuickLook Presentation Sheet (PPTX, DOCX, XLSX, PDF, KEY, SVG, Images, Videos)
 
@@ -137,6 +138,32 @@ public struct QuickLookPreviewSheet: View {
                 } else if isPDF(url: url) {
                     PdfDocumentPreviewView(url: url)
                         .ignoresSafeArea(edges: .bottom)
+                } else if LocalFileLinkRouter.isPlainTextConfigFile(url) {
+                    QuickLookPlainTextPreviewView(
+                        url: url,
+                        title: title,
+                        onSaveToFiles: {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            isShowingDocumentPicker = true
+                        },
+                        onShare: {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            presentNativeFileShare()
+                        }
+                    )
+                } else if url.isFileURL && !QLPreviewController.canPreview(url as NSURL) {
+                    QuickLookUnsupportedFileView(
+                        url: url,
+                        title: title,
+                        onSaveToFiles: {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            isShowingDocumentPicker = true
+                        },
+                        onShare: {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            presentNativeFileShare()
+                        }
+                    )
                 } else {
                     QuickLookControllerRepresentable(url: url)
                         .ignoresSafeArea(edges: .bottom)
@@ -159,15 +186,26 @@ public struct QuickLookPreviewSheet: View {
                         }
                         .accessibilityLabel(showMarkdownSource ? String(localized: "文档详情") : String(localized: "查看源码"))
                     }
-                    ShareLink(item: url, preview: SharePreview(title)) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 16, weight: .semibold))
+                    if url.isFileURL {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            presentNativeFileShare()
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 16, weight: .semibold))
+                        }
+                        .accessibilityLabel("分享")
+                    } else {
+                        ShareLink(item: url, preview: SharePreview(title)) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 16, weight: .semibold))
+                        }
+                        .accessibilityLabel("分享")
                     }
-                    .accessibilityLabel("分享")
                 }
             }
             .sheet(isPresented: $isShowingDocumentPicker) {
-                DocumentExporterRepresentable(url: url) { _ in
+                DocumentExporterRepresentable(url: preparedExportURL()) { _ in
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     showSuccessToast(String(localized: "已保存至“文件”"))
                 }
@@ -246,6 +284,46 @@ public struct QuickLookPreviewSheet: View {
                 toastErrorMessage = nil
             }
         }
+    }
+
+    /// Stages a clean-named hardlink/copy (e.g. `claude_shadowrocket_v2.conf` instead of the internal
+    /// hash-suffixed cache name) in `tmp/mgy-file-export/` so Files export and third-party share targets
+    /// (such as Shadowrocket / OpenVPN / Surge) receive the original filename and extension.
+    private func preparedExportURL() -> URL {
+        guard url.isFileURL else { return url }
+        let desiredName = LocalFileLinkRouter.sanitizedExportFileName(title: title, sourceURL: url)
+        guard !desiredName.isEmpty, desiredName != url.lastPathComponent else {
+            return url
+        }
+        let digest = SHA256.hash(data: Data("\(url.path)|\(desiredName)".utf8))
+        let hashPrefix = digest.compactMap { String(format: "%02x", $0) }.prefix(8).joined()
+        let stageDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mgy-file-export", isDirectory: true)
+            .appendingPathComponent(hashPrefix, isDirectory: true)
+        let stagedURL = stageDir.appendingPathComponent(desiredName)
+        do {
+            try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: stagedURL.path) {
+                try? FileManager.default.removeItem(at: stagedURL)
+            }
+            do {
+                try FileManager.default.linkItem(at: url, to: stagedURL)
+            } catch {
+                try FileManager.default.copyItem(at: url, to: stagedURL)
+            }
+            return stagedURL
+        } catch {
+            return url
+        }
+    }
+
+    @MainActor
+    private func presentNativeFileShare() {
+        let exportURL = preparedExportURL()
+        let items: [Any] = isRasterImage(url: url)
+            ? [ImageActivityItemSource(fileURL: exportURL, title: title)]
+            : [exportURL]
+        NativeSharePresenter.shareItems(items)
     }
     
     private func isRasterImage(url: URL) -> Bool {
@@ -795,6 +873,225 @@ private struct QuickLookMarkdownPreviewView: View {
             }
             isLoading = false
         }
+    }
+}
+
+/// Native selectable monospace preview for plain-text configuration/profile files
+/// (`.conf`, `.cfg`, `.ini`, `.yaml`, `.yml`, `.toml`, `.xml`, `.ovpn`, etc.) that iOS QuickLook
+/// cannot render natively. Falls back cleanly to `QuickLookUnsupportedFileView` for binary payloads.
+private struct QuickLookPlainTextPreviewView: View {
+    let url: URL
+    let title: String
+    let onSaveToFiles: () -> Void
+    let onShare: () -> Void
+
+    private static let maxPreviewBytes = 512 * 1024 // 512 KB render cap; Save/Share exports full file
+
+    @State private var textContent: String? = nil
+    @State private var wasTruncated: Bool = false
+    @State private var isBinaryFallback: Bool = false
+    @State private var isLoading: Bool = true
+
+    private var truncatedCaption: String {
+        switch AppUILanguage.current {
+        case .zhHans:
+            return "文件较大，仅展示前 512 KB 预览；存储到“文件”或分享将导出完整原文件。"
+        case .zhHant:
+            return "檔案較大，僅顯示前 512 KB 預覽；儲存到「檔案」或分享將匯出完整原檔。"
+        case .ja:
+            return "ファイルが大きいため先頭 512 KB のみ表示しています。保存・共有時は完全な元ファイルが出力されます。"
+        default:
+            return "Showing first 512 KB preview. Save to Files or Share exports the full original file."
+        }
+    }
+
+    var body: some View {
+        Group {
+            if isLoading {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if isBinaryFallback {
+                QuickLookUnsupportedFileView(
+                    url: url,
+                    title: title,
+                    onSaveToFiles: onSaveToFiles,
+                    onShare: onShare
+                )
+            } else if let text = textContent, !text.isEmpty {
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(text)
+                            .font(.system(size: 12.5, design: .monospaced))
+                            .foregroundColor(.primary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if wasTruncated {
+                            Text(truncatedCaption)
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .padding(.top, 4)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                }
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "doc.text")
+                        .font(.system(size: 32))
+                        .foregroundColor(.secondary)
+                    Text("文档内容为空")
+                        .font(.system(size: 14))
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: url) {
+            isLoading = true
+            isBinaryFallback = false
+            wasTruncated = false
+            textContent = nil
+            guard url.isFileURL else {
+                isBinaryFallback = true
+                isLoading = false
+                return
+            }
+            let targetURL = url
+            let cap = Self.maxPreviewBytes
+            let result: (text: String?, truncated: Bool, binary: Bool) = await Task.detached(priority: .userInitiated) {
+                guard let handle = try? FileHandle(forReadingFrom: targetURL) else {
+                    return (nil, false, true)
+                }
+                defer { try? handle.close() }
+                let fileSize = ((try? FileManager.default.attributesOfItem(atPath: targetURL.path))?[.size] as? Int64) ?? 0
+                let rawData: Data
+                do {
+                    rawData = try handle.read(upToCount: cap) ?? Data()
+                } catch {
+                    return (nil, false, true)
+                }
+                if rawData.isEmpty {
+                    return ("", false, false)
+                }
+                // Reject binary payloads (e.g. binary .plist) so they get the clear Save/Share fallback card.
+                if rawData.contains(0) {
+                    return (nil, false, true)
+                }
+                let truncated = fileSize > Int64(rawData.count)
+                if let utf8 = String(data: rawData, encoding: .utf8) {
+                    return (utf8, truncated, false)
+                }
+                // If truncated mid multi-byte UTF-8 sequence, trim up to 3 trailing bytes before decoding.
+                if truncated && rawData.count > 4 {
+                    for trim in 1...3 {
+                        if let utf8 = String(data: rawData.dropLast(trim), encoding: .utf8) {
+                            return (utf8, true, false)
+                        }
+                    }
+                }
+                if let utf16 = String(data: rawData, encoding: .utf16) {
+                    return (utf16, truncated, false)
+                }
+                if let latin1 = String(data: rawData, encoding: .isoLatin1) {
+                    return (latin1, truncated, false)
+                }
+                return (nil, false, true)
+            }.value
+            guard !Task.isCancelled else { return }
+            isBinaryFallback = result.binary
+            wasTruncated = result.truncated
+            textContent = result.text
+            isLoading = false
+        }
+    }
+}
+
+/// Clean native fallback view when iOS QuickLook cannot preview a downloaded file format.
+/// Provides prominent Share / Open-in-App and Save-to-Files actions instead of an empty QL placeholder.
+private struct QuickLookUnsupportedFileView: View {
+    let url: URL
+    let title: String
+    let onSaveToFiles: () -> Void
+    let onShare: () -> Void
+
+    private var formattedFileSize: String? {
+        guard url.isFileURL,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let bytes = attrs[.size] as? Int64,
+              bytes >= 0 else {
+            return nil
+        }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private var unsupportedCaption: String {
+        switch AppUILanguage.current {
+        case .zhHans:
+            return "此格式暂不支持直接预览，可存储到“文件”或分享至其他应用打开。"
+        case .zhHant:
+            return "此格式暫不支援直接預覽，可儲存到「檔案」或分享至其他 App 開啟。"
+        case .ja:
+            return "この形式は直接プレビューに対応していません。「ファイル」に保存するか、共有して他のアプリで開いてください。"
+        default:
+            return "Preview isn't available for this format. Save to Files or share to open in another app."
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(Color.indigo.opacity(0.12))
+                    .frame(width: 72, height: 72)
+                Image(systemName: "doc.fill")
+                    .font(.system(size: 32, weight: .semibold))
+                    .foregroundColor(.indigo)
+            }
+
+            VStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                if let sizeText = formattedFileSize {
+                    Text(sizeText)
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            Text(unsupportedCaption)
+                .font(.system(size: 13.5))
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+
+            VStack(spacing: 10) {
+                Button(action: onShare) {
+                    Label(String(localized: "分享"), systemImage: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.indigo)
+
+                Button(action: onSaveToFiles) {
+                    Label(String(localized: "存储到“文件”"), systemImage: "square.and.arrow.down")
+                        .font(.system(size: 15, weight: .medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.bordered)
+                .tint(.primary)
+            }
+            .frame(maxWidth: 280)
+            .padding(.top, 8)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -2118,6 +2415,28 @@ public enum NativeSharePresenter {
         if let message, !message.isEmpty {
             items.append(ShareMessageActivityItemSource(message: message))
         }
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        if let popover = controller.popoverPresentationController {
+            let anchor = sourceView ?? host.view
+            popover.sourceView = anchor
+            popover.sourceRect = CGRect(
+                x: anchor?.bounds.midX ?? 0,
+                y: anchor?.bounds.midY ?? 0,
+                width: 0,
+                height: 0
+            )
+            popover.permittedArrowDirections = []
+        }
+        host.present(controller, animated: true)
+    }
+
+    @MainActor
+    public static func shareItems(
+        _ items: [Any],
+        from presenter: UIViewController? = nil,
+        sourceView: UIView? = nil
+    ) {
+        guard !items.isEmpty, let host = presenter ?? topViewController() else { return }
         let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
         if let popover = controller.popoverPresentationController {
             let anchor = sourceView ?? host.view

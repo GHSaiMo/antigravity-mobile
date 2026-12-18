@@ -99,9 +99,24 @@ object FileIconResolver {
         "erl", "hrl", "zig", "nim", "sol", "proto", "sql", "gradle", "diff", "patch"
     )
 
+    private val blockedExecutableExtensions = setOf(
+        "csh", "tcsh", "ksh", "command", "psm1", "psd1",
+        "vbs", "vbe", "wsf", "wsh", "hta", "awk", "sed", "pl", "pm",
+        "scpt", "applescript",
+        "exe", "msi", "msp", "dll", "so", "dylib", "com", "scr", "pif", "lnk", "reg",
+        "app", "pkg", "dmg", "jar", "war", "apk"
+    )
+
     private val documentExtensions = listOf(
         ".pdf", ".pptx", ".ppt", ".key", ".docx", ".doc", ".xlsx", ".xls",
-        ".numbers", ".pages", ".html", ".htm", ".txt", ".csv", ".json", ".log", ".ipynb"
+        ".numbers", ".pages", ".html", ".htm", ".txt", ".csv", ".json", ".log", ".ipynb",
+        ".rtf", ".odt", ".ods", ".odp", ".epub", ".mrs", ".srs",
+        ".conf", ".cfg", ".ini", ".yaml", ".yml", ".toml", ".xml", ".ovpn",
+        ".properties", ".plist", ".pac", ".list", ".rules",
+        ".sgmodule", ".stoverride", ".snippet",
+        ".tsv", ".jsonl", ".ndjson", ".jsonc", ".json5",
+        ".srt", ".vtt", ".ass", ".sub",
+        ".ics", ".vcf", ".gpx", ".kml"
     )
 
     private val imageExtensions = listOf(
@@ -302,19 +317,35 @@ object FileIconResolver {
 
     /**
      * Checks whether a file path or URL represents a script/source code file.
-     * These files do not need to be accessible/previewed on mobile devices.
+     * Also unwraps gateway `/api/v1/files/raw?uri=...` URLs so wrapped scripts stay filtered.
      */
     fun isScriptFile(pathOrName: String): Boolean {
-        var str = pathOrName.trim().trim('`', '\'', '"')
-        if (str.isEmpty()) return false
-        if (str.startsWith("file://")) str = str.removePrefix("file://")
+        val ext = extractExtensionForSafetyCheck(pathOrName)
+        return ext.isNotEmpty() && scriptExtensions.contains(ext)
+    }
+
+    /**
+     * Checks whether a file path or URL represents an OS executable, installer, or automation script
+     * that must never be downloaded or auto-executed from chat links.
+     */
+    fun isBlockedExecutableFile(pathOrName: String): Boolean {
+        val ext = extractExtensionForSafetyCheck(pathOrName)
+        return ext.isNotEmpty() && (scriptExtensions.contains(ext) || blockedExecutableExtensions.contains(ext))
+    }
+
+    private fun extractExtensionForSafetyCheck(pathOrName: String): String {
+        val clean = extractCleanFilePath(pathOrName)
+        var str = if (clean.isNotEmpty()) clean else pathOrName.trim().trim('`', '\'', '"')
+        if (str.isEmpty()) return ""
+        if (str.startsWith("file://", ignoreCase = true)) str = str.substring(7)
         if (str.contains('#')) str = str.substringBefore('#')
         if (str.contains('?')) str = str.substringBefore('?')
         str = str.replace(lineSuffixRegex, "").trim()
 
         val fileName = str.substringAfterLast('/').substringAfterLast('\\').lowercase()
-        val ext = if (fileName.contains('.')) fileName.substringAfterLast('.') else ""
-        return ext.isNotEmpty() && scriptExtensions.contains(ext)
+        val dotIdx = fileName.lastIndexOf('.')
+        if (dotIdx <= 0 || dotIdx >= fileName.lastIndex) return ""
+        return fileName.substring(dotIdx + 1)
     }
 
     private val markdownExtensions = listOf(".md", ".markdown", ".rmd", ".rmarkdown")

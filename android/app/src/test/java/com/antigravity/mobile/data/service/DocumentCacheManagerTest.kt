@@ -63,6 +63,19 @@ class DocumentCacheManagerTest {
 
         val plain = resolveExportFileName("relay_pool_dashboard.html", cached)
         assertEquals("relay_pool_dashboard.html", plain)
+
+        val confUri = "file:///Users/rewarding/Downloads/claude_shadowrocket_v2.conf"
+        val cachedConfName = DocumentCacheManager.buildCacheFileName(confUri, "claude_shadowrocket_v2.conf", "casc-1")
+        assertTrue("Expected .conf extension, got: $cachedConfName", cachedConfName.endsWith(".conf"))
+        assertEquals("conf", File(cachedConfName).extension.lowercase())
+        assertEquals(
+            "claude_shadowrocket_v2.conf",
+            resolveExportFileName("claude_shadowrocket_v2.conf", File("/tmp/$cachedConfName"))
+        )
+        assertEquals(
+            "Shadowrocket 配置.conf",
+            resolveExportFileName("Shadowrocket 配置", File("/tmp/$cachedConfName"))
+        )
     }
 
     @Test

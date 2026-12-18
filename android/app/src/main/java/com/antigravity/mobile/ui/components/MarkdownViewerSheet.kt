@@ -71,7 +71,8 @@ fun MarkdownViewerSheet(
     modifier: Modifier = Modifier,
     cascadeId: String = "",
     urlResolver: ((String) -> String)? = null,
-    onImageClick: ((String) -> Unit)? = null
+    onImageClick: ((String) -> Unit)? = null,
+    onFileLinkClick: ((String, String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -419,7 +420,8 @@ fun MarkdownViewerSheet(
                             MarkdownContentView(
                                 content = renderedLatexMarkdown,
                                 urlResolver = urlResolver,
-                                onImageClick = onImageClick
+                                onImageClick = onImageClick,
+                                onPlanClick = onFileLinkClick
                             )
                         }
                     } else {
@@ -427,7 +429,8 @@ fun MarkdownViewerSheet(
                             MarkdownContentView(
                                 content = displayedContent,
                                 urlResolver = urlResolver,
-                                onImageClick = onImageClick
+                                onImageClick = onImageClick,
+                                onPlanClick = onFileLinkClick
                             )
                         }
                     }

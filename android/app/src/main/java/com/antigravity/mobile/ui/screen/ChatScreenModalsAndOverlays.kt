@@ -423,6 +423,9 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
                 } else {
                     viewModel.openImageViewer(url = url)
                 }
+            },
+            onFileLinkClick = { uri, title ->
+                handleFileOrLinkClick(uri, title)
             }
         )
     }

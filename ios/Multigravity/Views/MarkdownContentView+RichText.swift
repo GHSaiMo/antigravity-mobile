@@ -1300,16 +1300,20 @@ extension MarkdownContentView {
         "/Volumes/", "/opt/", "/mnt/", "/root/", "/vol1/", "~/"
     ]
 
-    private static let bareLocalPathSafeExtensions: Set<String> = [
-        "md", "markdown",
-        "pdf", "pptx", "ppt", "key", "docx", "doc", "xlsx", "xls",
-        "numbers", "pages", "ipynb", "html", "htm", "txt", "csv", "json", "log",
-        "rmd", "rmarkdown", "tex", "latex",
-        "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "svg", "ico", "tiff", "tif",
-        "mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp", "flv",
-        "m4a", "mp3", "wav", "aac", "caf", "flac", "ogg", "oga", "opus", "amr", "wma",
-        "zip"
-    ]
+    private static let bareLocalPathSafeExtensions: Set<String> = {
+        var set: Set<String> = [
+            "md", "markdown",
+            "pdf", "pptx", "ppt", "key", "docx", "doc", "xlsx", "xls",
+            "numbers", "pages", "ipynb", "html", "htm", "txt", "csv", "json", "log",
+            "rmd", "rmarkdown", "tex", "latex",
+            "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "svg", "ico", "tiff", "tif",
+            "mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp", "flv",
+            "m4a", "mp3", "wav", "aac", "caf", "flac", "ogg", "oga", "opus", "amr", "wma",
+            "zip"
+        ]
+        set.formUnion(LocalFileLinkRouter.bareLocalPathExtraExtensions)
+        return set
+    }()
 
     private static let bareLocalPathStopChars: Set<Character> = [
         "<", ">", "\"", "'", "`", "]", "}",
@@ -1481,6 +1485,7 @@ extension MarkdownContentView {
                             if let dotIdx = fileName.lastIndex(of: "."), dotIdx > fileName.startIndex {
                                 let ext = String(fileName[fileName.index(after: dotIdx)...]).lowercased()
                                 if bareLocalPathSafeExtensions.contains(ext),
+                                   !LocalFileLinkRouter.isSensitiveOrUnsafePath(rawURI: basePath, effectivePath: basePath, decodedFileName: fileName),
                                    let uri = buildFileURI(for: basePath) {
                                     out += "[\(escapeMarkdownLabel(candidate))](\(uri))"
                                     i = end

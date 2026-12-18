@@ -72,5 +72,20 @@ class BareLocalPathAutoLinkTest {
 
         val dotOnly = "Hidden /tmp/.pdf should not link"
         assertEquals(dotOnly, autoLinkBareLocalPaths(dotOnly))
+
+        val sensitivePaths = "Never link /Users/alice/secrets.yaml or ~/.ssh/config.conf or /Users/alice/.multigravity/app.conf"
+        assertEquals(sensitivePaths, autoLinkBareLocalPaths(sensitivePaths))
+    }
+
+    @Test
+    fun `auto-links common safe config and profile paths such as conf yaml ini toml ovpn`() {
+        assertEquals(
+            "配置已生成：[/Users/rewarding/Downloads/claude_shadowrocket_v2.conf](file:///Users/rewarding/Downloads/claude_shadowrocket_v2.conf)",
+            autoLinkBareLocalPaths("配置已生成：/Users/rewarding/Downloads/claude_shadowrocket_v2.conf")
+        )
+        assertEquals(
+            "VPN: [~/Downloads/office.ovpn](file://~/Downloads/office.ovpn) and [/tmp/app.yaml](file:///tmp/app.yaml)",
+            autoLinkBareLocalPaths("VPN: ~/Downloads/office.ovpn and /tmp/app.yaml")
+        )
     }
 }
