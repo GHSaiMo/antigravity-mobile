@@ -31,7 +31,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>เว็บไซต์</b>: <a href="https://multigravity.app/th.html">multigravity.app/th.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">ดาวน์โหลดสำหรับ iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">เบต้าสาธารณะ</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">รุ่นล่าสุด v1.3.6</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">ช่องทาง Beta</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">กลุ่ม WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">สนับสนุน</a>
+  🌐 <b>เว็บไซต์</b>: <a href="https://multigravity.app/th.html">multigravity.app/th.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">ดาวน์โหลดสำหรับ iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">เบต้าสาธารณะ</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">รุ่นล่าสุด v1.3.7</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">ช่องทาง Beta</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">กลุ่ม WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">สนับสนุน</a>
 </p>
 
 > 🎉 **Multigravity สำหรับ iOS เปิดให้ดาวน์โหลดอย่างเป็นทางการบน Apple App Store แล้ว!**  
@@ -86,7 +86,7 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 
 ### 2. ติดตั้งหรือเปิดไคลเอนต์มือถือ / เว็บ
 - **iOS**: 🎉 เปิดตัวอย่างเป็นทางการบน Apple App Store แล้ว! ติดตั้งได้ในแตะเดียวผ่าน **[App Store](https://apps.apple.com/app/id6835508934)** (รองรับอินเทอร์เฟซเนทีฟ **20 ภาษา: 简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), เข้าร่วม **[TestFlight เบต้าสาธารณะ](https://testflight.apple.com/join/YM7f4aSK)** หรือ Sideload ไฟล์ `Multigravity-*-unsigned.ipa` ล่าสุดจาก **[ช่องทาง Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (ไฟล์ IPA ไม่ลงนามมีเฉพาะในช่องทาง Beta ส่วนรุ่นเสถียร iOS เผยแพร่ผ่าน App Store หากต้องการคอมไพล์จากซอร์สโค้ด โปรดดู [คู่มือการบิลด์และดีบัก iOS บนเครื่อง (EN)](docs/ios_build_guide_en.md))
-- **Android**: ดาวน์โหลด `Multigravity-v1.3.6.apk` โดยตรงจาก [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (ลงนามด้วยคีย์รุ่นเสถียรส่วนตัว พร้อมระบบอัปเดตในแอปที่ตรวจสอบ SHA-256 ภายใต้ **การตั้งค่า → เกี่ยวกับ → เวอร์ชัน** และรองรับการติดตามผ่าน [Obtainium](https://github.com/ImranR98/Obtainium) ผู้ใช้ `v1.2.7`–`v1.3.5` อัปเดตทับได้ทันที ส่วนผู้ใช้ `v1.2.6` หรือเก่ากว่าต้องถอนการติดตั้งก่อนหนึ่งครั้ง)
+- **Android**: ดาวน์โหลด `Multigravity-v1.3.7.apk` โดยตรงจาก [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (ลงนามด้วยคีย์รุ่นเสถียรส่วนตัว พร้อมระบบอัปเดตในแอปที่ตรวจสอบ SHA-256 ภายใต้ **การตั้งค่า → เกี่ยวกับ → เวอร์ชัน** และรองรับการติดตามผ่าน [Obtainium](https://github.com/ImranR98/Obtainium) ผู้ใช้ `v1.2.7`–`v1.3.6` อัปเดตทับได้ทันที ส่วนผู้ใช้ `v1.2.6` หรือเก่ากว่าต้องถอนการติดตั้งก่อนหนึ่งครั้ง)
 - **เว็บเดสก์ท็อปบน PC / PWA มือถือ**: ไม่ต้องติดตั้งแอป เพียงเปิดซับโดเมนถาวรส่วนตัว (`https://<8hex>.multigravity.app`) ที่แสดงในคอนโซล `mgy` เพื่อใช้งาน **Desktop Workbench (ไม่ใช่ PWA)** แบบเต็มรูปแบบบนคอมพิวเตอร์ หรือเพิ่ม PWA มือถือ (`/?view=pwa`) ไปยังหน้าจอโฮม — เข้ารหัส E2EE ตลอดเส้นทางและติดตามการสลับโหนดอัตโนมัติโดยไม่ต้องจับคู่ใหม่
 - **🧪 ช่องทาง Beta แบบต่อเนื่อง (ทดลองล่วงหน้า / Sideload)**: เข้าไปที่ลิงก์ถาวร **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** เพื่อรับไบนารี Gateway รุ่นทดลองล่าสุด, Android Beta APK ที่ลงนามด้วยคีย์เดียวกัน และ **iOS IPA แบบไม่ลงนาม** บนเดสก์ท็อปสามารถรัน `mgy update --beta` (หรือติดตั้งด้วย `MGY_CHANNEL=beta`) เพื่อติดตามรุ่น Beta โดยไม่กระทบผู้ใช้รุ่นเสถียร และกลับสู่รุ่นเสถียรได้ทุกเมื่อด้วย `mgy update`
 
@@ -201,7 +201,7 @@ Mobile Clients (iOS / Android / PWA) ──[LAN / Tailscale / Zero-Knowledge E2E
 mgy                  # เปิด Gateway เบื้องหน้าและแสดง QR Code จับคู่ (ภาษาไทย: mgy --lang th)
 mgy service install  # ลงทะเบียนเซอร์วิสเบื้องหลังเปิดอัตโนมัติ (Windows Task Scheduler / macOS launchd / Linux systemd)
 mgy service status   # ตรวจสถานะเซอร์วิสและดูล็อก (รองรับ start / stop / restart / logs -f / uninstall)
-mgy update           # ตรวจสอบและอัปเดต mgy Gateway ในตัว (ระบุเวอร์ชันได้ เช่น mgy update v1.3.6)
+mgy update           # ตรวจสอบและอัปเดต mgy Gateway ในตัว (ระบุเวอร์ชันได้ เช่น mgy update v1.3.7)
 mgy pair             # สร้าง QR Code จับคู่ชุดใหม่ (รองรับ -copy / -uri / -hub สำหรับรหัส Hub 6 หลัก)
 mgy hub              # เปิด Multi-Host Hub (สแกนโฮสต์ mgy ใน LAN อัตโนมัติ รองรับ -headless)
 mgy hub pair <name>  # จับคู่โฮสต์ mgy ที่พบใน LAN ด้วยรหัสยืนยัน 6 หลัก
