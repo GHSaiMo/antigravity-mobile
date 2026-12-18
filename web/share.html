@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Multigravity · 共享对话</title>
+  <link rel="icon" type="image/png" href="/icons/icon-192.png" />
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #0b0c10;
+      --surface: #14161c;
+      --surface-2: #1c1f28;
+      --border: rgba(255, 255, 255, 0.10);
+      --fg: #f3f4f6;
+      --muted: rgba(243, 244, 246, 0.62);
+      --indigo: #5e5ce6;
+      --indigo-soft: rgba(94, 92, 230, 0.18);
+      --indigo-text: #94a3ff;
+      --blue: #2563eb;
+      --teal: #0d9488;
+      --teal-soft: rgba(20, 184, 166, 0.16);
+      --teal-text: #2dd4bf;
+      --amber: #d97706;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --amber-text: #fbbf24;
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.16);
+      --green: #22c55e;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f4f5f8;
+        --surface: #ffffff;
+        --surface-2: #eef0f5;
+        --border: rgba(15, 23, 42, 0.10);
+        --fg: #0f172a;
+        --muted: rgba(15, 23, 42, 0.60);
+        --indigo-soft: rgba(94, 92, 230, 0.12);
+        --indigo-text: #4f46e5;
+        --teal-soft: rgba(13, 148, 136, 0.12);
+        --teal-text: #0f766e;
+        --amber-soft: rgba(217, 119, 6, 0.12);
+        --amber-text: #b45309;
+        --red-soft: rgba(239, 68, 68, 0.12);
+      }
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%;
+      background: var(--bg); color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      font-size: 15px; line-height: 1.5; overscroll-behavior: none;
+    }
+    .app {
+      display: flex; flex-direction: column; height: 100dvh; max-width: 780px; margin: 0 auto;
+      background: var(--bg);
+    }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+      background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+    .dot.ro { background: var(--teal); }
+    .dot.exp { background: var(--amber); }
+    .dot.rev { background: var(--red); }
+    .title-wrap { min-width: 0; }
+    .title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .badges { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .pill {
+      font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+      background: var(--indigo-soft); color: var(--indigo-text); white-space: nowrap;
+    }
+    .pill.ro { background: var(--teal-soft); color: var(--teal-text); }
+    .pill.auto { background: var(--amber-soft); color: var(--amber-text); }
+    .pill.exp { background: var(--amber-soft); color: var(--amber-text); }
+    .pill.rev { background: var(--red-soft); color: var(--red); }
+    .ttl {
+      font-size: 11.5px; font-variant-numeric: tabular-nums; padding: 3px 8px; border-radius: 999px;
+      background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+    }
+    .clip-note {
+      text-align: center; font-size: 11.5px; color: var(--muted);
+      padding: 7px 14px; border-bottom: 1px solid var(--border); background: var(--surface);
+      flex-shrink: 0;
+    }
+    .messages {
+      flex: 1; overflow-y: auto; padding: 14px 14px 20px; display: flex; flex-direction: column; gap: 12px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .row { display: flex; flex-direction: column; max-width: 100%; }
+    .row.user { align-items: flex-end; }
+    .row.agent { align-items: flex-start; }
+    .bubble {
+      max-width: 88%; padding: 10px 14px; border-radius: 18px; word-break: break-word; font-size: 14.5px;
+    }
+    .row.user .bubble {
+      background: var(--indigo); color: #ffffff; border-top-right-radius: 6px; white-space: pre-wrap;
+    }
+    .row.agent .bubble {
+      background: var(--surface); border: 1px solid var(--border); border-top-left-radius: 6px; width: fit-content; max-width: 94%;
+    }
+    .bubble p { margin: 0 0 8px; }
+    .bubble p:last-child { margin-bottom: 0; }
+    .bubble pre {
+      margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: var(--bg);
+      border: 1px solid var(--border); overflow-x: auto; font-size: 12.5px; line-height: 1.45;
+    }
+    .bubble code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+    .bubble :not(pre) > code { background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+    .bubble ul, .bubble ol { margin: 4px 0 8px 18px; padding: 0; }
+    .bubble table { border-collapse: collapse; margin: 8px 0; width: 100%; font-size: 13px; display: block; overflow-x: auto; }
+    .bubble th, .bubble td { border: 1px solid var(--border); padding: 5px 8px; text-align: left; }
+    .bubble th { background: var(--surface-2); font-weight: 600; }
+    .tool-chip {
+      align-self: flex-start; font-size: 12px; color: var(--muted);
+      background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
+      padding: 4px 10px;
+    }
+    .bottom {
+      flex-shrink: 0; background: var(--surface); border-top: 1px solid var(--border);
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .banner {
+      border-radius: 12px; padding: 9px 12px; font-size: 12.5px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .banner.queue { background: var(--indigo-soft); border: 1px solid rgba(94, 92, 230, 0.35); color: var(--indigo-text); }
+    .banner.wait { background: var(--amber-soft); border: 1px solid rgba(245, 158, 11, 0.38); color: var(--amber-text); }
+    .banner.ro { background: var(--teal-soft); border: 1px solid rgba(20, 184, 166, 0.38); color: var(--teal-text); }
+    .q-card {
+      background: var(--surface-2); border: 1px solid rgba(94, 92, 230, 0.40); border-radius: 14px;
+      padding: 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .q-title { font-size: 13.5px; font-weight: 600; }
+    .q-opt {
+      width: 100%; text-align: left; padding: 8px 11px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+      font-size: 13px; cursor: pointer;
+    }
+    .q-opt.selected { border-color: var(--indigo); background: var(--indigo-soft); font-weight: 600; }
+    .q-write {
+      width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--fg); font-size: 13px;
+    }
+    .btn-primary {
+      border: none; border-radius: 11px; padding: 9px 14px; font-size: 13.5px; font-weight: 600;
+      background: var(--indigo); color: #ffffff; cursor: pointer;
+    }
+    .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+    .composer-row { display: flex; align-items: flex-end; gap: 8px; }
+    .composer-input {
+      flex: 1; min-height: 40px; max-height: 120px; resize: none;
+      padding: 9px 13px; border-radius: 20px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--fg); font: inherit; font-size: 14px; outline: none;
+    }
+    .composer-input:focus { border-color: var(--indigo); }
+    .send-btn {
+      width: 38px; height: 38px; border-radius: 50%; border: none;
+      background: var(--indigo); color: #ffffff; font-size: 17px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+    }
+    .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .composer-meta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); padding: 0 4px; }
+    .center-state {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 32px 24px; gap: 12px;
+    }
+    .state-icon {
+      width: 52px; height: 52px; border-radius: 16px; display: flex; align-items: center; justify-content: center;
+      font-size: 24px; background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .state-icon.exp { background: var(--amber-soft); color: var(--amber-text); border-color: rgba(245, 158, 11, 0.35); }
+    .state-icon.rev { background: var(--red-soft); color: var(--red); border-color: rgba(239, 68, 68, 0.35); }
+    .state-title { font-size: 17px; font-weight: 700; }
+    .state-desc { font-size: 13.5px; color: var(--muted); max-width: 320px; line-height: 1.55; }
+    .state-pill {
+      font-size: 12px; padding: 5px 12px; border-radius: 999px;
+      background: var(--amber-soft); color: var(--amber-text); border: 1px solid rgba(245, 158, 11, 0.32);
+    }
+    .hidden { display: none !important; }
+    .toast {
+      position: fixed; left: 50%; bottom: 88px; transform: translateX(-50%);
+      background: rgba(20, 22, 28, 0.94); color: #ffffff; padding: 8px 14px; border-radius: 999px;
+      font-size: 12.5px; border: 1px solid rgba(255, 255, 255, 0.14); z-index: 999; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span id="live-dot" class="dot"></span>
+        <div class="title-wrap">
+          <div id="share-title" class="title">共享对话</div>
+          <div id="share-sub" class="sub">端到端加密 · 仅展示机主选定片段</div>
+        </div>
+      </div>
+      <div class="badges">
+        <span id="mode-pill" class="pill">连接中</span>
+        <span id="ttl-pill" class="ttl">--:--</span>
+      </div>
+    </header>
+
+    <div id="clip-note" class="clip-note hidden">此对话从机主选定轮次起共享 · 更早历史已在服务端隐藏</div>
+
+    <!-- Loading / Error / Expired / Revoked Center View -->
+    <section id="state-view" class="center-state">
+      <div id="state-icon" class="state-icon">🔗</div>
+      <div id="state-title" class="state-title">正在建立端到端加密连接…</div>
+      <div id="state-desc" class="state-desc">临时密钥仅保留在本页内存，不会经过中继服务器。</div>
+      <div id="state-pill" class="state-pill hidden"></div>
+    </section>
+
+    <!-- Live Messages Stream -->
+    <main id="messages-list" class="messages hidden"></main>
+
+    <!-- Bottom Interactive / Read-Only Area -->
+    <footer id="bottom-area" class="bottom hidden">
+      <div id="queue-banner" class="banner queue hidden">
+        <span id="queue-banner-text">排队等待中（AI 当前正在回复）</span>
+        <span id="queue-banner-count"></span>
+      </div>
+      <div id="wait-banner" class="banner wait hidden">
+        <span>🛡️ 等待机主在 App 端确认本地操作（访客不可代批）</span>
+      </div>
+      <div id="question-card" class="q-card hidden"></div>
+      <div id="composer-wrap">
+        <div class="composer-row">
+          <textarea id="guest-input" class="composer-input" rows="1" maxlength="4000" placeholder="输入消息与 AI 协作…"></textarea>
+          <button id="btn-send" class="send-btn" type="button" aria-label="发送">↑</button>
+        </div>
+        <div class="composer-meta">
+          <span id="composer-hint">AI 回复中发消息会自动排队不打断</span>
+          <span id="turn-counter">0 / 30</span>
+        </div>
+      </div>
+      <div id="ro-banner" class="banner ro hidden">
+        <span>👁 机主已切换为仅围观模式 · 对话内容实时同步中</span>
+        <span>只读</span>
+      </div>
+    </footer>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script defer src="/js/share_guest.js?v=1"></script>
+</body>
+</html>

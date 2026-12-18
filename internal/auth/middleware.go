@@ -111,7 +111,7 @@ func isWhitelistedStaticOrProbePath(path string) bool {
 		return false
 	}
 	// Root and standard static web files
-	if path == "/" || path == "/index.html" || path == "/desktop" || path == "/pwa" || path == "/onboarding" || path == "/manifest.json" || path == "/manifest-en.json" || path == "/manifest-ja.json" || path == "/manifest-zh-hant.json" || path == "/manifest-tr.json" || path == "/manifest-vi.json" || path == "/manifest-ko.json" || path == "/manifest-pt-br.json" || path == "/manifest-ru.json" || path == "/manifest-es.json" || path == "/manifest-de.json" || path == "/manifest-fr.json" || path == "/manifest-id.json" || path == "/manifest-th.json" || path == "/manifest-it.json" || path == "/manifest-pl.json" || path == "/manifest-ar.json" || path == "/manifest-uk.json" || path == "/manifest-he.json" || path == "/manifest-ms.json" ||
+	if path == "/" || path == "/index.html" || path == "/share" || path == "/share.html" || path == "/desktop" || path == "/pwa" || path == "/onboarding" || path == "/manifest.json" || path == "/manifest-en.json" || path == "/manifest-ja.json" || path == "/manifest-zh-hant.json" || path == "/manifest-tr.json" || path == "/manifest-vi.json" || path == "/manifest-ko.json" || path == "/manifest-pt-br.json" || path == "/manifest-ru.json" || path == "/manifest-es.json" || path == "/manifest-de.json" || path == "/manifest-fr.json" || path == "/manifest-id.json" || path == "/manifest-th.json" || path == "/manifest-it.json" || path == "/manifest-pl.json" || path == "/manifest-ar.json" || path == "/manifest-uk.json" || path == "/manifest-he.json" || path == "/manifest-ms.json" ||
 		path == "/sw.js" || path == "/style.css" || strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/mgy-i18n/") || strings.HasPrefix(path, "/i18n/") ||
 		path == "/mermaid.min.js" || path == "/favicon.ico" ||
 		strings.HasPrefix(path, "/c/") || path == "/history" ||
@@ -304,10 +304,25 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 		}
 
 		e2eeDevID := e2ee.DecryptedDeviceID(r.Context())
+		// Never grant implicit localhost/LAN admin trust when a scoped guest credential or guest route is used.
+		explicitGuestReq := strings.HasPrefix(e2eeDevID, GuestDevicePrefix) ||
+			strings.HasPrefix(BearerToken(r), GuestTokenPrefix) ||
+			strings.HasPrefix(r.URL.Path, "/gateway/guest/")
+		if !explicitGuestReq && r.URL != nil {
+			if tok := strings.TrimSpace(r.URL.Query().Get("auth_token")); strings.HasPrefix(tok, GuestTokenPrefix) {
+				explicitGuestReq = true
+			} else if tok := strings.TrimSpace(r.URL.Query().Get("token")); strings.HasPrefix(tok, GuestTokenPrefix) {
+				explicitGuestReq = true
+			} else if tick := strings.TrimSpace(r.URL.Query().Get("ticket")); tick != "" {
+				if td, ok := store.PeekWSTicketDevice(tick); ok && strings.HasPrefix(td, GuestDevicePrefix) {
+					explicitGuestReq = true
+				}
+			}
+		}
 		// 1. Genuine Localhost access (no pairing required)
 		// Implicit (address-based) trust is only granted when Host/Origin look legitimate AND no
 		// reverse-proxy forwarding headers or E2EE outer envelope are present (CRIT-01, HIGH-01).
-		implicitOK := ImplicitTrustRequestOK(r) && e2eeDevID == ""
+		implicitOK := ImplicitTrustRequestOK(r) && e2eeDevID == "" && !explicitGuestReq
 		isLocalhost := implicitOK && IsLoopbackAddr(r.RemoteAddr) && !proxied
 
 		// 2. Genuine Private LAN access when policy.TrustLAN is enabled
@@ -343,6 +358,8 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 		}
 
 		var device *PairedDevice
+		var guestShare *GuestShare
+		var guestStatusReason string
 		var ok bool
 
 		// Hub inter-node token authentication (validated in constant time via Hub/NodeAgent callback).
@@ -491,6 +508,21 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 					LastSeenIP: ExtractClientIP(r),
 				}
 				ok = true
+			} else if strings.HasPrefix(token, GuestTokenPrefix) {
+				sh, reason := store.GuestShares().ValidateGuestToken(token)
+				if sh != nil {
+					guestShare = sh
+					guestStatusReason = reason
+					device = &PairedDevice{
+						DeviceID:   sh.GuestDeviceID,
+						DeviceName: "Guest Share",
+						Platform:   "guest",
+						CreatedAt:  sh.CreatedAt,
+						LastSeenAt: time.Now(),
+						LastSeenIP: ExtractClientIP(r),
+					}
+					ok = true
+				}
 			} else {
 				device, ok = store.ValidateToken(token)
 			}
@@ -517,6 +549,53 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 			json.NewEncoder(w).Encode(map[string]string{
 				"error": "unauthorized: credential does not match E2EE device identity",
 			})
+			return
+		}
+
+		// Enforce strict single-conversation scope and lifecycle gates for guest share credentials.
+		if device.Platform == "guest" || strings.HasPrefix(device.DeviceID, GuestDevicePrefix) {
+			if guestShare == nil {
+				sh, exists := store.GuestShares().GetByDeviceID(device.DeviceID)
+				if !exists || sh == nil {
+					auditWarn("AUTH_FAILURE", "reason", "guest_share_not_found", "ip", ExtractClientIP(r), "path", r.URL.Path)
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("X-Mgy-Error", "invalid_auth")
+					w.WriteHeader(http.StatusUnauthorized)
+					_ = json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized: share revoked or not found"})
+					return
+				}
+				guestShare = sh
+				if sh.Status == GuestShareStatusExpired {
+					guestStatusReason = "share_expired"
+				}
+			}
+			// Allow GET /gateway/guest/state even while in 12h grace pause so the guest browser
+			// can show the "paused - ask host to renew" screen and auto-reconnect on renew.
+			if guestStatusReason == "share_expired" || guestShare.Status == GuestShareStatusExpired {
+				if !(r.Method == http.MethodGet && r.URL.Path == "/gateway/guest/state") {
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("X-Mgy-Error", "share_expired")
+					w.WriteHeader(http.StatusGone)
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"error":   "share_expired",
+						"status":  GuestShareStatusExpired,
+						"message": "Share paused after timeout; ask the host to tap Renew in Multigravity.",
+					})
+					return
+				}
+			}
+			if !isGuestShareAllowedRequest(r, guestShare) {
+				auditWarn("GUEST_SCOPE_DENIED", "ip", ExtractClientIP(r), "share_id", guestShare.ShareID, "method", r.Method, "path", r.URL.Path)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]string{
+					"error": "forbidden: guest share token is restricted to its shared conversation",
+				})
+				return
+			}
+			ctx := context.WithValue(r.Context(), DeviceContextKey, device)
+			ctx = context.WithValue(ctx, GuestShareContextKey, guestShare)
+			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
 
@@ -587,6 +666,7 @@ func isDesktopWorkbenchRequest(r *http.Request) bool {
 
 	// Explicit PWA, pairing, API, and static web asset routes always receive strict CSP
 	if path == "/pwa" || strings.HasPrefix(path, "/pwa/") ||
+		path == "/share" || path == "/share.html" ||
 		path == "/pair" || strings.HasPrefix(path, "/pair/") ||
 		path == "/healthz" || path == "/readyz" ||
 		path == "/sw.js" || path == "/style.css" ||
@@ -769,4 +849,34 @@ func isWebSocketPath(path string) bool {
 		path == "/gateway/audio/dictate" ||
 		path == "/gateway/cascade/stream" ||
 		strings.HasPrefix(path, "/gateway/cascade/stream/")
+}
+
+// isGuestShareAllowedRequest enforces the hard endpoint + cascade_id allowlist for scoped guest share tokens.
+func isGuestShareAllowedRequest(r *http.Request, sh *GuestShare) bool {
+	if r == nil || r.URL == nil || sh == nil {
+		return false
+	}
+	path := r.URL.Path
+	if !e2ee.IsCanonicalCleanPath(path) {
+		return false
+	}
+	switch {
+	case path == "/gateway/guest/state":
+		return r.Method == http.MethodGet
+	case path == "/gateway/guest/message":
+		return r.Method == http.MethodPost && sh.Status == GuestShareStatusActive && sh.Mode == GuestShareModeCollaborate
+	case path == "/gateway/guest/media":
+		return (r.Method == http.MethodGet || r.Method == http.MethodHead) && sh.Status == GuestShareStatusActive
+	case path == "/gateway/cascade/stream":
+		return r.Method == http.MethodGet && sh.Status == GuestShareStatusActive && strings.TrimSpace(r.URL.Query().Get("cascadeId")) == sh.CascadeID
+	case strings.HasPrefix(path, "/gateway/cascade/stream/"):
+		cid := strings.TrimPrefix(path, "/gateway/cascade/stream/")
+		return r.Method == http.MethodGet && sh.Status == GuestShareStatusActive && cid == sh.CascadeID
+	case path == "/gateway/cascade/steps":
+		return r.Method == http.MethodGet && sh.Status == GuestShareStatusActive && strings.TrimSpace(r.URL.Query().Get("cascadeId")) == sh.CascadeID
+	case path == "/gateway/cascade/interaction":
+		// Handler additionally enforces body.cascadeId == sh.CascadeID and upstream step == ask_question.
+		return r.Method == http.MethodPost && sh.Status == GuestShareStatusActive && sh.Mode == GuestShareModeCollaborate
+	}
+	return false
 }

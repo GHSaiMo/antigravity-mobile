@@ -527,6 +527,8 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	notif.SetGatewayIdentity(gatewayID, gatewayName)
 	notif.SetUpstreamCLIChecker(p.IsCLIUpstream)
 	notif.SetUpstreamAppIdentityResolver(p.UpstreamDesktopAppIdentity)
+	notif.SetActiveGuestShareChecker(authStore.GuestShares().HasActiveShareForCascade)
+	defer p.RestoreGuestSharesOnShutdown()
 	alertPrefsStore := notifier.NewAlertPreferencesStore(filepath.Join(config.GetDataDir(), "notification_prefs.json"))
 	notif.SetAlertPreferencesStore(alertPrefsStore)
 	if cacheMode := notifier.CacheMissAlertMode(); cacheMode != notifier.CacheMissModeOff {
@@ -556,6 +558,10 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 		deviceID = strings.TrimSpace(deviceID)
 		if deviceID == "" || deviceID == "admin-local" || strings.HasPrefix(deviceID, "lan-") {
 			return true
+		}
+		if strings.HasPrefix(deviceID, auth.GuestDevicePrefix) {
+			sh, ok := authStore.GuestShares().GetByDeviceID(deviceID)
+			return ok && sh != nil && sh.Status == auth.GuestShareStatusActive
 		}
 		return authStore.HasDevice(deviceID)
 	}
@@ -871,6 +877,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 		cliNotif.SetGatewayIdentity(gatewayID, gatewayName)
 		cliNotif.SetUpstreamCLIChecker(cliProxy.IsCLIUpstream)
 		cliNotif.SetUpstreamAppIdentityResolver(cliProxy.UpstreamDesktopAppIdentity)
+		cliNotif.SetActiveGuestShareChecker(authStore.GuestShares().HasActiveShareForCascade)
 		cliNotif.SetAlertPreferencesStore(alertPrefsStore)
 		hubMgr.AttachVirtualNodeNotifier(hub.LocalCLINodeID, cliProxy, cliNotif)
 		cliProxy.SetNotificationSink(cliNotif)

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Schedule
@@ -131,7 +132,8 @@ fun MessageBubble(
     onAskBtwClick: ((Int?, String) -> Unit)? = null,
     onQuoteClick: ((String) -> Unit)? = null,
     onSideQuestionQuoteClick: ((Int?, String) -> Unit)? = null,
-    onInsertToParentClick: ((String) -> Unit)? = null
+    onInsertToParentClick: ((String) -> Unit)? = null,
+    onShareFromHereClick: ((GatewayMessageItem) -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val context = LocalContext.current
@@ -871,6 +873,22 @@ fun MessageBubble(
                                 shareCardRequest = ShareCardRequest(userBodyText, true, allUserImages, isScheduledTask = true)
                             }
                         )
+                        if (onShareFromHereClick != null) {
+                            DropdownMenuItem(
+                                text = { Text("从此处分享对话".loc) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Link,
+                                        contentDescription = "从此处分享对话".loc,
+                                        tint = colors.accentIndigo
+                                    )
+                                },
+                                onClick = {
+                                    showContextMenu = false
+                                    onShareFromHereClick(message)
+                                }
+                            )
+                        }
                         if (onAskBtwClick != null && message.stepIndex != null) {
                             HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
                             DropdownMenuItem(
@@ -1087,6 +1105,22 @@ fun MessageBubble(
                                 shareCardRequest = ShareCardRequest(userBodyText, true, allUserImages)
                             }
                         )
+                        if (onShareFromHereClick != null) {
+                            DropdownMenuItem(
+                                text = { Text("从此处分享对话".loc) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Link,
+                                        contentDescription = "从此处分享对话".loc,
+                                        tint = colors.accentIndigo
+                                    )
+                                },
+                                onClick = {
+                                    showContextMenu = false
+                                    onShareFromHereClick(message)
+                                }
+                            )
+                        }
                         if (onAskBtwClick != null && message.stepIndex != null) {
                             HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
                             DropdownMenuItem(

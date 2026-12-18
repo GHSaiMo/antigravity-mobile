@@ -454,6 +454,12 @@ function initMessageActions() {
           modelName: modelPill || "Antigravity Agent",
           title: convTitle && convTitle !== "会话详情" && convTitle !== "Conversation Details" ? convTitle : "",
         });
+      } else if (action === "guest-share" && row) {
+        const stepIdx = parseInt(row.getAttribute("data-step-index") || "0", 10) || 0;
+        const userRows = Array.from(stream.querySelectorAll(".message-row.user"));
+        const turnNum = Math.max(1, userRows.indexOf(row) + 1);
+        closeMessageActions();
+        window.GuestShareHost?.openCreateModal?.(activeCascadeId, stepIdx, turnNum);
       } else if (action === "fork" && row) {
         const stepIdx = row.getAttribute("data-step-index");
         window.Phase3?.forkAtStep?.(stepIdx);
@@ -547,6 +553,7 @@ function buildMessageActionsHtml(kind) {
     copy: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>',
     export: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>',
     shareCard: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>',
+    shareLink: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>',
     fork: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><circle cx="18" cy="6" r="3"></circle><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"></path><path d="M12 12v3"></path></svg>',
     revert: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"></path><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path></svg>',
     narrate: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>',
@@ -558,6 +565,9 @@ function buildMessageActionsHtml(kind) {
   const tr = typeof t === "function" ? t : (s) => s;
   let html = "";
   html += `<button type="button" class="msg-action-btn" data-msg-action="copy">${icon.copy}<span>${tr("复制")}</span></button>`;
+  if (kind === "user") {
+    html += `<button type="button" class="msg-action-btn" data-msg-action="guest-share">${icon.shareLink}<span>${tr("从此分享")}</span></button>`;
+  }
   html += `<button type="button" class="msg-action-btn" data-msg-action="btw">${icon.btw}<span>${tr("旁路提问")}</span></button>`;
   if (kind === "user") {
     html += `<button type="button" class="msg-action-btn" data-msg-action="revert" data-feature="revert">${icon.revert}<span>${tr("撤回")}</span></button>`;

@@ -1196,6 +1196,7 @@ async function connectStreamWs(cascadeId, opts = {}) {
         SubagentManager.sync(data);
         if (LocalQueueManager.queue.length > 0) LocalQueueManager.render();
         if (typeof SwarmManager !== "undefined") SwarmManager.sync(data);
+        if (window.GuestShareHost?.onStreamUpdate) window.GuestShareHost.onStreamUpdate(data);
         if (window.Phase3?.syncStreamData) window.Phase3.syncStreamData(data);
         const stepsToRender = data.steps || ws.__steps;
         const serverMsgs = Array.isArray(ws.__messages) ? ws.__messages : (Array.isArray(data.messages) ? data.messages : null);

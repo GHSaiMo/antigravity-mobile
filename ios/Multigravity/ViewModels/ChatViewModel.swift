@@ -768,6 +768,12 @@ public final class ChatViewModel {
     /// 本会话关联的 Swarm 蜂群状态（来自 stream）。
     public var swarmBrief: SwarmBrief? = nil
     public var isSwarmActive: Bool { swarmBrief?.active == true }
+    /// 本会话关联的单对话受限外链分享状态（来自 stream 或 /api/v1/shares）。
+    public var activeGuestShare: GuestShareState? = nil
+    public var isGuestShareBusy: Bool = false
+    public var guestShareCreatePrompt: GuestShareCreatePrompt? = nil
+    public var guestShareRiskPrompt: GuestShareElevatedRiskPrompt? = nil
+    public var guestShareBannerNotice: String? = nil
     /// 非空说明当前会话本身就是子代理，界面只读。
     public var parentConversationId: String? = nil
     public var subagentRole: String? = nil

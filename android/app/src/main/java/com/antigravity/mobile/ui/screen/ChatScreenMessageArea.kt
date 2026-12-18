@@ -232,13 +232,44 @@ import com.antigravity.mobile.ui.viewmodel.setPermissionPreset
 import com.antigravity.mobile.ui.components.BranchOriginBanner
 import com.antigravity.mobile.ui.components.BranchForkDivider
 import com.antigravity.mobile.ui.components.DraftConflictBanner
+import com.antigravity.mobile.ui.components.GuestShareControlBar
+import com.antigravity.mobile.ui.components.GuestShareStartDivider
 import com.antigravity.mobile.ui.components.SideQuestionInlineCardsSection
+import com.antigravity.mobile.ui.viewmodel.copyActiveGuestShareUrl
+import com.antigravity.mobile.ui.viewmodel.presentGuestShareCreatePrompt
+import com.antigravity.mobile.ui.viewmodel.renewGuestShare
+import com.antigravity.mobile.ui.viewmodel.revokeGuestShare
+import com.antigravity.mobile.ui.viewmodel.switchGuestShareMode
 
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
     with(host) {
+            uiState.activeGuestShare?.takeIf { !it.isRevoked }?.let { activeShare ->
+                GuestShareControlBar(
+                    share = activeShare,
+                    isBusy = uiState.isGuestShareBusy,
+                    onSwitchMode = { targetMode ->
+                        haptic.light()
+                        viewModel.switchGuestShareMode(targetMode) { msg -> phase3Notice = msg }
+                    },
+                    onCopyLink = {
+                        haptic.light()
+                        viewModel.copyActiveGuestShareUrl(context) { msg -> phase3Notice = msg }
+                    },
+                    onRenew = {
+                        haptic.light()
+                        viewModel.renewGuestShare { msg -> phase3Notice = msg }
+                    },
+                    onRevoke = {
+                        haptic.light()
+                        viewModel.revokeGuestShare { msg -> phase3Notice = msg }
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                )
+            }
+
             val swarm = uiState.swarmBrief
             if (swarm != null && swarm.active) {
                 SwarmBanner(
@@ -511,6 +542,12 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                             val stableOnUndoClick = remember<((com.antigravity.mobile.data.model.GatewayMessageItem) -> Unit)?>(canRevert) {
                                 if (canRevert) {
                                     { target -> latestViewModel.requestUndo(target) }
+                                } else null
+                            }
+                            val canGuestShare = uiState.parentConversationId == null && !uiState.isPermissionDraftSession
+                            val stableOnShareFromHereClick = remember<((com.antigravity.mobile.data.model.GatewayMessageItem) -> Unit)?>(canGuestShare) {
+                                if (canGuestShare) {
+                                    { target -> latestViewModel.presentGuestShareCreatePrompt(target) }
                                 } else null
                             }
                             val stableOnExportMarkdownClick = remember<((String) -> Unit)>(coroutineScope) {
@@ -985,6 +1022,14 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                         tsInfo?.divider?.let { divText ->
                                             MessageTimeDividerPill(text = divText)
                                         }
+                                        val shareForDivider = uiState.activeGuestShare
+                                        if (shareForDivider != null &&
+                                            !shareForDivider.isRevoked &&
+                                            rawMsg.isUser &&
+                                            rawMsg.effectiveStepIndex == shareForDivider.fromStepIndex
+                                        ) {
+                                            GuestShareStartDivider(share = shareForDivider)
+                                        }
                                         MessageTimestampSwipeRow(
                                             revealPxProvider = { tsRevealPxState.floatValue },
                                             maxRevealPx = tsMaxRevealPx,
@@ -1014,6 +1059,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                                 onCompactClick = stableOnCompactClick,
                                                 onStartNewSessionClick = onStartNewSession,
                                                 onUndoClick = stableOnUndoClick,
+                                                onShareFromHereClick = if (rawMsg.isUser) stableOnShareFromHereClick else null,
                                                 onExportMarkdownClick = stableOnExportMarkdownClick,
                                                 shareContextProvider = stableShareContextProvider
                                             )
@@ -1474,7 +1520,11 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                             com.antigravity.mobile.data.service.DiscoveryTooltipManager.markChatToolsPermissionTipSeen(context)
                             if (chosen == "turbo" && !(uiState.isConversationPermissionOverridden && uiState.effectiveConversationPermissionMode == "turbo")) {
                                 isOverviewHubExpanded = false
-                                pendingTurboModeConfirm = true
+                                if (uiState.activeGuestShare?.isActive == true) {
+                                    viewModel.setConversationPermissionMode("turbo") { msg -> phase3Notice = msg }
+                                } else {
+                                    pendingTurboModeConfirm = true
+                                }
                             } else {
                                 viewModel.setConversationPermissionMode(chosen) { msg -> phase3Notice = msg }
                             }

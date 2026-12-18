@@ -134,8 +134,9 @@ type Notifier struct {
 	webAlertSink       func(kind, cascadeID, title, body string)
 	upstreamIsCLI      func() bool
 	upstreamAppID      func() proxy.DesktopAppIdentity
-	approvalVerifier   func(cascadeID, approvalKey string) (bool, *proxy.TrajectoryDetails)
-	remoteHostResolver func(cascadeID string) string
+	approvalVerifier        func(cascadeID, approvalKey string) (bool, *proxy.TrajectoryDetails)
+	remoteHostResolver      func(cascadeID string) string
+	activeGuestShareChecker func(cascadeID string) bool
 	deferredMu           sync.Mutex
 	deferredApprovals    map[string]*deferredApproval
 	inFlightApprovals    map[string]struct{}
@@ -273,7 +274,7 @@ func (n *Notifier) shouldSuppressForDesktopActive(payload PushPayload, forwarded
 	if n == nil || payload.Silent {
 		return false, 0, 0
 	}
-	return n.shouldSuppressDesktopPush(isApprovalPushCategory(payload.Category), forwardedFromNode)
+	return n.shouldSuppressDesktopPushForCascade(isApprovalPushCategory(payload.Category), forwardedFromNode, payload.CascadeID)
 }
 
 func (n *Notifier) shouldSuppressLiveActivityStart(cascadeID string, hasPendingAction bool) (bool, time.Duration, int) {
@@ -281,10 +282,10 @@ func (n *Notifier) shouldSuppressLiveActivityStart(cascadeID string, hasPendingA
 		if n.isApprovalEscalated(cascadeID) {
 			return false, 0, 0
 		}
-		dec := n.evaluateApprovalDesktopSuppression(false)
+		dec := n.evaluateApprovalDesktopSuppressionForCascade(false, cascadeID)
 		return dec.suppressed, dec.idle, dec.thresholdS
 	}
-	return n.shouldSuppressDesktopPush(false, false)
+	return n.shouldSuppressDesktopPushForCascade(false, false, cascadeID)
 }
 
 // evaluateLiveActivityDesktopRoutine reports whether routine (priority=5) Live Activity progress
@@ -317,12 +318,41 @@ func (n *Notifier) evaluateLiveActivityDesktopRoutine() (muted bool, antigravity
 	return false, ownForeground, snap.IdleDuration, thresholdSec
 }
 
+// SetActiveGuestShareChecker registers a callback reporting whether a cascade currently has
+// an active scoped guest share. Shared conversations always bypass desktop-active approval mute
+// and approval delay so tool approvals immediately reach the host's mobile App.
+func (n *Notifier) SetActiveGuestShareChecker(fn func(cascadeID string) bool) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	n.activeGuestShareChecker = fn
+	n.mu.Unlock()
+}
+
+func (n *Notifier) hasActiveGuestShare(cascadeID string) bool {
+	if n == nil || strings.TrimSpace(cascadeID) == "" {
+		return false
+	}
+	n.mu.RLock()
+	fn := n.activeGuestShareChecker
+	n.mu.RUnlock()
+	if fn == nil {
+		return false
+	}
+	return fn(strings.TrimSpace(cascadeID))
+}
+
 func (n *Notifier) shouldSuppressDesktopPush(isApproval bool, forwardedFromNode bool) (bool, time.Duration, int) {
+	return n.shouldSuppressDesktopPushForCascade(isApproval, forwardedFromNode, "")
+}
+
+func (n *Notifier) shouldSuppressDesktopPushForCascade(isApproval bool, forwardedFromNode bool, cascadeID string) (bool, time.Duration, int) {
 	if n == nil {
 		return false, 0, 0
 	}
 	if isApproval {
-		dec := n.evaluateApprovalDesktopSuppression(forwardedFromNode)
+		dec := n.evaluateApprovalDesktopSuppressionForCascade(forwardedFromNode, cascadeID)
 		return dec.suppressed, dec.idle, dec.thresholdS
 	}
 	prefs := n.AlertPreferences()

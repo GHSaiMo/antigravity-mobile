@@ -995,6 +995,7 @@ internal fun ChatViewModel.sendMessage(
                             subagents = payload.subagents.orEmpty(),
                             hasRunningSubagents = payload.hasRunningSubagents || payload.subagents.orEmpty().any { it.isRunning },
                             swarmBrief = payload.swarm ?: _uiState.value.swarmBrief,
+                            activeGuestShare = if (com.antigravity.mobile.data.service.DemoGateway.isEnabled) _uiState.value.activeGuestShare else payload.guestShare?.takeIf { !it.isRevoked },
                             parentConversationId = payload.parentConversationId?.takeIf { it.isNotBlank() },
                             subagentRole = payload.subagentRole,
                             subagentModel = payload.subagentModel?.takeIf { it.isNotBlank() }

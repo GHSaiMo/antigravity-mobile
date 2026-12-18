@@ -435,6 +435,7 @@ data class StreamUpdatePayload(
     val delta: Boolean = false,
     val messageIds: List<String>? = null,
     val swarm: SwarmBrief? = null,
+    val guestShare: GuestShareState? = null,
     val contextMeter: ContextMeterItem? = null,
     val suggestedResponses: List<String>? = null,
     val suggestedResponseSource: String? = null,

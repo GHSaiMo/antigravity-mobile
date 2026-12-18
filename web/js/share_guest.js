@@ -1,0 +1,748 @@
+(function () {
+  "use strict";
+
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const HEADER_DEVICE_ID = "X-Mgy-E2EE-Device";
+  const HEADER_ACCEPT_ENC = "X-Mgy-E2EE-Enc";
+
+  const elDot = document.getElementById("live-dot");
+  const elTitle = document.getElementById("share-title");
+  const elSub = document.getElementById("share-sub");
+  const elMode = document.getElementById("mode-pill");
+  const elTTL = document.getElementById("ttl-pill");
+  const elClipNote = document.getElementById("clip-note");
+  const elStateView = document.getElementById("state-view");
+  const elStateIcon = document.getElementById("state-icon");
+  const elStateTitle = document.getElementById("state-title");
+  const elStateDesc = document.getElementById("state-desc");
+  const elStatePill = document.getElementById("state-pill");
+  const elMessages = document.getElementById("messages-list");
+  const elBottom = document.getElementById("bottom-area");
+  const elQueueBanner = document.getElementById("queue-banner");
+  const elQueueText = document.getElementById("queue-banner-text");
+  const elQueueCount = document.getElementById("queue-banner-count");
+  const elWaitBanner = document.getElementById("wait-banner");
+  const elQCard = document.getElementById("question-card");
+  const elComposerWrap = document.getElementById("composer-wrap");
+  const elInput = document.getElementById("guest-input");
+  const elSend = document.getElementById("btn-send");
+  const elHint = document.getElementById("composer-hint");
+  const elTurns = document.getElementById("turn-counter");
+  const elRoBanner = document.getElementById("ro-banner");
+  const elToast = document.getElementById("toast");
+
+  let creds = null; // In-memory ONLY: { deviceId, token, keyB64, aesKey }
+  let shareState = null;
+  let lastMessages = [];
+  let lastQueued = [];
+  let lastPending = null;
+  let isCascadeRunning = false;
+  let useE2EE = false;
+  let activeWS = null;
+  let renewPollTimer = null;
+  let countdownTimer = null;
+  let clockOffsetMs = 0;
+  let toastTimer = null;
+
+  function showToast(msg) {
+    if (!elToast) return;
+    elToast.textContent = String(msg || "");
+    elToast.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => elToast.classList.add("hidden"), 2400);
+  }
+
+  function b64UrlDecode(str) {
+    let s = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4 !== 0) s += "=";
+    const bin = atob(s);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function b64StdEncode(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function b64StdDecode(str) {
+    const bin = atob(str);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function randomId() {
+    const b = new Uint8Array(12);
+    crypto.getRandomValues(b);
+    return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  }
+
+  function frameAad(deviceId, dir) {
+    return enc.encode("mgy-e2ee-v1:" + deviceId + ":" + dir);
+  }
+
+  async function aesEncrypt(aesKey, plainBytes, aad) {
+    const nonce = new Uint8Array(12);
+    crypto.getRandomValues(nonce);
+    const ct = new Uint8Array(
+      await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, aesKey, plainBytes)
+    );
+    const out = new Uint8Array(12 + ct.length);
+    out.set(nonce, 0);
+    out.set(ct, 12);
+    return out;
+  }
+
+  async function aesDecrypt(aesKey, sealedBytes, aad) {
+    if (!sealedBytes || sealedBytes.length < 28) throw new Error("truncated ciphertext");
+    const nonce = sealedBytes.subarray(0, 12);
+    const ct = sealedBytes.subarray(12);
+    return new Uint8Array(
+      await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, aesKey, ct)
+    );
+  }
+
+  async function inflateRawBytes(bytes) {
+    const ds = new DecompressionStream("deflate-raw");
+    const writer = ds.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+  }
+
+  async function guestFetch(path, opts) {
+    const method = (opts && opts.method) || "GET";
+    const bodyStr = opts && opts.body !== undefined ? String(opts.body) : "";
+    const headers = { Authorization: "Bearer " + creds.token };
+    if (bodyStr) headers["Content-Type"] = "application/json";
+
+    if (!useE2EE || !creds.aesKey) {
+      const res = await fetch(path, {
+        method,
+        credentials: "omit",
+        headers,
+        body: bodyStr || undefined,
+      });
+      const text = await res.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch (_) {}
+      return { status: res.status, json, text };
+    }
+
+    const doEnc = async (retried) => {
+      const inner = {
+        m: method,
+        p: path,
+        h: headers,
+        ts: Date.now() + clockOffsetMs,
+        id: randomId(),
+      };
+      if (bodyStr) inner.b = b64StdEncode(enc.encode(bodyStr));
+      const sealed = await aesEncrypt(creds.aesKey, enc.encode(JSON.stringify(inner)), frameAad(creds.deviceId, "c2s"));
+      const resp = await fetch("/api/v1/e2ee/rpc", {
+        method: "POST",
+        credentials: "omit",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          [HEADER_DEVICE_ID]: creds.deviceId,
+          [HEADER_ACCEPT_ENC]: typeof DecompressionStream === "function" ? "bin2,flate" : "bin2",
+        },
+        body: sealed,
+      });
+      if (resp.status !== 200) {
+        const txt = await resp.text();
+        let js = null;
+        try { js = JSON.parse(txt); } catch (_) {}
+        if (resp.status === 401 && !retried && js && js.error === "e2ee_replay_clock_skew" && js.server_ts_ms > 0) {
+          clockOffsetMs = js.server_ts_ms - Date.now();
+          return doEnc(true);
+        }
+        return { status: resp.status, json: js, text: txt };
+      }
+      const encResp = new Uint8Array(await resp.arrayBuffer());
+      const plain = await aesDecrypt(creds.aesKey, encResp, frameAad(creds.deviceId, "s2c"));
+      let status = 200;
+      let rawBody = new Uint8Array(0);
+      if (plain.length > 0 && (plain[0] === 0x01 || plain[0] === 0x02)) {
+        const unpacked = plain[0] === 0x02 ? await inflateRawBytes(plain.subarray(1)) : plain.subarray(1);
+        const dv = new DataView(unpacked.buffer, unpacked.byteOffset, unpacked.byteLength);
+        const metaLen = dv.getUint32(0, false);
+        const meta = JSON.parse(dec.decode(unpacked.subarray(4, 4 + metaLen)));
+        status = meta.s || 200;
+        rawBody = unpacked.subarray(4 + metaLen);
+      } else {
+        const obj = JSON.parse(dec.decode(plain));
+        status = obj.s || 200;
+        rawBody = obj.b ? b64StdDecode(obj.b) : new Uint8Array(0);
+      }
+      const text = dec.decode(rawBody);
+      let json = null;
+      try { json = JSON.parse(text); } catch (_) {}
+      return { status, json, text };
+    };
+    return doEnc(false);
+  }
+
+  function formatTTL(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, "0")}`;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+
+  function escHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderSimpleMarkdown(md) {
+    const src = String(md || "");
+    const codeBlocks = [];
+    let tmp = src.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+      const idx = codeBlocks.length;
+      codeBlocks.push(`<pre><code>${escHtml(code.replace(/\n$/, ""))}</code></pre>`);
+      return `\u0000CODE${idx}\u0000`;
+    });
+    const lines = tmp.split("\n");
+    const out = [];
+    let inList = false;
+    for (let i = 0; i < lines.length; i++) {
+      let line = lines[i];
+      if (/^\u0000CODE\d+\u0000$/.test(line.trim())) {
+        if (inList) { out.push("</ul>"); inList = false; }
+        out.push(line.trim());
+        continue;
+      }
+      const li = line.match(/^\s*[-*•]\s+(.*)$/);
+      if (li) {
+        if (!inList) { out.push("<ul>"); inList = true; }
+        out.push(`<li>${inlineMd(li[1])}</li>`);
+        continue;
+      }
+      if (inList) { out.push("</ul>"); inList = false; }
+      if (!line.trim()) continue;
+      const h = line.match(/^(#{1,4})\s+(.*)$/);
+      if (h) {
+        out.push(`<p><strong>${inlineMd(h[2])}</strong></p>`);
+      } else {
+        out.push(`<p>${inlineMd(line)}</p>`);
+      }
+    }
+    if (inList) out.push("</ul>");
+    return out.join("").replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeBlocks[Number(idx)] || "");
+  }
+
+  function inlineMd(text) {
+    return escHtml(text)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+  }
+
+  function setCenterState(kind, icon, title, desc, pillText) {
+    elMessages.classList.add("hidden");
+    elBottom.classList.add("hidden");
+    elClipNote.classList.add("hidden");
+    elStateView.classList.remove("hidden");
+    elStateIcon.className = "state-icon" + (kind ? " " + kind : "");
+    elStateIcon.textContent = icon;
+    elStateTitle.textContent = title;
+    elStateDesc.textContent = desc;
+    if (pillText) {
+      elStatePill.textContent = pillText;
+      elStatePill.classList.remove("hidden");
+    } else {
+      elStatePill.classList.add("hidden");
+    }
+  }
+
+  function updateHeader() {
+    if (!shareState) return;
+    const st = shareState.status || "active";
+    const mode = shareState.mode || "collaborate";
+    const perm = shareState.permission_mode || shareState.permissionMode || "strict";
+    elTitle.textContent = shareState.title || "共享对话";
+    if (st === "expired") {
+      elDot.className = "dot exp";
+      elMode.className = "pill exp";
+      elMode.textContent = "已暂停";
+      elTTL.textContent = "00:00";
+      elSub.textContent = "授权已到期暂停 · 等待会话主延续";
+      return;
+    }
+    if (st === "revoked") {
+      elDot.className = "dot rev";
+      elMode.className = "pill rev";
+      elMode.textContent = "已撤销";
+      elTTL.textContent = "--:--";
+      elSub.textContent = "分享链接已永久失效";
+      return;
+    }
+    const isRo = mode === "readonly";
+    elDot.className = "dot" + (isRo ? " ro" : "");
+    elMode.className = "pill" + (isRo ? " ro" : (perm === "auto" || perm === "turbo" ? " auto" : ""));
+    elMode.textContent = isRo ? "仅围观" : (perm === "turbo" ? "Turbo协作" : (perm === "auto" ? "Auto协作" : "审批协作"));
+    elSub.textContent = isRo ? "实时同步中 · 当前仅可查看" : "端到端加密 · 审批操作由机主 App 确认";
+    elTTL.textContent = formatTTL(shareState.remaining_seconds ?? shareState.remainingSeconds ?? 0);
+  }
+
+  function renderMessages() {
+    elStateView.classList.add("hidden");
+    elMessages.classList.remove("hidden");
+    elBottom.classList.remove("hidden");
+    elClipNote.classList.remove("hidden");
+    if (shareState && (shareState.from_turn_number || shareState.fromTurnNumber)) {
+      const tn = shareState.from_turn_number || shareState.fromTurnNumber;
+      elClipNote.textContent = `此对话从机主选定的第 ${tn} 轮起共享 · 更早历史已在服务端隐藏`;
+    }
+
+    const nearBottom = elMessages.scrollHeight - elMessages.scrollTop - elMessages.clientHeight < 90;
+    const html = [];
+    for (const m of lastMessages) {
+      if (m.type === "user") {
+        html.push(`<div class="row user"><div class="bubble">${escHtml(m.text || m.content || "")}</div></div>`);
+      } else if (m.type === "agent") {
+        html.push(`<div class="row agent"><div class="bubble">${renderSimpleMarkdown(m.text || m.content || "")}</div></div>`);
+      } else if (m.type === "tools") {
+        const label = m.focusText || (m.toolCount ? `执行了 ${m.toolCount} 项工具步骤` : "正在处理中…");
+        html.push(`<div class="tool-chip">⚙️ ${escHtml(label)}</div>`);
+      } else if (m.type === "error") {
+        html.push(`<div class="tool-chip">⚠️ ${escHtml(m.text || "执行出现异常")}</div>`);
+      }
+    }
+    if (isCascadeRunning) {
+      html.push(`<div class="tool-chip">● AI 正在思考与回复中…</div>`);
+    }
+    elMessages.innerHTML = html.join("");
+    if (nearBottom) {
+      elMessages.scrollTop = elMessages.scrollHeight;
+    }
+    renderBottomControls();
+  }
+
+  function renderBottomControls() {
+    if (!shareState) return;
+    const isRo = shareState.mode === "readonly";
+    const turns = shareState.guest_turn_count ?? shareState.guestTurnCount ?? 0;
+    const maxTurns = shareState.max_guest_turns ?? shareState.maxGuestTurns ?? 30;
+    elTurns.textContent = `${turns} / ${maxTurns}`;
+
+    if (lastQueued && lastQueued.length > 0 && !isRo) {
+      elQueueBanner.classList.remove("hidden");
+      elQueueText.textContent = "排队等待合并：" + (lastQueued[lastQueued.length - 1].text || "");
+      elQueueCount.textContent = `${lastQueued.length} 条`;
+    } else {
+      elQueueBanner.classList.add("hidden");
+    }
+
+    const isHostWait = lastPending && lastPending.type === "host_approval_wait";
+    elWaitBanner.classList.toggle("hidden", !isHostWait);
+
+    const isAskQ = !isRo && lastPending && lastPending.type === "ask_question";
+    if (isAskQ) {
+      renderQuestionCard(lastPending);
+      elQCard.classList.remove("hidden");
+    } else {
+      elQCard.classList.add("hidden");
+      elQCard.innerHTML = "";
+    }
+
+    elComposerWrap.classList.toggle("hidden", isRo);
+    elRoBanner.classList.toggle("hidden", !isRo);
+    elHint.textContent = isCascadeRunning ? "AI 正在回复，此时发送将自动进入排队队列" : "AI 回复中发消息会自动排队不打断";
+  }
+
+  function renderQuestionCard(pi) {
+    const qList = Array.isArray(pi.questions) && pi.questions.length > 0
+      ? pi.questions
+      : [{ title: pi.title || "AI 提问", options: pi.options || [], isMultiSelect: Boolean(pi.isMultiSelect), hasWriteIn: Boolean(pi.hasWriteIn) }];
+    const q0 = qList[0];
+    const selected = new Set();
+    elQCard.innerHTML = "";
+
+    const titleEl = document.createElement("div");
+    titleEl.className = "q-title";
+    titleEl.textContent = q0.title || pi.title || "请选择";
+    elQCard.appendChild(titleEl);
+
+    const optBtns = [];
+    (q0.options || []).forEach((opt) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "q-opt";
+      btn.textContent = opt.text || opt.label || opt.id;
+      btn.addEventListener("click", () => {
+        if (!q0.isMultiSelect) {
+          selected.clear();
+          optBtns.forEach((b) => b.classList.remove("selected"));
+        }
+        if (selected.has(opt.id)) {
+          selected.delete(opt.id);
+          btn.classList.remove("selected");
+        } else {
+          selected.add(opt.id);
+          btn.classList.add("selected");
+        }
+      });
+      optBtns.push(btn);
+      elQCard.appendChild(btn);
+    });
+
+    let writeInput = null;
+    if (q0.hasWriteIn || (q0.options || []).length === 0) {
+      writeInput = document.createElement("input");
+      writeInput.className = "q-write";
+      writeInput.placeholder = pi.writeInPlaceholder || "补充你的想法…";
+      elQCard.appendChild(writeInput);
+    }
+
+    const submitBtn = document.createElement("button");
+    submitBtn.type = "button";
+    submitBtn.className = "btn-primary";
+    submitBtn.textContent = "提交回答";
+    submitBtn.addEventListener("click", async () => {
+      const writeVal = writeInput ? writeInput.value.trim() : "";
+      if (selected.size === 0 && !writeVal) {
+        showToast("请先选择选项或填写回答");
+        return;
+      }
+      submitBtn.disabled = true;
+      try {
+        const res = await guestFetch("/gateway/cascade/interaction", {
+          method: "POST",
+          body: JSON.stringify({
+            cascadeId: shareState.cascade_id || shareState.cascadeId,
+            trajectoryId: pi.trajectoryId || shareState.cascade_id || shareState.cascadeId,
+            stepIndex: pi.stepIndex,
+            type: "ask_question",
+            optionId: Array.from(selected)[0] || "",
+            writeInResponse: writeVal,
+            questionResponses: [{
+              selectedOptionIds: Array.from(selected),
+              writeInResponse: writeVal,
+              skipped: false,
+            }],
+          }),
+        });
+        if (res.status >= 200 && res.status < 300) {
+          showToast("已提交回答");
+          lastPending = null;
+          renderBottomControls();
+        } else if (res.status === 410) {
+          enterExpiredState();
+        } else {
+          showToast((res.json && res.json.error) || "提交失败");
+          submitBtn.disabled = false;
+        }
+      } catch (_) {
+        showToast("网络异常，请重试");
+        submitBtn.disabled = false;
+      }
+    });
+    elQCard.appendChild(submitBtn);
+  }
+
+  function closeActiveWS() {
+    if (activeWS) {
+      try { activeWS.close(); } catch (_) {}
+      activeWS = null;
+    }
+  }
+
+  function enterExpiredState() {
+    closeActiveWS();
+    if (shareState) {
+      shareState.status = "expired";
+      shareState.remaining_seconds = 0;
+    }
+    updateHeader();
+    setCenterState(
+      "exp",
+      "⏱",
+      "分享授权已到期暂停",
+      "本次分享已到达有效时间自动暂停。请提醒会话主在 App 顶部点击「一键延续 +2h」，延续后本页面将自动重连，无需重发链接。",
+      "等待会话主延续权限中…（自动检测重连）"
+    );
+    startRenewPoller();
+  }
+
+  function enterRevokedState() {
+    closeActiveWS();
+    stopRenewPoller();
+    creds = null; // Wipe in-memory token & AES key immediately
+    if (shareState) shareState.status = "revoked";
+    updateHeader();
+    setCenterState(
+      "rev",
+      "🔒",
+      "分享已撤销或失效",
+      "会话主已撤销本次外链分享（或已超过宽限时间）。连接已断开，本页临时密钥已从内存清除。",
+      ""
+    );
+  }
+
+  function stopRenewPoller() {
+    if (renewPollTimer) {
+      clearInterval(renewPollTimer);
+      renewPollTimer = null;
+    }
+  }
+
+  function startRenewPoller() {
+    stopRenewPoller();
+    renewPollTimer = setInterval(async () => {
+      if (!creds) { stopRenewPoller(); return; }
+      try {
+        const res = await guestFetch("/gateway/guest/state", { method: "GET" });
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+          enterRevokedState();
+          return;
+        }
+        if (res.status === 200 && res.json) {
+          shareState = res.json;
+          if (shareState.status === "active") {
+            stopRenewPoller();
+            showToast("会话主已延续权限，正在重连…");
+            updateHeader();
+            connectStream();
+          }
+        }
+      } catch (_) {}
+    }, 4500);
+  }
+
+  async function connectStream() {
+    closeActiveWS();
+    if (!creds || !shareState || shareState.status !== "active") return;
+    const cid = shareState.cascade_id || shareState.cascadeId;
+    const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
+
+    if (useE2EE && creds.aesKey) {
+      const ws = new WebSocket(`${wsProto}//${location.host}/api/v1/e2ee/ws?d=${encodeURIComponent(creds.deviceId)}`);
+      ws.binaryType = "arraybuffer";
+      activeWS = ws;
+      let recvChain = Promise.resolve();
+      ws.onopen = async () => {
+        try {
+          const openFrame = {
+            path: `/gateway/cascade/stream?cascadeId=${encodeURIComponent(cid)}&format=messages`,
+            headers: { Authorization: "Bearer " + creds.token },
+            ts: Date.now() + clockOffsetMs,
+            id: randomId(),
+          };
+          if (typeof DecompressionStream === "function") openFrame.enc = "flate";
+          const f0 = await aesEncrypt(creds.aesKey, enc.encode(JSON.stringify(openFrame)), frameAad(creds.deviceId, "ws-open"));
+          if (ws.readyState === WebSocket.OPEN) ws.send(f0);
+        } catch (_) {
+          ws.close();
+        }
+      };
+      ws.onmessage = (ev) => {
+        const rawData = ev.data;
+        recvChain = recvChain.then(async () => {
+          try {
+            const buf = rawData instanceof ArrayBuffer ? new Uint8Array(rawData) : new Uint8Array(await rawData.arrayBuffer());
+            const plain = await aesDecrypt(creds.aesKey, buf, frameAad(creds.deviceId, "ws-s2c"));
+            if (!plain || plain.length < 2) return;
+            const hb = plain[0];
+            const comp = (hb & 0x80) !== 0;
+            const body = comp ? await inflateRawBytes(plain.subarray(1)) : plain.subarray(1);
+            handleStreamFrame(JSON.parse(dec.decode(body)));
+          } catch (_) {}
+        });
+      };
+      ws.onclose = () => {
+        if (activeWS === ws) activeWS = null;
+        if (creds && shareState && shareState.status === "active") {
+          setTimeout(refreshStateAndReconnect, 2500);
+        }
+      };
+      return;
+    }
+
+    // Direct HTTP LAN fallback: exchange one-time WS ticket
+    const tickRes = await guestFetch("/api/v1/auth/ws-ticket", { method: "POST" });
+    if (tickRes.status === 410) { enterExpiredState(); return; }
+    if (tickRes.status !== 200 || !tickRes.json || !tickRes.json.ticket) { enterRevokedState(); return; }
+    const ws = new WebSocket(`${wsProto}//${location.host}/gateway/cascade/stream?cascadeId=${encodeURIComponent(cid)}&format=messages&ticket=${encodeURIComponent(tickRes.json.ticket)}`);
+    activeWS = ws;
+    ws.onmessage = (ev) => {
+      try { handleStreamFrame(JSON.parse(ev.data)); } catch (_) {}
+    };
+    ws.onclose = () => {
+      if (activeWS === ws) activeWS = null;
+      if (creds && shareState && shareState.status === "active") {
+        setTimeout(refreshStateAndReconnect, 2500);
+      }
+    };
+  }
+
+  function handleStreamFrame(frame) {
+    if (!frame || typeof frame !== "object") return;
+    if (frame.type === "guest_state") {
+      if (frame.status === "expired") { enterExpiredState(); return; }
+      if (frame.status === "revoked") { enterRevokedState(); return; }
+    }
+    if (frame.guestShare) {
+      shareState = Object.assign({}, shareState || {}, {
+        share_id: frame.guestShare.shareId,
+        cascade_id: frame.guestShare.cascadeId,
+        from_step_index: frame.guestShare.fromStepIndex,
+        from_turn_number: frame.guestShare.fromTurnNumber,
+        title: frame.guestShare.title,
+        mode: frame.guestShare.mode,
+        status: frame.guestShare.status,
+        permission_mode: frame.guestShare.permissionMode,
+        remaining_seconds: frame.guestShare.remainingSeconds,
+        guest_turn_count: frame.guestShare.guestTurnCount,
+        max_guest_turns: frame.guestShare.maxGuestTurns,
+      });
+      if (shareState.status === "expired") { enterExpiredState(); return; }
+    }
+    if (Array.isArray(frame.messages)) lastMessages = frame.messages;
+    if (Array.isArray(frame.queuedMessages)) lastQueued = frame.queuedMessages;
+    lastPending = frame.pendingInteraction || null;
+    isCascadeRunning = String(frame.status || "").toUpperCase() === "CASCADE_RUN_STATUS_RUNNING";
+    updateHeader();
+    renderMessages();
+  }
+
+  async function refreshStateAndReconnect() {
+    if (!creds) return;
+    try {
+      const res = await guestFetch("/gateway/guest/state", { method: "GET" });
+      if (res.status === 410) {
+        enterExpiredState();
+        return;
+      }
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
+        enterRevokedState();
+        return;
+      }
+      if (res.status === 200 && res.json) {
+        shareState = res.json;
+        updateHeader();
+        if (shareState.status === "expired") {
+          enterExpiredState();
+        } else if (shareState.status === "active") {
+          connectStream();
+        } else {
+          enterRevokedState();
+        }
+      }
+    } catch (_) {
+      setTimeout(refreshStateAndReconnect, 3500);
+    }
+  }
+
+  async function sendGuestMessage() {
+    if (!creds || !shareState || shareState.status !== "active" || shareState.mode === "readonly") return;
+    const text = (elInput.value || "").trim();
+    if (!text) return;
+    if (text.length > 4000) {
+      showToast("单条消息最多 4000 字");
+      return;
+    }
+    elSend.disabled = true;
+    try {
+      const res = await guestFetch("/gateway/guest/message", {
+        method: "POST",
+        body: JSON.stringify({ text }),
+      });
+      if (res.status === 200 || res.status === 202) {
+        elInput.value = "";
+        elInput.style.height = "auto";
+        if (res.json) {
+          shareState.guest_turn_count = res.json.guest_turn_count ?? shareState.guest_turn_count;
+          if (res.json.queued) {
+            showToast("AI 正在回复，消息已自动排队合并");
+          }
+        }
+        renderBottomControls();
+      } else if (res.status === 410) {
+        enterExpiredState();
+      } else if (res.status === 401) {
+        enterRevokedState();
+      } else {
+        showToast((res.json && (res.json.message || res.json.error)) || "发送失败");
+      }
+    } catch (_) {
+      showToast("发送失败，请检查网络");
+    } finally {
+      elSend.disabled = false;
+    }
+  }
+
+  elSend.addEventListener("click", sendGuestMessage);
+  elInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendGuestMessage();
+    }
+  });
+  elInput.addEventListener("input", () => {
+    elInput.style.height = "auto";
+    elInput.style.height = Math.min(elInput.scrollHeight, 120) + "px";
+  });
+
+  async function bootstrap() {
+    const hash = window.location.hash || "";
+    const m = hash.match(/[#&]g=([^&]+)/);
+    if (!m || !m[1]) {
+      setCenterState("rev", "🔗", "分享链接无效或缺少密钥", "请确认完整复制了会话主发来的分享链接（含 #g= 密钥片段）。", "");
+      return;
+    }
+    // Scrub fragment immediately from URL bar & browser history.
+    try {
+      history.replaceState(null, "", location.pathname + location.search);
+    } catch (_) {}
+
+    let parsed;
+    try {
+      parsed = JSON.parse(dec.decode(b64UrlDecode(m[1])));
+    } catch (_) {
+      setCenterState("rev", "🔗", "无法解析分享密钥", "链接可能已被截断，请联系会话主重新发送。", "");
+      return;
+    }
+    if (!parsed || !parsed.d || !parsed.t || !parsed.k) {
+      setCenterState("rev", "🔗", "分享链接格式不完整", "请联系会话主重新复制完整分享链接。", "");
+      return;
+    }
+
+    let aesKey = null;
+    if (window.crypto && window.crypto.subtle) {
+      try {
+        const rawKey = b64UrlDecode(parsed.k);
+        if (rawKey.length === 32) {
+          aesKey = await crypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+          useE2EE = true;
+        }
+      } catch (_) {}
+    }
+
+    creds = { deviceId: parsed.d, token: parsed.t, keyB64: parsed.k, aesKey };
+
+    countdownTimer = setInterval(() => {
+      if (shareState && shareState.status === "active" && typeof shareState.remaining_seconds === "number" && shareState.remaining_seconds > 0) {
+        shareState.remaining_seconds -= 1;
+        elTTL.textContent = formatTTL(shareState.remaining_seconds);
+        if (shareState.remaining_seconds === 0) {
+          enterExpiredState();
+        }
+      }
+    }, 1000);
+
+    await refreshStateAndReconnect();
+  }
+
+  bootstrap();
+})();

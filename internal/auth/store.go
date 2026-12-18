@@ -88,6 +88,9 @@ type AuthStore struct {
 	// Scoped short-lived session store for /gateway/sidecar-ui/ sub-resources.
 	sidecarSessions *SidecarSessionStore
 
+	// Ephemeral in-memory single-conversation scoped guest share store (fail-closed on restart).
+	guestShares *GuestShareStore
+
 	// Optional lifecycle hooks (e.g. purging APNs push tokens and closing active WebSockets
 	// when a device is unpaired, cleared, or re-paired/rotated).
 	onDeviceRemoved func(deviceID string)
@@ -272,6 +275,7 @@ func NewAuthStore(filePath string) (*AuthStore, error) {
 
 	store.wsTickets = NewWSTicketStore() // S9: one-time WS ticket store
 	store.sidecarSessions = NewSidecarSessionStore()
+	store.guestShares = NewGuestShareStore()
 
 	if err := securefile.Restrict(resolved); err != nil && !os.IsNotExist(err) {
 		slog.Warn(fmt.Sprintf("⚠️  [AuthStore] failed to enforce private permissions on %s", resolved), "err", err)
@@ -320,6 +324,9 @@ func (s *AuthStore) Close() {
 		}
 		if s.sidecarSessions != nil {
 			s.sidecarSessions.Close()
+		}
+		if s.guestShares != nil {
+			s.guestShares.Close()
 		}
 		s.saveMu.Lock()
 		s.saveMu.Unlock()
@@ -424,7 +431,44 @@ func (s *AuthStore) RevokeDeviceSessions(deviceID string) {
 	}
 }
 
+// GuestShares returns the in-memory single-conversation guest share store, lazily initializing it if needed.
+func (s *AuthStore) GuestShares() *GuestShareStore {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	gs := s.guestShares
+	s.mu.RUnlock()
+	if gs != nil {
+		return gs
+	}
+	s.mu.Lock()
+	if s.guestShares == nil {
+		s.guestShares = NewGuestShareStore()
+	}
+	gs = s.guestShares
+	s.mu.Unlock()
+	return gs
+}
+
 func (s *AuthStore) resolveSessionDevice(deviceID string) (*PairedDevice, bool) {
+	if strings.HasPrefix(deviceID, GuestDevicePrefix) {
+		gs := s.GuestShares()
+		if gs == nil {
+			return nil, false
+		}
+		sh, ok := gs.GetByDeviceID(deviceID)
+		if !ok || sh == nil || sh.Status != GuestShareStatusActive {
+			return nil, false
+		}
+		return &PairedDevice{
+			DeviceID:   sh.GuestDeviceID,
+			DeviceName: "Guest Share",
+			Platform:   "guest",
+			CreatedAt:  sh.CreatedAt,
+			LastSeenAt: time.Now(),
+		}, true
+	}
 	if deviceID == "admin-local" {
 		now := time.Now()
 		return &PairedDevice{
@@ -747,6 +791,9 @@ func (s *AuthStore) SetDeviceE2EEKey(deviceID string, key []byte) error {
 
 // GetDeviceE2EEKey returns a copy of the 32-byte AES-256-GCM key for deviceID, if configured.
 func (s *AuthStore) GetDeviceE2EEKey(deviceID string) ([]byte, bool) {
+	if strings.HasPrefix(deviceID, GuestDevicePrefix) {
+		return s.GuestShares().GetGuestE2EEKey(deviceID)
+	}
 	s.mu.RLock()
 	dev, ok := s.devices[deviceID]
 	s.mu.RUnlock()
@@ -763,6 +810,9 @@ func (s *AuthStore) GetDeviceE2EEKey(deviceID string) ([]byte, bool) {
 // GetDeviceE2EEAEAD returns a cached, goroutine-safe AES-256-GCM cipher.AEAD for deviceID.
 // The cache is automatically invalidated whenever a device is added/rotated, updated, removed, cleared, or reloaded.
 func (s *AuthStore) GetDeviceE2EEAEAD(deviceID string) (cipher.AEAD, bool) {
+	if strings.HasPrefix(deviceID, GuestDevicePrefix) {
+		return s.GuestShares().GetGuestE2EEAEAD(deviceID)
+	}
 	s.mu.RLock()
 	dev, ok := s.devices[deviceID]
 	if !ok || !dev.E2EEReady || dev.E2EEKeyB64 == "" {

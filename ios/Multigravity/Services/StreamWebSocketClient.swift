@@ -71,6 +71,7 @@ public nonisolated struct StreamUpdatePayload: Decodable, Sendable {
     public let branchOrigin: SideQuestionOrigin?
     public let sideQuestions: [SideQuestionCardItem]?
     public let isScheduledTask: Bool?
+    public let guestShare: GuestShareState?
 }
 
 /// Off-MainActor actor that owns a single reused `JSONDecoder` and the `delta=1`/`delta=2`

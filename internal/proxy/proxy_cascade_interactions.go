@@ -397,6 +397,7 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 			ClearCascadeRevertEpoch(reqData.CascadeID)
 			ClearAttentionDismissed(reqData.CascadeID, "all")
 			ClearManagedQueueStateForCascade(reqData.CascadeID)
+			p.OnCascadeDeletedForGuestShare(reqData.CascadeID)
 			p.summariesHub.DeleteEntry(reqData.CascadeID)
 			p.invalidateProjectsListCache()
 			p.notifySideQuestionDeleted(reqData.CascadeID)
@@ -924,6 +925,14 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if errStatus, errMsg, allowed := p.ValidateGuestInteractionRequest(r, &req, port, token); !allowed {
+		if errStatus == http.StatusGone {
+			w.Header().Set("X-Mgy-Error", "share_expired")
+		}
+		writeJSONError(w, errMsg, errStatus)
+		return
+	}
+
 	type userInteractionPayload struct {
 		TrajectoryID        string                 `json:"trajectoryId"`
 		StepIndex           int                    `json:"stepIndex"`
@@ -1343,6 +1352,7 @@ func (p *Proxy) HandleCascadeRevertExecute(w http.ResponseWriter, r *http.Reques
 	ClearTrajectoryCache(req.CascadeID)
 	BumpCascadeHistoryEpoch(req.CascadeID)
 	p.ClearSentDraftTombstoneForCascade(req.CascadeID)
+	p.OnCascadeRevertedForGuestShare(req.CascadeID, targetIndex)
 
 	data, err := json.Marshal(map[string]interface{}{
 		"status":          "ok",

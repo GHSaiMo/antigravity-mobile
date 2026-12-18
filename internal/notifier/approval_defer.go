@@ -171,12 +171,16 @@ func (n *Notifier) verifyApprovalStillPending(cascadeID, approvalKey string) (bo
 }
 
 func (n *Notifier) evaluateApprovalDesktopSuppression(forwardedFromNode bool) approvalSuppressionDecision {
+	return n.evaluateApprovalDesktopSuppressionForCascade(forwardedFromNode, "")
+}
+
+func (n *Notifier) evaluateApprovalDesktopSuppressionForCascade(forwardedFromNode bool, cascadeID string) approvalSuppressionDecision {
 	if n == nil {
 		return approvalSuppressionDecision{}
 	}
-	// Remote node approvals relayed through a Hub must not be suppressed merely because the
-	// Hub host's local Antigravity desktop window happens to be open in front.
-	if forwardedFromNode {
+	// Remote node approvals relayed through a Hub, or approvals in a conversation with an active
+	// public guest share, must NEVER be muted or delayed on the host's mobile App.
+	if forwardedFromNode || n.hasActiveGuestShare(cascadeID) {
 		return approvalSuppressionDecision{}
 	}
 	prefs := n.AlertPreferences()
@@ -339,7 +343,7 @@ func (n *Notifier) dispatchApprovalPush(dedupKey, cascadeID, approvalKey string,
 	}
 	defer releaseClaim()
 
-	decision := n.evaluateApprovalDesktopSuppression(false)
+	decision := n.evaluateApprovalDesktopSuppressionForCascade(false, cascadeID)
 	if !decision.suppressed {
 		if !n.dedup.TryNotify(dedupKey, 2*time.Hour) {
 			return nil

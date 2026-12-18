@@ -1733,10 +1733,11 @@ func (h *AuthHandler) HandleWSTicket(w http.ResponseWriter, r *http.Request) {
 	proxied := IsProxiedRequest(r)
 
 	e2eeDevID := e2ee.DecryptedDeviceID(r.Context())
+	isGuestBearer := strings.HasPrefix(BearerToken(r), GuestTokenPrefix) || strings.HasPrefix(e2eeDevID, GuestDevicePrefix)
 	// Check if genuinely from localhost (no pairing required) or trusted LAN, gated by
 	// ImplicitTrustRequestOK, !IsProxiedRequest, and no relay/E2EE outer envelope to defeat
 	// DNS rebinding, CSRF, reverse-proxy spoofing, and E2EE identity escalation.
-	implicitOK := ImplicitTrustRequestOK(r) && e2eeDevID == "" && !e2ee.IsRelayTransport(r.Context())
+	implicitOK := ImplicitTrustRequestOK(r) && e2eeDevID == "" && !e2ee.IsRelayTransport(r.Context()) && !isGuestBearer
 	isLocalhost := implicitOK && IsLoopbackAddr(r.RemoteAddr) && !proxied
 	isTrustedLAN := implicitOK && policy.TrustLAN && IsPrivateLANAddr(r.RemoteAddr) && !proxied
 
@@ -1806,6 +1807,31 @@ func (h *AuthHandler) HandleWSTicket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		issueDeviceID = "admin-local"
+	} else if strings.HasPrefix(token, GuestTokenPrefix) {
+		sh, reason := h.store.GuestShares().ValidateGuestToken(token)
+		if sh == nil {
+			auditWarn("AUTH_FAILURE", "action", "issue_wsticket", "reason", "invalid_guest_token", "ip", CleanIP(r.RemoteAddr))
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized: invalid or revoked share token"})
+			return
+		}
+		if reason == "share_expired" || sh.Status != GuestShareStatusActive {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Mgy-Error", "share_expired")
+			w.WriteHeader(http.StatusGone)
+			json.NewEncoder(w).Encode(map[string]string{"error": "share_expired", "status": GuestShareStatusExpired})
+			return
+		}
+		if e2eeDevID != "" && sh.GuestDeviceID != e2eeDevID {
+			auditWarn("AUTH_FAILURE", "action", "issue_wsticket", "reason", "e2ee_guest_mismatch", "e2ee_device", e2eeDevID, "guest_device", sh.GuestDeviceID, "ip", CleanIP(r.RemoteAddr))
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Mgy-Error", "invalid_auth")
+			w.WriteHeader(http.StatusUnauthorized)
+			json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized: credential does not match E2EE guest identity"})
+			return
+		}
+		issueDeviceID = sh.GuestDeviceID
 	} else {
 		dev, ok := h.store.ValidateToken(token)
 		if !ok || dev == nil {

@@ -416,6 +416,32 @@ public struct ChatView: View {
                     .overlay(alignment: .bottom) {
                         ZStack(alignment: .bottom) {
                             VStack(spacing: 0) {
+                                if let share = viewModel.activeGuestShare {
+                                    GuestShareControlBar(
+                                        share: share,
+                                        livePermissionMode: viewModel.effectiveConversationPermissionMode,
+                                        isBusy: viewModel.isGuestShareBusy,
+                                        onSelectCollaborate: {
+                                            Task { await viewModel.switchGuestShareMode("collaborate") }
+                                        },
+                                        onSelectReadOnly: {
+                                            Task { await viewModel.switchGuestShareMode("readonly") }
+                                        },
+                                        onCopyLink: {
+                                            viewModel.copyActiveGuestShareURL()
+                                        },
+                                        onRenew: {
+                                            Task { await viewModel.renewGuestShare() }
+                                        },
+                                        onRevoke: {
+                                            Task { await viewModel.revokeGuestShare() }
+                                        }
+                                    )
+                                    .padding(.horizontal, 12)
+                                    .padding(.top, 4)
+                                    .padding(.bottom, 4)
+                                    .zIndex(3)
+                                }
                                 if let brief = viewModel.swarmBrief, brief.active {
                                     SwarmBannerView(brief: brief) {
                                         showSwarmSheet = true
@@ -560,6 +586,31 @@ public struct ChatView: View {
                     }
                 )
                 modelChipDiscoveryTooltipOverlay
+                if let createPrompt = viewModel.guestShareCreatePrompt {
+                    GuestShareCreateModal(
+                        prompt: createPrompt,
+                        isSubmitting: viewModel.isGuestShareBusy,
+                        onCancel: {
+                            viewModel.guestShareCreatePrompt = nil
+                        },
+                        onConfirm: { ttl in
+                            Task { await viewModel.createGuestShare(ttlSeconds: ttl) }
+                        }
+                    )
+                    .zIndex(500)
+                }
+                if let riskPrompt = viewModel.guestShareRiskPrompt {
+                    GuestShareRiskConfirmModal(
+                        prompt: riskPrompt,
+                        onCancelOrStrict: {
+                            Task { await viewModel.cancelOrFallbackGuestShareElevatedRisk() }
+                        },
+                        onConfirmElevated: {
+                            Task { await viewModel.confirmGuestShareElevatedRisk() }
+                        }
+                    )
+                    .zIndex(510)
+                }
             }
             .overlay(alignment: .topTrailing) {
                 if showToolsPermissionTip {
@@ -777,7 +828,9 @@ public struct ChatView: View {
                     }
                     Button {
                         markChatToolsPermissionTipSeen()
-                        if hasSessionOverride && normalizedSessionMode == "turbo" {
+                        if viewModel.activeGuestShare?.isActive == true {
+                            Task { await viewModel.updateConversationPermissionMode("turbo") }
+                        } else if hasSessionOverride && normalizedSessionMode == "turbo" {
                             Task { await viewModel.updateConversationPermissionMode("turbo") }
                         } else {
                             showAutoPermissionConfirm = true

@@ -113,6 +113,11 @@ data class ChatUiState(
     val hasRunningSubagents: Boolean = false,
     /** 本会话关联的 Swarm 蜂群状态（来自 stream）。 */
     val swarmBrief: SwarmBrief? = null,
+    /** 当前会话的受限访客外链分享状态（Refined Variant A + B1-B5）。 */
+    val activeGuestShare: GuestShareState? = null,
+    val isGuestShareBusy: Boolean = false,
+    val guestShareCreatePrompt: GuestShareCreatePrompt? = null,
+    val guestShareRiskPrompt: GuestShareElevatedRiskPrompt? = null,
     /** 非空说明当前会话本身就是子代理，界面只读。 */
     val parentConversationId: String? = null,
     val subagentRole: String? = null,

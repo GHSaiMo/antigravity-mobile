@@ -59,6 +59,7 @@ public struct MessageBubbleView: View {
     let onPreviewVideo: ((DraftVideoPreviewItem) -> Void)?
     let onPresentShareCard: ((BubbleShareCardPresentation) -> Void)?
     let onPresentTextSelection: ((BubbleTextSelectionPresentation) -> Void)?
+    let onShareFromHere: ((ChatMessage) -> Void)?
     @State var isThinkingExpanded: Bool = false
     @State var isScheduledPromptExpanded: Bool = false
     @State var translatedInlineThinking: String? = nil
@@ -85,7 +86,8 @@ public struct MessageBubbleView: View {
         onPreviewGallery: ((ImageGalleryData) -> Void)? = nil,
         onPreviewVideo: ((DraftVideoPreviewItem) -> Void)? = nil,
         onPresentShareCard: ((BubbleShareCardPresentation) -> Void)? = nil,
-        onPresentTextSelection: ((BubbleTextSelectionPresentation) -> Void)? = nil
+        onPresentTextSelection: ((BubbleTextSelectionPresentation) -> Void)? = nil,
+        onShareFromHere: ((ChatMessage) -> Void)? = nil
     ) {
         self.message = message
         self.isActiveToolBatch = isActiveToolBatch
@@ -108,6 +110,7 @@ public struct MessageBubbleView: View {
         self.onPreviewVideo = onPreviewVideo
         self.onPresentShareCard = onPresentShareCard
         self.onPresentTextSelection = onPresentTextSelection
+        self.onShareFromHere = onShareFromHere
     }
     
     public var body: some View {

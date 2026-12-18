@@ -216,6 +216,7 @@ import com.antigravity.mobile.ui.viewmodel.forkConversationAt
 import com.antigravity.mobile.ui.viewmodel.openMentionPicker
 import com.antigravity.mobile.ui.viewmodel.prepareSession
 import com.antigravity.mobile.ui.viewmodel.refreshPermissionSettings
+import com.antigravity.mobile.ui.viewmodel.refreshGuestShare
 import com.antigravity.mobile.ui.viewmodel.refreshProjectTrust
 import com.antigravity.mobile.ui.viewmodel.removeContextMention
 import com.antigravity.mobile.ui.viewmodel.searchContextMentions
@@ -544,6 +545,7 @@ internal fun ChatScreenEffectsHost.ChatScreenLifecycleAndScrollEffects() {
             conversationStatus = initialStatus
         )
         viewModel.refreshPermissionSettings()
+        viewModel.refreshGuestShare()
         viewModel.refreshProjectTrust()
         if (returningFromChild) {
             val dragTickAtStart = userDragTick
@@ -784,6 +786,7 @@ internal fun ChatScreenEffectsHost.ChatScreenLifecycleAndScrollEffects() {
         }
         if (hasCompletedInitialEnter && !latestIsSessionMismatched) {
             viewModel.refreshPermissionSettings()
+            viewModel.refreshGuestShare()
         }
         snapshotFlow { latestIsSessionMismatched to latestIsLeavingToChild }.collect { (mismatched, leaving) ->
             if (shouldTriggerResumedSessionRecovery(

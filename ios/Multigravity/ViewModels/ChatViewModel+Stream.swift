@@ -751,6 +751,11 @@ extension ChatViewModel {
         } else if payload.isFullSnapshot == true, self.swarmBrief != nil {
             self.swarmBrief = nil
         }
+        if let gs = payload.guestShare {
+            if self.activeGuestShare != gs { self.activeGuestShare = gs }
+        } else if !AppSettings.shared.isDemoMode, payload.isFullSnapshot == true, self.activeGuestShare != nil {
+            self.activeGuestShare = nil
+        }
         let newParent = payload.parentConversationId?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedParent = (newParent?.isEmpty == false) ? newParent : nil
         if self.parentConversationId != normalizedParent {

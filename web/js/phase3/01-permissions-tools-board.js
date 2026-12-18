@@ -305,7 +305,12 @@
     async setConversationPermissionMode(modeOrEmpty) {
       const raw = String(modeOrEmpty || "").trim().toLowerCase();
       const normalized = raw ? this.canonicalPermissionMode(raw) : "";
-      if (normalized === "turbo") {
+      const cidForShareCheck = typeof activeCascadeId === "string" ? activeCascadeId.trim() : "";
+      const effectiveTarget = normalized || this.currentGlobalMode();
+      if (cidForShareCheck && window.GuestShareHost?.hasActiveShare?.(cidForShareCheck) && (effectiveTarget === "auto" || effectiveTarget === "turbo")) {
+        const confirmed = await window.GuestShareHost.confirmElevatedPermissionIfShared(cidForShareCheck, effectiveTarget);
+        if (!confirmed) return;
+      } else if (normalized === "turbo") {
         const msg = tr("开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？");
         if (!(await window.MgyDialog.confirm(msg, { destructive: true }))) return;
       }

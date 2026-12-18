@@ -815,7 +815,11 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                                         showPermissionMenu = false
                                         pendingTurboModeConfirm = false
                                         if (mode == "turbo" && !(hasSessionOverride && normalizedSessionMode == "turbo")) {
-                                            pendingTurboModeConfirm = true
+                                            if (uiState.activeGuestShare?.isActive == true) {
+                                                viewModel.setConversationPermissionMode("turbo") { msg -> phase3Notice = msg }
+                                            } else {
+                                                pendingTurboModeConfirm = true
+                                            }
                                         } else {
                                             viewModel.setConversationPermissionMode(mode) { msg -> phase3Notice = msg }
                                         }

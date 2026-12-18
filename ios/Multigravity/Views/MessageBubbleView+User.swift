@@ -173,6 +173,13 @@ extension MessageBubbleView {
                 if !parsed.body.isEmpty || !attachmentItems.isEmpty {
                     shareLongImageButton
                 }
+                if let onShareFromHere, message.effectiveStepIndex != nil {
+                    Button {
+                        onShareFromHere(message)
+                    } label: {
+                        Label("从此处分享对话", systemImage: "link.badge.plus")
+                    }
+                }
             }
             if let onAskBtw, message.effectiveStepIndex != nil {
                 Section {

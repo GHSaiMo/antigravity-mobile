@@ -117,6 +117,8 @@ func registerProxyRoutes(mux *http.ServeMux, p *proxy.Proxy) {
 	// Proxy routes: APIs, WebSocket, Artifacts, Gateway status
 	mux.Handle("/api/", web.GzipHandler(p))
 	mux.Handle("GET /gateway/cascade/steps", web.GzipHandler(http.HandlerFunc(p.HandleCascadeSteps)))
+	mux.Handle("GET /gateway/guest/state", web.GzipHandler(http.HandlerFunc(p.HandleGuestState)))
+	mux.Handle("POST /gateway/guest/message", web.GzipHandler(http.HandlerFunc(p.HandleGuestMessage)))
 	mux.Handle("/gateway/desktop-bundle.js", web.GzipHandler(http.HandlerFunc(p.HandleDesktopBundle)))
 	mux.Handle("/gateway/", web.GzipHandler(p))
 	mux.Handle("/static/artifacts/", web.GzipHandler(p))
@@ -293,6 +295,12 @@ func buildRouterWithOptions(
 			if adminTok := strings.TrimSpace(auth.GetAdminToken()); adminTok != "" && auth.ConstantTimeTokenEquals(rawToken, adminTok) {
 				return "admin-local", true
 			}
+			if strings.HasPrefix(rawToken, auth.GuestTokenPrefix) {
+				if sh, _ := authStore.GuestShares().ValidateGuestToken(rawToken); sh != nil {
+					return sh.GuestDeviceID, true
+				}
+				return "", false
+			}
 			dev, ok := authStore.ValidateToken(rawToken)
 			if !ok || dev == nil {
 				return "", false
@@ -306,6 +314,32 @@ func buildRouterWithOptions(
 	}
 	if opts.OnE2EEHandler != nil {
 		opts.OnE2EEHandler(e2eeHandler)
+	}
+
+	// Wire ephemeral single-conversation guest share store into Proxy (and CLIProxy if present).
+	shareBaseURLFn := func(r *http.Request) string {
+		if authHandler != nil {
+			if u := strings.TrimSpace(authHandler.CloudURLForRequest(r)); u != "" {
+				return u
+			}
+			if u := strings.TrimSpace(authHandler.LANURL()); u != "" {
+				return u
+			}
+		}
+		return ""
+	}
+	guestShareCfg := proxy.GuestShareHostConfig{
+		Store:            authStore.GuestShares(),
+		DisconnectE2EE:   e2eeHandler.DisconnectDevice,
+		RevokeSessions:   authStore.RevokeDeviceSessions,
+		BaseURLForReq:    shareBaseURLFn,
+		RelayWebDisabled: relayDisableWeb,
+	}
+	if p != nil {
+		p.SetGuestShareHostConfig(guestShareCfg)
+	}
+	if opts.CLIProxy != nil {
+		opts.CLIProxy.SetGuestShareHostConfig(guestShareCfg)
 	}
 
 	// Auth & E2EE endpoints
@@ -323,6 +357,8 @@ func buildRouterWithOptions(
 	rootMux.HandleFunc("/api/v1/e2ee/ws", e2eeHandler.HandleWS)
 	rootMux.HandleFunc("/api/v1/devices/", authHandler.HandleDevices)
 	rootMux.HandleFunc("/api/v1/devices", authHandler.HandleDevices)
+	rootMux.HandleFunc("/api/v1/shares", p.HandleShares)
+	rootMux.HandleFunc("/api/v1/shares/", p.HandleShareByID)
 
 	// Mobile push token registration endpoint (supports iOS APNs Alert/LiveActivity & Android FCM)
 	setJSONDeadline := func(w http.ResponseWriter) {
@@ -1016,6 +1052,13 @@ func buildRouterWithOptions(
 		desktopIndexGzipHandler.ServeHTTP(w, r)
 	})
 	rootMux.HandleFunc("GET /pwa", webHandler.ServeHTTP)
+	serveShareShell := func(w http.ResponseWriter, r *http.Request) {
+		clone := r.Clone(r.Context())
+		clone.URL.Path = "/share.html"
+		webHandler.ServeHTTP(w, clone)
+	}
+	rootMux.HandleFunc("GET /share", serveShareShell)
+	rootMux.HandleFunc("GET /share.html", serveShareShell)
 
 	// Proactively redirect /onboarding to root to prevent web clients getting trapped
 	rootMux.HandleFunc("GET /onboarding", func(w http.ResponseWriter, r *http.Request) {

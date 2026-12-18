@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"antigravity-mobile/internal/auth"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/localtls"
 	"antigravity-mobile/internal/updater"
@@ -254,6 +255,13 @@ type Proxy struct {
 
 	deviceIDResolver func(r *http.Request) string
 	deviceValidator  func(deviceID string) bool
+
+	// Ephemeral single-conversation scoped guest share wiring.
+	guestShares           *auth.GuestShareStore
+	guestDisconnectE2EE   func(deviceID string)
+	guestRevokeSessions   func(deviceID string)
+	guestBaseURLForReq    func(r *http.Request) string
+	guestRelayWebDisabled bool
 	deviceStreamsMu  sync.RWMutex
 	deviceStreams    map[string]map[string]int // deviceID -> cascadeID -> active WS stream count
 

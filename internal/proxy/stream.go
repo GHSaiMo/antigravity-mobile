@@ -16,6 +16,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"antigravity-mobile/internal/auth"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/logx"
 )
@@ -97,6 +98,7 @@ type StreamUpdatePayload struct {
 	LiveTextTranslations    map[string]string      `json:"liveTextTranslations,omitempty"`
 	IsScheduledTask         bool                   `json:"isScheduledTask,omitempty"`
 	IsCloud                 bool                   `json:"isCloud,omitempty"`
+	GuestShare              *GuestShareStreamMeta  `json:"guestShare,omitempty"`
 
 	// Delta framing, only set for clients that connect with delta=1 (see streamDeltaState).
 	Delta      bool     `json:"delta,omitempty"`
@@ -239,6 +241,17 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 			}
 		}
 		tpKey += fmt.Sprintf("|%x", uint64(ph))
+	}
+	if p.GuestShare != nil {
+		tpKey += fmt.Sprintf("|gs:%s:%s:%s:%s:%d:%d:%d",
+			p.GuestShare.ShareID,
+			p.GuestShare.Status,
+			p.GuestShare.Mode,
+			p.GuestShare.PermissionMode,
+			p.GuestShare.FromStepIndex,
+			p.GuestShare.GuestTurnCount,
+			p.GuestShare.ActiveConns,
+		)
 	}
 	if len(p.Steps) == 0 {
 		return fmt.Sprintf("%s:%t:%s:%t:%t:%t:%t:%t:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s", p.Status, p.HasError, msgsKey, p.CanProceed, p.ProceedDismissed, p.ErrorDismissed, p.InteractionDismissed, p.AttentionDismissed, piKey, queuedKey, tasksKey, p.ActiveModel, p.DesktopActiveModel, p.Title, swarmKey, cmKey, sugKey, tpKey)
@@ -549,6 +562,30 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	guestShare, isGuest := auth.GuestShareFromContext(r.Context())
+	var releaseGuestConn func()
+	if isGuest && guestShare != nil {
+		if guestShare.CascadeID != cascadeID {
+			http.Error(w, `{"error":"forbidden: cascadeId outside guest share scope"}`, http.StatusForbidden)
+			return
+		}
+		if st := p.GuestShares(); st != nil {
+			rel, connErr := st.AcquireConn(guestShare.ShareID)
+			if connErr != nil {
+				status := http.StatusTooManyRequests
+				if errors.Is(connErr, auth.ErrGuestShareExpired) {
+					status = http.StatusGone
+				} else if errors.Is(connErr, auth.ErrGuestShareNotFound) {
+					status = http.StatusUnauthorized
+				}
+				writeJSONError(w, connErr.Error(), status)
+				return
+			}
+			releaseGuestConn = rel
+			defer releaseGuestConn()
+		}
+	}
+
 	format := r.URL.Query().Get("format")
 	clientType := r.URL.Query().Get("client")
 	ua := r.UserAgent()
@@ -618,7 +655,12 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			curToken = cur.CSRFToken
 		}
 	}
-	streamTitle := p.lookupCascadeTitle(cascadeID, curPort, curToken)
+	streamTitle := ""
+	if isGuest && guestShare != nil {
+		streamTitle = guestShare.Title
+	} else {
+		streamTitle = p.lookupCascadeTitle(cascadeID, curPort, curToken)
+	}
 	if streamTitle == "" {
 		streamTitle = i18n.T20For(streamUILang, "当前会话", "目前對話", "Current Session", "現在のセッション", "Mevcut Oturum", "Phiên hiện tại", "현재 세션", "Sessão atual", "Текущая сессия", "Sesión actual", "Aktuelle Sitzung", "Session actuelle", "Sesi saat ini", "เซสชันปัจจุบัน", "Sessione corrente", "Bieżąca sesja", "الجلسة الحالية", "Поточна сесія", "הפעלה נוכחית", "Sesi semasa")
 	}
@@ -654,7 +696,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	resumedFromRev := false
 	stepsBaseOffset := 0
 	stepsBaseOffsetSet := false
-	if wantDelta && sinceRev > 0 {
+	if !isGuest && wantDelta && sinceRev > 0 {
 		if savedDelta, savedFP, ok := p.streamResume.lookup(sinceRev, cascadeID, isMessagesOnly, omitMessages); ok {
 			savedOff, hasOff := p.streamResume.lookupStepsOffset(sinceRev)
 			// Only resume when pagination mode is compatible with the saved window offset.
@@ -930,6 +972,41 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			payload.TurnOutline = nil
 		}
 
+		// Apply single-conversation guest share slicing/redaction or attach live host share banner state.
+		if isGuest && guestShare != nil {
+			liveShare := guestShare
+			if st := p.GuestShares(); st != nil {
+				fresh, exists := st.GetByID(guestShare.ShareID)
+				if !exists || fresh == nil {
+					_ = emitJSON(map[string]any{
+						"type":      "guest_state",
+						"cascadeId": cascadeID,
+						"status":    auth.GuestShareStatusRevoked,
+					})
+					return false
+				}
+				if fresh.Status != auth.GuestShareStatusActive {
+					_ = emitJSON(map[string]any{
+						"type":      "guest_state",
+						"cascadeId": cascadeID,
+						"status":    auth.GuestShareStatusExpired,
+						"guestShare": p.toGuestShareStreamMeta(r, fresh, false),
+					})
+					return false
+				}
+				liveShare = fresh
+			}
+			ApplyGuestShareToStreamPayload(&payload, liveShare)
+			payload.GuestShare = p.toGuestShareStreamMeta(r, liveShare, false)
+			stepLightHashesWindow = nil
+			stepHashesWindow = nil
+			wantDelta = false
+		} else if st := p.GuestShares(); st != nil {
+			if sh, exists := st.GetByCascade(cascadeID); exists && sh != nil {
+				payload.GuestShare = p.toGuestShareStreamMeta(r, sh, true)
+			}
+		}
+
 		if (firstPush && !resumedFromRev) || stepsOffsetShifted {
 			payload.Type = "init"
 		}
@@ -1080,15 +1157,33 @@ func (p *Proxy) HandleCascadeSteps(w http.ResponseWriter, r *http.Request) {
 	allSteps := details.Steps
 	total := len(allSteps)
 
+	guestShare, isGuest := auth.GuestShareFromContext(r.Context())
+	minStep := 0
+	if isGuest && guestShare != nil {
+		if guestShare.CascadeID != cascadeID {
+			writeJSONError(w, "forbidden: cascadeId outside guest share scope", http.StatusForbidden)
+			return
+		}
+		if guestShare.FromStepIndex > 0 {
+			minStep = guestShare.FromStepIndex
+		}
+	}
+
 	var start, end int
 	if !hasOffset {
 		start = total - limit
-		if start < 0 {
-			start = 0
+		if start < minStep {
+			start = minStep
+		}
+		if start > total {
+			start = total
 		}
 		end = total
 	} else {
 		start = reqOffset
+		if start < minStep {
+			start = minStep
+		}
 		if start > total {
 			start = total
 		}
@@ -1106,7 +1201,7 @@ func (p *Proxy) HandleCascadeSteps(w http.ResponseWriter, r *http.Request) {
 		Steps:      sliced,
 		TotalSteps: total,
 		Offset:     start,
-		HasMore:    start > 0,
+		HasMore:    start > minStep,
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

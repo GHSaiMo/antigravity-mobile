@@ -232,7 +232,14 @@ import com.antigravity.mobile.ui.viewmodel.setPermissionPreset
 import com.antigravity.mobile.ui.components.BranchOriginBanner
 import com.antigravity.mobile.ui.components.BranchForkDivider
 import com.antigravity.mobile.ui.components.DraftConflictBanner
+import com.antigravity.mobile.ui.components.GuestShareCreateDialog
+import com.antigravity.mobile.ui.components.GuestShareRiskConfirmDialog
 import com.antigravity.mobile.ui.components.SideQuestionInlineCardsSection
+import com.antigravity.mobile.ui.viewmodel.cancelOrFallbackGuestShareElevatedRisk
+import com.antigravity.mobile.ui.viewmodel.confirmGuestShareElevatedRisk
+import com.antigravity.mobile.ui.viewmodel.createGuestShareFromPrompt
+import com.antigravity.mobile.ui.viewmodel.dismissGuestShareCreatePrompt
+import com.antigravity.mobile.ui.viewmodel.dismissGuestShareElevatedRiskOnly
 
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -954,6 +961,40 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
                 btwAnchorStepIndex = null
                 btwAnchorPreview = null
                 btwSelectedQuote = null
+            }
+        )
+    }
+
+    uiState.guestShareCreatePrompt?.let { sharePrompt ->
+        GuestShareCreateDialog(
+            prompt = sharePrompt,
+            isBusy = uiState.isGuestShareBusy,
+            onDismiss = { viewModel.dismissGuestShareCreatePrompt() },
+            onConfirm = { ttlSeconds ->
+                haptic.light()
+                viewModel.createGuestShareFromPrompt(context = context, ttlSeconds = ttlSeconds) { msg ->
+                    phase3Notice = msg
+                }
+            }
+        )
+    }
+
+    uiState.guestShareRiskPrompt?.let { riskPrompt ->
+        GuestShareRiskConfirmDialog(
+            prompt = riskPrompt,
+            isBusy = uiState.isGuestShareBusy,
+            onDismiss = { viewModel.dismissGuestShareElevatedRiskOnly() },
+            onFallbackOrCancel = {
+                haptic.light()
+                viewModel.cancelOrFallbackGuestShareElevatedRisk { msg ->
+                    phase3Notice = msg
+                }
+            },
+            onConfirmProceed = {
+                haptic.light()
+                viewModel.confirmGuestShareElevatedRisk { msg ->
+                    phase3Notice = msg
+                }
             }
         )
     }

@@ -421,7 +421,8 @@ internal fun ColumnScope.ChatScreenBottomControls(
                     }
 
                     uiState.pendingInteraction?.let { interaction ->
-                        val bannerReserve = if (uiState.swarmBrief?.active == true) 52.dp else 0.dp
+                        val bannerReserve = (if (uiState.swarmBrief?.active == true) 52.dp else 0.dp) +
+                            (if (uiState.activeGuestShare?.isRevoked == false) 52.dp else 0.dp)
                         val interactionMaxAvailableHeight = chatScaffoldBodyHeight?.let { bodyH ->
                             (bodyH - 124.dp - bannerReserve).coerceAtLeast(220.dp)
                         }

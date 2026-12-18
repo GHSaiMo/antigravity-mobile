@@ -1005,6 +1005,11 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 	ClearTrajectoryCache(cid)
 	p.invalidateAllTrajectories()
 	p.SuppressDesktopFocus(AntiReflectionDuration)
+	if isInherit {
+		p.SyncGuestSharePermissionForCascade(r.Context(), cid, "")
+	} else {
+		p.SyncGuestSharePermissionForCascade(r.Context(), cid, normMode)
+	}
 	p.notifyStreamTouch(cid)
 
 	globalState := p.resolveGlobalPermissionState(r.Context())

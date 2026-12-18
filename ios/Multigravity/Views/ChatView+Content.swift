@@ -1197,7 +1197,14 @@ extension ChatView {
             onPresentTextSelection: { presentation in
                 preserveScrollOnReturn = true
                 bubbleTextSelectionPresentation = presentation
-            }
+            },
+            activeGuestShare: (message.isUser && viewModel.activeGuestShare?.fromStepIndex == message.effectiveStepIndex)
+                ? viewModel.activeGuestShare
+                : nil,
+            liveSharePermissionMode: viewModel.effectiveConversationPermissionMode,
+            onShareFromHere: (!viewModel.isDraftConversation && !viewModel.isSubagentSession)
+                ? { msg in viewModel.presentGuestShareCreatePrompt(for: msg) }
+                : nil
         )
         .equatable()
         .environment(\.chatReadingRow, ChatReadingRow(messageId: message.id, hud: scrollHUD))
@@ -1858,6 +1865,9 @@ private struct EquatableMessageRow: View, Equatable {
     let onPreviewVideo: (DraftVideoPreviewItem) -> Void
     let onPresentShareCard: (BubbleShareCardPresentation) -> Void
     let onPresentTextSelection: (BubbleTextSelectionPresentation) -> Void
+    let activeGuestShare: GuestShareState?
+    let liveSharePermissionMode: String
+    let onShareFromHere: ((ChatMessage) -> Void)?
 
     static func == (lhs: EquatableMessageRow, rhs: EquatableMessageRow) -> Bool {
         lhs.message == rhs.message
@@ -1871,6 +1881,8 @@ private struct EquatableMessageRow: View, Equatable {
             && lhs.canInsertToParent == rhs.canInsertToParent
             && lhs.timeDividerText == rhs.timeDividerText
             && lhs.previousTimestamp == rhs.previousTimestamp
+            && lhs.activeGuestShare == rhs.activeGuestShare
+            && lhs.liveSharePermissionMode == rhs.liveSharePermissionMode
     }
 
     var body: some View {
@@ -1896,7 +1908,8 @@ private struct EquatableMessageRow: View, Equatable {
                 onPreviewGallery: onPreviewGallery,
                 onPreviewVideo: onPreviewVideo,
                 onPresentShareCard: onPresentShareCard,
-                onPresentTextSelection: onPresentTextSelection
+                onPresentTextSelection: onPresentTextSelection,
+                onShareFromHere: onShareFromHere
             )
         }
         let showSwipeRail = (message.isUser || message.isAgent) && message.timestamp != nil
@@ -1913,6 +1926,12 @@ private struct EquatableMessageRow: View, Equatable {
             ? MessageTimestampRevealState.leftPaddedFactor
             : 1.0
         VStack(alignment: .leading, spacing: 2) {
+            if let share = activeGuestShare {
+                GuestShareStartDivider(
+                    share: share,
+                    livePermissionMode: liveSharePermissionMode
+                )
+            }
             if let divider = timeDividerText, !divider.isEmpty {
                 HStack {
                     Spacer(minLength: 0)

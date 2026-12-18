@@ -57,10 +57,29 @@ extension ChatViewModel {
 
     /// 切换当前单个对话的 Agent 审核模式（"inherit" 跟随全局，或 "strict" | "default" | "auto" | "turbo" 仅对当前会话生效）。
     @MainActor
-    public func updateConversationPermissionMode(_ mode: String, triggerHaptic: Bool = true) async {
+    public func updateConversationPermissionMode(_ mode: String, triggerHaptic: Bool = true, bypassShareRiskConfirm: Bool = false) async {
         let norm = mode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if triggerHaptic {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+
+        // In active share mode, elevating to Auto or Turbo (including via "inherit" when global is Auto/Turbo)
+        // MUST pass a dedicated risk confirmation modal warning about trusting the link recipient and monitoring.
+        if !bypassShareRiskConfirm,
+           let share = activeGuestShare,
+           share.isActive && !share.isEffectivelyExpired(at: Date()) {
+            let globalM = (lastConfirmedPermissionState ?? permissionState).effectiveGlobalMode
+            let isInherit = norm == "inherit" || norm == "global" || norm.isEmpty
+            let effectiveTarget = isInherit ? globalM : PermissionStateResponse.canonicalMode(from: norm)
+            if effectiveTarget == "auto" || effectiveTarget == "turbo" {
+                guestShareRiskPrompt = GuestShareElevatedRiskPrompt(
+                    targetMode: effectiveTarget,
+                    rawRequestMode: norm,
+                    isReenablingCollaborate: false,
+                    shareId: share.shareId
+                )
+                return
+            }
         }
 
         if isPermissionDraftSession {
@@ -110,6 +129,9 @@ extension ChatViewModel {
             localDraftPermissionMode = nil
             permissionState = state
             settings.cachedPermissionPreset = state.effectiveGlobalMode
+            if let share = activeGuestShare {
+                activeGuestShare = share.withUpdatedPermissionMode(state.effectiveMode)
+            }
         } catch {
             guard gen == permissionRequestGen else { return }
             permissionState = rollbackState
