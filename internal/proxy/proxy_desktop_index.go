@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,56 @@ import (
 	"antigravity-mobile/internal/e2ee"
 	"antigravity-mobile/internal/i18n"
 )
+
+// injectDesktopAppConfigLocale sets "locale" inside the upstream `window.__APP_CONFIG__ = {...}`
+// JSON payload so that once Antigravity enables its native enable-i18n flag, Desktop Web aligns
+// with Multigravity's selected language automatically (without ever touching devMode).
+func injectDesktopAppConfigLocale(htmlStr, locale string) string {
+	if locale == "" {
+		return htmlStr
+	}
+	const marker = "window.__APP_CONFIG__"
+	searchFrom := 0
+	for searchFrom < len(htmlStr) {
+		rel := strings.Index(htmlStr[searchFrom:], marker)
+		if rel < 0 {
+			return htmlStr
+		}
+		pos := searchFrom + rel + len(marker)
+		searchFrom = pos
+
+		for pos < len(htmlStr) && (htmlStr[pos] == ' ' || htmlStr[pos] == '\t' || htmlStr[pos] == '\r' || htmlStr[pos] == '\n') {
+			pos++
+		}
+		if pos >= len(htmlStr) || htmlStr[pos] != '=' {
+			continue
+		}
+		pos++
+		for pos < len(htmlStr) && (htmlStr[pos] == ' ' || htmlStr[pos] == '\t' || htmlStr[pos] == '\r' || htmlStr[pos] == '\n') {
+			pos++
+		}
+		if pos >= len(htmlStr) || htmlStr[pos] != '{' {
+			continue
+		}
+
+		dec := json.NewDecoder(strings.NewReader(htmlStr[pos:]))
+		var cfg map[string]json.RawMessage
+		if err := dec.Decode(&cfg); err != nil || cfg == nil {
+			continue
+		}
+		objLen := int(dec.InputOffset())
+		if objLen <= 0 || pos+objLen > len(htmlStr) {
+			continue
+		}
+		cfg["locale"] = json.RawMessage(marshalSafeInlineJSString(locale))
+		encoded, err := json.Marshal(cfg)
+		if err != nil {
+			return htmlStr
+		}
+		return htmlStr[:pos] + string(encoded) + htmlStr[pos+objLen:]
+	}
+	return htmlStr
+}
 
 func desktopConnectingSplashHTML(lang string) []byte {
 	htmlLang := "en"
@@ -706,8 +757,12 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
 	})
 
-	// 2. Align productName to Multigravity in window.__APP_CONFIG__
+	// 2. Align productName to Multigravity in window.__APP_CONFIG__ and sync BCP 47 locale
+	//    (never setting devMode) so upstream native i18n aligns when enabled.
 	htmlStr = reDesktopProduct.ReplaceAllString(htmlStr, `"productName":"multigravity"`)
+	if !l10nDisabled("bundle") {
+		htmlStr = injectDesktopAppConfigLocale(htmlStr, upstreamDesktopI18nLocale(lang))
+	}
 
 	// 3. Align page title
 	htmlStr = reDesktopTitle.ReplaceAllString(htmlStr, "<title>Multigravity</title>")

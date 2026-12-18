@@ -43,6 +43,59 @@ func isDesktopEnglishI18nPath(p string) bool {
 	return lower == "en.json" || lower == "en-us.json" || lower == "en_us.json"
 }
 
+// upstreamDesktopI18nLocale maps a normalized Multigravity language code to the
+// corresponding IETF BCP 47 locale tag used by Antigravity 2.41.1+ (/i18n/<locale>.json
+// and window.__APP_CONFIG__.locale).
+func upstreamDesktopI18nLocale(lang string) string {
+	switch i18n.NormalizeLang(lang) {
+	case i18n.LangZh:
+		return "zh-CN"
+	case i18n.LangZhHant:
+		return "zh-TW"
+	case i18n.LangJa:
+		return "ja"
+	case i18n.LangTr:
+		return "tr"
+	case i18n.LangVi:
+		return "vi"
+	case i18n.LangKo:
+		return "ko"
+	case i18n.LangPtBR:
+		return "pt-BR"
+	case i18n.LangRu:
+		return "ru"
+	case i18n.LangEs:
+		return "es"
+	case i18n.LangDe:
+		return "de"
+	case i18n.LangFr:
+		return "fr"
+	case i18n.LangId:
+		return "id"
+	case i18n.LangTh:
+		return "th"
+	case i18n.LangIt:
+		return "it"
+	case i18n.LangPl:
+		return "pl"
+	case i18n.LangAr:
+		return "ar"
+	case i18n.LangUk:
+		return "uk"
+	case i18n.LangHe:
+		return "he"
+	case i18n.LangMs:
+		return "ms"
+	default:
+		return "en"
+	}
+}
+
+func isJSONObjectCatalog(data []byte) bool {
+	trimmed := bytes.TrimSpace(data)
+	return len(trimmed) >= 2 && trimmed[0] == '{' && trimmed[len(trimmed)-1] == '}' && json.Valid(trimmed)
+}
+
 type desktopStaticCacheItem struct {
 	contentType string
 	etag        string
@@ -295,6 +348,13 @@ func buildDesktopI18nVariant(rawUpstream []byte, lang string) *desktopStaticCach
 	localized := LocalizeDesktopI18nCatalogForLang(rawUpstream, lang)
 	h := sha256.Sum256(localized)
 	etag := fmt.Sprintf(`W/"%x-%s"`, h[:8], lang)
+	return newDesktopStaticCacheItem("application/json; charset=utf-8", etag, localized, gzip.BestSpeed)
+}
+
+func buildDesktopNativeI18nVariant(rawNative []byte, lang string) *desktopStaticCacheItem {
+	localized := SupplementNativeDesktopI18nCatalogForLang(rawNative, lang)
+	h := sha256.Sum256(localized)
+	etag := fmt.Sprintf(`W/"%x-native-%s"`, h[:8], lang)
 	return newDesktopStaticCacheItem("application/json; charset=utf-8", etag, localized, gzip.BestSpeed)
 }
 
@@ -636,8 +696,46 @@ func (p *Proxy) desktopStaticNoRedirectClient() *http.Client {
 	}
 }
 
+func (p *Proxy) fetchDesktopStaticAsset(ctx context.Context, port int, token, assetPath string, maxBodyBytes int64) (rawBytes []byte, headers http.Header, status int, errBody []byte, err error) {
+	targetURL := (&url.URL{
+		Scheme: "https",
+		Host:   fmt.Sprintf("127.0.0.1:%d", port),
+		Path:   assetPath,
+	}).String()
+	req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if reqErr != nil {
+		return nil, nil, http.StatusInternalServerError, nil, reqErr
+	}
+	if token != "" {
+		req.Header.Set("x-codeium-csrf-token", token)
+	}
+	resp, doErr := p.desktopStaticNoRedirectClient().Do(req)
+	if doErr != nil {
+		return nil, nil, http.StatusBadGateway, nil, doErr
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxStaticErrBodyBytes))
+		return nil, resp.Header, http.StatusBadGateway, nil, fmt.Errorf("upstream static redirect rejected")
+	}
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxStaticErrBodyBytes))
+		return nil, resp.Header, resp.StatusCode, body, nil
+	}
+
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
+	if readErr != nil {
+		return nil, resp.Header, http.StatusInternalServerError, nil, readErr
+	}
+	if int64(len(raw)) > maxBodyBytes {
+		return nil, resp.Header, http.StatusBadGateway, nil, fmt.Errorf("upstream static asset exceeds size limit")
+	}
+	return raw, resp.Header, http.StatusOK, nil, nil
+}
+
 // HandleDesktopStatic serves desktop static assets with in-memory caching, pre-compressed gzip,
-// per-language desktop bundle localization (zh / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th / it / pl / ar), and conditional 304 validation.
+// per-language desktop bundle localization (zh / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th / it / pl / ar / uk / he / ms), and conditional 304 validation.
 func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -691,40 +789,24 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 					close(fl.done)
 				}()
 
-				targetURL := (&url.URL{
-					Scheme: "https",
-					Host:   fmt.Sprintf("127.0.0.1:%d", port),
-					Path:   reqPath,
-				}).String()
 				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 				defer cancel()
-				req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-				if err != nil {
-					fl.err = err
-					fl.status = http.StatusInternalServerError
-					return
-				}
-				if token != "" {
-					req.Header.Set("x-codeium-csrf-token", token)
-				}
-				resp, err := p.desktopStaticNoRedirectClient().Do(req)
-				if err != nil {
-					fl.err = err
-					fl.status = http.StatusBadGateway
-					return
-				}
-				defer resp.Body.Close()
 
-				if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-					fl.err = fmt.Errorf("upstream static redirect rejected")
-					fl.status = http.StatusBadGateway
-					return
-				}
-				if resp.StatusCode != http.StatusOK {
-					errBytes, _ := io.ReadAll(io.LimitReader(resp.Body, maxStaticErrBodyBytes))
-					fl.status = resp.StatusCode
-					fl.body = errBytes
-					return
+				// For Antigravity 2.41.1+, when the workbench fetches /i18n/en.json (because upstream
+				// enable-i18n is gated off), prefer the official native /i18n/<locale>.json embedded
+				// inside the user's local language_server (~90% coverage across 14 non-English languages)
+				// and fall back seamlessly to /i18n/en.json + dictionary translation on 404/invalid payload.
+				if isEnglishI18n && lang != i18n.LangEn && !l10nDisabled("bundle") {
+					if nativeLocale := upstreamDesktopI18nLocale(lang); nativeLocale != "" && nativeLocale != "en" {
+						nativePath := "/i18n/" + nativeLocale + ".json"
+						if nativeBytes, _, nativeStatus, _, nativeErr := p.fetchDesktopStaticAsset(ctx, port, token, nativePath, maxDesktopI18nBytes); nativeErr == nil && nativeStatus == http.StatusOK && isJSONObjectCatalog(nativeBytes) {
+							built := buildDesktopNativeI18nVariant(nativeBytes, lang)
+							putDesktopStaticCacheIfGen(cacheKey, built, startGen)
+							fl.item = built
+							fl.status = http.StatusOK
+							return
+						}
+					}
 				}
 
 				maxBodyBytes := int64(maxDesktopStaticBytes)
@@ -733,15 +815,16 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 				} else if strings.HasPrefix(reqPath, "/i18n/") {
 					maxBodyBytes = maxDesktopI18nBytes
 				}
-				rawBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
-				if readErr != nil {
-					fl.err = readErr
-					fl.status = http.StatusInternalServerError
+
+				rawBytes, respHeader, status, errBody, fetchErr := p.fetchDesktopStaticAsset(ctx, port, token, reqPath, maxBodyBytes)
+				if fetchErr != nil {
+					fl.err = fetchErr
+					fl.status = status
 					return
 				}
-				if int64(len(rawBytes)) > maxBodyBytes {
-					fl.err = fmt.Errorf("upstream static asset exceeds size limit")
-					fl.status = http.StatusBadGateway
+				if status != http.StatusOK {
+					fl.status = status
+					fl.body = errBody
 					return
 				}
 
@@ -760,8 +843,8 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 
-				cType := desktopStaticContentTypeForPath(reqPath, resp.Header.Get("Content-Type"))
-				etag := resp.Header.Get("Etag")
+				cType := desktopStaticContentTypeForPath(reqPath, respHeader.Get("Content-Type"))
+				etag := respHeader.Get("Etag")
 				if etag == "" {
 					h := sha256.Sum256(rawBytes)
 					etag = fmt.Sprintf(`W/"%x"`, h[:8])

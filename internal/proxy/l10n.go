@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"antigravity-mobile/internal/i18n"
 )
@@ -686,12 +687,35 @@ func marshalJSONNoHTMLEscape(v any) ([]byte, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
+func hasNonASCIILetter(s string) bool {
+	for _, r := range s {
+		if r > 127 && unicode.IsLetter(r) {
+			return true
+		}
+	}
+	return false
+}
+
 // LocalizeDesktopI18nCatalogForLang translates the "message" values inside an upstream
-// Antigravity 2.41.1+ chrome.i18n JSON catalog (`{"<id>": {"message": "..."}, ...}`)
+// Antigravity 2.41.1+ chrome.i18n English JSON catalog (`{"<id>": {"message": "..."}, ...}`)
 // using Multigravity's existing Desktop Workbench localization dictionaries.
 // Unknown entries, non-object entries, extra metadata (e.g. "placeholders"), and English ("en")
 // are preserved verbatim; malformed JSON fails open and returns data unchanged.
 func LocalizeDesktopI18nCatalogForLang(data []byte, lang string) []byte {
+	return localizeDesktopI18nCatalogForLang(data, lang, false)
+}
+
+// SupplementNativeDesktopI18nCatalogForLang lightly supplements an already-localized upstream
+// Antigravity native catalog (e.g. /i18n/zh-CN.json, /i18n/ja.json, /i18n/de.json) by translating
+// only genuinely untranslated multi-word English phrases (containing a space and no non-ASCII letters).
+// Restricting to multi-word phrases preserves 100% of official single-word terminology choices
+// (e.g. "Skill", German "Filter") with zero false-friend collisions while still filling remaining
+// untranslated sentences such as "Your quota for this model is running low.".
+func SupplementNativeDesktopI18nCatalogForLang(data []byte, lang string) []byte {
+	return localizeDesktopI18nCatalogForLang(data, lang, true)
+}
+
+func localizeDesktopI18nCatalogForLang(data []byte, lang string, multiWordOnly bool) []byte {
 	if len(data) == 0 || l10nDisabled("bundle") {
 		return data
 	}
@@ -722,6 +746,9 @@ func LocalizeDesktopI18nCatalogForLang(data []byte, lang string) []byte {
 		}
 		var msg string
 		if err := json.Unmarshal(msgRaw, &msg); err != nil || msg == "" {
+			continue
+		}
+		if multiWordOnly && (!strings.ContainsRune(msg, ' ') || hasNonASCIILetter(msg)) {
 			continue
 		}
 		tr, hit := lookupDesktopCatalogMessage(dict, msg)
