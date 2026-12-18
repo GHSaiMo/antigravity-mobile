@@ -218,13 +218,24 @@ func (s *SummaryEnrichmentStore) scheduleFlushLocked() {
 	if s.flushTimer != nil {
 		return
 	}
+	expectedPath := s.loadedPath
+	if expectedPath == "" {
+		expectedPath = s.resolvePathLocked()
+	}
 	s.flushTimer = time.AfterFunc(summaryEnrichmentFlushDelay, func() {
-		_ = s.Flush()
+		_ = s.flushIfPathMatches(expectedPath)
 	})
 }
 
 // Flush immediately persists pending summary enrichments atomically (0600) to disk.
 func (s *SummaryEnrichmentStore) Flush() error {
+	return s.flushIfPathMatches("")
+}
+
+func (s *SummaryEnrichmentStore) flushIfPathMatches(expectedPath string) error {
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
+
 	s.mu.Lock()
 	if s.flushTimer != nil {
 		s.flushTimer.Stop()
@@ -234,7 +245,18 @@ func (s *SummaryEnrichmentStore) Flush() error {
 		s.mu.Unlock()
 		return nil
 	}
-	path := s.resolvePathLocked()
+	currentPath := s.resolvePathLocked()
+	if (expectedPath != "" && currentPath != expectedPath) || (s.loadedPath != "" && currentPath != s.loadedPath) {
+		// Active data dir changed before the flush ran (e.g. test cleanup switched HOME);
+		// drop stale dirty state without writing into the new directory or resurrecting the old one.
+		s.dirty = false
+		s.mu.Unlock()
+		return nil
+	}
+	path := s.loadedPath
+	if path == "" {
+		path = currentPath
+	}
 	ver := s.version
 	s.dirty = false
 	snap := summaryEnrichmentDiskSnapshot{
@@ -248,7 +270,9 @@ func (s *SummaryEnrichmentStore) Flush() error {
 
 	markDirty := func() {
 		s.mu.Lock()
-		s.scheduleFlushLocked()
+		if s.resolvePathLocked() == path && (s.loadedPath == "" || s.loadedPath == path) {
+			s.scheduleFlushLocked()
+		}
 		s.mu.Unlock()
 	}
 
@@ -258,16 +282,13 @@ func (s *SummaryEnrichmentStore) Flush() error {
 		return err
 	}
 
-	s.flushMu.Lock()
 	if ver > 0 && ver <= s.flushedVer {
-		s.flushMu.Unlock()
 		return nil
 	}
 	err = writeFileAtomic(path, raw, 0600)
 	if err == nil && ver > s.flushedVer {
 		s.flushedVer = ver
 	}
-	s.flushMu.Unlock()
 	if err != nil {
 		markDirty()
 		return err
@@ -278,8 +299,8 @@ func (s *SummaryEnrichmentStore) Flush() error {
 // ResetForTest clears in-memory entries and optionally redirects persistence to a temp file.
 func (s *SummaryEnrichmentStore) ResetForTest(customPath string) {
 	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
 	s.flushedVer = 0
-	s.flushMu.Unlock()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -485,10 +485,86 @@ func TestProjectActivity_DebouncedFlushIgnoresStalePath(t *testing.T) {
 	if err := store.flushIfPathMatches(pathA); err != nil {
 		t.Fatalf("flushIfPathMatches returned error: %v", err)
 	}
+	if err := store.Flush(); err != nil {
+		t.Fatalf("direct Flush after path switch returned error: %v", err)
+	}
 	if _, err := os.Stat(pathB); !os.IsNotExist(err) {
 		t.Fatalf("stale debounced flush must not write into new path %s", pathB)
 	}
 	if _, err := os.Stat(pathA); !os.IsNotExist(err) {
 		t.Fatalf("stale debounced flush must not write into old path %s after path switch", pathA)
+	}
+}
+
+func TestSummaryEnrichment_DebouncedFlushIgnoresStalePath(t *testing.T) {
+	dirA := filepath.Join(t.TempDir(), "data-a")
+	dirB := filepath.Join(t.TempDir(), "data-b")
+	pathA := filepath.Join(dirA, "summary_enrichment.json")
+	pathB := filepath.Join(dirB, "summary_enrichment.json")
+
+	store := newSummaryEnrichmentStore()
+	store.ResetForTest(pathA)
+	t.Cleanup(func() { store.ResetForTest("") })
+
+	store.RecordFromDetails("stale-cid-1", 3, "2026-12-18T00:00:00Z", "CASCADE_RUN_STATUS_IDLE", TrajectoryDetails{
+		HasError:     true,
+		ErrorMessage: "boom",
+	}, false)
+
+	// Simulate active data dir switching before the 1.5s debounced timer or Shutdown() Flush runs.
+	store.mu.Lock()
+	store.customPath = pathB
+	store.mu.Unlock()
+
+	if err := store.flushIfPathMatches(pathA); err != nil {
+		t.Fatalf("flushIfPathMatches returned error: %v", err)
+	}
+	if err := store.Flush(); err != nil {
+		t.Fatalf("direct Flush after path switch returned error: %v", err)
+	}
+	if _, err := os.Stat(pathB); !os.IsNotExist(err) {
+		t.Fatalf("stale summary enrichment flush must not write into new path %s", pathB)
+	}
+	if _, err := os.Stat(pathA); !os.IsNotExist(err) {
+		t.Fatalf("stale summary enrichment flush must not resurrect old path %s after path switch", pathA)
+	}
+}
+
+func TestTranslatorCaches_DebouncedFlushIgnoresStaleDataDir(t *testing.T) {
+	dirA := filepath.Join(t.TempDir(), "data-a")
+	dirB := filepath.Join(t.TempDir(), "data-b")
+	t.Setenv("MULTIGRAVITY_DATA_DIR", dirA)
+
+	var lt liveTextTranslatorState
+	lt.mu.Lock()
+	lt.putLocked("k1", "v1")
+	oldLivePath := lt.cachePath
+	lt.mu.Unlock()
+	t.Cleanup(lt.stopTimers)
+
+	var sd stepDetailTranslatorState
+	sd.mu.Lock()
+	sd.putLocked("s1", "sv1")
+	oldStepPath := sd.cachePath
+	sd.mu.Unlock()
+	t.Cleanup(sd.stopTimers)
+
+	// Switch active data dir before the debounced timer executes.
+	t.Setenv("MULTIGRAVITY_DATA_DIR", dirB)
+
+	lt.flushToDiskIfPathMatches(oldLivePath)
+	lt.flushToDisk()
+	sd.flushToDiskIfPathMatches(oldStepPath)
+	sd.flushToDisk()
+
+	for _, p := range []string{
+		oldLivePath,
+		filepath.Join(dirB, "live_text_translations.json"),
+		oldStepPath,
+		filepath.Join(dirB, "step_detail_translations.json"),
+	} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("stale translator cache flush must not write %s", p)
+		}
 	}
 }

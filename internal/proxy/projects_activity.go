@@ -159,9 +159,10 @@ func (s *ProjectActivityStore) flushIfPathMatches(expectedPath string) error {
 		return nil
 	}
 	currentPath := s.resolvePathLocked()
-	if expectedPath != "" && currentPath != expectedPath {
-		// Active data dir changed before the debounced timer fired (e.g. test cleanup restored HOME);
-		// drop stale timer without writing into the new directory.
+	if (expectedPath != "" && currentPath != expectedPath) || (s.loadedPath != "" && currentPath != s.loadedPath) {
+		// Active data dir changed before the flush ran (e.g. test cleanup restored HOME);
+		// drop stale dirty state without writing into the new directory or resurrecting the old one.
+		s.dirty = false
 		s.mu.Unlock()
 		return nil
 	}
@@ -236,6 +237,9 @@ func (s *ProjectActivityStore) markDirtyOnFlushError(path string) {
 
 // ResetForTest clears in-memory state and optionally redirects persistence to customPath.
 func (s *ProjectActivityStore) ResetForTest(customPath string) {
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.flushTimer != nil {

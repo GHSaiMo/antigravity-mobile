@@ -117,15 +117,45 @@ func (sd *stepDetailTranslatorState) scheduleDiskFlushLocked() {
 	if sd.flushTimer != nil {
 		return
 	}
+	expectedPath := sd.cachePath
+	if expectedPath == "" {
+		expectedPath = stepDetailCacheFilePath()
+	}
 	sd.flushTimer = time.AfterFunc(stepDetailDiskFlushDebounce, func() {
-		sd.flushToDisk()
+		sd.flushToDiskIfPathMatches(expectedPath)
 	})
 }
 
-func (sd *stepDetailTranslatorState) flushToDisk() {
+func (sd *stepDetailTranslatorState) stopTimers() {
 	sd.mu.Lock()
-	sd.flushTimer = nil
+	if sd.flushTimer != nil {
+		sd.flushTimer.Stop()
+		sd.flushTimer = nil
+	}
+	sd.mu.Unlock()
+
+	// Wait for any in-flight disk write to complete before shutdown returns.
+	sd.flushMu.Lock()
+	sd.flushMu.Unlock()
+}
+
+func (sd *stepDetailTranslatorState) flushToDisk() {
+	sd.flushToDiskIfPathMatches("")
+}
+
+func (sd *stepDetailTranslatorState) flushToDiskIfPathMatches(expectedPath string) {
+	sd.mu.Lock()
+	if sd.flushTimer != nil {
+		sd.flushTimer.Stop()
+		sd.flushTimer = nil
+	}
 	if !sd.dirty || sd.cachePath == "" {
+		sd.mu.Unlock()
+		return
+	}
+	currentPath := stepDetailCacheFilePath()
+	if (expectedPath != "" && currentPath != expectedPath) || currentPath != sd.cachePath {
+		sd.dirty = false
 		sd.mu.Unlock()
 		return
 	}
@@ -146,7 +176,7 @@ func (sd *stepDetailTranslatorState) flushToDisk() {
 	payload := append(data, '\n')
 
 	sd.flushMu.Lock()
-	if seq <= sd.flushedSeq {
+	if seq <= sd.flushedSeq || stepDetailCacheFilePath() != path {
 		sd.flushMu.Unlock()
 		return
 	}
@@ -158,7 +188,9 @@ func (sd *stepDetailTranslatorState) flushToDisk() {
 
 	if writeErr != nil {
 		sd.mu.Lock()
-		sd.scheduleDiskFlushLocked()
+		if sd.cachePath == path && stepDetailCacheFilePath() == path {
+			sd.scheduleDiskFlushLocked()
+		}
 		sd.mu.Unlock()
 	}
 }

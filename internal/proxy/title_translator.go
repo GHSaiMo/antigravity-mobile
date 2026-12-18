@@ -70,6 +70,15 @@ func (ts *titleTranslatorState) ensureInitLocked() {
 	}
 }
 
+func (ts *titleTranslatorState) stopTimers() {
+	ts.mu.Lock()
+	if ts.debounceTmr != nil {
+		ts.debounceTmr.Stop()
+		ts.debounceTmr = nil
+	}
+	ts.mu.Unlock()
+}
+
 func pruneTitleBoolMapLocked(m map[string]bool, limit int) {
 	if len(m) < limit {
 		return

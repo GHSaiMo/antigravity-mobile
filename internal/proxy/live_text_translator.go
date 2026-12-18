@@ -129,15 +129,51 @@ func (lt *liveTextTranslatorState) scheduleDiskFlushLocked() {
 	if lt.flushTimer != nil {
 		return
 	}
+	expectedPath := lt.cachePath
+	if expectedPath == "" {
+		expectedPath = liveTextCacheFilePath()
+	}
 	lt.flushTimer = time.AfterFunc(liveTextDiskFlushDebounce, func() {
-		lt.flushToDisk()
+		lt.flushToDiskIfPathMatches(expectedPath)
 	})
 }
 
-func (lt *liveTextTranslatorState) flushToDisk() {
+func (lt *liveTextTranslatorState) stopTimers() {
 	lt.mu.Lock()
-	lt.flushTimer = nil
+	if lt.flushTimer != nil {
+		lt.flushTimer.Stop()
+		lt.flushTimer = nil
+	}
+	for id, tmr := range lt.focusDebounceTimers {
+		if tmr != nil {
+			tmr.Stop()
+		}
+		delete(lt.focusDebounceTimers, id)
+	}
+	lt.mu.Unlock()
+
+	// Wait for any in-flight disk write to complete before shutdown returns.
+	lt.flushMu.Lock()
+	lt.flushMu.Unlock()
+}
+
+func (lt *liveTextTranslatorState) flushToDisk() {
+	lt.flushToDiskIfPathMatches("")
+}
+
+func (lt *liveTextTranslatorState) flushToDiskIfPathMatches(expectedPath string) {
+	lt.mu.Lock()
+	if lt.flushTimer != nil {
+		lt.flushTimer.Stop()
+		lt.flushTimer = nil
+	}
 	if !lt.dirty || lt.cachePath == "" {
+		lt.mu.Unlock()
+		return
+	}
+	currentPath := liveTextCacheFilePath()
+	if (expectedPath != "" && currentPath != expectedPath) || currentPath != lt.cachePath {
+		lt.dirty = false
 		lt.mu.Unlock()
 		return
 	}
@@ -158,7 +194,7 @@ func (lt *liveTextTranslatorState) flushToDisk() {
 	payload := append(data, '\n')
 
 	lt.flushMu.Lock()
-	if seq <= lt.flushedSeq {
+	if seq <= lt.flushedSeq || liveTextCacheFilePath() != path {
 		lt.flushMu.Unlock()
 		return
 	}
@@ -170,7 +206,9 @@ func (lt *liveTextTranslatorState) flushToDisk() {
 
 	if writeErr != nil {
 		lt.mu.Lock()
-		lt.scheduleDiskFlushLocked()
+		if lt.cachePath == path && liveTextCacheFilePath() == path {
+			lt.scheduleDiskFlushLocked()
+		}
 		lt.mu.Unlock()
 	}
 }
