@@ -651,7 +651,7 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},
-			Error:  redactCustomAIAssistError(err, apiKey),
+			Error:  formatAIAssistTestError(err, apiKey, uiLang),
 		})
 		return
 	}

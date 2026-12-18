@@ -3803,3 +3803,120 @@ func TestTitleTranslator_BackgroundWatcherSnapshotFallback(t *testing.T) {
 		t.Fatalf("unexpected written titles from watcher fallback: %+v", written)
 	}
 }
+
+func TestAIAssistSaveAndTest_Readable429AndAuthErrors(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	t.Setenv("MGY_ALLOW_LOCALHOST_AI_ASSIST", "1")
+
+	// 1. Pretty-printed Gemini 429 JSON error (>220 chars of padding/metadata before message)
+	// must unwrap error.message BEFORE truncation and produce clear localized HTTP 429 guidance.
+	const secretKey = "AIzaSySecretKeyForTest1234567890"
+	mockGemini429 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{
+			"error": {
+				"code": 429,
+				"details": [
+					{"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": [{"quotaMetric": "generativelanguage.googleapis.com/generate_content_free_tier_requests", "quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]}
+				],
+				"message": "You exceeded your current quota for key ` + secretKey + `, please check your plan and billing details.",
+				"status": "RESOURCE_EXHAUSTED"
+			}
+		}`))
+	}))
+	defer mockGemini429.Close()
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
+
+	// Chinese UI request
+	reqZh := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(
+		`{"engineMode":"gemini","customBaseUrl":"`+mockGemini429.URL+`","customModel":"gemini-flash-lite-latest","customApiKey":"`+secretKey+`","testConnection":true}`,
+	))
+	reqZh.Header.Set("Accept-Language", "zh-CN")
+	recZh := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(recZh, reqZh)
+	if recZh.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200 status payload, got %d: %s", recZh.Code, recZh.Body.String())
+	}
+	var stZh AIAssistStatusResponse
+	if err := json.Unmarshal(recZh.Body.Bytes(), &stZh); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if stZh.TestOK == nil || *stZh.TestOK {
+		t.Fatalf("expected TestOK=false on 429, got %+v", stZh.TestOK)
+	}
+	if !strings.Contains(stZh.TestMessage, "上游 API 速率或额度超限（HTTP 429）") {
+		t.Fatalf("expected readable Chinese 429 guidance, got %q", stZh.TestMessage)
+	}
+	if !strings.Contains(stZh.TestMessage, "You exceeded your current quota") {
+		t.Fatalf("expected unwrapped upstream JSON error.message in TestMessage, got %q", stZh.TestMessage)
+	}
+	if strings.Contains(stZh.TestMessage, secretKey) || strings.Contains(stZh.TestMessage, `"error"`) {
+		t.Fatalf("expected API key redacted and raw JSON envelope unwrapped, got %q", stZh.TestMessage)
+	}
+
+	// English UI request on OpenAI-compatible 429 & 401
+	const openaiKey = "sk-proj-secret-openai-key-987654"
+	var statusToReturn atomic.Int32
+	statusToReturn.Store(http.StatusTooManyRequests)
+	mockOpenAI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		code := int(statusToReturn.Load())
+		w.WriteHeader(code)
+		if code == http.StatusTooManyRequests {
+			_, _ = w.Write([]byte(`{"error":{"message":"Rate limit reached for gpt-6-luna on requests per min (RPM)","type":"requests","code":"rate_limit_exceeded"}}`))
+		} else {
+			_, _ = w.Write([]byte(`{"error":{"message":"Incorrect API key provided: ` + openaiKey + `","type":"invalid_request_error","code":"invalid_api_key"}}`))
+		}
+	}))
+	defer mockOpenAI.Close()
+
+	reqEn := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(
+		`{"engineMode":"openai","customBaseUrl":"`+mockOpenAI.URL+`","customModel":"gpt-6-luna","customApiKey":"`+openaiKey+`","testConnection":true}`,
+	))
+	reqEn.Header.Set("Accept-Language", "en-US")
+	recEn := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(recEn, reqEn)
+	var stEn AIAssistStatusResponse
+	if err := json.Unmarshal(recEn.Body.Bytes(), &stEn); err != nil {
+		t.Fatalf("decode en status: %v", err)
+	}
+	if stEn.TestOK == nil || *stEn.TestOK {
+		t.Fatalf("expected TestOK=false on OpenAI 429, got %+v", stEn.TestOK)
+	}
+	if !strings.Contains(stEn.TestMessage, "Upstream API rate limit or quota exceeded (HTTP 429)") ||
+		!strings.Contains(stEn.TestMessage, "Rate limit reached for gpt-6-luna") {
+		t.Fatalf("expected readable English 429 guidance + detail, got %q", stEn.TestMessage)
+	}
+
+	// HTTP 401 on Fetch Remote Models (/gateway/ai-assist/models)
+	statusToReturn.Store(http.StatusUnauthorized)
+	reqModels := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/models", strings.NewReader(
+		`{"engineMode":"openai","customBaseUrl":"`+mockOpenAI.URL+`","customApiKey":"`+openaiKey+`"}`,
+	))
+	reqModels.Header.Set("Accept-Language", "zh-CN")
+	recModels := httptest.NewRecorder()
+	p.HandleAIAssistModels(recModels, reqModels)
+	var mResp AIAssistModelsResponse
+	if err := json.Unmarshal(recModels.Body.Bytes(), &mResp); err != nil {
+		t.Fatalf("decode models resp: %v", err)
+	}
+	if !strings.Contains(mResp.Error, "上游 API 鉴权失败（HTTP 401）") || !strings.Contains(mResp.Error, "Incorrect API key provided") {
+		t.Fatalf("expected readable 401 guidance in models fetch error, got %q", mResp.Error)
+	}
+	if strings.Contains(mResp.Error, openaiKey) {
+		t.Fatalf("expected API key redacted in models fetch error, got %q", mResp.Error)
+	}
+
+	// DeepL HTTP 456 & Custom STT HTTP 429 direct formatter checks
+	msg456 := formatAIAssistTestError(machineStatus(456), "", "zh-Hans")
+	if !strings.Contains(msg456, "上游 API 速率或额度超限（HTTP 456）") {
+		t.Fatalf("expected HTTP 456 quota message, got %q", msg456)
+	}
+	msgSTT429 := formatAIAssistTestError(fmt.Errorf("STT HTTP 429: too many audio requests"), "", "en")
+	if !strings.Contains(msgSTT429, "Upstream API rate limit or quota exceeded (HTTP 429)") || !strings.Contains(msgSTT429, "too many audio requests") {
+		t.Fatalf("expected readable STT 429 message, got %q", msgSTT429)
+	}
+}

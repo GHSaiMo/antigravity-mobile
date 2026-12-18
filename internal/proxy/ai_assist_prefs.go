@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1668,7 +1671,7 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			status.TestOK = &ok
 			status.TestLatencyMs = elapsedMs
 			if testErr != nil {
-				status.TestMessage = redactCustomAIAssistError(testErr, redactKey)
+				status.TestMessage = formatAIAssistTestError(testErr, redactKey, uiLang)
 			} else {
 				preview := strings.TrimSpace(reply)
 				if len([]rune(preview)) > 48 {
@@ -1709,6 +1712,138 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 	}
+}
+
+var aiAssistHTTPStatusRe = regexp.MustCompile(`(?i)\bHTTP\s+(\d{3})\b`)
+
+// formatAIAssistTestError converts raw upstream AI Assist / Translation / STT connection-test errors
+// into clear, 20-locale human-readable diagnostics so upstream HTTP 429/456 rate/quota limits and
+// HTTP 401/403 authentication failures are immediately distinguished from Multigravity issues.
+func formatAIAssistTestError(err error, apiKey string, uiLang string) string {
+	if err == nil {
+		return ""
+	}
+	raw := redactCustomAIAssistError(err, apiKey)
+	if raw == "" {
+		return ""
+	}
+
+	statusCode := 0
+	detail := ""
+	if loc := aiAssistHTTPStatusRe.FindStringSubmatchIndex(raw); len(loc) == 4 {
+		if code, convErr := strconv.Atoi(raw[loc[2]:loc[3]]); convErr == nil {
+			statusCode = code
+		}
+		after := strings.TrimSpace(raw[loc[1]:])
+		after = strings.TrimLeft(after, ":：-— ")
+		after = strings.TrimSpace(after)
+		if after != "" {
+			if unwrapped := extractUpstreamJSONErrorMessage([]byte(after)); unwrapped != "" {
+				detail = redactSensitiveForAI(unwrapped)
+				if k := strings.TrimSpace(apiKey); len(k) >= 6 {
+					detail = strings.ReplaceAll(detail, k, "[REDACTED]")
+				}
+			} else {
+				detail = after
+			}
+		}
+	} else if unwrapped := extractUpstreamJSONErrorMessage([]byte(raw)); unwrapped != "" {
+		detail = redactSensitiveForAI(unwrapped)
+		if k := strings.TrimSpace(apiKey); len(k) >= 6 {
+			detail = strings.ReplaceAll(detail, k, "[REDACTED]")
+		}
+	}
+
+	lower := strings.ToLower(raw + " " + detail)
+	isRateOrQuota := statusCode == http.StatusTooManyRequests ||
+		statusCode == 456 ||
+		strings.Contains(lower, "resource_exhausted") ||
+		strings.Contains(lower, "resource exhausted") ||
+		strings.Contains(lower, "rate_limit") ||
+		strings.Contains(lower, "rate limit") ||
+		strings.Contains(lower, "insufficient_quota") ||
+		strings.Contains(lower, "quota exceeded") ||
+		strings.Contains(lower, "exceeded your current quota") ||
+		strings.Contains(lower, "too many requests")
+
+	appendDetail := func(prefix, d string) string {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			return prefix
+		}
+		out := prefix + " · " + d
+		runes := []rune(out)
+		if len(runes) > 320 {
+			return string(runes[:320]) + "..."
+		}
+		return out
+	}
+
+	if isRateOrQuota {
+		displayCode := statusCode
+		if displayCode == 0 {
+			displayCode = http.StatusTooManyRequests
+		}
+		tpl := i18n.T20For(
+			uiLang,
+			"上游 API 速率或额度超限（HTTP %d），非本工具故障；请稍后重试或检查该服务商额度与账单",
+			"上游 API 速率或額度超限（HTTP %d），非本工具故障；請稍後重試或檢查該服務商額度與帳單",
+			"Upstream API rate limit or quota exceeded (HTTP %d) — not a Multigravity issue. Retry later or check your provider's quota and billing",
+			"上流 API のレート制限または利用枠を超過しました（HTTP %d）。Multigravity の不具合ではないため、時間を置いて再試行するか提供元の残高・上限を確認してください",
+			"Yukarı akış API hız veya kota sınırı aşıldı (HTTP %d) — Multigravity hatası değildir. Daha sonra tekrar deneyin veya sağlayıcı kotanızı/faturanızı kontrol edin",
+			"API thượng nguồn đã vượt giới hạn tốc độ hoặc hạn mức (HTTP %d) — không phải lỗi của Multigravity. Hãy thử lại sau hoặc kiểm tra hạn mức và thanh toán của nhà cung cấp",
+			"업스트림 API 속도 또는 할당량 한도를 초과했습니다(HTTP %d). Multigravity 오류가 아니므로 잠시 후 다시 시도하거나 제공업체의 할당량·결제를 확인해 주세요",
+			"Limite de taxa ou cota da API upstream excedido (HTTP %d) — não é um erro do Multigravity. Tente novamente depois ou verifique a cota e o faturamento do provedor",
+			"Превышен лимит запросов или квоты внешнего API (HTTP %d) — это не ошибка Multigravity. Повторите позже или проверьте баланс и квоту провайдера",
+			"Se excedió el límite de velocidad o cuota de la API externa (HTTP %d); no es un fallo de Multigravity. Reintenta más tarde o revisa la cuota y facturación del proveedor",
+			"Raten- oder Kontingentlimit der Upstream-API überschritten (HTTP %d) — kein Multigravity-Fehler. Später erneut versuchen oder Kontingent/Abrechnung beim Anbieter prüfen",
+			"Limite de débit ou de quota de l'API externe dépassée (HTTP %d) — ce n'est pas un problème de Multigravity. Réessayez plus tard ou vérifiez votre quota/facturation",
+			"Batas kecepatan atau kuota API upstream terlampaui (HTTP %d) — bukan masalah Multigravity. Coba lagi nanti atau periksa kuota dan tagihan penyedia Anda",
+			"เกินขีดจำกัดอัตราหรือโควตาของ API ปลายทาง (HTTP %d) — ไม่ใช่ปัญหาของ Multigravity โปรดลองใหม่ภายหลังหรือตรวจสอบโควตาและการเรียกเก็บเงินของผู้ให้บริการ",
+			"Limite di frequenza o quota dell'API upstream superato (HTTP %d) — non è un problema di Multigravity. Riprova più tardi o verifica quota e fatturazione del provider",
+			"Przekroczono limit zapytań lub przydział zewnętrznego API (HTTP %d) — to nie błąd Multigravity. Spróbuj później lub sprawdź limity i rozliczenia u dostawcy",
+			"تم تجاوز حد المعدل أو الحصة في واجهة API الخارجية (HTTP %d) — ليست مشكلة في Multigravity. أعد المحاولة لاحقًا أو تحقق من حصة المزوّد وفواتيره",
+			"Перевищено ліміт запитів або квоти зовнішнього API (HTTP %d) — це не помилка Multigravity. Спробуйте пізніше або перевірте квоту й баланс провайдера",
+			"חריגה ממגבלת הקצב או המכסה של ה-API החיצוני (HTTP %d) — זו אינה תקלה ב-Multigravity. נסו שוב מאוחר יותר או בדקו את המכסה והחיוב אצל הספק",
+			"Had kadar atau kuota API huluan melebihi batas (HTTP %d) — bukan isu Multigravity. Cuba lagi kemudian atau semak kuota dan bil pembekal anda",
+		)
+		return appendDetail(fmt.Sprintf(tpl, displayCode), detail)
+	}
+
+	if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
+		tpl := i18n.T20For(
+			uiLang,
+			"上游 API 鉴权失败（HTTP %d），请检查 API Key、账号余额或模型权限",
+			"上游 API 驗證失敗（HTTP %d），請檢查 API Key、帳號餘額或模型權限",
+			"Upstream API authentication failed (HTTP %d). Check your API key, account balance, or model permissions",
+			"上流 API の認証に失敗しました（HTTP %d）。API キー・残高・モデル権限を確認してください",
+			"Yukarı akış API kimlik doğrulaması başarısız (HTTP %d). API anahtarınızı, bakiyenizi veya model izinlerinizi kontrol edin",
+			"Xác thực API thượng nguồn thất bại (HTTP %d). Hãy kiểm tra API Key, số dư tài khoản hoặc quyền truy cập mô hình",
+			"업스트림 API 인증에 실패했습니다(HTTP %d). API 키, 계정 잔액 또는 모델 권한을 확인해 주세요",
+			"Falha na autenticação da API upstream (HTTP %d). Verifique sua API Key, saldo ou permissões do modelo",
+			"Ошибка авторизации внешнего API (HTTP %d). Проверьте API-ключ, баланс или права доступа к модели",
+			"Error de autenticación en la API externa (HTTP %d). Revisa tu API Key, saldo o permisos del modelo",
+			"Authentifizierung bei der Upstream-API fehlgeschlagen (HTTP %d). Prüfe API-Key, Guthaben oder Modellberechtigungen",
+			"Échec d'authentification auprès de l'API externe (HTTP %d). Vérifiez votre clé API, votre solde ou les droits du modèle",
+			"Autentikasi API upstream gagal (HTTP %d). Periksa API Key, saldo akun, atau izin model Anda",
+			"การยืนยันตัวตนกับ API ปลายทางล้มเหลว (HTTP %d) โปรดตรวจสอบ API Key ยอดคงเหลือ หรือสิทธิ์ของโมเดล",
+			"Autenticazione API upstream fallita (HTTP %d). Controlla la API Key, il saldo o i permessi del modello",
+			"Uwierzytelnianie zewnętrznego API nie powiodło się (HTTP %d). Sprawdź klucz API, saldo lub uprawnienia modelu",
+			"فشلت مصادقة واجهة API الخارجية (HTTP %d). تحقّق من مفتاح API أو رصيد الحساب أو أذونات النموذج",
+			"Помилка автентифікації зовнішнього API (HTTP %d). Перевірте API-ключ, баланс або права доступу до моделі",
+			"אימות ה-API החיצוני נכשל (HTTP %d). בדקו את מפתח ה-API, היתרה או הרשאות המודל",
+			"Pengesahan API huluan gagal (HTTP %d). Semak API Key, baki akaun atau kebenaran model anda",
+		)
+		return appendDetail(fmt.Sprintf(tpl, statusCode), detail)
+	}
+
+	if statusCode > 0 && detail != "" && strings.Contains(raw, "{") {
+		if loc := aiAssistHTTPStatusRe.FindStringIndex(raw); len(loc) == 2 {
+			prefix := strings.TrimSpace(raw[:loc[1]])
+			return appendDetail(prefix, detail)
+		}
+	}
+	return raw
 }
 
 func writeJSONOK(w http.ResponseWriter, payload interface{}) {

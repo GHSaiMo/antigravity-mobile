@@ -366,7 +366,10 @@ func (p *Proxy) callCustomSTTTranscription(ctx context.Context, cfg customDictat
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		detail := extractSTTErrorDetail(respBytes, resp.StatusCode)
-		return "", fmt.Errorf("STT %s", detail)
+		if strings.HasPrefix(detail, "HTTP ") {
+			return "", fmt.Errorf("STT %s", detail)
+		}
+		return "", fmt.Errorf("STT HTTP %d: %s", resp.StatusCode, detail)
 	}
 	return parseSTTResponseText(respBytes), nil
 }
