@@ -837,6 +837,7 @@ public struct SettingsSheet: View {
                                     .foregroundColor(.secondary)
                             }
                         }
+                        .accessibilityIdentifier("mgy_external_link_app_store_review")
                     }
                     if tipJar.hasAvailableProducts {
                         Button {
@@ -902,6 +903,7 @@ public struct SettingsSheet: View {
                                 .foregroundColor(.secondary)
                         }
                     }
+                    .accessibilityIdentifier("mgy_external_link_community")
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         if let url = URL(string: "https://github.com/GHSaiMo/antigravity-mobile") {
@@ -923,6 +925,7 @@ public struct SettingsSheet: View {
                                 .foregroundColor(.secondary)
                         }
                     }
+                    .accessibilityIdentifier("mgy_external_link_github")
                     Button {
                         showPrivacyPolicySheet = true
                     } label: {

@@ -117,18 +117,10 @@ fun MarkdownContentView(
     }
     val visibleBlockCount = if (useProgressiveMount) minOf(mountedBlockCount, blocks.size) else blocks.size
 
-    val mayContainMath = remember(content, blocks) {
-        content.contains('$') ||
-            content.contains("\\[") ||
-            content.contains("\\(") ||
-            content.contains("\\begin{") ||
-            blocks.any { it is MarkdownBlock.MathBlock }
-    }
-    if (!isExport && mayContainMath) {
-        LaunchedEffect(Unit) {
-            KaTeXRenderEngine.prewarm(context)
-        }
-    }
+    // Do not eagerly prewarm the offscreen KaTeX WebView on mere '$' presence:
+    // messages with currency/shell variables or formulas already cached in L1/L2 disk cache
+    // should never spin up Chromium (~80-120 MB PSS). Actual L1+L2 misses warm the WebView
+    // on demand inside KaTeXRenderEngine.render() while still coalescing into one Batch Atlas.
 
     val densityPx = LocalDensity.current.density
     var measuredWidthDp by remember { mutableStateOf<Float?>(null) }

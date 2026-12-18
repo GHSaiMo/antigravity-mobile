@@ -345,16 +345,27 @@ final class ChaosStressUITests: XCTestCase {
         var rawCandidates: [MonkeyTapCandidate] = []
         var forbiddenRects: [CGRect] = []
 
-        var stack: [XCUIElementSnapshot] = [root]
         var visited = 0
         let maxVisited = 50_000
-        while let node = stack.popLast(), visited < maxVisited {
+        let maxForbiddenHeight = max(120.0, appFrame.height * 0.45)
+
+        @discardableResult
+        func walk(_ node: XCUIElementSnapshot, depth: Int) -> Bool {
+            guard visited < maxVisited, depth < 64 else { return false }
             visited += 1
             let type = node.elementType
             let textCombined = "\(node.label) \(node.title) \(node.identifier)".lowercased()
-            let isForbidden = forbiddenWords.contains(where: { textCombined.contains($0) })
+            let directForbidden = forbiddenWords.contains(where: { textCombined.contains($0) })
+            var childForbidden = false
+            for child in node.children {
+                if walk(child, depth: depth + 1) {
+                    childForbidden = true
+                }
+            }
+            let isForbidden = directForbidden || childForbidden
             let frame = node.frame
-            if isForbidden && frame.width >= 8 && frame.height >= 8 && !frame.isEmpty {
+            let validRect = frame.width >= 8 && frame.height >= 8 && !frame.isEmpty && frame.height <= maxForbiddenHeight
+            if validRect && (directForbidden || (childForbidden && (type == .button || type == .cell))) {
                 forbiddenRects.append(frame.insetBy(dx: -8, dy: -8))
             }
             if !isForbidden && (type == .button || type == .cell) && node.isEnabled {
@@ -371,13 +382,13 @@ final class ChaosStressUITests: XCTestCase {
                     )
                 }
             }
-            let children = node.children
-            if !children.isEmpty {
-                for child in children.reversed() {
-                    stack.append(child)
-                }
+            // Do not let a forbidden row cell taint ancestor list containers or sibling rows.
+            if type == .cell {
+                return false
             }
+            return isForbidden
         }
+        walk(root, depth: 0)
 
         let safe = rawCandidates.filter { cand in
             !forbiddenRects.contains(where: { $0.contains(cand.point) })
@@ -396,6 +407,13 @@ final class ChaosStressUITests: XCTestCase {
         try? activeMonkeyTraceLines.joined(separator: "\n").write(toFile: traceFilePath, atomically: true, encoding: .utf8)
     }
 
+    private func ensureAppForeground() {
+        if app.state != .runningForeground {
+            app.activate()
+            _ = app.wait(for: .runningForeground, timeout: 6)
+        }
+    }
+
     // MARK: - Test 4: Deterministic Seeded UI Monkey
 
     func test04_DeterministicSeedMonkey() {
@@ -408,18 +426,18 @@ final class ChaosStressUITests: XCTestCase {
         try? activeMonkeyTraceLines.joined(separator: "\n").write(toFile: traceFilePath, atomically: true, encoding: .utf8)
         let forbiddenWords = [
             "mgy_destructive_",
+            "mgy_external_link_",
             "unpair", "解绑", "取消配对", "解除设备配对", "解除配对", "移除网关", "移除此主机",
             "remove gateway", "remove this host", "nyahganding",
             "删除", "delete", "logout", "退出", "清除所有", "清空本地缓存", "clear all", "clear cache",
-            "重置", "体验演示", "demo"
+            "重置", "体验演示", "demo",
+            "github", "app store", "telegram", "评分", "rate on", "源代码", "source code",
+            "浏览器打开", "open in browser", "社区与反馈", "community", "privacy.md"
         ]
 
         for step in 1...monkeySteps {
             dismissSystemAlertsIfAny()
-            if app.state != .runningForeground {
-                app.activate()
-                _ = app.wait(for: .runningForeground, timeout: 5)
-            }
+            ensureAppForeground()
             assertAlive("monkey pre-step \(step)")
 
             let roll = prng.nextUnit()
@@ -433,6 +451,7 @@ final class ChaosStressUITests: XCTestCase {
                         let pick = scan.candidates[Int(prng.next() % UInt64(scan.candidates.count))]
                         let nx = min(max(Double(pick.point.x / scan.appFrame.width), 0.02), 0.98)
                         let ny = min(max(Double(pick.point.y / scan.appFrame.height), 0.06), 0.96)
+                        ensureAppForeground()
                         appendMonkeyTrace("step \(step): tap(\(pick.label.prefix(32)) | id=\(pick.identifier))")
                         app.coordinate(withNormalizedOffset: CGVector(dx: nx, dy: ny)).tap()
                         tapped = true
@@ -442,6 +461,7 @@ final class ChaosStressUITests: XCTestCase {
                             let y = 0.20 + prng.nextUnit() * 0.65
                             let pt = CGPoint(x: x * Double(scan.appFrame.width), y: y * Double(scan.appFrame.height))
                             if !scan.forbiddenRects.contains(where: { $0.contains(pt) }) {
+                                ensureAppForeground()
                                 appendMonkeyTrace(String(format: "step %d: coordTap(%.2f, %.2f)", step, x, y))
                                 app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
                                 tapped = true
@@ -453,11 +473,15 @@ final class ChaosStressUITests: XCTestCase {
                 if !tapped {
                     let x = 0.15 + prng.nextUnit() * 0.70
                     let y = 0.20 + prng.nextUnit() * 0.65
+                    ensureAppForeground()
                     appendMonkeyTrace(String(format: "step %d: coordTap(%.2f, %.2f)", step, x, y))
                     app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
                 }
+                // Recover immediately if any unannotated external URL opened Safari asynchronously.
+                ensureAppForeground()
             } else if roll < 0.72 {
                 // Fast vertical swipe
+                ensureAppForeground()
                 if prng.next() % 2 == 0 {
                     appendMonkeyTrace("step \(step): swipeUp")
                     app.swipeUp(velocity: .fast)
@@ -467,6 +491,7 @@ final class ChaosStressUITests: XCTestCase {
                 }
             } else if roll < 0.84 {
                 // Back navigation
+                ensureAppForeground()
                 appendMonkeyTrace("step \(step): back")
                 tapBackIfPresent()
             } else if roll < 0.92 {

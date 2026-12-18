@@ -291,6 +291,21 @@ internal fun RichTextRenderer(
                     uncached[key] = latex to isDisplay
                 }
             }
+            if (uncached.isNotEmpty()) {
+                val diskHits = KaTeXRenderEngine.loadFromDiskCacheBatch(
+                    context = context,
+                    items = uncached.values.toList(),
+                    fontSizeSp = mathFontSizeDp,
+                    isDark = colors.isDark
+                )
+                if (diskHits.isNotEmpty()) {
+                    for ((key, formula) in diskHits) {
+                        updated[key] = formula
+                        uncached.remove(key)
+                        changed = true
+                    }
+                }
+            }
             if (changed) {
                 inlineMathMap = updated.toMap()
             }

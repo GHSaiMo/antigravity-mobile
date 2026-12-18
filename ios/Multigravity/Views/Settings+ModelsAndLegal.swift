@@ -309,6 +309,7 @@ struct PrivacyPolicySheet: View {
                                 .foregroundColor(.secondary)
                         }
                     }
+                    .accessibilityIdentifier("mgy_external_link_privacy_policy")
                 }
             }
             .navigationTitle("隐私政策")

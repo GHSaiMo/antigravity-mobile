@@ -591,6 +591,7 @@ struct NetworkDiagnosticsSettingsView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless)
+                            .accessibilityIdentifier("mgy_external_link_open_browser")
                         }
                     }
                 }

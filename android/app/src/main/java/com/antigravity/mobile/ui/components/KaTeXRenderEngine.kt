@@ -37,6 +37,7 @@ import com.antigravity.mobile.ui.util.WebViewSafety
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -75,7 +76,8 @@ data class RenderedMathFormula(
  * Persistent L2 disk cache for rendered KaTeX formulas.
  * Stores a 24-byte little-endian metadata header followed by lossless PNG bytes under
  * `<cacheDir>/katex_formula_cache/v2/<sha256>.mgyk`, guarded by an in-memory filename set so
- * cache misses perform zero filesystem I/O while hits decode synchronously on Frame 0.
+ * cache misses perform zero filesystem I/O. All filesystem access is strictly off-main-thread
+ * (`Dispatchers.IO`) so Compose rendering never triggers StrictMode `DiskReadViolation`.
  */
 private object KaTeXDiskCache {
     private val MAGIC = byteArrayOf(0x4D, 0x47, 0x59, 0x4B) // "MGYK"
@@ -85,6 +87,8 @@ private object KaTeXDiskCache {
     private const val MAX_DISK_FILES = 900
     private const val PRUNE_INTERVAL = 32
 
+    @Volatile
+    private var appContextRef: Context? = null
     @Volatile
     private var cacheDir: File? = null
     @Volatile
@@ -96,15 +100,28 @@ private object KaTeXDiskCache {
     private val writesSincePrune = AtomicInteger(0)
     private val pruneLock = Any()
 
+    private fun isMainThread(): Boolean = runCatching {
+        val looper = Looper.myLooper()
+        looper != null && looper == Looper.getMainLooper()
+    }.getOrDefault(false)
+
+    private fun ensureDirResolvedOnIo(ctx: Context?): File? {
+        cacheDir?.let { return it }
+        val appCtx = ctx ?: appContextRef ?: return null
+        val base = runCatching { appCtx.cacheDir }.getOrNull() ?: return null
+        val root = File(base, "katex_formula_cache")
+        val v2 = File(root, "v2")
+        legacyV1Dir = File(root, "v1")
+        cacheDir = v2
+        return v2
+    }
+
     fun init(appContext: Context) {
-        if (cacheDir == null) {
-            val base = runCatching { appContext.cacheDir }.getOrNull() ?: return
-            val root = File(base, "katex_formula_cache")
-            cacheDir = File(root, "v2")
-            legacyV1Dir = File(root, "v1")
-        }
+        val ctx = appContext.applicationContext
+        appContextRef = ctx
         if (indexLoadStarted.compareAndSet(false, true)) {
             MultigravityApplication.appScope.launch(Dispatchers.IO) {
+                ensureDirResolvedOnIo(ctx)
                 runCatching {
                     val oldDir = legacyV1Dir
                     if (oldDir != null && oldDir.exists()) oldDir.deleteRecursively()
@@ -112,6 +129,11 @@ private object KaTeXDiskCache {
                 loadIndexAndPrune()
             }
         }
+    }
+
+    fun isDefinitelyMissing(cacheKey: String): Boolean {
+        if (!indexLoaded) return false
+        return !knownHashes.contains(hashKey(cacheKey))
     }
 
     private fun hashKey(cacheKey: String): String {
@@ -124,11 +146,6 @@ private object KaTeXDiskCache {
             out[i * 2 + 1] = hexChars[v and 0x0F]
         }
         return String(out)
-    }
-
-    private fun fileForHash(hash: String): File? {
-        val dir = cacheDir ?: return null
-        return File(dir, "$hash.mgyk")
     }
 
     private fun loadIndexAndPrune() {
@@ -154,12 +171,15 @@ private object KaTeXDiskCache {
     }
 
     fun read(cacheKey: String): RenderedMathFormula? {
-        if (cacheDir == null) return null
+        if (!KaTeXRenderEngine.shouldAllowDiskCacheRead(isMainThread = isMainThread())) {
+            return null
+        }
+        val dir = ensureDirResolvedOnIo(appContextRef) ?: return null
         val hash = hashKey(cacheKey)
         val present = knownHashes.contains(hash)
         if (indexLoaded && !present) return null
 
-        val file = fileForHash(hash) ?: return null
+        val file = File(dir, "$hash.mgyk")
         val bytes = try {
             if (!file.exists()) {
                 if (present) knownHashes.remove(hash)
@@ -182,11 +202,11 @@ private object KaTeXDiskCache {
     }
 
     fun writeAsync(formula: RenderedMathFormula, cacheKey: String, density: Float) {
-        if (cacheDir == null) return
+        if (cacheDir == null && appContextRef == null) return
         val hash = hashKey(cacheKey)
         MultigravityApplication.appScope.launch(Dispatchers.IO) {
             runCatching {
-                val dir = cacheDir ?: return@runCatching
+                val dir = ensureDirResolvedOnIo(appContextRef) ?: return@runCatching
                 if (!dir.exists()) dir.mkdirs()
                 val payload = encode(formula, density) ?: return@runCatching
                 val target = File(dir, "$hash.mgyk")
@@ -299,6 +319,7 @@ object KaTeXRenderEngine {
     private const val MIN_ENTRY_BYTES = 1024
     private const val BATCH_COALESCE_MS = 6L
     private const val MAX_BATCH_JOBS = 24
+    private const val WEBVIEW_IDLE_RELEASE_MS = 25_000L
 
     private data class CacheEntry(
         val formula: RenderedMathFormula?,
@@ -330,6 +351,7 @@ object KaTeXRenderEngine {
     fun prewarm(context: Context) {
         val appCtx = context.applicationContext
         KaTeXDiskCache.init(appCtx)
+        cancelIdleWebViewRelease()
         if (webView != null) return
         if (!prewarmInFlight.compareAndSet(false, true)) return
         val actRef = WeakReference(findActivity(context))
@@ -338,19 +360,28 @@ object KaTeXRenderEngine {
                 ensureWebViewReady(actRef.get() ?: appCtx)
             } finally {
                 prewarmInFlight.set(false)
+                scheduleIdleWebViewReleaseIfNeeded()
             }
         }
+    }
+
+    internal fun shouldAllowDiskCacheRead(isMainThread: Boolean): Boolean = !isMainThread
+
+    internal fun shouldReleaseWebViewOnTrim(level: Int): Boolean {
+        @Suppress("DEPRECATION")
+        return level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
     }
 
     fun trimMemory(level: Int) {
         @Suppress("DEPRECATION")
         when {
-            // Only clear hot L1 bitmaps under critical/complete memory pressure.
-            // Switching apps (TRIM_MEMORY_UI_HIDDEN=20) or sitting in background (TRIM_MEMORY_BACKGROUND=40)
-            // must NOT wipe cached formulas and cause LaTeX re-renders every time the user returns.
-            level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
-                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+            // Only clear hot L1 bitmaps and release the offscreen WebView under critical/complete
+            // memory pressure. Switching apps (TRIM_MEMORY_UI_HIDDEN=20) or sitting in background
+            // (TRIM_MEMORY_BACKGROUND=40) must NOT wipe cached formulas and cause LaTeX re-renders.
+            shouldReleaseWebViewOnTrim(level) -> {
                 cache.evictAll()
+                releaseIdleWebViewAsync()
             }
             level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
                 level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
@@ -359,8 +390,54 @@ object KaTeXRenderEngine {
         }
     }
 
+    private fun cancelIdleWebViewRelease() {
+        synchronized(idleReleaseLock) {
+            idleReleaseJob?.cancel()
+            idleReleaseJob = null
+        }
+    }
+
+    private fun scheduleIdleWebViewReleaseIfNeeded() {
+        if (webView == null) return
+        synchronized(idleReleaseLock) {
+            idleReleaseJob?.cancel()
+            idleReleaseJob = MultigravityApplication.appScope.launch(Dispatchers.Default) {
+                delay(WEBVIEW_IDLE_RELEASE_MS)
+                releaseIdleWebViewIfUnused()
+            }
+        }
+    }
+
+    private fun releaseIdleWebViewAsync() {
+        cancelIdleWebViewRelease()
+        if (webView == null) return
+        MultigravityApplication.appScope.launch(Dispatchers.Default) {
+            releaseIdleWebViewIfUnused()
+        }
+    }
+
+    private suspend fun releaseIdleWebViewIfUnused() {
+        renderMutex.withLock {
+            val busy = synchronized(queueLock) {
+                pendingQueue.isNotEmpty() || isDrainingQueue || inFlight.isNotEmpty() || prewarmInFlight.get()
+            }
+            if (busy || webView == null) return@withLock
+            withContext(Dispatchers.Main) {
+                val stillBusy = synchronized(queueLock) {
+                    pendingQueue.isNotEmpty() || isDrainingQueue || inFlight.isNotEmpty() || prewarmInFlight.get()
+                }
+                if (!stillBusy && webView != null) {
+                    releaseWebViewCleanlyOnMainLocked()
+                }
+            }
+        }
+    }
+
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<RenderedMathFormula?>>()
     private val renderMutex = Mutex()
+    private val idleReleaseLock = Any()
+    @Volatile
+    private var idleReleaseJob: Job? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val requestSeq = AtomicLong(1L)
     private val prewarmInFlight = AtomicBoolean(false)
@@ -500,15 +577,63 @@ object KaTeXRenderEngine {
         return "$modeTag|$themeTag|$bucketFont|$normalized"
     }
 
+    /**
+     * Pure in-memory L1 cache lookup safe to call synchronously during Jetpack Compose composition.
+     * Never performs filesystem I/O (L2 disk cache hits are hydrated off-main-thread via
+     * [loadFromDiskCacheBatch] and [render]).
+     */
     fun cached(latex: String, displayMode: Boolean, fontSizeSp: Float, isDark: Boolean): RenderedMathFormula? {
         val key = cacheKey(latex, displayMode, fontSizeSp, isDark)
-        cache.get(key)?.let { return it.formula }
-        val diskHit = KaTeXDiskCache.read(key)
-        if (diskHit != null) {
-            cache.put(key, CacheEntry(diskHit))
-            return diskHit
+        return cache.get(key)?.formula
+    }
+
+    /**
+     * Hydrates a batch of formulas from the persistent L2 disk cache strictly on [Dispatchers.IO]
+     * and promotes hits into the L1 memory cache without instantiating the offscreen WebView.
+     */
+    suspend fun loadFromDiskCacheBatch(
+        context: Context,
+        items: List<Pair<String, Boolean>>,
+        fontSizeSp: Float,
+        isDark: Boolean
+    ): Map<String, RenderedMathFormula> {
+        if (items.isEmpty()) return emptyMap()
+        KaTeXDiskCache.init(context.applicationContext)
+
+        val hits = LinkedHashMap<String, RenderedMathFormula>()
+        val diskCandidates = ArrayList<String>()
+        val seenKeys = HashSet<String>(items.size)
+        for ((latex, displayMode) in items) {
+            val normalized = MathSymbolProcessor.sanitizeForKaTeX(latex)
+            if (normalized.isEmpty()) continue
+            val key = cacheKey(normalized, displayMode, fontSizeSp, isDark)
+            if (!seenKeys.add(key)) continue
+            val memEntry = cache.get(key)
+            if (memEntry != null) {
+                memEntry.formula?.let { hits[key] = it }
+                continue
+            }
+            if (!KaTeXDiskCache.isDefinitelyMissing(key)) {
+                diskCandidates.add(key)
+            }
         }
-        return null
+        if (diskCandidates.isEmpty()) return hits
+
+        val loadedFromDisk = withContext(Dispatchers.IO) {
+            val decoded = LinkedHashMap<String, RenderedMathFormula>()
+            for (key in diskCandidates) {
+                val formula = KaTeXDiskCache.read(key)
+                if (formula != null) {
+                    decoded[key] = formula
+                }
+            }
+            decoded
+        }
+        for ((key, formula) in loadedFromDisk) {
+            cache.put(key, CacheEntry(formula))
+            hits[key] = formula
+        }
+        return hits
     }
 
     suspend fun render(
@@ -527,10 +652,17 @@ object KaTeXRenderEngine {
 
         val key = cacheKey(normalized, displayMode, fontSizeSp, isDark)
         cache.get(key)?.let { return it.formula }
-        KaTeXDiskCache.read(key)?.let { hit ->
-            cache.put(key, CacheEntry(hit))
-            return hit
+        if (!KaTeXDiskCache.isDefinitelyMissing(key)) {
+            val diskHit = withContext(Dispatchers.IO) {
+                KaTeXDiskCache.read(key)
+            }
+            if (diskHit != null) {
+                cache.put(key, CacheEntry(diskHit))
+                return diskHit
+            }
         }
+
+        cancelIdleWebViewRelease()
 
         val newDeferred = CompletableDeferred<RenderedMathFormula?>()
         val existing = inFlight.putIfAbsent(key, newDeferred)
@@ -657,6 +789,8 @@ object KaTeXRenderEngine {
                 MultigravityApplication.appScope.launch(Dispatchers.Default) {
                     drainPendingQueue()
                 }
+            } else {
+                scheduleIdleWebViewReleaseIfNeeded()
             }
         }
     }
@@ -1376,6 +1510,21 @@ object KaTeXRenderEngine {
             decor.addView(container, 0)
             hostDecorRef = WeakReference(decor)
         }
+    }
+
+    /** Intentionally releases the idle offscreen WebView to reclaim Chromium memory without failing jobs. */
+    private fun releaseWebViewCleanlyOnMainLocked() {
+        val current = webView ?: return
+        webView = null
+        val container = hostContainer
+        hostContainer = null
+        hostDecorRef = null
+        pageReadyDeferred?.complete(false)
+        pageReadyDeferred = null
+        runCatching {
+            (container?.parent as? ViewGroup)?.removeView(container)
+        }
+        WebViewSafety.releaseSafeWebView(current, listOf("KaTeXBridge"), clearTouchListener = false)
     }
 
     /** Cleanly tears down a crashed offscreen WebView so the app process survives and next render recreates it. */
