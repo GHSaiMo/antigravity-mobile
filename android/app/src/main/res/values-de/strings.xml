@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">Dynamische Fortschrittskarten auf dem Sperrbildschirm und in der Statusleiste</string>
     <string name="channel_approval">Genehmigungen &amp; Bestätigungen</string>
     <string name="channel_approval_desc">Wichtige Hinweise, die deine Freigabe oder Bestätigung erfordern</string>
+    <string name="widget_quota_label">Kontingent-Monitor</string>
+    <string name="widget_quota_description">Zeigt 5-Std.- und 7-Tage-Kontingente, Reset-Countdowns und aktive Chats direkt auf dem Startbildschirm.</string>
+    <string name="widget_agent_label">Aktive Chats</string>
+    <string name="widget_agent_description">Behalte ausstehende Freigaben und laufende Agent-Aufgaben auf dem Startbildschirm im Blick und springe direkt in den Chat.</string>
+    <string name="widget_action_refresh">Aktualisieren</string>
 </resources>

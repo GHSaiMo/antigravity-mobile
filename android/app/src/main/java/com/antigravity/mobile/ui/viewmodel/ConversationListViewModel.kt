@@ -467,6 +467,9 @@ class ConversationListViewModel(
         viewModelScope.launch {
             _quotaData.collect { resp ->
                 com.antigravity.mobile.data.service.ModelPickerQuotaCache.account.value = resp?.currentAccount
+                if (resp != null) {
+                    com.antigravity.mobile.widget.WidgetUpdater.onQuotaSynced(prefs.appContext, resp)
+                }
                 val email = resp?.currentAccount?.email?.trim()?.lowercase().orEmpty()
                 if (email.isNotEmpty()) {
                     val prev = lastObservedAccountEmail

@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">ロック画面およびステータスバーのリアルタイム進捗カード</string>
     <string name="channel_approval">承認と手動確認</string>
     <string name="channel_approval_desc">ユーザーの許可または確認が必要な高優先度アラート</string>
+    <string name="widget_quota_label">クォータ監視</string>
+    <string name="widget_quota_description">ホーム画面で 5 時間・7 日間の残枠、リセットまでの残り時間、アクティブなチャットをひと目で確認できます。</string>
+    <string name="widget_agent_label">アクティブ会話</string>
+    <string name="widget_agent_description">ホーム画面で承認待ちや実行中の Agent タスクを確認し、タップですぐに対話へ移動できます。</string>
+    <string name="widget_action_refresh">更新</string>
 </resources>

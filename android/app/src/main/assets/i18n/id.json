@@ -3384,5 +3384,18 @@
   "步骤": "Langkah",
   "问答": "Tanya Jawab",
   "大纲": "Ringkasan",
-  "共 %1$d 条匹配 · %2$d 轮": "%1$d cocok · %2$d giliran"
+  "共 %1$d 条匹配 · %2$d 轮": "%1$d cocok · %2$d giliran",
+  "额度监控": "Monitor Kuota",
+  "活跃对话": "Obrolan Aktif",
+  "未读": "Belum dibaca",
+  "尚未配对网关": "Belum disandingkan",
+  "等待同步额度": "Menunggu sinkronisasi",
+  "等待同步对话": "Menunggu obrolan",
+  "点击打开 App 扫码配对本机网关": "Ketuk untuk buka aplikasi dan pindai QR gateway lokal",
+  "点击打开 App 获取最新 5h/7d 额度": "Ketuk untuk buka aplikasi dan sinkronkan kuota 5j/7h",
+  "点击打开 App 同步最近活跃对话与任务状态": "Ketuk untuk buka aplikasi dan sinkronkan obrolan aktif & tugas",
+  "暂无活跃对话，轻点打开 Multigravity": "Belum ada obrolan aktif — ketuk untuk buka Multigravity",
+  "已取消": "Dibatalkan",
+  "全部空闲": "Semua siaga",
+  "数据可能滞后": "Mungkin usang"
 }

@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">Dynamic lock screen and status bar progress cards</string>
     <string name="channel_approval">Approvals &amp; Manual Confirmations</string>
     <string name="channel_approval_desc">High-priority alerts requiring user permission or confirmation</string>
+    <string name="widget_quota_label">Quota Monitor</string>
+    <string name="widget_quota_description">Track 5h and 7d quota balances, reset countdowns, and active chats right on your Home Screen.</string>
+    <string name="widget_agent_label">Active Chats</string>
+    <string name="widget_agent_description">Monitor pending approvals and running Agent tasks on your Home Screen, and jump straight into any chat.</string>
+    <string name="widget_action_refresh">Refresh</string>
 </resources>

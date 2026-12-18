@@ -3384,5 +3384,18 @@
   "步骤": "Các bước",
   "问答": "Hỏi đáp",
   "大纲": "Tóm tắt",
-  "共 %1$d 条匹配 · %2$d 轮": "%1$d kết quả · %2$d lượt"
+  "共 %1$d 条匹配 · %2$d 轮": "%1$d kết quả · %2$d lượt",
+  "额度监控": "Theo dõi hạn mức",
+  "活跃对话": "Chat hoạt động",
+  "未读": "Chưa đọc",
+  "尚未配对网关": "Chưa ghép nối",
+  "等待同步额度": "Đang chờ đồng bộ",
+  "等待同步对话": "Đang chờ trò chuyện",
+  "点击打开 App 扫码配对本机网关": "Chạm để mở ứng dụng và ghép nối với Gateway cục bộ",
+  "点击打开 App 获取最新 5h/7d 额度": "Chạm để mở ứng dụng và đồng bộ hạn mức 5 giờ/7 ngày",
+  "点击打开 App 同步最近活跃对话与任务状态": "Chạm để mở ứng dụng và đồng bộ trò chuyện & tác vụ đang hoạt động",
+  "暂无活跃对话，轻点打开 Multigravity": "Chưa có cuộc trò chuyện hoạt động — chạm để mở Multigravity",
+  "已取消": "Đã hủy",
+  "全部空闲": "Tất cả nhàn rỗi",
+  "数据可能滞后": "Có thể đã cũ"
 }

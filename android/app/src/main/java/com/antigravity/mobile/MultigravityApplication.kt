@@ -29,6 +29,7 @@ class MultigravityApplication : Application() {
         super.onConfigurationChanged(newConfig)
         L10n.prewarmCurrentLangAsync()
         HomeScreenQuickAction.syncDynamicShortcutsAsync(this)
+        com.antigravity.mobile.widget.WidgetUpdater.onAppearanceOrPrefsChanged(this)
     }
 
     companion object {

@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">Cartões dinâmicos de progresso na tela de bloqueio e na barra de status</string>
     <string name="channel_approval">Aprovações e Confirmações Manuais</string>
     <string name="channel_approval_desc">Alertas de alta prioridade que exigem permissão ou confirmação do usuário</string>
+    <string name="widget_quota_label">Monitor de cota</string>
+    <string name="widget_quota_description">Acompanhe saldos de cota de 5h e 7d, contagens regressivas e chats ativos na tela inicial.</string>
+    <string name="widget_agent_label">Conversas ativas</string>
+    <string name="widget_agent_description">Monitore aprovações pendentes e tarefas do Agent em andamento na tela inicial e abra o chat com um toque.</string>
+    <string name="widget_action_refresh">Atualizar</string>
 </resources>

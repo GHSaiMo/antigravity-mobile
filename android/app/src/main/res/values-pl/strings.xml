@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">Dynamiczne karty postępu na ekranie blokady i pasku stanu</string>
     <string name="channel_approval">Zatwierdzenia i potwierdzenia</string>
     <string name="channel_approval_desc">Priorytetowe alerty wymagające Twojej zgody lub potwierdzenia</string>
+    <string name="widget_quota_label">Monitor limitu</string>
+    <string name="widget_quota_description">Śledź limity 5 godz. i 7 dni, odliczanie resetu oraz aktywne czaty na ekranie głównym.</string>
+    <string name="widget_agent_label">Aktywne czaty</string>
+    <string name="widget_agent_description">Monitoruj oczekujące zatwierdzenia i działające zadania Agenta na ekranie głównym i przechodź od razu do czatu.</string>
+    <string name="widget_action_refresh">Odśwież</string>
 </resources>

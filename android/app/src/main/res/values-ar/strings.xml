@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">بطاقات تقدّم ديناميكية على شاشة القفل وشريط الحالة</string>
     <string name="channel_approval">الموافقات والتأكيدات اليدوية</string>
     <string name="channel_approval_desc">تنبيهات عالية الأولوية تتطلب إذنك أو تأكيدك</string>
+    <string name="widget_quota_label">مراقب الحصة</string>
+    <string name="widget_quota_description">تابع رصيد حصة 5 ساعات و7 أيام والعد التنازلي لإعادة التعيين والمحادثات النشطة على الشاشة الرئيسية.</string>
+    <string name="widget_agent_label">المحادثات النشطة</string>
+    <string name="widget_agent_description">تابع الموافقات المعلقة ومهام الوكيل الجارية على الشاشة الرئيسية وانتقل مباشرة إلى أي محادثة.</string>
+    <string name="widget_action_refresh">تحديث</string>
 </resources>

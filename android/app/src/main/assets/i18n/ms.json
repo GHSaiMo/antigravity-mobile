@@ -3384,5 +3384,18 @@
   "步骤": "Langkah",
   "问答": "Soal Jawab",
   "大纲": "Rangka",
-  "共 %1$d 条匹配 · %2$d 轮": "%1$d padanan · %2$d giliran"
+  "共 %1$d 条匹配 · %2$d 轮": "%1$d padanan · %2$d giliran",
+  "额度监控": "Pemantau Kuota",
+  "活跃对话": "Sembang Aktif",
+  "未读": "Belum dibaca",
+  "尚未配对网关": "Belum digandingkan",
+  "等待同步额度": "Menunggu penyelarasan",
+  "等待同步对话": "Menunggu sembang",
+  "点击打开 App 扫码配对本机网关": "Ketik untuk buka app dan gandingkan dengan get laluan setempat",
+  "点击打开 App 获取最新 5h/7d 额度": "Ketik untuk buka app dan selaraskan kuota 5j/7h",
+  "点击打开 App 同步最近活跃对话与任务状态": "Ketik untuk buka app dan selaraskan sembang aktif & tugas",
+  "暂无活跃对话，轻点打开 Multigravity": "Tiada sembang aktif — ketik untuk buka Multigravity",
+  "已取消": "Dibatalkan",
+  "全部空闲": "Semua melahu",
+  "数据可能滞后": "Mungkin lapuk"
 }

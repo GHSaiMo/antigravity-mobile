@@ -61,8 +61,11 @@ class AntigravityMessagingService : FirebaseMessagingService() {
                 NotificationAlertDedup.clearCascade(cascadeId)
                 dismissAlertNotification(applicationContext, cascadeId, gatewayId)
             }
+            com.antigravity.mobile.widget.WidgetUpdater.onPushReceived(applicationContext, category)
             return
         }
+
+        com.antigravity.mobile.widget.WidgetUpdater.onPushReceived(applicationContext, category)
 
         val prefs = PreferencesManager.shared(applicationContext)
         if (!prefs.enablePushNotifications) return

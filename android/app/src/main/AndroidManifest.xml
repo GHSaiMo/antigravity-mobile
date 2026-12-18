@@ -125,6 +125,12 @@
                     android:host="quota"
                     android:scheme="antigravity" />
                 <data
+                    android:host="conversations"
+                    android:scheme="multigravity" />
+                <data
+                    android:host="conversations"
+                    android:scheme="antigravity" />
+                <data
                     android:host="new-chat"
                     android:scheme="multigravity" />
                 <data
@@ -164,6 +170,32 @@
         <receiver
             android:name=".data.service.NotificationActionReceiver"
             android:exported="false" />
+
+        <!-- Home Screen AppWidget: Quota Monitor (2x2 / 4x2 / 4x4) -->
+        <receiver
+            android:name=".widget.QuotaStatusWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_quota_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quota_info" />
+        </receiver>
+
+        <!-- Home Screen AppWidget: Active Chats (2x2 / 4x2 / 4x4) -->
+        <receiver
+            android:name=".widget.AgentStatusWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_agent_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_agent_info" />
+        </receiver>
 
         <!-- Custom Pairing QR Scanner (live camera + system Photo Picker gallery QR decode) -->
         <activity

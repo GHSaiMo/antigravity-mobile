@@ -1603,6 +1603,7 @@ class MainActivity : ComponentActivity() {
         if (::cacheManager.isInitialized) {
             cacheManager.flushPendingSessionWrites()
         }
+        com.antigravity.mobile.widget.WidgetUpdater.onAppLifecycleTransition(applicationContext)
     }
 
     override fun onTrimMemory(level: Int) {

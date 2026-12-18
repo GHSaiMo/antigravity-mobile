@@ -911,6 +911,7 @@ internal fun ConversationListViewModel.persistConversationsToCache(list: List<Co
                 return@launch
             }
             prefs.cachedConversationsJson = encoded
+            com.antigravity.mobile.widget.WidgetUpdater.onConversationsSynced(prefs.appContext, nonDrafts)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (e: Exception) {

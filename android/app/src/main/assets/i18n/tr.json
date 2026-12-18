@@ -3384,5 +3384,18 @@
   "步骤": "Adımlar",
   "问答": "S&C",
   "大纲": "Özet",
-  "共 %1$d 条匹配 · %2$d 轮": "%1$d eşleşme · %2$d tur"
+  "共 %1$d 条匹配 · %2$d 轮": "%1$d eşleşme · %2$d tur",
+  "额度监控": "Kota Monitörü",
+  "活跃对话": "Aktif Sohbetler",
+  "未读": "Okunmadı",
+  "尚未配对网关": "Eşleştirilmedi",
+  "等待同步额度": "Eşitleme bekleniyor",
+  "等待同步对话": "Sohbet eşitleme bekleniyor",
+  "点击打开 App 扫码配对本机网关": "Yerel Gateway ile eşleştirmek için dokunun",
+  "点击打开 App 获取最新 5h/7d 额度": "En güncel 5s/7g kotasını eşitlemek için dokunun",
+  "点击打开 App 同步最近活跃对话与任务状态": "Aktif sohbet ve görev durumunu eşitlemek için dokunun",
+  "暂无活跃对话，轻点打开 Multigravity": "Aktif sohbet yok — Multigravity'yi açın",
+  "已取消": "İptal edildi",
+  "全部空闲": "Tümü boşta",
+  "数据可能滞后": "Güncel olmayabilir"
 }

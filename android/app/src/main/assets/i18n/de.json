@@ -3384,5 +3384,18 @@
   "步骤": "Schritte",
   "问答": "F&A",
   "大纲": "Gliederung",
-  "共 %1$d 条匹配 · %2$d 轮": "%1$d Treffer · %2$d Runden"
+  "共 %1$d 条匹配 · %2$d 轮": "%1$d Treffer · %2$d Runden",
+  "额度监控": "Kontingent-Monitor",
+  "活跃对话": "Aktive Chats",
+  "未读": "Ungelesen",
+  "尚未配对网关": "Nicht gekoppelt",
+  "等待同步额度": "Wartet auf Sync",
+  "等待同步对话": "Wartet auf Chats",
+  "点击打开 App 扫码配对本机网关": "Tippen, um App zu öffnen und Gateway zu koppeln",
+  "点击打开 App 获取最新 5h/7d 额度": "Tippen, um App zu öffnen und 5h/7T-Kontingent zu syncen",
+  "点击打开 App 同步最近活跃对话与任务状态": "Tippen, um App zu öffnen und Chats & Aufgaben zu syncen",
+  "暂无活跃对话，轻点打开 Multigravity": "Keine aktiven Chats – Multigravity öffnen",
+  "已取消": "Abgebrochen",
+  "全部空闲": "Alle im Leerlauf",
+  "数据可能滞后": "Evtl. veraltet"
 }

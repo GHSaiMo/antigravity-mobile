@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">Thẻ tiến độ động trên màn hình khóa và thanh trạng thái</string>
     <string name="channel_approval">Phê duyệt &amp; Xác nhận thủ công</string>
     <string name="channel_approval_desc">Cảnh báo ưu tiên cao yêu cầu quyền hoặc xác nhận của người dùng</string>
+    <string name="widget_quota_label">Theo dõi hạn mức</string>
+    <string name="widget_quota_description">Theo dõi hạn mức 5 giờ và 7 ngày, đếm ngược đặt lại và hội thoại đang hoạt động ngay trên màn hình chính.</string>
+    <string name="widget_agent_label">Chat hoạt động</string>
+    <string name="widget_agent_description">Theo dõi tác vụ Agent đang chờ duyệt hoặc đang chạy trên màn hình chính và chạm để mở ngay cuộc trò chuyện.</string>
+    <string name="widget_action_refresh">Làm mới</string>
 </resources>

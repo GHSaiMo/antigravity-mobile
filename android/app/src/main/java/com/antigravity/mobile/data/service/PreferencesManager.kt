@@ -308,6 +308,7 @@ class PreferencesManager internal constructor(
         tabletDesktopWorkbenchEnabled = false
         _gatewayPlatformFlow.value = "macos"
         _gatewayBaseUrlFlow.value = DemoGateway.BASE_URL
+        com.antigravity.mobile.widget.WidgetUpdater.onGatewayOrPairingChanged(appContext, fetchImmediately = true)
     }
 
     fun exitDemoMode() {
@@ -316,6 +317,7 @@ class PreferencesManager internal constructor(
         DemoGateway.reset()
         _gatewayPlatformFlow.value = gatewayPlatform
         _gatewayBaseUrlFlow.value = gatewayBaseUrl
+        com.antigravity.mobile.widget.WidgetUpdater.onGatewayOrPairingChanged(appContext, fetchImmediately = false)
     }
 
     internal val _enableVoiceModeFlow = MutableStateFlow(prefs.getBoolean(KEY_ENABLE_VOICE_MODE, false))
@@ -334,6 +336,7 @@ class PreferencesManager internal constructor(
             prefs.edit().putBoolean(KEY_WEEKLY_PACE_CURSOR, value).apply()
             _weeklyPaceCursorFlow.value = value
             pushRoamingPref { it.updateUIPreferences(weeklyPaceCursor = value) }
+            com.antigravity.mobile.widget.WidgetUpdater.onAppearanceOrPrefsChanged(appContext)
         }
 
     internal val _weeklyPaceCursorFlow = MutableStateFlow(weeklyPaceCursorEnabled)
@@ -372,6 +375,7 @@ class PreferencesManager internal constructor(
             prefs.edit().putString(KEY_SELECTED_QUOTA_BUCKET, value.key).apply()
             _selectedQuotaBucketFlow.value = value
             pushRoamingPref { it.updateUIPreferences(selectedQuotaBucket = value.key) }
+            com.antigravity.mobile.widget.WidgetUpdater.onAppearanceOrPrefsChanged(appContext)
         }
 
     internal val _selectedQuotaBucketFlow = MutableStateFlow(selectedQuotaBucket)
@@ -623,6 +627,7 @@ class PreferencesManager internal constructor(
             prefs.edit().putBoolean(KEY_COCKPIT_EMAIL_MASKED, value).apply()
             _cockpitEmailMaskedFlow.value = value
             pushRoamingPref { it.updateUIPreferences(cockpitEmailMasked = value) }
+            com.antigravity.mobile.widget.WidgetUpdater.onAppearanceOrPrefsChanged(appContext)
         }
 
     internal val _cockpitEmailMaskedFlow = MutableStateFlow(cockpitEmailMasked)
@@ -812,6 +817,7 @@ class PreferencesManager internal constructor(
             val normalized = if (value == "nord") "dark" else value
             prefs.edit().putString(KEY_THEME_MODE, normalized).apply()
             _themeModeFlow.value = normalized
+            com.antigravity.mobile.widget.WidgetUpdater.onAppearanceOrPrefsChanged(appContext)
         }
 
     var shareCardSkinId: String
@@ -1442,7 +1448,10 @@ class PreferencesManager internal constructor(
     fun purgeExpiredTombstones() = purgeExpiredTombstonesImpl()
 
 
-    fun clear() = clearImpl()
+    fun clear() {
+        clearImpl()
+        com.antigravity.mobile.widget.WidgetUpdater.onGatewayOrPairingChanged(appContext, fetchImmediately = false)
+    }
 
 
     companion object {

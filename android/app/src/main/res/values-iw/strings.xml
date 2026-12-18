@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">כרטיסי התקדמות דינמיים במסך הנעילה ובשורת המצב</string>
     <string name="channel_approval">אישורים ואימותים ידניים</string>
     <string name="channel_approval_desc">התראות בעדיפות גבוהה הדורשות את אישורך או הסכמתך</string>
+    <string name="widget_quota_label">ניטור מכסה</string>
+    <string name="widget_quota_description">עקוב אחר יתרת מכסות 5 שעות ו-7 ימים, ספירה לאחור לאיפוס וצ\'אטים פעילים במסך הבית.</string>
+    <string name="widget_agent_label">צ\'אטים פעילים</string>
+    <string name="widget_agent_description">עקוב אחר אישורים ממתינים ומשימות Agent פעילות במסך הבית וקפוץ ישירות לכל צ\'אט.</string>
+    <string name="widget_action_refresh">רענון</string>
 </resources>

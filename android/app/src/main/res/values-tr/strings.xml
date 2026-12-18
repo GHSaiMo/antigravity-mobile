@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">Dinamik kilit ekranı ve durum çubuğu ilerleme kartları</string>
     <string name="channel_approval">Onaylar ve Manuel Doğrulamalar</string>
     <string name="channel_approval_desc">Kullanıcı izni veya onayı gerektiren yüksek öncelikli uyarılar</string>
+    <string name="widget_quota_label">Kota Monitörü</string>
+    <string name="widget_quota_description">Ana ekranda 5 saatlik ve 7 günlük kota durumunu, sıfırlama geri sayımını ve aktif sohbetleri takip edin.</string>
+    <string name="widget_agent_label">Aktif Sohbetler</string>
+    <string name="widget_agent_description">Ana ekranda onay bekleyen ve çalışan Agent görevlerini izleyin, tek dokunuşla sohbete geçin.</string>
+    <string name="widget_action_refresh">Yenile</string>
 </resources>

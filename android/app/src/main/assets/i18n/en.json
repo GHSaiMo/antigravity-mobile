@@ -3384,5 +3384,18 @@
   "步骤": "Steps",
   "问答": "Q&A",
   "大纲": "Outline",
-  "共 %1$d 条匹配 · %2$d 轮": "%1$d matches · %2$d turns"
+  "共 %1$d 条匹配 · %2$d 轮": "%1$d matches · %2$d turns",
+  "额度监控": "Quota Monitor",
+  "活跃对话": "Active Chats",
+  "未读": "Unread",
+  "尚未配对网关": "Not paired",
+  "等待同步额度": "Waiting for sync",
+  "等待同步对话": "Waiting for chats",
+  "点击打开 App 扫码配对本机网关": "Tap to open app and pair with local gateway",
+  "点击打开 App 获取最新 5h/7d 额度": "Tap to open app and sync 5h/7d quota",
+  "点击打开 App 同步最近活跃对话与任务状态": "Tap to open app and sync active chats & tasks",
+  "暂无活跃对话，轻点打开 Multigravity": "No active chats — tap to open Multigravity",
+  "已取消": "Cancelled",
+  "全部空闲": "All idle",
+  "数据可能滞后": "May be stale"
 }

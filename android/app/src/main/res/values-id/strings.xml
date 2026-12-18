@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">Kartu progres dinamis di layar kunci dan bilah status</string>
     <string name="channel_approval">Persetujuan &amp; Konfirmasi Manual</string>
     <string name="channel_approval_desc">Peringatan prioritas tinggi yang memerlukan izin atau konfirmasi Anda</string>
+    <string name="widget_quota_label">Monitor Kuota</string>
+    <string name="widget_quota_description">Pantau sisa kuota 5 jam &amp; 7 hari, hitung mundur reset, dan chat aktif langsung di layar utama.</string>
+    <string name="widget_agent_label">Obrolan Aktif</string>
+    <string name="widget_agent_description">Pantau persetujuan tertunda dan tugas Agent yang berjalan di layar utama, lalu ketuk untuk membuka chat.</string>
+    <string name="widget_action_refresh">Muat Ulang</string>
 </resources>

@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">锁屏与通知栏灵动岛式任务实时流转卡片</string>
     <string name="channel_approval">审批与人工确认</string>
     <string name="channel_approval_desc">紧急需要人工确认或权限授予的弹窗通知</string>
+    <string name="widget_quota_label">额度监控</string>
+    <string name="widget_quota_description">在主屏幕随时查看 5 小时与 7 天额度余量、重置倒计时与活跃对话。</string>
+    <string name="widget_agent_label">活跃对话</string>
+    <string name="widget_agent_description">在主屏幕随时查看待审批与运行中的 Agent 任务，轻点直达对应对话。</string>
+    <string name="widget_action_refresh">刷新</string>
 </resources>

@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">Tarjetas dinámicas de progreso en la pantalla de bloqueo y la barra de estado</string>
     <string name="channel_approval">Aprobaciones y confirmaciones</string>
     <string name="channel_approval_desc">Alertas de alta prioridad que requieren tu permiso o confirmación</string>
+    <string name="widget_quota_label">Monitor de cuota</string>
+    <string name="widget_quota_description">Consulta el saldo de cuotas de 5 h y 7 d, las cuentas regresivas y los chats activos en tu pantalla de inicio.</string>
+    <string name="widget_agent_label">Chats activos</string>
+    <string name="widget_agent_description">Supervisa aprobaciones pendientes y tareas de Agent en ejecución en tu pantalla de inicio y entra directo al chat.</string>
+    <string name="widget_action_refresh">Actualizar</string>
 </resources>

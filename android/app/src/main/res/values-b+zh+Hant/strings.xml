@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">鎖定螢幕與通知列動態島式任務即時進度卡片</string>
     <string name="channel_approval">審核與人工確認</string>
     <string name="channel_approval_desc">需要人工確認或權限授予的高優先級提醒</string>
+    <string name="widget_quota_label">額度監控</string>
+    <string name="widget_quota_description">在主畫面隨時查看 5 小時與 7 天額度餘量、重置倒數計時與活躍對話。</string>
+    <string name="widget_agent_label">活躍對話</string>
+    <string name="widget_agent_description">在主畫面隨時查看待審批與執行中的 Agent 任務，輕點直達對應對話。</string>
+    <string name="widget_action_refresh">重新整理</string>
 </resources>

@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">잠금 화면 및 상태 표시줄의 동적 진행률 카드</string>
     <string name="channel_approval">승인 및 수동 확인</string>
     <string name="channel_approval_desc">사용자 권한 또는 확인이 필요한 높은 우선순위 알림</string>
+    <string name="widget_quota_label">할당량 모니터</string>
+    <string name="widget_quota_description">홈 화면에서 5시간·7일 할당량 잔여치, 초기화 카운트다운, 활성 대화를 한눈에 확인하세요.</string>
+    <string name="widget_agent_label">활성 대화</string>
+    <string name="widget_agent_description">홈 화면에서 승인 대기 및 실행 중인 Agent 작업을 확인하고 탭하여 바로 대화로 이동하세요.</string>
+    <string name="widget_action_refresh">새로고침</string>
 </resources>

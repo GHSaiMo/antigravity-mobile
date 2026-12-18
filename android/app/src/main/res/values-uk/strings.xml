@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">Динамічні картки прогресу на екрані блокування та в рядку стану</string>
     <string name="channel_approval">Схвалення та ручні підтвердження</string>
     <string name="channel_approval_desc">Сповіщення високого пріоритету, що потребують вашого дозволу або підтвердження</string>
+    <string name="widget_quota_label">Монітор квоти</string>
+    <string name="widget_quota_description">Відстежуйте залишок квот за 5 год і 7 дн, таймери скидання й активні чати на головному екрані.</string>
+    <string name="widget_agent_label">Активні чати</string>
+    <string name="widget_agent_description">Стежте за завданнями Agent, що очікують підтвердження або виконуються, просто з головного екрана.</string>
+    <string name="widget_action_refresh">Оновити</string>
 </resources>

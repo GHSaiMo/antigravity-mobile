@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">Cartes de progression dynamiques sur l\'écran de verrouillage et la barre d\'état</string>
     <string name="channel_approval">Approbations et confirmations</string>
     <string name="channel_approval_desc">Alertes prioritaires nécessitant votre autorisation ou confirmation</string>
+    <string name="widget_quota_label">Suivi de quota</string>
+    <string name="widget_quota_description">Suivez vos quotas 5 h et 7 j, les comptes à rebours et vos chats actifs depuis l\'écran d\'accueil.</string>
+    <string name="widget_agent_label">Chats actifs</string>
+    <string name="widget_agent_description">Suivez les approbations en attente et les tâches Agent en cours sur l\'écran d\'accueil, puis ouvrez le chat en un geste.</string>
+    <string name="widget_action_refresh">Actualiser</string>
 </resources>

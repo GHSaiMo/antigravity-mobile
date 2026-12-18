@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">Kad kemajuan dinamik pada skrin kunci dan bar status</string>
     <string name="channel_approval">Kelulusan &amp; Pengesahan Manual</string>
     <string name="channel_approval_desc">Amaran keutamaan tinggi yang memerlukan kebenaran atau pengesahan anda</string>
+    <string name="widget_quota_label">Pemantau Kuota</string>
+    <string name="widget_quota_description">Pantau baki kuota 5j &amp; 7h, kiraan detik tetapan semula, dan sembang aktif di skrin utama.</string>
+    <string name="widget_agent_label">Sembang Aktif</string>
+    <string name="widget_agent_description">Pantau kelulusan belum selesai dan tugas Agent yang berjalan di skrin utama, ketik untuk terus ke sembang.</string>
+    <string name="widget_action_refresh">Muat Semula</string>
 </resources>

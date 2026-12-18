@@ -14,4 +14,9 @@
     <string name="channel_live_activity_desc">Schede dinamiche di avanzamento su schermata di blocco e barra di stato</string>
     <string name="channel_approval">Approvazioni e conferme</string>
     <string name="channel_approval_desc">Avvisi prioritari che richiedono la tua autorizzazione o conferma</string>
+    <string name="widget_quota_label">Monitor quota</string>
+    <string name="widget_quota_description">Monitora quote 5h e 7g, conto alla rovescia del ripristino e chat attive nella schermata Home.</string>
+    <string name="widget_agent_label">Chat attive</string>
+    <string name="widget_agent_description">Controlla approvazioni in sospeso e attività Agent in corso nella schermata Home e apri subito la chat.</string>
+    <string name="widget_action_refresh">Aggiorna</string>
 </resources>

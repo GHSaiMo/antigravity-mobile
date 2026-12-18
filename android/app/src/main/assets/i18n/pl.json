@@ -3384,5 +3384,18 @@
   "步骤": "Kroki",
   "问答": "Q&A",
   "大纲": "Zarys",
-  "共 %1$d 条匹配 · %2$d 轮": "%1$d wyników · %2$d tur"
+  "共 %1$d 条匹配 · %2$d 轮": "%1$d wyników · %2$d tur",
+  "额度监控": "Monitor limitu",
+  "活跃对话": "Aktywne czaty",
+  "未读": "Nieprzeczytane",
+  "尚未配对网关": "Niesparowane",
+  "等待同步额度": "Oczekiwanie na synchronizację",
+  "等待同步对话": "Oczekiwanie na czaty",
+  "点击打开 App 扫码配对本机网关": "Stuknij, aby otworzyć aplikację i sparować lokalny gateway",
+  "点击打开 App 获取最新 5h/7d 额度": "Stuknij, aby otworzyć aplikację i zsynchronizować limit 5h/7d",
+  "点击打开 App 同步最近活跃对话与任务状态": "Stuknij, aby otworzyć aplikację i zsynchronizować czaty oraz zadania",
+  "暂无活跃对话，轻点打开 Multigravity": "Brak aktywnych czatów · Stuknij, aby otworzyć Multigravity",
+  "已取消": "Anulowano",
+  "全部空闲": "Wszystko bezczynne",
+  "数据可能滞后": "Może być nieaktualne"
 }
