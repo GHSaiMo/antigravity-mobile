@@ -1,20 +1,38 @@
-> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.7-beta.4`**
+> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.7-beta.5`**
 >
 > - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（仅面向尝鲜与验证用户，**不会推送给正式版用户**；`mgy update`、正式版 Android 应用内检查更新、Homebrew 与 WinGet 均自动跳过测试版）。
-> - **桌面网关更新至 `v1.3.7-beta.4`**：
+> - **桌面网关更新至 `v1.3.7-beta.5`**：
 >   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.7` 正式版后运行 `mgy update` 即可无缝升回正式版）
 >   - 首次一键安装（macOS / Linux）：`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.7-beta.4.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=95`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
-> - **iOS 测试与自签安装**（`1.3.7 Build 110`）：
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.7-beta.5.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=96`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
+> - **iOS 测试与自签安装**（`1.3.7 Build 111`）：
 >   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（带完整 APNs 与灵动岛）；
->   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.7-beta.4-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
+>   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.7-beta.5-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
 
 ---
 
 ## 🇨🇳 简体中文更新说明（较 `v1.3.6` 正式版新增）
 
-### ✨ `v1.3.7-beta.4` 新增功能与修复（较 `beta.3`）
+### ✨ `v1.3.7-beta.5` 新增功能与修复（较 `beta.4`）
+
+- **Antigravity `2.42.0` 与 `agy CLI 1.6.0` 全端协议与零配置适配（Go / Web / iOS / Android）**：
+  - **Antigravity `2.42.0` 对齐**：按端口自适应纯 HTTP/HTTPS 桌面静态资源与哈希缓存标签、同步 `/workers/*` 与音频资源、更新 426 项 RPC 快照；全端支持交互式 `<automation-card>` 内联卡片、优先使用原生 `GetSuggestedUserInput` 建议输入、展示插件 `needsReview`（「待审核」徽章）与 Hooks、MCP/Elicitation 可折叠工具参数；对齐 Web/iOS `2000px` 聊天图片上限，打开额度或模型面板时每 5 秒自动刷新额度；
+  - **`agy CLI 1.6.0` 零配置适配**：自动识别 `daemon/cli-server.json` 与 `agy server` / `agy server run` 进程（免手填 `--csrf_token`），新增 `cli-server.lock` 启动防脑裂守卫与可选 `MGY_CLI_SERVER_MODE`；修改权限写入 `settings.json` 时自动走热重载免重启，保持已连接的 `agy agentview` 终端不中断；
+  - **复用上游原生多语词库**：桌面网页优先加载上游 `language_server` 原生 `/i18n/<locale>.json`（14 语种覆盖率提至 ~90%+，旧版或异常自动安全回退），并同步 `window.__APP_CONFIG__.locale`。
+- **Android 桌面原生小组件上线（Android）**：新增 **Quota Monitor（额度监控）** 与 **Active Chats（活跃会话）** 两大系列桌面 AppWidgets，提供紧凑 / 中 / 大 3 种尺寸、深浅色自适应主题与全 20 语种支持，桌面一眼查看 5h/7d 额度与实时任务状态。
+- **会话内关键词搜索 & 自定义 OpenAI 兼容语音转文字（STT）引擎（Go / Desktop / Web / iOS / Android）**：
+  - **会话内搜索**：iOS 与 Android 对话大纲导航面板新增会话内关键词实时检索与精准定位跳转；
+  - **自定义 STT 引擎**：全端支持可选配置第三方 OpenAI 兼容语音转文字引擎用于按住听写，并优化 AI Assist「保存并测试」对 HTTP `429/456/401/403` 错误响应的清晰展示。
+- **全端可配置单文件上传上限 & 非白名单本地文件链接下载分享（Go / Web / iOS / Android）**：
+  - 新增「单文件上传上限」设置（`64 MB / 200 MB / 500 MB / 1 GB / 2 GB`，默认 `200 MB`，同步覆盖直连文档、微信 `.zip`、音视频与 iOS 分享扩展；公网 E2EE 中继保持 `64 MB` 硬顶）；
+  - iOS / Android 支持点击下载并分享 `.conf` 等非白名单扩展名的本机文件链接。
+- **后台标题自动翻译（Fixes #184）、模型降级自动回退与全端体验打磨**：
+  - **PC 端新建对话后台自动翻译标题（#184）**：无需打开手机 App 或 Web 页面，网关通过实时订阅流与 Watcher 兜底自动完成新对话标题翻译与写回；
+  - **Pro → Free 套餐降级模型自动回退**：账号降级后自动回退可用模型，消除陈旧模型发送报错；
+  - **平板工作台、多语/RTL 与稳定性修复（#173）**：修复内嵌桌面工作台深浅色主题一致、悬浮胶囊层级与长语种按钮截断、Android 回环代理 `Broken pipe` 异常保护、iPad/Android 语种同步与阿拉伯语/希伯来语 RTL 交互；单选问答卡 `questions[0]` 选项兜底；Android KaTeX L2 磁盘缓存读移出主线程并自动回收空闲 WebView；网关关停清理防抖缓存定时器；补全 20 语种服务端路由与 Web 细节词条。
+
+### ✨ `v1.3.7-beta.4` 新增功能与修复（已包含）
 
 - **iPad & Android 平板可选内嵌桌面工作台（Go / iPad / Android 平板，#173）**：
   - **可选切换、默认零侵入**：平板端默认维持原有原生双栏分屏；已配对平板用户可在「设置 → 界面」或列表顶栏一键切换至完整 Antigravity 桌面工作台（手机端、未配对状态及离线 Demo 模式自动隐藏，不影响原生体验与合规性）；
@@ -57,10 +75,10 @@
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.3.7-beta.4`
-- **Android**：`1.3.7-beta.4`（`versionCode 95`）
-- **iOS**：`1.3.7`（Build `110`，`MGYReleaseVersion = 1.3.7-beta.4`，最低支持 iOS 17.0）
-- **Web / PWA**：Service Worker `v201`
+- **桌面/服务端网关 `mgy`**：`1.3.7-beta.5`
+- **Android**：`1.3.7-beta.5`（`versionCode 96`）
+- **iOS**：`1.3.7`（Build `111`，`MGYReleaseVersion = 1.3.7-beta.5`，最低支持 iOS 17.0）
+- **Web / PWA**：Service Worker `v209`
 
 ---
 
@@ -68,10 +86,28 @@
 
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and stable in-app updaters).
 > - **Gateway CLI**: run `mgy update --beta` (run `mgy update` once `v1.3.7` Stable ships to return seamlessly to Stable).
-> - **Android**: install `Multigravity-v1.3.7-beta.4.apk` below (same private release signing key, `versionCode=95`; beta builds auto-track rolling betas in-app and return to Stable automatically).
-> - **iOS (`1.3.7 Build 110`)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.7-beta.4-unsigned.ipa` below.
+> - **Android**: install `Multigravity-v1.3.7-beta.5.apk` below (same private release signing key, `versionCode=96`; beta builds auto-track rolling betas in-app and return to Stable automatically).
+> - **iOS (`1.3.7 Build 111`)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.7-beta.5-unsigned.ipa` below.
 
-### ✨ Highlights New in `v1.3.7-beta.4` (Since `beta.3`)
+### ✨ Highlights New in `v1.3.7-beta.5` (Since `beta.4`)
+
+- **Antigravity `2.42.0` & `agy CLI 1.6.0` Full-Stack Parity (Go / Web / iOS / Android)**:
+  - **Antigravity `2.42.0` Alignment**: Per-port HTTP/HTTPS desktop static asset adaptation with hashed asset tags, `/workers/*` and audio asset bridging, updated 426-RPC snapshot, interactive `<automation-card>` inline Markdown cards, native `GetSuggestedUserInput` preference, plugin `needsReview` badge & hooks metadata, collapsible MCP/Elicitation tool arguments, 2000px image upload alignment on Web/iOS, and 5-second live quota auto-refresh while Quota Sheet or Model Picker is open;
+  - **Zero-Config `agy CLI 1.6.0` Support**: Auto-discovers `daemon/cli-server.json` and `agy server` / `agy server run` without manual `--csrf_token`, prevents split-brain via `cli-server.lock` standby guards, adds optional `MGY_CLI_SERVER_MODE`, and uses `settings.json` hot-reload for permission updates so attached `agy agentview` terminal sessions stay alive;
+  - **Upstream Native Desktop `/i18n` Reuse**: Prefers native upstream `/i18n/<locale>.json` catalogs (~90%+ coverage across 14 locales with safe fallback) and syncs `window.__APP_CONFIG__.locale`.
+- **Native Android Home Screen AppWidgets (Android)**: Added **Quota Monitor** and **Active Chats** Home Screen widgets in Compact, Medium, and Large sizes with light/dark themes and full 20-locale localization.
+- **In-Conversation Keyword Search & Optional Custom OpenAI-Compatible STT (Go / Desktop / Web / iOS / Android)**:
+  - **In-Conversation Search**: Added live keyword search inside the outline navigator sheet on iOS and Android to locate and jump directly to matching turns;
+  - **Custom OpenAI-Compatible STT**: Added optional custom OpenAI-compatible speech-to-text dictation engine configuration across all clients, plus cleaner HTTP `429/456/401/403` diagnostics in AI Assist Save & Test.
+- **Configurable Single-File Upload Limit & Non-Allowlisted Local File Links (Go / Web / iOS / Android)**:
+  - Added configurable single-file upload cap (`64 MB / 200 MB / 500 MB / 1 GB / 2 GB`, default `200 MB`) synced across Gateway, Desktop, Web, iOS (including ShareExtension), and Android while keeping the 64 MB E2EE relay ceiling;
+  - Enabled downloading and sharing non-allowlisted local file links (such as `.conf`) on iOS and Android.
+- **Background PC Title Auto-Translation (Fixes #184), Model Fallback & Full-Stack Polish**:
+  - **Background Title Auto-Translation (#184)**: Automatically translates titles of newly created PC conversations in the background via real-time streams and watcher fallback even when no phone or Web client is open;
+  - **Pro-to-Free Tier Model Fallback**: Automatically falls back stale models upon plan downgrade across Gateway and all clients;
+  - **Tablet Workbench, RTL, Performance & 20-Locale Polish (#173)**: Fixed embedded Desktop Workbench theme parity, pill z-index/wrapping, Android loopback `Broken pipe` crash guard, RTL slide-picker/bidi/Arabic-digit issues, single-question card `questions[0]` fallback, Android KaTeX L2 off-main-thread disk cache reads & idle WebView reclamation, gateway shutdown timer cleanup, and remaining 20-locale strings.
+
+### ✨ Highlights Included from `v1.3.7-beta.4`
 
 - **Opt-In Embedded Desktop Workbench for iPad & Android Tablets (Go / iPad / Android Tablet, #173)**:
   - **Opt-In & Non-Intrusive**: Tablets remain on the native two-pane split layout by default; paired tablet users can toggle into the full Antigravity Desktop Workbench from **Settings → Interface** or the top bar (automatically hidden on phones, unpaired sessions, and Demo Mode);
@@ -114,7 +150,7 @@
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.3.7-beta.4`
-- **Android**: `1.3.7-beta.4` (`versionCode 95`)
-- **iOS**: `1.3.7` (Build `110`, `MGYReleaseVersion = 1.3.7-beta.4`, iOS 17.0+)
-- **Web / PWA**: Service Worker `v201`
+- **Gateway `mgy`**: `1.3.7-beta.5`
+- **Android**: `1.3.7-beta.5` (`versionCode 96`)
+- **iOS**: `1.3.7` (Build `111`, `MGYReleaseVersion = 1.3.7-beta.5`, iOS 17.0+)
+- **Web / PWA**: Service Worker `v209`
