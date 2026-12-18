@@ -3430,3 +3430,31 @@ test("Configurable maxUploadMB syncs across Web PWA, Desktop Control Center, and
   v233.setConfiguredMaxUploadMB(32);
   assert.equal(v233.maxUploadBytesForFile({ name: "report.pdf", type: "application/pdf" }), 32 * 1024 * 1024, "stricter user cap must apply even over relay");
 });
+
+test("Custom OpenAI-compatible STT dictation engine: Web/Desktop UI contracts and 12s post-end finalize timeout", () => {
+  const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const initSrc = readBundledAsset(path.join(__dirname, "js", "init.js"));
+  const phase3Src = readBundledAsset(path.join(__dirname, "js", "phase3.js"));
+  const v233Src = fs.readFileSync(path.join(__dirname, "js", "v233.js"), "utf8");
+  const desktopAiSrc = readBundledAsset(path.join(__dirname, "..", "internal", "proxy", "desktop_ai_assist.js"));
+
+  // Web dictation post-end close timeout raised to 12000ms for custom STT final chunk flush
+  assert.match(phase3Src, /this\._dictateCloseTimer\s*=\s*setTimeout\([\s\S]{0,220}12000\);/);
+
+  // Web Settings -> AI Assist -> Voice Dictation Engine entry & subpage wiring
+  assert.match(indexHtml, /id="btn-open-ai-assist-stt"/);
+  assert.match(indexHtml, /id="settings-sub-ai-assist-stt"/);
+  assert.match(indexHtml, /id="settings-ai-stt-mode"/);
+  assert.match(indexHtml, /id="settings-ai-stt-base-url"/);
+  assert.match(indexHtml, /id="btn-ai-stt-save-test"/);
+  assert.match(v233Src, /kind === "aiAssistDictation"/);
+  assert.match(v233Src, /mountDictationSubpage/);
+  assert.match(initSrc, /testTarget\s*=\s*"dictation"/);
+  assert.match(initSrc, /dictationEngineMode/);
+  assert.match(initSrc, /renderDictationEngineSubpage/);
+
+  // Desktop AI Assist modal includes Voice Dictation Engine card with dictation test target
+  assert.match(desktopAiSrc, /renderDictationEngineCardInto/);
+  assert.match(desktopAiSrc, /testTarget\s*[:=]\s*"dictation"/);
+  assert.match(desktopAiSrc, /dictationEngineMode/);
+});

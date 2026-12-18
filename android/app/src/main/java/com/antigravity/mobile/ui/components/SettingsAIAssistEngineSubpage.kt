@@ -1691,3 +1691,791 @@ internal fun AIAssistEngineSubpageContent(
     }
 }
 
+@Composable
+internal fun VoiceDictationEngineSubpageContent(
+    status: com.antigravity.mobile.data.service.AIAssistStatusPayload,
+    isPaired: Boolean
+) {
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    val scope = rememberCoroutineScope()
+
+    fun t20(
+        zh: String, zhHant: String, en: String, ja: String, tr: String, vi: String,
+        ko: String, ptBR: String, ru: String, es: String, de: String, fr: String,
+        id: String, th: String, it: String, pl: String, ar: String, uk: String,
+        he: String, ms: String
+    ): String = when (L10n.currentLang) {
+        L10n.AppLang.EN -> en
+        L10n.AppLang.JA -> ja
+        L10n.AppLang.TR -> tr
+        L10n.AppLang.VI -> vi
+        L10n.AppLang.KO -> ko
+        L10n.AppLang.PT_BR -> ptBR
+        L10n.AppLang.RU -> ru
+        L10n.AppLang.ES -> es
+        L10n.AppLang.DE -> de
+        L10n.AppLang.FR -> fr
+        L10n.AppLang.ID -> id
+        L10n.AppLang.TH -> th
+        L10n.AppLang.IT -> it
+        L10n.AppLang.PL -> pl
+        L10n.AppLang.AR -> ar
+        L10n.AppLang.UK -> uk
+        L10n.AppLang.HE -> he
+        L10n.AppLang.MS -> ms
+        L10n.AppLang.ZH_HANT -> zhHant
+        L10n.AppLang.ZH -> zh
+    }
+
+    val savedMode = if (status.prefs.isCustomDictationMode) "openai_stt" else "builtin"
+    val savedBaseUrl = status.prefs.dictationBaseUrl
+    val savedModel = status.prefs.dictationModel
+    val savedLanguage = status.prefs.dictationLanguage
+
+    var draftMode by remember { mutableStateOf(savedMode) }
+    var draftBaseUrl by remember { mutableStateOf(savedBaseUrl) }
+    var draftModel by remember { mutableStateOf(savedModel) }
+    var draftLanguage by remember { mutableStateOf(savedLanguage) }
+    var draftApiKey by remember { mutableStateOf("") }
+    var dirty by remember { mutableStateOf(false) }
+    var showKeyPlaintext by remember { mutableStateOf(false) }
+
+    var isBusy by remember { mutableStateOf(false) }
+    var feedbackOk by remember { mutableStateOf<Boolean?>(null) }
+    var feedbackMsg by remember { mutableStateOf<String?>(null) }
+    var feedbackLatencyMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(savedMode, savedBaseUrl, savedModel, savedLanguage) {
+        if (!dirty) {
+            draftMode = savedMode
+            draftBaseUrl = savedBaseUrl
+            draftModel = savedModel
+            draftLanguage = savedLanguage
+        }
+    }
+
+    val isCustomDraft = draftMode == "openai_stt"
+    val slotSavedMasked = remember(draftBaseUrl, status.savedKeySlots, status.dictationHasCustomApiKey, status.dictationMaskedApiKey, status.prefs.dictationBaseUrl) {
+        com.antigravity.mobile.data.service.AIAssistCache.savedDictationMaskedKey(status, draftBaseUrl)
+    }
+    val keyOptional = remember(draftBaseUrl) {
+        com.antigravity.mobile.data.service.AIAssistCache.isKeyOptionalSTTEndpoint(draftBaseUrl)
+    }
+
+    fun buildPatch(isTest: Boolean, overrideApiKey: String? = null) = buildJsonObject {
+        put("dictationEngineMode", if (isCustomDraft) "openai_stt" else "builtin")
+        if (isCustomDraft) {
+            put("dictationBaseUrl", draftBaseUrl.trim())
+            put("dictationModel", draftModel.trim())
+            put("dictationLanguage", draftLanguage.trim())
+            val keyToSend = overrideApiKey ?: draftApiKey.trim().takeIf { it.isNotEmpty() }
+            if (keyToSend != null) {
+                put("dictationApiKey", keyToSend)
+            }
+        }
+        if (isTest) {
+            put("testConnection", true)
+            put("testTarget", "dictation")
+        }
+    }
+
+    fun submitDictationPatch(patch: kotlinx.serialization.json.JsonObject, isTest: Boolean) {
+        if (!isPaired || isBusy) return
+        if (isCustomDraft && draftBaseUrl.trim().isEmpty() && patch["dictationEngineMode"]?.toString()?.contains("openai_stt") == true) {
+            feedbackOk = false
+            feedbackLatencyMs = 0L
+            feedbackMsg = "请先填写自定义 STT 的 Base URL".loc
+            return
+        }
+        isBusy = true
+        feedbackOk = null
+        feedbackMsg = null
+        feedbackLatencyMs = 0L
+        scope.launch {
+            val res = ApiClient.defaultInstance?.patchAIAssistPrefs(patch)
+            isBusy = false
+            if (res != null && res.isSuccess) {
+                val updated = res.getOrThrow()
+                com.antigravity.mobile.data.service.AIAssistCache.update(updated)
+                draftApiKey = ""
+                dirty = false
+                draftMode = if (updated.prefs.isCustomDictationMode) "openai_stt" else "builtin"
+                draftBaseUrl = updated.prefs.dictationBaseUrl
+                draftModel = updated.prefs.dictationModel
+                draftLanguage = updated.prefs.dictationLanguage
+                if (isTest && updated.testOk != null) {
+                    feedbackOk = updated.testOk
+                    feedbackLatencyMs = updated.testLatencyMs
+                    feedbackMsg = updated.testMessage.ifBlank {
+                        if (updated.testOk) t20("连接测试成功", "連線測試成功", "Connection verified", "接続テストに成功しました", "Bağlantı doğrulandı", "Kiểm tra kết nối thành công", "연결 테스트 성공", "Conexão verificada", "Соединение проверено", "Conexión verificada", "Verbindung erfolgreich", "Connexion vérifiée", "Koneksi terverifikasi", "ทดสอบการเชื่อมต่อสำเร็จ", "Connessione verificata", "Połączenie zweryfikowane", "تم التحقق من الاتصال", "З’єднання перевірено", "החיבור אומת", "Sambungan disahkan")
+                        else t20("连接测试失败", "連線測試失敗", "Connection test failed", "接続テストに失敗しました", "Bağlantı testi başarısız", "Kiểm tra kết nối thất bại", "연결 테스트 실패", "Falha no teste de conexão", "Ошибка проверки соединения", "Error en la prueba de conexión", "Verbindungstest fehlgeschlagen", "Échec du test de connexion", "Tes koneksi gagal", "ทดสอบการเชื่อมต่อไม่สำเร็จ", "Test di connessione non riuscito", "Test połączenia nie powiódł się", "فشل اختبار الاتصال", "Помилка перевірки з’єднання", "בדיקת החיבור נכשלה", "Ujian sambungan gagal")
+                    }
+                } else {
+                    feedbackOk = true
+                    feedbackLatencyMs = 0L
+                    feedbackMsg = t20("配置已保存到本机网关", "設定已儲存至本機閘道", "Saved to local gateway", "ローカルゲートウェイに保存しました", "Yerel ağ geçidine kaydedildi", "Đã lưu vào Gateway cục bộ", "로컬 게이트웨이에 저장됨", "Salvo no gateway local", "Сохранено на локальном шлюзе", "Guardado en el gateway local", "Im lokalen Gateway gespeichert", "Enregistré sur le gateway local", "Disimpan ke gateway lokal", "บันทึกไปยังเกตเวย์ในเครื่องแล้ว", "Salvato sul gateway locale", "Zapisano w lokalnej bramce", "تم الحفظ على البوابة المحلية", "Збережено на локальному шлюзі", "נשמר ב-Gateway המקומי", "Disimpan ke get laluan tempatan")
+                }
+            } else {
+                feedbackOk = false
+                feedbackLatencyMs = 0L
+                feedbackMsg = res?.exceptionOrNull()?.message
+                    ?: t20("保存失败，请检查网关连接", "儲存失敗，請檢查閘道連線", "Save failed. Check gateway connection.", "保存に失敗しました。ゲートウェイ接続を確認してください。", "Kaydetme başarısız. Ağ geçidi bağlantısını kontrol edin.", "Lưu thất bại. Hãy kiểm tra kết nối Gateway.", "저장 실패. 게이트웨이 연결을 확인해 주세요.", "Falha ao salvar. Verifique a conexão com o gateway.", "Ошибка сохранения. Проверьте подключение к шлюзу.", "Error al guardar. Verifica la conexión con el gateway.", "Speichern fehlgeschlagen. Gateway-Verbindung prüfen.", "Échec de l'enregistrement. Vérifiez la connexion au gateway.", "Gagal menyimpan. Periksa koneksi gateway.", "บันทึกไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อเกตเวย์", "Salvataggio non riuscito. Verifica la connessione al gateway.", "Nie udało się zapisać. Sprawdź połączenie z bramką.", "فشل الحفظ. تحقّق من الاتصال بالبوابة.", "Помилка збереження. Перевірте підключення до шлюзу.", "השמירה נכשלה. בדוק את החיבור ל-Gateway.", "Gagal menyimpan. Semak sambungan get laluan.")
+            }
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .then(if (!isCustomDraft) Modifier.navigationBarsPadding() else Modifier),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            // Section 1: Channel selection
+            SettingsSection(
+                title = "识别通道".loc,
+                footer = if (isCustomDraft || status.prefs.isCustomDictationMode) t20(
+                    "切换服务商仅编辑草稿，不会自动覆盖网关配置；确认后点击下方按钮保存生效。",
+                    "切換服務商僅編輯草稿，不會自動覆寫閘道設定；確認後點擊下方按鈕儲存生效。",
+                    "Switching providers only edits your local draft and never auto-saves. Tap Save below to apply.",
+                    "プロバイダーの切り替えは下書きのみを変更し、自動保存しません。下のボタンで保存してください。",
+                    "Sağlayıcı değiştirmek yalnızca yerel taslağı düzenler ve otomatik kaydetmez. Uygulamak için aşağıdan Kaydet'e dokunun.",
+                    "Chuyển nhà cung cấp chỉ sửa bản nháp cục bộ, không tự lưu. Chạm Lưu bên dưới để áp dụng.",
+                    "공급자를 바꿔도 로컬 초안만 수정되며 자동 저장되지 않아요. 아래 저장 버튼을 눌러 적용하세요.",
+                    "Trocar de provedor edita apenas o rascunho local e não salva automaticamente. Toque em Salvar abaixo para aplicar.",
+                    "Смена провайдера меняет только локальный черновик. Нажмите «Сохранить» ниже для применения.",
+                    "Cambiar de proveedor solo edita tu borrador local y no guarda automáticamente. Toca Guardar abajo para aplicar.",
+                    "Ein Anbieterwechsel ändert nur deinen lokalen Entwurf und speichert nicht automatisch. Tippe unten auf Speichern.",
+                    "Changer de fournisseur modifie uniquement votre brouillon local. Touchez Enregistrer ci-dessous pour appliquer.",
+                    "Mengganti penyedia hanya mengedit draf lokal dan tidak menyimpan otomatis. Ketuk Simpan di bawah untuk menerapkan.",
+                    "การสลับผู้ให้บริการจะแก้ไขเฉพาะฉบับร่างในเครื่อง แตะบันทึกด้านล่างเพื่อนำมาใช้งาน",
+                    "Cambiare provider modifica solo la bozza locale e non salva automaticamente. Tocca Salva sotto per applicare.",
+                    "Zmiana dostawcy edytuje tylko lokalny szkic i nie zapisuje automatycznie. Stuknij Zapisz poniżej, aby zastosować.",
+                    "تبديل المزوّد يعدّل المسودة المحلية فقط ولا يحفظ تلقائياً. اضغط حفظ أدناه للتطبيق.",
+                    "Зміна провайдера змінює лише локальну чернетку й не зберігається автоматично. Натисніть «Зберегти» нижче.",
+                    "החלפת ספק עורכת רק את הטיוטה המקומית ואינה שומרת אוטומטית. הקש שמירה למטה להחלה.",
+                    "Menukar pembekal hanya menyunting draf tempatan dan tidak menyimpan secara automatik. Ketik Simpan di bawah untuk menggunakan."
+                ) else null
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                ) {
+                    val modeOptions = listOf(
+                        "builtin" to "Antigravity 原生（默认）".loc,
+                        "openai_stt" to "自定义 OpenAI 兼容 STT".loc
+                    )
+                    modeOptions.forEachIndexed { idx, (modeId, label) ->
+                        val isSelected = draftMode == modeId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !isBusy) {
+                                    if (draftMode == modeId) return@clickable
+                                    haptic.light()
+                                    dirty = true
+                                    draftMode = modeId
+                                    draftApiKey = ""
+                                    feedbackMsg = null
+                                    feedbackOk = null
+                                    if (modeId == "openai_stt" && draftBaseUrl.isBlank()) {
+                                        draftBaseUrl = status.prefs.dictationBaseUrl
+                                        draftModel = status.prefs.dictationModel
+                                        draftLanguage = status.prefs.dictationLanguage
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = label,
+                                color = colors.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = colors.accentIndigo,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (idx == 0) {
+                            HorizontalDivider(color = colors.separator.copy(alpha = 0.25f), thickness = 0.5.dp)
+                        }
+                    }
+
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.25f), thickness = 0.5.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "当前生效通道".loc,
+                            color = colors.textSecondary,
+                            fontSize = 13.5.sp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = com.antigravity.mobile.data.service.AIAssistCache.dictationSummaryLabel(status),
+                            color = if (status.dictationUsingCustomEngine) colors.accentIndigo else colors.textSecondary,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 180.dp)
+                        )
+                    }
+                }
+            }
+
+            if (!isCustomDraft) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.accentIndigo.copy(alpha = 0.08f))
+                        .border(0.5.dp, colors.accentIndigo.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        text = "说明：Antigravity 原生语音听写通过本地上游语音通道实时转写，无需额外配置。若希望离线本地识别（如 SenseVoice / Whisper.cpp）或使用自有 STT 服务，可切换为自定义 OpenAI 兼容 STT。".loc,
+                        color = colors.textSecondary,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+
+                if (status.prefs.isCustomDictationMode) {
+                    Button(
+                        onClick = {
+                            haptic.light()
+                            submitDictationPatch(
+                                buildJsonObject { put("dictationEngineMode", "builtin") },
+                                isTest = false
+                            )
+                        },
+                        enabled = isPaired && !isBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accentIndigo,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 46.dp)
+                    ) {
+                        Text(
+                            text = "切换为 Antigravity 原生".loc,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                if (!feedbackMsg.isNullOrBlank()) {
+                    val isSuccess = feedbackOk == true
+                    val accent = if (isSuccess) colors.accentGreen else colors.accentRed
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accent.copy(alpha = 0.12f))
+                            .border(0.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isSuccess) Icons.Default.Check else Icons.Default.Close,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = feedbackMsg.orEmpty(),
+                            color = colors.textPrimary,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+            } else {
+                // Presets
+                if (status.dictationPresets.isNotEmpty()) {
+                    SettingsSection(
+                        title = t20("常用接口预设", "常用介面預設", "Endpoint Presets", "プリセット", "Uç Nokta Ön Ayarları", "Mẫu điểm cuối", "엔드포인트 프리셋", "Predefinições", "Пресеты эндпоинтов", "Ajustes predefinidos", "Vorlagen", "Préréglages", "Preset Endpoint", "พรีเซ็ตปลายทาง", "Preset endpoint", "Gotowe ustawienia", "إعدادات جاهزة", "Пресети", "תבניות מוכנות", "Praset Titik Akhir")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            status.dictationPresets.forEach { preset ->
+                                val isActivePreset = draftBaseUrl.trim().equals(preset.baseUrl.trim(), ignoreCase = true)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (isActivePreset) colors.accentIndigo.copy(alpha = 0.16f) else colors.surface)
+                                        .border(
+                                            width = if (isActivePreset) 1.dp else 0.5.dp,
+                                            color = if (isActivePreset) colors.accentIndigo else colors.border,
+                                            shape = RoundedCornerShape(999.dp)
+                                        )
+                                        .clickable {
+                                            haptic.light()
+                                            dirty = true
+                                            draftBaseUrl = preset.baseUrl
+                                            draftModel = preset.defaultModel
+                                            draftApiKey = ""
+                                            feedbackMsg = null
+                                            feedbackOk = null
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = preset.label.ifBlank { preset.id },
+                                        color = if (isActivePreset) colors.accentIndigo else colors.textPrimary,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (isActivePreset) FontWeight.SemiBold else FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Endpoint settings form
+                SettingsSection(
+                    title = "接口配置".loc,
+                    footer = "自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。".loc
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surface)
+                            .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // Base URL
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Base URL",
+                                color = colors.textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(colors.background)
+                                        .border(0.5.dp, colors.border, RoundedCornerShape(9.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    if (draftBaseUrl.isEmpty()) {
+                                        Text(
+                                            text = "http://127.0.0.1:8000/v1",
+                                            color = colors.textMuted,
+                                            fontSize = 13.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = draftBaseUrl,
+                                        onValueChange = {
+                                            dirty = true
+                                            draftBaseUrl = it
+                                            feedbackMsg = null
+                                            feedbackOk = null
+                                        },
+                                        singleLine = true,
+                                        textStyle = TextStyle(
+                                            color = colors.textPrimary,
+                                            fontSize = 13.5.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        cursorBrush = SolidColor(colors.accentIndigo),
+                                        keyboardOptions = KeyboardOptions(
+                                            autoCorrectEnabled = false,
+                                            keyboardType = KeyboardType.Uri
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+
+                        // Model ID (optional)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "模型 ID（可选）".loc,
+                                color = colors.textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(colors.background)
+                                        .border(0.5.dp, colors.border, RoundedCornerShape(9.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    if (draftModel.isEmpty()) {
+                                        Text(
+                                            text = "单模型服务可留空".loc,
+                                            color = colors.textMuted,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = draftModel,
+                                        onValueChange = {
+                                            dirty = true
+                                            draftModel = it
+                                            feedbackMsg = null
+                                            feedbackOk = null
+                                        },
+                                        singleLine = true,
+                                        textStyle = TextStyle(
+                                            color = colors.textPrimary,
+                                            fontSize = 13.5.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        cursorBrush = SolidColor(colors.accentIndigo),
+                                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+
+                        // Language hint (optional)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "语言提示（可选）".loc,
+                                color = colors.textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(colors.background)
+                                        .border(0.5.dp, colors.border, RoundedCornerShape(9.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    if (draftLanguage.isEmpty()) {
+                                        Text(
+                                            text = "留空自动检测，如 zh / en / ja".loc,
+                                            color = colors.textMuted,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = draftLanguage,
+                                        onValueChange = {
+                                            dirty = true
+                                            draftLanguage = it
+                                            feedbackMsg = null
+                                            feedbackOk = null
+                                        },
+                                        singleLine = true,
+                                        textStyle = TextStyle(
+                                            color = colors.textPrimary,
+                                            fontSize = 13.5.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        cursorBrush = SolidColor(colors.accentIndigo),
+                                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+
+                        // API Key (optional for local/LAN)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "API Key（可选）".loc,
+                                    color = colors.textPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(end = 8.dp)
+                                )
+                                Row(
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (slotSavedMasked != null) {
+                                        Text(
+                                            text = t20("已保存 $slotSavedMasked", "已儲存 $slotSavedMasked", "Saved $slotSavedMasked", "保存済み $slotSavedMasked", "Kayıtlı $slotSavedMasked", "Đã lưu $slotSavedMasked", "저장됨 $slotSavedMasked", "Salva $slotSavedMasked", "Сохранён $slotSavedMasked", "Guardada $slotSavedMasked", "Gespeichert $slotSavedMasked", "Enregistrée $slotSavedMasked", "Tersimpan $slotSavedMasked", "บันทึกแล้ว $slotSavedMasked", "Salvata $slotSavedMasked", "Zapisano $slotSavedMasked", "محفوظ $slotSavedMasked", "Збережено $slotSavedMasked", "נשמר $slotSavedMasked", "Disimpan $slotSavedMasked"),
+                                            color = colors.accentGreen,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Text(
+                                            text = "清除".loc,
+                                            color = colors.accentRed,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable(enabled = isPaired && !isBusy) {
+                                                    haptic.light()
+                                                    submitDictationPatch(buildPatch(isTest = false, overrideApiKey = ""), isTest = false)
+                                                }
+                                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                        )
+                                    } else {
+                                        Text(
+                                            text = if (keyOptional) "选填".loc else t20("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存", "Bu sunucu için kayıtlı değil", "Chưa lưu cho máy chủ này", "이 호스트에 미저장", "Não salva para este host", "Не сохранён для хоста", "No guardada para este host", "Für Host nicht gespeichert", "Non enregistrée pour cet hôte", "Belum tersimpan di host ini", "ยังไม่บันทึกสำหรับโฮสต์นี้", "Non salvata per l'host", "Nie zapisano dla hosta", "غير محفوظ لهذا المضيف", "Не збережено для хоста", "לא נשמר למארח זה", "Tidak disimpan untuk hos ini"),
+                                            color = colors.textMuted,
+                                            fontSize = 11.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(colors.background)
+                                    .border(0.5.dp, colors.border, RoundedCornerShape(9.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (draftApiKey.isEmpty()) {
+                                        val keyHint = when {
+                                            slotSavedMasked != null -> t20(
+                                                "已保存在本机网关，留空仅在同域名复用",
+                                                "已儲存在本機閘道，留空僅於同網域沿用",
+                                                "Saved locally; leave blank for same host",
+                                                "保存済み（同一ホストは空欄で再利用）",
+                                                "Yerel kayıtlı; aynı sunucu için boş bırakın",
+                                                "Đã lưu cục bộ; để trống để dùng lại cùng máy chủ",
+                                                "로컬에 저장됨(동일 호스트는 비워 두면 재사용)",
+                                                "Salva localmente; deixe vazio para o mesmo host",
+                                                "Сохранён локально; оставьте пустым для этого хоста",
+                                                "Guardada localmente; déjalo vacío para el mismo host",
+                                                "Lokal gespeichert; für denselben Host leer lassen",
+                                                "Enregistrée localement ; laisser vide pour le même hôte",
+                                                "Tersimpan lokal; biarkan kosong untuk host yang sama",
+                                                "บันทึกไว้ในเครื่องแล้ว เว้นว่างไว้เพื่อใช้กับโฮสต์เดิม",
+                                                "Salvata in locale; lascia vuoto per lo stesso host",
+                                                "Zapisano lokalnie; pozostaw puste dla tego samego hosta",
+                                                "محفوظ محلياً؛ اتركه فارغاً لنفس المضيف",
+                                                "Збережено локально; залиште порожнім для цього хоста",
+                                                "נשמר מקומית; השאר ריק עבור אותו מארח",
+                                                "Disimpan secara tempatan; biarkan kosong untuk hos yang sama"
+                                            )
+                                            keyOptional -> "选填".loc
+                                            else -> "sk-..."
+                                        }
+                                        Text(
+                                            text = keyHint,
+                                            color = colors.textMuted,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        BasicTextField(
+                                            value = draftApiKey,
+                                            onValueChange = {
+                                                dirty = true
+                                                draftApiKey = it
+                                                feedbackMsg = null
+                                                feedbackOk = null
+                                            },
+                                            singleLine = true,
+                                            textStyle = TextStyle(
+                                                color = colors.textPrimary,
+                                                fontSize = 13.5.sp,
+                                                fontFamily = FontFamily.Monospace
+                                            ),
+                                            cursorBrush = SolidColor(colors.accentIndigo),
+                                            visualTransformation = if (showKeyPlaintext) VisualTransformation.None else PasswordVisualTransformation(),
+                                            keyboardOptions = KeyboardOptions(
+                                                autoCorrectEnabled = false,
+                                                keyboardType = KeyboardType.Password
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (showKeyPlaintext) t20("隐藏", "隱藏", "Hide", "隠す", "Gizle", "Ẩn", "숨기기", "Ocultar", "Скрыть", "Ocultar", "Verbergen", "Masquer", "Sembunyikan", "ซ่อน", "Nascondi", "Ukryj", "إخفاء", "Сховати", "הסתרה", "Sembunyi") else t20("显示", "顯示", "Show", "表示", "Göster", "Hiện", "표시", "Mostrar", "Показать", "Mostrar", "Zeigen", "Afficher", "Tampilkan", "แสดง", "Mostra", "Pokaż", "إظهار", "Показати", "הצגה", "Papar"),
+                                    color = colors.accentBlue,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { showKeyPlaintext = !showKeyPlaintext }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        // Pinned bottom CTA footer for Custom STT mode
+        if (isCustomDraft) {
+            HorizontalDivider(thickness = 0.5.dp, color = colors.border.copy(alpha = 0.7f))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.background)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!feedbackMsg.isNullOrBlank()) {
+                    val isSuccess = feedbackOk == true
+                    val accent = if (isSuccess) colors.accentGreen else colors.accentRed
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accent.copy(alpha = 0.12f))
+                            .border(0.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isSuccess) Icons.Default.Check else Icons.Default.Close,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(16.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = feedbackMsg.orEmpty(),
+                                color = colors.textPrimary,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
+                            )
+                            if (isSuccess && feedbackLatencyMs > 0L) {
+                                Text(
+                                    text = L10n.formatLatencyMs(feedbackLatencyMs),
+                                    color = colors.textSecondary,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            haptic.light()
+                            submitDictationPatch(buildPatch(isTest = false), isTest = false)
+                        },
+                        enabled = isPaired && !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 46.dp)
+                    ) {
+                        Text(
+                            text = t20("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet", "Lưu", "저장", "Salvar", "Сохранить", "Guardar", "Speichern", "Enregistrer", "Simpan", "บันทึก", "Salva", "Zapisz", "حفظ", "Зберегти", "שמירה", "Simpan"),
+                            color = colors.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            haptic.light()
+                            submitDictationPatch(buildPatch(isTest = true), isTest = true)
+                        },
+                        enabled = isPaired && !isBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accentIndigo,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1.35f)
+                            .heightIn(min = 46.dp)
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = "保存并测试 STT".loc,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

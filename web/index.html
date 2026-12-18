@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=22"></script>
+  <script src="/js/boot.js?v=23"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -1228,6 +1228,18 @@
               </button>
             </div>
             <div id="settings-ai-engine-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">请点进上方配置自有 API Key 后使用智能辅助；除非手动选择 Antigravity 内置通道，否则不会使用内置接口。</div>
+
+            <div class="quota-section-header" style="margin: 6px 4px 6px;">语音识别</div>
+            <div class="ios-grouped-section">
+              <button id="btn-open-ai-assist-stt" class="ios-cell-button between settings-nav-row" type="button">
+                <span class="cell-label">语音识别引擎</span>
+                <span class="settings-nav-trailing">
+                  <span id="settings-ai-stt-name" class="cell-value" data-i18n-skip="1">Antigravity 原生</span>
+                  <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </span>
+              </button>
+            </div>
+            <div id="settings-ai-stt-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">默认使用 Antigravity 原生语音听写；也可切换为本地 SenseVoice / Whisper 或任意 OpenAI 兼容 STT 接口。</div>
           </div>
 
           <div id="settings-sub-smart-translate" class="hidden">
@@ -1396,6 +1408,71 @@
             </div>
 
             <div id="ai-engine-test-banner" class="ai-engine-test-banner hidden" role="status" data-i18n-skip="1"></div>
+          </div>
+          <div id="settings-sub-ai-assist-stt" class="hidden">
+            <div class="quota-section-header" style="margin: 6px 4px 6px;">识别通道</div>
+            <div class="ios-grouped-section">
+              <div class="ios-cell between">
+                <span id="settings-ai-stt-mode-label" class="cell-label">服务商</span>
+                <select id="settings-ai-stt-mode" class="ai-engine-select" aria-labelledby="settings-ai-stt-mode-label" data-i18n-skip="1"></select>
+              </div>
+              <div class="ios-cell between">
+                <span class="cell-label">当前生效通道</span>
+                <span id="settings-ai-stt-active-name" class="cell-value" data-i18n-skip="1">Antigravity 原生</span>
+              </div>
+            </div>
+            <div id="ai-stt-builtin-notice" class="ai-engine-builtin-notice hidden" data-i18n-skip="1"></div>
+            <div id="ai-stt-switch-builtin-wrap" class="ai-engine-action-wrap hidden">
+              <button type="button" id="btn-ai-stt-switch-builtin" class="ai-engine-btn primary full" data-i18n-skip="1">切换为 Antigravity 原生</button>
+            </div>
+            <div id="settings-ai-stt-draft-note" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">切换服务商仅编辑草稿，不会自动覆盖网关配置；确认后点击下方按钮保存生效。</div>
+
+            <div id="ai-stt-custom-fields" class="hidden">
+              <div id="ai-stt-presets-wrap" class="hidden">
+                <div class="quota-section-header" style="margin: 6px 4px 6px;">常用接口预设</div>
+                <div id="ai-stt-presets-list" class="ai-engine-pill-row" data-i18n-skip="1"></div>
+              </div>
+
+              <div class="quota-section-header" style="margin: 10px 4px 6px;">接口配置</div>
+              <div class="ios-grouped-section ai-engine-form-card">
+                <div class="ai-engine-field">
+                  <label for="settings-ai-stt-base-url" class="ai-engine-label" data-i18n-skip="1">Base URL</label>
+                  <input type="url" id="settings-ai-stt-base-url" class="ai-engine-input" autocomplete="off" spellcheck="false" data-i18n-skip="1" />
+                </div>
+
+                <div class="ai-engine-field">
+                  <label for="settings-ai-stt-model-input" class="ai-engine-label">模型 ID（可选）</label>
+                  <input type="text" id="settings-ai-stt-model-input" class="ai-engine-input" autocomplete="off" spellcheck="false" data-i18n-skip="1" />
+                </div>
+
+                <div class="ai-engine-field">
+                  <label for="settings-ai-stt-lang-input" class="ai-engine-label">语言提示（可选）</label>
+                  <input type="text" id="settings-ai-stt-lang-input" class="ai-engine-input" autocomplete="off" spellcheck="false" data-i18n-skip="1" />
+                </div>
+
+                <div class="ai-engine-field">
+                  <div class="ai-engine-field-head">
+                    <label for="settings-ai-stt-api-key" class="ai-engine-label">API Key（可选）</label>
+                    <div class="ai-engine-key-meta">
+                      <span id="ai-stt-key-badge" class="ai-engine-key-badge" data-i18n-skip="1">可选</span>
+                      <button type="button" id="btn-ai-stt-key-clear" class="ai-engine-link-danger hidden" data-i18n-skip="1">清除</button>
+                    </div>
+                  </div>
+                  <div class="ai-engine-input-row">
+                    <input type="password" id="settings-ai-stt-api-key" class="ai-engine-input" autocomplete="off" spellcheck="false" data-i18n-skip="1" />
+                    <button type="button" id="btn-ai-stt-key-toggle" class="ai-engine-inline-btn" data-i18n-skip="1">显示</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ai-engine-actions-row">
+                <button type="button" id="btn-ai-stt-save" class="ai-engine-btn secondary" data-i18n-skip="1">仅保存</button>
+                <button type="button" id="btn-ai-stt-save-test" class="ai-engine-btn primary" data-i18n-skip="1">保存并测试 STT</button>
+              </div>
+              <div id="settings-ai-stt-sub-footer" class="settings-note" style="margin: 8px 4px 12px;" data-i18n-skip="1">自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。</div>
+            </div>
+
+            <div id="ai-stt-test-banner" class="ai-engine-test-banner hidden" role="status" data-i18n-skip="1"></div>
           </div>
           <div id="settings-sub-permissions" class="hidden">
             <div class="quota-section-header" style="margin: 6px 4px 6px;">全局默认权限</div>
@@ -2210,7 +2287,7 @@
     </form>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=64"></script>
+  <script defer src="/js/i18n.js?v=65"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=5"></script>
   <script defer src="/js/shared/text_interactions.js?v=3"></script>
   <script defer src="/js/shared/browser_alerts.js?v=6"></script>
@@ -2236,10 +2313,10 @@
   <script defer src="/js/models.js?v=10"></script>
   <script defer src="/js/subagents.js?v=8"></script>
   <script defer src="/js/swarm.js?v=17"></script>
-  <script defer src="/js/phase3.js?v=39"></script>
-  <script defer src="/js/v233.js?v=31"></script>
+  <script defer src="/js/phase3.js?v=40"></script>
+  <script defer src="/js/v233.js?v=32"></script>
   <script defer src="/js/push_channels.js?v=8"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=99"></script>
+  <script defer src="/js/init.js?v=100"></script>
 </body>
 </html>

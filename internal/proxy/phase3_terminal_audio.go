@@ -546,12 +546,19 @@ func appendLocalBrowserWhitelist(targetURL string) error {
 	})
 }
 
-// HandleAudioDictate bridges browser/mobile PCM16 audio chunks via StreamAudioTranscription -> SendAudioChunk -> EndAudioSession.
+// HandleAudioDictate bridges browser/mobile PCM16 audio chunks either to a user-configured
+// OpenAI-compatible /v1/audio/transcriptions backend (e.g. local SenseVoice / Whisper) or
+// to Antigravity native StreamAudioTranscription -> SendAudioChunk -> EndAudioSession.
 func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
-	port, token, _ := p.ensureActiveUpstream(r.Context())
-	if port <= 0 {
-		http.Error(w, "No upstream", http.StatusServiceUnavailable)
-		return
+	dictCfg := p.activeCustomDictationConfig()
+	var port int
+	var token string
+	if !dictCfg.Configured {
+		port, token, _ = p.ensureActiveUpstream(r.Context())
+		if port <= 0 {
+			http.Error(w, "No upstream", http.StatusServiceUnavailable)
+			return
+		}
 	}
 
 	deviceID := p.resolveDeviceID(r)
@@ -595,6 +602,11 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 
 	cascadeID := strings.TrimSpace(r.URL.Query().Get("cascadeId"))
 	mimeType := firstNonEmpty(r.URL.Query().Get("mimeType"), "audio/pcm;rate=16000")
+	uiLang := resolveRequestUILang(r)
+	if dictCfg.Configured {
+		p.handleCustomSTTDictate(r, conn, writeJSONMsg, writeRawMsg, cascadeID, mimeType, uiLang, dictCfg)
+		return
+	}
 	log.Printf("[Dictate] 🎙️ 原生流式听写开始 (cascadeId=%s, mime=%s)", cascadeID, mimeType)
 
 	ctx, cancel := context.WithCancel(r.Context())
@@ -638,7 +650,6 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 		httpReq.Header.Set("x-codeium-csrf-token", token)
 	}
 
-	uiLang := resolveRequestUILang(r)
 	resp, err := p.streamingHTTPClient().Do(httpReq)
 	if err != nil {
 		log.Printf("[Dictate] ❌ 请求上游 StreamAudioTranscription 失败: %v", err)

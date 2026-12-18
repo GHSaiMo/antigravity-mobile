@@ -1063,6 +1063,63 @@ extension AIAssistManager {
     }
 
     @discardableResult
+    public func updateDictationEngine(
+        mode: String,
+        baseURL: String,
+        model: String,
+        language: String,
+        newApiKey: String?,
+        testConnection: Bool = false
+    ) async -> Bool {
+        let normalizedMode = mode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "openai_stt"
+            ? "openai_stt"
+            : "builtin"
+        let trimmedURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedLang = language.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if normalizedMode == "openai_stt" && trimmedURL.isEmpty {
+            self.lastTestSucceeded = false
+            self.lastTestMessage = String(localized: "请先填写自定义 STT 的 Base URL")
+            return false
+        }
+
+        let prev = prefs
+        var next = prefs
+        var body: [String: Any] = ["dictationEngineMode": normalizedMode]
+        next.dictationEngineMode = normalizedMode
+        if normalizedMode == "openai_stt" {
+            next.dictationBaseUrl = trimmedURL
+            next.dictationModel = trimmedModel
+            next.dictationLanguage = trimmedLang
+            body["dictationBaseUrl"] = trimmedURL
+            body["dictationModel"] = trimmedModel
+            body["dictationLanguage"] = trimmedLang
+            if let key = newApiKey {
+                body["dictationApiKey"] = key.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        if testConnection {
+            body["testConnection"] = true
+            body["testTarget"] = "dictation"
+            isTestingConnection = true
+        }
+        lastTestSucceeded = nil
+        lastTestMessage = nil
+        defer {
+            if testConnection {
+                isTestingConnection = false
+            }
+        }
+        return await patchPrefs(
+            optimistic: next,
+            previous: prev,
+            body: body,
+            timeout: testConnection ? 22.0 : 8.0
+        )
+    }
+
+    @discardableResult
     func patchPrefs(
         optimistic: AIAssistPrefsPayload,
         previous: AIAssistPrefsPayload,

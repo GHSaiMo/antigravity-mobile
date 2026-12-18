@@ -699,6 +699,273 @@
     renderAIAssistEngineSubpage();
   }
 
+  function editDictationDraftWeb() {
+    const draft = aiAssistState.dictationDraft;
+    draft.draftVersion++;
+    draft.dirty = true;
+    draft.feedbackOk = null;
+    draft.feedbackMsg = "";
+    draft.feedbackLatencyMs = 0;
+  }
+
+  function renderDictationEngineSubpage() {
+    const root = document.getElementById("settings-sub-ai-assist-stt");
+    if (!root) return;
+    const draft = aiAssistState.dictationDraft;
+    const isCustom = draft.mode === "openai_stt";
+    const savedMode = String(aiAssistState.prefs.dictationEngineMode || "").trim().toLowerCase();
+    const savedIsCustom = savedMode === "openai_stt";
+    const slotMasked = getSavedDictationMaskedKeyWeb(draft.baseUrl);
+    const keyOptional = isKeyOptionalSTTEndpointWeb(draft.baseUrl);
+
+    const selectEl = document.getElementById("settings-ai-stt-mode");
+    if (selectEl) {
+      const opts = [
+        { id: "builtin", label: t("Antigravity 原生（默认）") },
+        { id: "openai_stt", label: t("自定义 OpenAI 兼容 STT") },
+      ];
+      const sig = opts.map((o) => `${o.id}:${o.label}`).join("|");
+      if (selectEl.dataset.sttSig !== sig) {
+        selectEl.dataset.sttSig = sig;
+        selectEl.textContent = "";
+        for (const item of opts) {
+          const opt = document.createElement("option");
+          opt.value = item.id;
+          opt.textContent = item.label;
+          selectEl.appendChild(opt);
+        }
+      }
+      if (selectEl.value !== draft.mode) {
+        selectEl.value = draft.mode;
+      }
+    }
+
+    const activeEl = document.getElementById("settings-ai-stt-active-name");
+    if (activeEl) {
+      activeEl.textContent = getDictationSummaryLabelWeb();
+    }
+
+    const noticeEl = document.getElementById("ai-stt-builtin-notice");
+    if (noticeEl) {
+      noticeEl.textContent = t("说明：Antigravity 原生语音听写通过本地上游语音通道实时转写，无需额外配置。若希望离线本地识别（如 SenseVoice / Whisper.cpp）或使用自有 STT 服务，可切换为自定义 OpenAI 兼容 STT。");
+      noticeEl.classList.toggle("hidden", isCustom);
+    }
+
+    const switchWrap = document.getElementById("ai-stt-switch-builtin-wrap");
+    const switchBtn = document.getElementById("btn-ai-stt-switch-builtin");
+    if (switchWrap) {
+      switchWrap.classList.toggle("hidden", !(!isCustom && savedIsCustom));
+    }
+    if (switchBtn) {
+      switchBtn.disabled = draft.busy;
+      switchBtn.textContent = t("切换为 Antigravity 原生");
+    }
+
+    const draftNoteEl = document.getElementById("settings-ai-stt-draft-note");
+    if (draftNoteEl) {
+      draftNoteEl.classList.toggle("hidden", !isCustom && !savedIsCustom);
+      draftNoteEl.textContent = p4AI(
+        "切换服务商仅编辑草稿，不会自动覆盖网关配置；确认后点击下方按钮保存生效。",
+        "切換服務商僅編輯草稿，不會自動覆寫閘道設定；確認後點擊下方按鈕儲存生效。",
+        "Switching providers only edits your local draft and never auto-saves. Click Save below to apply.",
+        "プロバイダーの切り替えは下書きのみを変更し、自動保存しません。下のボタンで保存してください。",
+        "Sağlayıcı değiştirmek yalnızca yerel taslağı düzenler, otomatik kaydetmez. Uygulamak için aşağıdan Kaydet'e tıklayın.",
+        "Chuyển nhà cung cấp chỉ chỉnh sửa bản nháp cục bộ, không tự động lưu. Nhấn Lưu bên dưới để áp dụng.",
+        "제공업체를 바꿔도 로컬 초안만 수정되고 자동 저장되지 않아요. 적용하려면 아래 저장 버튼을 눌러 주세요.",
+        "Trocar o provedor edita apenas o rascunho local e não salva automaticamente. Clique em Salvar abaixo para aplicar.",
+        "Смена провайдера изменяет только локальный черновик. Нажмите «Сохранить» ниже, чтобы применить.",
+        "Cambiar de proveedor solo edita tu borrador local y no guarda automáticamente. Toca Guardar abajo para aplicar.",
+        "Ein Anbieterwechsel ändert nur deinen lokalen Entwurf. Tippe unten auf Speichern, um ihn anzuwenden.",
+        "Changer de fournisseur ne modifie que votre brouillon local. Touchez Enregistrer ci-dessous pour appliquer.",
+        "Mengganti penyedia hanya mengubah draf lokal dan tidak otomatis tersimpan. Ketuk Simpan di bawah untuk menerapkan.",
+        "การเปลี่ยนผู้ให้บริการจะแก้ไขเฉพาะฉบับร่างในเครื่องเท่านั้น แตะบันทึกด้านล่างเพื่อนำมาใช้งาน",
+        "Cambiare provider modifica solo la bozza locale e non salva automaticamente. Tocca Salva sotto per applicare.",
+        "Zmiana dostawcy edytuje tylko lokalny szkic i nie zapisuje automatycznie. Dotknij Zapisz poniżej, aby zastosować.",
+        "تبديل المزوّد يعدّل المسودة المحلية فقط ولا يحفظ تلقائيًا. اضغط حفظ أدناه للتطبيق.",
+        "Зміна провайдера редагує лише локальну чернетку й не зберігає автоматично. Натисніть «Зберегти» нижче, щоб застосувати.",
+        "החלפת ספק עורכת רק את הטיוטה המקומית ואינה נשמרת אוטומטית. הקישו שמירה למטה להחלה.",
+        "Menukar pembekal hanya menyunting draf tempatan dan tidak menyimpan secara automatik. Ketik Simpan di bawah untuk menggunakan."
+      );
+    }
+
+    const customWrap = document.getElementById("ai-stt-custom-fields");
+    if (customWrap) customWrap.classList.toggle("hidden", !isCustom);
+
+    const presetsWrap = document.getElementById("ai-stt-presets-wrap");
+    const presetsList = document.getElementById("ai-stt-presets-list");
+    const presets = Array.isArray(aiAssistState.dictationPresets) ? aiAssistState.dictationPresets : [];
+    if (presetsWrap) presetsWrap.classList.toggle("hidden", presets.length === 0);
+    if (presetsList) {
+      presetsList.textContent = "";
+      for (const preset of presets) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const isActive = String(draft.baseUrl || "").trim().toLowerCase() === String(preset.baseUrl || "").trim().toLowerCase();
+        btn.className = "ai-engine-pill" + (isActive ? " is-active" : "");
+        btn.textContent = preset.label || preset.id;
+        btn.addEventListener("click", () => {
+          editDictationDraftWeb();
+          draft.baseUrl = preset.baseUrl || "";
+          draft.model = preset.defaultModel || "";
+          draft.apiKey = "";
+          const urlInput = document.getElementById("settings-ai-stt-base-url");
+          const modelInput = document.getElementById("settings-ai-stt-model-input");
+          const keyInput = document.getElementById("settings-ai-stt-api-key");
+          if (urlInput) urlInput.value = draft.baseUrl;
+          if (modelInput) modelInput.value = draft.model;
+          if (keyInput) keyInput.value = "";
+          renderDictationEngineSubpage();
+        });
+        presetsList.appendChild(btn);
+      }
+    }
+
+    const urlInput = document.getElementById("settings-ai-stt-base-url");
+    if (urlInput) {
+      if (document.activeElement !== urlInput && urlInput.value !== draft.baseUrl) {
+        urlInput.value = draft.baseUrl;
+      }
+      urlInput.placeholder = "http://127.0.0.1:8000/v1";
+    }
+
+    const modelInput = document.getElementById("settings-ai-stt-model-input");
+    if (modelInput) {
+      if (document.activeElement !== modelInput && modelInput.value !== draft.model) {
+        modelInput.value = draft.model;
+      }
+      modelInput.placeholder = t("单模型服务可留空");
+    }
+
+    const langInput = document.getElementById("settings-ai-stt-lang-input");
+    if (langInput) {
+      if (document.activeElement !== langInput && langInput.value !== draft.language) {
+        langInput.value = draft.language;
+      }
+      langInput.placeholder = t("留空自动检测，如 zh / en / ja");
+    }
+
+    const keyBadge = document.getElementById("ai-stt-key-badge");
+    const keyClearBtn = document.getElementById("btn-ai-stt-key-clear");
+    if (keyBadge) {
+      if (slotMasked) {
+        keyBadge.textContent = p4AI(`已保存 ${slotMasked}`, `已儲存 ${slotMasked}`, `Saved ${slotMasked}`, `保存済み ${slotMasked}`, `Kayıtlı ${slotMasked}`, `Đã lưu ${slotMasked}`, `저장됨 ${slotMasked}`, `Salvo ${slotMasked}`, `Сохранено ${slotMasked}`, `Guardado ${slotMasked}`, `Gespeichert ${slotMasked}`, `Enregistré ${slotMasked}`, `Tersimpan ${slotMasked}`, `บันทึกแล้ว ${slotMasked}`, `Salvata ${slotMasked}`, `Zapisano ${slotMasked}`, `محفوظ ${slotMasked}`, `Збережено ${slotMasked}`, `נשמר ${slotMasked}`, `Disimpan ${slotMasked}`);
+        keyBadge.classList.add("is-saved");
+      } else {
+        keyBadge.textContent = keyOptional
+          ? p4AI("可选", "選填", "Optional", "任意", "İsteğe bağlı", "Tùy chọn", "선택 사항", "Opcional", "Необязательно", "Opcional", "Optional", "Facultatif", "Opsional", "ไม่บังคับ", "Opzionale", "Opcjonalne", "اختياري", "Необов’язково", "אופציונלי", "Pilihan")
+          : p4AI("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存", "Bu host için kayıtlı değil", "Chưa lưu cho máy chủ này", "이 호스트에 미저장", "Não salvo para este host", "Не сохранено для хоста", "No guardado para este host", "Für Host nicht gespeichert", "Non enregistré pour cet hôte", "Belum disimpan untuk host ini", "ยังไม่บันทึกสำหรับโฮสต์นี้", "Non salvata per host", "Niezapisano dla hosta", "غير محفوظ لهذا المضيف", "Не збережено для хоста", "לא נשמר למארח זה", "Belum disimpan untuk hos ini");
+        keyBadge.classList.remove("is-saved");
+      }
+    }
+    if (keyClearBtn) {
+      keyClearBtn.classList.toggle("hidden", !slotMasked);
+      keyClearBtn.disabled = draft.busy;
+      keyClearBtn.textContent = p4AI("清除", "清除", "Clear", "消去", "Temizle", "Xóa", "지우기", "Limpar", "Очистить", "Borrar", "Löschen", "Effacer", "Hapus", "ล้าง", "Cancella", "Wyczyść", "مسح", "Очистити", "ניקוי", "Kosongkan");
+    }
+
+    const keyInput = document.getElementById("settings-ai-stt-api-key");
+    if (keyInput) {
+      keyInput.type = draft.showKey ? "text" : "password";
+      if (document.activeElement !== keyInput && keyInput.value !== draft.apiKey) {
+        keyInput.value = draft.apiKey;
+      }
+      keyInput.placeholder = slotMasked
+        ? p4AI("已保存在本机网关，留空仅在同域名复用", "已儲存在本機閘道，留空僅於同網域沿用", "Saved locally; leave blank for same host", "保存済み（同一ホストは空欄で再利用）", "Yerelde kayıtlı; aynı host için boş bırakın", "Đã lưu cục bộ; để trống để dùng lại cùng máy chủ", "로컬에 저장됨; 같은 호스트는 비워 두면 재사용돼요", "Salvo localmente; deixe em branco para o mesmo host", "Сохранено локально; оставьте пустым для этого хоста", "Guardado localmente; déjalo vacío para el mismo host", "Lokal gespeichert; für denselben Host leer lassen", "Enregistré localement ; laisser vide pour le même hôte", "Tersimpan lokal; biarkan kosong untuk host yang sama", "บันทึกในเครื่องแล้ว เว้นว่างเพื่อใช้ซ้ำบนโฮสต์เดิม", "Salvata in locale; lascia vuoto per lo stesso host", "Zapisano lokalnie; zostaw puste dla tego hosta", "محفوظ محليًا؛ اتركه فارغًا لنفس المضيف", "Збережено локально; залиште порожнім для цього хоста", "נשמר מקומית; השאירו ריק לאותו מארח", "Disimpan setempat; biarkan kosong untuk hos yang sama")
+        : (keyOptional
+          ? p4AI("可选（本地服务通常无需 Key）", "選填（本機服務通常無需 Key）", "Optional for local endpoints", "任意（ローカルサービスでは通常不要）", "Yerel uç noktalar için isteğe bağlı", "Tùy chọn cho dịch vụ cục bộ", "로컬 서비스는 보통 키가 필요 없어요", "Opcional para endpoints locais", "Необязательно для локальных сервисов", "Opcional para endpoints locales", "Optional für lokale Endpunkte", "Facultatif pour les endpoints locaux", "Opsional untuk endpoint lokal", "ไม่บังคับสำหรับบริการในเครื่อง", "Opzionale per endpoint locali", "Opcjonalne dla lokalnych usług", "اختياري لنقاط النهاية المحلية", "Необов’язково для локальних сервісів", "אופציונלי לנקודות קצה מקומיות", "Pilihan untuk titik akhir tempatan")
+          : "sk-...");
+    }
+
+    const keyToggleBtn = document.getElementById("btn-ai-stt-key-toggle");
+    if (keyToggleBtn) {
+      keyToggleBtn.textContent = draft.showKey
+        ? p4AI("隐藏", "隱藏", "Hide", "隠す", "Gizle", "Ẩn", "숨기기", "Ocultar", "Скрыть", "Ocultar", "Ausblenden", "Masquer", "Sembunyikan", "ซ่อน", "Nascondi", "Ukryj", "إخفاء", "Сховати", "הסתרה", "Sembunyikan")
+        : p4AI("显示", "顯示", "Show", "表示", "Göster", "Hiện", "표시", "Mostrar", "Показать", "Mostrar", "Anzeigen", "Afficher", "Tampilkan", "แสดง", "Mostra", "Pokaż", "إظهار", "Показати", "הצגה", "Paparkan");
+    }
+
+    const saveBtn = document.getElementById("btn-ai-stt-save");
+    const saveTestBtn = document.getElementById("btn-ai-stt-save-test");
+    if (saveBtn) {
+      saveBtn.disabled = draft.busy;
+      saveBtn.textContent = p4AI("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet", "Lưu", "저장", "Salvar", "Сохранить", "Guardar", "Speichern", "Enregistrer", "Simpan", "บันทึก", "Salva", "Zapisz", "حفظ", "Зберегти", "שמירה", "Simpan");
+    }
+    if (saveTestBtn) {
+      saveTestBtn.disabled = draft.busy;
+      saveTestBtn.textContent = draft.busy
+        ? p4AI("测试中...", "測試中...", "Testing...", "テスト中...", "Test ediliyor...", "Đang kiểm tra...", "테스트 중...", "Testando...", "Проверка...", "Probando...", "Teste...", "Test en cours...", "Menguji...", "กำลังทดสอบ...", "Verifica...", "Testowanie...", "جارٍ الاختبار...", "Перевірка...", "בודק...", "Menguji...")
+        : t("保存并测试 STT");
+    }
+
+    const subFooter = document.getElementById("settings-ai-stt-sub-footer");
+    if (subFooter) {
+      subFooter.textContent = t("自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。");
+    }
+
+    const banner = document.getElementById("ai-stt-test-banner");
+    if (banner) {
+      if (draft.feedbackMsg) {
+        const suffix = draft.feedbackLatencyMs > 0 ? ` (${draft.feedbackLatencyMs} ms)` : "";
+        banner.textContent = `${draft.feedbackOk ? "✓ " : "✕ "}${draft.feedbackMsg}${suffix}`;
+        banner.classList.remove("hidden", "is-success", "is-error");
+        banner.classList.add(draft.feedbackOk ? "is-success" : "is-error");
+      } else {
+        banner.classList.add("hidden");
+      }
+    }
+  }
+
+  async function submitDictationPatchWeb(patchObj, isTest = false) {
+    const draft = aiAssistState.dictationDraft;
+    if (draft.busy) return;
+    if (patchObj.dictationEngineMode === "openai_stt" && !String(patchObj.dictationBaseUrl || "").trim()) {
+      draft.feedbackOk = false;
+      draft.feedbackMsg = t("请先填写自定义 STT 的 Base URL");
+      draft.feedbackLatencyMs = 0;
+      renderDictationEngineSubpage();
+      return;
+    }
+    const draftVersion = draft.draftVersion;
+    draft.busy = true;
+    draft.feedbackOk = null;
+    draft.feedbackMsg = "";
+    draft.feedbackLatencyMs = 0;
+    renderDictationEngineSubpage();
+
+    const res = await window.AIAssist.patch(patchObj, { optimistic: false });
+    draft.busy = false;
+    if (draftVersion !== draft.draftVersion) {
+      renderDictationEngineSubpage();
+      return;
+    }
+    if (res.ok) {
+      draft.apiKey = "";
+      draft.dirty = false;
+      const dm = String(aiAssistState.prefs.dictationEngineMode || "").trim().toLowerCase();
+      draft.mode = dm === "openai_stt" ? "openai_stt" : "builtin";
+      draft.baseUrl = aiAssistState.prefs.dictationBaseUrl || "";
+      draft.model = aiAssistState.prefs.dictationModel || "";
+      draft.language = aiAssistState.prefs.dictationLanguage || "";
+      const keyInput = document.getElementById("settings-ai-stt-api-key");
+      if (keyInput) keyInput.value = "";
+      if (isTest && typeof res.data?.testOk === "boolean") {
+        draft.feedbackOk = res.data.testOk;
+        draft.feedbackLatencyMs = Number(res.data.testLatencyMs) || 0;
+        draft.feedbackMsg = res.data.testMessage || res.data.error || (
+          res.data.testOk
+            ? p4AI("连接测试成功", "連線測試成功", "Connection verified", "接続テストに成功しました", "Bağlantı doğrulandı", "Kiểm tra kết nối thành công", "연결 테스트에 성공했어요", "Conexão verificada", "Подключение проверено", "Conexión verificada", "Verbindung erfolgreich", "Connexion vérifiée", "Koneksi terverifikasi", "ทดสอบการเชื่อมต่อสำเร็จ", "Connessione verificata", "Połączenie zweryfikowane", "تم التحقق من الاتصال", "Підключення перевірено", "החיבור אומת", "Sambungan disahkan")
+            : p4AI("连接测试失败", "連線測試失敗", "Connection test failed", "接続テストに失敗しました", "Bağlantı testi başarısız", "Kiểm tra kết nối thất bại", "연결 테스트에 실패했어요", "Falha no teste de conexão", "Ошибка проверки подключения", "Falló la prueba de conexión", "Verbindungstest fehlgeschlagen", "Échec du test de connexion", "Tes koneksi gagal", "ทดสอบการเชื่อมต่อไม่สำเร็จ", "Test di connessione fallito", "Test połączenia nieudany", "فشل اختبار الاتصال", "Помилка перевірки підключення", "בדיקת החיבור נכשלה", "Ujian sambungan gagal")
+        );
+      } else {
+        draft.feedbackOk = true;
+        draft.feedbackMsg = p4AI("配置已保存到本机网关", "設定已儲存至本機閘道", "Saved to local gateway", "ローカルゲートウェイに保存しました", "Yerel ağ geçidine kaydedildi", "Đã lưu cấu hình vào Gateway cục bộ", "로컬 게이트웨이에 저장했어요", "Salvo no gateway local", "Сохранено в локальном шлюзе", "Guardado en el gateway local", "Im lokalen Gateway gespeichert", "Enregistré sur le Gateway local", "Disimpan ke Gateway lokal", "บันทึกไปยัง Gateway ในเครื่องแล้ว", "Salvato sul Gateway locale", "Zapisano w lokalnym Gateway", "تم الحفظ في Gateway المحلي", "Збережено в локальному шлюзі", "נשמר ב-Gateway המקומי", "Disimpan ke Gateway tempatan");
+      }
+    } else {
+      draft.feedbackOk = false;
+      draft.feedbackMsg = res.error || p4AI("保存失败，请检查网关连接", "儲存失敗，請檢查閘道連線", "Save failed. Check gateway connection.", "保存に失敗しました。ゲートウェイ接続を確認してください。", "Kaydetme başarısız. Ağ geçidi bağlantısını kontrol edin.", "Lưu thất bại. Hãy kiểm tra kết nối Gateway.", "저장에 실패했어요. 게이트웨이 연결을 확인해 주세요.", "Falha ao salvar. Verifique a conexão com o gateway.", "Не удалось сохранить. Проверьте подключение к шлюзу.", "Error al guardar. Comprueba la conexión con el gateway.", "Speichern fehlgeschlagen. Gateway-Verbindung prüfen.", "Échec de l'enregistrement. Vérifiez la connexion au Gateway.", "Gagal menyimpan. Periksa koneksi Gateway.", "บันทึกไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อ Gateway", "Salvataggio fallito. Controlla la connessione al Gateway.", "Zapis nie powiódł się. Sprawdź połączenie z Gateway.", "فشل الحفظ. تحقّق من اتصال Gateway.", "Не вдалося зберегти. Перевірте підключення до шлюзу.", "השמירה נכשלה. בדקו את החיבור ל-Gateway.", "Gagal menyimpan. Semak sambungan Gateway.");
+    }
+    renderDictationEngineSubpage();
+  }
+
   window.AIAssist = {
     getTargetLangTag() {
       return resolveWebTitleTargetLanguage().bcp47;
@@ -780,6 +1047,28 @@
       aiAssistState.engineDraft.dirty = false;
       const dlg = document.getElementById("dialog-ai-remote-models");
       if (dlg?.open) dlg.close();
+    },
+    mountDictationSubpage() {
+      const dm = String(aiAssistState.prefs.dictationEngineMode || "").trim().toLowerCase();
+      aiAssistState.dictationDraft.draftVersion++;
+      aiAssistState.dictationDraft.mode = dm === "openai_stt" ? "openai_stt" : "builtin";
+      aiAssistState.dictationDraft.baseUrl = aiAssistState.prefs.dictationBaseUrl || "";
+      aiAssistState.dictationDraft.model = aiAssistState.prefs.dictationModel || "";
+      aiAssistState.dictationDraft.language = aiAssistState.prefs.dictationLanguage || "";
+      aiAssistState.dictationDraft.apiKey = "";
+      aiAssistState.dictationDraft.showKey = false;
+      aiAssistState.dictationDraft.dirty = false;
+      aiAssistState.dictationDraft.feedbackOk = null;
+      aiAssistState.dictationDraft.feedbackMsg = "";
+      aiAssistState.dictationDraft.feedbackLatencyMs = 0;
+      renderDictationEngineSubpage();
+      this.refresh();
+    },
+    unmountDictationSubpage() {
+      aiAssistState.dictationDraft.draftVersion++;
+      aiAssistState.dictationDraft.apiKey = "";
+      aiAssistState.dictationDraft.showKey = false;
+      aiAssistState.dictationDraft.dirty = false;
     },
     async refresh(force = false) {
       const reqGen = window.__MGY_AI_PREFS_GEN__ || 0;

@@ -1378,3 +1378,86 @@
     peekTip: "双击切换原文 / 译文"
   };
 
+  const pick20STT = (zh, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de, fr, id, th, it, pl, ar, uk, he, ms) => (
+    IS_ZH ? zh : IS_ZH_HANT ? zhHant : IS_JA ? ja : IS_TR ? tr : IS_VI ? vi : IS_KO ? ko : IS_PT_BR ? ptBR :
+    IS_RU ? ru : IS_ES ? es : IS_DE ? de : IS_FR ? fr : IS_ID ? id : IS_TH ? th : IS_IT ? it : IS_PL ? pl :
+    IS_AR ? ar : IS_UK ? uk : IS_HE ? he : IS_MS ? ms : en
+  );
+
+  const STT_L = {
+    title: pick20STT(
+      "语音识别引擎", "語音辨識引擎", "Voice Dictation Engine", "音声認識エンジン", "Ses Tanıma Motoru",
+      "Công cụ nhận dạng giọng nói", "음성 인식 엔진", "Motor de Reconhecimento de Voz", "Движок распознавания речи",
+      "Motor de reconocimiento de voz", "Spracherkennungs-Engine", "Moteur de reconnaissance vocale",
+      "Mesin Pengenalan Suara", "เอนจินรู้จำเสียงพูด", "Motore di riconoscimento vocale",
+      "Silnik rozpoznawania mowy", "محرك التعرف على الصوت", "Рушій розпізнавання мовлення",
+      "מנוע זיהוי דיבור", "Enjin Pengecaman Pertuturan"
+    ),
+    optBuiltin: pick20STT(
+      "Antigravity 原生", "Antigravity 原生", "Antigravity Native", "Antigravity ネイティブ", "Antigravity Yerel",
+      "Antigravity gốc", "Antigravity 기본", "Antigravity Nativo", "Встроенный Antigravity",
+      "Antigravity nativo", "Antigravity nativ", "Antigravity natif", "Antigravity Bawaan",
+      "Antigravity ในตัว", "Antigravity nativo", "Natywny Antigravity", "Antigravity الأصلي",
+      "Вбудований Antigravity", "Antigravity מקורי", "Antigravity Asli"
+    ),
+    optCustom: pick20STT(
+      "自定义 OpenAI 兼容 STT（SenseVoice / Whisper）", "自訂 OpenAI 相容 STT（SenseVoice / Whisper）",
+      "Custom OpenAI-Compatible STT (SenseVoice / Whisper)", "カスタム OpenAI 互換 STT（SenseVoice / Whisper）",
+      "Özel OpenAI Uyumlu STT (SenseVoice / Whisper)", "STT tùy chỉnh tương thích OpenAI (SenseVoice / Whisper)",
+      "사용자 지정 OpenAI 호환 STT (SenseVoice / Whisper)", "STT personalizado compatível com OpenAI (SenseVoice / Whisper)",
+      "Свой OpenAI-совместимый STT (SenseVoice / Whisper)", "STT personalizado compatible con OpenAI (SenseVoice / Whisper)",
+      "Eigene OpenAI-kompatible STT (SenseVoice / Whisper)", "STT personnalisé compatible OpenAI (SenseVoice / Whisper)",
+      "STT Kustom Kompatibel OpenAI (SenseVoice / Whisper)", "STT กำหนดเองที่เข้ากันได้กับ OpenAI (SenseVoice / Whisper)",
+      "STT personalizzato compatibile OpenAI (SenseVoice / Whisper)", "Własny STT zgodny z OpenAI (SenseVoice / Whisper)",
+      "STT مخصص متوافق مع OpenAI (SenseVoice / Whisper)", "Власний STT, сумісний з OpenAI (SenseVoice / Whisper)",
+      "STT מותאם תואם OpenAI (SenseVoice / Whisper)", "STT Tersuai Serasi OpenAI (SenseVoice / Whisper)"
+    ),
+    hintBuiltin: pick20STT(
+      "默认使用 Antigravity 原生流式语音听写。切换为自定义 STT 后可对接本机常驻 SenseVoice / Whisper.cpp 或云端 /v1/audio/transcriptions，直接转文字进输入框（适用于 Opus 等任意模型，且不会静默回落 Google）。",
+      "預設使用 Antigravity 原生串流語音聽寫。切換為自訂 STT 後可對接本機常駐 SenseVoice / Whisper.cpp 或雲端 /v1/audio/transcriptions，直接轉文字進輸入框（適用於 Opus 等任意模型，且不會靜默回落 Google）。",
+      "Uses Antigravity native streaming dictation by default. Switch to custom STT to route hold-to-dictate to local SenseVoice / whisper.cpp or cloud /v1/audio/transcriptions (works with Opus and any model; never silently falls back to Google).",
+      "既定では Antigravity ネイティブ音声入力を使用します。カスタム STT に切り替えるとローカル SenseVoice / whisper.cpp や /v1/audio/transcriptions 経由で文字起こしできます（Opus 等でも利用可能・Google へ自動フォールバックしません）。",
+      "Varsayılan olarak Antigravity yerel dikte kullanılır. Özel STT ile yerel SenseVoice / whisper.cpp veya /v1/audio/transcriptions kullanabilirsiniz (Opus dahil tüm modellerle çalışır; gizlice Google'a düşmez).",
+      "Mặc định dùng đọc chính tả gốc của Antigravity. Chuyển sang STT tùy chỉnh để nối tới SenseVoice / whisper.cpp cục bộ hoặc /v1/audio/transcriptions (dùng được cho Opus và mọi mô hình; không tự chuyển về Google).",
+      "기본값은 Antigravity 기본 음성 입력입니다. 사용자 지정 STT로 전환하면 로컬 SenseVoice / whisper.cpp 또는 /v1/audio/transcriptions로 바로 텍스트 변환할 수 있어요(Opus 포함 모든 모델 지원, Google 자동 폴백 없음).",
+      "Usa o ditado nativo do Antigravity por padrão. Alterne para STT personalizado para usar SenseVoice / whisper.cpp local ou /v1/audio/transcriptions (funciona com Opus e qualquer modelo; sem fallback silencioso para o Google).",
+      "По умолчанию используется встроенная диктовка Antigravity. Переключите на свой STT для локального SenseVoice / whisper.cpp или /v1/audio/transcriptions (работает с Opus и любыми моделями; без скрытого отката на Google).",
+      "Usa el dictado nativo de Antigravity por defecto. Cambia a STT personalizado para conectar SenseVoice / whisper.cpp local o /v1/audio/transcriptions (compatible con Opus y cualquier modelo; sin fallback silencioso a Google).",
+      "Verwendet standardmäßig das native Antigravity-Diktat. Mit benutzerdefinierter STT kannst du lokales SenseVoice / whisper.cpp oder /v1/audio/transcriptions nutzen (funktioniert mit Opus u. a.; kein stilles Fallback auf Google).",
+      "Utilise par défaut la dictée native Antigravity. Passez au STT personnalisé pour utiliser SenseVoice / whisper.cpp local ou /v1/audio/transcriptions (compatible Opus et tout modèle ; sans repli silencieux vers Google).",
+      "Menggunakan dikte bawaan Antigravity secara default. Beralih ke STT kustom untuk SenseVoice / whisper.cpp lokal atau /v1/audio/transcriptions (berfungsi dengan Opus & model apa pun; tanpa fallback diam-diam ke Google).",
+      "ค่าเริ่มต้นใช้การพิมพ์ด้วยเสียงในตัวของ Antigravity สลับเป็น STT กำหนดเองเพื่อต่อกับ SenseVoice / whisper.cpp ในเครื่องหรือ /v1/audio/transcriptions (ใช้ได้กับ Opus และทุกโมเดล ไม่สลับกลับไป Google อัตโนมัติ)",
+      "Usa la dettatura nativa di Antigravity per impostazione predefinita. Passa a STT personalizzato per SenseVoice / whisper.cpp locale o /v1/audio/transcriptions (compatibile con Opus e ogni modello; nessun fallback silenzioso su Google).",
+      "Domyślnie używa natywnego dyktowania Antigravity. Przełącz na własny STT, aby podłączyć lokalny SenseVoice / whisper.cpp lub /v1/audio/transcriptions (działa z Opus i każdym modelem; bez cichego powrotu do Google).",
+      "يستخدم الإملاء الأصلي لـ Antigravity افتراضياً. بدّل إلى STT مخصص للاتصال بـ SenseVoice / whisper.cpp المحلي أو /v1/audio/transcriptions (يعمل مع Opus وأي نموذج دون رجوع صامت إلى Google).",
+      "Типово використовується вбудоване диктування Antigravity. Перемкніть на власний STT для локального SenseVoice / whisper.cpp або /v1/audio/transcriptions (працює з Opus і будь-якими моделями; без прихованого повернення до Google).",
+      "משתמש בהכתבה המקורית של Antigravity כברירת מחדל. עבור ל-STT מותאם לחיבור SenseVoice / whisper.cpp מקומי או /v1/audio/transcriptions (עובד עם Opus וכל מודל; ללא חזרה שקטה ל-Google).",
+      "Menggunakan imlak asli Antigravity secara lalai. Tukar kepada STT tersuai untuk SenseVoice / whisper.cpp tempatan atau /v1/audio/transcriptions (serasi dengan Opus & sebarang model; tiada sandaran senyap ke Google)."
+    ),
+    langLabel: pick20STT(
+      "识别语言（可选，留空自动）", "辨識語言（選填，留空自動）", "Language (optional, auto if empty)", "認識言語（任意・空欄で自動）",
+      "Dil (isteğe bağlı, boşsa otomatik)", "Ngôn ngữ (tùy chọn, để trống = tự động)", "인식 언어 (선택 사항, 비우면 자동)",
+      "Idioma (opcional, vazio = automático)", "Язык (необяз., пусто = авто)", "Idioma (opcional, vacío = auto)",
+      "Sprache (optional, leer = Auto)", "Langue (optionnel, vide = auto)", "Bahasa (opsional, kosong = otomatis)",
+      "ภาษา (ไม่บังคับ ว่างไว้ = อัตโนมัติ)", "Lingua (opzionale, vuoto = auto)", "Język (opcjonalnie, puste = auto)",
+      "اللغة (اختياري، اتركه فارغاً للتلقائي)", "Мова (необов'язково, порожньо = авто)", "שפה (אופציונלי, ריק = אוטומטי)",
+      "Bahasa (pilihan, kosong = automatik)"
+    ),
+    optionalTag: pick20STT(
+      "可选（本机可留空）", "選填（本機可留空）", "Optional (blank for local)", "任意（ローカルは空欄可）",
+      "İsteğe bağlı (yerel için boş)", "Tùy chọn (máy cục bộ để trống)", "선택 사항 (로컬은 비워도 됨)",
+      "Opcional (vazio para local)", "Необяз. (для локального пусто)", "Opcional (vacío en local)",
+      "Optional (lokal leer lassen)", "Optionnel (vide en local)", "Opsional (kosong untuk lokal)",
+      "ไม่บังคับ (เครื่องท้องถิ่นเว้นว่างได้)", "Opzionale (vuoto in locale)", "Opcjonalne (puste lokalnie)",
+      "اختياري (اتركه فارغاً للمحلي)", "Необов'язково (локально порожньо)", "אופציונלי (ריק למקומי)",
+      "Pilihan (kosong untuk tempatan)"
+    ),
+    testBtn: pick20STT(
+      "保存并测试 STT", "儲存並測試 STT", "Save & Test STT", "保存して STT テスト", "Kaydet ve STT Test Et",
+      "Lưu & kiểm tra STT", "저장 및 STT 테스트", "Salvar e testar STT", "Сохранить и проверить STT",
+      "Guardar y probar STT", "Speichern & STT testen", "Enregistrer et tester STT", "Simpan & Uji STT",
+      "บันทึกและทดสอบ STT", "Salva e testa STT", "Zapisz i przetestuj STT", "حفظ واختبار STT",
+      "Зберегти й перевірити STT", "שמור ובדוק STT", "Simpan & Uji STT"
+    )
+  };
+

@@ -138,6 +138,10 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     public var nextPromptEngineMode: String?
     public var nextPromptCustomBaseUrl: String?
     public var nextPromptCustomModel: String?
+    public var dictationEngineMode: String?
+    public var dictationBaseUrl: String?
+    public var dictationModel: String?
+    public var dictationLanguage: String?
 
     public static let defaultValue = AIAssistPrefsPayload(
         titleTranslateEnabled: false,
@@ -161,7 +165,11 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         translateCustomModel: nil,
         nextPromptEngineMode: nil,
         nextPromptCustomBaseUrl: nil,
-        nextPromptCustomModel: nil
+        nextPromptCustomModel: nil,
+        dictationEngineMode: nil,
+        dictationBaseUrl: nil,
+        dictationModel: nil,
+        dictationLanguage: nil
     )
 
     public init(
@@ -186,7 +194,11 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         translateCustomModel: String? = nil,
         nextPromptEngineMode: String? = nil,
         nextPromptCustomBaseUrl: String? = nil,
-        nextPromptCustomModel: String? = nil
+        nextPromptCustomModel: String? = nil,
+        dictationEngineMode: String? = nil,
+        dictationBaseUrl: String? = nil,
+        dictationModel: String? = nil,
+        dictationLanguage: String? = nil
     ) {
         self.titleTranslateEnabled = titleTranslateEnabled
         self.titleTranslateLang = titleTranslateLang
@@ -210,6 +222,10 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.nextPromptEngineMode = nextPromptEngineMode
         self.nextPromptCustomBaseUrl = nextPromptCustomBaseUrl
         self.nextPromptCustomModel = nextPromptCustomModel
+        self.dictationEngineMode = dictationEngineMode
+        self.dictationBaseUrl = dictationBaseUrl
+        self.dictationModel = dictationModel
+        self.dictationLanguage = dictationLanguage
     }
 
     enum CodingKeys: String, CodingKey {
@@ -221,6 +237,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         case engineMode, customBaseUrl, customModel
         case translateEngineMode, translateCustomBaseUrl, translateCustomModel
         case nextPromptEngineMode, nextPromptCustomBaseUrl, nextPromptCustomModel
+        case dictationEngineMode, dictationBaseUrl, dictationModel, dictationLanguage
     }
 
     public init(from decoder: Decoder) throws {
@@ -247,6 +264,14 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.nextPromptEngineMode = try c.decodeIfPresent(String.self, forKey: .nextPromptEngineMode)
         self.nextPromptCustomBaseUrl = try c.decodeIfPresent(String.self, forKey: .nextPromptCustomBaseUrl)
         self.nextPromptCustomModel = try c.decodeIfPresent(String.self, forKey: .nextPromptCustomModel)
+        self.dictationEngineMode = try c.decodeIfPresent(String.self, forKey: .dictationEngineMode)
+        self.dictationBaseUrl = try c.decodeIfPresent(String.self, forKey: .dictationBaseUrl)
+        self.dictationModel = try c.decodeIfPresent(String.self, forKey: .dictationModel)
+        self.dictationLanguage = try c.decodeIfPresent(String.self, forKey: .dictationLanguage)
+    }
+
+    public var isCustomDictationMode: Bool {
+        (dictationEngineMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "openai_stt"
     }
 
     /// Unified "实时状态翻译" toggle combining live focus status + step plan checklist.
@@ -425,6 +450,12 @@ public struct AIAssistStatusPayload: Codable, Equatable, Sendable {
     public let nextPromptHasCustomApiKey: Bool?
     public let nextPromptMaskedApiKey: String?
     public let nextPromptUsingCustomEngine: Bool?
+    public let dictationUsingCustomEngine: Bool?
+    public let dictationAvailable: Bool?
+    public let dictationHasCustomApiKey: Bool?
+    public let dictationMaskedApiKey: String?
+    public let dictationDisplayName: String?
+    public let dictationPresets: [AIAssistEndpointPreset]?
     public let testOk: Bool?
     public let testMessage: String?
     public let testLatencyMs: Int64?

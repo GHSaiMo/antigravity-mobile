@@ -133,6 +133,7 @@
       kind === "alerts" ||
       kind === "aiAssist" ||
       kind === "aiAssistEngine" ||
+      kind === "aiAssistDictation" ||
       kind === "smartTranslate" ||
       kind === "smartTranslateEngine" ||
       kind === "hooks" ||
@@ -153,6 +154,7 @@
     const subAiAssist = document.getElementById("settings-sub-ai-assist");
     const subSmartTranslate = document.getElementById("settings-sub-smart-translate");
     const subAiAssistEngine = document.getElementById("settings-sub-ai-assist-engine");
+    const subAiAssistStt = document.getElementById("settings-sub-ai-assist-stt");
     const subHooks = document.getElementById("settings-sub-hooks");
     const subPermissions = document.getElementById("settings-sub-permissions");
     const subHostUpdates = document.getElementById("settings-sub-host-updates");
@@ -168,6 +170,9 @@
     const isEngineSubpage = activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "smartTranslateEngine";
     if (wasEngineSubpage && (!isEngineSubpage || prevSubpage !== activeSettingsSubpage)) {
       window.AIAssist?.unmountEngineSubpage?.();
+    }
+    if (prevSubpage === "aiAssistDictation" && activeSettingsSubpage !== "aiAssistDictation") {
+      window.AIAssist?.unmountDictationSubpage?.();
     }
 
     if (mainBody) {
@@ -196,6 +201,7 @@
     subAiAssist?.classList.add("hidden");
     subSmartTranslate?.classList.add("hidden");
     subAiAssistEngine?.classList.add("hidden");
+    subAiAssistStt?.classList.add("hidden");
     subHooks?.classList.add("hidden");
     subPermissions?.classList.add("hidden");
     subHostUpdates?.classList.add("hidden");
@@ -210,7 +216,7 @@
     if (subBody) subBody.scrollTop = 0;
 
     if (subBackLabel) {
-      const backKey = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
+      const backKey = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "aiAssistDictation" || activeSettingsSubpage === "hooks")
         ? "智能辅助"
         : (activeSettingsSubpage === "smartTranslateEngine" ? "智能翻译" : "设置");
       subBackLabel.textContent = typeof t === "function" ? t(backKey) : backKey;
@@ -240,6 +246,10 @@
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("推理引擎") : "推理引擎";
       subAiAssistEngine?.classList.remove("hidden");
       window.AIAssist?.mountEngineSubpage?.("assist");
+    } else if (activeSettingsSubpage === "aiAssistDictation") {
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("语音识别引擎") : "语音识别引擎";
+      subAiAssistStt?.classList.remove("hidden");
+      window.AIAssist?.mountDictationSubpage?.();
     } else if (activeSettingsSubpage === "smartTranslate") {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("智能翻译") : "智能翻译";
       subSmartTranslate?.classList.remove("hidden");
@@ -278,7 +288,7 @@
     const subBackLabel = document.getElementById("settings-sub-back-label");
     const trLocal = (s) => (typeof t === "function" ? t(s) : s);
     if (subBackLabel) {
-      const backKey = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
+      const backKey = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "aiAssistDictation" || activeSettingsSubpage === "hooks")
         ? "智能辅助"
         : (activeSettingsSubpage === "smartTranslateEngine" ? "智能翻译" : "设置");
       subBackLabel.textContent = trLocal(backKey);
@@ -292,6 +302,7 @@
         alerts: "提醒内容",
         aiAssist: "智能辅助",
         aiAssistEngine: "推理引擎",
+        aiAssistDictation: "语音识别引擎",
         smartTranslate: "智能翻译",
         smartTranslateEngine: "翻译推理通道",
         hooks: "生命周期 Hooks",
@@ -364,7 +375,7 @@
       mainBody.style.transition = "";
       subBody.style.transition = "";
       if (shouldPop) {
-        const parentPage = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
+        const parentPage = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "aiAssistDictation" || activeSettingsSubpage === "hooks")
           ? "aiAssist"
           : (activeSettingsSubpage === "smartTranslateEngine" ? "smartTranslate" : null);
         openSettingsSubpage(parentPage);
@@ -443,13 +454,14 @@
     document.getElementById("btn-open-alerts-settings")?.addEventListener("click", () => openSettingsSubpage("alerts"));
     document.getElementById("btn-open-ai-assist-settings")?.addEventListener("click", () => openSettingsSubpage("aiAssist"));
     document.getElementById("btn-open-ai-assist-engine")?.addEventListener("click", () => openSettingsSubpage("aiAssistEngine"));
+    document.getElementById("btn-open-ai-assist-stt")?.addEventListener("click", () => openSettingsSubpage("aiAssistDictation"));
     document.getElementById("btn-open-smart-translate-settings")?.addEventListener("click", () => openSettingsSubpage("smartTranslate"));
     document.getElementById("btn-open-smart-translate-engine")?.addEventListener("click", () => openSettingsSubpage("smartTranslateEngine"));
     document.getElementById("btn-ai-engine-go-assist")?.addEventListener("click", () => openSettingsSubpage("aiAssistEngine"));
     document.getElementById("btn-open-lifecycle-hooks")?.addEventListener("click", () => openSettingsSubpage("hooks"));
     document.getElementById("btn-open-permissions-settings")?.addEventListener("click", () => openSettingsSubpage("permissions"));
     document.getElementById("btn-settings-sub-back")?.addEventListener("click", () => {
-      const parentPage = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
+      const parentPage = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "aiAssistDictation" || activeSettingsSubpage === "hooks")
         ? "aiAssist"
         : (activeSettingsSubpage === "smartTranslateEngine" ? "smartTranslate" : null);
       openSettingsSubpage(parentPage);

@@ -138,7 +138,8 @@ internal fun AIAssistSubpageContent(
     syncError: String?,
     isPaired: Boolean,
     onSyncError: (String?) -> Unit,
-    onOpenEngineSettings: () -> Unit
+    onOpenEngineSettings: () -> Unit,
+    onOpenDictationSettings: () -> Unit
 ) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
@@ -642,6 +643,74 @@ internal fun AIAssistSubpageContent(
                         Text(
                             text = com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status),
                             color = if (status.usingCustomEngine) colors.accentIndigo else colors.textSecondary,
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 170.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Section 4: Voice Dictation Engine (optional custom OpenAI-compatible STT)
+        SettingsSection(
+            title = "语音识别".loc,
+            footer = when {
+                status.dictationUsingCustomEngine -> {
+                    val display = status.dictationDisplayName.trim()
+                        .ifEmpty { status.prefs.dictationModel.trim() }
+                        .ifEmpty { status.prefs.dictationBaseUrl.trim() }
+                        .ifEmpty { "自定义 OpenAI 兼容 STT".loc }
+                    "当前语音听写已切换为自定义 STT（%s），音频仅发往所配地址，失败时直接报错不回退 Google。".loc(display)
+                }
+                status.prefs.isCustomDictationMode ->
+                    "当前已选择自定义 STT，但尚未配置 Base URL；点进上方补全接口地址后生效。".loc
+                else ->
+                    "默认使用 Antigravity 原生语音听写；也可切换为本地 SenseVoice / Whisper 或任意 OpenAI 兼容 STT 接口。".loc
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptic.light()
+                            onOpenDictationSettings()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "语音识别引擎".loc,
+                        color = colors.textPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = com.antigravity.mobile.data.service.AIAssistCache.dictationSummaryLabel(status),
+                            color = if (status.dictationUsingCustomEngine) colors.accentIndigo else colors.textSecondary,
                             fontSize = 13.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

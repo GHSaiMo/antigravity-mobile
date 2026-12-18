@@ -51,7 +51,11 @@ data class AIAssistPrefsPayload(
     val translateCustomModel: String = "",
     val nextPromptEngineMode: String = "",
     val nextPromptCustomBaseUrl: String = "",
-    val nextPromptCustomModel: String = ""
+    val nextPromptCustomModel: String = "",
+    val dictationEngineMode: String = "",
+    val dictationBaseUrl: String = "",
+    val dictationModel: String = "",
+    val dictationLanguage: String = ""
 ) {
     /** Unified "实时状态翻译" toggle combining live focus status + step plan checklist. */
     val liveStatusTranslateEnabled: Boolean
@@ -63,6 +67,9 @@ data class AIAssistPrefsPayload(
             val raw = translateEngineMode.trim().lowercase(Locale.ROOT)
             return raw.isEmpty() || raw == "inherit"
         }
+
+    val isCustomDictationMode: Boolean
+        get() = dictationEngineMode.trim().lowercase(Locale.ROOT) == "openai_stt"
 }
 
 @Serializable
@@ -164,6 +171,12 @@ data class AIAssistStatusPayload(
     val nextPromptHasCustomApiKey: Boolean = false,
     val nextPromptMaskedApiKey: String = "",
     val nextPromptUsingCustomEngine: Boolean = false,
+    val dictationUsingCustomEngine: Boolean = false,
+    val dictationAvailable: Boolean = true,
+    val dictationHasCustomApiKey: Boolean = false,
+    val dictationMaskedApiKey: String = "",
+    val dictationDisplayName: String = "",
+    val dictationPresets: List<AIAssistEndpointPreset> = emptyList(),
     val providers: List<AIAssistProviderSpec> = emptyList(),
     val testOk: Boolean? = null,
     val testMessage: String = "",
@@ -1122,6 +1135,71 @@ object AIAssistCache {
             }
         }
         return status.slotProfiles[slot]?.takeIf { it.hasAnyValue }
+    }
+
+    fun dictationOriginSlotKey(baseUrl: String): String {
+        val trimmed = baseUrl.trim()
+        if (trimmed.isEmpty()) return ""
+        return try {
+            val uri = URI(trimmed)
+            val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return ""
+            if (scheme != "http" && scheme != "https") return ""
+            val rawHost = uri.host?.lowercase(Locale.ROOT)?.trim() ?: return ""
+            if (rawHost.isEmpty()) return ""
+            val host = if (rawHost.contains(":") && !rawHost.startsWith("[")) "[$rawHost]" else rawHost
+            val port = uri.port
+            val includePort = port > 0 && !((scheme == "https" && port == 443) || (scheme == "http" && port == 80))
+            val origin = if (includePort) "$scheme://$host:$port" else "$scheme://$host"
+            "openai_stt|$origin"
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun savedDictationMaskedKey(status: AIAssistStatusPayload, baseUrl: String): String? {
+        val slot = dictationOriginSlotKey(baseUrl)
+        if (slot.isEmpty()) return null
+        status.savedKeySlots[slot]?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (status.dictationHasCustomApiKey && status.dictationMaskedApiKey.isNotBlank()) {
+            val activeSlot = dictationOriginSlotKey(status.prefs.dictationBaseUrl)
+            if (slot == activeSlot) return status.dictationMaskedApiKey.trim()
+        }
+        return null
+    }
+
+    fun isKeyOptionalSTTEndpoint(baseUrl: String): Boolean {
+        val trimmed = baseUrl.trim()
+        if (trimmed.isEmpty()) return true
+        return try {
+            val uri = URI(trimmed)
+            val rawHost = uri.host?.lowercase(Locale.ROOT)?.trim()?.trim('[', ']') ?: return true
+            if (rawHost.isEmpty()) return true
+            if (rawHost == "localhost" || rawHost == "127.0.0.1" || rawHost == "::1" || rawHost == "0.0.0.0") return true
+            if (rawHost.endsWith(".local") || rawHost.endsWith(".lan") || rawHost.endsWith(".ts.net")) return true
+            if (rawHost.startsWith("10.") || rawHost.startsWith("192.168.") || rawHost.startsWith("127.")) return true
+            val parts = rawHost.split('.').mapNotNull { it.toIntOrNull() }
+            if (parts.size == 4) {
+                if (parts[0] == 172 && parts[1] in 16..31) return true
+                if (parts[0] == 100 && parts[1] in 64..127) return true
+            }
+            false
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    fun dictationSummaryLabel(status: AIAssistStatusPayload): String {
+        if (status.dictationUsingCustomEngine) {
+            val d = status.dictationDisplayName.trim()
+            if (d.isNotEmpty()) return d
+            val m = status.prefs.dictationModel.trim()
+            if (m.isNotEmpty()) return m
+            return L10n.t("自定义 OpenAI 兼容 STT")
+        }
+        if (status.prefs.isCustomDictationMode) {
+            return L10n.t("未配置 STT")
+        }
+        return L10n.t("Antigravity 原生")
     }
 
     fun engineSummaryLabel(status: AIAssistStatusPayload): String {

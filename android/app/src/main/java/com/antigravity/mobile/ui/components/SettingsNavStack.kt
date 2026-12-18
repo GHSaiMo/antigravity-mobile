@@ -20,6 +20,7 @@ internal enum class SettingsSubpage {
     NOTIFICATION_SOUNDS,
     AI_ASSIST,
     AI_ASSIST_ENGINE,
+    AI_ASSIST_DICTATION,
     SMART_TRANSLATION,
     SMART_TRANSLATION_ENGINE,
     AI_ASSIST_LOGS,
@@ -107,6 +108,7 @@ internal enum class SettingsSubpage {
                 L10n.AppLang.ZH_HANT -> "推論引擎"
                 L10n.AppLang.ZH -> "推理引擎"
             }
+            AI_ASSIST_DICTATION -> "语音识别引擎".loc
             SMART_TRANSLATION -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Smart Translation"
                 L10n.AppLang.JA -> "スマート翻訳"

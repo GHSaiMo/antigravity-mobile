@@ -472,14 +472,14 @@ public final class AudioDictationManager {
             isFinalizing = true
             if pcmGate.isSocketOpen {
                 ws.send(.string("{\"type\":\"end\"}")) { [weak self] _ in
-                    // 保留接收窗口（绑定代际号），等待上游返回最终识别结果及 complete 标志
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                    // 保留接收窗口（绑定代际号），等待上游或自定义 OpenAI 兼容 STT 返回最终识别结果及 complete 标志
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 12.0) { [weak self] in
                         self?.cleanupWebSocket(expectedGeneration: gen)
                     }
                 }
             } else {
-                // Socket still handshaking: give it a brief window to open, flush buffered speech and end.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                // Socket still handshaking: give it a window to open, flush buffered speech and end.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 12.0) { [weak self] in
                     self?.cleanupWebSocket(expectedGeneration: gen)
                 }
             }
@@ -489,7 +489,7 @@ public final class AudioDictationManager {
     }
 
     /// 停止听写并等待最终识别片段定稿后再返回，防止点击发送时丢失末尾 1-2 个词或事后倒灌输入框。
-    public func stopAndFlush(timeoutSeconds: Double = 1.6) async -> String {
+    public func stopAndFlush(timeoutSeconds: Double = 12.0) async -> String {
         if !isDictating && !isReceiving && !isFinalizing && audioEngine == nil && webSocketTask == nil && reconnectTask == nil {
             return currentMergedText
         }

@@ -663,7 +663,7 @@
             const msg = JSON.parse(ev.data);
             if (msg.error) {
               const tr = (s) => (typeof t === "function" ? t(s) : s);
-              showToast?.(tr("听写错误: ") + msg.error, 2600);
+              showToast?.(tr("听写错误: ") + msg.error, 3600);
               this.stopDictation({ immediate: true });
               return;
             }
@@ -790,11 +790,13 @@
         try { closingWs.send(JSON.stringify({ type: "end" })); } catch (_) {}
       }
       if (this._dictateCloseTimer) clearTimeout(this._dictateCloseTimer);
+      // Allow up to 12s after `end` for custom OpenAI-compatible STT endpoints (e.g., local SenseVoice / Whisper) to flush the final transcript.
+      // Native dictation still closes immediately upon receiving `complete` or `error`.
       this._dictateCloseTimer = setTimeout(() => {
         this._dictateCloseTimer = 0;
         try { closingWs.close(); } catch (_) {}
         if (this.dictateWs === closingWs) this.dictateWs = null;
-      }, 1800);
+      }, 12000);
     },
 
     // --- 7. Fork & Narration ---

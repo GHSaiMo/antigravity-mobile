@@ -343,6 +343,273 @@
     card2.className = "mgy-ai-card";
     body.appendChild(card2);
     renderEngineCardInto(card2, "assist", body);
+
+    const card3 = document.createElement("div");
+    card3.className = "mgy-ai-card";
+    body.appendChild(card3);
+    renderDictationEngineCardInto(card3);
+  }
+
+  function renderDictationEngineCardInto(card) {
+    let pendingClearKey = false;
+    let draftVersion = 0;
+    card.textContent = "";
+
+    const hdr = document.createElement("div");
+    hdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;";
+    const titleEl = document.createElement("div");
+    titleEl.style.cssText = "font-weight:600;font-size:12.5px;opacity:0.8;";
+    titleEl.textContent = STT_L.title;
+    const activeLbl = document.createElement("span");
+    activeLbl.className = "mgy-ai-sub";
+    activeLbl.style.marginTop = "0";
+    activeLbl.textContent = state.dictationDisplayName || STT_L.optBuiltin;
+    hdr.appendChild(titleEl);
+    hdr.appendChild(activeLbl);
+    card.appendChild(hdr);
+
+    const modeSel = document.createElement("select");
+    modeSel.className = "mgy-ai-select";
+    modeSel.setAttribute("data-mgy-stt-mode", "1");
+    [
+      ["", STT_L.optBuiltin],
+      ["openai_stt", STT_L.optCustom]
+    ].forEach(([val, lbl]) => {
+      const o = document.createElement("option");
+      o.value = val;
+      o.textContent = lbl;
+      modeSel.appendChild(o);
+    });
+    modeSel.value = String(state.prefs.dictationEngineMode || "").toLowerCase() === "openai_stt" ? "openai_stt" : "";
+    card.appendChild(modeSel);
+
+    const hintEl = document.createElement("div");
+    hintEl.className = "mgy-ai-sub";
+    hintEl.style.lineHeight = "1.5";
+    hintEl.textContent = STT_L.hintBuiltin;
+    card.appendChild(hintEl);
+
+    const customWrap = document.createElement("div");
+    customWrap.style.cssText = "display:flex;flex-direction:column;gap:10px;";
+
+    const presetsWrap = document.createElement("div");
+    const baseInput = document.createElement("input");
+    baseInput.className = "mgy-ai-input";
+    baseInput.placeholder = "http://127.0.0.1:8000/v1";
+    baseInput.value = state.prefs.dictationBaseUrl || "";
+
+    const modelInput = document.createElement("input");
+    modelInput.className = "mgy-ai-input";
+    modelInput.placeholder = "FunAudioLLM/SenseVoiceSmall / whisper-1";
+    modelInput.value = state.prefs.dictationModel || "";
+
+    const langInput = document.createElement("input");
+    langInput.className = "mgy-ai-input";
+    langInput.placeholder = "zh / en / ja";
+    langInput.value = state.prefs.dictationLanguage || "";
+
+    const keyInput = document.createElement("input");
+    keyInput.className = "mgy-ai-input";
+    keyInput.type = "password";
+    keyInput.autocomplete = "off";
+    const keyInfoRow = document.createElement("div");
+    keyInfoRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;font-size:11.5px;opacity:0.75;margin-top:4px;";
+
+    const feedback = document.createElement("div");
+    feedback.setAttribute("role", "status");
+    feedback.style.cssText = "font-size:12px;line-height:1.45;min-height:18px;";
+
+    function originKeyForSTT(rawUrl) {
+      const eff = String(rawUrl || "").trim();
+      if (!eff) return "";
+      try {
+        const u = new URL(eff);
+        if (u.protocol !== "https:" && u.protocol !== "http:") return "";
+        let port = u.port;
+        if ((u.protocol === "https:" && port === "443") || (u.protocol === "http:" && port === "80")) port = "";
+        const rawHost = u.hostname.toLowerCase();
+        const host = rawHost.includes(":") && !rawHost.startsWith("[") ? "[" + rawHost + "]" : rawHost;
+        return "openai_stt|" + u.protocol + "//" + host + (port ? ":" + port : "");
+      } catch (_) {
+        return "";
+      }
+    }
+
+    function currentSavedMaskedKey() {
+      if (pendingClearKey) return "";
+      const slot = originKeyForSTT(baseInput.value);
+      const slots = state.savedKeySlots || {};
+      if (slot && slots[slot]) return slots[slot];
+      if (state.dictationHasCustomApiKey && slot && slot === originKeyForSTT(state.prefs.dictationBaseUrl)) {
+        return state.dictationMaskedApiKey || "";
+      }
+      return "";
+    }
+
+    function syncFields() {
+      const isCustom = modeSel.value === "openai_stt";
+      customWrap.style.display = isCustom ? "flex" : "none";
+      if (!isCustom) return;
+
+      presetsWrap.textContent = "";
+      const presets = Array.isArray(state.dictationPresets) && state.dictationPresets.length ? state.dictationPresets : [
+        { id: "local-sensevoice", label: "Local SenseVoice", baseUrl: "http://127.0.0.1:8000/v1", defaultModel: "FunAudioLLM/SenseVoiceSmall" },
+        { id: "whisper-cpp", label: "whisper.cpp", baseUrl: "http://127.0.0.1:8080/v1", defaultModel: "whisper-1" },
+        { id: "siliconflow-stt", label: "SiliconFlow", baseUrl: "https://api.siliconflow.cn/v1", defaultModel: "FunAudioLLM/SenseVoiceSmall" },
+        { id: "groq-stt", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", defaultModel: "whisper-large-v3-turbo" },
+        { id: "openai-stt", label: "OpenAI", baseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini-transcribe" }
+      ];
+      const lbl = document.createElement("div");
+      lbl.className = "mgy-ai-sub";
+      lbl.style.marginBottom = "4px";
+      lbl.textContent = L.presets;
+      presetsWrap.appendChild(lbl);
+      const chips = document.createElement("div");
+      chips.className = "mgy-ai-chips";
+      presets.forEach((ep) => {
+        const c = document.createElement("button");
+        c.type = "button";
+        c.className = "mgy-ai-chip" + ((baseInput.value || "").trim().toLowerCase() === (ep.baseUrl || "").trim().toLowerCase() ? " active" : "");
+        c.textContent = ep.label;
+        c.addEventListener("click", () => {
+          draftVersion++;
+          feedback.textContent = "";
+          pendingClearKey = false;
+          baseInput.value = ep.baseUrl || "";
+          if (ep.defaultModel) modelInput.value = ep.defaultModel;
+          keyInput.value = "";
+          syncFields();
+        });
+        chips.appendChild(c);
+      });
+      presetsWrap.appendChild(chips);
+
+      const savedMasked = currentSavedMaskedKey();
+      keyInput.placeholder = savedMasked ? (L.apiKeySaved + savedMasked) : ("sk-... · " + STT_L.optionalTag);
+      keyInfoRow.textContent = "";
+      if (savedMasked) {
+        keyInfoRow.style.display = "flex";
+        const s = document.createElement("span");
+        s.textContent = L.apiKeySaved + savedMasked;
+        const clr = document.createElement("button");
+        clr.type = "button";
+        clr.className = "mgy-ai-chip";
+        clr.textContent = L.apiKeyClear;
+        clr.addEventListener("click", () => {
+          draftVersion++;
+          pendingClearKey = true;
+          keyInput.value = "";
+          syncFields();
+        });
+        keyInfoRow.appendChild(s);
+        keyInfoRow.appendChild(clr);
+      } else {
+        keyInfoRow.style.display = "none";
+      }
+    }
+
+    const baseGroup = document.createElement("div");
+    baseGroup.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;">${escHtml(L.baseUrl)}</div>`;
+    baseGroup.appendChild(baseInput);
+
+    const modelGroup = document.createElement("div");
+    modelGroup.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;">${escHtml(L.modelId + " · " + STT_L.optionalTag)}</div>`;
+    modelGroup.appendChild(modelInput);
+
+    const langGroup = document.createElement("div");
+    langGroup.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;">${escHtml(STT_L.langLabel)}</div>`;
+    langGroup.appendChild(langInput);
+
+    const keyGroup = document.createElement("div");
+    keyGroup.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;">${escHtml(L.apiKey + " · " + STT_L.optionalTag)}</div>`;
+    keyGroup.appendChild(keyInput);
+    keyGroup.appendChild(keyInfoRow);
+
+    [baseInput, modelInput, langInput, keyInput].forEach((inp) => {
+      inp.addEventListener("input", () => {
+        draftVersion++;
+        feedback.textContent = "";
+        if (inp === keyInput && pendingClearKey) pendingClearKey = false;
+        if (inp === baseInput || inp === keyInput) syncFields();
+      });
+    });
+
+    customWrap.appendChild(presetsWrap);
+    customWrap.appendChild(baseGroup);
+    customWrap.appendChild(modelGroup);
+    customWrap.appendChild(langGroup);
+    customWrap.appendChild(keyGroup);
+    card.appendChild(customWrap);
+
+    modeSel.addEventListener("change", () => {
+      draftVersion++;
+      feedback.textContent = "";
+      syncFields();
+    });
+    syncFields();
+
+    const actRow = document.createElement("div");
+    actRow.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;";
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "mgy-ai-btn primary";
+    saveBtn.textContent = L.saveBtn;
+    const testBtn = document.createElement("button");
+    testBtn.type = "button";
+    testBtn.className = "mgy-ai-btn";
+    testBtn.textContent = STT_L.testBtn;
+
+    async function submitSTT(test) {
+      if (saveBtn.disabled) return;
+      const submittedVersion = draftVersion;
+      saveBtn.disabled = testBtn.disabled = modeSel.disabled = true;
+      if (test) testBtn.textContent = L.testing;
+      feedback.textContent = "";
+      const started = performance.now();
+      try {
+        const patch = { dictationEngineMode: modeSel.value };
+        if (modeSel.value === "openai_stt") {
+          patch.dictationBaseUrl = baseInput.value.trim();
+          patch.dictationModel = modelInput.value.trim();
+          patch.dictationLanguage = langInput.value.trim();
+          const k = keyInput.value.trim();
+          if (k || pendingClearKey) patch.dictationApiKey = k;
+        }
+        if (test) {
+          patch.testConnection = true;
+          patch.testTarget = "dictation";
+        }
+        const data = await savePrefsPatch(patch);
+        activeLbl.textContent = state.dictationDisplayName || STT_L.optBuiltin;
+        if (draftVersion === submittedVersion) {
+          pendingClearKey = false;
+          keyInput.value = "";
+          syncFields();
+        }
+        if (draftVersion !== submittedVersion) return;
+        if (test) {
+          const ms = data.testLatencyMs ?? Math.round(performance.now() - started);
+          feedback.style.color = data.testOk ? "var(--mgy-green,#22c55e)" : "var(--mgy-red,#f87171)";
+          feedback.textContent = `${data.testOk ? "✓" : "✗"} (${ms} ms) ${data.testMessage || data.error || ""}`;
+          return;
+        }
+        feedback.style.color = "var(--mgy-green,#22c55e)";
+        feedback.textContent = "✓ " + L.savedOk + (state.dictationDisplayName ? (" (" + state.dictationDisplayName + ")") : "");
+      } catch (err) {
+        if (draftVersion !== submittedVersion) return;
+        feedback.style.color = "var(--mgy-red,#f87171)";
+        feedback.textContent = "✗ " + err.message;
+      } finally {
+        saveBtn.disabled = testBtn.disabled = modeSel.disabled = false;
+        testBtn.textContent = STT_L.testBtn;
+      }
+    }
+    saveBtn.addEventListener("click", () => submitSTT(false));
+    testBtn.addEventListener("click", () => submitSTT(true));
+    actRow.appendChild(saveBtn);
+    actRow.appendChild(testBtn);
+    card.appendChild(actRow);
+    card.appendChild(feedback);
   }
 
   function renderTranslateTab(body) {

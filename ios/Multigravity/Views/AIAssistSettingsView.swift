@@ -119,6 +119,29 @@ struct AIAssistSettingsView: View {
                     }
                 }
             }
+
+            // MARK: - 4. 语音识别引擎（可选自定义 OpenAI 兼容 STT，如本地 SenseVoice / Whisper）
+            Section(
+                header: Text(String(localized: "语音识别")),
+                footer: Text(dictationEngineFooterText)
+            ) {
+                NavigationLink {
+                    VoiceDictationEngineSettingsView()
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(String(localized: "语音识别引擎"))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
+                            .layoutPriority(1)
+                        Spacer(minLength: 8)
+                        Text(manager.dictationSummaryLabel)
+                            .font(.subheadline)
+                            .foregroundColor(manager.dictationUsingCustomEngine ? .indigo : .secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
+                    }
+                }
+            }
         }
         .navigationTitle("智能辅助")
         .navigationBarTitleDisplayMode(.inline)
@@ -141,6 +164,22 @@ struct AIAssistSettingsView: View {
             return String(localized: "请点进上方配置自有 API Key 后使用智能辅助；除非您主动选择 Antigravity 内置通道，否则不会使用内置接口。")
         }
         return String(localized: "在二级页配置自有 API Key；除非主动选择 Antigravity 内置，否则不会默认启用内置通道。")
+    }
+
+    private var dictationEngineFooterText: String {
+        if settings.isDemoMode {
+            return String(localized: "演示模式下仅预览开关状态，配对网关后实时生效。")
+        }
+        if manager.dictationUsingCustomEngine {
+            let display = manager.dictationDisplayName.isEmpty
+                ? ((manager.prefs.dictationModel ?? "").isEmpty ? (manager.prefs.dictationBaseUrl ?? String(localized: "自定义 OpenAI 兼容 STT")) : (manager.prefs.dictationModel ?? ""))
+                : manager.dictationDisplayName
+            return String(localized: "当前语音听写已切换为自定义 STT（\(display)），音频仅发往所配地址，失败时直接报错不回退 Google。")
+        }
+        if manager.prefs.isCustomDictationMode {
+            return String(localized: "当前已选择自定义 STT，但尚未配置 Base URL；点进上方补全接口地址后生效。")
+        }
+        return String(localized: "默认使用 Antigravity 原生语音听写；也可切换为本地 SenseVoice / Whisper 或任意 OpenAI 兼容 STT 接口。")
     }
 }
 

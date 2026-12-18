@@ -25,6 +25,12 @@ public final class AIAssistManager {
     public internal(set) var slotProfiles: [String: AIAssistEngineProfile] = [:]
     public internal(set) var usingCustomEngine: Bool = false
     public internal(set) var translateUsingCustomEngine: Bool = false
+    public internal(set) var dictationUsingCustomEngine: Bool = false
+    public internal(set) var dictationAvailable: Bool = true
+    public internal(set) var dictationHasCustomApiKey: Bool = false
+    public internal(set) var dictationMaskedApiKey: String = ""
+    public internal(set) var dictationDisplayName: String = ""
+    public internal(set) var dictationPresets: [AIAssistEndpointPreset] = []
 
     public var isNextPromptAvailable: Bool {
         isAvailable
@@ -244,6 +250,75 @@ public final class AIAssistManager {
             return String(localized: "Antigravity 内置")
         }
         return String(localized: "未配置 API")
+    }
+
+    public func dictationOriginSlotKey(baseURL: String) -> String {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let comps = URLComponents(string: trimmed),
+              let scheme = comps.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let rawHost = comps.host?.lowercased(),
+              !rawHost.isEmpty else {
+            return ""
+        }
+        let host = rawHost.contains(":") ? "[\(rawHost)]" : rawHost
+        var portStr = ""
+        if let port = comps.port {
+            if !((scheme == "https" && port == 443) || (scheme == "http" && port == 80)) {
+                portStr = ":\(port)"
+            }
+        }
+        return "openai_stt|\(scheme)://\(host)\(portStr)"
+    }
+
+    public func savedDictationMaskedKey(baseURL: String) -> String? {
+        let slot = dictationOriginSlotKey(baseURL: baseURL)
+        guard !slot.isEmpty else { return nil }
+        if let masked = savedKeySlots[slot], !masked.isEmpty {
+            return masked
+        }
+        if dictationHasCustomApiKey && !dictationMaskedApiKey.isEmpty {
+            let activeSlot = dictationOriginSlotKey(baseURL: prefs.dictationBaseUrl ?? "")
+            if slot == activeSlot {
+                return dictationMaskedApiKey
+            }
+        }
+        return nil
+    }
+
+    public func isKeyOptionalSTTEndpoint(baseURL: String) -> Bool {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return true }
+        guard let comps = URLComponents(string: trimmed),
+              let rawHost = comps.host?.lowercased(),
+              !rawHost.isEmpty else {
+            return true
+        }
+        let h = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if h == "localhost" || h == "127.0.0.1" || h == "::1" || h == "0.0.0.0" { return true }
+        if h.hasSuffix(".local") || h.hasSuffix(".lan") || h.hasSuffix(".ts.net") { return true }
+        if h.hasPrefix("10.") || h.hasPrefix("192.168.") || h.hasPrefix("127.") { return true }
+        let parts = h.split(separator: ".").compactMap { Int($0) }
+        if parts.count == 4 {
+            if parts[0] == 172 && parts[1] >= 16 && parts[1] <= 31 { return true }
+            if parts[0] == 100 && parts[1] >= 64 && parts[1] <= 127 { return true }
+        }
+        return false
+    }
+
+    public var dictationSummaryLabel: String {
+        if dictationUsingCustomEngine {
+            let d = dictationDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !d.isEmpty { return d }
+            let m = (prefs.dictationModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !m.isEmpty { return m }
+            return String(localized: "自定义 OpenAI 兼容 STT")
+        }
+        if prefs.isCustomDictationMode {
+            return String(localized: "未配置 STT")
+        }
+        return String(localized: "Antigravity 原生")
     }
 
     public var translateEngineSummaryLabel: String {
@@ -562,6 +637,14 @@ public final class AIAssistManager {
         }
         if let dispatchedProviders = status.providers, !dispatchedProviders.isEmpty {
             self.providers = dispatchedProviders
+        }
+        self.dictationUsingCustomEngine = status.dictationUsingCustomEngine ?? false
+        self.dictationAvailable = status.dictationAvailable ?? true
+        self.dictationHasCustomApiKey = status.dictationHasCustomApiKey ?? false
+        self.dictationMaskedApiKey = status.dictationMaskedApiKey ?? ""
+        self.dictationDisplayName = status.dictationDisplayName ?? ""
+        if let presets = status.dictationPresets {
+            self.dictationPresets = presets
         }
         if let testOk = status.testOk {
             self.lastTestSucceeded = testOk

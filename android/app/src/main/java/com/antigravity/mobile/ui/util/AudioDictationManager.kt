@@ -415,12 +415,14 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         }
         finalizeJob?.cancel()
         finalizeJob = scope.launch {
-            delay(1600L)
+            // Allow up to 12s after `end` for custom OpenAI-compatible STT endpoints (e.g., local SenseVoice / Whisper) to flush the final transcript.
+            // Native dictation still closes immediately upon receiving `complete` or `error`.
+            delay(12_000L)
             forceCleanup(flushInterim = true, expectedGen = gen)
         }
     }
 
-    suspend fun stopAndFlush(timeoutMs: Long = 1600L): String {
+    suspend fun stopAndFlush(timeoutMs: Long = 12_000L): String {
         if (!_isDictating.value && !_isFinalizing.value && webSocket == null) {
             return currentMergedText
         }

@@ -66,6 +66,12 @@ type AIAssistPrefs struct {
 	TranslateCustomBaseURL string `json:"translateCustomBaseUrl,omitempty"` // Optional custom endpoint URL for Smart Translation
 	TranslateCustomModel   string `json:"translateCustomModel,omitempty"`   // Optional custom model ID for Smart Translation
 
+	// Voice Dictation (STT) engine (defaults to "" / "builtin" = Antigravity native StreamAudioTranscription).
+	DictationEngineMode string `json:"dictationEngineMode,omitempty"` // ""/"builtin" or "openai_stt"
+	DictationBaseURL    string `json:"dictationBaseUrl,omitempty"`    // Optional OpenAI-compatible /v1 or /v1/audio/transcriptions URL
+	DictationModel      string `json:"dictationModel,omitempty"`      // Optional STT model ID (e.g. FunAudioLLM/SenseVoiceSmall, whisper-1)
+	DictationLanguage   string `json:"dictationLanguage,omitempty"`   // Optional ISO-639-1 language code (e.g. zh, en, ja); empty = auto
+
 	// Deprecated v1 fields kept empty after v2 migration for wire compatibility with older clients.
 	NextPromptEngineMode    string `json:"nextPromptEngineMode,omitempty"`
 	NextPromptCustomBaseURL string `json:"nextPromptCustomBaseUrl,omitempty"`
@@ -99,6 +105,12 @@ type AIAssistPrefsPatch struct {
 	TranslateCustomBaseURL *string `json:"translateCustomBaseUrl,omitempty"`
 	TranslateCustomModel   *string `json:"translateCustomModel,omitempty"`
 	TranslateCustomAPIKey  *string `json:"translateCustomApiKey,omitempty"`
+
+	DictationEngineMode *string `json:"dictationEngineMode,omitempty"`
+	DictationBaseURL    *string `json:"dictationBaseUrl,omitempty"`
+	DictationModel      *string `json:"dictationModel,omitempty"`
+	DictationLanguage   *string `json:"dictationLanguage,omitempty"`
+	DictationAPIKey     *string `json:"dictationApiKey,omitempty"` // "" clears key for STT origin slot; non-empty saves; nil preserves
 
 	// Deprecated v1 fields tolerated on load/migration so legacy configs and older clients never fail decoding.
 	NextPromptEngineMode    *string `json:"nextPromptEngineMode,omitempty"`
@@ -177,6 +189,13 @@ type AIAssistStatusResponse struct {
 	NextPromptHasCustomAPIKey   bool   `json:"nextPromptHasCustomApiKey"`
 	NextPromptMaskedAPIKey      string `json:"nextPromptMaskedApiKey,omitempty"`
 	NextPromptUsingCustomEngine bool   `json:"nextPromptUsingCustomEngine"`
+
+	DictationUsingCustomEngine bool                     `json:"dictationUsingCustomEngine"`
+	DictationAvailable         bool                     `json:"dictationAvailable"`
+	DictationHasCustomAPIKey   bool                     `json:"dictationHasCustomApiKey"`
+	DictationMaskedAPIKey      string                   `json:"dictationMaskedApiKey,omitempty"`
+	DictationDisplayName       string                   `json:"dictationDisplayName,omitempty"`
+	DictationPresets           []AIAssistEndpointPreset `json:"dictationPresets,omitempty"`
 
 	TestOK        *bool  `json:"testOk,omitempty"`
 	TestMessage   string `json:"testMessage,omitempty"`
@@ -301,7 +320,13 @@ func defaultBaseURLForAIAssistMode(mode string) string {
 // so changing providers or pointing customBaseUrl at another host can NEVER reuse or exfiltrate a key.
 func normalizeAIAssistOriginKey(mode, baseURL string) string {
 	var m, raw string
-	if tr := normalizeTranslateEngineMode(mode); isMachineMode(tr) {
+	if strings.EqualFold(strings.TrimSpace(mode), DictationEngineOpenAISTT) {
+		m = DictationEngineOpenAISTT
+		raw = strings.TrimSpace(baseURL)
+		if raw == "" {
+			return ""
+		}
+	} else if tr := normalizeTranslateEngineMode(mode); isMachineMode(tr) {
 		if isFreeMachine(tr) {
 			return ""
 		}
@@ -365,6 +390,11 @@ func defaultAIAssistPrefs() AIAssistPrefs {
 	if rawEnvMode != "" {
 		mode = normalizeAIAssistEngineMode(rawEnvMode)
 	}
+	envSTTBase, envSTTModel, envSTTLang, _ := defaultEnvSTTConfig()
+	dictMode := ""
+	if envSTTBase != "" {
+		dictMode = DictationEngineOpenAISTT
+	}
 	return AIAssistPrefs{
 		TitleTranslateEnabled:        titleEnabled,
 		TitleTranslateEnabledAt:      enabledAt,
@@ -379,6 +409,10 @@ func defaultAIAssistPrefs() AIAssistPrefs {
 		EngineMode:                   mode,
 		CustomBaseURL:                strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_BASE_URL")),
 		CustomModel:                  strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_MODEL")),
+		DictationEngineMode:          dictMode,
+		DictationBaseURL:             envSTTBase,
+		DictationModel:               envSTTModel,
+		DictationLanguage:            envSTTLang,
 	}
 }
 
@@ -1065,6 +1099,53 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 			}
 		}
 	}
+
+	dictationPatchTouched := patch.DictationEngineMode != nil ||
+		patch.DictationBaseURL != nil ||
+		patch.DictationModel != nil ||
+		patch.DictationLanguage != nil ||
+		patch.DictationAPIKey != nil
+	if dictationPatchTouched {
+		if patch.DictationEngineMode != nil {
+			dst.DictationEngineMode = normalizeDictationEngineMode(*patch.DictationEngineMode)
+		}
+		if patch.DictationBaseURL != nil {
+			u := strings.TrimSpace(*patch.DictationBaseURL)
+			if len(u) <= 512 {
+				dst.DictationBaseURL = u
+			}
+		}
+		if patch.DictationModel != nil {
+			m := strings.TrimSpace(*patch.DictationModel)
+			if len(m) <= 128 {
+				dst.DictationModel = m
+			}
+		}
+		if patch.DictationLanguage != nil {
+			l := strings.TrimSpace(*patch.DictationLanguage)
+			if len(l) <= 24 {
+				dst.DictationLanguage = l
+			}
+		}
+		if patch.DictationAPIKey != nil && keys != nil {
+			k := strings.TrimSpace(*patch.DictationAPIKey)
+			slot := normalizeAIAssistOriginKey(DictationEngineOpenAISTT, dst.DictationBaseURL)
+			if slot != "" {
+				if k == "" {
+					delete(keys, slot)
+				} else if len(k) <= 2048 {
+					keys[slot] = k
+				}
+			}
+		}
+		if profiles != nil && normalizeDictationEngineMode(dst.DictationEngineMode) == DictationEngineOpenAISTT {
+			if slot := normalizeAIAssistOriginKey(DictationEngineOpenAISTT, dst.DictationBaseURL); slot != "" {
+				if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: dst.DictationBaseURL, Model: dst.DictationModel}); ok {
+					profiles.slot[slot] = clean
+				}
+			}
+		}
+	}
 }
 
 func (s *aiAssistPrefsStore) Get() AIAssistPrefs {
@@ -1314,6 +1395,24 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 		providerProfiles,
 		translateProviderProfiles,
 	)
+	dictCfg := p.activeCustomDictationConfig()
+	dictPresets := defaultDictationPresets()
+	for i := range dictPresets {
+		slot := normalizeAIAssistOriginKey(DictationEngineOpenAISTT, dictPresets[i].BaseURL)
+		if saved, ok := slotProfiles[slot]; ok {
+			if strings.TrimSpace(saved.BaseURL) != "" {
+				dictPresets[i].BaseURL = strings.TrimSpace(saved.BaseURL)
+			}
+			if strings.TrimSpace(saved.Model) != "" {
+				dictPresets[i].DefaultModel = strings.TrimSpace(saved.Model)
+			}
+		}
+	}
+	dictDisplayName := dictCfg.DisplayName
+	if !dictCfg.Configured {
+		dictDisplayName = i18n.T20For(uiLang, "Antigravity 原生", "Antigravity 原生", "Antigravity Native", "Antigravity ネイティブ", "Antigravity Yerel", "Antigravity gốc", "Antigravity 기본", "Antigravity Nativo", "Встроенный Antigravity", "Antigravity nativo", "Antigravity nativ", "Antigravity natif", "Antigravity Bawaan", "Antigravity ในตัว", "Antigravity nativo", "Natywny Antigravity", "Antigravity الأصلي", "Вбудований Antigravity", "Antigravity מקורי", "Antigravity Asli")
+	}
+	dictAvailable := !dictCfg.Configured || dictCfg.Ready
 	return AIAssistStatusResponse{
 		EngineSchemaVersion:         CurrentAIAssistEngineSchemaVersion,
 		Prefs:                       prefs,
@@ -1344,6 +1443,12 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 		NextPromptHasCustomAPIKey:   hasMainKey,
 		NextPromptMaskedAPIKey:      maskedMainKey,
 		NextPromptUsingCustomEngine: customActive,
+		DictationUsingCustomEngine:  dictCfg.Configured,
+		DictationAvailable:          dictAvailable,
+		DictationHasCustomAPIKey:    strings.TrimSpace(dictCfg.APIKey) != "",
+		DictationMaskedAPIKey:       maskSecretAPIKey(dictCfg.APIKey),
+		DictationDisplayName:        dictDisplayName,
+		DictationPresets:            dictPresets,
 	}
 }
 
@@ -1368,19 +1473,22 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		// Reject oversized fields explicitly instead of silently dropping them.
 		if (patch.CustomBaseURL != nil && len(strings.TrimSpace(*patch.CustomBaseURL)) > 512) ||
 			(patch.TranslateCustomBaseURL != nil && len(strings.TrimSpace(*patch.TranslateCustomBaseURL)) > 512) ||
-			(patch.NextPromptCustomBaseURL != nil && len(strings.TrimSpace(*patch.NextPromptCustomBaseURL)) > 512) {
+			(patch.NextPromptCustomBaseURL != nil && len(strings.TrimSpace(*patch.NextPromptCustomBaseURL)) > 512) ||
+			(patch.DictationBaseURL != nil && len(strings.TrimSpace(*patch.DictationBaseURL)) > 512) {
 			writeJSONError(w, i18n.T20For(uiLang, "Base URL 长度不能超过 512 字符", "Base URL 長度不可超過 512 字元", "Base URL must not exceed 512 characters", "Base URL は 512 文字以内で入力してください", "Base URL 512 karakteri aşamaz", "Base URL không được vượt quá 512 ký tự", "Base URL은 512자를 초과할 수 없습니다", "A Base URL não pode exceder 512 caracteres", "Длина Base URL не может превышать 512 символов", "La URL base no puede superar los 512 caracteres", "Die Base-URL darf 512 Zeichen nicht überschreiten", "L'URL de base ne doit pas dépasser 512 caractères", "Base URL tidak boleh melebihi 512 karakter", "Base URL ต้องมีความยาวไม่เกิน 512 ตัวอักษร", "L'URL di base non può superare 512 caratteri", "Base URL nie może przekraczać 512 znaków", "يجب ألا يتجاوز طول Base URL 512 حرفاً", "Довжина Base URL не може перевищувати 512 символів", "אורך ה-Base URL לא יכול לעלות על 512 תווים", "Base URL tidak boleh melebihi 512 aksara"), http.StatusBadRequest)
 			return
 		}
 		if (patch.CustomModel != nil && len(strings.TrimSpace(*patch.CustomModel)) > 128) ||
 			(patch.TranslateCustomModel != nil && len(strings.TrimSpace(*patch.TranslateCustomModel)) > 128) ||
-			(patch.NextPromptCustomModel != nil && len(strings.TrimSpace(*patch.NextPromptCustomModel)) > 128) {
+			(patch.NextPromptCustomModel != nil && len(strings.TrimSpace(*patch.NextPromptCustomModel)) > 128) ||
+			(patch.DictationModel != nil && len(strings.TrimSpace(*patch.DictationModel)) > 128) {
 			writeJSONError(w, i18n.T20For(uiLang, "模型 ID 长度不能超过 128 字符", "模型 ID 長度不可超過 128 字元", "Model ID must not exceed 128 characters", "モデル ID は 128 文字以内で入力してください", "Model ID 128 karakteri aşamaz", "ID mô hình không được vượt quá 128 ký tự", "모델 ID는 128자를 초과할 수 없습니다", "O ID do modelo não pode exceder 128 caracteres", "Длина ID модели не может превышать 128 символов", "El ID del modelo no puede superar los 128 caracteres", "Die Modell-ID darf 128 Zeichen nicht überschreiten", "L'ID du modèle ne doit pas dépasser 128 caractères", "ID model tidak boleh melebihi 128 karakter", "รหัสโมเดลต้องมีความยาวไม่เกิน 128 ตัวอักษร", "L'ID del modello non può superare 128 caratteri", "ID modelu nie może przekraczać 128 znaków", "يجب ألا يتجاوز طول معرّف النموذج 128 حرفاً", "Довжина ID моделі не може перевищувати 128 символів", "אורך מזהה המודל לא יכול לעלות על 128 תווים", "ID model tidak boleh melebihi 128 aksara"), http.StatusBadRequest)
 			return
 		}
 		if (patch.CustomAPIKey != nil && len(strings.TrimSpace(*patch.CustomAPIKey)) > 2048) ||
 			(patch.TranslateCustomAPIKey != nil && len(strings.TrimSpace(*patch.TranslateCustomAPIKey)) > 2048) ||
-			(patch.NextPromptCustomAPIKey != nil && len(strings.TrimSpace(*patch.NextPromptCustomAPIKey)) > 2048) {
+			(patch.NextPromptCustomAPIKey != nil && len(strings.TrimSpace(*patch.NextPromptCustomAPIKey)) > 2048) ||
+			(patch.DictationAPIKey != nil && len(strings.TrimSpace(*patch.DictationAPIKey)) > 2048) {
 			writeJSONError(w, i18n.T20For(uiLang, "API Key 长度不能超过 2048 字符", "API Key 長度不可超過 2048 字元", "API Key must not exceed 2048 characters", "API Key は 2048 文字以内で入力してください", "API Key 2048 karakteri aşamaz", "API Key không được vượt quá 2048 ký tự", "API 키는 2048자를 초과할 수 없습니다", "A chave de API não pode exceder 2048 caracteres", "Длина API-ключа не может превышать 2048 символов", "La clave de API no puede superar los 2048 caracteres", "Der API-Schlüssel darf 2048 Zeichen nicht überschreiten", "La clé API ne doit pas dépasser 2048 caractères", "API Key tidak boleh melebihi 2048 karakter", "API Key ต้องมีความยาวไม่เกิน 2048 ตัวอักษร", "La chiave API non può superare 2048 caratteri", "Klucz API nie może przekraczać 2048 znaków", "يجب ألا يتجاوز طول API Key 2048 حرفاً", "Довжина API Key не може перевищувати 2048 символів", "אורך מפתח ה-API לא יכול לעלות על 2048 תווים", "Kunci API tidak boleh melebihi 2048 aksara"), http.StatusBadRequest)
 			return
 		}
@@ -1449,6 +1557,21 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		targetDictMode := normalizeDictationEngineMode(prev.DictationEngineMode)
+		if patch.DictationEngineMode != nil {
+			targetDictMode = normalizeDictationEngineMode(*patch.DictationEngineMode)
+		}
+		targetDictBaseURL := strings.TrimSpace(prev.DictationBaseURL)
+		if patch.DictationBaseURL != nil {
+			targetDictBaseURL = strings.TrimSpace(*patch.DictationBaseURL)
+		}
+		if targetDictMode == DictationEngineOpenAISTT && targetDictBaseURL != "" {
+			if err := p.validateAIAssistBaseURL(targetDictBaseURL, r.Host, uiLang); err != nil {
+				writeJSONError(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+
 		updated, err := p.aiAssistPrefs.UpdateGuarded(patch, legacyTranslateWrite)
 		if err != nil {
 			if errors.Is(err, errLegacyMachineConflict) {
@@ -1506,25 +1629,40 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		if patch.TestConnection != nil && *patch.TestConnection {
 			tCtx, cancel := context.WithTimeout(r.Context(), 16*time.Second)
 			start := time.Now()
-			isTranslateTest := patch.TestTarget != nil && strings.EqualFold(strings.TrimSpace(*patch.TestTarget), "translate")
+			testTarget := ""
+			if patch.TestTarget != nil {
+				testTarget = strings.ToLower(strings.TrimSpace(*patch.TestTarget))
+			}
+			isTranslateTest := testTarget == "translate"
+			isDictationTest := testTarget == "dictation" || testTarget == "stt"
 			var (
-				reply     string
-				usedModel AIAssistModelInfo
-				testErr   error
+				reply       string
+				usedName    string
+				testErr     error
+				redactKey   = updatedKey
 			)
-			redactKey := updatedKey
-			if isTranslateTest {
+			if isDictationTest {
+				dictCfg := p.activeCustomDictationConfig()
+				if dictCfg.APIKey != "" {
+					redactKey = dictCfg.APIKey
+				}
+				reply, usedName, testErr = p.TestDictationConnectionForLang(tCtx, r.Host, uiLang)
+			} else if isTranslateTest {
+				var usedModel AIAssistModelInfo
 				if _, trSecret, _, _, _, _ := p.activeCustomTranslationConfig(); trSecret != "" {
 					redactKey = trSecret
 				}
 				reply, usedModel, testErr = p.TestTranslationConnectionForLang(tCtx, r.Host, uiLang)
+				usedName = usedModel.Name
 			} else {
+				var usedModel AIAssistModelInfo
 				reply, usedModel, testErr = p.TestAIAssistConnectionForLang(tCtx, r.Host, uiLang)
+				usedName = usedModel.Name
 			}
 			elapsedMs := time.Since(start).Milliseconds()
 			cancel()
 			ok := testErr == nil
-			if isTranslateTest || normalizeTranslateEngineMode(updated.TranslateEngineMode) == "" {
+			if !isDictationTest && (isTranslateTest || normalizeTranslateEngineMode(updated.TranslateEngineMode) == "") {
 				translationTestPassed = ok
 			}
 			status.TestOK = &ok
@@ -1536,7 +1674,7 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 				if len([]rune(preview)) > 48 {
 					preview = string([]rune(preview)[:48]) + "..."
 				}
-				status.TestMessage = usedModel.Name + " · " + preview
+				status.TestMessage = usedName + " · " + preview
 			}
 		}
 

@@ -723,6 +723,71 @@
     return p4AI("未配置 API", "未設定 API", "API Not Configured", "API 未設定", "API Yapılandırılmadı", "Chưa cấu hình API", "API 미설정", "API não configurada", "API не настроен", "API sin configurar", "API nicht konfiguriert", "API non configurée", "API belum diatur", "ยังไม่ตั้งค่า API", "API non configurata", "API nieskonfigurowane", "API غير مهيأ", "API не налаштовано", "API לא הוגדר", "API Belum Dikonfigurasi");
   }
 
+  function originSlotKeyDictationWeb(baseUrl) {
+    const raw = String(baseUrl || "").trim();
+    if (!raw) return "";
+    try {
+      const u = new URL(raw);
+      const scheme = u.protocol.replace(":", "").toLowerCase();
+      if (scheme !== "http" && scheme !== "https") return "";
+      const rawHost = (u.hostname || "").toLowerCase().trim();
+      if (!rawHost) return "";
+      const host = rawHost.includes(":") && !rawHost.startsWith("[") ? `[${rawHost}]` : rawHost;
+      const port = u.port || "";
+      const includePort = Boolean(port) && !((scheme === "https" && port === "443") || (scheme === "http" && port === "80"));
+      const origin = includePort ? `${scheme}://${host}:${port}` : `${scheme}://${host}`;
+      return `openai_stt|${origin}`;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function getSavedDictationMaskedKeyWeb(baseUrl) {
+    const slot = originSlotKeyDictationWeb(baseUrl);
+    const slots = aiAssistState.savedKeySlots || {};
+    if (slot && typeof slots[slot] === "string" && slots[slot].trim()) {
+      return slots[slot].trim();
+    }
+    if (aiAssistState.dictationHasCustomApiKey) {
+      const activeSlot = originSlotKeyDictationWeb(aiAssistState.prefs.dictationBaseUrl);
+      if (slot && slot === activeSlot) {
+        return aiAssistState.dictationMaskedApiKey || "••••••••";
+      }
+    }
+    return "";
+  }
+
+  function isKeyOptionalSTTEndpointWeb(baseUrl) {
+    const raw = String(baseUrl || "").trim();
+    if (!raw) return true;
+    try {
+      const u = new URL(raw);
+      const h = (u.hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+      if (!h) return true;
+      if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "0.0.0.0") return true;
+      if (h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".ts.net")) return true;
+      if (h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("127.")) return true;
+      const m172 = h.match(/^172\.(\d+)\./);
+      if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+      const m100 = h.match(/^100\.(\d+)\./);
+      if (m100 && Number(m100[1]) >= 64 && Number(m100[1]) <= 127) return true;
+      return false;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function getDictationSummaryLabelWeb() {
+    const mode = String(aiAssistState.prefs.dictationEngineMode || "").trim().toLowerCase();
+    if (aiAssistState.dictationUsingCustomEngine) {
+      return aiAssistState.dictationDisplayName || String(aiAssistState.prefs.dictationModel || "").trim() || t("自定义 OpenAI 兼容 STT");
+    }
+    if (mode === "openai_stt") {
+      return t("未配置 STT");
+    }
+    return t("Antigravity 原生");
+  }
+
   function applyAIAssistStatusResponse(data) {
     if (!data || typeof data !== "object") return;
     if (data.prefs && typeof data.prefs === "object") {
@@ -745,6 +810,18 @@
         translateCustomModel: typeof data.prefs.translateCustomModel === "string"
           ? data.prefs.translateCustomModel
           : "",
+        dictationEngineMode: typeof data.prefs.dictationEngineMode === "string"
+          ? data.prefs.dictationEngineMode
+          : "",
+        dictationBaseUrl: typeof data.prefs.dictationBaseUrl === "string"
+          ? data.prefs.dictationBaseUrl
+          : "",
+        dictationModel: typeof data.prefs.dictationModel === "string"
+          ? data.prefs.dictationModel
+          : "",
+        dictationLanguage: typeof data.prefs.dictationLanguage === "string"
+          ? data.prefs.dictationLanguage
+          : "",
       };
     }
     aiAssistState.engineSchemaVersion = Number(data.engineSchemaVersion) || 1;
@@ -765,6 +842,14 @@
     aiAssistState.translateHasCustomApiKey = hasV2Tr ? Boolean(data.translateHasCustomApiKey) : aiAssistState.hasCustomApiKey;
     aiAssistState.translateMaskedApiKey = hasV2Tr ? (typeof data.translateMaskedApiKey === "string" ? data.translateMaskedApiKey : "") : aiAssistState.maskedApiKey;
     aiAssistState.translateModelName = hasV2Tr ? (typeof data.translateModelName === "string" ? data.translateModelName : (typeof data.translateModelId === "string" ? data.translateModelId : "")) : aiAssistState.modelName;
+    aiAssistState.dictationUsingCustomEngine = Boolean(data.dictationUsingCustomEngine);
+    aiAssistState.dictationAvailable = data.dictationAvailable !== false;
+    aiAssistState.dictationHasCustomApiKey = Boolean(data.dictationHasCustomApiKey);
+    aiAssistState.dictationMaskedApiKey = typeof data.dictationMaskedApiKey === "string" ? data.dictationMaskedApiKey : "";
+    aiAssistState.dictationDisplayName = typeof data.dictationDisplayName === "string" ? data.dictationDisplayName : "";
+    if (Array.isArray(data.dictationPresets)) {
+      aiAssistState.dictationPresets = data.dictationPresets;
+    }
     if (Array.isArray(data.providers) && data.providers.length > 0) {
       aiAssistState.providers = data.providers.map(normalizeProviderWeb);
     }
@@ -778,6 +863,13 @@
         aiAssistState.engineDraft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
         aiAssistState.engineDraft.model = aiAssistState.prefs.customModel || "";
       }
+    }
+    if (!aiAssistState.dictationDraft.dirty && !aiAssistState.dictationDraft.busy) {
+      const dm = String(aiAssistState.prefs.dictationEngineMode || "").trim().toLowerCase();
+      aiAssistState.dictationDraft.mode = dm === "openai_stt" ? "openai_stt" : "builtin";
+      aiAssistState.dictationDraft.baseUrl = aiAssistState.prefs.dictationBaseUrl || "";
+      aiAssistState.dictationDraft.model = aiAssistState.prefs.dictationModel || "";
+      aiAssistState.dictationDraft.language = aiAssistState.prefs.dictationLanguage || "";
     }
   }
 
@@ -1548,6 +1640,25 @@
       }
     }
 
+    const sttNameEl = document.getElementById("settings-ai-stt-name");
+    if (sttNameEl) {
+      sttNameEl.textContent = getDictationSummaryLabelWeb();
+      sttNameEl.classList.toggle("is-custom-engine", Boolean(aiAssistState.dictationUsingCustomEngine));
+    }
+    const sttFooter = document.getElementById("settings-ai-stt-footer");
+    if (sttFooter) {
+      const dm = String(p.dictationEngineMode || "").trim().toLowerCase();
+      if (aiAssistState.dictationUsingCustomEngine) {
+        const display = aiAssistState.dictationDisplayName || p.dictationModel || p.dictationBaseUrl || t("自定义 OpenAI 兼容 STT");
+        sttFooter.textContent = t("当前语音听写已切换为自定义 STT（%@），音频仅发往所配地址，失败时直接报错不回退 Google。").replace("%@", display);
+      } else if (dm === "openai_stt") {
+        sttFooter.textContent = t("当前已选择自定义 STT，但尚未配置 Base URL；点进上方补全接口地址后生效。");
+      } else {
+        sttFooter.textContent = t("默认使用 Antigravity 原生语音听写；也可切换为本地 SenseVoice / Whisper 或任意 OpenAI 兼容 STT 接口。");
+      }
+    }
+
     renderAIAssistEngineSubpage();
+    renderDictationEngineSubpage();
   }
 

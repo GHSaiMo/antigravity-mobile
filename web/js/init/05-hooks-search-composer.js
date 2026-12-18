@@ -583,6 +583,93 @@
     submitEnginePatchWeb(buildEngineSavePatchWeb(true), true);
   });
 
+  // --- Voice Dictation Custom STT Subpage Event Wiring ---
+  function buildDictationSavePatchWeb(withTest) {
+    const draft = aiAssistState.dictationDraft;
+    const isCustom = draft.mode === "openai_stt";
+    const patch = {
+      dictationEngineMode: isCustom ? "openai_stt" : "builtin",
+    };
+    if (isCustom) {
+      patch.dictationBaseUrl = String(draft.baseUrl || "").trim();
+      patch.dictationModel = String(draft.model || "").trim();
+      patch.dictationLanguage = String(draft.language || "").trim();
+      const k = String(draft.apiKey || "").trim();
+      if (k) patch.dictationApiKey = k;
+    }
+    if (withTest) {
+      patch.testConnection = true;
+      patch.testTarget = "dictation";
+    }
+    return patch;
+  }
+
+  document.getElementById("settings-ai-stt-mode")?.addEventListener("change", (e) => {
+    const newMode = String(e.target.value || "builtin").trim().toLowerCase() === "openai_stt" ? "openai_stt" : "builtin";
+    if (newMode === aiAssistState.dictationDraft.mode) return;
+    editDictationDraftWeb();
+    aiAssistState.dictationDraft.mode = newMode;
+    aiAssistState.dictationDraft.apiKey = "";
+    aiAssistState.dictationDraft.showKey = false;
+    if (newMode === "openai_stt" && !String(aiAssistState.dictationDraft.baseUrl || "").trim()) {
+      aiAssistState.dictationDraft.baseUrl = aiAssistState.prefs.dictationBaseUrl || "";
+      aiAssistState.dictationDraft.model = aiAssistState.prefs.dictationModel || "";
+      aiAssistState.dictationDraft.language = aiAssistState.prefs.dictationLanguage || "";
+    }
+    const keyInput = document.getElementById("settings-ai-stt-api-key");
+    if (keyInput) keyInput.value = "";
+    renderDictationEngineSubpage();
+  });
+
+  document.getElementById("btn-ai-stt-switch-builtin")?.addEventListener("click", () => {
+    submitDictationPatchWeb({ dictationEngineMode: "builtin" }, false);
+  });
+
+  document.getElementById("settings-ai-stt-base-url")?.addEventListener("input", (e) => {
+    editDictationDraftWeb();
+    aiAssistState.dictationDraft.baseUrl = e.target.value || "";
+    renderDictationEngineSubpage();
+  });
+
+  document.getElementById("settings-ai-stt-model-input")?.addEventListener("input", (e) => {
+    editDictationDraftWeb();
+    aiAssistState.dictationDraft.model = e.target.value || "";
+    renderDictationEngineSubpage();
+  });
+
+  document.getElementById("settings-ai-stt-lang-input")?.addEventListener("input", (e) => {
+    editDictationDraftWeb();
+    aiAssistState.dictationDraft.language = e.target.value || "";
+    renderDictationEngineSubpage();
+  });
+
+  document.getElementById("settings-ai-stt-api-key")?.addEventListener("input", (e) => {
+    editDictationDraftWeb();
+    aiAssistState.dictationDraft.apiKey = e.target.value || "";
+    renderDictationEngineSubpage();
+  });
+
+  document.getElementById("btn-ai-stt-key-toggle")?.addEventListener("click", () => {
+    aiAssistState.dictationDraft.showKey = !aiAssistState.dictationDraft.showKey;
+    renderDictationEngineSubpage();
+  });
+
+  document.getElementById("btn-ai-stt-key-clear")?.addEventListener("click", () => {
+    const draft = aiAssistState.dictationDraft;
+    if (!getSavedDictationMaskedKeyWeb(draft.baseUrl)) return;
+    const patch = buildDictationSavePatchWeb(false);
+    patch.dictationApiKey = "";
+    submitDictationPatchWeb(patch, false);
+  });
+
+  document.getElementById("btn-ai-stt-save")?.addEventListener("click", () => {
+    submitDictationPatchWeb(buildDictationSavePatchWeb(false), false);
+  });
+
+  document.getElementById("btn-ai-stt-save-test")?.addEventListener("click", () => {
+    submitDictationPatchWeb(buildDictationSavePatchWeb(true), true);
+  });
+
   document.getElementById("btn-ai-remote-models-refresh")?.addEventListener("click", () => {
     fetchRemoteModelsWeb(false);
   });

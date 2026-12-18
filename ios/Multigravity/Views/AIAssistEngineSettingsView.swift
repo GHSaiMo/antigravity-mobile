@@ -891,3 +891,417 @@ struct AIAssistRemoteModelPickerSheet: View {
     }
 }
 
+// MARK: - 二级子页：语音识别引擎（可选自定义 OpenAI 兼容 STT）
+
+struct VoiceDictationEngineSettingsView: View {
+    @State private var manager = AIAssistManager.shared
+    @State private var settings = AppSettings.shared
+
+    @State private var selectedMode: String = "builtin" // "builtin" | "openai_stt"
+    @State private var draftBaseURL: String = ""
+    @State private var draftModel: String = ""
+    @State private var draftLanguage: String = ""
+    @State private var draftApiKey: String = ""
+    @State private var revealApiKey: Bool = false
+
+    private var isCustomMode: Bool {
+        selectedMode == "openai_stt"
+    }
+
+    private var savedMaskedKey: String? {
+        manager.savedDictationMaskedKey(baseURL: draftBaseURL)
+    }
+
+    private var keyOptional: Bool {
+        manager.isKeyOptionalSTTEndpoint(baseURL: draftBaseURL)
+    }
+
+    private var selectedModeTitle: String {
+        isCustomMode
+            ? String(localized: "自定义 OpenAI 兼容 STT")
+            : String(localized: "Antigravity 原生（默认）")
+    }
+
+    private var apiKeyPlaceholder: String {
+        if savedMaskedKey != nil {
+            return String(localized: "已保存在本机网关，留空仅在同域名复用")
+        }
+        return keyOptional ? String(localized: "选填") : "sk-..."
+    }
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text(String(localized: "识别通道")),
+                footer: Text(channelFooterText)
+            ) {
+                HStack(spacing: 8) {
+                    Text(String(localized: "服务商"))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    Menu {
+                        Button {
+                            selectMode("builtin")
+                        } label: {
+                            let label = String(localized: "Antigravity 原生（默认）")
+                            if !isCustomMode {
+                                Label(label, systemImage: "checkmark")
+                            } else {
+                                Text(label)
+                            }
+                        }
+                        Button {
+                            selectMode("openai_stt")
+                        } label: {
+                            let label = String(localized: "自定义 OpenAI 兼容 STT")
+                            if isCustomMode {
+                                Label(label, systemImage: "checkmark")
+                            } else {
+                                Text(label)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(selectedModeTitle)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(.secondary.opacity(0.75))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .disabled(settings.isDemoMode)
+                }
+
+                HStack(spacing: 8) {
+                    Text(String(localized: "当前生效通道"))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.84)
+                    Spacer(minLength: 8)
+                    Text(manager.dictationSummaryLabel)
+                        .font(.subheadline)
+                        .foregroundColor(manager.dictationUsingCustomEngine ? .indigo : .secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.84)
+                }
+
+                if !isCustomMode {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 13))
+                            .foregroundColor(.indigo)
+                            .padding(.top, 2)
+                        Text(String(localized: "说明：Antigravity 原生语音听写通过本地上游语音通道实时转写，无需额外配置。若希望离线本地识别（如 SenseVoice / Whisper.cpp）或使用自有 STT 服务，可切换为自定义 OpenAI 兼容 STT。"))
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.indigo.opacity(0.08))
+                    )
+                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                }
+
+                if !isCustomMode && manager.prefs.isCustomDictationMode {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task {
+                            await manager.updateDictationEngine(
+                                mode: "builtin",
+                                baseURL: "",
+                                model: "",
+                                language: "",
+                                newApiKey: nil,
+                                testConnection: false
+                            )
+                        }
+                    } label: {
+                        Text(String(localized: "切换为 Antigravity 原生"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.indigo)
+                    .disabled(settings.isDemoMode || manager.isTestingConnection)
+                }
+            }
+
+            if isCustomMode {
+                if !manager.dictationPresets.isEmpty {
+                    Section(header: Text(String(localized: "网关下发的服务商预设"))) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(manager.dictationPresets) { preset in
+                                    let isSelected = draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                        == preset.baseUrl.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        draftBaseURL = preset.baseUrl
+                                        draftModel = preset.defaultModel
+                                        draftApiKey = ""
+                                        manager.clearTestFeedback()
+                                    } label: {
+                                        Text(preset.label)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(isSelected ? .white : .indigo)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(
+                                                Capsule()
+                                                    .fill(isSelected ? Color.indigo : Color.indigo.opacity(0.12))
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                }
+
+                Section(
+                    header: Text(String(localized: "接口配置")),
+                    footer: Text(String(localized: "自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。"))
+                ) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Base URL")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        TextField("http://127.0.0.1:8000/v1", text: $draftBaseURL)
+                            .font(.system(size: 13.5, design: .monospaced))
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onChange(of: draftBaseURL) { _, _ in
+                                manager.clearTestFeedback()
+                            }
+                    }
+                    .padding(.vertical, 2)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(String(localized: "模型 ID（可选）"))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        TextField(String(localized: "单模型服务可留空"), text: $draftModel)
+                            .font(.system(size: 13.5, design: .monospaced))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onChange(of: draftModel) { _, _ in
+                                manager.clearTestFeedback()
+                            }
+                    }
+                    .padding(.vertical, 2)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(String(localized: "语言提示（可选）"))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        TextField(String(localized: "留空自动检测，如 zh / en / ja"), text: $draftLanguage)
+                            .font(.system(size: 13.5, design: .monospaced))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onChange(of: draftLanguage) { _, _ in
+                                manager.clearTestFeedback()
+                            }
+                    }
+                    .padding(.vertical, 2)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Text(String(localized: "API Key（可选）"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .fixedSize()
+                            Spacer(minLength: 6)
+                            if let masked = savedMaskedKey, draftApiKey.isEmpty {
+                                HStack(spacing: 6) {
+                                    Text(String(localized: "已保存 \(masked)"))
+                                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                        .foregroundColor(.green)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Button(String(localized: "清除")) {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        Task {
+                                            await manager.updateDictationEngine(
+                                                mode: "openai_stt",
+                                                baseURL: draftBaseURL,
+                                                model: draftModel,
+                                                language: draftLanguage,
+                                                newApiKey: "",
+                                                testConnection: false
+                                            )
+                                        }
+                                    }
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.red)
+                                    .fixedSize()
+                                    .buttonStyle(.plain)
+                                }
+                            } else if draftApiKey.isEmpty {
+                                Text(keyOptional ? String(localized: "选填") : String(localized: "本域未保存"))
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            Group {
+                                if revealApiKey {
+                                    TextField(apiKeyPlaceholder, text: $draftApiKey)
+                                } else {
+                                    SecureField(apiKeyPlaceholder, text: $draftApiKey)
+                                }
+                            }
+                            .font(.system(size: 14, design: .monospaced))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onChange(of: draftApiKey) { _, _ in
+                                manager.clearTestFeedback()
+                            }
+
+                            if !draftApiKey.isEmpty {
+                                Button {
+                                    draftApiKey = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundColor(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            Button {
+                                revealApiKey.toggle()
+                            } label: {
+                                Image(systemName: revealApiKey ? "eye.slash" : "eye")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+
+                    HStack(spacing: 12) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            saveConfig(testAfterSave: false)
+                        } label: {
+                            Text(String(localized: "仅保存"))
+                                .font(.system(size: 14, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(settings.isDemoMode || manager.isTestingConnection)
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            saveConfig(testAfterSave: true)
+                        } label: {
+                            HStack(spacing: 5) {
+                                if manager.isTestingConnection {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Image(systemName: "waveform.badge.magnifyingglass")
+                                }
+                                Text(String(localized: "保存并测试 STT"))
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.82)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.indigo)
+                        .disabled(settings.isDemoMode || manager.isTestingConnection)
+                    }
+                    .padding(.vertical, 2)
+
+                    if let testOk = manager.lastTestSucceeded, let msg = manager.lastTestMessage {
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: testOk ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .foregroundColor(testOk ? .green : .red)
+                                .font(.system(size: 14))
+                            Text(msg)
+                                .font(.system(size: 12.5))
+                                .foregroundColor(testOk ? .green : .red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+        }
+        .navigationTitle(String(localized: "语音识别引擎"))
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await manager.fetchStatus()
+            syncDraftFromManager()
+        }
+        .onDisappear {
+            manager.clearTestFeedback()
+        }
+    }
+
+    private var channelFooterText: String {
+        if let err = manager.syncError {
+            return err
+        }
+        if settings.isDemoMode {
+            return String(localized: "演示模式下仅预览开关状态，配对网关后实时生效。")
+        }
+        return ""
+    }
+
+    private func selectMode(_ mode: String) {
+        guard selectedMode != mode else { return }
+        selectedMode = mode
+        draftApiKey = ""
+        manager.clearTestFeedback()
+        if mode == "openai_stt" && draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draftBaseURL = (manager.prefs.dictationBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            draftModel = (manager.prefs.dictationModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            draftLanguage = (manager.prefs.dictationLanguage ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
+    private func syncDraftFromManager() {
+        selectedMode = manager.prefs.isCustomDictationMode ? "openai_stt" : "builtin"
+        draftBaseURL = (manager.prefs.dictationBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        draftModel = (manager.prefs.dictationModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        draftLanguage = (manager.prefs.dictationLanguage ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func saveConfig(testAfterSave: Bool) {
+        let trimmedKey = draftApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keyParam: String? = trimmedKey.isEmpty ? nil : trimmedKey
+        Task {
+            let saved = await manager.updateDictationEngine(
+                mode: selectedMode,
+                baseURL: draftBaseURL,
+                model: draftModel,
+                language: draftLanguage,
+                newApiKey: keyParam,
+                testConnection: testAfterSave
+            )
+            if saved && !trimmedKey.isEmpty {
+                draftApiKey = ""
+            }
+        }
+    }
+}
+

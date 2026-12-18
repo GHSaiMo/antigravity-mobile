@@ -1120,7 +1120,19 @@ fun SettingsSheet(
                                                         com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
                                                     }
                                                 }
+                                            },
+                                            onOpenDictationSettings = {
+                                                openSubpage(SettingsSubpage.AI_ASSIST_DICTATION)
+                                                if (prefs.isPaired()) {
+                                                    sheetScope.launch {
+                                                        com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
+                                                    }
+                                                }
                                             }
+                                        )
+                                        SettingsSubpage.AI_ASSIST_DICTATION -> VoiceDictationEngineSubpageContent(
+                                            status = aiAssistStatus,
+                                            isPaired = prefs.isPaired()
                                         )
                                         SettingsSubpage.SMART_TRANSLATION -> SmartTranslationSubpageContent(
                                             status = aiAssistStatus,

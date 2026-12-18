@@ -473,11 +473,18 @@
     state.engineSchemaVersion = Number(data.engineSchemaVersion || 1);
     if (data.prefs && typeof data.prefs === "object") {
       state.prefs = Object.assign({}, state.prefs, {
-        translateEngineMode: "", translateCustomBaseUrl: "", translateCustomModel: ""
+        translateEngineMode: "", translateCustomBaseUrl: "", translateCustomModel: "",
+        dictationEngineMode: "", dictationBaseUrl: "", dictationModel: "", dictationLanguage: ""
       }, data.prefs);
     }
     state.resolvedLang = data.resolvedLang || state.resolvedLang;
     state.providers = Array.isArray(data.providers) ? data.providers : state.providers;
+    state.dictationUsingCustomEngine = !!data.dictationUsingCustomEngine;
+    state.dictationAvailable = data.dictationAvailable !== false;
+    state.dictationHasCustomApiKey = !!data.dictationHasCustomApiKey;
+    state.dictationMaskedApiKey = data.dictationMaskedApiKey || "";
+    state.dictationDisplayName = data.dictationDisplayName || "";
+    state.dictationPresets = Array.isArray(data.dictationPresets) ? data.dictationPresets : (state.dictationPresets || []);
     state.available = Boolean(data.available);
     state.usingCustomEngine = !!data.usingCustomEngine;
     state.hasCustomApiKey = !!data.hasCustomApiKey;
