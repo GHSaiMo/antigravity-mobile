@@ -1258,6 +1258,25 @@ func GetCLIBinaryPath() string {
 	return strings.TrimSpace(os.Getenv("MULTIGRAVITY_CLI_BINARY"))
 }
 
+// GetCLIServerMode returns the managed Antigravity CLI subprocess mode configured via
+// MGY_CLI_SERVER_MODE or MULTIGRAVITY_CLI_SERVER_MODE:
+//   - "remote-control" (default): launches `agy --csrf_token=<uuid> remote-control serve`
+//     (compatible with all agy versions; on agy 1.6.0+ also publishes cli-server.json so
+//     terminal `agy agentview` and `agy --server` attach to the same single process).
+//   - "local": launches `agy --csrf_token=<uuid> server run` (requires agy 1.6.0+; runs the
+//     shared local CLI server without opening an outbound Google Remote Control tunnel).
+func GetCLIServerMode() string {
+	for _, key := range []string{"MGY_CLI_SERVER_MODE", "MULTIGRAVITY_CLI_SERVER_MODE"} {
+		switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+		case "local", "server", "shared", "shared-server":
+			return "local"
+		case "remote-control", "remote_control", "rc":
+			return "remote-control"
+		}
+	}
+	return "remote-control"
+}
+
 // GetUpstreamCSRFToken returns an optional explicit CSRF token fallback configured via
 // MGY_UPSTREAM_CSRF_TOKEN or MULTIGRAVITY_UPSTREAM_CSRF_TOKEN. Useful when a user launches
 // an external agy / language_server with --csrf_token but OS privilege isolation hides its

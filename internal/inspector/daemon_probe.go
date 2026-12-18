@@ -42,10 +42,11 @@ func isLiveAntigravityDaemonCmdline(cmdline string) bool {
 	return IsAntigravityCLIProcess("", cmd)
 }
 
-// ProbeDaemonDir inspects <agDataDir>/daemon/{hub,ls}_*.json for exactly the given Antigravity data
-// directory and reports whether a live language_server owns one of them. Unlike DiscoverDaemonCandidates
-// it ignores MGY_ANTIGRAVITY_DATA_DIR, strict pinning, and $HOME defaults, so callers can inventory several
-// isolated profiles side by side without attaching to any of them.
+// ProbeDaemonDir inspects <agDataDir>/daemon/{hub,ls}_*.json and CLI v1.6.0+ cli-server.json for
+// exactly the given Antigravity data directory and reports whether a live language_server owns one
+// of them. Unlike DiscoverDaemonCandidates it ignores MGY_ANTIGRAVITY_DATA_DIR, strict pinning, and
+// $HOME defaults, so callers can inventory several isolated profiles side by side without attaching
+// to any of them.
 func ProbeDaemonDir(agDataDir string) DaemonDirStatus {
 	dir := strings.TrimSpace(agDataDir)
 	if dir == "" {
@@ -60,14 +61,14 @@ func ProbeDaemonDir(agDataDir string) DaemonDirStatus {
 	var entries []entry
 	var pids []int
 	seenPID := make(map[int]struct{})
-	for _, pattern := range []string{"hub_*.json", "ls_*.json"} {
+	for _, pattern := range []string{"hub_*.json", "ls_*.json", cliServerDiscoveryFilename} {
 		matches, err := filepath.Glob(filepath.Join(daemonDir, pattern))
 		if err != nil {
 			continue
 		}
 		for _, f := range matches {
 			st, err := os.Lstat(f)
-			if err != nil || !st.Mode().IsRegular() || st.Size() > 64*1024 {
+			if err != nil || !st.Mode().IsRegular() || st.Size() > maxDaemonDiscoveryFileBytes {
 				continue
 			}
 			raw, err := os.ReadFile(f)
@@ -78,7 +79,7 @@ func ProbeDaemonDir(agDataDir string) DaemonDirStatus {
 			if err := json.Unmarshal(raw, &d); err != nil || d.PID <= 0 {
 				continue
 			}
-			if d.HTTPSPort < 0 || d.HTTPSPort > 65535 || d.HTTPPort < 0 || d.HTTPPort > 65535 || (d.HTTPSPort == 0 && d.HTTPPort == 0) {
+			if !normalizeDaemonDiscoveryInfo(&d, isCLIServerDiscoveryFilename(filepath.Base(f))) {
 				continue
 			}
 			d.CSRFToken = ""

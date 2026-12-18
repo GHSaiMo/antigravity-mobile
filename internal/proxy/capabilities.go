@@ -483,7 +483,7 @@ func (p *Proxy) refreshCompatibility(info inspector.InstanceInfo) {
 		applyVoiceRelayProbe(&result, voiceProbe)
 		p.compat.set(key, result)
 		if voiceProbe == voiceRelayDisabled {
-			slog.Info("[Compat] ℹ️  无法定位 language_server 二进制，但探测到上游未启用实时语音中继（/voice/health 返回 404，常见于 agy CLI remote-control serve 模式）", "version", version)
+			slog.Info("[Compat] ℹ️  无法定位 language_server 二进制，但探测到上游未启用实时语音中继（/voice/health 返回 404，常见于 agy CLI 模式）", "version", version)
 		} else {
 			slog.Info("[Compat] 无法定位 language_server 二进制，跳过升级自检（所有功能按可用处理）", "version", version)
 		}
@@ -511,7 +511,7 @@ func (p *Proxy) refreshCompatibility(info inspector.InstanceInfo) {
 	case !result.CoreOK:
 		slog.Error(fmt.Sprintf("[Compat] ❌ Antigravity %s 缺少核心接口，网关与它不兼容: %s（需要升级 mgy）", label, strings.Join(result.MissingRPCs, ", ")))
 	case len(result.MissingRPCs) == 0 && voiceProbe == voiceRelayDisabled:
-		slog.Info(fmt.Sprintf("[Compat] ℹ️  Antigravity %s：依赖的 %d 个 RPC 接口均存在，但上游未启用实时语音中继（/voice/health 返回 404，常见于 agy CLI remote-control serve 模式）；移动端仍可使用长按语音听写（扫描耗时 %s）",
+		slog.Info(fmt.Sprintf("[Compat] ℹ️  Antigravity %s：依赖的 %d 个 RPC 接口均存在，但上游未启用实时语音中继（/voice/health 返回 404，常见于 agy CLI 模式）；移动端仍可使用长按语音听写（扫描耗时 %s）",
 			label, countFeatureRPCs(), time.Since(start).Round(time.Millisecond)))
 	case len(result.Unavailable) > 0:
 		slog.Warn(fmt.Sprintf("[Compat] ⚠️ Antigravity %s 缺少部分接口，相关功能已在客户端隐藏: %s（缺少 %s）",

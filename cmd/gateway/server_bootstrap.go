@@ -195,6 +195,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 			if dualActive && cliInsp != nil {
 				cliSup = inspector.NewCLISupervisor(inspector.CLISupervisorConfig{
 					BinaryPath: config.GetCLIBinaryPath(),
+					ServerMode: config.GetCLIServerMode(),
 					PreferCLI:  true,
 					Inspector:  cliInsp,
 				})
@@ -203,6 +204,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 				preferCLI := strings.EqualFold(firstNonEmptyEnv("MGY_PREFER_TARGET", "MULTIGRAVITY_PREFER_TARGET"), "cli")
 				cliSup = inspector.NewCLISupervisor(inspector.CLISupervisorConfig{
 					BinaryPath: config.GetCLIBinaryPath(),
+					ServerMode: config.GetCLIServerMode(),
 					PreferCLI:  preferCLI,
 					Inspector:  insp,
 				})

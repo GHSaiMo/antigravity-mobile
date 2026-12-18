@@ -4,7 +4,7 @@
 
 **Multigravity (`mgy`)** yalnızca **Antigravity App** ve **Antigravity IDE** ile değil, Windows, macOS ve Linux üzerinde terminal odaklı / headless **Antigravity CLI (`agy`)** ile de çalışır.
 
-> **Sürüm Gereksinimi**: Otomatik yönetilen CLI başlatma (`mgy -cli` / `MGY_AUTO_START_CLI=1`), `MGY_PREFER_TARGET=cli`, `cli_missing_csrf` tanılaması, çift süreç ayrışma (split-brain) algılaması ve `MGY_UPSTREAM_CSRF_TOKEN` yedeği **`v1.3.1+`** sürümünde yerleşiktir.
+> **Sürüm Gereksinimi**: Otomatik yönetilen CLI başlatma (`mgy -cli` / `MGY_AUTO_START_CLI=1`), `MGY_PREFER_TARGET=cli`, `cli_missing_csrf` tanılaması, çift süreç ayrışma (split-brain) algılaması ve `MGY_UPSTREAM_CSRF_TOKEN` yedeği **`v1.3.1+`** sürümünde yerleşiktir. **Antigravity CLI `v1.6.0+` paylaşımlı yerel sunucu (`agy server` / `agy agentview` / `daemon/cli-server.json`)** sıfır yapılandırmalı keşfi, yeniden başlatmasız `settings.json` izin sıcak yüklemesi ve `MGY_CLI_SERVER_MODE=local` en güncel sürümde tam olarak desteklenir.
 
 ---
 
@@ -24,10 +24,9 @@
 
 1. **`agy --remote-control` (tireli bayrak) ≠ yerel arka plan servisi (daemon)**
    - `agy` veya `agy --remote-control` / `agy -remote-control` çalıştırmak **etkileşimli bir terminal TUI'si** açar (`--remote-control` bayrağı yalnızca Google'ın web panosuna dışa dönük bir tünel açar). `mgy`'nin ihtiyaç duyduğu yerel ConnectRPC `language_server` servisini dışarı açmaz.
-2. **Bazı `agy` derlemeleri (özellikle Windows'ta) `daemon/*.json` yazmaz ve `csrf_token` değerini bellekte tutar**
-   - Antigravity Masaüstü, yerel portunu ve `csrfToken` bilgisini `~/.gemini/antigravity/daemon/{hub,ls}_*.json` dosyalarına yazar; böylece `mgy` otomatik olarak keşfedip kimlik doğrulayabilir.
-   - Ancak bazı `agy` CLI derlemelerinde (özellikle Windows'ta) `agy remote-control start`, `~/.gemini/antigravity-cli/daemon/` altına **hiçbir** tanımlayıcı dosya yazmaz ve komut satırında `--csrf_token` geçirmez — yalnızca süreç belleğinde rastgele bir token üretir ve harici gateway'ler bunu okuyamaz.
-   - **`v1.3.1`** sürümünden itibaren `mgy` bu durumu net bir tanılama mesajıyla algılar ve `agy --csrf_token=<random-uuid> remote-control serve` komutunu otomatik başlatan **yerleşik yönetilen CLI modu** sunar.
+2. **Eski `agy <= 1.5.x` ile `agy >= 1.6.0` (`daemon/cli-server.json`) Farkı**
+   - **Antigravity CLI `v1.6.0+` (önerilen)**: Paylaşımlı yerel CLI sunucusunu (`agy server start` / `agy agentview`) getirir ve Windows, macOS ve Linux genelinde hem `agy server start` hem de `agy remote-control start` için `~/.gemini/antigravity-cli/daemon/cli-server.json` dosyasını (yerel HTTP `port`, rastgele `csrfToken`, `version` ve tek örnek kilidi `cli-server.lock`) otomatik yayınlar. `mgy` bu tek süreci manuel `--csrf_token` olmadan otomatik keşfedip yeniden kullanır; mobil, terminal Agent View ve resmi Remote Control aynı canlı durumu paylaşır ve izin değişiklikleri süreci yeniden başlatmadan `settings.json` üzerinden sıcak yüklenir.
+   - **Eski `agy <= 1.5.x` (özellikle Windows)**: `agy remote-control start`, `~/.gemini/antigravity-cli/daemon/` altına tanımlayıcı dosya yazmaz ve rastgele CSRF token'ını yalnızca bellekte tutar. Bu durumda `mgy`'nin **yerleşik yönetilen CLI modunu** (`mgy -cli` / `MGY_AUTO_START_CLI=1`) kullanın veya harici `agy`'yi rastgele `--csrf_token` ile başlatın.
 3. **`mgy` bağlı değilken mobil uygulama sohbet listesini neden yine de görebiliyor?**
    - `mgy`, sohbet başlıkları için **sıfır-RPC yerel SQLite yedeği** (`conversation_summaries.db`) sağlar; mesajları açmak veya istem göndermek ise canlı bir RPC bağlantısı gerektirir (bağlı değilken `503` / `502` döner).
 4. **App ve CLI için Ayrı Veri Dizinleri**
@@ -46,7 +45,7 @@
 | `~/.multigravity/.env` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=1` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=0` |
 | Mobil & resmi web senkronu | Gerçek zamanlı senkron (tek süreç) | Gerçek zamanlı senkron (tek süreç) |
 | `mgy` güncelleme / yeniden başlatma | Yönetilen `agy` alt süreci de yeniden başlar | Çalışan `agy` görevleri ve resmi web bağlantısı **kesintiye uğramaz** |
-| Temel koşul | Başlamadan önce **eski harici `agy` servisini mutlaka durdurun** | Harici `agy` başlatılırken rastgele `--csrf_token` geçirilmelidir |
+| Temel koşul | Başlamadan önce **eski harici `agy <= 1.5.x` servisini mutlaka durdurun** (`agy 1.6.0+` çalışıyorsa `cli-server.json` ile otomatik yeniden kullanılır) | `agy 1.6.0+` için doğrudan `agy server start` / `agy remote-control start` (bayraksız); `<= 1.5.x` için rastgele `--csrf_token` geçirilmelidir |
 
 > **Windows UAC / Yetki Tutarlılığı**: Hem `agy` hem de `mgy` araçlarını **aynı Windows kullanıcı hesabı** altında **standart (Yönetici olmayan) bir PowerShell** içinde çalıştırın. Yönetici ve standart istemleri karıştırmak UAC yalıtımını tetikler; bu da süreç komut satırlarını gizleyebilir veya farklı kullanıcı profillerine yönlendirebilir.
 
@@ -142,15 +141,24 @@ MGY_AUTO_START_CLI=0
 
 Ardından ortamınıza uygun yöntemle tek `agy` sürecini başlatın:
 
-### 4.1 `daemon/*.json` Yazan Derlemeler (Bazı Linux / macOS Derlemelerinde Yaygın)
+### 4.1 Önerilen: `agy v1.6.0+` Sıfır Yapılandırmalı Keşif (`daemon/cli-server.json`)
+
+Antigravity CLI'yı **`v1.6.0+`** sürümüne yükselttikten (`agy update && agy --version`) sonra Windows, macOS ve Linux'ta `~/.gemini/antigravity-cli/daemon/cli-server.json` otomatik oluşturulur — **manuel `--csrf_token` gerekmez**:
 
 ```bash
+# Mod 1: Yalnızca yerel paylaşımlı CLI sunucusu (Google bulut tüneli yok; agy agentview + mgy için ideal)
+agy server start
+agy server status
+
+# Mod 2: Resmi Remote Control servisi (resmi web + agy agentview + mgy tek süreci paylaşır)
 agy remote-control stop
 agy remote-control start
 agy remote-control status
 ```
 
-### 4.2 `daemon/*.json` Yazmayan Derlemeler (Headless Linux `systemd` / Mevcut Windows `agy`)
+*(Terminalde doğrudan `agy agentview` çalıştırmak da paylaşımlı sunucuyu başlatıp `cli-server.json` yazar ve `mgy` otomatik bağlanır.)*
+
+### 4.2 Eski `agy <= 1.5.x` (`daemon/*.json` Yazmayan Derlemeler için Manuel `--csrf_token`)
 
 `--csrf_token` üzerinden **yeni üretilmiş rastgele bir UUID** geçirin (statik örnek token'ları kullanmayın ve diske statik kimlik bilgisi yazmayın):
 
@@ -208,7 +216,8 @@ Bunları `~/.multigravity/.env` (Windows: `%USERPROFILE%\.multigravity\.env`) do
 
 | Değişken | Açıklama | Örnek |
 | :--- | :--- | :--- |
-| `MGY_AUTO_START_CLI` | `1`: tekil CLI sürecini `mgy` otomatik başlatır ve gözetler (Seçenek A, `-cli` ile aynı); `0`: otomatik başlatmayı kapatır, yalnızca harici yönetilen `agy` yeniden kullanılır (Seçenek B) | `1` / `0` |
+| `MGY_AUTO_START_CLI` | `1`: tekil CLI sürecini `mgy` otomatik başlatır ve gözetler (Seçenek A, `-cli` ile aynı; sağlıklı bir harici `agy 1.6.0+` sunucusu zaten çalışıyorsa beklemede kalıp yeniden kullanır); `0`: otomatik başlatmayı kapatır, yalnızca harici yönetilen `agy` yeniden kullanılır (Seçenek B) | `1` / `0` |
+| `MGY_CLI_SERVER_MODE` | `mgy` tarafından başlatılan CLI alt süreç modu: `remote-control` (varsayılan, `agy remote-control serve` çalıştırır; tüm sürümlerle uyumludur ve `1.6.0+` üzerinde `agy agentview` ile paylaşılır) veya `local` (`agy 1.6.0+` gerekir; Google bulut Remote Control tüneli olmadan yalnızca yerel `agy server run` başlatır) | `remote-control` / `local` |
 | `MGY_PREFER_TARGET` | Birden fazla örnek birlikte çalışırken tercih edilen hedef (`app` / `ide` / `cli`); sıfır-RPC SQLite dizin sırasını da hizalar | `cli` |
 | `MGY_CLI_BINARY` | `agy` / `antigravity-cli` için açık mutlak yol (arka plan servislerinde kısıtlı `PATH` varken yararlıdır) | `C:\Users\Alice\.local\bin\agy.exe` |
 | `MGY_ANTIGRAVITY_DATA_DIR` | Veri dizinini kesin olarak belirli bir yola sabitler | `C:\Users\Alice\.gemini\antigravity-cli` |
@@ -226,7 +235,7 @@ Bunları `~/.multigravity/.env` (Windows: `%USERPROFILE%\.multigravity\.env`) do
 - **İkili dosya bulunamadı**: `agy CLI bulunamadı (agy'yi kurun veya .env içinde MGY_CLI_BINARY ayarlayın)`
 - **Harici `agy` CSRF token'ı eksik (otomatik başlatma kapalı)**: eksik `--csrf_token` uyarısını ve Seçenek A / B çift süreç önleme rehberini gösterir
 
-> **Ses Modu Notu**: `agy CLI` (`remote-control serve`) altında Google'ın üst akış arka ucu tam çift yönlü canlı sesi devre dışı bırakır (`/voice/ws` isteği `404` döner). `mgy` bunu otomatik algılar ve mobil istemcileri bunun yerine **basılı tutarak akışlı sesli dikte** veya metin sohbeti kullanmaya yönlendirir.
+> **Ses Modu Notu**: `agy CLI` (`agy server` / `remote-control serve`) altında Google'ın üst akış arka ucu tam çift yönlü canlı sesi devre dışı bırakır (`/voice/ws` isteği `404` döner). `mgy` bunu otomatik algılar ve mobil istemcileri bunun yerine **basılı tutarak akışlı sesli dikte** veya metin sohbeti kullanmaya yönlendirir.
 
 ---
 
@@ -247,7 +256,7 @@ Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'agy|language_serv
 Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in (Get-Process -Name agy,antigravity-cli,*language_server* -ErrorAction SilentlyContinue).Id } | Select-Object LocalAddress,LocalPort,OwningProcess
 ```
 
-*(macOS / Linux üzerinde `ls -la ~/.gemini/antigravity-cli/daemon` ve `ps -eo pid,command | grep -E 'agy|language_server' | grep -v grep` komutlarını çalıştırın ve ayrışmayı önlemek için yalnızca **tek bir** `agy remote-control serve` sürecinin çalıştığını doğrulayın.)*
+*(macOS / Linux üzerinde `ls -la ~/.gemini/antigravity-cli/daemon` (`cli-server.json` varlığını kontrol edin), `agy server status` ve `ps -eo pid,command | grep -E 'agy|language_server' | grep -v grep` komutlarını çalıştırın; ayrışmayı önlemek için yalnızca **tek bir** `agy server run` / `agy remote-control serve` sürecinin çalıştığını doğrulayın.)*
 
 ### 7.2 Ön Plan Çıktı Kontrolü (`agy` Oturum Açma veya Başlatma Hatalarını Teşhis Etme)
 

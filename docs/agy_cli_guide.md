@@ -4,7 +4,7 @@
 
 **Multigravity (`mgy`)** 不仅支持桌面端 **Antigravity App** 与 **Antigravity IDE**，同样支持接入无界面 / 终端优先的 **Antigravity CLI (`agy`)**（涵盖 Windows、macOS 与 Linux）。
 
-> **版本要求**：自动托管启动（`mgy -cli` / `MGY_AUTO_START_CLI=1`）、`MGY_PREFER_TARGET=cli`、缺 `--csrf_token` 精准诊断、防双进程分脑提醒与 `MGY_UPSTREAM_CSRF_TOKEN` 兜底均已内置于 **`v1.3.1+`**。
+> **版本要求**：自动托管启动（`mgy -cli` / `MGY_AUTO_START_CLI=1`）、`MGY_PREFER_TARGET=cli`、缺 `--csrf_token` 精准诊断、防双进程分脑提醒与 `MGY_UPSTREAM_CSRF_TOKEN` 兜底内置于 **`v1.3.1+`**；针对 **Antigravity CLI `v1.6.0+` 共享本地服务（`agy server` / `agy agentview` / `daemon/cli-server.json`）的零配置直连、免重启权限热重载与 `MGY_CLI_SERVER_MODE=local`** 已在最新版本完整适配。
 
 ---
 
@@ -25,10 +25,9 @@
 
 1. **`agy --remote-control`（带横杠）≠ 本地守护服务**
    - 直接运行 `agy` 或 `agy --remote-control` / `agy -remote-control` 启动的是**交互式终端 TUI**（后者仅建立连向 Google 官方网页的云端反向隧道），**不会**提供 `mgy` 所需的本地 ConnectRPC `language_server` 服务。
-2. **部分版本 `agy remote-control start` 不写 `daemon/*.json`，且 `csrf_token` 仅在内存中**
-   - 桌面端 Antigravity 启动后会把本地端口与 `csrfToken` 写入 `~/.gemini/antigravity/daemon/{hub,ls}_*.json`，供 `mgy` 直接读取并握手。
-   - 但在部分版本的 `agy` CLI（尤其是 Windows 平台）中，`agy remote-control start` **不会**在 `~/.gemini/antigravity-cli/daemon/` 生成描述文件，且启动命令行也不含 `--csrf_token`——它只在进程内存中随机生成 Token。外部进程既读不到文件也读不到内存，导致 `mgy` 无法完成握手验证。
-   - 从 **`v1.3.1`** 起，`mgy` 会精准识别此类状态并提示原因，同时内置 **全自动托管模式**，自动以随机 UUID 拉起并守护 `agy remote-control serve`，彻底免去手动拼参数。
+2. **旧版 `agy <= 1.5.x` 的 `agy remote-control start` 不写 `daemon/*.json`，而 `agy >= 1.6.0` 已原生写入 `daemon/cli-server.json`**
+   - **Antigravity CLI `v1.6.0+`（推荐直接升级）**：新增了共享本地 CLI 服务（`agy server start` / `agy agentview`）与统一发现文件 `~/.gemini/antigravity-cli/daemon/cli-server.json`（含随机 `csrfToken`、`port`、`version` 与单实例锁 `cli-server.lock`）。无论是 `agy agentview`、`agy server start` 还是官方 `agy remote-control start`（涵盖 Windows / macOS / Linux 全平台），都会自动写入 `cli-server.json`，`mgy` 可直接零配置发现并复用这唯一单进程，实现**手机端 + 终端 Agent View + 官方网页端三端共享实时状态**，且移动端修改权限预设时由 `agy 1.6.0+` 热重载 `settings.json`，不会重启踢断终端会话。
+   - **旧版 `agy <= 1.5.x`（尤其是 Windows 平台）**：`agy remote-control start` **不会**在 `~/.gemini/antigravity-cli/daemon/` 生成描述文件，且启动命令行也不含 `--csrf_token`（Token 仅在进程内存中）。此时可使用 `mgy` 内置的**全自动托管模式**（`mgy -cli` / `MGY_AUTO_START_CLI=1`）或手动传随机 `--csrf_token` 启动。
 3. **为什么 `mgy` 还没连上，手机却能看到会话列表？**
    - `mgy` 对会话列表内置了**零 RPC 本地 SQLite 兜底**（直接读取 `conversation_summaries.db`），因此未连上上游时也能看到标题；但点进具体会话或发消息必须走在线 RPC，未连上后端时会提示 `503`（电脑端未连接）或 `502`（Gateway Error）。
 4. **App 与 CLI 数据目录相互独立**
@@ -47,7 +46,7 @@
 | `~/.multigravity/.env` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=1` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=0` |
 | 移动端与官方网页端互通 | 实时互通（单进程） | 实时互通（单进程） |
 | 升级 / 重启 `mgy` 的影响 | 会一并重启托管的 `agy` 子进程 | **不影响**正在运行的 `agy` 任务与官方网页端连接 |
-| 关键前提 | 启动前**务必先停掉**外部旧 `agy` 服务 | 启动外部 `agy` 时需传入随机 `--csrf_token` |
+| 关键前提 | 启动前**务必先停掉**外部旧 `agy <= 1.5.x` 服务（`agy 1.6.0+` 若外部已运行则会通过 `cli-server.json` 自动复用待命） | `agy 1.6.0+` 直接运行 `agy server start` / `agy remote-control start` 零配置复用；旧版 `<= 1.5.x` 需传入随机 `--csrf_token` |
 
 > **Windows 权限一致性提醒**：请全程使用**同一个普通用户的普通权限 PowerShell** 运行 `agy` 与 `mgy`，不要一个用管理员权限、另一个用普通权限（Windows UAC 隔离会导致无法读取进程命令行或落到不同的用户目录）。
 
@@ -143,15 +142,24 @@ MGY_AUTO_START_CLI=0
 
 然后按你的平台环境选择以下方式启动唯一 `agy` 进程：
 
-### 4.1 生成 `daemon/*.json` 的环境（常见于部分 Linux / macOS 版本）
+### 4.1 推荐：`agy v1.6.0+` 零配置直连（全平台自动生成 `daemon/cli-server.json`）
+
+升级到 Antigravity CLI **`v1.6.0+`**（`agy update && agy --version`）后，Windows / macOS / Linux 全平台都会自动生成 `~/.gemini/antigravity-cli/daemon/cli-server.json`，**无需手动拼接 `--csrf_token`**，任选其一即可与 `mgy`、终端 `agy agentview` 共享唯一进程：
 
 ```bash
+# 方式 1：纯本地共享 CLI 服务（无官方云端隧道，适合配合 agy agentview + mgy 使用）
+agy server start
+agy server status
+
+# 方式 2：官方 Remote Control 常驻服务（同时连通官方网页端 + agy agentview + mgy）
 agy remote-control stop
 agy remote-control start
 agy remote-control status
 ```
 
-### 4.2 不生成 `daemon/*.json` 的环境（如 Linux 无头服务器 `systemd` / 当前 Windows `agy`）
+*(如果平时在终端直接运行 `agy agentview`，它也会自动拉起共享 CLI 服务并写入 `cli-server.json`，`mgy` 将自动发现并连接。)*
+
+### 4.2 旧版 `agy <= 1.5.x` 不生成 `daemon/*.json` 的环境（手动 `--csrf_token` 兼容方案）
 
 显式传入**随机生成的 UUID** 作为 `--csrf_token` 启动（避免使用固定的示例字符串，也无需把静态凭据落盘）：
 
@@ -244,7 +252,8 @@ MGY_DUAL_UPSTREAM=1
 | 环境变量 | 说明 | 示例值 |
 | :--- | :--- | :--- |
 | `MGY_DUAL_UPSTREAM` | 设为 `1` 开启单机双上游模式（同时连接桌面端与 `agy CLI`，等价 `-dual`，CLI 会话带 `[CLI] ` 前缀） | `1` / `0` |
-| `MGY_AUTO_START_CLI` | 设为 `1` 开启 `mgy` 唯一托管启动并守护 `agy remote-control serve`（方案 A，等价 `-cli`）；设为 `0` 禁用自动拉起，仅复用外部独立托管的 `agy`（方案 B） | `1` / `0` |
+| `MGY_AUTO_START_CLI` | 设为 `1` 开启 `mgy` 唯一托管启动并守护 `agy`（方案 A，等价 `-cli`；若外部已有健康 `agy 1.6.0+` 服务则自动待命复用）；设为 `0` 禁用自动拉起，仅复用外部独立托管的 `agy`（方案 B） | `1` / `0` |
+| `MGY_CLI_SERVER_MODE` | 托管启动 `agy` 时使用的服务模式：`remote-control`（默认，启动 `agy remote-control serve`，兼容所有版本且 `1.6.0+` 同样供 `agy agentview` 复用）或 `local`（需 `agy 1.6.0+`，启动纯本地 `agy server run`，不建立官方云端隧道） | `remote-control` / `local` |
 | `MGY_PREFER_TARGET` | 单上游模式下多实例共存时的目标偏好（`app` / `ide` / `cli`），同时影响零 RPC 会话列表目录偏好 | `cli` |
 | `MGY_CLI_BINARY` | 显式指定 `agy` / `antigravity-cli` 可执行文件绝对路径（适合服务 `PATH` 精简时） | `C:\Users\Alice\.local\bin\agy.exe` |
 | `MGY_ANTIGRAVITY_DATA_DIR` | 强制锁定读取的数据目录（同一台电脑 App + CLI 共存且需严格隔离时） | `C:\Users\Alice\.gemini\antigravity-cli` |
@@ -264,7 +273,7 @@ MGY_DUAL_UPSTREAM=1
 - **找不到 `agy` 二进制**：显示 `未找到 agy CLI（请先安装 agy 或在 .env 中设置 MGY_CLI_BINARY）`；
 - **检测到无 Token 的外部 `agy`（未开启自动托管）**：显示缺少 `--csrf_token` 提示并输出方案 A / B 防分脑引导。
 
-> **语音功能说明**：在 `agy CLI`（`remote-control serve`）模式下，Google 上游默认禁用实时全双工语音通道（`/voice/ws` 返回 `404`），`mgy` 会自动探测并给出引导提示；移动端可正常使用**长按麦克风流式语音听写**或文字对话。
+> **语音功能说明**：在 `agy CLI`（`agy server` / `remote-control serve`）模式下，Google 上游默认禁用实时全双工语音通道（`/voice/ws` 返回 `404`），`mgy` 会自动探测并给出引导提示；移动端可正常使用**长按麦克风流式语音听写**或文字对话。
 
 ---
 
@@ -287,7 +296,7 @@ Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'agy|language_serv
 Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in (Get-Process -Name agy,antigravity-cli,*language_server* -ErrorAction SilentlyContinue).Id } | Select-Object LocalAddress,LocalPort,OwningProcess
 ```
 
-*(macOS / Linux 可用 `ls -la ~/.gemini/antigravity-cli/daemon` 与 `ps -eo pid,command | grep -E 'agy|language_server' | grep -v grep` 排查，同时确认全机只存在 **1 个** `agy remote-control serve` 进程，避免双进程分脑。)*
+*(macOS / Linux 可用 `ls -la ~/.gemini/antigravity-cli/daemon`（确认是否有 `cli-server.json`）、`agy server status` 与 `ps -eo pid,command | grep -E 'agy|language_server' | grep -v grep` 排查，同时确认全机只存在 **1 个** `agy server run` / `agy remote-control serve` 进程，避免双进程分脑。)*
 
 ### 8.2 前台直出日志验证（排查 `agy` 自身未登录或启动报错）
 

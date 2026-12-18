@@ -39,6 +39,13 @@ type InstanceInfo struct {
 	// IsCLI reports whether this upstream instance is Antigravity CLI (`agy` / `antigravity-cli`)
 	// rather than Antigravity Desktop. Never serialized to JSON.
 	IsCLI bool `json:"-"`
+	// FromCLIServer reports whether this instance was discovered via Antigravity CLI v1.6.0+
+	// daemon/cli-server.json. Never serialized to JSON.
+	FromCLIServer bool `json:"-"`
+	// CLIServerMode records the optional "mode" field from daemon/cli-server.json
+	// ("local" for `agy server start/run`, or "remote-control" for `agy remote-control start/serve`).
+	// Never serialized to JSON.
+	CLIServerMode string `json:"-"`
 }
 
 // NormalizeScheme canonicalizes an upstream transport scheme to "http" or "https" (default "https").
@@ -613,7 +620,7 @@ func managedCandidatePriority(mc *ManagedCandidate) (bool, int) {
 	return true, 4
 }
 
-func (i *Inspector) probeManagedCandidate(mc *ManagedCandidate, prio int) (*InstanceInfo, instanceMeta) {
+func (i *Inspector) probeManagedCandidate(mc *ManagedCandidate, prio int, daemonCands []DaemonCandidate) (*InstanceInfo, instanceMeta) {
 	if mc == nil || mc.PID <= 0 || strings.TrimSpace(mc.CSRFToken) == "" {
 		return nil, instanceMeta{}
 	}
@@ -630,17 +637,37 @@ func (i *Inspector) probeManagedCandidate(mc *ManagedCandidate, prio int) (*Inst
 	if appDataDir == "" && mc.IsCLI {
 		appDataDir = defaultCLIDataDir()
 	}
+	var (
+		matchedVersion       string
+		matchedFromCLIServer bool
+		matchedCLIServerMode string
+	)
+	for _, dc := range daemonCands {
+		if dc.PID == mc.PID && (dc.CSRFToken == "" || dc.CSRFToken == token) {
+			if dc.LSVersion != "" {
+				matchedVersion = dc.LSVersion
+			}
+			if dc.IsCLIServer {
+				matchedFromCLIServer = true
+				matchedCLIServerMode = dc.CLIServerMode
+			}
+			break
+		}
+	}
 	for _, port := range ports {
 		if scheme, ok := i.verifyEndpoint(port, token, ""); ok {
 			return &InstanceInfo{
-				PID:          mc.PID,
-				Port:         port,
-				Scheme:       scheme,
-				CSRFToken:    token,
-				DiscoveredAt: time.Now(),
-				IsHealthy:    true,
-				AppDataDir:   appDataDir,
-				IsCLI:        mc.IsCLI || IsAntigravityCLIDataDir(appDataDir),
+				PID:           mc.PID,
+				Port:          port,
+				Scheme:        scheme,
+				CSRFToken:     token,
+				DiscoveredAt:  time.Now(),
+				IsHealthy:     true,
+				Version:       matchedVersion,
+				AppDataDir:    appDataDir,
+				IsCLI:         mc.IsCLI || matchedFromCLIServer || IsAntigravityCLIDataDir(appDataDir),
+				FromCLIServer: matchedFromCLIServer,
+				CLIServerMode: matchedCLIServerMode,
 			}, instanceMeta{
 				pid:        mc.PID,
 				port:       port,
@@ -785,9 +812,9 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 		}
 	}
 
-	// 1. Collect daemon discovery candidates ({hub,ls}_*.json) once for this scan pass.
-	// ForceScan bypasses the parsed-file cache so in-place overwrites with identical size/mtime
-	// are always observed immediately.
+	// 1. Collect daemon discovery candidates ({hub,ls}_*.json and CLI v1.6.0+ cli-server.json) once
+	// for this scan pass. ForceScan bypasses the parsed-file cache so in-place overwrites with
+	// identical size/mtime are always observed immediately.
 	daemonCands := discoverDaemonCandidatesWithOptions(scope, i.lookupCmdlines, i.daemonPIDAliveFunc(), force)
 
 	// 1a. If a gateway-managed CLI candidate (e.g. `agy --csrf_token=<uuid> remote-control serve`)
@@ -802,7 +829,7 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 		shouldTryManagedFirst := !sameAsManaged && !higherOrEqualDaemon && (!currHealthy || managedPrio > currMeta.priority)
 		if shouldTryManagedFirst {
 			probedManaged = true
-			if mInfo, mMeta := i.probeManagedCandidate(managed, managedPrio); mInfo != nil {
+			if mInfo, mMeta := i.probeManagedCandidate(managed, managedPrio, daemonCands); mInfo != nil {
 				i.failedScanMu.Lock()
 				i.failedBackoff = 0
 				i.failedScanMu.Unlock()
@@ -813,7 +840,7 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 		}
 	}
 
-	// 1b. Authoritative fast path: check daemon discovery files ({hub,ls}_*.json),
+	// 1b. Authoritative fast path: check daemon discovery files ({hub,ls}_*.json, cli-server.json),
 	// respecting process exclusions, priority ordering, and stickiness for a healthy current instance.
 	if dInfo, dMeta := i.findFromDaemonWithCandidates(daemonCands, curr, currMeta, currHealthy); dInfo != nil {
 		i.failedScanMu.Lock()
@@ -843,7 +870,7 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 	// candidate (for example because a higher-priority daemon file turned out to be stale), probe
 	// the managed PID directly before entering the expensive process-table fallback scan.
 	if managedOK && !probedManaged {
-		if mInfo, mMeta := i.probeManagedCandidate(managed, managedPrio); mInfo != nil {
+		if mInfo, mMeta := i.probeManagedCandidate(managed, managedPrio, daemonCands); mInfo != nil {
 			i.failedScanMu.Lock()
 			i.failedBackoff = 0
 			i.failedScanMu.Unlock()
@@ -1060,7 +1087,7 @@ func (i *Inspector) markUnhealthyWithReason(reason string) {
 				slog.Warn("[Inspector] ⚠️  检测到 language_server 进程但无权读取命令行（Windows 管理员权限隔离）；请以管理员身份运行 mgy 或普通权限启动 Antigravity")
 			case ReasonCLIMissingCSRF:
 				conflictPIDs := cloneIntSlice(i.externalCLIMissingCSRFPIDs)
-				slog.Warn("[Inspector] ⚠️  检测到外部 Antigravity CLI (agy remote-control serve) 正在运行，但未生成 daemon/*.json 且启动参数缺少 --csrf_token（Token 仅在内存中，mgy 无法直接复用）；请按需二选一避免双进程分脑：方案 A（mgy 唯一托管）先停掉外部旧 agy 服务再运行 `mgy -cli` 或在 ~/.multigravity/.env 配置 MGY_AUTO_START_CLI=1；方案 B（外部独立托管，重启/升级 mgy 不中断任务）为外部 agy 传入随机 --csrf_token 启动并配置 MGY_PREFER_TARGET=cli 与 MGY_AUTO_START_CLI=0（详见 docs/agy_cli_guide.md）", "external_pids", conflictPIDs)
+				slog.Warn("[Inspector] ⚠️  检测到外部 Antigravity CLI 正在运行，但未生成 daemon/{hub,ls}_*.json 或 daemon/cli-server.json 且启动参数缺少 --csrf_token（Token 仅在内存中，mgy 无法直接复用）；若升级至 agy 1.6.0+ 并使用 `agy server start` / `agy agentview` / `agy remote-control start` 会自动生成 cli-server.json 供零配置复用；旧版 agy 请二选一避免双进程分脑：方案 A（mgy 唯一托管）先停掉外部旧 agy 服务再运行 `mgy -cli` 或在 ~/.multigravity/.env 配置 MGY_AUTO_START_CLI=1；方案 B（外部独立托管，重启/升级 mgy 不中断任务）为外部 agy 传入随机 --csrf_token 启动并配置 MGY_PREFER_TARGET=cli 与 MGY_AUTO_START_CLI=0（详见 docs/agy_cli_guide.md）", "external_pids", conflictPIDs)
 			case ReasonLSNotReady:
 				slog.Info("[Inspector] ⏳ 检测到 Antigravity 已启动，等待 language_server 本地服务就绪...")
 			case ReasonAntigravityNotRunning:
@@ -1148,14 +1175,53 @@ func (i *Inspector) verifyPortWithScheme(port int, csrfToken, scheme string) boo
 	return resp.StatusCode == http.StatusOK
 }
 
+const cliServerDiscoveryFilename = "cli-server.json"
+
 type daemonDiscoveryInfo struct {
 	PID           int    `json:"pid"`
 	HTTPSPort     int    `json:"httpsPort"`
 	HTTPPort      int    `json:"httpPort"`
+	Port          int    `json:"port"` // Antigravity CLI v1.6.0+ daemon/cli-server.json plain HTTP port
 	LSPPort       int    `json:"lspPort"`
 	LSVersion     string `json:"lsVersion"`
+	Version       string `json:"version"` // Antigravity CLI v1.6.0+ daemon/cli-server.json version (e.g. "1.6.0")
 	CSRFToken     string `json:"csrfToken"`
 	SubclientType string `json:"subclientType,omitempty"`
+	Mode          string `json:"mode,omitempty"` // Antigravity CLI v1.6.0+ daemon/cli-server.json mode ("local" | "remote-control")
+}
+
+func isCLIServerDiscoveryFilename(name string) bool {
+	return name == cliServerDiscoveryFilename
+}
+
+// normalizeDaemonDiscoveryInfo validates port bounds and maps Antigravity CLI v1.6.0+
+// cli-server.json fields ("port", "version", "mode") onto the canonical daemonDiscoveryInfo fields.
+func normalizeDaemonDiscoveryInfo(d *daemonDiscoveryInfo, isCLIServer bool) bool {
+	if d == nil {
+		return false
+	}
+	if isCLIServer && d.PID <= 0 {
+		return false
+	}
+	if d.HTTPSPort < 0 || d.HTTPSPort > 65535 ||
+		d.HTTPPort < 0 || d.HTTPPort > 65535 ||
+		d.Port < 0 || d.Port > 65535 {
+		return false
+	}
+	if d.HTTPSPort == 0 && d.HTTPPort == 0 && d.Port > 0 {
+		d.HTTPPort = d.Port
+	}
+	if d.HTTPSPort == 0 && d.HTTPPort == 0 {
+		return false
+	}
+	d.LSVersion = strings.TrimSpace(d.LSVersion)
+	d.Version = strings.TrimSpace(d.Version)
+	if d.LSVersion == "" && d.Version != "" {
+		d.LSVersion = d.Version
+	}
+	d.CSRFToken = strings.TrimSpace(d.CSRFToken)
+	d.Mode = strings.TrimSpace(d.Mode)
+	return true
 }
 
 var daemonDirOverride string
@@ -1266,20 +1332,22 @@ func DaemonDiscoveryDirsForScope(scope TargetScope) []string {
 }
 
 // DaemonCandidate represents a parsed, exclusion-filtered, and prioritized daemon discovery file
-// entry from {hub,ls}_*.json under DaemonDiscoveryDirs().
+// entry from {hub,ls}_*.json or CLI v1.6.0+ cli-server.json under DaemonDiscoveryDirs().
 type DaemonCandidate struct {
-	Path        string
-	AppDataDir  string
-	SourceRank  int
-	IsHub       bool
-	ModTime     time.Time
-	PID         int
-	HTTPSPort   int
-	HTTPPort    int
-	CSRFToken   string
-	LSVersion   string
-	CommandLine string
-	Priority    int
+	Path          string
+	AppDataDir    string
+	SourceRank    int
+	IsHub         bool
+	IsCLIServer   bool
+	CLIServerMode string
+	ModTime       time.Time
+	PID           int
+	HTTPSPort     int
+	HTTPPort      int
+	CSRFToken     string
+	LSVersion     string
+	CommandLine   string
+	Priority      int
 }
 
 type daemonEndpoint struct {
@@ -1382,7 +1450,8 @@ func isDaemonDiscoveryFilename(name string) bool {
 	if !strings.HasSuffix(name, ".json") {
 		return false
 	}
-	return (strings.HasPrefix(name, "hub_") && len(name) >= len("hub_.json")) ||
+	return isCLIServerDiscoveryFilename(name) ||
+		(strings.HasPrefix(name, "hub_") && len(name) >= len("hub_.json")) ||
 		(strings.HasPrefix(name, "ls_") && len(name) >= len("ls_.json"))
 }
 
@@ -1407,10 +1476,7 @@ func readDaemonDiscoveryFile(path string, hook func(string)) (daemonDiscoveryInf
 	if err := json.Unmarshal(data, &d); err != nil {
 		return daemonDiscoveryInfo{}, daemonFileFingerprint{}, false
 	}
-	if d.HTTPSPort < 0 || d.HTTPSPort > 65535 || d.HTTPPort < 0 || d.HTTPPort > 65535 {
-		return daemonDiscoveryInfo{}, daemonFileFingerprint{}, false
-	}
-	if d.HTTPSPort == 0 && d.HTTPPort == 0 {
+	if !normalizeDaemonDiscoveryInfo(&d, isCLIServerDiscoveryFilename(filepath.Base(path))) {
 		return daemonDiscoveryInfo{}, daemonFileFingerprint{}, false
 	}
 	return d, daemonFileFingerprint{
@@ -1467,22 +1533,24 @@ func discoverDaemonCandidatesWithOptions(scope TargetScope, lookupCmdlines func(
 	}
 
 	type rawEntry struct {
-		path       string
-		dir        string
-		sourceRank int
-		isHub      bool
-		modTime    time.Time
-		info       daemonDiscoveryInfo
+		path        string
+		dir         string
+		sourceRank  int
+		isHub       bool
+		isCLIServer bool
+		modTime     time.Time
+		info        daemonDiscoveryInfo
 	}
 
 	type fileCandidateMeta struct {
-		path       string
-		cacheKey   string
-		dir        string
-		sourceRank int
-		isHub      bool
-		modTime    time.Time
-		fp         daemonFileFingerprint
+		path        string
+		cacheKey    string
+		dir         string
+		sourceRank  int
+		isHub       bool
+		isCLIServer bool
+		modTime     time.Time
+		fp          daemonFileFingerprint
 	}
 
 	seenFiles := make(map[string]struct{})
@@ -1524,12 +1592,13 @@ func discoverDaemonCandidatesWithOptions(scope TargetScope, lookupCmdlines func(
 			present[cacheKey] = struct{}{}
 
 			metas = append(metas, fileCandidateMeta{
-				path:       fullPath,
-				cacheKey:   cacheKey,
-				dir:        daemonDir,
-				sourceRank: rank,
-				isHub:      strings.HasPrefix(name, "hub_"),
-				modTime:    st.ModTime(),
+				path:        fullPath,
+				cacheKey:    cacheKey,
+				dir:         daemonDir,
+				sourceRank:  rank,
+				isHub:       strings.HasPrefix(name, "hub_"),
+				isCLIServer: isCLIServerDiscoveryFilename(name),
+				modTime:     st.ModTime(),
 				fp: daemonFileFingerprint{
 					size:        st.Size(),
 					modTimeNano: st.ModTime().UnixNano(),
@@ -1611,12 +1680,13 @@ func discoverDaemonCandidatesWithOptions(scope TargetScope, lookupCmdlines func(
 			continue
 		}
 		rawEntries = append(rawEntries, rawEntry{
-			path:       m.path,
-			dir:        m.dir,
-			sourceRank: m.sourceRank,
-			isHub:      m.isHub,
-			modTime:    m.modTime,
-			info:       d,
+			path:        m.path,
+			dir:         m.dir,
+			sourceRank:  m.sourceRank,
+			isHub:       m.isHub,
+			isCLIServer: m.isCLIServer,
+			modTime:     m.modTime,
+			info:        d,
 		})
 		if d.PID > 0 {
 			if _, seen := seenPIDs[d.PID]; !seen {
@@ -1676,23 +1746,25 @@ func discoverDaemonCandidatesWithOptions(scope TargetScope, lookupCmdlines func(
 		if daemonDirOverride == "" {
 			appDataDir = filepath.Dir(entry.dir)
 		}
-		candIsCLI := IsAntigravityCLIProcess("", cmdline) || IsAntigravityCLIDataDir(appDataDir)
+		candIsCLI := entry.isCLIServer || IsAntigravityCLIProcess("", cmdline) || IsAntigravityCLIDataDir(appDataDir)
 		if !scopeMatches(scope, candIsCLI) {
 			continue
 		}
 		candidates = append(candidates, DaemonCandidate{
-			Path:        entry.path,
-			AppDataDir:  appDataDir,
-			SourceRank:  entry.sourceRank,
-			IsHub:       entry.isHub,
-			ModTime:     entry.modTime,
-			PID:         entry.info.PID,
-			HTTPSPort:   entry.info.HTTPSPort,
-			HTTPPort:    entry.info.HTTPPort,
-			CSRFToken:   entry.info.CSRFToken,
-			LSVersion:   entry.info.LSVersion,
-			CommandLine: cmdline,
-			Priority:    prio,
+			Path:          entry.path,
+			AppDataDir:    appDataDir,
+			SourceRank:    entry.sourceRank,
+			IsHub:         entry.isHub,
+			IsCLIServer:   entry.isCLIServer,
+			CLIServerMode: entry.info.Mode,
+			ModTime:       entry.modTime,
+			PID:           entry.info.PID,
+			HTTPSPort:     entry.info.HTTPSPort,
+			HTTPPort:      entry.info.HTTPPort,
+			CSRFToken:     entry.info.CSRFToken,
+			LSVersion:     entry.info.LSVersion,
+			CommandLine:   cmdline,
+			Priority:      prio,
 		})
 	}
 	if len(candidates) == 0 {
@@ -1773,15 +1845,17 @@ func (i *Inspector) findFromDaemonWithCandidates(candidates []DaemonCandidate, c
 				}
 				// Upgrade fallback connection metadata in place (already verified healthy).
 				return &InstanceInfo{
-					PID:          cand.PID,
-					Port:         curr.Port,
-					Scheme:       curr.UpstreamScheme(),
-					CSRFToken:    cand.CSRFToken,
-					DiscoveredAt: curr.DiscoveredAt,
-					IsHealthy:    true,
-					Version:      cand.LSVersion,
-					AppDataDir:   cand.AppDataDir,
-					IsCLI:        IsAntigravityCLIProcess("", cand.CommandLine) || IsAntigravityCLIDataDir(cand.AppDataDir),
+					PID:           cand.PID,
+					Port:          curr.Port,
+					Scheme:        curr.UpstreamScheme(),
+					CSRFToken:     cand.CSRFToken,
+					DiscoveredAt:  curr.DiscoveredAt,
+					IsHealthy:     true,
+					Version:       cand.LSVersion,
+					AppDataDir:    cand.AppDataDir,
+					IsCLI:         cand.IsCLIServer || IsAntigravityCLIProcess("", cand.CommandLine) || IsAntigravityCLIDataDir(cand.AppDataDir),
+					FromCLIServer: cand.IsCLIServer,
+					CLIServerMode: cand.CLIServerMode,
 				}, instanceMeta{
 					pid:        cand.PID,
 					port:       curr.Port,
@@ -1807,15 +1881,17 @@ func (i *Inspector) findFromDaemonWithCandidates(candidates []DaemonCandidate, c
 		for _, ep := range cand.endpoints() {
 			if scheme, ok := i.verifyEndpoint(ep.port, cand.CSRFToken, ep.scheme); ok {
 				return &InstanceInfo{
-					PID:          cand.PID,
-					Port:         ep.port,
-					Scheme:       scheme,
-					CSRFToken:    cand.CSRFToken,
-					DiscoveredAt: time.Now(),
-					IsHealthy:    true,
-					Version:      cand.LSVersion,
-					AppDataDir:   cand.AppDataDir,
-					IsCLI:        IsAntigravityCLIProcess("", cand.CommandLine) || IsAntigravityCLIDataDir(cand.AppDataDir),
+					PID:           cand.PID,
+					Port:          ep.port,
+					Scheme:        scheme,
+					CSRFToken:     cand.CSRFToken,
+					DiscoveredAt:  time.Now(),
+					IsHealthy:     true,
+					Version:       cand.LSVersion,
+					AppDataDir:    cand.AppDataDir,
+					IsCLI:         cand.IsCLIServer || IsAntigravityCLIProcess("", cand.CommandLine) || IsAntigravityCLIDataDir(cand.AppDataDir),
+					FromCLIServer: cand.IsCLIServer,
+					CLIServerMode: cand.CLIServerMode,
 				}, instanceMeta{
 					pid:        cand.PID,
 					port:       ep.port,

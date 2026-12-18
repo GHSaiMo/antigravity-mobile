@@ -10,9 +10,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"antigravity-mobile/internal/config"
 )
 
 // CLISupervisorState describes the current lifecycle state of the managed Antigravity CLI daemon.
@@ -40,6 +43,11 @@ type CLISupervisorStatus struct {
 type CLISupervisorConfig struct {
 	// BinaryPath optionally overrides automatic lookup of `agy` / `antigravity-cli`.
 	BinaryPath string
+	// ServerMode selects the managed subprocess command:
+	//   - "remote-control" (default): `agy --csrf_token=<uuid> remote-control serve`
+	//   - "local": `agy --csrf_token=<uuid> server run` (agy v1.6.0+ shared local server without cloud tunnel)
+	// When empty, falls back to MGY_CLI_SERVER_MODE (default "remote-control").
+	ServerMode string
 	// PreferCLI indicates the user explicitly requested CLI mode (e.g. `mgy -cli` or
 	// MGY_PREFER_TARGET=cli). When true, CLISupervisor launches a managed CLI instance even if
 	// a Desktop App instance is currently running (unless a healthy CLI instance is already active).
@@ -99,8 +107,29 @@ type osCLIManagedProcess struct {
 	waitOnce sync.Once
 }
 
+func normalizeCLIServerMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "local", "server", "shared", "shared-server":
+		return "local"
+	case "remote-control", "remote_control", "rc":
+		return "remote-control"
+	default:
+		return ""
+	}
+}
+
 func startOSCLIProcess(binaryPath, csrfToken string) (cliManagedProcess, error) {
-	cmd := exec.Command(binaryPath, "--csrf_token="+csrfToken, "remote-control", "serve")
+	return startOSCLIProcessWithMode(binaryPath, csrfToken, "remote-control")
+}
+
+func startOSCLIProcessWithMode(binaryPath, csrfToken, serverMode string) (cliManagedProcess, error) {
+	var args []string
+	if normalizeCLIServerMode(serverMode) == "local" {
+		args = []string{"--csrf_token=" + csrfToken, "server", "run"}
+	} else {
+		args = []string{"--csrf_token=" + csrfToken, "remote-control", "serve"}
+	}
+	cmd := exec.Command(binaryPath, args...)
 	prepareCLICommand(cmd)
 	out := newTailBuffer(4096)
 	cmd.Stdout = out
@@ -172,32 +201,35 @@ type CLISupervisor struct {
 	reloadCh  chan struct{}
 
 	// Optional test seams (nil in production).
-	resolveBinaryFn func(explicit string) (string, error)
-	startProcessFn  func(binaryPath, csrfToken string) (cliManagedProcess, error)
-	tokenGenFn      func() (string, error)
-	lookupCmdlineFn func(pid int) string
-	probeDelays     []time.Duration
-	backoffSteps    []time.Duration
-	stableWindow    time.Duration
-	standbyTick     time.Duration
-	missingTick     time.Duration
-	stopTimeout     time.Duration
+	resolveBinaryFn   func(explicit string) (string, error)
+	startProcessFn    func(binaryPath, csrfToken string) (cliManagedProcess, error)
+	tokenGenFn        func() (string, error)
+	lookupCmdlineFn   func(pid int) string
+	cliLockPIDFn      func() int
+	probeDelays       []time.Duration
+	backoffSteps      []time.Duration
+	stableWindow      time.Duration
+	standbyTick       time.Duration
+	missingTick       time.Duration
+	stopTimeout       time.Duration
+	externalBootGrace time.Duration
 }
 
 // NewCLISupervisor constructs a CLISupervisor. Call Start(ctx) to begin supervision and Stop() on shutdown.
 func NewCLISupervisor(cfg CLISupervisorConfig) *CLISupervisor {
 	return &CLISupervisor{
-		cfg:          cfg,
-		state:        CLISupervisorIdle,
-		doneCh:       make(chan struct{}),
-		wakeupCh:     make(chan struct{}, 1),
-		reloadCh:     make(chan struct{}, 1),
-		probeDelays:  []time.Duration{250 * time.Millisecond, 600 * time.Millisecond, 1200 * time.Millisecond, 2200 * time.Millisecond, 3800 * time.Millisecond},
-		backoffSteps: []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second},
-		stableWindow: 30 * time.Second,
-		standbyTick:  10 * time.Second,
-		missingTick:  60 * time.Second,
-		stopTimeout:  3 * time.Second,
+		cfg:               cfg,
+		state:             CLISupervisorIdle,
+		doneCh:            make(chan struct{}),
+		wakeupCh:          make(chan struct{}, 1),
+		reloadCh:          make(chan struct{}, 1),
+		probeDelays:       []time.Duration{250 * time.Millisecond, 600 * time.Millisecond, 1200 * time.Millisecond, 2200 * time.Millisecond, 3800 * time.Millisecond},
+		backoffSteps:      []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second},
+		stableWindow:      30 * time.Second,
+		standbyTick:       10 * time.Second,
+		missingTick:       60 * time.Second,
+		stopTimeout:       3 * time.Second,
+		externalBootGrace: 1500 * time.Millisecond,
 	}
 }
 
@@ -392,6 +424,9 @@ func (s *CLISupervisor) hasSuitableExistingUpstream() bool {
 	if activePID > 0 && cur.PID == activePID {
 		return true
 	}
+	if cur.IsCLI || cur.FromCLIServer {
+		return true
+	}
 	if isCLIDataDirPath(cur.AppDataDir) {
 		return true
 	}
@@ -410,11 +445,100 @@ func (s *CLISupervisor) resolveBinary() (string, error) {
 	return ResolveCLIBinary(s.cfg.BinaryPath)
 }
 
+func (s *CLISupervisor) effectiveServerMode() string {
+	if m := normalizeCLIServerMode(s.cfg.ServerMode); m != "" {
+		return m
+	}
+	if m := normalizeCLIServerMode(config.GetCLIServerMode()); m != "" {
+		return m
+	}
+	return "remote-control"
+}
+
 func (s *CLISupervisor) startProcess(binaryPath, token string) (cliManagedProcess, error) {
 	if s.startProcessFn != nil {
 		return s.startProcessFn(binaryPath, token)
 	}
-	return startOSCLIProcess(binaryPath, token)
+	return startOSCLIProcessWithMode(binaryPath, token, s.effectiveServerMode())
+}
+
+// readLiveCLIServerLockPID inspects <cliDataDir>/daemon/cli-server.lock (written by agy v1.6.0+
+// while booting or running a shared local CLI server / remote-control daemon) and returns the
+// owning PID if that process is still alive and is an Antigravity CLI process.
+func (s *CLISupervisor) readLiveCLIServerLockPID() int {
+	if s.cliLockPIDFn != nil {
+		return s.cliLockPIDFn()
+	}
+	cliDir := defaultCLIDataDir()
+	if cliDir == "" {
+		return 0
+	}
+	lockPath := filepath.Join(cliDir, "daemon", "cli-server.lock")
+	raw, err := os.ReadFile(lockPath)
+	if err != nil {
+		return 0
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || pid <= 0 || !pidAlive(pid) {
+		return 0
+	}
+	if cmdline := s.lookupCmdline(pid); cmdline != "" && !IsAntigravityCLIProcess("", cmdline) {
+		return 0
+	}
+	return pid
+}
+
+func (s *CLISupervisor) forceScanInspector() {
+	if s.cfg.Inspector == nil {
+		return
+	}
+	if br, ok := s.cfg.Inspector.(BackoffResetter); ok {
+		br.ResetBackoff()
+	}
+	if fs, ok := s.cfg.Inspector.(ForceScanner); ok {
+		fs.ForceScan()
+		return
+	}
+	s.cfg.Inspector.Scan()
+}
+
+// waitForExternalCLIServerStartup checks whether an external agy v1.6.0+ server/daemon is
+// already publishing or just about to publish daemon/cli-server.json so CLISupervisor can
+// attach cleanly and enter standby instead of spawning a second split-brain agy process.
+func (s *CLISupervisor) waitForExternalCLIServerStartup(ctx context.Context, conflictPIDs []int) bool {
+	if s.cfg.Inspector == nil {
+		return false
+	}
+	lockPID := s.readLiveCLIServerLockPID()
+	cliDir := defaultCLIDataDir()
+	hasCLIServerJSON := false
+	if cliDir != "" {
+		if st, err := os.Stat(filepath.Join(cliDir, "daemon", cliServerDiscoveryFilename)); err == nil && st.Mode().IsRegular() {
+			hasCLIServerJSON = true
+		}
+	}
+	if !hasCLIServerJSON && lockPID <= 0 && len(conflictPIDs) == 0 {
+		return false
+	}
+
+	// First try an immediate scan in case cli-server.json was just written between poll ticks.
+	s.forceScanInspector()
+	if s.hasSuitableExistingUpstream() {
+		return true
+	}
+
+	// If an external agy holds cli-server.lock (or is booting without cli-server.json yet),
+	// wait briefly once for cli-server.json to finish publishing before deciding to spawn.
+	if lockPID > 0 && s.externalBootGrace > 0 {
+		if !sleepOrWake(ctx, s.externalBootGrace, s.wakeupCh) {
+			return false
+		}
+		s.forceScanInspector()
+		if s.hasSuitableExistingUpstream() {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *CLISupervisor) generateToken() (string, error) {
@@ -494,6 +618,22 @@ func (s *CLISupervisor) runLoop(ctx context.Context) {
 		}
 
 		conflictPIDs := s.detectExternalCLIConflicts(0)
+		if s.waitForExternalCLIServerStartup(ctx, conflictPIDs) {
+			s.mu.Lock()
+			s.state = CLISupervisorStandby
+			s.lastErr = ""
+			s.externalConflictPIDs = nil
+			s.mu.Unlock()
+			failCount = 0
+			if !sleepOrWake(ctx, s.standbyTick, s.wakeupCh) {
+				return
+			}
+			continue
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		conflictPIDs = s.detectExternalCLIConflicts(0)
 
 		s.mu.Lock()
 		s.state = CLISupervisorStarting
@@ -529,7 +669,11 @@ func (s *CLISupervisor) runLoop(ctx context.Context) {
 		s.externalConflictPIDs = cloneIntSlice(conflictPIDs)
 		s.mu.Unlock()
 
-		slog.Info("[CLI-Supervisor] 🚀 已自动托管启动 Antigravity CLI (agy remote-control serve)", "pid", pid, "binary", filepath.Base(binPath))
+		launchCmdLabel := "agy remote-control serve"
+		if s.effectiveServerMode() == "local" {
+			launchCmdLabel = "agy server run"
+		}
+		slog.Info(fmt.Sprintf("[CLI-Supervisor] 🚀 已自动托管启动 Antigravity CLI (%s)", launchCmdLabel), "pid", pid, "binary", filepath.Base(binPath))
 		if len(conflictPIDs) > 0 {
 			slog.Warn(
 				"[CLI-Supervisor] ⚠️  [双进程分脑警告] 检测到外部已存在无 --csrf_token 的 agy remote-control serve，本次自动托管已启动第 2 个 agy 实例；两个进程共用 ~/.gemini/antigravity-cli/ 但内存状态隔离，可能导致移动端与官方 Remote Control 网页端会话不同步并额外占用内存。请按需二选一：方案 A（mgy 唯一托管）停掉外部旧 agy 服务（如 systemctl --user disable --now / agy remote-control stop），仅保留 mgy 托管进程；方案 B（外部独立托管，重启/升级 mgy 不中断任务）由外部服务传入随机 --csrf_token 运行唯一 agy，并在 ~/.multigravity/.env 配置 MGY_PREFER_TARGET=cli 与 MGY_AUTO_START_CLI=0（详见 docs/agy_cli_guide.md）",

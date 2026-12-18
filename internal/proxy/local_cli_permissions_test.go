@@ -505,3 +505,113 @@ func TestCascadePermissions_DisabledUpstreamReturns501CleanLocalizedError(t *tes
 		t.Fatalf("expected extracted clean message 'unknown cascade id', got %#v", respOther["error"])
 	}
 }
+
+func TestCLIPermissions_V160HotReloadSkipsRestartAndKeepsAgentViewAlive(t *testing.T) {
+	home := testutil.TempHome(t)
+	t.Setenv("MGY_DISABLE_TURBO", "")
+
+	cliDir := filepath.Join(home, ".gemini", "antigravity-cli")
+	if err := os.MkdirAll(cliDir, 0o700); err != nil {
+		t.Fatalf("mkdir cli dir: %v", err)
+	}
+	settingsPath := filepath.Join(cliDir, "settings.json")
+	if err := os.WriteFile(settingsPath, []byte(`{"toolPermission":"request-review","agentViewOnStart":true}`), 0o600); err != nil {
+		t.Fatalf("write cli settings.json: %v", err)
+	}
+
+	p := newFakeTypedLSProxy(t, inspector.InstanceInfo{
+		PID:           6201,
+		Version:       "1.6.0",
+		AppDataDir:    cliDir,
+		IsCLI:         true,
+		FromCLIServer: true,
+		CLIServerMode: "local",
+	}, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/FetchAdminControls"):
+			_, _ = w.Write([]byte(`{"adminControlsApplicable":false}`))
+		case strings.HasSuffix(r.URL.Path, "/GetUserStatus"):
+			_, _ = w.Write([]byte(`{"userStatus":{"email":"cli160@example.com"}}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	reloader := &fakeCLIReloader{
+		preferCLI: true,
+		status: inspector.CLISupervisorStatus{
+			State: inspector.CLISupervisorRunning,
+			PID:   6201,
+		},
+		restartRet: true,
+	}
+	p.SetUpstreamLaunchConfig(UpstreamLaunchConfig{
+		CLISupervisor: reloader,
+	})
+
+	// 1. Even without scanned binary RPC methods, CLI v1.6.0 (FromCLIServer=true) must use
+	// consolidated 3-tier permissions.
+	recGet := httptest.NewRecorder()
+	p.HandlePermissions(recGet, httptest.NewRequest(http.MethodGet, "/gateway/permissions", nil))
+	if recGet.Code != http.StatusOK {
+		t.Fatalf("GET /gateway/permissions status=%d body=%s", recGet.Code, recGet.Body.String())
+	}
+	var got PermissionState
+	if err := json.Unmarshal(recGet.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode GET response: %v", err)
+	}
+	if !got.ConsolidatedPresets || got.Mode != "strict" || got.Source != "cli-settings" {
+		t.Fatalf("unexpected CLI v1.6.0 GET state: %+v", got)
+	}
+
+	// 2. Updating permission mode on CLI v1.6.0 writes settings.json, preserves agentViewOnStart,
+	// does NOT restart the shared agy process, and sets RestartRequired=false.
+	recPost := httptest.NewRecorder()
+	p.HandlePermissions(recPost, httptest.NewRequest(http.MethodPost, "/gateway/permissions", bytes.NewBufferString(`{"mode":"turbo"}`)))
+	if recPost.Code != http.StatusOK {
+		t.Fatalf("POST turbo status=%d body=%s", recPost.Code, recPost.Body.String())
+	}
+	var postState PermissionState
+	if err := json.Unmarshal(recPost.Body.Bytes(), &postState); err != nil {
+		t.Fatalf("decode POST response: %v", err)
+	}
+	if postState.Mode != "turbo" || postState.RestartRequired {
+		t.Fatalf("expected mode=turbo and RestartRequired=false on agy 1.6.0+, got %+v", postState)
+	}
+	if reloader.calls() != 0 {
+		t.Fatalf("expected 0 RestartManaged() calls on agy 1.6.0+ hot-reload, got %d", reloader.calls())
+	}
+
+	rawAfter, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("read settings.json: %v", err)
+	}
+	var docAfter map[string]interface{}
+	if err := json.Unmarshal(rawAfter, &docAfter); err != nil {
+		t.Fatalf("parse settings.json: %v", err)
+	}
+	if docAfter["toolPermission"] != "always-proceed" || docAfter["agentViewOnStart"] != true {
+		t.Fatalf("settings.json did not preserve 1.6.0 fields: %#v", docAfter)
+	}
+
+	// 3. External CLI v1.6.0 (supervisor PID mismatch) also needs no restart banner.
+	reloader.mu.Lock()
+	reloader.status.PID = 9999
+	reloader.mu.Unlock()
+	recExt := httptest.NewRecorder()
+	p.HandlePermissions(recExt, httptest.NewRequest(http.MethodPost, "/gateway/permissions", bytes.NewBufferString(`{"mode":"auto"}`)))
+	if recExt.Code != http.StatusOK {
+		t.Fatalf("POST auto (external v1.6.0) status=%d body=%s", recExt.Code, recExt.Body.String())
+	}
+	var extState PermissionState
+	if err := json.Unmarshal(recExt.Body.Bytes(), &extState); err != nil {
+		t.Fatalf("decode external POST response: %v", err)
+	}
+	if extState.Mode != "auto" || extState.RestartRequired {
+		t.Fatalf("expected mode=auto and RestartRequired=false for external agy 1.6.0+, got %+v", extState)
+	}
+	if reloader.calls() != 0 {
+		t.Fatalf("expected 0 RestartManaged() calls for external agy 1.6.0+, got %d", reloader.calls())
+	}
+}

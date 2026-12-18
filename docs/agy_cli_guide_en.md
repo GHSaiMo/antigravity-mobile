@@ -4,7 +4,7 @@
 
 **Multigravity (`mgy`)** works not only with **Antigravity App** and **Antigravity IDE**, but also with the terminal-first / headless **Antigravity CLI (`agy`)** on Windows, macOS, and Linux.
 
-> **Version Requirement**: Automatic managed CLI startup (`mgy -cli` / `MGY_AUTO_START_CLI=1`), `MGY_PREFER_TARGET=cli`, `cli_missing_csrf` diagnostics, dual-process split-brain detection, and `MGY_UPSTREAM_CSRF_TOKEN` fallback are built into **`v1.3.1+`**.
+> **Version Requirement**: Automatic managed CLI startup (`mgy -cli` / `MGY_AUTO_START_CLI=1`), `MGY_PREFER_TARGET=cli`, `cli_missing_csrf` diagnostics, dual-process split-brain detection, and `MGY_UPSTREAM_CSRF_TOKEN` fallback are built into **`v1.3.1+`**. Zero-config discovery of **Antigravity CLI `v1.6.0+` shared local CLI server (`agy server` / `agy agentview` / `daemon/cli-server.json`)**, restart-free `settings.json` permission hot-reload, and `MGY_CLI_SERVER_MODE=local` are supported in the latest release.
 
 ---
 
@@ -25,10 +25,9 @@
 
 1. **`agy --remote-control` (flag with dashes) ≠ local daemon service**
    - Running `agy` or `agy --remote-control` / `agy -remote-control` launches an **interactive terminal TUI** (the `--remote-control` flag only opens an outbound reverse tunnel to Google's web dashboard). It does **not** expose the local ConnectRPC `language_server` that `mgy` needs.
-2. **Some `agy` builds (notably on Windows) do not write `daemon/*.json` and keep `csrf_token` in memory**
-   - Antigravity Desktop writes its local port and `csrfToken` into `~/.gemini/antigravity/daemon/{hub,ls}_*.json` so `mgy` can discover and authenticate automatically.
-   - However, on some `agy` CLI builds (especially Windows), `agy remote-control start` writes **no** descriptor file under `~/.gemini/antigravity-cli/daemon/` and passes no `--csrf_token` on the command line — it generates a random token strictly in process memory, which external gateways cannot read.
-   - Starting in **`v1.3.1`**, `mgy` detects this state with a clear diagnostic message and ships a **built-in managed CLI mode** that spawns `agy --csrf_token=<random-uuid> remote-control serve` automatically.
+2. **Legacy `agy <= 1.5.x` vs. `agy >= 1.6.0` (`daemon/cli-server.json`)**
+   - **Antigravity CLI `v1.6.0+` (recommended)**: Introduces the shared local CLI server (`agy server start` / `agy agentview`) and publishes `~/.gemini/antigravity-cli/daemon/cli-server.json` (with local HTTP `port`, random `csrfToken`, `version`, and single-instance `cli-server.lock`) across Windows, macOS, and Linux — both for `agy server start` and `agy remote-control start`. `mgy` discovers and reuses this single process automatically with zero manual `--csrf_token` flags, keeping mobile, terminal Agent View, and official Remote Control in live sync; permission changes on `agy 1.6.0+` are hot-reloaded in place without restarting or disconnecting attached Agent View sessions.
+   - **Legacy `agy <= 1.5.x` (notably Windows)**: `agy remote-control start` writes **no** descriptor file under `~/.gemini/antigravity-cli/daemon/` and keeps its random CSRF token strictly in memory. Use `mgy`'s **built-in managed CLI mode** (`mgy -cli` / `MGY_AUTO_START_CLI=1`) or launch `agy` externally with a random `--csrf_token`.
 3. **Why can the mobile app still see the conversation list while `mgy` isn't connected?**
    - `mgy` provides a **zero-RPC local SQLite fallback** (`conversation_summaries.db`) for conversation titles; opening messages or sending prompts requires a live RPC upstream (`503` / `502` when disconnected).
 4. **Separate Data Directories for App vs. CLI**
@@ -47,7 +46,7 @@
 | `~/.multigravity/.env` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=1` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=0` |
 | Mobile & official web sync | Real-time sync (single process) | Real-time sync (single process) |
 | Upgrading / restarting `mgy` | Restarts the managed `agy` child too | **Zero interruption** to active `agy` tasks & official web UI |
-| Key requirement | **Stop any old external `agy` service first** | Pass a random `--csrf_token` when starting external `agy` |
+| Key requirement | **Stop any old external `agy <= 1.5.x` service first** (`agy 1.6.0+` is reused automatically via `cli-server.json`) | On `agy 1.6.0+`, simply run `agy server start` / `agy remote-control start` (zero flags); on `<= 1.5.x`, pass a random `--csrf_token` |
 
 > **Windows UAC / Privilege Consistency**: Run both `agy` and `mgy` in a **standard (non-Administrator) PowerShell** under the **same Windows user account**. Mixing elevated and standard prompts triggers UAC isolation, hiding process command lines or pointing to different user profiles.
 
@@ -143,15 +142,24 @@ MGY_AUTO_START_CLI=0
 
 Then start your single `agy` process using the method that matches your environment:
 
-### 4.1 Builds That Write `daemon/*.json` (Common on Some Linux / macOS Builds)
+### 4.1 Recommended: `agy v1.6.0+` Zero-Config Discovery (`daemon/cli-server.json`)
+
+After updating Antigravity CLI to **`v1.6.0+`** (`agy update && agy --version`), Windows, macOS, and Linux all automatically publish `~/.gemini/antigravity-cli/daemon/cli-server.json` — **no manual `--csrf_token` needed**. Pick either mode to share a single process across `mgy` and terminal `agy agentview`:
 
 ```bash
+# Mode 1: Pure local shared CLI server (no Google cloud tunnel; ideal for agy agentview + mgy)
+agy server start
+agy server status
+
+# Mode 2: Official Remote Control daemon (shares one process across official web + agy agentview + mgy)
 agy remote-control stop
 agy remote-control start
 agy remote-control status
 ```
 
-### 4.2 Builds That Do Not Write `daemon/*.json` (Headless Linux `systemd` / Current Windows `agy`)
+*(Launching `agy agentview` directly in your terminal also starts the shared CLI server and writes `cli-server.json`, which `mgy` detects automatically.)*
+
+### 4.2 Legacy `agy <= 1.5.x` Without `daemon/*.json` (Manual `--csrf_token` Fallback)
 
 Pass a **freshly generated random UUID** via `--csrf_token` (avoid reusing static example tokens or storing static credentials on disk):
 
@@ -244,7 +252,8 @@ Set these in `~/.multigravity/.env` (Windows: `%USERPROFILE%\.multigravity\.env`
 | Variable | Description | Example |
 | :--- | :--- | :--- |
 | `MGY_DUAL_UPSTREAM` | Set to `1` to connect both Antigravity Desktop and `agy CLI` simultaneously in one process (same as `-dual`; CLI entries carry `[CLI] `) | `1` / `0` |
-| `MGY_AUTO_START_CLI` | Set to `1` for `mgy`-managed single CLI supervision (Option A, same as `-cli`); set to `0` to disable auto-launch and strictly reuse an externally managed `agy` (Option B) | `1` / `0` |
+| `MGY_AUTO_START_CLI` | Set to `1` for `mgy`-managed single CLI supervision (Option A, same as `-cli`; enters standby automatically if a healthy `agy 1.6.0+` server is already running); set to `0` to disable auto-launch and strictly reuse an externally managed `agy` (Option B) | `1` / `0` |
+| `MGY_CLI_SERVER_MODE` | Managed subprocess mode when `mgy` launches `agy`: `remote-control` (default, runs `agy remote-control serve`; compatible with all versions and shared with `agy agentview` on `1.6.0+`) or `local` (requires `agy 1.6.0+`; runs local-only `agy server run` without opening Google's cloud Remote Control tunnel) | `remote-control` / `local` |
 | `MGY_PREFER_TARGET` | Preferred target when multiple instances coexist in single-upstream mode (`app` / `ide` / `cli`); also aligns zero-RPC SQLite directory order | `cli` |
 | `MGY_CLI_BINARY` | Explicit absolute path to `agy` / `antigravity-cli` (helpful when background services have a minimal `PATH`) | `C:\Users\Alice\.local\bin\agy.exe` |
 | `MGY_ANTIGRAVITY_DATA_DIR` | Lock data directory strictly to a specific path | `C:\Users\Alice\.gemini\antigravity-cli` |
@@ -264,7 +273,7 @@ Check the **Core Engine** line in `mgy`'s startup banner:
 - **Binary not found**: `agy CLI not found (install agy or set MGY_CLI_BINARY in .env)`
 - **External `agy` missing CSRF token (auto-start disabled)**: displays the missing `--csrf_token` warning alongside the Option A / Option B split-brain prevention guide
 
-> **Voice Mode Note**: Under `agy CLI` (`remote-control serve`), Google's upstream backend disables full-duplex live voice (`/voice/ws` returns `404`). `mgy` detects this automatically and guides mobile clients to use **hold-to-dictate streaming voice input** or text chat instead.
+> **Voice Mode Note**: Under `agy CLI` (`agy server` / `remote-control serve`), Google's upstream backend disables full-duplex live voice (`/voice/ws` returns `404`). `mgy` detects this automatically and guides mobile clients to use **hold-to-dictate streaming voice input** or text chat instead.
 
 ---
 
@@ -285,7 +294,7 @@ Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'agy|language_serv
 Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in (Get-Process -Name agy,antigravity-cli,*language_server* -ErrorAction SilentlyContinue).Id } | Select-Object LocalAddress,LocalPort,OwningProcess
 ```
 
-*(On macOS / Linux, run `ls -la ~/.gemini/antigravity-cli/daemon` and `ps -eo pid,command | grep -E 'agy|language_server' | grep -v grep`, and verify that only **one** `agy remote-control serve` process is running to prevent split-brain.)*
+*(On macOS / Linux, run `ls -la ~/.gemini/antigravity-cli/daemon` (check for `cli-server.json`), `agy server status`, and `ps -eo pid,command | grep -E 'agy|language_server' | grep -v grep`, and verify that only **one** `agy server run` / `agy remote-control serve` process is running to prevent split-brain.)*
 
 ### 8.2 Foreground Output Check (Diagnosing `agy` Login or Startup Errors)
 

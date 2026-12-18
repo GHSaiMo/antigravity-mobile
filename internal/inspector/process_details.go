@@ -325,12 +325,13 @@ func ExtractCmdExecutableBase(cmdline string) string {
 		return firstBase
 	}
 	// Fallback for unquoted paths containing spaces (e.g. `/Users/my user/bin/agy --csrf_token=...`):
-	// inspect the prefix before the first CLI flag or `remote-control` subcommand only when the
-	// command starts with a path separator or drive letter AND the prefix does not contain separate
-	// arguments (such as ` -c`, ` /other/path`, or embedded quotes from wrappers like `python3` or `sh`).
+	// inspect the prefix before the first CLI flag, `remote-control`, or `server` subcommand only
+	// when the command starts with a path separator or drive letter AND the prefix does not contain
+	// separate arguments (such as ` -c`, ` /other/path`, or embedded quotes from wrappers like
+	// `python3` or `sh`).
 	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, `\`) || (len(s) >= 3 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')) {
 		cut := len(s)
-		for _, marker := range []string{" --", "\t--", " remote-control", "\tremote-control"} {
+		for _, marker := range []string{" --", "\t--", " remote-control", "\tremote-control", " server", "\tserver"} {
 			if idx := strings.Index(strings.ToLower(s), marker); idx != -1 && idx < cut {
 				cut = idx
 			}
@@ -394,6 +395,115 @@ func applyPreferredTargetBoost(cmdline string, basePriority int) int {
 	return basePriority
 }
 
+// cliGlobalFlagTakesValue reports whether an Antigravity CLI global flag consumes the next
+// argument token when not written in `--flag=value` form.
+func cliGlobalFlagTakesValue(flagTok string) bool {
+	switch strings.ToLower(strings.TrimSpace(flagTok)) {
+	case "--add-dir", "--agent", "--conversation", "-r", "--resume", "--effort",
+		"--hub-port", "--input-format", "--json-schema", "--log-file", "--mode",
+		"--model", "--output-format", "--print-timeout", "--project", "--settings",
+		"--csrf_token", "--app_data_dir", "--cli_dir_name":
+		return true
+	default:
+		return false
+	}
+}
+
+// isCLIServerRunCmdline reports whether an Antigravity CLI (`agy` / `antigravity-cli`) command
+// line launches the long-lived shared local CLI server (`agy [flags] server` or
+// `agy [flags] server run`), while strictly rejecting short-lived control subcommands
+// (`server start|status|stop|restart|help`), help flags (`-h`/`--help`), and unrelated prompts
+// or subcommands that happen to mention the word "server".
+func isCLIServerRunCmdline(cmdline string) bool {
+	s := strings.TrimSpace(cmdline)
+	if s == "" {
+		return false
+	}
+	if sp := strings.IndexAny(s, " \t"); sp > 0 && isAllDigitsASCII(s[:sp]) {
+		s = strings.TrimSpace(s[sp+1:])
+	}
+	s = stripAllowedWrapperPrefix(s)
+	if s == "" {
+		return false
+	}
+
+	// Strip executable token (supporting quoted paths and unquoted paths containing spaces).
+	var rest string
+	if s[0] == '"' || s[0] == '\'' {
+		_, rest = nextShellToken(s)
+	} else {
+		tok, after := nextShellToken(s)
+		if isAntigravityCLIBase(baseFromAnyOSPath(tok)) {
+			rest = after
+		} else if strings.HasPrefix(s, "/") || strings.HasPrefix(s, `\`) || (len(s) >= 3 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')) {
+			lower := strings.ToLower(s)
+			cut := len(s)
+			for _, marker := range []string{" --", "\t--", " server", "\tserver"} {
+				if idx := strings.Index(lower, marker); idx != -1 && idx < cut {
+					cut = idx
+				}
+			}
+			if cut < len(s) && isAntigravityCLIBase(baseFromAnyOSPath(s[:cut])) {
+				rest = strings.TrimSpace(s[cut:])
+			} else {
+				return false
+			}
+		} else {
+			return false
+		}
+	}
+
+	inServerSubcmd := false
+	seenServerAction := false
+	for rest != "" {
+		tok, after := nextShellToken(rest)
+		rest = after
+		if tok == "" {
+			continue
+		}
+		lower := strings.ToLower(tok)
+		if !inServerSubcmd {
+			if tok == "--" {
+				return false
+			}
+			if strings.HasPrefix(tok, "-") {
+				if lower == "-h" || lower == "--help" || lower == "-p" || lower == "--print" || lower == "--prompt" || lower == "-i" || lower == "--prompt-interactive" {
+					return false
+				}
+				if !strings.Contains(tok, "=") && cliGlobalFlagTakesValue(lower) {
+					_, rest = nextShellToken(rest)
+				}
+				continue
+			}
+			if lower == "server" {
+				inServerSubcmd = true
+				continue
+			}
+			// First positional token is another subcommand (e.g. remote-control, agentview, mcp, login).
+			return false
+		}
+
+		// Inside `server` subcommand: inspect flags and optional action (`run` or bare default).
+		if strings.HasPrefix(tok, "-") {
+			if lower == "-h" || lower == "--help" {
+				return false
+			}
+			continue
+		}
+		if !seenServerAction {
+			seenServerAction = true
+			if lower == "run" {
+				continue
+			}
+			// Reject `start`, `status`, `stop`, `restart`, `help`, or any unknown subcommand.
+			return false
+		}
+		// Unexpected extra positional arguments after `server run`.
+		return false
+	}
+	return inServerSubcmd
+}
+
 // ClassifyLanguageServerCmdline evaluates a process command line for fallback process-table discovery.
 // It returns (ok, priority) where higher priority prefers the official Desktop GUI language_server
 // (--host_bridge_url / --csrf_token / Antigravity.app bundle) over Antigravity CLI (agy /
@@ -431,14 +541,16 @@ func ClassifyLanguageServerCmdline(cmdline string) (bool, int) {
 	}
 
 	// Antigravity CLI (agy / antigravity-cli) embeds language_server inside a single binary.
-	// Require --csrf_token or `remote-control serve` so short-lived CLI helper commands are skipped.
+	// Require --csrf_token, `remote-control serve`, or `server [run]` (v1.6.0+ shared CLI server)
+	// so short-lived CLI helper commands are skipped.
 	base := ExtractCmdExecutableBase(cmdline)
 	if !isAntigravityCLIBase(base) {
 		return false, 0
 	}
 	hasCSRF := csrfRegex.MatchString(cmdline)
 	hasRemoteServe := remoteControlServeRegex.MatchString(cmdline)
-	if !hasCSRF && !hasRemoteServe {
+	hasServerRun := isCLIServerRunCmdline(cmdline)
+	if !hasCSRF && !hasRemoteServe && !hasServerRun {
 		return false, 0
 	}
 	if isHeadless {
@@ -448,7 +560,7 @@ func ClassifyLanguageServerCmdline(cmdline string) (bool, int) {
 	if hasCSRF {
 		priority++
 	}
-	if hasRemoteServe {
+	if hasRemoteServe || hasServerRun {
 		priority++
 	}
 	return true, applyPreferredTargetBoost(cmdline, priority)

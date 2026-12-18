@@ -4,7 +4,7 @@
 
 **Multigravity (`mgy`)** はデスクトップ版 **Antigravity App** や **Antigravity IDE** だけでなく、ターミナル中心・ヘッドレス運用向けの **Antigravity CLI (`agy`)**（Windows / macOS / Linux）にも対応しています。
 
-> **推奨バージョン**：CLI 自動起動・管理（`mgy -cli` / `MGY_AUTO_START_CLI=1`）、`MGY_PREFER_TARGET=cli`、`--csrf_token` 未設定の精密診断、二重起動（スプリットブレイン）警告、および `MGY_UPSTREAM_CSRF_TOKEN` フォールバックは **`v1.3.1+`** に標準搭載されています。
+> **推奨バージョン**：CLI 自動起動・管理（`mgy -cli` / `MGY_AUTO_START_CLI=1`）、`MGY_PREFER_TARGET=cli`、`--csrf_token` 未設定の精密診断、二重起動（スプリットブレイン）警告、および `MGY_UPSTREAM_CSRF_TOKEN` フォールバックは **`v1.3.1+`** に標準搭載されています。さらに最新版では **Antigravity CLI `v1.6.0+` 共有ローカルサーバー（`agy server` / `agy agentview` / `daemon/cli-server.json`）のゼロ設定自動接続、再起動不要の権限ホットリロード、`MGY_CLI_SERVER_MODE=local`** にも完全対応しています。
 
 ---
 
@@ -24,10 +24,9 @@
 
 1. **`agy --remote-control`（ハイフン付きフラグ）≠ ローカルデーモン**
    - `agy` や `agy --remote-control` / `agy -remote-control` は**対話式ターミナル TUI**（後者は Google 公式 Web 向けのクラウド逆トンネルのみ）を起動するため、`mgy` が必要とするローカル ConnectRPC `language_server` を公開しません。
-2. **一部バージョンの `agy remote-control start` は `daemon/*.json` を書き出さず、`csrf_token` をメモリ内のみに保持する**
-   - デスクトップ版 Antigravity は起動時にローカルポートと `csrfToken` を `~/.gemini/antigravity/daemon/{hub,ls}_*.json` に出力するため、`mgy` が自動で読み取ってハンドシェイクできます。
-   - しかし一部ビルド（特に Windows 版 `agy`）では、`agy remote-control start` が `~/.gemini/antigravity-cli/daemon/` に記述ファイルを作成せず、コマンドラインにも `--csrf_token` が含まれません（ランダムなトークンがプロセスのメモリ内のみに生成されるため、外部ゲートウェイから取得できません）。
-   - **`v1.3.1`** 以降、`mgy` はこの状態を正確に検出して案内を表示するとともに、ランダム UUID を自動付与して `agy remote-control serve` を管理起動する**自動管理モード**を内蔵しています。
+2. **旧版 `agy <= 1.5.x` は `daemon/*.json` を書き出さないが、`agy >= 1.6.0` は `daemon/cli-server.json` を自動出力する**
+   - **Antigravity CLI `v1.6.0+`（アップグレード推奨）**：共有ローカルサーバー（`agy server start` / `agy agentview`）が導入され、Windows / macOS / Linux 全環境で `agy server start`・`agy agentview`・`agy remote-control start` のいずれも `~/.gemini/antigravity-cli/daemon/cli-server.json`（ローカル HTTP `port`、ランダムな `csrfToken`、`version`、排他ロック `cli-server.lock`）を自動出力します。`mgy` はこれを自動検出して単一プロセスを再利用するため、手動 `--csrf_token` 不要でモバイル・ターミナル Agent View・公式 Web がリアルタイム同期され、`settings.json` の権限変更もプロセス再起動なしでホットリロードされます。
+   - **旧版 `agy <= 1.5.x`（特に Windows 版）**：`agy remote-control start` が `~/.gemini/antigravity-cli/daemon/` に記述ファイルを作成せず、トークンをメモリ内のみに保持します。この場合は `mgy` 内蔵の**自動管理モード**（`mgy -cli` / `MGY_AUTO_START_CLI=1`）または手動でランダムな `--csrf_token` を渡して起動してください。
 3. **なぜ未接続でもスマホ側に会話一覧が表示されるのか？**
    - 会話一覧 API には**ゼロ RPC のローカル SQLite フォールバック**（`conversation_summaries.db` 直接読取）があるためタイトルは表示されますが、会話本文の閲覧・送信には稼働中の RPC 接続が必須です（未接続時は `503` / `502`）。
 4. **App と CLI のデータディレクトリは独立**
@@ -46,7 +45,7 @@
 | `~/.multigravity/.env` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=1` | `MGY_PREFER_TARGET=cli`<br/>`MGY_AUTO_START_CLI=0` |
 | モバイルと公式 Web の同期 | リアルタイム同期（単一プロセス） | リアルタイム同期（単一プロセス） |
 | `mgy` 更新・再起動時の影響 | 管理下の `agy` 子プロセスも同時に再起動 | 実行中の `agy` タスクや公式 Web 接続を**中断しない** |
-| 必須条件 | 起動前に**外部の旧 `agy` サービスを必ず停止** | 外部 `agy` 起動時にランダムな `--csrf_token` を付与 |
+| 必須条件 | 起動前に**外部の旧 `agy <= 1.5.x` サービスを必ず停止**（`agy 1.6.0+` 稼働時は `cli-server.json` 経由で自動再利用・待機） | `agy 1.6.0+` は `agy server start` / `agy remote-control start` をそのまま起動（フラグ不要）。旧版 `<= 1.5.x` はランダムな `--csrf_token` を付与 |
 
 > **Windows の権限統一に関する注意**：`agy` と `mgy` は必ず**同一ユーザーの通常権限 PowerShell** で起動してください。管理者権限と通常権限を混在させると、UAC 分離によりコマンドライン取得失敗や `%USERPROFILE%` 不一致の原因になります。
 
@@ -142,15 +141,24 @@ MGY_AUTO_START_CLI=0
 
 そのうえで、環境に合わせて単一の `agy` プロセスを起動します：
 
-### 4.1 `daemon/*.json` を生成する環境（一部 Linux / macOS ビルド）
+### 4.1 推奨：`agy v1.6.0+` ゼロ設定接続（全 OS で `daemon/cli-server.json` を自動出力）
+
+Antigravity CLI を **`v1.6.0+`**（`agy update && agy --version`）へ更新すると、Windows / macOS / Linux いずれも `~/.gemini/antigravity-cli/daemon/cli-server.json` が自動生成され、**手動の `--csrf_token` は不要**です：
 
 ```bash
+# パターン 1：ローカル専用共有 CLI サーバー（クラウド逆トンネルなし・agy agentview + mgy 向け）
+agy server start
+agy server status
+
+# パターン 2：公式 Remote Control 常駐デーモン（公式 Web + agy agentview + mgy を単一プロセス共有）
 agy remote-control stop
 agy remote-control start
 agy remote-control status
 ```
 
-### 4.2 `daemon/*.json` を生成しない環境（Linux ヘッドレス `systemd` / 現在の Windows 版 `agy` 等）
+*（ターミナルで直接 `agy agentview` を開いた場合も共有サーバーと `cli-server.json` が自動起動し、`mgy` が自動接続します。）*
+
+### 4.2 旧版 `agy <= 1.5.x` で `daemon/*.json` が生成されない環境（手動 `--csrf_token` 互換方式）
 
 固定のサンプル値ではなく、**毎回ランダム生成した UUID** を `--csrf_token` に渡して起動します（静的トークンをディスクに保存する必要もありません）：
 
@@ -208,7 +216,8 @@ agy remote-control status
 
 | 環境変数 | 説明 | 設定例 |
 | :--- | :--- | :--- |
-| `MGY_AUTO_START_CLI` | `1` で `mgy` 単独管理の自動起動・監視を有効化（方法 A、`-cli` と同等）。`0` で自動起動を無効化し、外部管理の `agy` のみを再利用（方法 B） | `1` / `0` |
+| `MGY_AUTO_START_CLI` | `1` で `mgy` 単独管理の自動起動・監視を有効化（方法 A、`-cli` と同等。正常な外部 `agy 1.6.0+` が稼働中なら自動待機して再利用）。`0` で自動起動を無効化し外部管理の `agy` のみを再利用（方法 B） | `1` / `0` |
+| `MGY_CLI_SERVER_MODE` | `mgy` が自動起動する `agy` のモード：`remote-control`（既定、`agy remote-control serve` を起動・全バージョン互換かつ `1.6.0+` では `agy agentview` と共有）または `local`（`agy 1.6.0+` 必須・公式クラウドトンネルなしのローカル専用 `agy server run` を起動） | `remote-control` / `local` |
 | `MGY_PREFER_TARGET` | 複数インスタンス共存時の優先先（`app` / `ide` / `cli`）。ゼロ RPC 会話一覧の参照順にも反映 | `cli` |
 | `MGY_CLI_BINARY` | `agy` / `antigravity-cli` の実行ファイル絶対パスを明示指定（サービス実行時の最小 `PATH` 対策） | `C:\Users\Alice\.local\bin\agy.exe` |
 | `MGY_ANTIGRAVITY_DATA_DIR` | 参照するデータディレクトリを厳密に固定 | `C:\Users\Alice\.gemini\antigravity-cli` |
@@ -226,7 +235,7 @@ agy remote-control status
 - **バイナリ未検出**：`agy CLI が見つかりません（agy をインストールするか .env に MGY_CLI_BINARY を設定してください）`
 - **トークン欠落の外部 `agy` を検出（自動起動無効時）**：`--csrf_token` 不足の案内とともに方法 A / B の二重起動防止ガイドを表示
 
-> **音声機能についての注意**：`agy CLI`（`remote-control serve`）では Google 上流側でリアルタイム全二重音声（`/voice/ws` が `404`）が無効化されています。`mgy` が自動検出して案内するため、モバイルでは**マイク長押しのストリーミング音声入力（ディクテーション）**またはテキスト入力をご利用ください。
+> **音声機能についての注意**：`agy CLI`（`agy server` / `remote-control serve`）では Google 上流側でリアルタイム全二重音声（`/voice/ws` が `404`）が無効化されています。`mgy` が自動検出して案内するため、モバイルでは**マイク長押しのストリーミング音声入力（ディクテーション）**またはテキスト入力をご利用ください。
 
 ---
 
@@ -247,7 +256,7 @@ Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'agy|language_serv
 Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in (Get-Process -Name agy,antigravity-cli,*language_server* -ErrorAction SilentlyContinue).Id } | Select-Object LocalAddress,LocalPort,OwningProcess
 ```
 
-*（macOS / Linux は `ls -la ~/.gemini/antigravity-cli/daemon` と `ps -eo pid,command | grep -E 'agy|language_server' | grep -v grep` で確認し、`agy remote-control serve` が **1 プロセスのみ**稼働していることも併せて確認してください。）*
+*（macOS / Linux は `ls -la ~/.gemini/antigravity-cli/daemon`（`cli-server.json` の有無を確認）、`agy server status`、`ps -eo pid,command | grep -E 'agy|language_server' | grep -v grep` で確認し、`agy server run` / `agy remote-control serve` が **1 プロセスのみ**稼働していることも併せて確認してください。）*
 
 ### 7.2 フォアグラウンド出力確認（`agy` 未ログインや起動エラーの切り分け）
 

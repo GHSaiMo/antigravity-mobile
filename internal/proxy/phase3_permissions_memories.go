@@ -43,18 +43,17 @@ type PermissionState struct {
 	RestartRequired        bool   `json:"restartRequired,omitempty"`
 }
 
-// isAntigravityVersionAtLeast reports whether a version string like "2.39.0" is >= (wantMajor, wantMinor, wantPatch).
-func isAntigravityVersionAtLeast(ver string, wantMajor, wantMinor, wantPatch int) bool {
+func parseAntigravitySemverTuple(ver string) (int, int, int, bool) {
 	ver = strings.TrimSpace(strings.TrimPrefix(strings.ToLower(ver), "v"))
 	if ver == "" {
-		return false
+		return 0, 0, 0, false
 	}
 	if idx := strings.IndexAny(ver, "-+"); idx >= 0 {
 		ver = ver[:idx]
 	}
 	parts := strings.Split(ver, ".")
 	if len(parts) < 2 {
-		return false
+		return 0, 0, 0, false
 	}
 	parsePart := func(s string) (int, bool) {
 		n := 0
@@ -78,6 +77,15 @@ func isAntigravityVersionAtLeast(ver string, wantMajor, wantMinor, wantPatch int
 		}
 	}
 	if !ok1 || !ok2 {
+		return 0, 0, 0, false
+	}
+	return maj, min, pat, true
+}
+
+// isAntigravityVersionAtLeast reports whether a version string like "2.39.0" is >= (wantMajor, wantMinor, wantPatch).
+func isAntigravityVersionAtLeast(ver string, wantMajor, wantMinor, wantPatch int) bool {
+	maj, min, pat, ok := parseAntigravitySemverTuple(ver)
+	if !ok {
 		return false
 	}
 	if maj != wantMajor {
@@ -87,6 +95,39 @@ func isAntigravityVersionAtLeast(ver string, wantMajor, wantMinor, wantPatch int
 		return min > wantMinor
 	}
 	return pat >= wantPatch
+}
+
+// isCLIVersionAtLeast reports whether raw is an Antigravity CLI 1.x version >= wantMajor.wantMinor.wantPatch
+// (e.g. 1.6.0 >= 1.6.0). It intentionally requires major == wantMajor (1) so Desktop/Server LS
+// version strings like 2.41.1 (used in legacy hub_*.json or tests) are not misclassified as CLI 1.6+.
+func isCLIVersionAtLeast(raw string, wantMajor, wantMinor, wantPatch int) bool {
+	maj, min, pat, ok := parseAntigravitySemverTuple(raw)
+	if !ok || maj != wantMajor {
+		return false
+	}
+	if min != wantMinor {
+		return min > wantMinor
+	}
+	return pat >= wantPatch
+}
+
+// cliUpstreamSupportsSettingsHotReload reports whether the connected Antigravity CLI upstream
+// automatically hot-reloads ~/.gemini/antigravity-cli/settings.json in process via
+// daemonsettings.(*Provider) (introduced in Antigravity CLI v1.6.0 alongside daemon/cli-server.json).
+// Skipping managed process restarts on v1.6.0+ avoids kicking out terminal `agy agentview` /
+// `agy --server` sessions attached to the same shared local CLI server.
+func (p *Proxy) cliUpstreamSupportsSettingsHotReload() bool {
+	if p == nil || p.insp == nil {
+		return false
+	}
+	cur := p.insp.Current()
+	if cur == nil || !cur.IsHealthy {
+		return false
+	}
+	if cur.FromCLIServer {
+		return true
+	}
+	return cur.IsCLI && isCLIVersionAtLeast(cur.Version, 1, 6, 0)
 }
 
 // isConsolidatedPermissionsUpstream reports whether the connected Antigravity upstream uses
@@ -100,7 +141,18 @@ func (p *Proxy) isConsolidatedPermissionsUpstream() bool {
 		return true
 	}
 	st, ok := p.compat.get()
-	return ok && isAntigravityVersionAtLeast(st.Version, 2, 39, 0)
+	if ok && isAntigravityVersionAtLeast(st.Version, 2, 39, 0) {
+		return true
+	}
+	if p.IsCLIUpstream() {
+		if p.cliUpstreamSupportsSettingsHotReload() {
+			return true
+		}
+		if ok && isCLIVersionAtLeast(st.Version, 1, 6, 0) {
+			return true
+		}
+	}
+	return false
 }
 
 func foldConsolidatedPermissionState(state PermissionState, consolidated bool) PermissionState {
@@ -1068,18 +1120,23 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if changed {
-				reloaded, deferredActive := p.tryReloadManagedCLI(r.Context())
-				if reloaded {
-					slog.Info("[Permissions] Updated CLI settings.json and scheduled managed agy reload",
-						"path", settingsPath, "mode", resolvedMode, "toolPermission", cliToolPermissionForMode(resolvedMode))
-				} else if deferredActive {
-					state.RestartRequired = true
-					slog.Warn("[Permissions] Updated CLI settings.json; deferred managed agy reload while tasks are running",
+				if p.cliUpstreamSupportsSettingsHotReload() {
+					slog.Info("[Permissions] Updated CLI settings.json (hot-reloaded by agy 1.6.0+ daemonsettings; skipping restart to keep attached sessions intact)",
 						"path", settingsPath, "mode", resolvedMode, "toolPermission", cliToolPermissionForMode(resolvedMode))
 				} else {
-					state.RestartRequired = true
-					slog.Info("[Permissions] Updated CLI settings.json; restart external agy daemon to apply new toolPermission",
-						"path", settingsPath, "mode", resolvedMode, "toolPermission", cliToolPermissionForMode(resolvedMode))
+					reloaded, deferredActive := p.tryReloadManagedCLI(r.Context())
+					if reloaded {
+						slog.Info("[Permissions] Updated CLI settings.json and scheduled managed agy reload",
+							"path", settingsPath, "mode", resolvedMode, "toolPermission", cliToolPermissionForMode(resolvedMode))
+					} else if deferredActive {
+						state.RestartRequired = true
+						slog.Warn("[Permissions] Updated CLI settings.json; deferred managed agy reload while tasks are running",
+							"path", settingsPath, "mode", resolvedMode, "toolPermission", cliToolPermissionForMode(resolvedMode))
+					} else {
+						state.RestartRequired = true
+						slog.Info("[Permissions] Updated CLI settings.json; restart external agy daemon to apply new toolPermission",
+							"path", settingsPath, "mode", resolvedMode, "toolPermission", cliToolPermissionForMode(resolvedMode))
+					}
 				}
 			}
 			state.GlobalMode = state.Mode
