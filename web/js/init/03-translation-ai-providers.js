@@ -853,7 +853,7 @@
     if (Array.isArray(data.providers) && data.providers.length > 0) {
       aiAssistState.providers = data.providers.map(normalizeProviderWeb);
     }
-    if (!aiAssistState.engineDraft.dirty && !aiAssistState.engineDraft.busy) {
+    if (aiAssistState.engineDraft && !aiAssistState.engineDraft.dirty && !aiAssistState.engineDraft.busy) {
       if (aiAssistState.engineDraft.target === "translate") {
         aiAssistState.engineDraft.mode = String(aiAssistState.prefs.translateEngineMode || "").trim().toLowerCase() || "inherit";
         aiAssistState.engineDraft.baseUrl = aiAssistState.prefs.translateCustomBaseUrl || "";
@@ -864,7 +864,7 @@
         aiAssistState.engineDraft.model = aiAssistState.prefs.customModel || "";
       }
     }
-    if (!aiAssistState.dictationDraft.dirty && !aiAssistState.dictationDraft.busy) {
+    if (aiAssistState.dictationDraft && !aiAssistState.dictationDraft.dirty && !aiAssistState.dictationDraft.busy) {
       const dm = String(aiAssistState.prefs.dictationEngineMode || "").trim().toLowerCase();
       aiAssistState.dictationDraft.mode = dm === "openai_stt" ? "openai_stt" : "builtin";
       aiAssistState.dictationDraft.baseUrl = aiAssistState.prefs.dictationBaseUrl || "";

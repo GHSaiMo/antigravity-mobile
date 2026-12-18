@@ -115,7 +115,8 @@ function webUI(target = "translate", initial = fixture()) {
     return elements.get(id);
   };
   const draft = { target, draftVersion: 0, dirty: false, apiKey: "", feedbackMsg: "" };
-  const state = { prefs: {}, engineDraft: draft, remoteModels: [] };
+  const dictationDraft = { draftVersion: 0, mode: "builtin", baseUrl: "", model: "", language: "", apiKey: "", dirty: false, busy: false, feedbackMsg: "" };
+  const state = { prefs: {}, engineDraft: draft, dictationDraft, remoteModels: [] };
   const requests = [];
   const context = {
     document: { getElementById: get, createElement: () => new Element() },
