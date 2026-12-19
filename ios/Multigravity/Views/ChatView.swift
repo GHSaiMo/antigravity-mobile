@@ -212,7 +212,7 @@ public struct ChatView: View {
         _scrollHUD = State(initialValue: initialHUD)
         if conversation.isDraft {
             self.shouldAutoFocus = true
-            _initialKeyboardLatch = State(initialValue: initialLaunchAction == nil)
+            _initialKeyboardLatch = State(initialValue: initialLaunchAction == nil && !AppSettings.shared.wechatVoiceBarActive)
             if let draftSession = CacheManager.shared.getLocalDraftSession(id: conversation.id) {
                 // 内存图片已由 getLocalDraftSession 同步附带；磁盘草稿图片延后由 restoreDraftsIfNeeded 异步加载，避免推入动画首帧主线程磁盘 I/O
                 _viewModel = State(initialValue: ChatViewModel(draftSession: draftSession))
@@ -242,7 +242,7 @@ public struct ChatView: View {
         } else {
             let isNewOrEmpty = isNewConversation || (conversation.stepCount == 0 && !conversation.isCloud)
             self.shouldAutoFocus = isNewOrEmpty
-            _initialKeyboardLatch = State(initialValue: isNewOrEmpty && initialLaunchAction == nil)
+            _initialKeyboardLatch = State(initialValue: isNewOrEmpty && initialLaunchAction == nil && !AppSettings.shared.wechatVoiceBarActive)
             let seededBranchOrigin: SideQuestionOrigin? = {
                 guard let parentId = conversation.branchParentId, !parentId.isEmpty else { return nil }
                 return SideQuestionOrigin(
@@ -307,7 +307,7 @@ public struct ChatView: View {
             self.restoredFromSessionStore = false
             self.shouldAutoFocus = true
             _entryBookmark = State(initialValue: nil)
-            _initialKeyboardLatch = State(initialValue: true)
+            _initialKeyboardLatch = State(initialValue: !AppSettings.shared.wechatVoiceBarActive)
             let initialHUD = ChatScrollHUDState()
             initialHUD.prepareForFreshVisit(bookmark: nil, preferUnreadReplyStart: false)
             _hasMountedScrollSession = State(initialValue: true)
@@ -332,7 +332,7 @@ public struct ChatView: View {
         self.onConsumeLaunchAction = nil
         self.onRequestBack = nil
         self.shouldAutoFocus = true
-        _initialKeyboardLatch = State(initialValue: true)
+        _initialKeyboardLatch = State(initialValue: !AppSettings.shared.wechatVoiceBarActive)
         let initialHUD = ChatScrollHUDState()
         initialHUD.prepareForFreshVisit(bookmark: nil, preferUnreadReplyStart: false)
         _hasMountedScrollSession = State(initialValue: true)

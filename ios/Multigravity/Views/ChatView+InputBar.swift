@@ -635,9 +635,7 @@ extension ChatView {
                 NarrationPlayerBar(player: narrationPlayer)
             }
 
-            if dictationManager.isDictating {
-                DictationActiveBar(dictationManager: dictationManager)
-            }
+            DictationActiveBarHost(dictationManager: dictationManager)
 
             DraftConflictBannerHost(viewModel: viewModel)
 
@@ -684,9 +682,7 @@ extension ChatView {
                 NarrationPlayerBar(player: narrationPlayer)
             }
 
-            if dictationManager.isDictating {
-                DictationActiveBar(dictationManager: dictationManager)
-            }
+            DictationActiveBarHost(dictationManager: dictationManager)
 
             // Non-blocking cross-device roaming draft conflict banner (isolated child view for zero typing re-render overhead)
             DraftConflictBannerHost(viewModel: viewModel)
@@ -823,6 +819,7 @@ extension ChatView {
                     hasTopAttachments: !viewModel.selectedImageData.isEmpty || !viewModel.selectedFiles.isEmpty || !viewModel.selectedContextItems.isEmpty,
                     onExpandComposer: presentExpandedComposer,
                     onPasteImages: { images in handlePickedImages(images) },
+                    onSend: handleSend,
                     onStartDictation: handleStartDictation
                 )
                 .clipped()

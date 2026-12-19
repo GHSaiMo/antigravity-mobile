@@ -530,6 +530,22 @@ struct ChatClassicInputTextAndSendRow: View {
 
     @State private var isHoldingInputBoxLocal = false
     @State private var hasAtLeastThreeVisualLines = false
+    @State private var suppressDraftTextBox = false
+    @State private var settings = AppSettings.shared
+
+    private var isWeChatVoiceBarVisible: Bool {
+        guard settings.wechatVoiceBarActive, !voiceCall.isInCall else { return false }
+        if dictationManager.isDictating && dictationManager.triggerSource == .inputBox {
+            return true
+        }
+        if suppressDraftTextBox {
+            return true
+        }
+        if !settings.dictationHoldToTalkAutoSend && dictationManager.isFinalizing {
+            return false
+        }
+        return viewModel.inputText.isEmpty
+    }
 
     private var hasSendableDraft: Bool {
         !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -611,9 +627,57 @@ struct ChatClassicInputTextAndSendRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            ZStack(alignment: .topTrailing) {
-                BracketPlaceholderUITextView(
+        HStack(alignment: .bottom, spacing: 8) {
+            if !voiceCall.isInCall {
+                WeChatVoiceToggleButton(
+                    isVoiceBarActive: isWeChatVoiceBarVisible,
+                    size: 38,
+                    onToggle: {
+                        if isWeChatVoiceBarVisible {
+                            suppressDraftTextBox = false
+                            settings.wechatVoiceBarActive = false
+                            isInputFocused = true
+                        } else {
+                            isInputFocused = false
+                            settings.wechatVoiceBarActive = true
+                            suppressDraftTextBox = !viewModel.inputText.isEmpty
+                        }
+                    }
+                )
+                .padding(.bottom, 3)
+            }
+
+            if isWeChatVoiceBarVisible {
+                WeChatHoldToTalkBar(
+                    dictationManager: dictationManager,
+                    autoSendOnRelease: settings.dictationHoldToTalkAutoSend,
+                    barHeight: 44,
+                    cornerRadius: 22,
+                    onStartDictation: {
+                        isInputFocused = false
+                        onStartDictation(.inputBox, true)
+                    },
+                    onFinishDictation: { cancelled in
+                        if cancelled {
+                            dictationManager.cancel()
+                        } else if settings.dictationHoldToTalkAutoSend {
+                            Task {
+                                let finalText = await dictationManager.stopAndFlush(timeoutSeconds: 12.0)
+                                let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !trimmed.isEmpty {
+                                    viewModel.inputText = trimmed
+                                    onSend()
+                                }
+                            }
+                        } else {
+                            suppressDraftTextBox = false
+                            dictationManager.stop()
+                        }
+                    }
+                )
+            } else {
+                ZStack(alignment: .topTrailing) {
+                    BracketPlaceholderUITextView(
                     text: $viewModel.inputText,
                     placeholder: placeholderText,
                     placeholderAlignment: isHoldVoiceReady ? .center : .natural,
@@ -694,6 +758,7 @@ struct ChatClassicInputTextAndSendRow: View {
             .animation(.easeOut(duration: 0.16), value: showInlineMicButton)
             .animation(.easeOut(duration: 0.16), value: isHoldingInputBox)
             .animation(.easeOut(duration: 0.14), value: dictationManager.isCancellingHold)
+            }
 
             ChatComposerActionButton(
                 viewModel: viewModel,
@@ -714,8 +779,13 @@ struct ChatClassicInputTextAndSendRow: View {
         .animation(.easeInOut(duration: 0.2), value: voiceCall.isInCall)
         .animation(.easeInOut(duration: 0.18), value: hasSendableDraft)
         .onChange(of: viewModel.inputText) { oldText, newText in
-            if newText.isEmpty && hasAtLeastThreeVisualLines {
-                hasAtLeastThreeVisualLines = false
+            if newText.isEmpty {
+                if hasAtLeastThreeVisualLines {
+                    hasAtLeastThreeVisualLines = false
+                }
+                if suppressDraftTextBox {
+                    suppressDraftTextBox = false
+                }
             }
             ChatComposerTypingDetector.handleTextChange(
                 oldText: oldText,
@@ -745,9 +815,26 @@ struct ChatFloatingInputTextRow: View {
     var hasTopAttachments: Bool = false
     let onExpandComposer: () -> Void
     var onPasteImages: (([UIImage]) -> Void)? = nil
+    let onSend: () -> Void
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
 
     @State private var isHoldingInputBoxLocal = false
+    @State private var suppressDraftTextBox = false
+    @State private var settings = AppSettings.shared
+
+    private var isWeChatVoiceBarVisible: Bool {
+        guard settings.wechatVoiceBarActive, !voiceCall.isInCall else { return false }
+        if dictationManager.isDictating && dictationManager.triggerSource == .inputBox {
+            return true
+        }
+        if suppressDraftTextBox {
+            return true
+        }
+        if !settings.dictationHoldToTalkAutoSend && dictationManager.isFinalizing {
+            return false
+        }
+        return viewModel.inputText.isEmpty
+    }
 
     private var isHoldVoiceReady: Bool {
         !isInputFocused
@@ -796,8 +883,67 @@ struct ChatFloatingInputTextRow: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            BracketPlaceholderUITextView(
+        Group {
+            if isWeChatVoiceBarVisible {
+                HStack(alignment: .center, spacing: 8) {
+                    WeChatVoiceToggleButton(
+                        isVoiceBarActive: true,
+                        size: 36,
+                        onToggle: {
+                            suppressDraftTextBox = false
+                            settings.wechatVoiceBarActive = false
+                            isInputFocused = true
+                        }
+                    )
+                    WeChatHoldToTalkBar(
+                        dictationManager: dictationManager,
+                        autoSendOnRelease: settings.dictationHoldToTalkAutoSend,
+                        barHeight: 40,
+                        cornerRadius: 20,
+                        onStartDictation: {
+                            isInputFocused = false
+                            onStartDictation(.inputBox, true)
+                        },
+                        onFinishDictation: { cancelled in
+                            if cancelled {
+                                dictationManager.cancel()
+                            } else if settings.dictationHoldToTalkAutoSend {
+                                Task {
+                                    let finalText = await dictationManager.stopAndFlush(timeoutSeconds: 12.0)
+                                    let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if !trimmed.isEmpty {
+                                        viewModel.inputText = trimmed
+                                        onSend()
+                                    }
+                                }
+                            } else {
+                                suppressDraftTextBox = false
+                                dictationManager.stop()
+                            }
+                        }
+                    )
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, hasTopAttachments ? 6 : 9)
+                .padding(.bottom, 6)
+            } else {
+                HStack(alignment: .bottom, spacing: 4) {
+                    if !voiceCall.isInCall {
+                        WeChatVoiceToggleButton(
+                            isVoiceBarActive: false,
+                            size: 32,
+                            onToggle: {
+                                isInputFocused = false
+                                settings.wechatVoiceBarActive = true
+                                suppressDraftTextBox = !viewModel.inputText.isEmpty
+                            }
+                        )
+                        .padding(.leading, 10)
+                        .padding(.bottom, 6)
+                    }
+
+                    ZStack(alignment: .topTrailing) {
+                        BracketPlaceholderUITextView(
                 text: $viewModel.inputText,
                 placeholder: placeholderText,
                 placeholderAlignment: isHoldVoiceReady ? .center : .natural,
@@ -850,17 +996,23 @@ struct ChatFloatingInputTextRow: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.86)))
                 .accessibilityLabel(String(localized: "展开全屏编辑"))
             }
+                    }
+                    .frame(minHeight: 40)
+                    .background(
+                        isHoldingInputBox
+                            ? (dictationManager.isCancellingHold ? Color.red.opacity(0.10) : Color.indigo.opacity(0.08))
+                            : Color.clear
+                    )
+                }
+            }
         }
-        .frame(minHeight: 40)
-        .background(
-            isHoldingInputBox
-                ? (dictationManager.isCancellingHold ? Color.red.opacity(0.10) : Color.indigo.opacity(0.08))
-                : Color.clear
-        )
         .animation(.easeOut(duration: 0.16), value: shouldShowInlineExpandButton)
         .animation(.easeOut(duration: 0.16), value: isHoldingInputBox)
         .animation(.easeOut(duration: 0.14), value: dictationManager.isCancellingHold)
         .onChange(of: viewModel.inputText) { oldText, newText in
+            if newText.isEmpty && suppressDraftTextBox {
+                suppressDraftTextBox = false
+            }
             ChatComposerTypingDetector.handleTextChange(
                 oldText: oldText,
                 newText: newText,
