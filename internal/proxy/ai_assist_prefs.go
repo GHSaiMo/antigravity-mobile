@@ -60,9 +60,10 @@ type AIAssistPrefs struct {
 	PostCompactRehydratePaths    []string `json:"postCompactRehydratePaths,omitempty"` // normalized absolute workspace root paths
 
 	// Primary AI Assist engine (drives Next-Prompt suggestions and general AI Assist; Smart Translation follows this by default).
-	EngineMode    string `json:"engineMode,omitempty"`    // ""/"openai" (default custom API), "gemini", "anthropic", or explicit "builtin"
-	CustomBaseURL string `json:"customBaseUrl,omitempty"` // Optional custom endpoint URL
-	CustomModel   string `json:"customModel,omitempty"`   // Optional custom model ID
+	EngineMode          string `json:"engineMode,omitempty"`          // ""/"openai" (default custom API), "gemini", "anthropic", or explicit "builtin"
+	CustomBaseURL       string `json:"customBaseUrl,omitempty"`       // Optional custom endpoint URL
+	CustomModel         string `json:"customModel,omitempty"`         // Optional custom model ID
+	TranslationProtocol string `json:"translationProtocol,omitempty"` // ""/"auto", "chat_json", or "direct_mt" (explicit NMT capability declaration)
 
 	// Smart Translation engine (defaults to "" = inherit/follow the primary AI Assist engine).
 	TranslateEngineMode    string `json:"translateEngineMode,omitempty"`    // "" (follow primary AI Assist engine), "builtin", "gemini", "openai", "anthropic"
@@ -102,12 +103,13 @@ type AIAssistPrefsPatch struct {
 	PostCompactRehydrateScope    *string   `json:"postCompactRehydrateScope,omitempty"`
 	PostCompactRehydratePaths    *[]string `json:"postCompactRehydratePaths,omitempty"`
 
-	EngineMode     *string `json:"engineMode,omitempty"`
-	CustomBaseURL  *string `json:"customBaseUrl,omitempty"`
-	CustomModel    *string `json:"customModel,omitempty"`
-	CustomAPIKey   *string `json:"customApiKey,omitempty"` // "" clears key for target (provider, origin) slot; non-empty saves to slot; nil preserves slot
-	TestConnection *bool   `json:"testConnection,omitempty"`
-	TestTarget     *string `json:"testTarget,omitempty"` // ""/"assist"/"next_prompt" (primary AI Assist engine) or "translate" (Smart Translation engine)
+	EngineMode          *string `json:"engineMode,omitempty"`
+	CustomBaseURL       *string `json:"customBaseUrl,omitempty"`
+	CustomModel         *string `json:"customModel,omitempty"`
+	TranslationProtocol *string `json:"translationProtocol,omitempty"`
+	CustomAPIKey        *string `json:"customApiKey,omitempty"` // "" clears key for target (provider, origin) slot; non-empty saves to slot; nil preserves slot
+	TestConnection      *bool   `json:"testConnection,omitempty"`
+	TestTarget          *string `json:"testTarget,omitempty"` // ""/"assist"/"next_prompt" (primary AI Assist engine) or "translate" (Smart Translation engine)
 
 	TranslateEngineMode    *string `json:"translateEngineMode,omitempty"`
 	TranslateCustomBaseURL *string `json:"translateCustomBaseUrl,omitempty"`
@@ -996,6 +998,15 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 		}
 	}
 
+	if patch.TranslationProtocol != nil {
+		switch strings.ToLower(strings.TrimSpace(*patch.TranslationProtocol)) {
+		case "", "auto":
+			dst.TranslationProtocol = ""
+		case "direct_mt", "chat_json":
+			dst.TranslationProtocol = strings.ToLower(strings.TrimSpace(*patch.TranslationProtocol))
+		}
+	}
+
 	translatePatchTouched := patch.TranslateEngineMode != nil || patch.TranslateCustomBaseURL != nil || patch.TranslateCustomModel != nil || patch.TranslateCustomAPIKey != nil
 	if translatePatchTouched {
 		prevTrMode := normalizeTranslateEngineMode(dst.TranslateEngineMode)
@@ -1327,6 +1338,7 @@ func (s *aiAssistPrefsStore) UpdateGuarded(patch AIAssistPrefsPatch, rejectIfMac
 		s.prefs.TitleTranslateEnabledAt = ""
 	}
 	if patch.TitleTranslateEnabled != nil || patch.TitleTranslateLang != nil || patch.TitleTranslateLangName != nil ||
+		patch.TranslationProtocol != nil ||
 		patch.TranslateEngineMode != nil || patch.TranslateCustomBaseURL != nil || patch.TranslateCustomModel != nil || patch.TranslateCustomAPIKey != nil ||
 		(normalizeTranslateEngineMode(s.prefs.TranslateEngineMode) == "" && (patch.EngineMode != nil || patch.CustomBaseURL != nil || patch.CustomModel != nil || patch.CustomAPIKey != nil)) {
 		s.translateVersion.Add(1)
@@ -1743,6 +1755,7 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		translateEngineChanged := prev.TranslateEngineMode != updated.TranslateEngineMode ||
 			prev.TranslateCustomBaseURL != updated.TranslateCustomBaseURL ||
 			prev.TranslateCustomModel != updated.TranslateCustomModel ||
+			prev.TranslationProtocol != updated.TranslationProtocol ||
 			patch.TranslateCustomAPIKey != nil
 
 		if translateEngineChanged {
@@ -1782,10 +1795,10 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			isDictationTest := testTarget == "dictation" || testTarget == "stt"
 			isDictationRefineTest := testTarget == "dictation_refine" || testTarget == "stt_refine"
 			var (
-				reply       string
-				usedName    string
-				testErr     error
-				redactKey   = updatedKey
+				reply     string
+				usedName  string
+				testErr   error
+				redactKey = updatedKey
 			)
 			if isDictationRefineTest {
 				dictCfg := p.activeCustomDictationConfig()

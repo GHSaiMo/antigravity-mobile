@@ -726,6 +726,36 @@ func (p *Proxy) activeCustomTranslationConfig() (mode, apiKey, baseURL, modelID,
 	return resolveCustomProviderConfig(trMode, secret, prefs.TranslateCustomBaseURL, prefs.TranslateCustomModel)
 }
 
+// prefersDirectMTTranslation reports whether the effective translation backend should use
+// bare-text direct machine translation instead of JSON/rule chat prompts.
+// Explicit `AIAssistPrefs.TranslationProtocol` ("direct_mt" / "chat_json") always takes
+// precedence over built-in model-name heuristics, supporting custom NMT aliases and any target language.
+func (p *Proxy) prefersDirectMTTranslation(targetLang string) bool {
+	if p == nil {
+		return false
+	}
+	mode, _, _, modelID, _, active := p.activeCustomTranslationConfig()
+	if !active || mode != AIAssistEngineOpenAI {
+		return false
+	}
+	prefs := p.AIAssistPrefs()
+	switch strings.ToLower(strings.TrimSpace(prefs.TranslationProtocol)) {
+	case "direct_mt":
+		return true
+	case "chat_json":
+		return false
+	}
+	m := strings.ToLower(strings.TrimSpace(modelID))
+	if m != "hy-mt2-dev" && m != "hy-mt2-general" {
+		return false
+	}
+	base := strings.ToLower(strings.TrimSpace(targetLang))
+	if idx := strings.IndexByte(base, '-'); idx > 0 {
+		base = base[:idx]
+	}
+	return base == "zh" || base == "en"
+}
+
 // activeCustomNextPromptConfig delegates directly to the primary AI Assist engine.
 func (p *Proxy) activeCustomNextPromptConfig() (mode, apiKey, baseURL, modelID, displayName string, active bool) {
 	return p.activeCustomAIAssistConfig()
