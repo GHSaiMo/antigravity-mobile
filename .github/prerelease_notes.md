@@ -21,7 +21,7 @@
   - **全端统一分享控制与轻量访客视图**：Web 端提供零 `localStorage` 纯内存 `/share` 访客页（支持交互式问答卡、权限变更实时折叠与过期自动重连）；Web / iOS / Android 均在用户消息菜单「分享长图」下方新增「从此处分享对话」，配备有效期创建弹窗、单行倒计时控制栏（一键复制/撤销）、分享起点分割线与 Auto/Turbo 模式风险确认门禁，并拦截空对话的 Android 分享入口。
 - **Gemini Live 语音音色切换、Android 熄屏保活语音通话与权限开关收纳（Go / Web / iOS / Android，#186）**：
   - **全端实时语音音色选择器**：新增 `/gateway/voice/settings` 接口对接本机 `~/.gemini/config/config.json`，支持在 Web、iOS、Android 设置与语音通话卡片中即时切换官方 Gemini Live 音色（`Arlo / Cleo / Finn / Fola / Gero / Lora / Neno / Olin / Tari` 并兼容上游新增音色），全 20 语种同步本地化；
-  - **Android 熄屏后台语音通话**：加固 `VoiceCallForegroundService` 与独立通知通道，支持在手机锁屏/熄屏状态下持续进行实时语音通话；
+  - **Android 熄屏后台语音通话与媒体高音质外放模式**：加固 `VoiceCallForegroundService` 与独立通知通道，支持手机锁屏/熄屏持续实时语音通话；新增外放「媒体高音质」模式（搭配播放头回声门控、轻点波形随时打断，连接蓝牙耳机自动回退通话模式），改善部分机型通话模式外放音质发闷问题；
   - **权限标签开关收纳**：整理设置页结构，将聊天页权限胶囊开关迁移至更清晰的位置。
 - **CAD 工程图纸（DWG / DXF）蓝图图标与统一紧凑文件交付面板（Web / iOS / Android）**：
   - 为 `.dwg` / `.dxf` CAD 工程图纸新增专属蓝图图标识别，并重构全端文件交付弹窗为更紧凑统一的视觉与交互样式。
@@ -58,7 +58,7 @@
   - **Native Host Controls & Zero-Storage Guest Web View**: Added an in-memory `/share` browser view (zero `localStorage`, interactive AskQuestion cards, live read-only collapse, auto-reconnect) plus native host controls across Web, iOS, and Android — **"Share conversation from here"** right below "Share Long Image", TTL modal, compact single-row live countdown bar with Copy/Revoke, start-anchor divider, Auto/Turbo risk confirmation gate, and an empty-conversation guard on Android.
 - **Gemini Live Voice Picker, Android Screen-Off Live Calls & Settings Cleanup (Go / Web / iOS / Android, #186)**:
   - **Cross-Platform Voice Picker**: Added `/gateway/voice/settings` backed by local `~/.gemini/config/config.json`, allowing users across Web, iOS, and Android to switch Gemini Live voices (`Arlo`, `Cleo`, `Finn`, `Fola`, `Gero`, `Lora`, `Neno`, `Olin`, `Tari`, plus any future upstream voice) directly from Settings or the live voice card across all 20 locales;
-  - **Android Screen-Off Voice Calls**: Enhanced `VoiceCallForegroundService` and its notification channel so Gemini Live voice sessions keep running cleanly with the screen turned off;
+  - **Android Screen-Off Voice Calls & Media Speaker Audio Mode**: Enhanced `VoiceCallForegroundService` and its notification channel so Gemini Live voice sessions keep running cleanly with the screen turned off, and added a **Media Audio** speaker mode with playback-head echo gating (tap waveform to interrupt, automatic fallback for Bluetooth headsets) for clearer speaker playback;
   - **Relocated Permission Chip Setting**: Reorganized Settings for cleaner placement of the permission chip toggle.
 - **CAD (DWG / DXF) Blueprint Icons & Unified Compact File Delivery Sheet (Web / iOS / Android)**:
   - Added dedicated blueprint icons for `.dwg` and `.dxf` CAD drawings and unified file delivery sheets into a compact, consistent layout across clients.
