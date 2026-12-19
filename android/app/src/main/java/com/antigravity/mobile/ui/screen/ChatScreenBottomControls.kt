@@ -936,9 +936,10 @@ internal fun ColumnScope.ChatScreenBottomControls(
                             val holdDensity = LocalDensity.current
                             val cancelDragThresholdPx = with(holdDensity) { 44.dp.toPx() }
                             val slopMoveThresholdPx = with(holdDensity) { 16.dp.toPx() }
-                            val isWeChatFeatureEnabled = enableVoiceMode && enableWeChatHoldToTalk && !isInVoiceCall
+                            val isWeChatFeatureEnabled = enableVoiceMode && enableWeChatHoldToTalk
                             val isWeChatVoiceBarVisible = remember(
                                 isWeChatFeatureEnabled,
+                                isInVoiceCall,
                                 wechatVoiceBarActive,
                                 isDictating,
                                 isDictationFinalizing,
@@ -948,7 +949,7 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                 stayInTextEditor,
                                 inputText
                             ) {
-                                if (!isWeChatFeatureEnabled || !wechatVoiceBarActive) {
+                                if (!isWeChatFeatureEnabled || isInVoiceCall || !wechatVoiceBarActive) {
                                     false
                                 } else if (isDictating && dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INPUT_BOX) {
                                     true
@@ -994,7 +995,7 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                             .clip(CircleShape)
                                             .background(colors.surfaceVariant)
                                             .border(0.8.dp, colors.border.copy(alpha = 0.7f), CircleShape)
-                                            .clickable {
+                                            .clickable(enabled = !isInVoiceCall) {
                                                 haptic.light()
                                                 if (isWeChatVoiceBarVisible) {
                                                     suppressDraftTextBox = false
@@ -1013,8 +1014,8 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                     ) {
                                         Icon(
                                             imageVector = if (isWeChatVoiceBarVisible) Icons.Default.Keyboard else Icons.Default.Mic,
-                                            contentDescription = if (isWeChatVoiceBarVisible) "切换为键盘输入".loc else "切换为按住说话".loc,
-                                            tint = colors.textPrimary,
+                                            contentDescription = if (isInVoiceCall) "语音通话中".loc else if (isWeChatVoiceBarVisible) "切换为键盘输入".loc else "切换为按住说话".loc,
+                                            tint = if (isInVoiceCall) colors.textMuted.copy(alpha = 0.5f) else colors.textPrimary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
