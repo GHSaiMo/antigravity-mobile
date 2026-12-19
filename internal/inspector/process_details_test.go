@@ -172,3 +172,26 @@ func TestAntigravityCLIDetectionHelpers(t *testing.T) {
 		}
 	}
 }
+
+func TestIsPOSIXAntigravityDesktopBase(t *testing.T) {
+	cases := []struct {
+		base string
+		want bool
+	}{
+		{"antigravity", true},
+		{"antigravity-app", true},
+		{"antigravity-ide", true},
+		{"Antigravity-App", true},
+		{`"antigravity-app"`, true},
+		{"antigravity-cli", false},
+		{"agy", false},
+		{"multigravity", false},
+		{"mgy", false},
+		{"", false},
+	}
+	for _, tc := range cases {
+		if got := IsPOSIXAntigravityDesktopBase(tc.base); got != tc.want {
+			t.Errorf("IsPOSIXAntigravityDesktopBase(%q) = %v, want %v", tc.base, got, tc.want)
+		}
+	}
+}

@@ -23,3 +23,25 @@ func TestParsePSPidCommandLines(t *testing.T) {
 		t.Errorf("got[15000] = %q", got[15000])
 	}
 }
+
+func TestIsAntigravityDesktopProcessLine(t *testing.T) {
+	cases := []struct {
+		line string
+		want bool
+	}{
+		{"1001 /usr/bin/antigravity --no-sandbox", true},
+		{"1002 /usr/bin/antigravity-app --no-sandbox", true},
+		{"1003 /opt/Antigravity/antigravity-app --ozone-platform=wayland", true},
+		{"1004 /usr/local/bin/antigravity-ide", true},
+		{"1005 /Applications/Antigravity.app/Contents/MacOS/Antigravity", true},
+		{"1006 /usr/bin/python3 helper.py /usr/bin/antigravity-app", false},
+		{"1007 grep antigravity-app", false},
+		{"1008 /usr/local/bin/antigravity-cli remote-control serve", false},
+		{"1009 /usr/local/bin/mgy", false},
+	}
+	for _, tc := range cases {
+		if got := isAntigravityDesktopProcessLine(tc.line); got != tc.want {
+			t.Errorf("isAntigravityDesktopProcessLine(%q) = %v, want %v", tc.line, got, tc.want)
+		}
+	}
+}

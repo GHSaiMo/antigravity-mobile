@@ -87,3 +87,40 @@ func TestLinuxDesktopLaunchCapability_HeadlessVsGUIAndSystemd(t *testing.T) {
 		t.Fatalf("startedUnit = %q, want antigravity-cli-daemon.service", startedUnit)
 	}
 }
+
+func TestDetectDesktopAppPath_LinuxAntigravityApp(t *testing.T) {
+	t.Setenv("MGY_DESKTOP_APP_PATH", "")
+	t.Setenv("MULTIGRAVITY_DESKTOP_APP_PATH", "")
+
+	t.Run("finds_antigravity_app_on_PATH", func(t *testing.T) {
+		tmp := t.TempDir()
+		binPath := filepath.Join(tmp, "antigravity-app")
+		if err := os.WriteFile(binPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", tmp)
+		t.Setenv("HOME", t.TempDir())
+
+		if got := DetectDesktopAppPath(); got != binPath {
+			t.Fatalf("DetectDesktopAppPath() = %q, want %q", got, binPath)
+		}
+	})
+
+	t.Run("finds_antigravity_app_in_local_bin_fallback", func(t *testing.T) {
+		home := t.TempDir()
+		localBin := filepath.Join(home, ".local", "bin")
+		if err := os.MkdirAll(localBin, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		binPath := filepath.Join(localBin, "antigravity-app")
+		if err := os.WriteFile(binPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("HOME", home)
+
+		if got := DetectDesktopAppPath(); got != binPath {
+			t.Fatalf("DetectDesktopAppPath() = %q, want %q", got, binPath)
+		}
+	})
+}

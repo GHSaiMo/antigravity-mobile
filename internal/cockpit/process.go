@@ -230,7 +230,7 @@ func parseLinuxAntigravityPIDs(psOutput string, selfPID int) []int {
 			continue
 		}
 		base := strings.ToLower(inspector.ExtractCmdExecutableBase(line))
-		isDesktopOrLS := strings.HasPrefix(base, "language_server") || base == "antigravity" || base == "antigravity-ide"
+		isDesktopOrLS := strings.HasPrefix(base, "language_server") || inspector.IsPOSIXAntigravityDesktopBase(base)
 		isCLIDaemon := false
 		if !isDesktopOrLS && inspector.IsAntigravityProcessBase(base) {
 			ok, _ := inspector.ClassifyLanguageServerCmdline(line)

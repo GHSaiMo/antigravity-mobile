@@ -165,6 +165,17 @@ func IsAntigravityProcessBase(base string) bool {
 	return strings.Contains(lower, "language_server") || isAntigravityCLIBase(lower)
 }
 
+// IsPOSIXAntigravityDesktopBase reports whether an executable basename belongs to the
+// Antigravity Desktop binary on Linux/POSIX (`antigravity`, `antigravity-app`, `antigravity-ide`).
+func IsPOSIXAntigravityDesktopBase(base string) bool {
+	switch strings.ToLower(strings.Trim(strings.TrimSpace(base), `"'`)) {
+	case "antigravity", "antigravity-app", "antigravity-ide":
+		return true
+	default:
+		return false
+	}
+}
+
 func isAllDigitsASCII(s string) bool {
 	if s == "" {
 		return false

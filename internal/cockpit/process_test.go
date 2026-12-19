@@ -56,11 +56,14 @@ func TestParseLinuxAntigravityPIDs(t *testing.T) {
 		"1007 /usr/local/bin/agy status",
 		"1008 /usr/bin/python3 helper.py agy remote-control serve",
 		"1009 grep agy remote-control serve",
+		"1010 /usr/bin/antigravity-app --no-sandbox",
+		"1011 /usr/local/bin/antigravity-ide --ozone-platform=wayland",
+		"1012 /usr/bin/python3 helper.py /usr/bin/antigravity-app",
 		"9999 /usr/local/bin/agy remote-control serve",
 	}, "\n")
 
 	got := parseLinuxAntigravityPIDs(psOut, 9999)
-	want := []int{1001, 1002, 1003, 1004, 1005}
+	want := []int{1001, 1002, 1003, 1004, 1005, 1010, 1011}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseLinuxAntigravityPIDs() = %v, want %v", got, want)
 	}

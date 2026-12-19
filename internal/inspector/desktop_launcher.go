@@ -142,7 +142,7 @@ func DetectDesktopAppPath() string {
 	}
 
 	// Linux / other POSIX
-	for _, bin := range []string{"antigravity", "antigravity-ide"} {
+	for _, bin := range []string{"antigravity", "antigravity-app", "antigravity-ide"} {
 		if looked, err := exec.LookPath(bin); err == nil {
 			return looked
 		}
@@ -151,6 +151,7 @@ func DetectDesktopAppPath() string {
 	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
 		fallbacks = append(fallbacks,
 			filepath.Join(home, ".local", "bin", "antigravity"),
+			filepath.Join(home, ".local", "bin", "antigravity-app"),
 			filepath.Join(home, ".local", "bin", "antigravity-ide"),
 		)
 	}
@@ -158,6 +159,12 @@ func DetectDesktopAppPath() string {
 		"/usr/bin/antigravity",
 		"/usr/local/bin/antigravity",
 		"/opt/Antigravity/antigravity",
+		"/usr/share/antigravity/antigravity",
+		"/usr/bin/antigravity-app",
+		"/usr/local/bin/antigravity-app",
+		"/opt/Antigravity/antigravity-app",
+		"/usr/share/antigravity/antigravity-app",
+		"/usr/share/antigravity-app/antigravity-app",
 		"/usr/bin/antigravity-ide",
 		"/usr/local/bin/antigravity-ide",
 	)

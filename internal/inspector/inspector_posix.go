@@ -21,8 +21,7 @@ func isAntigravityDesktopProcessLine(line string) bool {
 		strings.Contains(line, "Antigravity IDE.app/Contents/MacOS/") {
 		return true
 	}
-	base := strings.ToLower(ExtractCmdExecutableBase(line))
-	return base == "antigravity" || base == "antigravity-ide"
+	return IsPOSIXAntigravityDesktopBase(ExtractCmdExecutableBase(line))
 }
 
 // findProcessCandidates uses ps to find all matching language_server / agy processes on POSIX

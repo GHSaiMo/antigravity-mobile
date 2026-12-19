@@ -174,6 +174,7 @@ func discoverAntigravityAppUpdateYML(lsExePath, goos string) string {
 		candidates = append(candidates,
 			"/opt/Antigravity/resources/app-update.yml",
 			"/usr/share/antigravity/resources/app-update.yml",
+			"/usr/share/antigravity-app/resources/app-update.yml",
 		)
 	}
 
