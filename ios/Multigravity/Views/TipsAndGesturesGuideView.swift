@@ -79,15 +79,6 @@ public struct TipsAndGesturesGuideView: View {
                     description: String(localized: "按住会话卡片或工作区标题触发原生震动后即可上下拖动排序（即使已弹出快捷菜单也可直接拖走）；从首页左侧边缘向右滑拉出工作区抽屉，非边缘右滑卡片则触发置顶。")
                 )
                 TipRow(
-                    icon: "folder.badge.gearshape",
-                    badgeColor: badgeColor(
-                        light: .teal,
-                        dark: Color(red: 0.34, green: 0.56, blue: 0.56)
-                    ),
-                    title: String(localized: "点击左下角项目图标"),
-                    description: String(localized: "精准轻按卡片左下角的文件夹或气泡图标，一键聚合筛选该项目的所有会话；在聚合模式下，下拉菜单可切换会话排序，点击「新建对话」即可直接在该项目里新建对话。")
-                )
-                TipRow(
                     icon: "archivebox.fill",
                     badgeColor: badgeColor(
                         light: Color(red: 0.39, green: 0.45, blue: 0.55), // 浅色模式与左滑归档按钮一致的石板灰蓝

@@ -494,6 +494,13 @@ public struct MarkdownViewerSheet: View {
             if InlineCopyActionRegistry.isInternalCopyURL(url) {
                 return .handled
             }
+            if url.scheme?.lowercased() == "conversation" {
+                guard let targetId = MarkdownContentView.conversationId(from: url) else { return .discarded }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                onDismiss?()
+                NotificationCenter.default.post(name: .openConversationById, object: targetId)
+                return .handled
+            }
             if MarkdownContentView.isExternalWebURL(url) {
                 let webURL = MarkdownContentView.canonicalWebURL(url)
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
