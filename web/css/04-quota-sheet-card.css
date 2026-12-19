@@ -46,6 +46,14 @@
   background-color: rgba(0, 122, 255, 0.12);
 }
 
+.quota-mask-btn.hidden {
+  display: none;
+}
+
+.quota-poster-btn {
+  color: var(--ios-blue);
+}
+
 .quota-refresh-btn {
   display: flex;
   align-items: center;

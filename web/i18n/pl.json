@@ -3317,7 +3317,18 @@
     "当前复用引擎": "Używany silnik",
     "精修模型 ID": "ID modelu korekty",
     "精修 API Key": "Klucz API korekty",
-    "保存并测试口语精修": "Zapisz i przetestuj korektę"
+    "保存并测试口语精修": "Zapisz i przetestuj korektę",
+    "分享 Token 海报": "Udostępnij plakat tokenów",
+    "月面跃迁": "Księżycowy Skok",
+    "月面晴光": "Blask Księżyca",
+    "仰望地球": "Wschód Ziemi",
+    "与 MGY 冲破重力极限": "Przełamując grawitację z MGY",
+    "与 MGY 沐浴月面晴光": "W blasku księżyca z MGY",
+    "与 MGY 并肩仰望地球": "Patrząc na Ziemię ramię w ramię z MGY",
+    "活跃天数": "Aktywne dni",
+    "用量峰值": "Szczytowy dzień",
+    "%d 天": "%d dni",
+    "暂无用量数据可供生成海报": "Brak danych użycia do wygenerowania plakatu"
   },
   "rules": [
     [

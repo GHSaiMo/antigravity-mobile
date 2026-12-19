@@ -405,6 +405,8 @@ func loadAsset(path string) (*staticAsset, bool) {
 			ctype = "font/woff2"
 		case ".woff":
 			ctype = "font/woff"
+		case ".webp":
+			ctype = "image/webp"
 		case ".json":
 			ctype = "application/json"
 		default:
@@ -553,7 +555,7 @@ func Handler() http.Handler {
 
 		// Known static file extensions that should 404 when not found
 		ext := strings.ToLower(filepath.Ext(path))
-		isStaticAsset := ext == ".js" || ext == ".css" || ext == ".png" || ext == ".svg" ||
+		isStaticAsset := ext == ".js" || ext == ".css" || ext == ".png" || ext == ".webp" || ext == ".svg" ||
 			ext == ".ico" || ext == ".json" || ext == ".woff" || ext == ".woff2" || ext == ".map"
 
 		if !isStaticAsset {

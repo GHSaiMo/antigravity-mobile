@@ -633,51 +633,14 @@ extension AccountQuotaSheet {
     }
 
     @MainActor
-    func renderTokenHistoryImage(failureTitle: String) -> UIImage? {
-        guard let history = tokenHistory else { return nil }
-
-        let matrix = history.dailyMatrix
-        let activeDate = selectedHeatmapDate
-            ?? matrix.last(where: { $0.total > 0 })?.date
-            ?? matrix.last?.date
-        let selectedRec = matrix.first(where: { $0.date == activeDate })
-
-        let card = TokenHistoryShareCardView(
-            history: history,
-            selectedRecord: selectedRec,
-            chartType: selectedChartType,
-            colorScheme: colorScheme,
-            skin: AppSettings.shared.resolvedShareCardSkin(for: colorScheme),
-            exportDate: Date()
-        )
-
-        guard let image = card.renderImage(displayScale: displayScale) else {
-            alertTitle = failureTitle
-            errorMessage = String(localized: "长图生成失败，请稍后重试")
-            return nil
-        }
-
-        return image
-    }
-
-    @MainActor
-    func saveTokenHistory() async {
-        guard !isSavingTokenHistory, !isSharingTokenHistory else { return }
-        isSavingTokenHistory = true
-        defer { isSavingTokenHistory = false }
-
-        guard let image = renderTokenHistoryImage(failureTitle: String(localized: "保存失败")) else {
-            return
-        }
-
-        if case .saved = await ImageActions.saveWithFeedback(image) {
-            AppReviewManager.shared.recordHighValueDelight(.shareCardExported, deferUntilDismiss: true)
-        }
+    func shareTokenPoster() {
+        guard tokenHistory != nil, !isSharingTokenHistory else { return }
+        showTokenPosterShareSheet = true
     }
 
     @MainActor
     func shareTokenHistory() {
-        guard tokenHistory != nil, !isSavingTokenHistory, !isSharingTokenHistory else { return }
+        guard tokenHistory != nil, !isSharingTokenHistory else { return }
         showTokenHistoryShareSheet = true
     }
 }

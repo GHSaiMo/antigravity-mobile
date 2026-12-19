@@ -10,7 +10,6 @@ public struct AccountQuotaSheet: View {
     @State var pendingSwitch: CockpitAccountQuota? = nil
     @State var showSwitchConfirm: Bool = false
     @State var isRefreshing: Bool = false
-    @State var isSavingTokenHistory: Bool = false
     @State var isSharingTokenHistory: Bool = false
     @State var errorMessage: String? = nil
     @State var alertTitle: String = String(localized: "操作失败")
@@ -21,6 +20,7 @@ public struct AccountQuotaSheet: View {
     @State var hasInitializedChartType: Bool
     @State var suppressNextChartPersist: Bool = false
     @State var showTokenHistoryShareSheet: Bool = false
+    @State var showTokenPosterShareSheet: Bool = false
     @State var showAllModelsSheet: Bool = false
     @State var expandedInspectorModel: String? = nil
     @State var isCockpitGuideExpanded: Bool = false
@@ -398,20 +398,13 @@ public struct AccountQuotaSheet: View {
                         }
                     } else {
                         Button(action: {
-                            Task {
-                                await saveTokenHistory()
-                            }
+                            shareTokenPoster()
                         }) {
-                            if isSavingTokenHistory {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                Image(systemName: "square.and.arrow.down")
-                                    .font(.system(size: 15, weight: .semibold))
-                            }
+                            Image(systemName: "sparkles.rectangle.stack")
+                                .font(.system(size: 15, weight: .semibold))
                         }
-                        .accessibilityLabel("保存到相册")
-                        .disabled(tokenHistory == nil || isLoadingTokenHistory || isSavingTokenHistory || isSharingTokenHistory)
+                        .accessibilityLabel("分享 Token 海报")
+                        .disabled(tokenHistory == nil || isLoadingTokenHistory || isSharingTokenHistory)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -451,7 +444,7 @@ public struct AccountQuotaSheet: View {
                             }
                         }
                         .accessibilityLabel("分享")
-                        .disabled(tokenHistory == nil || isLoadingTokenHistory || isSavingTokenHistory || isSharingTokenHistory)
+                        .disabled(tokenHistory == nil || isLoadingTokenHistory || isSharingTokenHistory)
                     }
                 }
             }
@@ -537,6 +530,11 @@ public struct AccountQuotaSheet: View {
                         selectedRecord: selectedRec,
                         chartType: selectedChartType
                     )
+                }
+            }
+            .sheet(isPresented: $showTokenPosterShareSheet) {
+                if let history = tokenHistory {
+                    TokenPosterShareSheet(history: history)
                 }
             }
             .sheet(isPresented: $showAllModelsSheet) {

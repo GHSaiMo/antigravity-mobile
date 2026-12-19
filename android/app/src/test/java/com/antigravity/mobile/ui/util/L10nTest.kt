@@ -2760,4 +2760,55 @@ class L10nTest {
             L10n.setLanguagePreference("system")
         }
     }
+
+    @Test
+    fun testTokenPosterLocalizationAll20Locales() {
+        val prevLocale = Locale.getDefault()
+        val posterKeys = listOf(
+            "分享 Token 海报",
+            "月面跃迁",
+            "月面晴光",
+            "仰望地球",
+            "与 MGY 冲破重力极限",
+            "与 MGY 沐浴月面晴光",
+            "与 MGY 并肩仰望地球",
+            "活跃天数",
+            "用量峰值",
+            "API 折算",
+            "1 天"
+        )
+        val cjkRegex = Regex("[\\u4E00-\\u9FFF]")
+        val easternArabicDigits = Regex("[\\u0660-\\u0669\\u06F0-\\u06F9]")
+        val russianOnly = Regex("[ыэёъЫЭЁЪ]")
+        val prefs = listOf(
+            "zh", "zh-Hant", "en", "ja", "ko", "tr", "vi", "pt-BR", "ru", "es",
+            "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms"
+        )
+        try {
+            for (pref in prefs) {
+                L10n.setLanguagePreference(pref)
+                for (key in posterKeys) {
+                    val v = key.loc
+                    assertTrue("Blank poster key '$key' in $pref", v.isNotBlank())
+                    if (pref != "zh" && pref != "zh-Hant" && pref != "ja") {
+                        assertFalse("CJK leak in $pref/$key -> $v", cjkRegex.containsMatchIn(v))
+                    }
+                    if (pref == "ar" || pref == "he") {
+                        assertFalse("Eastern Arabic digits in $pref/$key -> $v", easternArabicDigits.containsMatchIn(v))
+                    }
+                    if (pref == "uk") {
+                        assertFalse("Russian-only char in uk/$key -> $v", russianOnly.containsMatchIn(v))
+                    }
+                }
+                val daysText = "%d 天".loc(128)
+                assertTrue("Expected 128 in formatted days for $pref (got '$daysText')", daysText.contains("128"))
+                if (pref != "zh" && pref != "zh-Hant" && pref != "ja") {
+                    assertFalse("CJK leak in $pref days -> $daysText", cjkRegex.containsMatchIn(daysText))
+                }
+            }
+        } finally {
+            Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference("system")
+        }
+    }
 }

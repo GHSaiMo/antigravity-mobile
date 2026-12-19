@@ -3449,5 +3449,15 @@
   "当前复用引擎": "Kullanılan Motor",
   "精修模型 ID": "İyileştirme Model ID",
   "精修 API Key": "İyileştirme API Anahtarı",
-  "保存并测试口语精修": "Kaydet ve İyileştirmeyi Test Et"
+  "保存并测试口语精修": "Kaydet ve İyileştirmeyi Test Et",
+  "分享 Token 海报": "Token Posterini Paylaş",
+  "月面跃迁": "Ay Sıçrayışı",
+  "月面晴光": "Ay Işığı",
+  "仰望地球": "Dünya Doğuşu",
+  "与 MGY 冲破重力极限": "MGY ile yerçekimini aşın",
+  "与 MGY 沐浴月面晴光": "MGY ile ay ışığının tadını çıkarın",
+  "与 MGY 并肩仰望地球": "MGY ile yan yana Dünya'yı izlerken",
+  "活跃天数": "Aktif Gün",
+  "用量峰值": "Zirve Günü",
+  "%d 天": "%d gün"
 }

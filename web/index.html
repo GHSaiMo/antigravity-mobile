@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=24"></script>
+  <script src="/js/boot.js?v=25"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=127" />
+  <link rel="stylesheet" href="/style.css?v=128" />
   <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" data-mgy-katex-css="1" />
 </head>
 <body>
@@ -1718,6 +1718,15 @@
               <line x1="1" y1="1" x2="23" y2="23"></line>
             </svg>
           </button>
+          <button id="btn-share-token-poster" type="button" class="sheet-header-btn quota-mask-btn quota-poster-btn hidden" title="分享 Token 海报" aria-label="分享 Token 海报">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="9.5" width="18" height="11.5" rx="2.5"></rect>
+              <line x1="6.2" y1="6.4" x2="17.8" y2="6.4"></line>
+              <line x1="8.8" y1="3.5" x2="15.2" y2="3.5"></line>
+              <path d="M12 11.6L12.78 13.92L15.1 14.7L12.78 15.48L12 17.8L11.22 15.48L8.9 14.7L11.22 13.92Z" fill="currentColor" stroke="none"></path>
+              <path d="M16.8 11.4L17.16 12.44L18.2 12.8L17.16 13.16L16.8 14.2L16.44 13.16L15.4 12.8L16.44 12.44Z" fill="currentColor" stroke="none"></path>
+            </svg>
+          </button>
           <div class="sheet-title-group">
             <h2 class="sheet-title">账户与用量大盘</h2>
             <span id="quota-last-updated" class="sheet-subtitle"></span>
@@ -2384,7 +2393,7 @@
     </form>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=66"></script>
+  <script defer src="/js/i18n.js?v=67"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=5"></script>
   <script defer src="/js/shared/text_interactions.js?v=3"></script>
   <script defer src="/js/shared/browser_alerts.js?v=6"></script>

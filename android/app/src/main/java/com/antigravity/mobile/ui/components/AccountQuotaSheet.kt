@@ -63,7 +63,8 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import com.antigravity.mobile.R
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -123,9 +124,9 @@ fun AccountQuotaSheet(
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
-    var isSavingTokenHistory by remember { mutableStateOf(false) }
     var isSharingTokenHistory by remember { mutableStateOf(false) }
     var showTokenHistoryShareSheet by remember { mutableStateOf(false) }
+    var showTokenPosterShareSheet by remember { mutableStateOf(false) }
     var selectedHeatmapDate by remember { mutableStateOf<String?>(null) }
     var pendingSwitchAccount by remember { mutableStateOf<CockpitAccountQuota?>(null) }
     var pendingBankedResetAccount by remember { mutableStateOf<CockpitAccountQuota?>(null) }
@@ -195,11 +196,6 @@ fun AccountQuotaSheet(
             hasInitializedChartType = true
         }
     }
-    val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val density = LocalDensity.current
-    val cardGraphicsLayer = rememberGraphicsLayer()
-    val scaledCardLayer = rememberGraphicsLayer()
-
     val current = quotaData?.currentAccount
     val otherAccounts = remember(quotaData, current) {
         val all = quotaData?.accounts ?: emptyList()
@@ -252,42 +248,7 @@ fun AccountQuotaSheet(
                 )
             }
 
-            suspend fun captureTokenHistoryBitmap(): android.graphics.Bitmap {
-                // Allow Compose to mount, measure, and record the on-demand offscreen TokenHistoryShareCard.
-                androidx.compose.runtime.withFrameNanos {}
-                androidx.compose.runtime.withFrameNanos {}
-                var attempts = 0
-                while ((cardGraphicsLayer.size.width <= 0 || cardGraphicsLayer.size.height <= 0) && attempts < 20) {
-                    androidx.compose.runtime.withFrameNanos {}
-                    attempts++
-                }
-                if (cardGraphicsLayer.size.width <= 0 || cardGraphicsLayer.size.height <= 0) {
-                    kotlinx.coroutines.delay(120)
-                }
-                val size = cardGraphicsLayer.size
-                val maxPixelHeight = 8192
-                return if (size.height > maxPixelHeight) {
-                    val ratio = maxPixelHeight.toFloat() / size.height
-                    val target = androidx.compose.ui.unit.IntSize(
-                        (size.width * ratio).roundToInt().coerceAtLeast(1),
-                        maxPixelHeight
-                    )
-                    scaledCardLayer.record(
-                        density,
-                        if (L10n.isRtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
-                        target
-                    ) {
-                        scale(ratio, pivot = Offset.Zero) {
-                            drawLayer(cardGraphicsLayer)
-                        }
-                    }
-                    scaledCardLayer.toImageBitmap().asAndroidBitmap()
-                } else {
-                    cardGraphicsLayer.toImageBitmap().asAndroidBitmap()
-                }
-            }
-
-            // Header title row: Mask/Save (Left), Centered Title, Refresh/Share (Right)
+            // Header title row: Mask/Poster (Left), Centered Title, Refresh/Share (Right)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -312,39 +273,21 @@ fun AccountQuotaSheet(
                 } else {
                     IconButton(
                         onClick = {
-                            if (tokenHistory == null || isSavingTokenHistory || isSharingTokenHistory) return@IconButton
-                            scope.launch {
-                                isSavingTokenHistory = true
-                                try {
-                                    ShareImageUtils.saveBitmapToGallery(context, captureTokenHistoryBitmap())
-                                } catch (e: Throwable) {
-                                    android.util.Log.e("AccountQuotaSheet", "Save token history failed", e)
-                                    Toast.makeText(context, "长图保存失败: %s".loc(e.localizedMessage ?: e.message.orEmpty()), Toast.LENGTH_SHORT).show()
-                                } finally {
-                                    isSavingTokenHistory = false
-                                }
-                            }
+                            if (tokenHistory == null || isSharingTokenHistory) return@IconButton
+                            showTokenPosterShareSheet = true
                         },
-                        enabled = tokenHistory != null && !isLoadingTokenHistory && !isSavingTokenHistory && !isSharingTokenHistory,
+                        enabled = tokenHistory != null && !isLoadingTokenHistory && !isSharingTokenHistory,
                         modifier = Modifier
                             .align(Alignment.CenterStart)
                             .padding(start = 8.dp)
                             .size(34.dp)
                     ) {
-                        if (isSavingTokenHistory) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = colors.accentBlue
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.FileDownload,
-                                contentDescription = "保存到相册".loc,
-                                tint = if (tokenHistory == null) colors.textMuted else colors.accentBlue,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_poster_stack_sparkle),
+                            contentDescription = "分享 Token 海报".loc,
+                            tint = if (tokenHistory == null) colors.textMuted else colors.accentBlue,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
                 }
 
@@ -391,10 +334,10 @@ fun AccountQuotaSheet(
                 } else {
                     IconButton(
                         onClick = {
-                            if (tokenHistory == null || isSavingTokenHistory || isSharingTokenHistory) return@IconButton
+                            if (tokenHistory == null || isSharingTokenHistory) return@IconButton
                             showTokenHistoryShareSheet = true
                         },
-                        enabled = tokenHistory != null && !isLoadingTokenHistory && !isSavingTokenHistory && !isSharingTokenHistory,
+                        enabled = tokenHistory != null && !isLoadingTokenHistory && !isSharingTokenHistory,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .padding(end = 8.dp)
@@ -852,39 +795,6 @@ fun AccountQuotaSheet(
                 }
             }
 
-            // 离屏高清长图海报录制容器：仅在「Token 历史」页点击保存时按需挂载，避免在账户切换页持续录制硬件 GraphicsLayer 引发 RenderThread 卡顿
-            if (selectedTab == 1 && isSavingTokenHistory && tokenHistory != null) {
-                Box(
-                    modifier = Modifier
-                        .layout { measurable, _ ->
-                            val widthPx = (TOKEN_HISTORY_SHARE_CARD_WIDTH.toPx()).roundToInt()
-                            val placeable = measurable.measure(
-                                Constraints(
-                                    minWidth = widthPx,
-                                    maxWidth = widthPx,
-                                    minHeight = 0,
-                                    maxHeight = Constraints.Infinity
-                                )
-                            )
-                            layout(0, 0) {
-                                placeable.place(-10000, -10000)
-                            }
-                        }
-                        .drawWithContent {
-                            cardGraphicsLayer.record {
-                                this@drawWithContent.drawContent()
-                            }
-                        }
-                ) {
-                    TokenHistoryShareCard(
-                        tokenHistory = tokenHistory,
-                        selectedRecord = selectedRecord,
-                        chartType = selectedChartType,
-                        skin = prefs.resolvedShareCardSkin(isSystemDark),
-                        displayCurrency = displayCurrency
-                    )
-                }
-            }
         }
             }
     }
@@ -979,6 +889,13 @@ fun AccountQuotaSheet(
             selectedRecord = selectedRecord,
             chartType = selectedChartType,
             onDismiss = { showTokenHistoryShareSheet = false }
+        )
+    }
+
+    if (showTokenPosterShareSheet && tokenHistory != null) {
+        TokenPosterShareSheet(
+            tokenHistory = tokenHistory,
+            onDismiss = { showTokenPosterShareSheet = false }
         )
     }
 

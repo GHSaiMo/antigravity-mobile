@@ -3317,7 +3317,18 @@
     "当前复用引擎": "Động cơ đang dùng lại",
     "精修模型 ID": "ID mô hình tinh chỉnh",
     "精修 API Key": "API Key tinh chỉnh",
-    "保存并测试口语精修": "Lưu & Kiểm tra tinh chỉnh"
+    "保存并测试口语精修": "Lưu & Kiểm tra tinh chỉnh",
+    "分享 Token 海报": "Chia sẻ Poster Token",
+    "月面跃迁": "Bước Nhảy Mặt Trăng",
+    "月面晴光": "Ánh Nắng Mặt Trăng",
+    "仰望地球": "Ngắm Trái Đất",
+    "与 MGY 冲破重力极限": "Vượt giới hạn trọng lực cùng MGY",
+    "与 MGY 沐浴月面晴光": "Đón nắng mặt trăng cùng MGY",
+    "与 MGY 并肩仰望地球": "Cùng MGY kề vai ngắm Trái Đất",
+    "活跃天数": "Ngày hoạt động",
+    "用量峰值": "Ngày cao điểm",
+    "%d 天": "%d ngày",
+    "暂无用量数据可供生成海报": "Chưa có dữ liệu sử dụng để tạo poster"
   },
   "rules": [
     [

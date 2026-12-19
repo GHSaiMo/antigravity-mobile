@@ -1,8 +1,8 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v212";
+const CACHE_NAME = "antigravity-mobile-v213";
 const ASSETS = [
   "/index.html",
-  "/style.css?v=127",
+  "/style.css?v=128",
   "/js/vendor/katex/katex.min.css?v=1",
   "/js/vendor/katex/katex.min.js?v=1",
   "/js/vendor/katex/mhchem.min.js?v=1",
@@ -13,9 +13,9 @@ const ASSETS = [
   "/js/vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
-  "/js/boot.js?v=24",
+  "/js/boot.js?v=25",
   "/js/embed_sandbox.html?v=3",
-  "/js/i18n.js?v=66",
+  "/js/i18n.js?v=67",
   "/js/shared/mgy_dialog.js?v=5",
   "/js/shared/text_interactions.js?v=3",
   "/js/shared/browser_alerts.js?v=6",
@@ -23,7 +23,7 @@ const ASSETS = [
   "/js/shared/turn_outline.js?v=7",
   "/js/shared/revert_sheet.js?v=6",
   "/js/shared/ai_assist_extras.js?v=8",
-  "/js/shared/share_card.js?v=5",
+  "/js/shared/share_card.js?v=6",
   "/js/shared/composer_extras.js?v=3",
   "/js/shared/power_ux.js?v=4",
   "/js/shared/hub_devices.js?v=7",
@@ -37,7 +37,7 @@ const ASSETS = [
   "/js/chat.js?v=87",
   "/js/actions.js?v=72",
   "/js/media.js?v=61",
-  "/js/cockpit.js?v=66",
+  "/js/cockpit.js?v=67",
   "/js/scan.js?v=4",
   "/js/msgmenu.js?v=15",
   "/js/slash.js?v=11",

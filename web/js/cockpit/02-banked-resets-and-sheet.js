@@ -820,6 +820,8 @@ function switchQuotaSheetTab(targetTab) {
   const bar = document.getElementById("quota-segmented-bar");
   const realtimeContent = document.getElementById("quota-tab-realtime");
   const historyContent = document.getElementById("quota-tab-history");
+  const maskBtn = document.getElementById("btn-quota-mask");
+  const posterBtn = document.getElementById("btn-share-token-poster");
   if (bar) {
     bar.querySelectorAll(".sheet-segment-btn").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-tab") === targetTab);
@@ -828,6 +830,8 @@ function switchQuotaSheetTab(targetTab) {
   if (targetTab === "history") {
     if (realtimeContent) realtimeContent.classList.add("hidden");
     if (historyContent) historyContent.classList.remove("hidden");
+    if (maskBtn) maskBtn.classList.add("hidden");
+    if (posterBtn) posterBtn.classList.remove("hidden");
     hydrateTokenHistoryFromCacheIfNeeded();
     if (currentTokenHistory) {
       renderTokenHistory(currentTokenHistory, { animate: false });
@@ -836,6 +840,8 @@ function switchQuotaSheetTab(targetTab) {
   } else {
     if (historyContent) historyContent.classList.add("hidden");
     if (realtimeContent) realtimeContent.classList.remove("hidden");
+    if (posterBtn) posterBtn.classList.add("hidden");
+    if (maskBtn) maskBtn.classList.remove("hidden");
     const sheet = document.getElementById("sheet-quota");
     if (sheet && !sheet.classList.contains("hidden")) {
       triggerLazyBackupRefresh();
@@ -1132,6 +1138,16 @@ function initQuotaModule() {
       if (currentCockpitQuotas) {
         renderQuotaSheet(currentCockpitQuotas);
       }
+    });
+  }
+
+  const posterBtn = document.getElementById("btn-share-token-poster");
+  if (posterBtn) {
+    posterBtn.addEventListener("click", async () => {
+      if (!window.MgyShareCard && typeof window.ensureLazyFeature === "function") {
+        await window.ensureLazyFeature("share_card");
+      }
+      window.MgyShareCard?.openTokenPosterShareCard?.(currentTokenHistory);
     });
   }
 
