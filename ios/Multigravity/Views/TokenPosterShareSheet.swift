@@ -53,6 +53,10 @@ public enum TokenPosterStyle: String, CaseIterable, Identifiable, Sendable {
         self == .lunarSunlight
     }
 
+    public var isFullBleedBottomHero: Bool {
+        self == .lunarSunlight
+    }
+
     public var swatchColor: Color {
         switch self {
         case .lunarLeap: return Color(red: 0.965, green: 0.875, blue: 0.094) // #F6DF18
@@ -361,6 +365,18 @@ public struct TokenPosterCardView: View {
         ZStack {
             style.backgroundColor
 
+            // Full-bleed bottom lunar horizon illustration for Style 02 (月面晴光)
+            if style.isFullBleedBottomHero {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    Image(style.heroAssetName)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(width: Self.designWidth)
+                }
+            }
+
             VStack(spacing: 0) {
                 headerRow
                     .padding(.top, 20)
@@ -387,13 +403,17 @@ public struct TokenPosterCardView: View {
                 modelPill
                     .padding(.top, 11)
 
-                Spacer(minLength: 4)
-                Image(style.heroAssetName)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(maxWidth: 270, maxHeight: 204)
-                Spacer(minLength: 4)
+                if !style.isFullBleedBottomHero {
+                    Spacer(minLength: 4)
+                    Image(style.heroAssetName)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(maxWidth: 270, maxHeight: 204)
+                    Spacer(minLength: 4)
+                } else {
+                    Spacer(minLength: 0)
+                }
 
                 footerRow
                     .padding(.horizontal, 22)

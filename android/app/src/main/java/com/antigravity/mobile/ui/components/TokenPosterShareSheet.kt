@@ -88,6 +88,7 @@ enum class TokenPosterStyle(
     val codeLabel: String,
     @param:DrawableRes val heroResId: Int,
     val isLightTheme: Boolean,
+    val isFullBleedBottomHero: Boolean,
     val bgColor: Color,
     val brandMarkColor: Color,
     val accentColor: Color,
@@ -103,6 +104,7 @@ enum class TokenPosterStyle(
         codeLabel = "MGY-01",
         heroResId = R.drawable.poster_lunar_leap,
         isLightTheme = false,
+        isFullBleedBottomHero = false,
         bgColor = Color(0xFF0C1019),
         brandMarkColor = Color(0xFF00D8F5),
         accentColor = Color(0xFFF6DF18),
@@ -118,6 +120,7 @@ enum class TokenPosterStyle(
         codeLabel = "MGY-02",
         heroResId = R.drawable.poster_lunar_sunlight,
         isLightTheme = true,
+        isFullBleedBottomHero = true,
         bgColor = Color(0xFFF7F3E7),
         brandMarkColor = Color(0xFF141926),
         accentColor = Color(0xFFE05A1E),
@@ -133,6 +136,7 @@ enum class TokenPosterStyle(
         codeLabel = "MGY-03",
         heroResId = R.drawable.poster_lunar_earthrise,
         isLightTheme = false,
+        isFullBleedBottomHero = false,
         bgColor = Color(0xFF0C131F),
         brandMarkColor = Color(0xFF38BDF8),
         accentColor = Color(0xFF38BDF8),
@@ -349,6 +353,18 @@ internal fun TokenPosterCard(
                 .size(width = TOKEN_POSTER_DESIGN_WIDTH, height = TOKEN_POSTER_DESIGN_HEIGHT)
                 .background(style.bgColor)
         ) {
+            // Full-bleed bottom lunar horizon illustration for Style 02 (月面晴光)
+            if (style.isFullBleedBottomHero) {
+                Image(
+                    painter = painterResource(id = style.heroResId),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                )
+            }
+
             Column(
                 modifier = Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -558,20 +574,24 @@ internal fun TokenPosterCard(
                     }
                 }
 
-                // Centered Circular Medallion Hero Illustration (unified across all 3 styles)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = painterResource(id = style.heroResId),
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.sizeIn(maxWidth = 270.dp, maxHeight = 204.dp)
-                    )
+                // Centered Hero Illustration for Style 01 & Style 03
+                if (!style.isFullBleedBottomHero) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(id = style.heroResId),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.sizeIn(maxWidth = 270.dp, maxHeight = 204.dp)
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
 
                 // Footer Metadata Row (always LTR)
