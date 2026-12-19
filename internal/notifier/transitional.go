@@ -144,11 +144,41 @@ func swarmToolAction(s proxy.TrajectoryStep, argsJSON string) string {
 	return ""
 }
 
+// hasActiveCurrentTurnStep reports whether the latest turn (after the last USER_INPUT)
+// contains any non-daemon RUNNING / PENDING / WAITING / GENERATING step that has not
+// already been resolved by a subsequent SYSTEM_MESSAGE completion/cancellation notice.
+func hasActiveCurrentTurnStep(steps []proxy.TrajectoryStep) (bool, string) {
+	lastUserInputIdx := proxy.LastUserInputIndex(steps)
+	for i := lastUserInputIdx + 1; i < len(steps); i++ {
+		s := steps[i]
+		switch s.Status {
+		case "CORTEX_STEP_STATUS_RUNNING":
+			if proxy.IsDaemonStep(s) {
+				continue
+			}
+			if taskID := proxy.StepBackgroundTaskID(s); taskID != "" &&
+				proxy.IsBackgroundTaskCompletedInRange(steps, i+1, len(steps)-1, taskID) {
+				continue
+			}
+			return true, "step is actively running"
+		case "CORTEX_STEP_STATUS_PENDING", "CORTEX_STEP_STATUS_WAITING", "CORTEX_STEP_STATUS_GENERATING":
+			if !proxy.IsDaemonStep(s) {
+				if taskID := proxy.StepBackgroundTaskID(s); taskID != "" &&
+					proxy.IsBackgroundTaskCompletedInRange(steps, i+1, len(steps)-1, taskID) {
+					continue
+				}
+			}
+			return true, "step is pending/waiting"
+		}
+	}
+	return false, ""
+}
+
 // IsCascadeInProgress evaluates whether a cascade is genuinely ongoing, based on:
 // 1. Active running tasks (details.RunningTasks)
-// 2. Trajectory steps still in RUNNING / PENDING / WAITING / GENERATING state
+// 2. Trajectory steps in the latest turn still in RUNNING / PENDING / WAITING / GENERATING state
 // 3. Actively running subagents belonging to this cascade
-// 4. Latest agent message being a transitional statement (过程句) following an async dispatch
+// 4. Latest agent message being a transitional statement (过程句) following an unresolved async dispatch
 func IsCascadeInProgress(details *proxy.TrajectoryDetails, hasRunningSubagents bool) (bool, string) {
 	return IsCascadeInProgressWithSignals(details, CascadeProgressSignals{
 		HasRunningSubagents: hasRunningSubagents,
@@ -167,16 +197,9 @@ func IsCascadeInProgressWithSignals(details *proxy.TrajectoryDetails, sig Cascad
 		return true, "has active background tasks"
 	}
 
-	// 2. Check for any trajectory step currently running or pending (excluding standing daemons)
-	for _, s := range details.Steps {
-		switch s.Status {
-		case "CORTEX_STEP_STATUS_RUNNING":
-			if !proxy.IsDaemonStep(s) {
-				return true, "step is actively running"
-			}
-		case "CORTEX_STEP_STATUS_PENDING", "CORTEX_STEP_STATUS_WAITING", "CORTEX_STEP_STATUS_GENERATING":
-			return true, "step is pending/waiting"
-		}
+	// 2. Check for any trajectory step in the latest turn currently running or pending (excluding standing daemons & resolved tasks)
+	if active, reason := hasActiveCurrentTurnStep(details.Steps); active {
+		return true, reason
 	}
 
 	// 3. Check for active subagents (running OR waiting with background work)
@@ -250,30 +273,43 @@ func IsCascadeInProgressWithSignals(details *proxy.TrajectoryDetails, sig Cascad
 			return true, "latest message is a transitional progress statement (过程句)"
 		}
 
-		// Contextual check: did the current turn launch a background task or receive background task notice?
-		if latestIdx > 0 {
-			for i := latestIdx - 1; i >= 0; i-- {
+		// Contextual check: did the current turn launch an unresolved background task before latestIdx?
+		lastUserInputIdx := proxy.LastUserInputIndex(details.Steps)
+		if latestIdx > lastUserInputIdx+1 {
+			for i := latestIdx - 1; i > lastUserInputIdx; i-- {
 				step := details.Steps[i]
 				if step.Type == "CORTEX_STEP_TYPE_USER_INPUT" {
 					break // Scoped strictly to the latest turn
-				}
-				stepContent := step.Content
-				if stepContent == "" && step.SystemMessage != nil {
-					stepContent = step.SystemMessage.Content
 				}
 				// Standing daemons (IsDaemon=true) also emit "running as a background task" notices,
 				// but they never block the turn, so skip them entirely here.
 				if proxy.IsDaemonStep(step) {
 					continue
 				}
-				if step.TaskDetails != nil ||
+				stepContent := step.Content
+				if stepContent == "" && step.SystemMessage != nil {
+					stepContent = step.SystemMessage.Content
+					if stepContent == "" {
+						stepContent = step.SystemMessage.Message
+					}
+				}
+				isBgLaunch := step.TaskDetails != nil ||
 					(step.RunCommand != nil && strings.Contains(strings.ToLower(step.RunCommand.CommandLine), "task")) ||
 					strings.Contains(stepContent, "Tool is running as a background task") ||
-					strings.Contains(stepContent, "YOU MUST TAKE ONE OF THE FOLLOWING TWO ACTIONS") {
-					// In this turn a background task was injected, and agent output is short status update
-					if len(latestText) < 300 && !strings.Contains(latestText, "\n\n") {
-						return true, "turn ended after background task launch instruction (Option B)"
-					}
+					strings.Contains(stepContent, "YOU MUST TAKE ONE OF THE FOLLOWING TWO ACTIONS")
+				if !isBgLaunch {
+					continue
+				}
+				// If a matching completion/cancellation SYSTEM_MESSAGE arrived between this launch step
+				// and latestIdx (or any task completion notice when the launch step carries no explicit ID),
+				// this launch is already resolved and must not trigger Option B.
+				launchTaskID := proxy.StepBackgroundTaskID(step)
+				if proxy.IsBackgroundTaskCompletedInRange(details.Steps, i+1, latestIdx-1, launchTaskID) {
+					continue
+				}
+				// In this turn a background task was injected, and agent output is short status update
+				if len(latestText) < 300 && !strings.Contains(latestText, "\n\n") {
+					return true, "turn ended after background task launch instruction (Option B)"
 				}
 			}
 		}

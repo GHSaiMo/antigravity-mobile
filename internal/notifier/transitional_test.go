@@ -1,6 +1,7 @@
 package notifier
 
 import (
+	"encoding/json"
 	"testing"
 
 	"antigravity-mobile/internal/proxy"
@@ -64,8 +65,8 @@ func TestIsCascadeInProgress(t *testing.T) {
 		},
 		Steps: []proxy.TrajectoryStep{
 			{
-				Type:   "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
-				Status: "CORTEX_STEP_STATUS_DONE",
+				Type:            "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+				Status:          "CORTEX_STEP_STATUS_DONE",
 				PlannerResponse: &proxy.TrajectoryPlannerResponse{Response: "正在调用 ego-browser 刷新雪球有效会话并加载最新 WAF 凭证..."},
 			},
 		},
@@ -96,8 +97,8 @@ func TestIsCascadeInProgress(t *testing.T) {
 	detailsIdle := &proxy.TrajectoryDetails{
 		Steps: []proxy.TrajectoryStep{
 			{
-				Type:   "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
-				Status: "CORTEX_STEP_STATUS_DONE",
+				Type:            "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+				Status:          "CORTEX_STEP_STATUS_DONE",
 				PlannerResponse: &proxy.TrajectoryPlannerResponse{Response: "Done."},
 			},
 		},
@@ -111,8 +112,8 @@ func TestIsCascadeInProgress(t *testing.T) {
 	detailsTransitional := &proxy.TrajectoryDetails{
 		Steps: []proxy.TrajectoryStep{
 			{
-				Type:   "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
-				Status: "CORTEX_STEP_STATUS_DONE",
+				Type:            "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+				Status:          "CORTEX_STEP_STATUS_DONE",
 				PlannerResponse: &proxy.TrajectoryPlannerResponse{Response: "正在等待槽位检索结果返回..."},
 			},
 		},
@@ -126,8 +127,8 @@ func TestIsCascadeInProgress(t *testing.T) {
 	detailsComplete := &proxy.TrajectoryDetails{
 		Steps: []proxy.TrajectoryStep{
 			{
-				Type:   "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
-				Status: "CORTEX_STEP_STATUS_DONE",
+				Type:            "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+				Status:          "CORTEX_STEP_STATUS_DONE",
 				PlannerResponse: &proxy.TrajectoryPlannerResponse{Response: "所有改动已在上一轮中自动完成提交并成功推送至远端：\n- 当前最新 Commit: db1df14"},
 			},
 		},
@@ -161,8 +162,8 @@ func TestIsCascadeInProgress(t *testing.T) {
 		Steps: []proxy.TrajectoryStep{
 			daemonStep,
 			{
-				Type:   "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
-				Status: "CORTEX_STEP_STATUS_DONE",
+				Type:            "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+				Status:          "CORTEX_STEP_STATUS_DONE",
 				PlannerResponse: &proxy.TrajectoryPlannerResponse{Response: "服务已顺利完成启动。"},
 			},
 		},
@@ -181,8 +182,8 @@ func TestIsCascadeInProgress(t *testing.T) {
 			{Type: "CORTEX_STEP_TYPE_USER_INPUT", Status: "CORTEX_STEP_STATUS_DONE"},
 			daemonNoticeStep,
 			{
-				Type:   "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
-				Status: "CORTEX_STEP_STATUS_DONE",
+				Type:            "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+				Status:          "CORTEX_STEP_STATUS_DONE",
 				PlannerResponse: &proxy.TrajectoryPlannerResponse{Response: "服务已顺利完成启动。"},
 			},
 		},
@@ -363,5 +364,53 @@ func TestIsCascadeInProgressWithSignals(t *testing.T) {
 		SwarmState: &proxy.SwarmActivityState{HasSwarm: true, LiveWorkerCount: 1},
 	}); inProg {
 		t.Errorf("expected inProgress=false after swarm(kill) + final reply, got true (%s)", reason)
+	}
+}
+
+func TestIsCascadeInProgress_StaleAndResolvedTasks(t *testing.T) {
+	mustDecodeSteps := func(raw string) []proxy.TrajectoryStep {
+		t.Helper()
+		var steps []proxy.TrajectoryStep
+		if err := json.Unmarshal([]byte(raw), &steps); err != nil {
+			t.Fatalf("unmarshal steps: %v", err)
+		}
+		return steps
+	}
+
+	// 1. Stale RUNNING step from an earlier turn must NOT mark the cascade in progress.
+	stalePriorTurn := &proxy.TrajectoryDetails{
+		Steps: mustDecodeSteps(`[
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE"},
+			{"type":"CORTEX_STEP_TYPE_RUN_COMMAND","status":"CORTEX_STEP_STATUS_RUNNING","taskDetails":{"id":"prior-task","description":"old build"}},
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE"},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"Done."}}
+		]`),
+	}
+	if inProg, reason := IsCascadeInProgress(stalePriorTurn, false); inProg {
+		t.Fatalf("expected stale prior-turn RUNNING step to return false, got true (%s)", reason)
+	}
+
+	// 2. Current-turn RUNNING step & Option B launch already resolved by SYSTEM_MESSAGE must NOT stay in progress.
+	resolvedCurrentTurn := &proxy.TrajectoryDetails{
+		Steps: mustDecodeSteps(`[
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE"},
+			{"type":"CORTEX_STEP_TYPE_RUN_COMMAND","status":"CORTEX_STEP_STATUS_RUNNING","content":"Tool is running as a background task with task id: task-42","taskDetails":{"id":"task-42","description":"long test"}},
+			{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","status":"CORTEX_STEP_STATUS_DONE","systemMessage":{"content":"Task id \"session/task-42\" finished with result: PASS"}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"All green."}}
+		]`),
+	}
+	if inProg, reason := IsCascadeInProgress(resolvedCurrentTurn, false); inProg {
+		t.Fatalf("expected resolved current-turn task to return false, got true (%s)", reason)
+	}
+
+	// 3. Unresolved current-turn RUNNING step MUST still report in progress.
+	activeCurrentTurn := &proxy.TrajectoryDetails{
+		Steps: mustDecodeSteps(`[
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE"},
+			{"type":"CORTEX_STEP_TYPE_RUN_COMMAND","status":"CORTEX_STEP_STATUS_RUNNING","taskDetails":{"id":"task-99","description":"building"}}
+		]`),
+	}
+	if inProg, _ := IsCascadeInProgress(activeCurrentTurn, false); !inProg {
+		t.Fatal("expected unresolved current-turn RUNNING step to return true")
 	}
 }
