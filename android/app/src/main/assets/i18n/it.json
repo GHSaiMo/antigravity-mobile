@@ -3411,5 +3411,13 @@
   "3D 模型": "Modello 3D",
   "手机端暂不支持直接渲染 CAD 图纸，可直接一键转发或交给专业看图软件打开。": "I disegni CAD non sono renderizzabili su mobile. Inoltra il file originale o aprilo con un visualizzatore CAD.",
   "手机端暂不支持直接展开此压缩包，可直接一键转发或用其他应用打开。": "Questo archivio non può essere visualizzato in anteprima su mobile. Inoltra il file originale o aprilo con un'altra app.",
-  "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。": "Questo formato non può essere visualizzato in anteprima su mobile. Inoltra il file originale o aprilo con un'altra app."
+  "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。": "Questo formato non può essere visualizzato in anteprima su mobile. Inoltra il file originale o aprilo con un'altra app.",
+  "语音音色": "Voce",
+  "与桌面端同步，下次实时语音会话生效": "Sincronizzato con il desktop; attivo dalla prossima sessione Live Voice",
+  "下次实时语音会话生效": "Attivo dalla prossima sessione vocale",
+  "当前电脑网关版本较旧，不支持切换「语音音色」，请先运行 mgy update 升级网关。": "Il gateway sul desktop è obsoleto e non supporta ancora il cambio voce. Esegui `mgy update` per aggiornare.",
+  "单会话快捷入口": "Scorciatoia per chat",
+  "下次会话音色": "Voce prossima sessione",
+  "息屏通话中": "Attivo a schermo spento",
+  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Mantiene i controlli Muta e Termina sulla schermata di blocco durante le chiamate Live Voice"
 }

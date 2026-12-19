@@ -3411,5 +3411,13 @@
   "3D 模型": "3D Model",
   "手机端暂不支持直接渲染 CAD 图纸，可直接一键转发或交给专业看图软件打开。": "CAD drawings can't be rendered directly on mobile. Forward the original file or open it in a CAD viewer app.",
   "手机端暂不支持直接展开此压缩包，可直接一键转发或用其他应用打开。": "Archives can't be previewed directly on mobile. Forward the original file or open it in another app.",
-  "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。": "This file format can't be previewed directly on mobile. Forward the original file or open it in another app."
+  "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。": "This file format can't be previewed directly on mobile. Forward the original file or open it in another app.",
+  "语音音色": "Voice",
+  "与桌面端同步，下次实时语音会话生效": "Synced with desktop; takes effect on your next Live Voice session",
+  "下次实时语音会话生效": "Takes effect next voice session",
+  "当前电脑网关版本较旧，不支持切换「语音音色」，请先运行 mgy update 升级网关。": "Your desktop gateway is outdated and does not support switching Voice yet. Run `mgy update` to upgrade.",
+  "单会话快捷入口": "Per-Chat Shortcut",
+  "下次会话音色": "Voice for Next Session",
+  "息屏通话中": "Active with screen off",
+  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Keep Mute and End Call controls on the lock screen and notification shade during Live Voice calls"
 }

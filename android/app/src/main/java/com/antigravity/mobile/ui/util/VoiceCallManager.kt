@@ -793,6 +793,16 @@ class VoiceCallManager(private val context: Context) {
             return outputDeviceTypes.none { isExternalCommunicationDeviceType(it) }
         }
 
+        /**
+         * 区分「息屏 / 锁屏揣兜」与「切到其他前台应用（如刷视频）」：
+         * 锁屏或息屏时保持全双工语音通话不断流且不覆盖用户手动静音；
+         * 切去其他前台应用时进入后台待机防窜音并释放通讯音频焦点。
+         */
+        internal fun shouldKeepFullDuplexOnBackground(
+            isScreenOff: Boolean,
+            isKeyguardLocked: Boolean
+        ): Boolean = isScreenOff || isKeyguardLocked
+
         fun resolvePlanModelInt(modelIdOrEnum: String?): Int {
             val raw = modelIdOrEnum?.trim().orEmpty()
             if (raw.isEmpty()) return 0
@@ -921,6 +931,8 @@ class VoiceCallManager(private val context: Context) {
     @Volatile
     private var isAppBackgrounded = false
     @Volatile
+    private var isScreenOffCall = false
+    @Volatile
     private var audioMode = VoiceAudioMode.FOREGROUND_CALL
     @Volatile
     private var autoMutedForBackground = false
@@ -1020,6 +1032,7 @@ class VoiceCallManager(private val context: Context) {
         _liveTranscriptText.value = ""
         _soundLevels.value = List(18) { 0.12f }
         isAppBackgrounded = false
+        isScreenOffCall = false
         audioMode = VoiceAudioMode.FOREGROUND_CALL
         autoMutedForBackground = false
         preBackgroundMicMuted = false
@@ -1081,6 +1094,7 @@ class VoiceCallManager(private val context: Context) {
         micCaptureJob = null
         fallbackNarrationPlayer?.stop()
         isAppBackgrounded = false
+        isScreenOffCall = false
         audioMode = VoiceAudioMode.FOREGROUND_CALL
         autoMutedForBackground = false
         preBackgroundMicMuted = false
@@ -1154,11 +1168,19 @@ class VoiceCallManager(private val context: Context) {
         _isMicMuted.value = nextMuted
         autoMutedForBackground = false
         if (isAppBackgrounded && audioPipelineActive && _isInCall.value) {
-            ioScope.launch {
-                if (nextMuted) {
+            if (nextMuted) {
+                ioScope.launch {
                     synchronized(audioRecordLock) { releaseAudioRecordLocked() }
-                } else {
-                    recreateAudioRecord()
+                }
+            } else {
+                // User explicitly unmuted from notification controls while in background standby:
+                // promote back into active full-duplex audio so mic capture & speaker routing work immediately.
+                isAppBackgrounded = false
+                isScreenOffCall = true
+                duckReleaseJob?.cancel()
+                duckReleaseJob = null
+                ioScope.launch {
+                    restoreActiveAudioState()
                 }
             }
         }
@@ -1180,15 +1202,30 @@ class VoiceCallManager(private val context: Context) {
 
     fun isBackgroundStandbyActive(): Boolean = isAppBackgrounded && _isInCall.value
 
+    fun isScreenOffActiveCall(): Boolean = isScreenOffCall && !isAppBackgrounded && _isInCall.value
+
     /**
-     * 应用切入后台（如切换至抖音等影音 App）时调用：
-     * 1. 自动静音麦克风（记住用户原静音态），物理停采 AudioRecord 彻底防外放窜音；
-     * 2. 释放通讯音频焦点并切回 MODE_NORMAL，让视频/蓝牙 A2DP 恢复完整音质；
-     * 3. 通过 direct 变体前台服务保持 /voice/ws 长连，待 AI 汇报时再短时压低混音播报。
+     * Activity 进入 onStop 时调用：
+     * - 息屏/锁屏（isScreenOff=true）且当前并非已处于后台待机：保持全双工通话不断流，
+     *   严格尊重用户手动静音状态，不销毁 AudioRecord/AudioTrack，通过前台服务 + PARTIAL_WAKE_LOCK 兜底保活；
+     * - 切入其他前台 App（isScreenOff=false，如抖音/YouTube）：
+     *   1. 自动静音麦克风（记住用户原静音态），物理停采 AudioRecord 彻底防外放窜音；
+     *   2. 释放通讯音频焦点并切回 MODE_NORMAL，让视频/蓝牙 A2DP 恢复完整音质；
+     *   3. 通过 direct 变体前台服务保持 /voice/ws 长连，待 AI 汇报时再短时压低混音播报。
      */
-    fun onAppBackgrounded() {
+    fun onAppBackgrounded(isScreenOff: Boolean = false) {
         if (!_isInCall.value || !audioPipelineActive) return
+        if (isScreenOff) {
+            if (isAppBackgrounded) {
+                // Already switched to another app and muted in standby; stay in standby after screen turns off.
+                return
+            }
+            isScreenOffCall = true
+            syncForegroundServiceNotification()
+            return
+        }
         if (isAppBackgrounded) return
+        isScreenOffCall = false
         isAppBackgrounded = true
         preBackgroundMicMuted = _isMicMuted.value
         if (!_isMicMuted.value) {
@@ -1204,21 +1241,41 @@ class VoiceCallManager(private val context: Context) {
     }
 
     /**
-     * 应用从后台/其他媒体 App（如抖音、YouTube）切回前台时调用：
-     * 自动恢复退后台前的麦克风状态，重新申请语音焦点、恢复 MODE_IN_COMMUNICATION 与首选外放/耳机路由。
+     * 应用从后台/其他媒体 App（如抖音、YouTube）或锁屏亮屏切回前台时调用：
+     * - 从其他 App 切回：恢复退后台前麦克风状态、重新申请语音焦点与首选路由；
+     * - 从息屏通话亮屏回到前台：仅清除息屏标记并做轻量健康校验，不打断正在进行的通话音频。
      */
     fun onAppForegrounded() {
         if (!_isInCall.value || !audioPipelineActive) return
         val wasBg = isAppBackgrounded
         isAppBackgrounded = false
+        isScreenOffCall = false
         if (wasBg && autoMutedForBackground) {
             _isMicMuted.value = preBackgroundMicMuted
             autoMutedForBackground = false
         }
         duckReleaseJob?.cancel()
         duckReleaseJob = null
-        ioScope.launch {
-            restoreActiveAudioState()
+        if (wasBg) {
+            ioScope.launch {
+                restoreActiveAudioState()
+            }
+        } else {
+            // Returning from screen-off active call or transient pause: keep live track/record intact
+            // unless the OS reclaimed audio focus or stopped hardware capture/playback.
+            ioScope.launch {
+                val trackHealthy = synchronized(audioTrackLock) {
+                    val t = audioTrack
+                    t != null && t.state == AudioTrack.STATE_INITIALIZED && !audioTrackUsesAssistant
+                }
+                val recordHealthy = synchronized(audioRecordLock) {
+                    val r = audioRecord
+                    r != null && r.state == AudioRecord.STATE_INITIALIZED && r.recordingState == AudioRecord.RECORDSTATE_RECORDING
+                }
+                if (!hasAudioFocus || !trackHealthy || !recordHealthy) {
+                    restoreActiveAudioState()
+                }
+            }
         }
         syncForegroundServiceNotification()
     }
@@ -1235,7 +1292,8 @@ class VoiceCallManager(private val context: Context) {
             cascadeId = activeCascadeId,
             isMicMuted = _isMicMuted.value,
             isBackgroundStandby = isAppBackgrounded,
-            isAgentSpeaking = _isAgentSpeaking.value
+            isAgentSpeaking = _isAgentSpeaking.value,
+            isScreenOffActive = isScreenOffCall && !isAppBackgrounded
         )
     }
 

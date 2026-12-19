@@ -442,6 +442,18 @@ struct AgentPermissionSettingsView: View {
                     .buttonStyle(.plain)
                 }
             }
+
+            Section(header: Text("单会话快捷入口")) {
+                Toggle(isOn: $settings.showInputBarPermissionChip) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("输入栏显示单会话权限胶囊")
+                        Text("开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换三种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .tint(.indigo)
+            }
         }
         .navigationTitle("Agent 权限模式")
         .navigationBarTitleDisplayMode(.inline)

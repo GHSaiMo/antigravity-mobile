@@ -1577,7 +1577,14 @@ class MainActivity : ComponentActivity() {
             connectionManager.setAppForeground(false)
         }
         if (!isChangingConfigurations) {
-            com.antigravity.mobile.ui.util.VoiceCallManager.getInstance(applicationContext).onAppBackgrounded()
+            val powerManager = getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
+            val keyguardManager = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+            val keepScreenOffVoice = com.antigravity.mobile.ui.util.VoiceCallManager.shouldKeepFullDuplexOnBackground(
+                isScreenOff = powerManager != null && !powerManager.isInteractive,
+                isKeyguardLocked = keyguardManager?.isKeyguardLocked == true
+            )
+            com.antigravity.mobile.ui.util.VoiceCallManager.getInstance(applicationContext)
+                .onAppBackgrounded(isScreenOff = keepScreenOffVoice)
         }
         if (::chatViewModel.isInitialized && !isChangingConfigurations) {
             val onChatRoute = isChatCurrentlyVisible()

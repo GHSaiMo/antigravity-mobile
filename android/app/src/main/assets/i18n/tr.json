@@ -3411,5 +3411,13 @@
   "3D 模型": "3D Model",
   "手机端暂不支持直接渲染 CAD 图纸，可直接一键转发或交给专业看图软件打开。": "CAD çizimleri mobilde doğrudan görüntülenemez. Orijinal dosyayı iletin veya bir CAD görüntüleyiciyle açın.",
   "手机端暂不支持直接展开此压缩包，可直接一键转发或用其他应用打开。": "Bu arşiv mobilde doğrudan önizlenemez. Orijinal dosyayı iletin veya başka bir uygulamada açın.",
-  "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。": "Bu dosya biçimi mobilde doğrudan önizlenemez. Orijinal dosyayı iletin veya başka bir uygulamada açın."
+  "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。": "Bu dosya biçimi mobilde doğrudan önizlenemez. Orijinal dosyayı iletin veya başka bir uygulamada açın.",
+  "语音音色": "Ses Tonu",
+  "与桌面端同步，下次实时语音会话生效": "Masaüstü ile senkronize edilir; bir sonraki Canlı Ses oturumunda geçerli olur",
+  "下次实时语音会话生效": "Sonraki ses oturumunda geçerli olur",
+  "当前电脑网关版本较旧，不支持切换「语音音色」，请先运行 mgy update 升级网关。": "Masaüstü ağ geçidiniz eski ve Ses Tonu değiştirmeyi desteklemiyor. Güncellemek için `mgy update` çalıştırın.",
+  "单会话快捷入口": "Sohbet Kısayolu",
+  "下次会话音色": "Sonraki Oturum Sesi",
+  "息屏通话中": "Ekran kapalıyken aktif",
+  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Canlı Ses görüşmeleri sırasında kilit ekranında ve bildirim çubuğunda Sessize Al ve Bitir kontrollerini gösterir"
 }

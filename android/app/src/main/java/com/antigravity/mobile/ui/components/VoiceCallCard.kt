@@ -8,41 +8,58 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.antigravity.mobile.data.service.ApiClient
+import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.VoiceCallManager
 import com.antigravity.mobile.ui.util.VoiceCallState
 import com.antigravity.mobile.ui.util.VoiceTranscriptRole
 import com.antigravity.mobile.ui.util.rememberHaptic
+import kotlinx.coroutines.launch
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VoiceCallCard(
     voiceCall: VoiceCallManager,
@@ -52,6 +69,27 @@ fun VoiceCallCard(
 ) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
+    val context = LocalContext.current
+    val prefs = remember(context) { PreferencesManager.shared(context.applicationContext) }
+    val voiceScope = rememberCoroutineScope()
+    val currentVoiceName by prefs.voiceNameFlow.collectAsState()
+    val availableVoices by prefs.availableVoicesFlow.collectAsState()
+    var voiceSettingsSupported by remember { mutableStateOf<Boolean?>(null) }
+    var showVoiceMenu by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (prefs.isPaired() && !prefs.isDemoMode) {
+            ApiClient.defaultInstance?.fetchVoiceSettings()?.onSuccess { vState ->
+                voiceSettingsSupported = vState.supported
+                prefs.voiceName = vState.voiceName
+                prefs.updateAvailableVoices(vState.availableVoices)
+            }?.onFailure { err ->
+                if (err is ApiClient.VoiceSettingsUnsupportedException) {
+                    voiceSettingsSupported = false
+                }
+            }
+        }
+    }
 
     // 语音通话期间保持屏幕常亮活跃，避免手机自动休眠/熄屏断流
     val currentView = LocalView.current
@@ -226,24 +264,113 @@ fun VoiceCallCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .height(28.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(colors.surface)
-                        .clickable {
-                            haptic.light()
-                            voiceCall.cyclePlaybackSpeed()
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.surface)
+                            .combinedClickable(
+                                onClick = {
+                                    haptic.light()
+                                    voiceCall.cyclePlaybackSpeed()
+                                },
+                                onLongClick = {
+                                    if (prefs.isPaired() && !prefs.isDemoMode && voiceSettingsSupported != false) {
+                                        haptic.medium()
+                                        showVoiceMenu = true
+                                    }
+                                }
+                            )
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = speedLabel,
+                            color = colors.textPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showVoiceMenu,
+                        onDismissRequest = { showVoiceMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "下次会话音色".loc,
+                                    color = colors.textMuted,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            enabled = false,
+                            onClick = {}
+                        )
+                        HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp)
+                        availableVoices.forEach { option ->
+                            val selected = option.equals(currentVoiceName, ignoreCase = true)
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = option,
+                                            color = if (selected) colors.accentIndigo else colors.textPrimary,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                        if (selected) {
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = colors.accentIndigo,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    showVoiceMenu = false
+                                    if (selected) return@DropdownMenuItem
+                                    haptic.light()
+                                    val previous = currentVoiceName
+                                    prefs.voiceName = option
+                                    voiceScope.launch {
+                                        val res = ApiClient.defaultInstance?.setVoiceName(option)
+                                        if (res == null) {
+                                            prefs.voiceName = previous
+                                            Toast.makeText(context, "同步失败，请检查网关连接".loc, Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            res.onSuccess { confirmed ->
+                                                voiceSettingsSupported = confirmed.supported
+                                                prefs.voiceName = confirmed.voiceName
+                                                prefs.updateAvailableVoices(confirmed.availableVoices)
+                                                Toast.makeText(
+                                                    context,
+                                                    "${confirmed.voiceName} · ${"下次实时语音会话生效".loc}",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }.onFailure { err ->
+                                                prefs.voiceName = previous
+                                                val msg = if (err is ApiClient.VoiceSettingsUnsupportedException) {
+                                                    voiceSettingsSupported = false
+                                                    "当前电脑网关版本较旧，不支持切换「语音音色」，请先运行 mgy update 升级网关。".loc
+                                                } else {
+                                                    "同步失败，请检查网关连接".loc
+                                                }
+                                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    }
+                                }
+                            )
                         }
-                        .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = speedLabel,
-                        color = colors.textPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    }
                 }
 
                 Box(

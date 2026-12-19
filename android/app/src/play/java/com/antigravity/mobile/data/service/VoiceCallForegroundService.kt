@@ -16,7 +16,8 @@ object VoiceCallForegroundService {
         cascadeId: String,
         isMicMuted: Boolean,
         isBackgroundStandby: Boolean,
-        isAgentSpeaking: Boolean
+        isAgentSpeaking: Boolean,
+        isScreenOffActive: Boolean = false
     ): Boolean = false
 
     fun stop(context: Context) = Unit

@@ -327,7 +327,13 @@
             </div>
             <div id="voice-waveform-bars" class="voice-waveform-bars"></div>
             <div class="voice-action-btns">
-              <button id="btn-voice-speed" class="voice-pill-btn" type="button" title="切换语速">1.0x</button>
+              <div class="voice-speed-wrap">
+                <button id="btn-voice-speed" class="voice-pill-btn" type="button" title="切换语速">1.0x</button>
+                <div id="voice-name-popover" class="voice-name-popover hidden" role="menu" aria-label="下次会话音色">
+                  <div class="voice-name-popover-title" data-i18n="下次会话音色">下次会话音色</div>
+                  <div id="voice-name-popover-list" class="voice-name-popover-list"></div>
+                </div>
+              </div>
               <button id="btn-voice-mic" class="voice-circle-btn" type="button" title="静音麦克风" aria-label="静音麦克风">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
@@ -687,7 +693,7 @@
           <!-- 扩展与能力 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;">扩展与能力</div>
           <div class="ios-grouped-section">
-            <button id="btn-open-permissions-settings" class="ios-cell-button between settings-nav-row" type="button">
+            <button id="btn-open-permissions-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="permission permission chip preset request review auto turbo sandbox 权限 权限胶囊 权限按钮 审批 沙箱 全自动">
               <span class="cell-label">Agent 权限模式</span>
               <span class="settings-nav-trailing">
                 <span id="settings-permission-summary" class="cell-value">请求审批</span>
@@ -787,7 +793,7 @@
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </span>
             </button>
-            <button id="btn-open-input-interaction-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="input interaction floating composer permission chip voice call dictation queue merge confirm stop 输入 交互 悬浮输入框 权限胶囊 权限按钮 语音 通话 听写 队列 合并 停止 二次确认">
+            <button id="btn-open-input-interaction-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="input interaction floating composer voice call voice name dictation queue merge confirm stop 输入 交互 悬浮输入框 语音 通话 音色 听写 队列 合并 停止 二次确认">
               <span class="cell-label" data-i18n="输入与交互">输入与交互</span>
               <span class="settings-nav-trailing">
                 <span id="settings-input-interaction-summary" class="cell-value">默认</span>
@@ -959,13 +965,6 @@
                 </div>
                 <input type="checkbox" id="settings-wb-floating-composer" class="ios-switch-input" />
               </label>
-              <label class="ios-cell between compact-subcell-page" for="settings-show-input-perm-chip" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label">输入框旁显示权限快捷按钮</span>
-                  <span class="compact-subdesc">默认关闭；开启后在模型按钮右侧显示当前对话权限，轻点可单独调整</span>
-                </div>
-                <input type="checkbox" id="settings-show-input-perm-chip" class="ios-switch-input" />
-              </label>
               <label class="ios-cell between compact-subcell-page" for="settings-enable-voice-mode" style="cursor: pointer;">
                 <div class="compact-subtext">
                   <span class="cell-label">实时语音对话</span>
@@ -973,6 +972,23 @@
                 </div>
                 <input type="checkbox" id="settings-enable-voice-mode" class="ios-switch-input" />
               </label>
+              <div id="settings-voice-name-row" class="ios-cell between compact-subcell-page hidden">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="语音音色">语音音色</span>
+                  <span class="compact-subdesc" data-i18n="与桌面端同步，下次实时语音会话生效">与桌面端同步，下次实时语音会话生效</span>
+                </div>
+                <select id="settings-voice-name-select" class="settings-select-inline" aria-label="语音音色">
+                  <option value="Arlo">Arlo</option>
+                  <option value="Cleo">Cleo</option>
+                  <option value="Finn">Finn</option>
+                  <option value="Fola" selected>Fola</option>
+                  <option value="Gero">Gero</option>
+                  <option value="Lora">Lora</option>
+                  <option value="Neno">Neno</option>
+                  <option value="Olin">Olin</option>
+                  <option value="Tari">Tari</option>
+                </select>
+              </div>
             </div>
 
             <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="发送与停止">发送与停止</div>
@@ -1527,6 +1543,16 @@
               </button>
             </div>
             <div class="settings-note" style="margin: 6px 4px 14px;">同步写入桌面端全局默认权限；未单独覆盖的对话将自动跟随此处设定。</div>
+            <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="单会话快捷入口">单会话快捷入口</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-show-input-perm-chip" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">输入框旁显示权限快捷按钮</span>
+                  <span class="compact-subdesc">默认关闭；开启后在模型按钮右侧显示当前对话权限，轻点可单独调整</span>
+                </div>
+                <input type="checkbox" id="settings-show-input-perm-chip" class="ios-switch-input" />
+              </label>
+            </div>
           </div>
           <div id="settings-sub-host-updates" class="hidden"></div>
         </div>

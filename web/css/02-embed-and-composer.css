@@ -1159,6 +1159,12 @@ html.mgy-floating-composer .ios-input-bar .textfield-wrapper.has-inline-mic {
   gap: 7px;
 }
 
+.voice-speed-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
 .voice-pill-btn {
   height: 28px;
   padding: 0 8px;
@@ -1169,6 +1175,59 @@ html.mgy-floating-composer .ios-input-bar .textfield-wrapper.has-inline-mic {
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.voice-name-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  min-width: 152px;
+  max-height: 240px;
+  overflow-y: auto;
+  border-radius: 14px;
+  background-color: var(--ios-secondary-bg);
+  border: 0.75px solid var(--ios-separator);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
+  padding: 6px 0;
+  z-index: 60;
+}
+
+.voice-name-popover-title {
+  padding: 4px 12px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ios-secondary-label);
+  border-bottom: 0.5px solid var(--ios-separator);
+}
+
+.voice-name-popover-list {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0 0;
+}
+
+.voice-name-popover-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--ios-label);
+  padding: 7px 12px;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.voice-name-popover-item:hover {
+  background-color: var(--ios-quaternary-bg);
+}
+
+.voice-name-popover-item.active {
+  color: #6366f1;
+  font-weight: 600;
 }
 
 .voice-circle-btn {

@@ -1101,15 +1101,24 @@ function initApp() {
     }
   });
 
-  // Voice Mode Toggle in Settings
+  // Voice Mode Toggle & Antigravity Voice Picker in Settings
   const voiceModeCheckbox = document.getElementById("settings-enable-voice-mode");
+  const voiceNameSelect = document.getElementById("settings-voice-name-select");
   if (voiceModeCheckbox && typeof WebVoiceCallManager !== "undefined") {
     voiceModeCheckbox.checked = WebVoiceCallManager.isVoiceModeEnabled();
     voiceModeCheckbox.addEventListener("change", (e) => {
       WebVoiceCallManager.setVoiceModeEnabled(!!e.target.checked);
+      WebVoiceCallManager.syncVoiceSettingsUI?.();
       window.syncSettingsSummaries?.();
       window.Phase3?.syncHoldVoiceUi?.();
     });
+    if (voiceNameSelect) {
+      voiceNameSelect.addEventListener("change", (e) => {
+        WebVoiceCallManager.setVoiceName?.(e.target.value);
+      });
+    }
+    WebVoiceCallManager.syncVoiceSettingsUI?.();
+    WebVoiceCallManager.refreshVoiceSettings?.();
   }
 
   // Language Selector in Settings (supports system / zh-CN / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de)

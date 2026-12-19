@@ -3299,7 +3299,13 @@
     "当前已选择自定义 STT，但尚未配置 Base URL；点进上方补全接口地址后生效。": "目前已選擇自訂 STT，但尚未設定 Base URL；點進上方補全介面位址後生效。",
     "说明：Antigravity 原生语音听写通过本地上游语音通道实时转写，无需额外配置。若希望离线本地识别（如 SenseVoice / Whisper.cpp）或使用自有 STT 服务，可切换为自定义 OpenAI 兼容 STT。": "說明：Antigravity 原生語音聽寫透過本機上游語音通道即時轉寫，無需額外設定。若希望離線本機辨識（如 SenseVoice / Whisper.cpp）或使用自訂 STT 服務，可切換為自訂 OpenAI 相容 STT。",
     "自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。": "自訂 STT 音訊將直接以 WAV 格式發送到上方 Base URL（/v1/audio/transcriptions），失敗時直接報錯而不會回退到 Google 原生通道；本機或區域網路服務可留空 API Key。",
-    "请先填写自定义 STT 的 Base URL": "請先填寫自訂 STT 的 Base URL"
+    "请先填写自定义 STT 的 Base URL": "請先填寫自訂 STT 的 Base URL",
+    "语音音色": "語音音色",
+    "与桌面端同步，下次实时语音会话生效": "與桌面端同步，下次即時語音工作階段生效",
+    "下次实时语音会话生效": "下次即時語音工作階段生效",
+    "当前电脑网关版本较旧，不支持切换「语音音色」，请先运行 mgy update 升级网关。": "目前電腦閘道版本較舊，不支援切換「語音音色」，請先執行 mgy update 升級閘道。",
+    "单会话快捷入口": "單工作階段快捷入口",
+    "下次会话音色": "下次工作階段音色"
   },
   "rules": [
     [

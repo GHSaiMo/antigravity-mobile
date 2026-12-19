@@ -210,18 +210,15 @@
       chatInterfaceSummaryEl.textContent = isChatDefault ? tr("默认") : tr("自定义");
     }
     if (inputInteractionSummaryEl) {
-      let permChipOn = false;
       let confirmStopOn = false;
       let voiceOn = false;
       try {
-        permChipOn = localStorage.getItem("agy_show_input_bar_perm_chip") === "1";
         confirmStopOn = localStorage.getItem("agy_confirm_before_stop") === "1";
         voiceOn = typeof WebVoiceCallManager !== "undefined"
           ? Boolean(WebVoiceCallManager.isVoiceModeEnabled())
           : (localStorage.getItem("antigravity_voice_mode") === "1");
       } catch (_) {}
       const anyInputCustomized = window.WorkbenchPrefs.isFloatingComposerEnabled()
-        || permChipOn
         || voiceOn
         || (!isImmediateStrategy && showManagedQueue)
         || confirmStopOn;

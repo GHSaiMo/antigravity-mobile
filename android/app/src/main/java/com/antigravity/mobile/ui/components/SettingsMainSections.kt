@@ -435,8 +435,8 @@ internal fun MainSettingsContent(
                 val allTargets = buildList {
                     add(SearchTarget("首页界面".loc, "home interface home list title quota group workspace folder status filter git branch pace cursor host 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名") { onOpenHomeList() })
                     add(SearchTarget("对话界面".loc, "chat interface task assist overview hub top bar badge floating pill bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 顶栏徽标 悬浮胶囊 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口") { onOpenChatInterface() })
-                    add(SearchTarget("输入与交互".loc, "input interaction floating composer glass attachment popover permission chip voice call dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 权限胶囊 语音 通话 听写 队列 合并 停止 二次确认") { onOpenInputInteraction() })
-                    add(SearchTarget("Agent 权限模式".loc, "permission sandbox turbo auto strict review 权限 沙箱 审批 全自动") { onOpenAgentPermissions() })
+                    add(SearchTarget("输入与交互".loc, "input interaction floating composer glass attachment popover voice call voice name dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 语音 通话 音色 听写 队列 合并 停止 二次确认") { onOpenInputInteraction() })
+                    add(SearchTarget("Agent 权限模式".loc, "permission permission chip sandbox turbo auto strict review 权限 权限胶囊 沙箱 审批 全自动") { onOpenAgentPermissions() })
                     add(SearchTarget("MCP 工具与技能看板".loc, "mcp skills plugins automations 技能 插件 定时任务") { onOpenMcpSkills() })
                     add(SearchTarget("智能辅助".loc, "ai assist prompt compact rehydrate hooks lifecycle engine api key 辅助 提示词 回灌 钩子 生命周期 引擎") { onOpenAIAssist() })
                     if (showSmartTrSearch) {

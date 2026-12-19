@@ -145,6 +145,20 @@ extension APIClient {
         }
     }
 
+    public nonisolated struct VoiceSettingsState: Sendable, Equatable {
+        public let voiceName: String
+        public let availableVoices: [String]
+        public let supported: Bool
+        public let explicit: Bool
+
+        public init(voiceName: String, availableVoices: [String], supported: Bool = true, explicit: Bool = false) {
+            self.voiceName = voiceName
+            self.availableVoices = availableVoices
+            self.supported = supported
+            self.explicit = explicit
+        }
+    }
+
     public nonisolated static func isLegacyDeliveryStrategyUnsupportedError(statusCode: Int, responseBody: String) -> Bool {
         if statusCode == 404 || statusCode == 405 || statusCode == 501 {
             return true
@@ -219,6 +233,79 @@ extension APIClient {
             return QueueModeState(deliveryStrategy: confirmedStrategy, enabled: decoded.enabled ?? false, supportsDeliveryStrategy: true)
         }
         throw APIError.serverError(statusCode: 501, message: "deliveryStrategy_unsupported")
+    }
+
+    private nonisolated static func decodeVoiceSettingsResponse(_ data: Data, fallbackVoice: String = "Fola") -> VoiceSettingsState {
+        struct RawVoiceSettingsResponse: Decodable {
+            let voiceName: String?
+            let availableVoices: [String]?
+            let supported: Bool?
+            let explicit: Bool?
+        }
+        let defaultVoices = ["Arlo", "Cleo", "Finn", "Fola", "Gero", "Lora", "Neno", "Olin", "Tari"]
+        if let decoded = try? JSONDecoder().decode(RawVoiceSettingsResponse.self, from: data) {
+            let rawVoice = (decoded.voiceName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let voice = rawVoice.isEmpty ? fallbackVoice : rawVoice
+            var voices = (decoded.availableVoices ?? [])
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            if voices.isEmpty {
+                voices = defaultVoices
+            }
+            if !voices.contains(where: { $0.caseInsensitiveCompare(voice) == .orderedSame }) {
+                voices.append(voice)
+            }
+            return VoiceSettingsState(
+                voiceName: voice,
+                availableVoices: voices,
+                supported: decoded.supported ?? true,
+                explicit: decoded.explicit ?? false
+            )
+        }
+        return VoiceSettingsState(voiceName: fallbackVoice, availableVoices: defaultVoices, supported: true, explicit: false)
+    }
+
+    public func fetchVoiceSettings(baseURL: URL) async throws -> VoiceSettingsState {
+        let endpoint = baseURL.appendingPathComponent("gateway/voice/settings")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 10.0
+        let (data, response) = try await transport.send(request: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError.serverError(statusCode: 500, message: "Failed to fetch voice settings")
+        }
+        if http.statusCode == 404 || http.statusCode == 405 || http.statusCode == 501 {
+            throw APIError.serverError(statusCode: 501, message: "voiceSettings_unsupported")
+        }
+        guard (200...299).contains(http.statusCode) else {
+            throw APIError.serverError(statusCode: http.statusCode, message: "Failed to fetch voice settings")
+        }
+        return Self.decodeVoiceSettingsResponse(data)
+    }
+
+    public func setVoiceName(_ voiceName: String, baseURL: URL) async throws -> VoiceSettingsState {
+        let clean = voiceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        struct VoiceNameRequest: Encodable {
+            let voiceName: String
+        }
+        let endpoint = baseURL.appendingPathComponent("gateway/voice/settings")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try Self.sharedEncoder.encode(VoiceNameRequest(voiceName: clean))
+        request.timeoutInterval = 12.0
+        let (data, response) = try await transport.send(request: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError.serverError(statusCode: 500, message: "Failed to update voice settings")
+        }
+        if http.statusCode == 404 || http.statusCode == 405 || http.statusCode == 501 {
+            throw APIError.serverError(statusCode: 501, message: "voiceSettings_unsupported")
+        }
+        guard (200...299).contains(http.statusCode) else {
+            let detail = (String(data: data, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            throw APIError.serverError(statusCode: http.statusCode, message: detail.isEmpty ? "Failed to update voice settings" : detail)
+        }
+        return Self.decodeVoiceSettingsResponse(data, fallbackVoice: clean)
     }
 
     public func fetchManagedQueueEnabled(baseURL: URL) async throws -> Bool {

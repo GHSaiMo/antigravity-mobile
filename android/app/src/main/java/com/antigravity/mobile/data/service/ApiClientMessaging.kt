@@ -371,6 +371,77 @@ internal suspend fun ApiClient.setMessageDeliveryStrategyImpl(
     }
 }
 
+private fun ApiClient.parseVoiceSettingsResponse(
+    bodyStr: String,
+    fallbackVoice: String = PreferencesManager.DEFAULT_VOICE_NAME
+): VoiceSettingsState {
+    val obj = runCatching { json.parseToJsonElement(bodyStr).jsonObject }.getOrNull()
+    val voice = obj?.get("voiceName")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        .ifEmpty { fallbackVoice }
+    val voices = obj?.get("availableVoices")?.jsonArray
+        ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() } }
+        ?.distinct()
+        ?.takeIf { it.isNotEmpty() }
+        ?: PreferencesManager.DEFAULT_AVAILABLE_VOICES
+    val mergedVoices = if (voices.any { it.equals(voice, ignoreCase = true) }) voices else voices + voice
+    val supported = obj?.get("supported")?.jsonPrimitive?.booleanOrNull ?: true
+    val explicit = obj?.get("explicit")?.jsonPrimitive?.booleanOrNull ?: false
+    return VoiceSettingsState(
+        voiceName = voice,
+        availableVoices = mergedVoices,
+        supported = supported,
+        explicit = explicit
+    )
+}
+
+internal suspend fun ApiClient.fetchVoiceSettingsImpl() : Result<VoiceSettingsState> = withContext(Dispatchers.IO) {
+    val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+    val url = "$baseUrl/gateway/voice/settings"
+    try {
+        val req = buildAuthorizedRequest(url).get().build()
+        client.newCall(req).await().use { response ->
+            val bodyStr = response.body?.string().orEmpty()
+            when {
+                response.isSuccessful -> Result.success(parseVoiceSettingsResponse(bodyStr))
+                response.code == 404 || response.code == 405 || response.code == 501 ->
+                    Result.failure(VoiceSettingsUnsupportedException("HTTP ${response.code}"))
+                else -> Result.failure(RuntimeException("HTTP ${response.code}"))
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+}
+
+internal suspend fun ApiClient.setVoiceNameImpl(voiceName: String) : Result<VoiceSettingsState> = withContext(Dispatchers.IO) {
+    val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+    val url = "$baseUrl/gateway/voice/settings"
+    val clean = voiceName.trim()
+    val payload = buildJsonObject {
+        put("voiceName", clean)
+    }
+    try {
+        val req = buildAuthorizedRequest(url)
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+        client.newCall(req).await().use { response ->
+            val bodyStr = response.body?.string().orEmpty()
+            when {
+                response.isSuccessful -> Result.success(parseVoiceSettingsResponse(bodyStr, fallbackVoice = clean))
+                response.code == 404 || response.code == 405 || response.code == 501 ->
+                    Result.failure(VoiceSettingsUnsupportedException("HTTP ${response.code}"))
+                else -> Result.failure(RuntimeException("HTTP ${response.code}"))
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+}
+
 
 internal suspend fun ApiClient.fetchManagedQueueEnabledImpl() : Result<Boolean> =
     fetchQueueModeState().map { it.enabled }

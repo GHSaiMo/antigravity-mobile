@@ -4,6 +4,10 @@ public struct VoiceCallCardView: View {
     var voiceCall: VoiceCallManager
     let isAgentRunning: Bool
     let onStopAgentTask: () -> Void
+    @State private var settings = AppSettings.shared
+    @State private var voiceSettingsSupported: Bool? = nil
+    @State private var voiceSwitchNotice: String = ""
+    @State private var voiceNoticeClearTask: Task<Void, Never>? = nil
 
     public init(
         voiceCall: VoiceCallManager,
@@ -18,6 +22,9 @@ public struct VoiceCallCardView: View {
     private var effectiveTranscriptText: String {
         if !voiceCall.liveTranscriptText.isEmpty {
             return voiceCall.liveTranscriptText
+        }
+        if !voiceSwitchNotice.isEmpty {
+            return voiceSwitchNotice
         }
         switch voiceCall.callState {
         case .connecting:
@@ -107,6 +114,23 @@ public struct VoiceCallCardView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("语速 \(formatSpeed(voiceCall.playbackSpeed))")
+                    .contextMenu {
+                        if settings.isPaired && !settings.isDemoMode && voiceSettingsSupported != false {
+                            Section("下次会话音色") {
+                                ForEach(settings.availableVoices, id: \.self) { option in
+                                    Button {
+                                        selectNextSessionVoice(option)
+                                    } label: {
+                                        if option.caseInsensitiveCompare(settings.voiceName) == .orderedSame {
+                                            Label(option, systemImage: "checkmark")
+                                        } else {
+                                            Text(option)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     Button {
                         voiceCall.toggleMicMute()
@@ -173,12 +197,80 @@ public struct VoiceCallCardView: View {
             UIApplication.shared.isIdleTimerDisabled = true
         }
         .onDisappear {
+            voiceNoticeClearTask?.cancel()
+            voiceNoticeClearTask = nil
             if !voiceCall.isInCall {
                 UIApplication.shared.isIdleTimerDisabled = false
             }
         }
+        .task {
+            guard settings.isPaired, !settings.isDemoMode, let gwUrl = settings.gatewayURL else { return }
+            do {
+                let vState = try await APIClient.shared.fetchVoiceSettings(baseURL: gwUrl)
+                await MainActor.run {
+                    voiceSettingsSupported = vState.supported
+                    settings.voiceName = vState.voiceName
+                    settings.updateAvailableVoices(vState.availableVoices)
+                }
+            } catch let APIError.serverError(code, msg) where code == 501 || msg == "voiceSettings_unsupported" {
+                await MainActor.run {
+                    voiceSettingsSupported = false
+                }
+            } catch {}
+        }
         .padding(.bottom, 6)
         .animation(.spring(response: 0.25, dampingFraction: 0.82), value: effectiveTranscriptText.isEmpty)
+    }
+
+    private func selectNextSessionVoice(_ option: String) {
+        let previous = settings.voiceName
+        guard option.caseInsensitiveCompare(previous) != .orderedSame else { return }
+        guard settings.isPaired, !settings.isDemoMode, let gwUrl = settings.gatewayURL else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        settings.voiceName = option
+        Task {
+            do {
+                let confirmed = try await APIClient.shared.setVoiceName(option, baseURL: gwUrl)
+                await MainActor.run {
+                    voiceSettingsSupported = confirmed.supported
+                    settings.voiceName = confirmed.voiceName
+                    settings.updateAvailableVoices(confirmed.availableVoices)
+                    showTemporaryVoiceNotice("\(confirmed.voiceName) · \(String(localized: "下次实时语音会话生效"))")
+                }
+            } catch {
+                let isUnsupported: Bool = {
+                    if case let APIError.serverError(code, msg) = error,
+                       code == 501 || msg == "voiceSettings_unsupported" {
+                        return true
+                    }
+                    return false
+                }()
+                await MainActor.run {
+                    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                    settings.voiceName = previous
+                    if isUnsupported {
+                        voiceSettingsSupported = false
+                    }
+                    showTemporaryVoiceNotice(
+                        isUnsupported
+                            ? String(localized: "当前电脑网关版本较旧，不支持切换「语音音色」，请先运行 mgy update 升级网关。")
+                            : String(localized: "同步失败，请检查网关连接")
+                    )
+                }
+            }
+        }
+    }
+
+    private func showTemporaryVoiceNotice(_ text: String) {
+        voiceSwitchNotice = text
+        voiceNoticeClearTask?.cancel()
+        voiceNoticeClearTask = Task {
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                voiceSwitchNotice = ""
+            }
+        }
     }
 
     private var statusDotColor: Color {

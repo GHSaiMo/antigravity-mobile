@@ -3411,5 +3411,13 @@
   "3D 模型": "Mô hình 3D",
   "手机端暂不支持直接渲染 CAD 图纸，可直接一键转发或交给专业看图软件打开。": "Không thể hiển thị trực tiếp bản vẽ CAD trên điện thoại. Hãy chuyển tiếp tệp gốc hoặc mở bằng ứng dụng xem CAD.",
   "手机端暂不支持直接展开此压缩包，可直接一键转发或用其他应用打开。": "Không thể xem trực tiếp tệp nén này trên điện thoại. Hãy chuyển tiếp tệp gốc hoặc mở bằng ứng dụng khác.",
-  "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。": "Không thể xem trước trực tiếp định dạng này trên điện thoại. Hãy chuyển tiếp tệp gốc hoặc mở bằng ứng dụng khác."
+  "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。": "Không thể xem trước trực tiếp định dạng này trên điện thoại. Hãy chuyển tiếp tệp gốc hoặc mở bằng ứng dụng khác.",
+  "语音音色": "Giọng nói",
+  "与桌面端同步，下次实时语音会话生效": "Đồng bộ với máy tính; áp dụng cho phiên thoại trực tiếp tiếp theo",
+  "下次实时语音会话生效": "Áp dụng từ phiên thoại tiếp theo",
+  "当前电脑网关版本较旧，不支持切换「语音音色」，请先运行 mgy update 升级网关。": "Gateway trên máy tính đã cũ và chưa hỗ trợ đổi Giọng nói. Hãy chạy `mgy update` để cập nhật.",
+  "单会话快捷入口": "Lối tắt theo cuộc trò chuyện",
+  "下次会话音色": "Giọng cho phiên tiếp theo",
+  "息屏通话中": "Đang gọi khi tắt màn hình",
+  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Giữ nút tắt tiếng và kết thúc cuộc gọi trên màn hình khóa và thanh thông báo trong khi gọi thoại trực tiếp"
 }

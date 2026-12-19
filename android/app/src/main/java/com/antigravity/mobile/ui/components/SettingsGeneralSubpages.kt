@@ -465,8 +465,11 @@ internal fun InputInteractionSubpageContent(prefs: PreferencesManager) {
     val haptic = rememberHaptic()
     val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
     val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
-    val showInputBarPermissionChip by prefs.showInputBarPermissionChipFlow.collectAsState()
     val enableVoiceMode by prefs.enableVoiceModeFlow.collectAsState()
+    val voiceName by prefs.voiceNameFlow.collectAsState()
+    val availableVoices by prefs.availableVoicesFlow.collectAsState()
+    val isDemoMode by prefs.isDemoModeFlow.collectAsState()
+    val isPaired = prefs.isPaired()
     val managedQueueMergeEnabled by prefs.managedQueueMergeEnabledFlow.collectAsState()
     val messageDeliveryStrategy by prefs.messageDeliveryStrategyFlow.collectAsState()
     val confirmBeforeStop by prefs.confirmBeforeStopFlow.collectAsState()
@@ -474,14 +477,26 @@ internal fun InputInteractionSubpageContent(prefs: PreferencesManager) {
     var gatewaySupportsDeliveryStrategy by remember { mutableStateOf<Boolean?>(null) }
     var deliveryStrategyNotice by remember { mutableStateOf<String?>(null) }
     var deliveryStrategyNoticeIsWarning by remember { mutableStateOf(false) }
+    var voiceSettingsSupported by remember { mutableStateOf<Boolean?>(null) }
+    var isSyncingVoiceName by remember { mutableStateOf(false) }
+    var showVoiceMenu by remember { mutableStateOf(false) }
     val queueScope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        if (prefs.isPaired() && !prefs.isDemoMode) {
+    LaunchedEffect(isPaired, isDemoMode) {
+        if (isPaired && !isDemoMode) {
             ApiClient.defaultInstance?.fetchQueueModeState()?.onSuccess { qState ->
                 gatewaySupportsDeliveryStrategy = qState.supportsDeliveryStrategy
                 prefs.messageDeliveryStrategy = qState.deliveryStrategy
                 prefs.managedQueueMergeEnabled = qState.enabled
+            }
+            ApiClient.defaultInstance?.fetchVoiceSettings()?.onSuccess { vState ->
+                voiceSettingsSupported = vState.supported
+                prefs.voiceName = vState.voiceName
+                prefs.updateAvailableVoices(vState.availableVoices)
+            }?.onFailure { err ->
+                if (err is ApiClient.VoiceSettingsUnsupportedException) {
+                    voiceSettingsSupported = false
+                }
             }
         }
     }
@@ -533,21 +548,6 @@ internal fun InputInteractionSubpageContent(prefs: PreferencesManager) {
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = "输入栏显示单会话权限胶囊".loc,
-                    subtitle = "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换三种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。".loc,
-                    checked = showInputBarPermissionChip,
-                    enabled = true,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.showInputBarPermissionChip = it
-                    }
-                )
-                HorizontalDivider(
-                    color = colors.separator.copy(alpha = 0.35f),
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = 16.dp)
-                )
-                CompactSubpageToggleRow(
                     title = "实时语音对话".loc,
                     subtitle = "开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。".loc,
                     checked = enableVoiceMode,
@@ -557,6 +557,136 @@ internal fun InputInteractionSubpageContent(prefs: PreferencesManager) {
                         prefs.enableVoiceMode = it
                     }
                 )
+                if (enableVoiceMode && isPaired && !isDemoMode && voiceSettingsSupported != false) {
+                    HorizontalDivider(
+                        color = colors.separator.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .alpha(if (isSyncingVoiceName) 0.65f else 1f)
+                                .clickable(enabled = !isSyncingVoiceName) {
+                                    haptic.light()
+                                    showVoiceMenu = true
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "语音音色".loc,
+                                    color = colors.textPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "与桌面端同步，下次实时语音会话生效".loc,
+                                    color = colors.textSecondary,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 17.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = voiceName,
+                                    color = colors.accentIndigo,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Icon(
+                                    Icons.Default.UnfoldMore,
+                                    contentDescription = null,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = showVoiceMenu,
+                            onDismissRequest = { showVoiceMenu = false }
+                        ) {
+                            availableVoices.forEach { option ->
+                                val selected = option.equals(voiceName, ignoreCase = true)
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = option,
+                                                color = if (selected) colors.accentIndigo else colors.textPrimary,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                            if (selected) {
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = colors.accentIndigo,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onClick = {
+                                        showVoiceMenu = false
+                                        if (selected) return@DropdownMenuItem
+                                        haptic.light()
+                                        val previous = voiceName
+                                        prefs.voiceName = option
+                                        isSyncingVoiceName = true
+                                        queueScope.launch {
+                                            try {
+                                                val res = ApiClient.defaultInstance?.setVoiceName(option)
+                                                if (res == null) {
+                                                    prefs.voiceName = previous
+                                                    Toast.makeText(context, "同步失败，请检查网关连接".loc, Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    res.onSuccess { confirmed ->
+                                                        voiceSettingsSupported = confirmed.supported
+                                                        prefs.voiceName = confirmed.voiceName
+                                                        prefs.updateAvailableVoices(confirmed.availableVoices)
+                                                        Toast.makeText(
+                                                            context,
+                                                            "${confirmed.voiceName} · ${"下次实时语音会话生效".loc}",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }.onFailure { err ->
+                                                        prefs.voiceName = previous
+                                                        val msg = if (err is ApiClient.VoiceSettingsUnsupportedException) {
+                                                            voiceSettingsSupported = false
+                                                            "当前电脑网关版本较旧，不支持切换「语音音色」，请先运行 mgy update 升级网关。".loc
+                                                        } else {
+                                                            "同步失败，请检查网关连接".loc
+                                                        }
+                                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                    }
+                                                }
+                                            } finally {
+                                                isSyncingVoiceName = false
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1116,6 +1246,7 @@ internal fun AgentPermissionsSubpageContent(
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     var pendingTurboConfirm by remember { mutableStateOf(false) }
+    val showInputBarPermissionChip by prefs.showInputBarPermissionChipFlow.collectAsState()
 
     fun t20Perm(
         zh: String,
@@ -1289,6 +1420,27 @@ internal fun AgentPermissionsSubpageContent(
                         }
                     }
                 }
+            }
+        }
+
+        SettingsSection(title = "单会话快捷入口".loc) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                CompactSubpageToggleRow(
+                    title = "输入栏显示单会话权限胶囊".loc,
+                    subtitle = "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换三种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。".loc,
+                    checked = showInputBarPermissionChip,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.showInputBarPermissionChip = it
+                    }
+                )
             }
         }
 

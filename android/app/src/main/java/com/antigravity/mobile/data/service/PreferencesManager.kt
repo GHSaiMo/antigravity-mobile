@@ -323,6 +323,14 @@ class PreferencesManager internal constructor(
     internal val _enableVoiceModeFlow = MutableStateFlow(prefs.getBoolean(KEY_ENABLE_VOICE_MODE, false))
     val enableVoiceModeFlow: StateFlow<Boolean> = _enableVoiceModeFlow.asStateFlow()
 
+    internal val _voiceNameFlow = MutableStateFlow(
+        prefs.getString(KEY_VOICE_NAME, DEFAULT_VOICE_NAME)?.trim().orEmpty().ifEmpty { DEFAULT_VOICE_NAME }
+    )
+    val voiceNameFlow: StateFlow<String> = _voiceNameFlow.asStateFlow()
+
+    internal val _availableVoicesFlow = MutableStateFlow(DEFAULT_AVAILABLE_VOICES)
+    val availableVoicesFlow: StateFlow<List<String>> = _availableVoicesFlow.asStateFlow()
+
     /** 语音连接失败排查气泡是否已展示过（安装后永久只弹一次，解除配对不重置） */
     var hasShownVoiceTroubleshootBubble: Boolean
         get() = prefs.getBoolean(KEY_VOICE_TROUBLESHOOT_BUBBLE_SHOWN, false)
@@ -1075,6 +1083,21 @@ class PreferencesManager internal constructor(
             _enableVoiceModeFlow.value = value
         }
 
+    var voiceName: String
+        get() = prefs.getString(KEY_VOICE_NAME, DEFAULT_VOICE_NAME)?.trim().orEmpty().ifEmpty { DEFAULT_VOICE_NAME }
+        set(value) {
+            val clean = value.trim().ifEmpty { DEFAULT_VOICE_NAME }
+            prefs.edit().putString(KEY_VOICE_NAME, clean).apply()
+            _voiceNameFlow.value = clean
+        }
+
+    fun updateAvailableVoices(voices: List<String>) {
+        val cleaned = voices.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleaned.isNotEmpty()) {
+            _availableVoicesFlow.value = cleaned
+        }
+    }
+
     var fcmPushToken: String?
         get() = prefs.getString(KEY_FCM_PUSH_TOKEN, null)
         set(value) = prefs.edit().putString(KEY_FCM_PUSH_TOKEN, value?.trim()).apply()
@@ -1643,6 +1666,9 @@ class PreferencesManager internal constructor(
         const val SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN = "lockScreenHidden"
         const val SUMMARY_VISIBILITY_NEVER = "never"
         internal const val KEY_ENABLE_VOICE_MODE = "enable_voice_mode"
+        internal const val KEY_VOICE_NAME = "antigravity_voice_name"
+        const val DEFAULT_VOICE_NAME = "Fola"
+        val DEFAULT_AVAILABLE_VOICES = listOf("Arlo", "Cleo", "Finn", "Fola", "Gero", "Lora", "Neno", "Olin", "Tari")
         internal const val KEY_VOICE_TROUBLESHOOT_BUBBLE_SHOWN = "voice_troubleshoot_bubble_shown"
         internal const val KEY_WEEKLY_PACE_CURSOR = "weekly_pace_cursor"
         internal const val KEY_MODEL_PICKER_QUOTA_ENABLED = "model_picker_quota_enabled"

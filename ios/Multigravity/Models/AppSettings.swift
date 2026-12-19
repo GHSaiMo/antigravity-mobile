@@ -184,6 +184,9 @@ public final class AppSettings {
     private let cachedPermissionPresetKey = "antigravity.cached_permission_preset"
     private let showInputBarPermissionChipKey = "antigravity.show_input_bar_permission_chip"
     private let confirmBeforeStopKey = "antigravity.confirm_before_stop"
+    private let voiceNameKey = "antigravity.voice_name"
+    public static let defaultVoiceName = "Fola"
+    public static let defaultAvailableVoices = ["Arlo", "Cleo", "Finn", "Fola", "Gero", "Lora", "Neno", "Olin", "Tari"]
 
     /// Guard flag set during atomic gateway profile switches so intermediate property assignments
     /// do not recursively write back or trigger redundant route-change broadcasts.
@@ -441,6 +444,38 @@ public final class AppSettings {
                 return
             }
             UserDefaults.standard.set(norm, forKey: messageDeliveryStrategyKey)
+        }
+    }
+
+    /// 实时语音音色（与桌面端 ~/.gemini/config/config.json userSettings.voiceName 同步，下次会话生效）
+    public var voiceName: String {
+        didSet {
+            let clean = voiceName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolved = clean.isEmpty ? Self.defaultVoiceName : clean
+            if resolved != voiceName {
+                voiceName = resolved
+                return
+            }
+            UserDefaults.standard.set(resolved, forKey: voiceNameKey)
+        }
+    }
+
+    /// 网关返回的可用实时语音音色列表（含上游未来新增自定义音色）
+    public var availableVoices: [String] = AppSettings.defaultAvailableVoices
+
+    public func updateAvailableVoices(_ voices: [String]) {
+        var dedup: [String] = []
+        var seen: Set<String> = []
+        for raw in voices {
+            let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty else { continue }
+            let key = clean.lowercased()
+            if seen.insert(key).inserted {
+                dedup.append(clean)
+            }
+        }
+        if !dedup.isEmpty {
+            availableVoices = dedup
         }
     }
 
@@ -2180,6 +2215,8 @@ public final class AppSettings {
         self.cachedPermissionPreset = UserDefaults.standard.string(forKey: cachedPermissionPresetKey) ?? "strict"
         self.showInputBarPermissionChip = UserDefaults.standard.bool(forKey: showInputBarPermissionChipKey)
         self.confirmBeforeStop = UserDefaults.standard.bool(forKey: confirmBeforeStopKey)
+        let savedVoice = (UserDefaults.standard.string(forKey: voiceNameKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        self.voiceName = savedVoice.isEmpty ? Self.defaultVoiceName : savedVoice
         let savedGroupedBool = defaults.bool(forKey: groupConversationsByWorkspaceKey)
         let savedLastActiveGroupBy: ConversationGroupBy
         if let raw = defaults.string(forKey: lastActiveConversationGroupByKey),

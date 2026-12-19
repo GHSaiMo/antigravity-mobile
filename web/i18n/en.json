@@ -3299,7 +3299,13 @@
     "当前已选择自定义 STT，但尚未配置 Base URL；点进上方补全接口地址后生效。": "Custom STT is selected, but Base URL is not set yet. Tap above to add your endpoint URL.",
     "说明：Antigravity 原生语音听写通过本地上游语音通道实时转写，无需额外配置。若希望离线本地识别（如 SenseVoice / Whisper.cpp）或使用自有 STT 服务，可切换为自定义 OpenAI 兼容 STT。": "Note: Antigravity Native streams dictation through the local upstream voice channel with zero setup. Switch to Custom OpenAI-Compatible STT to use offline SenseVoice / Whisper.cpp or your own transcription service.",
     "自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。": "Custom STT sends WAV audio directly to the Base URL above (/v1/audio/transcriptions) and fails closed on errors without falling back to Google. API Key is optional for localhost / LAN endpoints.",
-    "请先填写自定义 STT 的 Base URL": "Please enter a Base URL for custom STT first"
+    "请先填写自定义 STT 的 Base URL": "Please enter a Base URL for custom STT first",
+    "语音音色": "Voice",
+    "与桌面端同步，下次实时语音会话生效": "Synced with desktop; takes effect on your next Live Voice session",
+    "下次实时语音会话生效": "Takes effect next voice session",
+    "当前电脑网关版本较旧，不支持切换「语音音色」，请先运行 mgy update 升级网关。": "Your desktop gateway is outdated and does not support switching Voice yet. Run `mgy update` to upgrade.",
+    "单会话快捷入口": "Per-Chat Shortcut",
+    "下次会话音色": "Voice for Next Session"
   },
   "rules": [
     [

@@ -12,7 +12,10 @@ import com.antigravity.mobile.ui.util.loc
 object NotificationChannelManager {
     const val CHANNEL_LIVE_ACTIVITY = "antigravity_live_activity"
     const val CHANNEL_LIVE_UPDATES = "antigravity_live_updates"
+    const val CHANNEL_VOICE_CALL = "antigravity_voice_call"
     const val CHANNEL_ALERTS = "antigravity_alerts"
+
+    fun voiceCallChannelId(): String = CHANNEL_VOICE_CALL
 
     fun liveActivityChannelId(sdkInt: Int = Build.VERSION.SDK_INT): String {
         return if (sdkInt >= LiveUpdateSupport.MIN_LIVE_UPDATE_SDK) {
@@ -79,6 +82,23 @@ object NotificationChannelManager {
 
         notificationManager.createNotificationChannel(liveChannel)
         notificationManager.createNotificationChannel(alertChannel)
+
+        // 3. Ongoing Live Voice Call Channel:
+        //    Silent IMPORTANCE_DEFAULT channel with VISIBILITY_PUBLIC so lock-screen controls
+        //    (Mute / End Call) remain directly accessible on One UI / OEM lock screens without buzz.
+        val voiceCallChannel = NotificationChannel(
+            CHANNEL_VOICE_CALL,
+            "实时语音对话".loc,
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "实时语音通话期间在锁屏与通知栏保持静音与挂断控制".loc
+            setShowBadge(false)
+            enableLights(false)
+            enableVibration(false)
+            setSound(null, null)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        }
+        notificationManager.createNotificationChannel(voiceCallChannel)
 
         // Remove superseded legacy low-importance channel on API 36+ so System Notification
         // Settings shows a single clean live-progress channel.

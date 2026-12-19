@@ -1220,6 +1220,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/gateway/queue-mode/dispatch":
 		p.HandleQueueModeDispatch(w, r)
 		return
+	case r.URL.Path == "/gateway/voice/settings":
+		p.HandleVoiceSettings(w, r)
+		return
 	case strings.HasPrefix(r.URL.Path, "/api/v1/attachments/"):
 		p.HandleAttachmentRead(w, r)
 		return

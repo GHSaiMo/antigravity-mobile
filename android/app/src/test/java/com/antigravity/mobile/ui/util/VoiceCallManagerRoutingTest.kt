@@ -130,4 +130,12 @@ class VoiceCallManagerRoutingTest {
             L10n.setLanguagePreference("system")
         }
     }
+
+    @Test
+    fun distinguishesScreenOffAndLockFromSwitchingToAnotherApp() {
+        assertTrue(VoiceCallManager.shouldKeepFullDuplexOnBackground(isScreenOff = true, isKeyguardLocked = false))
+        assertTrue(VoiceCallManager.shouldKeepFullDuplexOnBackground(isScreenOff = false, isKeyguardLocked = true))
+        assertTrue(VoiceCallManager.shouldKeepFullDuplexOnBackground(isScreenOff = true, isKeyguardLocked = true))
+        assertFalse(VoiceCallManager.shouldKeepFullDuplexOnBackground(isScreenOff = false, isKeyguardLocked = false))
+    }
 }

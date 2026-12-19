@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -32,6 +33,40 @@ class VoiceCallForegroundService : Service() {
 
     @Volatile
     private var isInForeground: Boolean = false
+    private val wakeLockGuard = Any()
+    private var partialWakeLock: PowerManager.WakeLock? = null
+
+    private fun ensureWakeLockHeld() {
+        synchronized(wakeLockGuard) {
+            try {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+                val wl = partialWakeLock ?: pm.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "Multigravity:VoiceCallKeepAlive"
+                ).apply {
+                    setReferenceCounted(false)
+                    partialWakeLock = this
+                }
+                wl.acquire(WAKE_LOCK_TIMEOUT_MS)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to acquire voice call WakeLock: ${e.message}")
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        synchronized(wakeLockGuard) {
+            try {
+                val wl = partialWakeLock
+                partialWakeLock = null
+                if (wl != null && wl.isHeld) {
+                    wl.release()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to release voice call WakeLock: ${e.message}")
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -61,11 +96,13 @@ class VoiceCallForegroundService : Service() {
                 val mgr = VoiceCallManager.getInstance(applicationContext)
                 if (mgr.isInCall.value) {
                     mgr.toggleMicMute()
+                    ensureWakeLockHeld()
                     val notif = buildCallNotification(
                         cascadeId = mgr.activeCallCascadeId.value,
                         isMicMuted = mgr.isMicMuted.value,
                         isBackgroundStandby = mgr.isBackgroundStandbyActive(),
-                        isAgentSpeaking = mgr.isAgentSpeaking.value
+                        isAgentSpeaking = mgr.isAgentSpeaking.value,
+                        isScreenOffActive = mgr.isScreenOffActiveCall()
                     )
                     postOrPromoteNotification(notif)
                 } else {
@@ -84,12 +121,14 @@ class VoiceCallForegroundService : Service() {
         val isMicMuted = intent?.getBooleanExtra(EXTRA_MIC_MUTED, false) ?: false
         val isBackgroundStandby = intent?.getBooleanExtra(EXTRA_BG_STANDBY, false) ?: false
         val isAgentSpeaking = intent?.getBooleanExtra(EXTRA_AGENT_SPEAKING, false) ?: false
+        val isScreenOffActive = intent?.getBooleanExtra(EXTRA_SCREEN_OFF_ACTIVE, false) ?: false
 
         val notif = buildCallNotification(
             cascadeId = cascadeId,
             isMicMuted = isMicMuted,
             isBackgroundStandby = isBackgroundStandby,
-            isAgentSpeaking = isAgentSpeaking
+            isAgentSpeaking = isAgentSpeaking,
+            isScreenOffActive = isScreenOffActive
         )
 
         if (!VoiceCallManager.getInstance(applicationContext).isInCall.value) {
@@ -103,6 +142,7 @@ class VoiceCallForegroundService : Service() {
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
+        ensureWakeLockHeld()
         return START_NOT_STICKY
     }
 
@@ -154,7 +194,8 @@ class VoiceCallForegroundService : Service() {
         cascadeId: String,
         isMicMuted: Boolean,
         isBackgroundStandby: Boolean,
-        isAgentSpeaking: Boolean
+        isAgentSpeaking: Boolean,
+        isScreenOffActive: Boolean = false
     ): Notification {
         val contentIntent = Intent(applicationContext, MainActivity::class.java).apply {
             if (cascadeId.isNotBlank()) {
@@ -195,12 +236,13 @@ class VoiceCallForegroundService : Service() {
             isAgentSpeaking -> "语音播报中...".loc
             isMicMuted && isBackgroundStandby -> "静音麦克风".loc
             isMicMuted -> "静音麦克风".loc
+            isScreenOffActive -> "息屏通话中".loc
             else -> "语音通话".loc
         }
         val micActionLabel = if (isMicMuted) "取消静音麦克风".loc else "静音麦克风".loc
         val hangupActionLabel = "挂断实时语音通话".loc
 
-        return NotificationCompat.Builder(applicationContext, NotificationChannelManager.liveActivityChannelId())
+        return NotificationCompat.Builder(applicationContext, NotificationChannelManager.voiceCallChannelId())
             .setContentTitle(title)
             .setContentText(body)
             .setSubText("Multigravity")
@@ -211,14 +253,16 @@ class VoiceCallForegroundService : Service() {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(0, micActionLabel, toggleMicPendingIntent)
             .addAction(0, hangupActionLabel, endCallPendingIntent)
             .build()
     }
 
     private fun stopForegroundAndSelf(startId: Int? = null) {
+        releaseWakeLock()
         val wasForeground = isInForeground
         isInForeground = false
         if (wasForeground) {
@@ -246,6 +290,7 @@ class VoiceCallForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        releaseWakeLock()
         isInForeground = false
         if (instance === this) {
             instance = null
@@ -258,6 +303,7 @@ class VoiceCallForegroundService : Service() {
     companion object {
         private const val TAG = "VoiceCallFGS"
         private const val NOTIFICATION_ID = 1102
+        private const val WAKE_LOCK_TIMEOUT_MS = 2L * 60L * 60L * 1000L
         const val ACTION_START_OR_UPDATE = "com.antigravity.mobile.action.VOICE_CALL_START_OR_UPDATE"
         const val ACTION_TOGGLE_MIC = "com.antigravity.mobile.action.VOICE_CALL_TOGGLE_MIC"
         const val ACTION_END_CALL = "com.antigravity.mobile.action.VOICE_CALL_END"
@@ -266,6 +312,7 @@ class VoiceCallForegroundService : Service() {
         const val EXTRA_MIC_MUTED = "extra_mic_muted"
         const val EXTRA_BG_STANDBY = "extra_bg_standby"
         const val EXTRA_AGENT_SPEAKING = "extra_agent_speaking"
+        const val EXTRA_SCREEN_OFF_ACTIVE = "extra_screen_off_active"
 
         @Volatile
         private var instance: VoiceCallForegroundService? = null
@@ -278,22 +325,25 @@ class VoiceCallForegroundService : Service() {
             cascadeId: String,
             isMicMuted: Boolean,
             isBackgroundStandby: Boolean,
-            isAgentSpeaking: Boolean
+            isAgentSpeaking: Boolean,
+            isScreenOffActive: Boolean = false
         ): Boolean {
             val appContext = context.applicationContext
             val running = instance
             if (running != null && running.isInForeground) {
+                running.ensureWakeLockHeld()
                 val notif = running.buildCallNotification(
                     cascadeId = cascadeId,
                     isMicMuted = isMicMuted,
                     isBackgroundStandby = isBackgroundStandby,
-                    isAgentSpeaking = isAgentSpeaking
+                    isAgentSpeaking = isAgentSpeaking,
+                    isScreenOffActive = isScreenOffActive
                 )
                 return running.postOrPromoteNotification(notif)
             }
 
             // Never attempt to cold-start a microphone FGS when already in background (Android 14+ throws).
-            if (isBackgroundStandby) {
+            if (isBackgroundStandby || isScreenOffActive) {
                 return false
             }
 
@@ -303,6 +353,7 @@ class VoiceCallForegroundService : Service() {
                 putExtra(EXTRA_MIC_MUTED, isMicMuted)
                 putExtra(EXTRA_BG_STANDBY, isBackgroundStandby)
                 putExtra(EXTRA_AGENT_SPEAKING, isAgentSpeaking)
+                putExtra(EXTRA_SCREEN_OFF_ACTIVE, isScreenOffActive)
             }
             return try {
                 ContextCompat.startForegroundService(appContext, intent)

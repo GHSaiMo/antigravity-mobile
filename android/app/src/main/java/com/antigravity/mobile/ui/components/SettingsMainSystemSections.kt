@@ -532,7 +532,6 @@ internal fun ColumnScope.SettingsMainSystemSections(
     val taskAssistMode by prefs.taskAssistModeFlow.collectAsState()
     val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
     val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
-    val showInputBarPermissionChip by prefs.showInputBarPermissionChipFlow.collectAsState()
     val enableVoiceModePref by prefs.enableVoiceModeFlow.collectAsState()
     val managedQueueMergeEnabled by prefs.managedQueueMergeEnabledFlow.collectAsState()
     val messageDeliveryStrategy by prefs.messageDeliveryStrategyFlow.collectAsState()
@@ -600,7 +599,6 @@ internal fun ColumnScope.SettingsMainSystemSections(
     val inputInteractionSummary = remember(
         useFloatingComposer,
         useGlassAttachmentPopover,
-        showInputBarPermissionChip,
         enableVoiceModePref,
         managedQueueMergeEnabled,
         messageDeliveryStrategy,
@@ -610,7 +608,6 @@ internal fun ColumnScope.SettingsMainSystemSections(
         val isImmediate = messageDeliveryStrategy == "immediate"
         val anyCustomized = useFloatingComposer ||
             useGlassAttachmentPopover ||
-            showInputBarPermissionChip ||
             enableVoiceModePref ||
             (!isImmediate && managedQueueMergeEnabled) ||
             confirmBeforeStop

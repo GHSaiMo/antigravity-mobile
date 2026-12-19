@@ -1003,6 +1003,16 @@ class ApiClient(
     class DeliveryStrategyUnsupportedException(message: String = "deliveryStrategy_unsupported") :
         UnsupportedOperationException(message)
 
+    data class VoiceSettingsState(
+        val voiceName: String,
+        val availableVoices: List<String>,
+        val supported: Boolean = true,
+        val explicit: Boolean = false
+    )
+
+    class VoiceSettingsUnsupportedException(message: String = "voiceSettings_unsupported") :
+        UnsupportedOperationException(message)
+
     data class ManagedQueueDispatchResult(
         val ok: Boolean = false,
         val found: Boolean = false,
@@ -1211,6 +1221,8 @@ class ApiClient(
     suspend fun sendMessage(cascadeId: String, text: String, model: String? = null, images: List<Pair<ByteArray, String>> = emptyList(), deliveryStrategy: Int? = null, clientMessageId: String? = null, supersedesClientMessageId: String? = null, supersedesMessageId: String? = null, attachmentIds: List<String> = emptyList(), mediaAttachmentIds: List<String> = emptyList(), slashCommands: List<String> = emptyList(), contextItems: List<ContextMentionItem> = emptyList(), draftScopeKey: String? = null, useCloudDraft: Boolean = false, draftRev: Long? = null) : Result<Unit> = sendMessageImpl(cascadeId, text, model, images, deliveryStrategy, clientMessageId, supersedesClientMessageId, supersedesMessageId, attachmentIds, mediaAttachmentIds, slashCommands, contextItems, draftScopeKey, useCloudDraft, draftRev)
     suspend fun fetchQueueModeState() : Result<QueueModeState> = fetchQueueModeStateImpl()
     suspend fun setMessageDeliveryStrategy(strategy: String) : Result<QueueModeState> = setMessageDeliveryStrategyImpl(strategy)
+    suspend fun fetchVoiceSettings() : Result<VoiceSettingsState> = fetchVoiceSettingsImpl()
+    suspend fun setVoiceName(voiceName: String) : Result<VoiceSettingsState> = setVoiceNameImpl(voiceName)
     suspend fun fetchManagedQueueEnabled() : Result<Boolean> = fetchManagedQueueEnabledImpl()
     suspend fun setManagedQueueEnabled(enabled: Boolean) : Result<Boolean> = setManagedQueueEnabledImpl(enabled)
     internal fun buildMediaDownloadRequest(url: HttpUrl) : Request = buildMediaDownloadRequestImpl(url)

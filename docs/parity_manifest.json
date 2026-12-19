@@ -1308,6 +1308,14 @@
       "android": "supported",
       "note": "Remote/auto Antigravity upstream launch on error recovery (added in v1.3.1)."
     },
+    "/gateway/voice/settings": {
+      "category": "voice",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Reads and updates Antigravity Desktop userSettings.voiceName via JetboxWriteState / config.json for the next Live Voice session."
+    },
     "/gateway/workflow-templates": {
       "category": "composer",
       "desktop_web": "native_upstream",
