@@ -95,8 +95,9 @@ func RenderDarwinPlist(cfg InstallConfig, homeDir string) (string, error) {
 	<true/>
 	<key>ThrottleInterval</key>
 	<integer>5</integer>
+	<!-- Use Interactive so macOS does not throttle the live HTTP/WS gateway into Background QoS under high CPU load. -->
 	<key>ProcessType</key>
-	<string>Background</string>
+	<string>Interactive</string>
 %s	<key>StandardOutPath</key>
 	<string>%s</string>
 	<key>StandardErrorPath</key>

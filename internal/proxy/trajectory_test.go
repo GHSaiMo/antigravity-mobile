@@ -2650,5 +2650,29 @@ func TestStreamFingerprintDetectsWorkflowAndSubagentUpdates(t *testing.T) {
 	}
 }
 
+func TestBuildRunningTasks_FiltersStaleAndResolvedTasks(t *testing.T) {
+	rawSteps := `[
+		{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE"},
+		{"type":"CORTEX_STEP_TYPE_RUN_COMMAND","status":"CORTEX_STEP_STATUS_RUNNING","taskDetails":{"id":"old-turn-task","description":"stale build"}},
+		{"type":"CORTEX_STEP_TYPE_RUN_COMMAND","status":"CORTEX_STEP_STATUS_RUNNING","taskDetails":{"id":"dev-daemon","description":"npm run dev","isDaemon":true}},
+		{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE"},
+		{"type":"CORTEX_STEP_TYPE_RUN_COMMAND","status":"CORTEX_STEP_STATUS_RUNNING","taskDetails":{"id":"resolved-task-1","description":"go test"}},
+		{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","status":"CORTEX_STEP_STATUS_DONE","systemMessage":{"content":"Task id \"conv/resolved-task-1\" finished with result: ok"}},
+		{"type":"CORTEX_STEP_TYPE_RUN_COMMAND","status":"CORTEX_STEP_STATUS_RUNNING","taskDetails":{"id":"active-task-2","description":"make release"}}
+	]`
+	var steps []TrajectoryStep
+	if err := json.Unmarshal([]byte(rawSteps), &steps); err != nil {
+		t.Fatalf("unmarshal test steps: %v", err)
+	}
 
-
+	got := buildRunningTasks(steps)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 running tasks (1 daemon + 1 active current-turn), got %d: %+v", len(got), got)
+	}
+	if got[0].ID != "dev-daemon" || !got[0].IsDaemon {
+		t.Fatalf("expected first task to be standing daemon, got %+v", got[0])
+	}
+	if got[1].ID != "active-task-2" || got[1].IsDaemon {
+		t.Fatalf("expected second task to be active-task-2, got %+v", got[1])
+	}
+}
