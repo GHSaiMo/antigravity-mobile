@@ -1207,8 +1207,10 @@ public struct SettingsSheet: View {
         .sheet(isPresented: $showMcpSkillsSheet) {
             McpSkillsSheet()
         }
-        .sheet(item: $webSheetURL) { item in
-            SafariWebViewSheet(url: item.url)
+        .fullScreenCover(item: $webSheetURL) { item in
+            SafariWebViewSheet(url: item.url) {
+                webSheetURL = nil
+            }
         }
         .sheet(isPresented: $showPrivacyPolicySheet) {
             PrivacyPolicySheet(onOpenWeb: { url in

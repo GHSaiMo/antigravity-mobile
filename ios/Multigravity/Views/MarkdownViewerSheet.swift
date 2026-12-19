@@ -35,6 +35,7 @@ public struct MarkdownViewerSheet: View {
     @State private var showOriginalMarkdown: Bool = false
     @State private var showRawLatexSource: Bool = false
     @State private var pendingExternalLink: PendingExternalLink? = nil
+    @State private var inAppBrowserItem: IdentifiableURL? = nil
     @State private var preparedShareURL: URL? = nil
     
     public init(
@@ -557,9 +558,35 @@ public struct MarkdownViewerSheet: View {
             linkedFileDownloadTask = nil
             isDownloadingLinkedFile = false
         }
-        .externalLinkActionDialog(pending: $pendingExternalLink) { url in
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            UIApplication.shared.open(url)
+        .externalLinkActionDialog(
+            pending: $pendingExternalLink,
+            onOpenInDefaultBrowser: { url in
+                let webURL = MarkdownContentView.canonicalWebURL(url)
+                guard let scheme = webURL.scheme?.lowercased(),
+                      (scheme == "http" || scheme == "https"),
+                      let host = webURL.host,
+                      !host.isEmpty else {
+                    return
+                }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                UIApplication.shared.open(webURL, options: [:]) { opened in
+                    if !opened {
+                        Task { @MainActor in
+                            inAppBrowserItem = IdentifiableURL(url: webURL)
+                        }
+                    }
+                }
+            },
+            onPreviewInApp: { url in
+                let webURL = MarkdownContentView.canonicalWebURL(url)
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                inAppBrowserItem = IdentifiableURL(url: webURL)
+            }
+        )
+        .fullScreenCover(item: $inAppBrowserItem) { item in
+            SafariWebViewSheet(url: item.url) {
+                inAppBrowserItem = nil
+            }
         }
         .sheet(isPresented: Binding(
             get: { previewQuickLookURL != nil },

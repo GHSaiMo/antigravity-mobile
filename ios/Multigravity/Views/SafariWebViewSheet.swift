@@ -1,13 +1,20 @@
 import SwiftUI
 import SafariServices
 
-/// 应用内 Safari 沉浸式安全浏览器（保留 Safari Cookie、钥匙串密码自动填充与 Reader 阅读模式），
-/// 同时在顶部提供一键切换至 iOS 系统默认浏览器（Chrome / Arc / Brave / Firefox / Safari 等）的按钮。
+/// 应用内 Safari 沉浸式安全浏览器（保留 Safari Cookie、钥匙串密码自动填充与 Reader 阅读模式）。
+/// 以全屏原生 `SFSafariViewController` 展示，避免与系统状态栏及灵动岛重叠；
+/// 同时在底部右侧拇指热区悬浮一枚可随时收起的液态玻璃胶囊，支持一键切换至 iOS 系统默认浏览器
+/// （Chrome / Arc / Brave / Firefox / Edge / Safari 等），并在系统分享面板中保留「在默认浏览器中打开」动作项。
 public struct SafariWebViewSheet: View {
     public let url: URL
     public let onDismiss: (() -> Void)?
 
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
     @State private var currentURL: URL
+    @State private var isDefaultBrowserPillVisible: Bool = true
 
     public init(url: URL, onDismiss: (() -> Void)? = nil) {
         self.url = url
@@ -15,18 +22,19 @@ public struct SafariWebViewSheet: View {
         self._currentURL = State(initialValue: url)
     }
 
-    private var displayHost: String {
-        if let host = currentURL.host, !host.isEmpty {
-            if let port = currentURL.port {
-                let isDefaultPort = (currentURL.scheme?.lowercased() == "https" && port == 443)
-                    || (currentURL.scheme?.lowercased() == "http" && port == 80)
-                if !isDefaultPort {
-                    return "\(host):\(port)"
-                }
-            }
-            return host
+    private var pillBottomPadding: CGFloat {
+        // iPad and iPhone landscape place SFSafariViewController's toolbar at the top,
+        // leaving the bottom-trailing corner free; iPhone portrait floats cleanly above
+        // the native bottom Liquid Glass toolbar.
+        (horizontalSizeClass == .regular || verticalSizeClass == .compact) ? 20 : 64
+    }
+
+    private func dismissSheet() {
+        if let onDismiss {
+            onDismiss()
+        } else {
+            dismiss()
         }
-        return currentURL.absoluteString
     }
 
     private static func isAllowedWebURL(_ url: URL) -> Bool {
@@ -40,45 +48,7 @@ public struct SafariWebViewSheet: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "safari")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.secondary)
-
-                Text(displayHost)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-
-                Spacer(minLength: 8)
-
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    let target = currentURL
-                    guard Self.isAllowedWebURL(target) else { return }
-                    UIApplication.shared.open(target, options: [:]) { opened in
-                        if opened {
-                            onDismiss?()
-                        }
-                    }
-                } label: {
-                    Label(String(localized: "默认浏览器"), systemImage: "arrow.up.right.square")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(.indigo)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.indigo.opacity(0.12), in: Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(Color(uiColor: .secondarySystemBackground))
-
-            Divider()
-
+        ZStack(alignment: .bottomTrailing) {
             SafariViewControllerRepresentable(
                 url: url,
                 onRedirect: { redirected in
@@ -86,13 +56,97 @@ public struct SafariWebViewSheet: View {
                         currentURL = redirected
                     }
                 },
-                onDismiss: onDismiss
+                onDismiss: dismissSheet
             )
-            .ignoresSafeArea(edges: .bottom)
+            .ignoresSafeArea()
+
+            if isDefaultBrowserPillVisible, Self.isAllowedWebURL(currentURL) {
+                defaultBrowserFloatingPill
+                    .padding(.leading, 18)
+                    .padding(.trailing, 18)
+                    .padding(.bottom, pillBottomPadding)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
-        .background(Color(uiColor: .secondarySystemBackground))
         .onChange(of: url) { _, newValue in
             currentURL = newValue
+            isDefaultBrowserPillVisible = true
+        }
+    }
+
+    private var defaultBrowserFloatingPill: some View {
+        HStack(spacing: 0) {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                let target = currentURL
+                guard Self.isAllowedWebURL(target) else { return }
+                UIApplication.shared.open(target, options: [:]) { opened in
+                    if opened {
+                        Task { @MainActor in
+                            dismissSheet()
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.up.right.square.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.indigo)
+                    Text(String(localized: "默认浏览器"))
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 10)
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "在默认浏览器中打开"))
+            .accessibilityIdentifier("mgy_safari_open_default_browser")
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.14))
+                .frame(width: 0.5, height: 16)
+
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.snappy(duration: 0.24)) {
+                    isDefaultBrowserPillVisible = false
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 8)
+                    .padding(.trailing, 12)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "收起"))
+            .accessibilityIdentifier("mgy_safari_hide_default_browser_pill")
+        }
+        .modifier(SafariFloatingPillChromeModifier())
+    }
+}
+
+private struct SafariFloatingPillChromeModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+        } else {
+            content
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6)
+                )
+                .shadow(color: Color.black.opacity(0.14), radius: 12, x: 0, y: 4)
         }
     }
 }
@@ -141,7 +195,9 @@ private struct SafariViewControllerRepresentable: UIViewControllerRepresentable 
         }
 
         func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
-            onDismiss?()
+            DispatchQueue.main.async {
+                self.onDismiss?()
+            }
         }
     }
 }
@@ -160,7 +216,7 @@ private final class OpenInDefaultBrowserActivity: UIActivity {
     }
 
     override var activityTitle: String? {
-        String(localized: "默认浏览器")
+        String(localized: "在默认浏览器中打开")
     }
 
     override var activityImage: UIImage? {
@@ -176,7 +232,9 @@ private final class OpenInDefaultBrowserActivity: UIActivity {
         UIApplication.shared.open(targetURL, options: [:]) { opened in
             self.activityDidFinish(opened)
             if opened {
-                self.onOpened?()
+                DispatchQueue.main.async {
+                    self.onOpened?()
+                }
             }
         }
     }

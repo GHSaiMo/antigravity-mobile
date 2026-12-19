@@ -493,19 +493,27 @@ extension ChatView {
     @ViewBuilder
     func applySecondarySheetsAndAlerts<Content: View>(_ content: Content) -> some View {
         content
-            .sheet(item: inAppBrowserItem) { item in
+            .fullScreenCover(item: inAppBrowserItem) { item in
                 SafariWebViewSheet(url: item.url) {
                     viewModel.closeInAppBrowser()
                 }
             }
             .sheet(item: $selectedGitHubPRItem) { item in
                 GitHubPRDetailSheet(url: item.url) { browserURL in
-                    viewModel.openInAppBrowser(url: browserURL)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+                        viewModel.openInAppBrowser(url: browserURL)
+                    }
                 }
             }
-            .externalLinkActionDialog(pending: $pendingExternalLink) { url in
-                openExternalWebURLDirectly(url)
-            }
+            .externalLinkActionDialog(
+                pending: $pendingExternalLink,
+                onOpenInDefaultBrowser: { url in
+                    openExternalWebURLInDefaultBrowser(url)
+                },
+                onPreviewInApp: { url in
+                    openExternalWebURLDirectly(url)
+                }
+            )
             .sheet(item: $btwSheetPresentation) { ctx in
                 BtwSideQuestionSheet(
                     parentCascadeId: viewModel.cascadeId,

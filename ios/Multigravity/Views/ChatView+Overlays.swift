@@ -513,6 +513,24 @@ extension ChatView {
         }
     }
     
+    func openExternalWebURLInDefaultBrowser(_ url: URL) {
+        let webURL = MarkdownContentView.canonicalWebURL(url)
+        guard let scheme = webURL.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = webURL.host,
+              !host.isEmpty else {
+            return
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        UIApplication.shared.open(webURL, options: [:]) { opened in
+            if !opened {
+                Task { @MainActor in
+                    viewModel.openInAppBrowser(url: webURL)
+                }
+            }
+        }
+    }
+
     func openExternalWebURLDirectly(_ url: URL) {
         let webURL = MarkdownContentView.canonicalWebURL(url)
         if GitHubPRLinkExtractor.parse(url: webURL) != nil {

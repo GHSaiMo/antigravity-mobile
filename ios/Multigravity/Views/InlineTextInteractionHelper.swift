@@ -472,7 +472,8 @@ private struct ExternalLinkAnchorCoordinateBridge: UIViewRepresentable {
 /// so anchor coordinate updates never trigger re-evaluation of the host view (`ChatView` / `MarkdownViewerSheet`).
 private struct ExternalLinkAnchoredDialogOverlay: View {
     @Binding var pending: PendingExternalLink?
-    let onOpen: (URL) -> Void
+    let onOpenInDefaultBrowser: (URL) -> Void
+    let onPreviewInApp: ((URL) -> Void)?
 
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var probeRef = ProbeReference()
@@ -545,16 +546,31 @@ private struct ExternalLinkAnchoredDialogOverlay: View {
                     titleVisibility: .visible,
                     presenting: presentedLink
                 ) { link in
-                    Button(String(localized: "打开链接")) {
+                    Button(String(localized: "在默认浏览器中打开")) {
                         let targetURL = link.url
                         presentedLink = nil
                         if pending?.id == link.id {
                             pending = nil
                         }
-                        // Defer slightly past UIAlertController's dismissal transition so SwiftUI .sheet
-                        // presentations (SafariWebViewSheet / GitHubPRDetailSheet) are never dropped by UIKit.
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
-                            onOpen(targetURL)
+                        // Defer slightly past UIAlertController's dismissal transition so system handoff
+                        // or fallback presentation is never dropped by UIKit.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                            onOpenInDefaultBrowser(targetURL)
+                        }
+                    }
+                    if let onPreviewInApp, !MarkdownContentView.isLocalNetworkWebURL(link.url) {
+                        Button(String(localized: "应用内预览")) {
+                            let targetURL = link.url
+                            presentedLink = nil
+                            if pending?.id == link.id {
+                                pending = nil
+                            }
+                            // Defer slightly past UIAlertController's dismissal transition so SwiftUI
+                            // .fullScreenCover / .sheet presentations (SafariWebViewSheet / GitHubPRDetailSheet)
+                            // are never dropped by UIKit.
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                                onPreviewInApp(targetURL)
+                            }
                         }
                     }
                     Button(String(localized: "复制链接")) {
@@ -629,11 +645,16 @@ private struct ExternalLinkAnchoredDialogOverlay: View {
 
 private struct ExternalLinkActionDialogModifier: ViewModifier {
     @Binding var pending: PendingExternalLink?
-    let onOpen: (URL) -> Void
+    let onOpenInDefaultBrowser: (URL) -> Void
+    let onPreviewInApp: ((URL) -> Void)?
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .topLeading) {
-            ExternalLinkAnchoredDialogOverlay(pending: $pending, onOpen: onOpen)
+            ExternalLinkAnchoredDialogOverlay(
+                pending: $pending,
+                onOpenInDefaultBrowser: onOpenInDefaultBrowser,
+                onPreviewInApp: onPreviewInApp
+            )
         }
     }
 }
@@ -641,8 +662,15 @@ private struct ExternalLinkActionDialogModifier: ViewModifier {
 extension View {
     func externalLinkActionDialog(
         pending: Binding<PendingExternalLink?>,
-        onOpen: @escaping (URL) -> Void
+        onOpenInDefaultBrowser: @escaping (URL) -> Void,
+        onPreviewInApp: ((URL) -> Void)? = nil
     ) -> some View {
-        modifier(ExternalLinkActionDialogModifier(pending: pending, onOpen: onOpen))
+        modifier(
+            ExternalLinkActionDialogModifier(
+                pending: pending,
+                onOpenInDefaultBrowser: onOpenInDefaultBrowser,
+                onPreviewInApp: onPreviewInApp
+            )
+        )
     }
 }
