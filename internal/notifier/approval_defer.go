@@ -574,6 +574,23 @@ func (n *Notifier) CheckDeferredApprovals() {
 	}
 }
 
+// approvalDismissKeyMatches reports whether dismissKey cancels a deferred approval keyed by entryKey.
+// Supports exact matches, legacy coarse "pi:<step>:<type>" keys matching resource-scoped
+// "pi:<step>:<type>:<hash>" entries, and "proceed" prefix matches, while ensuring a
+// resource-scoped dismiss key never cancels a different resource on the same step.
+func approvalDismissKeyMatches(entryKey, dismissKey string) bool {
+	if entryKey == dismissKey {
+		return true
+	}
+	if strings.HasPrefix(dismissKey, "proceed") && strings.HasPrefix(entryKey, "proceed:") {
+		return true
+	}
+	if strings.HasPrefix(dismissKey, "pi:") && strings.Count(dismissKey, ":") == 2 && strings.HasPrefix(entryKey, dismissKey+":") {
+		return true
+	}
+	return false
+}
+
 // cancelDeferredApprovalsForCascade cancels pending deferred approvals for cascadeID matching dismissKey.
 // Returns (cancelledCount, wasSpecificUnpushedOnly). When wasSpecificUnpushedOnly is true, the specific
 // approval was never delivered to mobile, so callers can safely skip sending a redundant silent dismiss push.
@@ -592,9 +609,8 @@ func (n *Notifier) cancelDeferredApprovalsForCascade(cascadeID, dismissKey strin
 			continue
 		}
 		match := broad ||
-			entry.approvalKey == key ||
-			entry.dedupKey == key ||
-			(strings.HasPrefix(key, "proceed") && strings.HasPrefix(entry.approvalKey, "proceed:"))
+			approvalDismissKeyMatches(entry.approvalKey, key) ||
+			entry.dedupKey == key
 		if !match {
 			continue
 		}
@@ -614,9 +630,8 @@ func (n *Notifier) cancelDeferredApprovalsForCascade(cascadeID, dismissKey strin
 			continue
 		}
 		match := broad ||
-			entry.approvalKey == key ||
-			entry.dedupKey == key ||
-			(strings.HasPrefix(key, "proceed") && strings.HasPrefix(entry.approvalKey, "proceed:"))
+			approvalDismissKeyMatches(entry.approvalKey, key) ||
+			entry.dedupKey == key
 		if !match {
 			continue
 		}

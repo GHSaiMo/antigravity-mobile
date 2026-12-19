@@ -625,11 +625,11 @@ func TestDesktopForegroundApprovalDeferAndEscalation(t *testing.T) {
 	var (
 		pendingMu  sync.Mutex
 		pendingMap = map[string]bool{
-			"casc-fg:pi:1:run_command":    true,
-			"casc-early:pi:2:run_command": true,
-			"casc-done:pi:3:run_command":  true,
-			"casc-cli:pi:4:run_command":   true,
-			"casc-res:pi:5:run_command":   false, // already resolved before fallback fires
+			"casc-fg:" + pendingInteractionApprovalKey(&proxy.PendingInteraction{StepIndex: 1, Type: "run_command", Target: "go test"}):    true,
+			"casc-early:" + pendingInteractionApprovalKey(&proxy.PendingInteraction{StepIndex: 2, Type: "run_command", Target: "make"}):    true,
+			"casc-done:" + pendingInteractionApprovalKey(&proxy.PendingInteraction{StepIndex: 3, Type: "run_command", Target: "pwd"}):      true,
+			"casc-cli:" + pendingInteractionApprovalKey(&proxy.PendingInteraction{StepIndex: 4, Type: "run_command", Target: "git status"}): true,
+			"casc-res:" + pendingInteractionApprovalKey(&proxy.PendingInteraction{StepIndex: 5, Type: "run_command", Target: "echo hi"}):   false, // already resolved before fallback fires
 		}
 	)
 	n.SetApprovalPendingVerifier(func(cascadeID, approvalKey string) (bool, *proxy.TrajectoryDetails) {

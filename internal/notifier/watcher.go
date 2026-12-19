@@ -482,7 +482,7 @@ func approvalKeyForDetails(details *proxy.TrajectoryDetails) string {
 		return ""
 	}
 	if hasActiveInteraction(details) {
-		return fmt.Sprintf("pi:%d:%s", details.PendingInteraction.StepIndex, details.PendingInteraction.Type)
+		return pendingInteractionApprovalKey(details.PendingInteraction)
 	}
 	if hasActiveProceed(details) {
 		return fmt.Sprintf("proceed:%d", details.TotalSteps)

@@ -2,6 +2,8 @@ package notifier
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -1227,13 +1229,81 @@ func (n *Notifier) Dedup() *DedupCache {
 }
 
 // NotifyAction sends a high-priority alert when the agent requires user permission or answers.
+// pendingInteractionResourceFingerprint returns a short, privacy-safe SHA-256 hex digest
+// identifying the permission/action resource within a step so consecutive approval prompts
+// on the same StepIndex targeting different resources (e.g. different files, commands, or MCP
+// tools, matching Antigravity CLI 1.6.0+ notification keying) get distinct approval & dedup keys.
+// Returns "" when no resource-identifying fields are populated so bare legacy keys remain unchanged.
+func pendingInteractionResourceFingerprint(pi *proxy.PendingInteraction) string {
+	if pi == nil {
+		return ""
+	}
+	action := strings.TrimSpace(pi.Action)
+	target := strings.TrimSpace(pi.Target)
+	toolArgs := strings.TrimSpace(pi.ToolArguments)
+	desc := ""
+	if action == "" && target == "" && toolArgs == "" {
+		if pi.WorkflowApproval != nil {
+			if sp := strings.TrimSpace(pi.WorkflowApproval.ScriptPath); sp != "" {
+				target = sp
+			} else {
+				desc = strings.TrimSpace(pi.WorkflowApproval.Description)
+			}
+		}
+		if target == "" && desc == "" {
+			desc = strings.TrimSpace(pi.Description)
+		}
+		if target == "" && desc == "" && pi.Type == "ask_question" {
+			if len(pi.Questions) > 0 {
+				desc = strings.TrimSpace(pi.Questions[0].Question)
+			} else {
+				desc = strings.TrimSpace(pi.Title)
+			}
+		}
+	}
+	if action == "" && target == "" && toolArgs == "" && desc == "" {
+		return ""
+	}
+	h := sha256.New()
+	_, _ = h.Write([]byte(action))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(target))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(toolArgs))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(desc))
+	return hex.EncodeToString(h.Sum(nil)[:6])
+}
+
+func pendingInteractionApprovalKey(pi *proxy.PendingInteraction) string {
+	if pi == nil {
+		return ""
+	}
+	base := fmt.Sprintf("pi:%d:%s", pi.StepIndex, pi.Type)
+	if fp := pendingInteractionResourceFingerprint(pi); fp != "" {
+		return base + ":" + fp
+	}
+	return base
+}
+
+func pendingInteractionDedupKey(cascadeID string, pi *proxy.PendingInteraction) string {
+	if pi == nil {
+		return ""
+	}
+	base := fmt.Sprintf("action:%s:%d:%s", cascadeID, pi.StepIndex, pi.Type)
+	if fp := pendingInteractionResourceFingerprint(pi); fp != "" {
+		return base + ":" + fp
+	}
+	return base
+}
+
 func (n *Notifier) NotifyAction(cascadeID, title string, pi *proxy.PendingInteraction) error {
 	if !n.IsEnabled() || pi == nil || proxy.IsCascadeMuted(cascadeID) {
 		return nil
 	}
 
-	dedupKey := fmt.Sprintf("action:%s:%d:%s", cascadeID, pi.StepIndex, pi.Type)
-	approvalKey := fmt.Sprintf("pi:%d:%s", pi.StepIndex, pi.Type)
+	dedupKey := pendingInteractionDedupKey(cascadeID, pi)
+	approvalKey := pendingInteractionApprovalKey(pi)
 	if n.dedup.IsNotified(dedupKey, 2*time.Hour) || n.isApprovalDeferred(dedupKey) {
 		return nil
 	}
@@ -2105,7 +2175,7 @@ func (n *Notifier) OnTrajectoryUpdate(details *proxy.TrajectoryDetails) {
 
 	// 1. Check for Pending Interaction (only while the cascade is actively RUNNING and not dismissed)
 	if details.Status == "CASCADE_RUN_STATUS_RUNNING" && hasActiveInteraction(details) {
-		dedupKey := fmt.Sprintf("action:%s:%d:%s", details.CascadeID, details.PendingInteraction.StepIndex, details.PendingInteraction.Type)
+		dedupKey := pendingInteractionDedupKey(details.CascadeID, details.PendingInteraction)
 		if !n.dedup.IsNotified(dedupKey, 2*time.Hour) && !n.isApprovalDeferredOrInFlight(dedupKey) {
 			n.enqueueTrajectoryAction(dedupKey, details.CascadeID, details.Title, *details.PendingInteraction)
 		}

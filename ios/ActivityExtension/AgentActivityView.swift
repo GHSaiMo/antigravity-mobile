@@ -1154,6 +1154,97 @@ private func autoCloseInlineMarkdown(_ text: String) -> String {
     return result
 }
 
+/// Escapes standalone single `~` characters outside inline code spans and `<http(s)://...>`
+/// autolinks as `\~` so Apple's `cmark-gfm` Markdown parser (`AttributedString(markdown:)`)
+/// does not render literal tildes (e.g. `~5K/d` or `~/config/app.yaml`) as strikethrough
+/// while preserving `~~strikethrough~~` and multi-tilde sequences.
+private func escapeStandaloneSingleTildes(in text: String) -> String {
+    guard text.contains("~") else { return text }
+    let chars = Array(text)
+    var out = ""
+    out.reserveCapacity(text.count + 4)
+    var i = 0
+
+    while i < chars.count {
+        if chars[i] == "\\" && i + 1 < chars.count {
+            out.append(chars[i])
+            out.append(chars[i + 1])
+            i += 2
+            continue
+        }
+
+        // Preserve CommonMark inline code spans verbatim (single or multi-backtick).
+        if chars[i] == "`" {
+            var tickEnd = i
+            while tickEnd < chars.count && chars[tickEnd] == "`" {
+                tickEnd += 1
+            }
+            let tickCount = tickEnd - i
+            var search = tickEnd
+            var closeEnd: Int? = nil
+            while search < chars.count {
+                if chars[search] == "`" {
+                    var runEnd = search
+                    while runEnd < chars.count && chars[runEnd] == "`" {
+                        runEnd += 1
+                    }
+                    if runEnd - search == tickCount {
+                        closeEnd = runEnd
+                        break
+                    }
+                    search = runEnd
+                } else {
+                    search += 1
+                }
+            }
+            if let end = closeEnd {
+                out.append(contentsOf: chars[i..<end])
+                i = end
+            } else {
+                out.append(contentsOf: chars[i..<tickEnd])
+                i = tickEnd
+            }
+            continue
+        }
+
+        // Preserve angle-bracket URL autolinks (`<https://example.com/~user>`), where
+        // backslash escapes are not interpreted by CommonMark.
+        if chars[i] == "<" {
+            var k = i + 1
+            while k < chars.count && chars[k] != ">" && !chars[k].isWhitespace {
+                k += 1
+            }
+            if k < chars.count && chars[k] == ">" {
+                let inner = String(chars[(i + 1)..<k]).lowercased()
+                if inner.hasPrefix("http://") || inner.hasPrefix("https://") {
+                    out.append(contentsOf: chars[i...k])
+                    i = k + 1
+                    continue
+                }
+            }
+        }
+
+        if chars[i] == "~" {
+            var j = i
+            while j < chars.count && chars[j] == "~" {
+                j += 1
+            }
+            if j - i == 1 {
+                out.append("\\")
+                out.append("~")
+            } else {
+                out.append(contentsOf: chars[i..<j])
+            }
+            i = j
+            continue
+        }
+
+        out.append(chars[i])
+        i += 1
+    }
+    return out
+}
+
 private func renderMarkdownText(_ rawText: String, defaultColor: Color, isDark: Bool) -> AttributedString {
     let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else {
@@ -1175,11 +1266,12 @@ private func renderMarkdownText(_ rawText: String, defaultColor: Color, isDark: 
         cleaned = r.stringByReplacingMatches(in: cleaned, options: [], range: NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned), withTemplate: "\n")
     }
     cleaned = autoCloseInlineMarkdown(cleaned)
+    let markdownInput = escapeStandaloneSingleTildes(in: cleaned)
     
     var options = AttributedString.MarkdownParsingOptions()
     options.interpretedSyntax = .inlineOnlyPreservingWhitespace
     
-    guard var attr = try? AttributedString(markdown: cleaned, options: options) else {
+    guard var attr = try? AttributedString(markdown: markdownInput, options: options) else {
         var fallback = AttributedString(cleaned)
         fallback.foregroundColor = defaultColor
         return fallback
