@@ -277,3 +277,90 @@ func TestCustomSTTPrefsAndWebSocketDictation(t *testing.T) {
 		t.Fatalf("expected custom_stt_failed error frame when local STT returns 503")
 	}
 }
+
+func TestCustomSTTPromptAndRefineFallback(t *testing.T) {
+	t.Setenv("MGY_AI_ASSIST_PREFS_PATH", filepath.Join(t.TempDir(), "ai_assist_prefs.json"))
+	t.Setenv("MGY_STT_BASE_URL", "")
+	t.Setenv("MGY_STT_API_KEY", "")
+
+	var gotPrompt atomic.Value
+	sttSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(4 << 20); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		gotPrompt.Store(r.FormValue("prompt"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"text":"呃 那个 帮我看一下 multigravity 的提交记录"}`))
+	}))
+	defer sttSrv.Close()
+
+	var refineFail atomic.Bool
+	var refinePromptSeen atomic.Value
+	refineSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refineFail.Load() {
+			http.Error(w, `{"error":{"message":"upstream busy"}}`, http.StatusServiceUnavailable)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		refinePromptSeen.Store(string(body))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"帮我看一下 Multigravity 的提交记录。"}}]}`))
+	}))
+	defer refineSrv.Close()
+
+	p := &Proxy{}
+	reqBody := map[string]interface{}{
+		"dictationEngineMode":       "openai_stt",
+		"dictationBaseUrl":          sttSrv.URL + "/v1",
+		"dictationModel":            "FunAudioLLM/SenseVoiceSmall",
+		"dictationLanguage":         "zh",
+		"dictationPrompt":           "Multigravity, Antigravity, SenseVoice",
+		"dictationRefineEnabled":    true,
+		"dictationRefineEngineMode": "custom",
+		"dictationRefineBaseUrl":    refineSrv.URL + "/v1",
+		"dictationRefineModel":      "deepseek-chat",
+		"dictationRefineApiKey":     "test-refine-key-placeholder",
+	}
+	raw, _ := json.Marshal(reqBody)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", bytes.NewReader(raw))
+	req.Host = "127.0.0.1:58900"
+	p.HandleAIAssistPrefs(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save prefs HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var status AIAssistStatusResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if !status.DictationRefineAvailable || !status.DictationRefineHasCustomAPIKey {
+		t.Fatalf("expected refine ready with key, got avail=%v hasKey=%v", status.DictationRefineAvailable, status.DictationRefineHasCustomAPIKey)
+	}
+	if strings.Contains(rec.Body.String(), "test-refine-key-placeholder") {
+		t.Fatalf("refine API key leaked in status JSON")
+	}
+
+	cfg := p.activeCustomDictationConfig()
+	rawText, err := p.callCustomSTTTranscription(t.Context(), cfg, synthSpeechPCM16(16000, 300, 0.2), 16000, "127.0.0.1:58900", "zh-CN")
+	if err != nil {
+		t.Fatalf("callCustomSTTTranscription err=%v", err)
+	}
+	if gotPrompt.Load() != "Multigravity, Antigravity, SenseVoice" {
+		t.Fatalf("expected prompt field forwarded, got %v", gotPrompt.Load())
+	}
+	polished := p.refineDictationTranscript(t.Context(), cfg, rawText, "127.0.0.1:58900", "zh-CN")
+	if polished != "帮我看一下 Multigravity 的提交记录。" {
+		t.Fatalf("refined text = %q", polished)
+	}
+	if s, _ := refinePromptSeen.Load().(string); !strings.Contains(s, "Multigravity, Antigravity, SenseVoice") {
+		t.Fatalf("expected hotwords injected into refine system prompt")
+	}
+
+	// Verify graceful fallback on refine error
+	refineFail.Store(true)
+	fallback := p.refineDictationTranscript(t.Context(), cfg, rawText, "127.0.0.1:58900", "zh-CN")
+	if fallback != rawText {
+		t.Fatalf("expected lossless fallback %q, got %q", rawText, fallback)
+	}
+}

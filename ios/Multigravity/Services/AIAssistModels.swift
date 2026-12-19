@@ -142,6 +142,11 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     public var dictationBaseUrl: String?
     public var dictationModel: String?
     public var dictationLanguage: String?
+    public var dictationPrompt: String?
+    public var dictationRefineEnabled: Bool?
+    public var dictationRefineEngineMode: String?
+    public var dictationRefineBaseUrl: String?
+    public var dictationRefineModel: String?
 
     public static let defaultValue = AIAssistPrefsPayload(
         titleTranslateEnabled: false,
@@ -169,7 +174,12 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         dictationEngineMode: nil,
         dictationBaseUrl: nil,
         dictationModel: nil,
-        dictationLanguage: nil
+        dictationLanguage: nil,
+        dictationPrompt: nil,
+        dictationRefineEnabled: false,
+        dictationRefineEngineMode: nil,
+        dictationRefineBaseUrl: nil,
+        dictationRefineModel: nil
     )
 
     public init(
@@ -198,7 +208,12 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         dictationEngineMode: String? = nil,
         dictationBaseUrl: String? = nil,
         dictationModel: String? = nil,
-        dictationLanguage: String? = nil
+        dictationLanguage: String? = nil,
+        dictationPrompt: String? = nil,
+        dictationRefineEnabled: Bool? = false,
+        dictationRefineEngineMode: String? = nil,
+        dictationRefineBaseUrl: String? = nil,
+        dictationRefineModel: String? = nil
     ) {
         self.titleTranslateEnabled = titleTranslateEnabled
         self.titleTranslateLang = titleTranslateLang
@@ -226,6 +241,11 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.dictationBaseUrl = dictationBaseUrl
         self.dictationModel = dictationModel
         self.dictationLanguage = dictationLanguage
+        self.dictationPrompt = dictationPrompt
+        self.dictationRefineEnabled = dictationRefineEnabled
+        self.dictationRefineEngineMode = dictationRefineEngineMode
+        self.dictationRefineBaseUrl = dictationRefineBaseUrl
+        self.dictationRefineModel = dictationRefineModel
     }
 
     enum CodingKeys: String, CodingKey {
@@ -238,6 +258,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         case translateEngineMode, translateCustomBaseUrl, translateCustomModel
         case nextPromptEngineMode, nextPromptCustomBaseUrl, nextPromptCustomModel
         case dictationEngineMode, dictationBaseUrl, dictationModel, dictationLanguage
+        case dictationPrompt, dictationRefineEnabled, dictationRefineEngineMode, dictationRefineBaseUrl, dictationRefineModel
     }
 
     public init(from decoder: Decoder) throws {
@@ -268,6 +289,15 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.dictationBaseUrl = try c.decodeIfPresent(String.self, forKey: .dictationBaseUrl)
         self.dictationModel = try c.decodeIfPresent(String.self, forKey: .dictationModel)
         self.dictationLanguage = try c.decodeIfPresent(String.self, forKey: .dictationLanguage)
+        self.dictationPrompt = try c.decodeIfPresent(String.self, forKey: .dictationPrompt)
+        self.dictationRefineEnabled = try c.decodeIfPresent(Bool.self, forKey: .dictationRefineEnabled) ?? false
+        self.dictationRefineEngineMode = try c.decodeIfPresent(String.self, forKey: .dictationRefineEngineMode)
+        self.dictationRefineBaseUrl = try c.decodeIfPresent(String.self, forKey: .dictationRefineBaseUrl)
+        self.dictationRefineModel = try c.decodeIfPresent(String.self, forKey: .dictationRefineModel)
+    }
+
+    public var isCustomDictationRefineMode: Bool {
+        (dictationRefineEngineMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "custom"
     }
 
     public var isCustomDictationMode: Bool {
@@ -456,6 +486,11 @@ public struct AIAssistStatusPayload: Codable, Equatable, Sendable {
     public let dictationMaskedApiKey: String?
     public let dictationDisplayName: String?
     public let dictationPresets: [AIAssistEndpointPreset]?
+    public let dictationRefineAvailable: Bool?
+    public let dictationRefineHasCustomApiKey: Bool?
+    public let dictationRefineMaskedApiKey: String?
+    public let dictationRefineDisplayName: String?
+    public let dictationRefinePresets: [AIAssistEndpointPreset]?
     public let testOk: Bool?
     public let testMessage: String?
     public let testLatencyMs: Int64?
