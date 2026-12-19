@@ -1685,6 +1685,9 @@ func (p *Proxy) handleRescan(w http.ResponseWriter, r *http.Request) {
 			ResetHistoricalSyncState()
 			prt, tok := info.Port, info.CSRFToken
 			safeGo("proxy.statusSyncHistorical", func() {
+				if curPort, _ := p.ActiveUpstream(); curPort != prt {
+					return
+				}
 				_ = p.SyncHistoricalTrajectories(prt, tok)
 			})
 		}
