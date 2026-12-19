@@ -301,10 +301,11 @@ func IsCascadeInProgressWithSignals(details *proxy.TrajectoryDetails, sig Cascad
 					continue
 				}
 				// If a matching completion/cancellation SYSTEM_MESSAGE arrived between this launch step
-				// and latestIdx (or any task completion notice when the launch step carries no explicit ID),
+				// and latestIdx inclusive (including a <SYSTEM_MESSAGE> block prepended inside latestIdx
+				// itself, or any task completion notice when the launch step carries no explicit ID),
 				// this launch is already resolved and must not trigger Option B.
 				launchTaskID := proxy.StepBackgroundTaskID(step)
-				if proxy.IsBackgroundTaskCompletedInRange(details.Steps, i+1, latestIdx-1, launchTaskID) {
+				if proxy.IsBackgroundTaskCompletedInRange(details.Steps, i+1, latestIdx, launchTaskID) {
 					continue
 				}
 				// In this turn a background task was injected, and agent output is short status update

@@ -413,4 +413,17 @@ func TestIsCascadeInProgress_StaleAndResolvedTasks(t *testing.T) {
 	if inProg, _ := IsCascadeInProgress(activeCurrentTurn, false); !inProg {
 		t.Fatal("expected unresolved current-turn RUNNING step to return true")
 	}
+
+	// 4. Completion <SYSTEM_MESSAGE> prepended inside the final PLANNER_RESPONSE (at latestIdx)
+	// must also resolve the Option B launch check.
+	inlineResolved := &proxy.TrajectoryDetails{
+		Steps: mustDecodeSteps(`[
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE"},
+			{"type":"CORTEX_STEP_TYPE_RUN_COMMAND","status":"CORTEX_STEP_STATUS_DONE","content":"Tool is running as a background task with task id: task-inline","taskDetails":{"id":"task-inline","description":"quick test"}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"<SYSTEM_MESSAGE>\nTask id \"session/task-inline\" finished with result: ok\n</SYSTEM_MESSAGE>\nAll green."}}
+		]`),
+	}
+	if inProg, reason := IsCascadeInProgress(inlineResolved, false); inProg {
+		t.Fatalf("expected inline SYSTEM_MESSAGE completion inside latestIdx to resolve Option B, got true (%s)", reason)
+	}
 }

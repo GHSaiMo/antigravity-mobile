@@ -557,13 +557,11 @@ func buildRunningTasks(steps []TrajectoryStep) []RunningTaskItem {
 		}
 		isDaemon := IsDaemonStep(s)
 		explicitTaskID := StepBackgroundTaskID(s)
-		if !isDaemon {
-			if idx < lastUserIdx {
-				continue
-			}
-			if explicitTaskID != "" && IsBackgroundTaskCompletedInRange(steps, idx+1, len(steps)-1, explicitTaskID) {
-				continue
-			}
+		if !isDaemon && idx < lastUserIdx {
+			continue
+		}
+		if explicitTaskID != "" && IsBackgroundTaskCompletedInRange(steps, idx+1, len(steps)-1, explicitTaskID) {
+			continue
 		}
 
 		stepIdx := idx

@@ -608,6 +608,9 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeInternal(ctx context.Context, port int
 			}
 			return marshaled, entriesCopy, idx, nil
 		}
+		if needEntries && s.entries == nil && s.body != nil {
+			s.entries, s.parsed = parseAllTrajectoriesWithEntries(s.body)
+		}
 		b, idx := s.body, s.parsed
 		var entriesCopy map[string]json.RawMessage
 		if needEntries {
@@ -667,16 +670,30 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeInternal(ctx context.Context, port int
 					resultCached = true
 				} else if s.entries == nil && s.body == nil && s.invalGen == invalGen && entries != nil {
 					// No explicit invalidateAllTrajectories happened during flight; only reactive
-					// summary deltas bumped s.gen while the cache was empty. Merge the latest hub
-					// entries on top so we never regress behind those deltas, then populate s.entries
+					// summary deltas bumped s.gen while the cache was empty. Prune any cascades
+					// deleted/evicted while in flight and overlay fresh hub entries so we neither
+					// regress behind deltas nor resurrect removed sessions, then populate s.entries
 					// to break the empty-cache livelock.
 					s.mu.Unlock()
+					prunedOrMerged := false
+					for id := range entries {
+						if IsCascadeDeletedOrEvicted(id) {
+							delete(entries, id)
+							prunedOrMerged = true
+						}
+					}
 					if hubEntries, hasHub := p.summariesHub.SnapshotEntries(port); hasHub && len(hubEntries) > 0 {
 						for id, raw := range hubEntries {
+							if IsCascadeDeletedOrEvicted(id) {
+								continue
+							}
 							if !isCascadeRecentlyMutated(id) {
 								entries[id] = raw
+								prunedOrMerged = true
 							}
 						}
+					}
+					if prunedOrMerged {
 						parsed = buildTrajectoriesIndexFromMap(entries)
 						body = nil
 					}

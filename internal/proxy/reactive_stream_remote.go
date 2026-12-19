@@ -926,7 +926,8 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 	}
 	if !isInitial && changedDeltaCount == 0 && len(removed) == 0 {
 		h.mu.Unlock()
-		return true
+		// Return false so stream callers skip redundant h.broadcast() wakeups on no-op frames.
+		return false
 	}
 	merged := h.rebuildMergedEntriesLocked()
 	if isInitial && len(merged) > 0 {

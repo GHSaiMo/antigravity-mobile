@@ -276,16 +276,147 @@ func TestApplyReactiveSummaryUpdates_UnchangedDeltaEarlyExit(t *testing.T) {
 	genBefore := p.allTrajectories.gen
 	p.allTrajectories.mu.Unlock()
 
-	// Identical delta and removal of non-existent ID must exit early without bumping s.gen.
-	p.applyReactiveSummaryUpdates(41235, "tok-noop", map[string]json.RawMessage{
+	// Identical delta and removal of non-existent ID must exit early without bumping s.gen
+	// and return false so stream callers skip redundant h.broadcast() wakeups.
+	if changed := p.applyReactiveSummaryUpdatesForBackendGen(41235, "tok-noop", backendTypeLocal, map[string]json.RawMessage{
 		"conv-1":      raw,
 		"nonexistent": json.RawMessage(`null`),
-	}, false)
+	}, false, 0, false); changed {
+		t.Fatalf("expected unchanged delta to return false to avoid redundant broadcast")
+	}
 
 	p.allTrajectories.mu.Lock()
 	genAfter := p.allTrajectories.gen
 	p.allTrajectories.mu.Unlock()
 	if genAfter != genBefore {
 		t.Fatalf("expected unchanged delta to exit early without bumping snapshot gen: before=%d after=%d", genBefore, genAfter)
+	}
+
+	// An actual summary change must still return true and bump s.gen.
+	updatedRaw := json.RawMessage(`{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":3,"summary":"Changed"}`)
+	if changed := p.applyReactiveSummaryUpdatesForBackendGen(41235, "tok-noop", backendTypeLocal, map[string]json.RawMessage{
+		"conv-1": updatedRaw,
+	}, false, 0, false); !changed {
+		t.Fatalf("expected real summary delta to return true")
+	}
+	p.allTrajectories.mu.Lock()
+	genAfterChange := p.allTrajectories.gen
+	p.allTrajectories.mu.Unlock()
+	if genAfterChange <= genAfter {
+		t.Fatalf("expected real summary delta to bump snapshot gen: before=%d after=%d", genAfter, genAfterChange)
+	}
+}
+
+func TestFetchAllTrajectoriesEntries_LivelockRecoveryDoesNotResurrectReactiveDeletion(t *testing.T) {
+	inFlight := make(chan struct{})
+	release := make(chan struct{})
+	var upstreamHits atomic.Int32
+
+	const delID = "conv-del-in-flight-191"
+	t.Cleanup(func() {
+		ClearExternallyEvictedCascade(delID)
+	})
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories") {
+			if upstreamHits.Add(1) == 1 {
+				close(inFlight)
+				<-release
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{"conv-1":{"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":4,"summary":"Old"},"` + delID + `":{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"summary":"ToBeDeleted"}}}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	_, portStr, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+	p := &Proxy{
+		mediumClient: srv.Client(),
+		activePort:   port,
+		activeToken:  "tok-livelock-del",
+	}
+
+	p.summariesHub.mu.Lock()
+	p.summariesHub.port = port
+	p.summariesHub.ready = true
+	p.summariesHub.live = true
+	p.summariesHub.cancel = func() {}
+	p.summariesHub.mu.Unlock()
+	p.applyReactiveSummaryUpdates(port, "tok-livelock-del", map[string]json.RawMessage{
+		"conv-1": json.RawMessage(`{"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":4,"summary":"Old"}`),
+		delID:    json.RawMessage(`{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"summary":"ToBeDeleted"}`),
+	}, true)
+	p.invalidateAllTrajectories()
+
+	type res struct {
+		entries map[string]json.RawMessage
+		err     error
+	}
+	done := make(chan res, 1)
+	go func() {
+		entries, _, err := p.fetchAllTrajectoriesEntriesMaxAge(context.Background(), port, "tok-livelock-del", 10*time.Second)
+		done <- res{entries: entries, err: err}
+	}()
+
+	<-inFlight
+	// While flight is in progress on an empty cache, conv-1 advances and delID is deleted via reactive delta.
+	p.applyReactiveSummaryUpdates(port, "tok-livelock-del", map[string]json.RawMessage{
+		"conv-1": json.RawMessage(`{"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":5,"summary":"Updated"}`),
+		delID:    json.RawMessage(`null`),
+	}, false)
+	close(release)
+
+	r1 := <-done
+	if r1.err != nil {
+		t.Fatalf("fetchAllTrajectoriesEntriesMaxAge failed: %v", r1.err)
+	}
+	if _, resurrected := r1.entries[delID]; resurrected {
+		t.Fatalf("expected deleted cascade %s not to be resurrected in first response, got %v", delID, r1.entries)
+	}
+	if !strings.Contains(string(r1.entries["conv-1"]), `"stepCount":5`) {
+		t.Fatalf("expected updated conv-1 with stepCount 5, got %s", string(r1.entries["conv-1"]))
+	}
+
+	r2Entries, _, err := p.fetchAllTrajectoriesEntriesMaxAge(context.Background(), port, "tok-livelock-del", 10*time.Second)
+	if err != nil {
+		t.Fatalf("second fetch failed: %v", err)
+	}
+	if _, resurrected := r2Entries[delID]; resurrected {
+		t.Fatalf("expected deleted cascade %s not to be resurrected in cached snapshot, got %v", delID, r2Entries)
+	}
+	if len(r2Entries) != 1 || !strings.Contains(string(r2Entries["conv-1"]), `"stepCount":5`) {
+		t.Fatalf("expected cached snapshot with only updated conv-1, got %v", r2Entries)
+	}
+	if hits := upstreamHits.Load(); hits != 1 {
+		t.Fatalf("expected second fetch to hit populated cache (1 upstream call), got %d", hits)
+	}
+}
+
+func TestFetchAllTrajectoriesEntries_FastPathLazilyParsesBodyOnlySnapshot(t *testing.T) {
+	p := &Proxy{
+		activePort:  41236,
+		activeToken: "tok-body-only",
+	}
+	p.allTrajectories.mu.Lock()
+	p.allTrajectories.port = 41236
+	p.allTrajectories.token = "tok-body-only"
+	p.allTrajectories.fetchedAt = time.Now()
+	p.allTrajectories.body = []byte(`{"trajectorySummaries":{"conv-body":{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":7,"summary":"FromBody"}}}`)
+	p.allTrajectories.entries = nil
+	p.allTrajectories.parsed = nil
+	p.allTrajectories.mu.Unlock()
+
+	entries, idx, err := p.fetchAllTrajectoriesEntriesMaxAge(context.Background(), 41236, "tok-body-only", 10*time.Second)
+	if err != nil {
+		t.Fatalf("fetchAllTrajectoriesEntriesMaxAge failed: %v", err)
+	}
+	if entries == nil || entries["conv-body"] == nil {
+		t.Fatalf("expected lazily parsed conv-body entry, got %v", entries)
+	}
+	if idx == nil || len(idx.sortedIDs) != 1 {
+		t.Fatalf("expected lazily built parsed index with 1 entry, got %+v", idx)
 	}
 }

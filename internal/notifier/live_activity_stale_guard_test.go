@@ -177,3 +177,63 @@ func TestHasHardLiveProgressSignals_DistinguishesSoftHeuristics(t *testing.T) {
 		t.Fatal("expected standing daemon alone NOT to be treated as hard live progress")
 	}
 }
+
+func TestHasHardLiveProgressSignals_IgnoresStaleAndResolvedSteps(t *testing.T) {
+	mustDecodeSteps := func(raw string) []proxy.TrajectoryStep {
+		t.Helper()
+		var steps []proxy.TrajectoryStep
+		if err := json.Unmarshal([]byte(raw), &steps); err != nil {
+			t.Fatalf("unmarshal steps: %v", err)
+		}
+		return steps
+	}
+
+	softSig := CascadeProgressSignals{SummaryNotFullyIdle: true}
+
+	// 1. Stale prior-turn RUNNING step + soft summary signal must NOT count as hard live work
+	// (otherwise softBgHoldTTL would reset forever and leak the sleep guard / Live Activity).
+	stalePriorTurn := &proxy.TrajectoryDetails{
+		CascadeID: "casc-stale-prior",
+		Status:    "CASCADE_RUN_STATUS_IDLE",
+		Steps: mustDecodeSteps(`[
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE"},
+			{"type":"CORTEX_STEP_TYPE_RUN_COMMAND","status":"CORTEX_STEP_STATUS_RUNNING","taskDetails":{"id":"old-task","description":"stale build"}},
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE"},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"Done."}}
+		]`),
+	}
+	if inProg, _ := IsCascadeInProgressWithSignals(stalePriorTurn, softSig); !inProg {
+		t.Fatal("expected soft summary signal to hold initially")
+	}
+	if hasHardLiveProgressSignals(stalePriorTurn, softSig) {
+		t.Fatal("expected stale prior-turn RUNNING step NOT to be treated as hard live progress")
+	}
+
+	// 2. Current-turn RUNNING step already resolved by a subsequent SYSTEM_MESSAGE must NOT count as hard live work.
+	resolvedCurrentTurn := &proxy.TrajectoryDetails{
+		CascadeID: "casc-resolved-cur",
+		Status:    "CASCADE_RUN_STATUS_IDLE",
+		Steps: mustDecodeSteps(`[
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE"},
+			{"type":"CORTEX_STEP_TYPE_RUN_COMMAND","status":"CORTEX_STEP_STATUS_RUNNING","taskDetails":{"id":"task-55","description":"go test"}},
+			{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","status":"CORTEX_STEP_STATUS_DONE","systemMessage":{"content":"Task id \"conv/task-55\" finished with result: ok"}},
+			{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"Done."}}
+		]`),
+	}
+	if hasHardLiveProgressSignals(resolvedCurrentTurn, softSig) {
+		t.Fatal("expected resolved current-turn RUNNING step NOT to be treated as hard live progress")
+	}
+
+	// 3. Unresolved current-turn RUNNING step MUST still count as hard live work.
+	activeCurrentTurn := &proxy.TrajectoryDetails{
+		CascadeID: "casc-active-cur",
+		Status:    "CASCADE_RUN_STATUS_IDLE",
+		Steps: mustDecodeSteps(`[
+			{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE"},
+			{"type":"CORTEX_STEP_TYPE_RUN_COMMAND","status":"CORTEX_STEP_STATUS_RUNNING","taskDetails":{"id":"task-77","description":"building"}}
+		]`),
+	}
+	if !hasHardLiveProgressSignals(activeCurrentTurn, CascadeProgressSignals{}) {
+		t.Fatal("expected unresolved current-turn RUNNING step to be treated as hard live progress")
+	}
+}
