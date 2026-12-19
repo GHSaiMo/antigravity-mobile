@@ -39,6 +39,21 @@ struct AIAssistSettingsView: View {
                     }
                 }
                 .disabled(settings.isDemoMode || !manager.isAvailable)
+
+                Toggle(isOn: Binding(
+                    get: { settings.suggestedReplyTapToSend },
+                    set: { newVal in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        settings.suggestedReplyTapToSend = newVal
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(String(localized: "轻点提示词直接发送"))
+                        Text(String(localized: "开启后轻点建议胶囊直接发送上屏；关闭时轻点填框、长按发送"))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
             }
 
             // MARK: - 2. 压缩后上下文回灌 (Post-Compact Rehydration)

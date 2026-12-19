@@ -79,6 +79,7 @@ type StreamUpdatePayload struct {
 	ErrorDismissed          bool                   `json:"errorDismissed,omitempty"`
 	InteractionDismissed    bool                   `json:"interactionDismissed,omitempty"`
 	AttentionDismissed      bool                   `json:"attentionDismissed,omitempty"`
+	AttentionRev            int64                  `json:"attentionRev,omitempty"`
 	ProceedArtifactURI      string                 `json:"proceedArtifactUri,omitempty"`
 	PendingInteraction      *PendingInteraction    `json:"pendingInteraction,omitempty"`
 	ActiveModel             string                 `json:"activeModel,omitempty"`
@@ -894,6 +895,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			ErrorDismissed:          details.ErrorDismissed,
 			InteractionDismissed:    details.InteractionDismissed,
 			AttentionDismissed:      details.AttentionDismissed,
+			AttentionRev:            AttentionRevision(cascadeID),
 			ProceedArtifactURI:      details.ProceedArtifactURI,
 			PendingInteraction:      details.PendingInteraction,
 			ActiveModel:             details.ActiveModel,
