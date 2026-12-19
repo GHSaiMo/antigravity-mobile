@@ -938,14 +938,18 @@ extension ChatView {
             initialKeyboardLatch = false
             scheduleInitialLaunchAction(launchAction)
         } else if shouldAutoFocus && !hasAutoFocused && viewModel.pendingInteraction == nil {
-            // 首帧保持 initialKeyboardLatch = true 直接锁定 2×2 速发态（零闪动）；
-            // 推入动画期间不抢先 becomeFirstResponder（避免键盘 XPC 阻塞横向推入帧），
-            // 在 UINavigationController 横向推入视觉落定（~0.36s 或 transitionCoordinator 完成，取更早者）瞬间拉起键盘。
-            autoFocusTask?.cancel()
-            autoFocusTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 360_000_000)
-                guard !Task.isCancelled else { return }
-                handlePushTransitionComplete()
+            if AppSettings.shared.wechatVoiceBarActive && viewModel.inputText.isEmpty {
+                initialKeyboardLatch = false
+            } else {
+                // 首帧保持 initialKeyboardLatch = true 直接锁定 2×2 速发态（零闪动）；
+                // 推入动画期间不抢先 becomeFirstResponder（避免键盘 XPC 阻塞横向推入帧），
+                // 在 UINavigationController 横向推入视觉落定（~0.36s 或 transitionCoordinator 完成，取更早者）瞬间拉起键盘。
+                autoFocusTask?.cancel()
+                autoFocusTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 360_000_000)
+                    guard !Task.isCancelled else { return }
+                    handlePushTransitionComplete()
+                }
             }
         }
         // 仅在从子页面返回当前已启动会话时恢复流与增量同步；首次进入由 `.task { runInitialChatTask() }` 单路径负责，避免并发双拉与强重连。
@@ -1179,7 +1183,8 @@ extension ChatView {
     @MainActor
     func handlePushTransitionComplete() {
         guard shouldAutoFocus, !hasAutoFocused, isViewAppeared, initialKeyboardLatch,
-              viewModel.messages.isEmpty, viewModel.pendingInteraction == nil else {
+              viewModel.messages.isEmpty, viewModel.pendingInteraction == nil,
+              !(AppSettings.shared.wechatVoiceBarActive && viewModel.inputText.isEmpty) else {
             return
         }
         hasAutoFocused = true

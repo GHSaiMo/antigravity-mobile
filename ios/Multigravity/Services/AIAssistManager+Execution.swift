@@ -1068,8 +1068,15 @@ extension AIAssistManager {
         baseURL: String,
         model: String,
         language: String,
+        prompt: String? = nil,
         newApiKey: String?,
-        testConnection: Bool = false
+        refineEnabled: Bool? = nil,
+        refineEngineMode: String? = nil,
+        refineBaseURL: String? = nil,
+        refineModel: String? = nil,
+        newRefineApiKey: String? = nil,
+        testConnection: Bool = false,
+        testTarget: String = "dictation"
     ) async -> Bool {
         let normalizedMode = mode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "openai_stt"
             ? "openai_stt"
@@ -1099,9 +1106,36 @@ extension AIAssistManager {
                 body["dictationApiKey"] = key.trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }
+        if let prompt {
+            let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            next.dictationPrompt = trimmedPrompt
+            body["dictationPrompt"] = trimmedPrompt
+        }
+        if let refineEnabled {
+            next.dictationRefineEnabled = refineEnabled
+            body["dictationRefineEnabled"] = refineEnabled
+        }
+        if let refineEngineMode {
+            let normRefineMode = refineEngineMode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "custom" ? "custom" : ""
+            next.dictationRefineEngineMode = normRefineMode
+            body["dictationRefineEngineMode"] = normRefineMode
+        }
+        if let refineBaseURL {
+            let u = refineBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            next.dictationRefineBaseUrl = u
+            body["dictationRefineBaseUrl"] = u
+        }
+        if let refineModel {
+            let m = refineModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            next.dictationRefineModel = m
+            body["dictationRefineModel"] = m
+        }
+        if let newRefineApiKey {
+            body["dictationRefineApiKey"] = newRefineApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         if testConnection {
             body["testConnection"] = true
-            body["testTarget"] = "dictation"
+            body["testTarget"] = testTarget
             isTestingConnection = true
         }
         lastTestSucceeded = nil

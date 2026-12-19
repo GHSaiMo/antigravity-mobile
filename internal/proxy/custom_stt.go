@@ -32,6 +32,10 @@ const (
 	DictationEngineBuiltin   = "builtin"
 	DictationEngineOpenAISTT = "openai_stt"
 
+	DictationRefineModeInherit = ""
+	DictationRefineModeCustom  = "custom"
+	DictationRefineKeySlot     = "dictation_refine"
+
 	sttDefaultSampleRate    = 16000
 	sttMinSampleRate        = 8000
 	sttMaxSampleRate        = 48000
@@ -42,20 +46,44 @@ const (
 	sttMinFinalSpeechMs     = 200
 	sttSpeechRMSThreshold   = 0.012 // ~ -38 dBFS: separates spoken voice from quiet room floor
 	sttSegmentTimeout       = 25 * time.Second
+	sttRefineTimeout        = 6 * time.Second
 )
 
 // senseVoiceTagRe strips SenseVoice / FunASR inline metadata tags such as <|zh|><|NEUTRAL|><|Speech|><|woitn|>.
 var senseVoiceTagRe = regexp.MustCompile(`<\|[^|<>\r\n]{1,32}\|>`)
+
+type customDictationRefineConfig struct {
+	Enabled     bool
+	Mode        string // "" (inherit primary AI Assist) or "custom" (dedicated OpenAI-compatible chat endpoint)
+	BaseURL     string
+	Model       string
+	APIKey      string
+	DisplayName string
+	Ready       bool
+}
 
 type customDictationConfig struct {
 	Mode        string
 	BaseURL     string
 	Model       string
 	Language    string
+	Prompt      string
 	APIKey      string
 	DisplayName string
 	Configured  bool // true when user explicitly selected openai_stt
 	Ready       bool // true when baseURL (and key if public endpoint) are valid
+	Refine      customDictationRefineConfig
+}
+
+func normalizeDictationRefineMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "inherit", "follow", "primary", "default":
+		return DictationRefineModeInherit
+	case DictationRefineModeCustom, "openai", "deepseek", "dedicated":
+		return DictationRefineModeCustom
+	default:
+		return DictationRefineModeInherit
+	}
 }
 
 func normalizeDictationEngineMode(raw string) string {
@@ -76,6 +104,15 @@ func defaultDictationPresets() []AIAssistEndpointPreset {
 		{ID: "siliconflow-stt", Label: "SiliconFlow", BaseURL: "https://api.siliconflow.cn/v1", DefaultModel: "FunAudioLLM/SenseVoiceSmall"},
 		{ID: "groq-stt", Label: "Groq", BaseURL: "https://api.groq.com/openai/v1", DefaultModel: "whisper-large-v3-turbo"},
 		{ID: "openai-stt", Label: "OpenAI", BaseURL: "https://api.openai.com/v1", DefaultModel: "gpt-4o-mini-transcribe"},
+	}
+}
+
+func defaultDictationRefinePresets() []AIAssistEndpointPreset {
+	return []AIAssistEndpointPreset{
+		{ID: "deepseek-refine", Label: "DeepSeek", BaseURL: "https://api.deepseek.com/v1", DefaultModel: "deepseek-chat"},
+		{ID: "siliconflow-refine", Label: "SiliconFlow", BaseURL: "https://api.siliconflow.cn/v1", DefaultModel: "Qwen/Qwen2.5-7B-Instruct"},
+		{ID: "groq-refine", Label: "Groq", BaseURL: "https://api.groq.com/openai/v1", DefaultModel: "llama-3.1-8b-instant"},
+		{ID: "openai-refine", Label: "OpenAI", BaseURL: "https://api.openai.com/v1", DefaultModel: "gpt-4o-mini"},
 	}
 }
 
@@ -124,6 +161,55 @@ func resolveDictationDisplayName(baseURL, model string) string {
 	}
 }
 
+func (p *Proxy) activeDictationRefineConfig(prefs AIAssistPrefs) customDictationRefineConfig {
+	mode := normalizeDictationRefineMode(prefs.DictationRefineEngineMode)
+	if mode == DictationRefineModeCustom {
+		baseURL := strings.TrimSpace(prefs.DictationRefineBaseURL)
+		model := strings.TrimSpace(prefs.DictationRefineModel)
+		apiKey := ""
+		if p != nil && baseURL != "" {
+			apiKey = p.aiAssistPrefs.GetKeyForSlot(DictationRefineKeySlot, baseURL)
+		}
+		ready := baseURL != "" && model != "" && (apiKey != "" || isKeyOptionalSTTEndpoint(baseURL))
+		return customDictationRefineConfig{
+			Enabled:     prefs.DictationRefineEnabled,
+			Mode:        DictationRefineModeCustom,
+			BaseURL:     baseURL,
+			Model:       model,
+			APIKey:      apiKey,
+			DisplayName: resolveDictationDisplayName(baseURL, model),
+			Ready:       ready,
+		}
+	}
+
+	// Inherit primary OpenAI-compatible AI Assist engine when configured.
+	baseURL := strings.TrimSpace(prefs.CustomBaseURL)
+	model := strings.TrimSpace(prefs.CustomModel)
+	apiKey := ""
+	if p != nil {
+		_, activeKey, _ := p.aiAssistPrefsWithSecret()
+		apiKey = strings.TrimSpace(activeKey)
+	}
+	primaryMode := normalizeAIAssistEngineMode(prefs.EngineMode)
+	if baseURL == "" && primaryMode == AIAssistEngineOpenAI {
+		baseURL = defaultBaseURLForAIAssistMode(primaryMode)
+	}
+	ready := primaryMode == AIAssistEngineOpenAI && baseURL != "" && model != "" && (apiKey != "" || isKeyOptionalSTTEndpoint(baseURL))
+	displayName := resolveDictationDisplayName(baseURL, model)
+	if displayName == "OpenAI STT" {
+		displayName = "AI Assist"
+	}
+	return customDictationRefineConfig{
+		Enabled:     prefs.DictationRefineEnabled,
+		Mode:        DictationRefineModeInherit,
+		BaseURL:     baseURL,
+		Model:       model,
+		APIKey:      apiKey,
+		DisplayName: displayName,
+		Ready:       ready,
+	}
+}
+
 func (p *Proxy) activeCustomDictationConfig() customDictationConfig {
 	var prefs AIAssistPrefs
 	if p != nil {
@@ -131,13 +217,15 @@ func (p *Proxy) activeCustomDictationConfig() customDictationConfig {
 	} else {
 		prefs = defaultAIAssistPrefs()
 	}
+	refine := p.activeDictationRefineConfig(prefs)
 	mode := normalizeDictationEngineMode(prefs.DictationEngineMode)
 	if mode != DictationEngineOpenAISTT {
-		return customDictationConfig{Mode: DictationEngineBuiltin}
+		return customDictationConfig{Mode: DictationEngineBuiltin, Prompt: strings.TrimSpace(prefs.DictationPrompt), Refine: refine}
 	}
 	baseURL := strings.TrimSpace(prefs.DictationBaseURL)
 	model := strings.TrimSpace(prefs.DictationModel)
 	lang := strings.TrimSpace(prefs.DictationLanguage)
+	prompt := strings.TrimSpace(prefs.DictationPrompt)
 	apiKey := ""
 	if p != nil && baseURL != "" {
 		apiKey = p.aiAssistPrefs.GetKeyForSlot(DictationEngineOpenAISTT, baseURL)
@@ -154,10 +242,12 @@ func (p *Proxy) activeCustomDictationConfig() customDictationConfig {
 		BaseURL:     baseURL,
 		Model:       model,
 		Language:    lang,
+		Prompt:      prompt,
 		APIKey:      apiKey,
 		DisplayName: resolveDictationDisplayName(baseURL, model),
 		Configured:  true,
 		Ready:       ready,
+		Refine:      refine,
 	}
 }
 
@@ -339,6 +429,9 @@ func (p *Proxy) callCustomSTTTranscription(ctx context.Context, cfg customDictat
 	if cfg.Language != "" {
 		_ = mw.WriteField("language", cfg.Language)
 	}
+	if cfg.Prompt != "" {
+		_ = mw.WriteField("prompt", cfg.Prompt)
+	}
 	_ = mw.WriteField("response_format", "json")
 	if err := mw.Close(); err != nil {
 		return "", err
@@ -372,6 +465,164 @@ func (p *Proxy) callCustomSTTTranscription(ctx context.Context, cfg customDictat
 		return "", fmt.Errorf("STT HTTP %d: %s", resp.StatusCode, detail)
 	}
 	return parseSTTResponseText(respBytes), nil
+}
+
+func resolveDictationRefineChatURL(rawBaseURL string) (string, error) {
+	trimmed := strings.TrimSpace(rawBaseURL)
+	if trimmed == "" {
+		return "", errors.New("empty refine base URL")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return "", errors.New("invalid refine base URL")
+	}
+	cleanPath := strings.TrimRight(u.Path, "/")
+	lowerPath := strings.ToLower(cleanPath)
+	switch {
+	case strings.HasSuffix(lowerPath, "/chat/completions"):
+		u.Path = cleanPath
+	case cleanPath == "":
+		u.Path = "/v1/chat/completions"
+	default:
+		u.Path = cleanPath + "/chat/completions"
+	}
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String(), nil
+}
+
+func (p *Proxy) callDictationRefineLLM(ctx context.Context, refineCfg customDictationRefineConfig, promptHints, rawText, reqHost, uiLang string) (string, error) {
+	if err := p.validateAIAssistBaseURL(refineCfg.BaseURL, reqHost, uiLang); err != nil {
+		return "", err
+	}
+	endpoint, err := resolveDictationRefineChatURL(refineCfg.BaseURL)
+	if err != nil {
+		return "", err
+	}
+	sysPrompt := "你是极速语音转写口语精修器。请将用户的语音识别原始文本润色为干净、准确、带自然标点的书面输入：\n" +
+		"1. 去除口语赘词、结巴重复（如“呃、那个、就是说”），修正同音错别字与标点；\n" +
+		"2. 严格保留用户原意、语气和指令内容，严禁回答用户的问题、严禁扩写、严禁添加解释或引号包裹；\n" +
+		"3. 只输出精修后的纯文本。"
+	if hints := strings.TrimSpace(promptHints); hints != "" {
+		sysPrompt += "\n4. 优先按以下热词与专业术语拼写进行纠偏：" + hints
+	}
+
+	payload := map[string]interface{}{
+		"model":       refineCfg.Model,
+		"temperature": 0.1,
+		"max_tokens":  512,
+		"messages": []map[string]string{
+			{"role": "system", "content": sysPrompt},
+			{"role": "user", "content": rawText},
+		},
+	}
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if refineCfg.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+refineCfg.APIKey)
+	}
+
+	resp, err := p.aiAssistHTTPClient().Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		detail := extractSTTErrorDetail(respBytes, resp.StatusCode)
+		return "", fmt.Errorf("Refine HTTP %d: %s", resp.StatusCode, detail)
+	}
+	var parsed struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(respBytes, &parsed); err != nil {
+		return "", err
+	}
+	if len(parsed.Choices) == 0 {
+		return "", errors.New("empty refine choices")
+	}
+	out := cleanSTTTranscript(parsed.Choices[0].Message.Content)
+	if out == "" {
+		return "", errors.New("empty refined text")
+	}
+	return out, nil
+}
+
+// refineDictationTranscript runs optional fast LLM polish with strict timeout and lossless fallback.
+func (p *Proxy) refineDictationTranscript(ctx context.Context, cfg customDictationConfig, rawText, reqHost, uiLang string) string {
+	trimmed := strings.TrimSpace(rawText)
+	if trimmed == "" || !cfg.Refine.Enabled || !cfg.Refine.Ready {
+		return trimmed
+	}
+	rCtx, cancel := context.WithTimeout(ctx, sttRefineTimeout)
+	defer cancel()
+	refined, err := p.callDictationRefineLLM(rCtx, cfg.Refine, cfg.Prompt, trimmed, reqHost, uiLang)
+	if err != nil {
+		slog.Warn("[Dictate/Refine] polish failed, falling back to raw transcript",
+			"endpoint", cfg.Refine.DisplayName,
+			"err", redactCustomAIAssistError(err, cfg.Refine.APIKey))
+		return trimmed
+	}
+	// Guard against runaway expansion (e.g. model answering the user's question instead of polishing).
+	rawLen := len([]rune(trimmed))
+	refLen := len([]rune(refined))
+	if refLen > rawLen*2+32 {
+		slog.Warn("[Dictate/Refine] output unexpectedly expanded, falling back to raw transcript",
+			"rawLen", rawLen, "refLen", refLen)
+		return trimmed
+	}
+	return refined
+}
+
+// TestDictationRefineConnectionForLang probes the configured spoken-text refine LLM endpoint.
+func (p *Proxy) TestDictationRefineConnectionForLang(ctx context.Context, reqHost, uiLang string) (string, string, error) {
+	cfg := p.activeCustomDictationConfig()
+	if !cfg.Refine.Ready {
+		return "", cfg.Refine.DisplayName, errors.New(i18n.T20For(uiLang,
+			"口语精修模型配置不完整，请检查 Base URL、模型 ID 与 API Key。",
+			"口語精修模型設定不完整，請檢查 Base URL、模型 ID 與 API Key。",
+			"Speech polish model is incomplete. Check Base URL, Model ID, and API Key.",
+			"音声整形モデルの設定が不完全です。Base URL、モデル ID、API Key を確認してください。",
+			"Konuşma düzeltme modeli eksik. Base URL, Model ID ve API Key'i kontrol edin.",
+			"Cấu hình mô hình tinh chỉnh giọng nói chưa đầy đủ. Kiểm tra Base URL, Model ID và API Key.",
+			"음성 다듬기 모델 설정이 불완전합니다. Base URL, 모델 ID, API 키를 확인하세요.",
+			"O modelo de refinamento de fala está incompleto. Verifique Base URL, Model ID e API Key.",
+			"Модель постобработки речи настроена не полностью. Проверьте Base URL, Model ID и API Key.",
+			"El modelo de pulido de voz está incompleto. Revisa Base URL, Model ID y API Key.",
+			"Das Sprach-Feinschliff-Modell ist unvollständig. Prüfe Base URL, Model ID und API Key.",
+			"Le modèle de polissage vocal est incomplet. Vérifiez Base URL, Model ID et API Key.",
+			"Model pemoles suara belum lengkap. Periksa Base URL, Model ID, dan API Key.",
+			"ตั้งค่าโมเดลขัดเกลาเสียงไม่ครบ กรุณาตรวจสอบ Base URL, Model ID และ API Key",
+			"Il modello di rifinitura vocale è incompleto. Controlla Base URL, Model ID e API Key.",
+			"Model dopracowania mowy jest niekompletny. Sprawdź Base URL, Model ID i API Key.",
+			"إعداد نموذج تنقيح الكلام غير مكتمل. تحقق من Base URL و Model ID و API Key.",
+			"Модель постобробки мовлення налаштована не повністю. Перевірте Base URL, Model ID і API Key.",
+			"הגדרת מודל ליטוש הדיבור חלקית. בדוק Base URL, Model ID ו-API Key.",
+			"Model penambahbaikan pertuturan tidak lengkap. Semak Base URL, Model ID dan API Key.",
+		))
+	}
+	sample := "呃 那个 帮我看一下 multigravity 的代码提交记录"
+	out, err := p.callDictationRefineLLM(ctx, cfg.Refine, cfg.Prompt, sample, reqHost, uiLang)
+	if err != nil {
+		return "", cfg.Refine.DisplayName, err
+	}
+	return out, cfg.Refine.DisplayName, nil
 }
 
 // TestDictationConnectionForLang probes the active dictation engine.
@@ -615,6 +866,9 @@ func (p *Proxy) handleCustomSTTDictate(
 				return
 			}
 			if txt != "" {
+				if cfg.Refine.Enabled && cfg.Refine.Ready {
+					txt = p.refineDictationTranscript(ctx, cfg, txt, r.Host, uiLang)
+				}
 				if err := writeJSONMsg(map[string]interface{}{
 					"text":       txt,
 					"transcript": txt,

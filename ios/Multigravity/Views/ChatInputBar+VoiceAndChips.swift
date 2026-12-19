@@ -425,6 +425,367 @@ struct InlineMicDictationButton: View {
     }
 }
 
+/// 微信同款「语音 / 键盘」一键切换圆钮
+struct WeChatVoiceToggleButton: View {
+    let isVoiceBarActive: Bool
+    var size: CGFloat = 34
+    let onToggle: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onToggle()
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(
+                        colorScheme == .dark
+                            ? Color(uiColor: .tertiarySystemBackground)
+                            : Color(uiColor: .secondarySystemBackground)
+                    )
+                    .frame(width: size, height: size)
+                    .overlay(
+                        Circle()
+                            .stroke(
+                                Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08),
+                                lineWidth: 0.8
+                            )
+                    )
+                Image(systemName: isVoiceBarActive ? "keyboard" : "waveform")
+                    .font(.system(size: size * 0.44, weight: .semibold))
+                    .foregroundColor(.primary)
+            }
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isVoiceBarActive ? String(localized: "切换为键盘输入") : String(localized: "切换为按住说话"))
+    }
+}
+
+/// 微信同款「按住 说话」底部大长条（纯 UIKit 原生 touchesBegan 底座，0ms 响应、零手势仲裁延迟；支持上滑取消与松手转文字/直发）
+struct WeChatHoldToTalkBar: View {
+    let dictationManager: AudioDictationManager
+    let autoSendOnRelease: Bool
+    var barHeight: CGFloat = 42
+    var cornerRadius: CGFloat = 21
+    let onStartDictation: () -> Void
+    let onFinishDictation: (_ cancelled: Bool) -> Void
+
+    var body: some View {
+        WeChatHoldToTalkBarRepresentable(
+            isExternalDictating: dictationManager.isDictating && dictationManager.triggerSource == .inputBox,
+            isExternalCancelling: dictationManager.isCancellingHold,
+            autoSendOnRelease: autoSendOnRelease,
+            barHeight: barHeight,
+            cornerRadius: cornerRadius,
+            onStartDictation: {
+                dictationManager.isCancellingHold = false
+                onStartDictation()
+            },
+            onCancelStateChanged: { cancelling in
+                dictationManager.isCancellingHold = cancelling
+            },
+            onFinishDictation: { cancelled in
+                dictationManager.isCancellingHold = false
+                onFinishDictation(cancelled)
+            }
+        )
+        .frame(maxWidth: .infinity)
+        .frame(height: barHeight)
+    }
+}
+
+private struct WeChatHoldToTalkBarRepresentable: UIViewRepresentable {
+    let isExternalDictating: Bool
+    let isExternalCancelling: Bool
+    let autoSendOnRelease: Bool
+    let barHeight: CGFloat
+    let cornerRadius: CGFloat
+    let onStartDictation: () -> Void
+    let onCancelStateChanged: (Bool) -> Void
+    let onFinishDictation: (_ cancelled: Bool) -> Void
+
+    func makeUIView(context: Context) -> WeChatHoldToTalkControlView {
+        let view = WeChatHoldToTalkControlView()
+        view.configure(
+            cornerRadius: cornerRadius,
+            autoSendOnRelease: autoSendOnRelease,
+            externalDictating: isExternalDictating,
+            externalCancelling: isExternalCancelling,
+            onStartDictation: onStartDictation,
+            onCancelStateChanged: onCancelStateChanged,
+            onFinishDictation: onFinishDictation
+        )
+        return view
+    }
+
+    func updateUIView(_ uiView: WeChatHoldToTalkControlView, context: Context) {
+        uiView.configure(
+            cornerRadius: cornerRadius,
+            autoSendOnRelease: autoSendOnRelease,
+            externalDictating: isExternalDictating,
+            externalCancelling: isExternalCancelling,
+            onStartDictation: onStartDictation,
+            onCancelStateChanged: onCancelStateChanged,
+            onFinishDictation: onFinishDictation
+        )
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: WeChatHoldToTalkControlView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? UIView.noIntrinsicMetric, height: barHeight)
+    }
+}
+
+private final class WeChatHoldToTalkControlView: UIView {
+    private enum PressState: Equatable {
+        case idle
+        case recording
+        case cancelling
+    }
+
+    private let cancelDragThreshold: CGFloat = -44
+    private let contentStack = UIStackView()
+    private let iconView = UIImageView()
+    private let titleLabel = UILabel()
+
+    private let startHaptic = UIImpactFeedbackGenerator(style: .medium)
+    private let lightHaptic = UIImpactFeedbackGenerator(style: .light)
+    private let cancelHaptic = UINotificationFeedbackGenerator()
+
+    private var pressState: PressState = .idle
+    private weak var activeTouch: UITouch?
+    private var startGlobalY: CGFloat = 0
+
+    private var autoSendOnRelease = false
+    private var externalDictating = false
+    private var externalCancelling = false
+    private var onStartDictation: (() -> Void)?
+    private var onCancelStateChanged: ((Bool) -> Void)?
+    private var onFinishDictation: ((Bool) -> Void)?
+
+    private static let iconConfig = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+    private static let micImage = UIImage(systemName: "mic.fill", withConfiguration: iconConfig)
+    private static let waveformImage = UIImage(systemName: "waveform", withConfiguration: iconConfig)
+    private static let cancelImage = UIImage(systemName: "xmark.circle.fill", withConfiguration: iconConfig)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        setupView()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setupView() {
+        isMultipleTouchEnabled = false
+        isExclusiveTouch = true
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityHint = String(localized: "按住说话，松开完成语音转文字，向上滑动取消")
+
+        layer.cornerCurve = .continuous
+        clipsToBounds = true
+
+        contentStack.axis = .horizontal
+        contentStack.alignment = .center
+        contentStack.spacing = 7
+        contentStack.isUserInteractionEnabled = false
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+
+        iconView.contentMode = .scaleAspectFit
+        iconView.isUserInteractionEnabled = false
+        iconView.setContentHuggingPriority(.required, for: .horizontal)
+
+        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLabel.numberOfLines = 1
+        titleLabel.adjustsFontSizeToFitWidth = true
+        titleLabel.minimumScaleFactor = 0.85
+        titleLabel.isUserInteractionEnabled = false
+
+        contentStack.addArrangedSubview(iconView)
+        contentStack.addArrangedSubview(titleLabel)
+        addSubview(contentStack)
+
+        NSLayoutConstraint.activate([
+            contentStack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            contentStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            contentStack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 12),
+            contentStack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12)
+        ])
+
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: WeChatHoldToTalkControlView, _) in
+            self.applyAppearance()
+        }
+        applyAppearance()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            prepareHaptics()
+            applyAppearance()
+        }
+    }
+
+    private func prepareHaptics() {
+        startHaptic.prepare()
+        lightHaptic.prepare()
+        cancelHaptic.prepare()
+    }
+
+    func configure(
+        cornerRadius: CGFloat,
+        autoSendOnRelease: Bool,
+        externalDictating: Bool,
+        externalCancelling: Bool,
+        onStartDictation: @escaping () -> Void,
+        onCancelStateChanged: @escaping (Bool) -> Void,
+        onFinishDictation: @escaping (Bool) -> Void
+    ) {
+        layer.cornerRadius = cornerRadius
+        self.autoSendOnRelease = autoSendOnRelease
+        self.externalDictating = externalDictating
+        self.externalCancelling = externalCancelling
+        self.onStartDictation = onStartDictation
+        self.onCancelStateChanged = onCancelStateChanged
+        self.onFinishDictation = onFinishDictation
+        applyAppearance()
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        // Keep active hold-to-talk immune from enclosing pan/tap/swipe gesture hijacking.
+        return pressState == .idle
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard activeTouch == nil, let touch = touches.first else { return }
+        activeTouch = touch
+        startGlobalY = touch.location(in: nil).y
+        pressState = .recording
+        // Synchronously paint pressed state and fire haptic inside touchesBegan before any SwiftUI pass.
+        applyAppearance()
+        startHaptic.impactOccurred()
+        startHaptic.prepare()
+        onStartDictation?()
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let activeTouch, touches.contains(activeTouch), pressState != .idle else { return }
+        let deltaY = activeTouch.location(in: nil).y - startGlobalY
+        let nextState: PressState = deltaY < cancelDragThreshold ? .cancelling : .recording
+        guard nextState != pressState else { return }
+        pressState = nextState
+        applyAppearance()
+        let cancelling = (nextState == .cancelling)
+        if cancelling {
+            cancelHaptic.notificationOccurred(.warning)
+            cancelHaptic.prepare()
+        } else {
+            lightHaptic.impactOccurred()
+            lightHaptic.prepare()
+        }
+        onCancelStateChanged?(cancelling)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let activeTouch, touches.contains(activeTouch) else { return }
+        let deltaY = activeTouch.location(in: nil).y - startGlobalY
+        let shouldCancel = (pressState == .cancelling) || (deltaY < cancelDragThreshold)
+        finishCurrentPress(cancelled: shouldCancel, fireReleaseHaptic: !shouldCancel)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let activeTouch, touches.contains(activeTouch) else { return }
+        let shouldCancel = (pressState == .cancelling)
+        finishCurrentPress(cancelled: shouldCancel, fireReleaseHaptic: false)
+    }
+
+    private func finishCurrentPress(cancelled: Bool, fireReleaseHaptic: Bool) {
+        let wasActive = (pressState != .idle) || externalDictating
+        activeTouch = nil
+        pressState = .idle
+        applyAppearance()
+        guard wasActive else { return }
+        if fireReleaseHaptic {
+            startHaptic.impactOccurred()
+            startHaptic.prepare()
+        }
+        onFinishDictation?(cancelled)
+    }
+
+    private var effectiveState: PressState {
+        if pressState != .idle {
+            return pressState
+        }
+        if externalDictating {
+            return externalCancelling ? .cancelling : .recording
+        }
+        return .idle
+    }
+
+    private func applyAppearance() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        let state = effectiveState
+
+        let bg: UIColor
+        let border: UIColor
+        let fg: UIColor
+        let icon: UIImage?
+        let title: String
+
+        switch state {
+        case .cancelling:
+            bg = UIColor.systemRed.withAlphaComponent(isDark ? 0.26 : 0.14)
+            border = UIColor.systemRed.withAlphaComponent(0.55)
+            fg = .systemRed
+            icon = Self.cancelImage
+            title = String(localized: "松开手指，取消发送")
+        case .recording:
+            bg = UIColor.systemIndigo.withAlphaComponent(isDark ? 0.28 : 0.14)
+            border = UIColor.systemIndigo.withAlphaComponent(0.45)
+            fg = .systemIndigo
+            icon = Self.waveformImage
+            title = autoSendOnRelease
+                ? String(localized: "松开 发送 · 上滑取消")
+                : String(localized: "松开 转文字 · 上滑取消")
+        case .idle:
+            bg = isDark ? .tertiarySystemBackground : .secondarySystemBackground
+            border = UIColor.label.withAlphaComponent(isDark ? 0.12 : 0.08)
+            fg = .label
+            icon = Self.micImage
+            title = String(localized: "按住 说话")
+        }
+
+        backgroundColor = bg
+        layer.borderColor = border.resolvedColor(with: traitCollection).cgColor
+        layer.borderWidth = (state == .idle) ? 0.8 : 1.2
+        iconView.image = icon
+        iconView.tintColor = fg
+        titleLabel.text = title
+        titleLabel.textColor = fg
+        accessibilityLabel = title
+    }
+}
+
+/// 独立观察 dictationManager.isDictating，避免按住说话首帧触发 ChatView.body 整页重绘。
+struct DictationActiveBarHost: View {
+    let dictationManager: AudioDictationManager
+    var horizontalInset: CGFloat = 16
+
+    var body: some View {
+        if dictationManager.isDictating {
+            DictationActiveBar(
+                dictationManager: dictationManager,
+                horizontalInset: horizontalInset
+            )
+        }
+    }
+}
+
 struct DictationActiveBar: View {
     let dictationManager: AudioDictationManager
     var horizontalInset: CGFloat = 16

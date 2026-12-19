@@ -156,6 +156,8 @@ public final class AppSettings {
     private let defaultNewSessionProviderKey = "antigravity.default_new_session_provider"
     private let enableVoiceModeKey = "antigravity.enable_voice_mode"
     private let suggestedReplyTapToSendKey = "antigravity.suggested_reply_tap_to_send"
+    private let dictationHoldToTalkAutoSendKey = "antigravity.dictation_hold_to_talk_auto_send"
+    private let wechatVoiceBarActiveKey = "antigravity.wechat_voice_bar_active"
     private let voiceTroubleshootBubbleShownKey = "antigravity.voice_troubleshoot_bubble_shown"
     private let weeklyPaceCursorKey = "antigravity.weekly_pace_cursor"
     private let selectedQuotaBucketKey = "antigravity.selected_quota_bucket"
@@ -771,6 +773,20 @@ public final class AppSettings {
     public var suggestedReplyTapToSend: Bool {
         didSet {
             UserDefaults.standard.set(suggestedReplyTapToSend, forKey: suggestedReplyTapToSendKey)
+        }
+    }
+
+    /// 微信同款按住说话松手后是否直接发送（默认关闭：填入输入框确认后再发）
+    public var dictationHoldToTalkAutoSend: Bool {
+        didSet {
+            UserDefaults.standard.set(dictationHoldToTalkAutoSend, forKey: dictationHoldToTalkAutoSendKey)
+        }
+    }
+
+    /// 底部输入栏当前是否处于微信同款「按住说话」语音长条模式
+    public var wechatVoiceBarActive: Bool {
+        didSet {
+            UserDefaults.standard.set(wechatVoiceBarActive, forKey: wechatVoiceBarActiveKey)
         }
     }
 
@@ -2163,6 +2179,8 @@ public final class AppSettings {
         
         self.enableVoiceMode = UserDefaults.standard.bool(forKey: enableVoiceModeKey)
         self.suggestedReplyTapToSend = UserDefaults.standard.bool(forKey: suggestedReplyTapToSendKey)
+        self.dictationHoldToTalkAutoSend = UserDefaults.standard.bool(forKey: dictationHoldToTalkAutoSendKey)
+        self.wechatVoiceBarActive = UserDefaults.standard.bool(forKey: wechatVoiceBarActiveKey)
         self.hasShownVoiceTroubleshootBubble = UserDefaults.standard.bool(forKey: voiceTroubleshootBubbleShownKey)
         if UserDefaults.standard.object(forKey: weeklyPaceCursorKey) == nil {
             self.weeklyPaceCursorEnabled = true

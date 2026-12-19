@@ -31,6 +31,11 @@ public final class AIAssistManager {
     public internal(set) var dictationMaskedApiKey: String = ""
     public internal(set) var dictationDisplayName: String = ""
     public internal(set) var dictationPresets: [AIAssistEndpointPreset] = []
+    public internal(set) var dictationRefineAvailable: Bool = false
+    public internal(set) var dictationRefineHasCustomApiKey: Bool = false
+    public internal(set) var dictationRefineMaskedApiKey: String = ""
+    public internal(set) var dictationRefineDisplayName: String = ""
+    public internal(set) var dictationRefinePresets: [AIAssistEndpointPreset] = []
 
     public var isNextPromptAvailable: Bool {
         isAvailable
@@ -282,6 +287,41 @@ public final class AIAssistManager {
             let activeSlot = dictationOriginSlotKey(baseURL: prefs.dictationBaseUrl ?? "")
             if slot == activeSlot {
                 return dictationMaskedApiKey
+            }
+        }
+        return nil
+    }
+
+    public func dictationRefineOriginSlotKey(baseURL: String) -> String {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let comps = URLComponents(string: trimmed),
+              let scheme = comps.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let rawHost = comps.host?.lowercased(),
+              !rawHost.isEmpty else {
+            return ""
+        }
+        let host = rawHost.contains(":") ? "[\(rawHost)]" : rawHost
+        var portStr = ""
+        if let port = comps.port {
+            if !((scheme == "https" && port == 443) || (scheme == "http" && port == 80)) {
+                portStr = ":\(port)"
+            }
+        }
+        return "dictation_refine|\(scheme)://\(host)\(portStr)"
+    }
+
+    public func savedDictationRefineMaskedKey(baseURL: String) -> String? {
+        let slot = dictationRefineOriginSlotKey(baseURL: baseURL)
+        guard !slot.isEmpty else { return nil }
+        if let masked = savedKeySlots[slot], !masked.isEmpty {
+            return masked
+        }
+        if dictationRefineHasCustomApiKey && !dictationRefineMaskedApiKey.isEmpty {
+            let activeSlot = dictationRefineOriginSlotKey(baseURL: prefs.dictationRefineBaseUrl ?? "")
+            if slot == activeSlot {
+                return dictationRefineMaskedApiKey
             }
         }
         return nil
@@ -645,6 +685,13 @@ public final class AIAssistManager {
         self.dictationDisplayName = status.dictationDisplayName ?? ""
         if let presets = status.dictationPresets {
             self.dictationPresets = presets
+        }
+        self.dictationRefineAvailable = status.dictationRefineAvailable ?? false
+        self.dictationRefineHasCustomApiKey = status.dictationRefineHasCustomApiKey ?? false
+        self.dictationRefineMaskedApiKey = status.dictationRefineMaskedApiKey ?? ""
+        self.dictationRefineDisplayName = status.dictationRefineDisplayName ?? ""
+        if let refinePresets = status.dictationRefinePresets {
+            self.dictationRefinePresets = refinePresets
         }
         if let testOk = status.testOk {
             self.lastTestSucceeded = testOk
