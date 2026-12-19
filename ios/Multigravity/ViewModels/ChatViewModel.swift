@@ -85,6 +85,11 @@ public final class ChatViewModel {
         cascadeId.isEmpty || cascadeId.hasPrefix("local_draft_") || cascadeId.hasPrefix("draft_")
     }
     public var draftProject: ProjectItem?
+    /// 草稿转正式会话后保留其落地时的真实工作区身份，避免导航闭包里残留的旧草稿 item 导致「在此工作区新开会话」跳回旧项目。
+    public var materializedProject: ProjectItem? = nil
+    public var activeWorkspaceProject: ProjectItem? {
+        draftProject ?? materializedProject
+    }
     public var draftSession: LocalDraftSession?
     public var originDraftId: String? = nil
     var isInitializing: Bool = true

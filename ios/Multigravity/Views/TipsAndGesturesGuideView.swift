@@ -62,6 +62,15 @@ public struct TipsAndGesturesGuideView: View {
                     description: String(localized: "向右轻扫会话卡片，一键将当前重点会话固定在列表最顶端。")
                 )
                 TipRow(
+                    icon: "plus.circle.fill",
+                    badgeColor: badgeColor(
+                        light: .indigo,
+                        dark: Color(red: 0.42, green: 0.44, blue: 0.72)
+                    ),
+                    title: String(localized: "单手悬浮快捷新建"),
+                    description: String(localized: "轻点首页悬浮「+」直接进入默认工作区新建会话；原地按住不动可滑选常用工作区、纯对话或智能新建；直接拖动可自由调整高度与左右吸边位置并自动记住。")
+                )
+                TipRow(
                     icon: "folder.fill",
                     badgeColor: badgeColor(
                         light: Color(red: 0.06, green: 0.73, blue: 0.51), // 浅色模式恢复清透翡翠绿

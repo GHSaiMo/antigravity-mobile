@@ -9,6 +9,7 @@ import UIKit
 /// the long-press threshold (`minimumPressDuration`) is reached.
 public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
     let isLongPressEnabled: Bool
+    let isPanEnabled: Bool
     let minimumPressDuration: TimeInterval
     let anchorRectProvider: () -> CGRect
     let onPressingChanged: (Bool) -> Void
@@ -17,9 +18,14 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
     let onLongPressChanged: (CGPoint) -> Void
     let onLongPressEnded: () -> Void
     let onLongPressCancelled: () -> Void
+    let onPanBegan: (() -> Void)?
+    let onPanChanged: ((CGSize) -> Void)?
+    let onPanEnded: ((CGSize) -> Void)?
+    let onPanCancelled: (() -> Void)?
 
     public init(
         isLongPressEnabled: Bool = true,
+        isPanEnabled: Bool = false,
         minimumPressDuration: TimeInterval = 0.22,
         anchorRectProvider: @escaping () -> CGRect,
         onPressingChanged: @escaping (Bool) -> Void = { _ in },
@@ -27,9 +33,14 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
         onLongPressBegan: @escaping (CGPoint) -> Void,
         onLongPressChanged: @escaping (CGPoint) -> Void,
         onLongPressEnded: @escaping () -> Void,
-        onLongPressCancelled: @escaping () -> Void
+        onLongPressCancelled: @escaping () -> Void,
+        onPanBegan: (() -> Void)? = nil,
+        onPanChanged: ((CGSize) -> Void)? = nil,
+        onPanEnded: ((CGSize) -> Void)? = nil,
+        onPanCancelled: (() -> Void)? = nil
     ) {
         self.isLongPressEnabled = isLongPressEnabled
+        self.isPanEnabled = isPanEnabled
         self.minimumPressDuration = minimumPressDuration
         self.anchorRectProvider = anchorRectProvider
         self.onPressingChanged = onPressingChanged
@@ -38,6 +49,10 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
         self.onLongPressChanged = onLongPressChanged
         self.onLongPressEnded = onLongPressEnded
         self.onLongPressCancelled = onLongPressCancelled
+        self.onPanBegan = onPanBegan
+        self.onPanChanged = onPanChanged
+        self.onPanEnded = onPanEnded
+        self.onPanCancelled = onPanCancelled
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -63,10 +78,18 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
         lp.delegate = context.coordinator
         lp.isEnabled = isLongPressEnabled
 
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = false
+        pan.delegate = context.coordinator
+        pan.isEnabled = isPanEnabled
+
         view.addGestureRecognizer(tap)
         view.addGestureRecognizer(lp)
+        view.addGestureRecognizer(pan)
         context.coordinator.tapRecognizer = tap
         context.coordinator.longPressRecognizer = lp
+        context.coordinator.panRecognizer = pan
         return view
     }
 
@@ -74,6 +97,7 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.longPressRecognizer?.isEnabled = isLongPressEnabled
         context.coordinator.longPressRecognizer?.minimumPressDuration = minimumPressDuration
+        context.coordinator.panRecognizer?.isEnabled = isPanEnabled
         uiView.onPressingChanged = { pressing in
             context.coordinator.parent.onPressingChanged(pressing)
         }
@@ -102,7 +126,9 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
         var parent: ChipLongPressSlideGestureOverlay
         weak var tapRecognizer: UITapGestureRecognizer?
         weak var longPressRecognizer: UILongPressGestureRecognizer?
+        weak var panRecognizer: UIPanGestureRecognizer?
         private var isLongPressActive = false
+        private var isPanActive = false
 
         init(parent: ChipLongPressSlideGestureOverlay) {
             self.parent = parent
@@ -126,9 +152,35 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
         }
 
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
-            guard recognizer.state == .ended, !isLongPressActive else { return }
+            guard recognizer.state == .ended, !isLongPressActive, !isPanActive else { return }
             parent.onPressingChanged(false)
             parent.onTap()
+        }
+
+        @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            let coordinateView = recognizer.view?.window ?? recognizer.view
+            let raw = recognizer.translation(in: coordinateView)
+            let translation = CGSize(width: raw.x, height: raw.y)
+            switch recognizer.state {
+            case .began:
+                isPanActive = true
+                parent.onPressingChanged(false)
+                parent.onPanBegan?()
+                parent.onPanChanged?(translation)
+            case .changed:
+                guard isPanActive else { return }
+                parent.onPanChanged?(translation)
+            case .ended:
+                guard isPanActive else { return }
+                isPanActive = false
+                parent.onPanEnded?(translation)
+            case .cancelled, .failed:
+                guard isPanActive else { return }
+                isPanActive = false
+                parent.onPanCancelled?()
+            default:
+                break
+            }
         }
 
         @objc func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
@@ -164,11 +216,14 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
 
         public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             if gestureRecognizer === longPressRecognizer {
-                guard parent.isLongPressEnabled else { return false }
+                guard parent.isLongPressEnabled, !isPanActive else { return false }
                 if let sv = enclosingScrollView(of: gestureRecognizer.view),
                    sv.isDragging || sv.isDecelerating {
                     return false
                 }
+            }
+            if gestureRecognizer === panRecognizer {
+                guard parent.isPanEnabled, !isLongPressActive else { return false }
             }
             return true
         }
@@ -177,14 +232,20 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            // Never let our tap and long-press recognize simultaneously.
-            if (gestureRecognizer === tapRecognizer && otherGestureRecognizer === longPressRecognizer) ||
-                (gestureRecognizer === longPressRecognizer && otherGestureRecognizer === tapRecognizer) {
+            // Never let our tap, long-press, and reposition pan recognize simultaneously.
+            let isOwnFirst = (gestureRecognizer === tapRecognizer
+                || gestureRecognizer === longPressRecognizer
+                || gestureRecognizer === panRecognizer)
+            let isOwnSecond = (otherGestureRecognizer === tapRecognizer
+                || otherGestureRecognizer === longPressRecognizer
+                || otherGestureRecognizer === panRecognizer)
+            if isOwnFirst && isOwnSecond {
                 return false
             }
-            // Cooperate with enclosing UIScrollView pan gesture so horizontal drags scroll freely.
+            // Cooperate with enclosing UIScrollView pan gesture so horizontal drags scroll freely
+            // when our own reposition pan is disabled.
             if otherGestureRecognizer is UIPanGestureRecognizer, otherGestureRecognizer.view is UIScrollView {
-                return !isLongPressActive
+                return !isLongPressActive && !isPanActive
             }
             return false
         }

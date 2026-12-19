@@ -1013,8 +1013,10 @@ extension ChatViewModel {
                 )
                 self.draftSession = nil
                 self.draftProject = nil
+                self.materializedProject = project
                 self.isNewConversation = false
                 self.workspaceName = isPure ? "Chat" : project.name
+                self.workspaceUri = isPure ? nil : (project.uri.isEmpty ? nil : project.uri)
                 
                 // Immediately register new conversation item in cache
                 let newConv = ConversationItem(
@@ -1311,8 +1313,10 @@ extension ChatViewModel {
         self.cascadeId = newCascadeId
         self.draftSession = nil
         self.draftProject = nil
+        self.materializedProject = resolvedProject
         self.isNewConversation = false
         self.workspaceName = isPure ? "Chat" : resolvedProject.name
+        self.workspaceUri = isPure ? nil : (resolvedProject.uri.isEmpty ? nil : resolvedProject.uri)
 
         let newConv = ConversationItem(
             id: newCascadeId,

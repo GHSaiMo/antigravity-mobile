@@ -46,6 +46,7 @@ extension ConversationListView {
             }
         }) {
             NewConversationSheet(onSelectProject: { project in
+                settings.recordLastUsedQuickNewWorkspace(project)
                 let session = CacheManager.shared.createLocalDraftSession(project: project)
                 pendingCreatedConversation = session.toConversationItem()
                 showNewConversation = false
