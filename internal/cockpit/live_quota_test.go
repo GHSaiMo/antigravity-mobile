@@ -587,3 +587,33 @@ func TestClaimBankedQuotaResetValidationAndErrorMapping(t *testing.T) {
 		t.Fatalf("unexpected claimErr: %+v", claimErr)
 	}
 }
+
+func TestFetchLiveQuotaDistinguishesSignOutFromTransientError(t *testing.T) {
+	signOutSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetUserStatus"):
+			_, _ = w.Write([]byte(`{"userStatus":{"name":"","email":""}}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer signOutSrv.Close()
+
+	_, err := FetchLiveQuota(signOutSrv.Client(), signOutSrv.URL, "tok")
+	if !errors.Is(err, ErrNoSignedInUser) {
+		t.Fatalf("expected errors.Is(err, ErrNoSignedInUser) on empty email, got %v", err)
+	}
+
+	transientSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer transientSrv.Close()
+
+	_, err = FetchLiveQuota(transientSrv.Client(), transientSrv.URL, "tok")
+	if err == nil {
+		t.Fatal("expected error on HTTP 503")
+	}
+	if errors.Is(err, ErrNoSignedInUser) {
+		t.Fatalf("HTTP 503 must NOT match ErrNoSignedInUser, got %v", err)
+	}
+}

@@ -1053,8 +1053,10 @@ public final class ConversationListViewModel {
     @ObservationIgnored var _cachedFilteredConversations: (key: FilteredCacheKey, items: [ConversationItem])? = nil
     @ObservationIgnored var _cachedDerivedListSnapshot: (key: DerivedListSnapshotKey, snapshot: DerivedListSnapshot)? = nil
     var lastQuotaFetchTime: Date = .distantPast
+    @ObservationIgnored var lastEmptyQuotaFetchTime: Date = .distantPast
     var lastObservedAccountEmail: String? = nil
     let quotaRefreshInterval: TimeInterval = 300 // 5 minutes
+    let quotaEmptyRetryInterval: TimeInterval = 10 // short retry cooldown after transient empty quota responses
     var lastTokenHistoryFetchTime: Date = .distantPast
     var lastTokenHistorySessionKey: String? = nil
     /// Short 15-second client cooldown aligned with gateway's 15s incremental ledger cache,

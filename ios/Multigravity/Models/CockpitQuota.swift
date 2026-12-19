@@ -14,9 +14,16 @@ public struct CockpitQuotaResponse: Codable, Sendable {
     /// "refreshed" | "in_flight" | "cooldown" | "cockpit_offline" | "no_backups".
     public let refreshStatus: String?
     public let cooldownRemainingSec: Int?
+    /// Monotonic account generation counter from the gateway; increments on account switch or sign-out.
+    public let accountEpoch: UInt64?
     
     /// 网关未配置 Cockpit 时为 true,此时只有当前账号的实时额度。
     public var needsCockpitInstall: Bool { cockpitInstalled == false }
+
+    /// True when `currentAccount` is present and has at least one displayable quota bucket.
+    public var hasDisplayableCurrentAccountQuota: Bool {
+        currentAccount?.hasDisplayableQuota == true
+    }
     
     public init(
         currentAccount: CockpitAccountQuota?,
@@ -26,7 +33,8 @@ public struct CockpitQuotaResponse: Codable, Sendable {
         cockpitInstalled: Bool? = nil,
         cockpitHint: String? = nil,
         refreshStatus: String? = nil,
-        cooldownRemainingSec: Int? = nil
+        cooldownRemainingSec: Int? = nil,
+        accountEpoch: UInt64? = nil
     ) {
         self.currentAccount = currentAccount
         self.accounts = accounts
@@ -36,6 +44,7 @@ public struct CockpitQuotaResponse: Codable, Sendable {
         self.cockpitHint = cockpitHint
         self.refreshStatus = refreshStatus
         self.cooldownRemainingSec = cooldownRemainingSec
+        self.accountEpoch = accountEpoch
     }
     
     enum CodingKeys: String, CodingKey {
@@ -47,6 +56,94 @@ public struct CockpitQuotaResponse: Codable, Sendable {
         case cockpitHint = "cockpit_hint"
         case refreshStatus = "refresh_status"
         case cooldownRemainingSec = "cooldown_remaining_sec"
+        case accountEpoch = "account_epoch"
+    }
+
+    public struct MergeOutcome: Sendable {
+        public let response: CockpitQuotaResponse
+        public let accepted: Bool
+        public let preservedExistingCurrentAccount: Bool
+    }
+
+    /// Merges an incoming `/api/v1/cockpit/quotas` (or `/refresh`) snapshot against the currently displayed one.
+    /// - Drops out-of-order responses from an older `accountEpoch`.
+    /// - When the incoming response has no displayable `currentAccount` under the same epoch (e.g. transient
+    ///   upstream language server timeout), preserves `existing.currentAccount` so the top quota bar does not blink out.
+    /// - When `accountEpoch` advances (real account switch or explicit sign-out), allows clearing stale prior account data.
+    public static func mergeIncoming(
+        existing: CockpitQuotaResponse?,
+        incoming: CockpitQuotaResponse
+    ) -> MergeOutcome {
+        let existingEpoch = existing?.accountEpoch ?? 0
+        let incomingEpoch = incoming.accountEpoch ?? 0
+
+        if let existing, existingEpoch > 0, incomingEpoch > 0, incomingEpoch < existingEpoch {
+            return MergeOutcome(
+                response: existing,
+                accepted: false,
+                preservedExistingCurrentAccount: false
+            )
+        }
+
+        if incoming.hasDisplayableCurrentAccountQuota {
+            return MergeOutcome(
+                response: incoming,
+                accepted: true,
+                preservedExistingCurrentAccount: false
+            )
+        }
+
+        let isNewerEpoch = existingEpoch > 0 && incomingEpoch > existingEpoch
+        if let existing, existing.hasDisplayableCurrentAccountQuota, !isNewerEpoch {
+            let merged = CockpitQuotaResponse(
+                currentAccount: existing.currentAccount,
+                accounts: incoming.accounts.isEmpty ? existing.accounts : incoming.accounts,
+                updatedAt: existing.updatedAt,
+                source: incoming.source ?? existing.source,
+                cockpitInstalled: incoming.cockpitInstalled ?? existing.cockpitInstalled,
+                cockpitHint: incoming.cockpitHint ?? existing.cockpitHint,
+                refreshStatus: incoming.refreshStatus,
+                cooldownRemainingSec: incoming.cooldownRemainingSec,
+                accountEpoch: incomingEpoch > 0 ? incoming.accountEpoch : existing.accountEpoch
+            )
+            return MergeOutcome(
+                response: merged,
+                accepted: true,
+                preservedExistingCurrentAccount: true
+            )
+        }
+
+        return MergeOutcome(
+            response: incoming,
+            accepted: true,
+            preservedExistingCurrentAccount: false
+        )
+    }
+
+    /// Determines whether a non-forced `fetchQuotas` call should be skipped.
+    /// Only applies the full `refreshInterval` (5m) when a displayable `currentAccount` is present;
+    /// empty/degraded responses use the short `emptyRetryInterval` instead of locking out for 5 minutes.
+    public static func shouldThrottleQuotaFetch(
+        force: Bool,
+        now: Date,
+        lastValidFetchTime: Date,
+        lastEmptyAttemptTime: Date,
+        currentResponse: CockpitQuotaResponse?,
+        refreshInterval: TimeInterval,
+        emptyRetryInterval: TimeInterval
+    ) -> Bool {
+        guard !force else { return false }
+        if currentResponse?.hasDisplayableCurrentAccountQuota == true {
+            let elapsed = now.timeIntervalSince(lastValidFetchTime)
+            if elapsed >= 0 && elapsed < refreshInterval {
+                return true
+            }
+        }
+        let emptyElapsed = now.timeIntervalSince(lastEmptyAttemptTime)
+        if emptyElapsed >= 0 && emptyElapsed < emptyRetryInterval {
+            return true
+        }
+        return false
     }
 }
 
@@ -380,6 +477,11 @@ public struct CockpitAccountQuota: Codable, Identifiable, Sendable {
     public var isFreeTier: Bool {
         subscriptionTier?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "FREE" ||
             (gemini5h == nil && claude5h == nil)
+    }
+
+    /// True when the account has at least one quota bucket that can be displayed in the quota bar.
+    public var hasDisplayableQuota: Bool {
+        resolvedQuotaDisplay(preferred: .auto) != nil
     }
 
     public func bucket(for kind: QuotaBucketKind) -> CockpitQuotaBucket? {

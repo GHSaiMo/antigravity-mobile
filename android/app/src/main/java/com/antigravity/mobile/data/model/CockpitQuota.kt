@@ -406,6 +406,10 @@ data class CockpitAccountQuota(
         get() = subscriptionTier?.trim()?.equals("FREE", ignoreCase = true) == true ||
             (gemini5h == null && claude5h == null)
 
+    /** True when the account has at least one quota bucket that can be displayed in the quota bar. */
+    val hasDisplayableQuota: Boolean
+        get() = resolvedQuotaDisplay(QuotaBucketKind.AUTO) != null
+
     fun bucket(kind: QuotaBucketKind): CockpitQuotaBucket? = when (kind) {
         QuotaBucketKind.AUTO -> null
         QuotaBucketKind.GEMINI_5H -> gemini5h
@@ -484,8 +488,76 @@ data class CockpitQuotaResponse(
     @SerialName("cockpit_installed") val cockpitInstalled: Boolean? = null,
     @SerialName("cockpit_hint") val cockpitHint: String? = null,
     @SerialName("refresh_status") val refreshStatus: String? = null,
-    @SerialName("cooldown_remaining_sec") val cooldownRemainingSec: Int? = null
+    @SerialName("cooldown_remaining_sec") val cooldownRemainingSec: Int? = null,
+    @SerialName("account_epoch") val accountEpoch: Long? = null
 ) {
     /** 网关未配置 Cockpit 时为 true,此时只有当前账号的实时额度。 */
     val needsCockpitInstall: Boolean get() = cockpitInstalled == false
+
+    /** True when currentAccount is present and carries at least one displayable quota bucket. */
+    val hasDisplayableCurrentAccountQuota: Boolean
+        get() = currentAccount?.hasDisplayableQuota == true
+
+    data class MergeOutcome(
+        val response: CockpitQuotaResponse,
+        val accepted: Boolean,
+        val preservedExistingCurrentAccount: Boolean
+    )
+
+    companion object {
+        /**
+         * Merges an incoming quota snapshot against the currently displayed one:
+         * - Drops out-of-order snapshots from an older account epoch.
+         * - Preserves existing displayable currentAccount when the incoming snapshot has nil/empty
+         *   currentAccount under the same epoch (transient upstream language server blip).
+         * - Allows clearing stale prior-account data when accountEpoch advances (switch or sign-out).
+         */
+        fun mergeIncoming(
+            existing: CockpitQuotaResponse?,
+            incoming: CockpitQuotaResponse
+        ): MergeOutcome {
+            val existingEpoch = existing?.accountEpoch ?: 0L
+            val incomingEpoch = incoming.accountEpoch ?: 0L
+
+            if (existing != null && existingEpoch > 0L && incomingEpoch > 0L && incomingEpoch < existingEpoch) {
+                return MergeOutcome(
+                    response = existing,
+                    accepted = false,
+                    preservedExistingCurrentAccount = false
+                )
+            }
+
+            if (incoming.hasDisplayableCurrentAccountQuota) {
+                return MergeOutcome(
+                    response = incoming,
+                    accepted = true,
+                    preservedExistingCurrentAccount = false
+                )
+            }
+
+            val isNewerEpoch = existingEpoch > 0L && incomingEpoch > existingEpoch
+            if (existing != null && existing.hasDisplayableCurrentAccountQuota && !isNewerEpoch) {
+                val merged = incoming.copy(
+                    currentAccount = existing.currentAccount,
+                    accounts = if (incoming.accounts.isEmpty()) existing.accounts else incoming.accounts,
+                    updatedAt = existing.updatedAt,
+                    source = incoming.source ?: existing.source,
+                    cockpitInstalled = incoming.cockpitInstalled ?: existing.cockpitInstalled,
+                    cockpitHint = incoming.cockpitHint ?: existing.cockpitHint,
+                    accountEpoch = if (incomingEpoch > 0L) incoming.accountEpoch else existing.accountEpoch
+                )
+                return MergeOutcome(
+                    response = merged,
+                    accepted = true,
+                    preservedExistingCurrentAccount = true
+                )
+            }
+
+            return MergeOutcome(
+                response = incoming,
+                accepted = true,
+                preservedExistingCurrentAccount = false
+            )
+        }
+    }
 }

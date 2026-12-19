@@ -532,4 +532,37 @@ test("init.js does not duplicate unthrottled fetchCockpitQuotas on visibilitycha
   // Receiving a broadcasted quota snapshot must NOT re-broadcast (prevent broadcast storm)
   sandbox.window.onSharedCockpitQuotaSnapshot({ account_epoch: 6, updated_at: 2000 });
   assert.equal(auxBroadcasts.length, 1, "shared quota snapshot must not re-broadcast");
+
+  // 3. Same-epoch empty current_account must preserve existing displayable current_account,
+  // while a newer account_epoch (sign-out or switch) clears it cleanly.
+  const validSnapshot = {
+    account_epoch: 7,
+    updated_at: 3000,
+    current_account: {
+      email: "user@example.com",
+      subscription_tier: "PRO",
+      gemini_5h: { remaining_percent: 74, reset_friendly: "4h 12m" },
+    },
+    accounts: [],
+  };
+  assert.equal(sandbox.applyCockpitQuotaSnapshot(validSnapshot, { fromBroadcast: true }), true);
+  assert.equal(sandbox.applyCockpitQuotaSnapshot({
+    account_epoch: 7,
+    updated_at: 4000,
+    current_account: null,
+    accounts: [],
+  }, { fromBroadcast: true }), true);
+  assert.equal(
+    vm.runInContext("currentCockpitQuotas.current_account && currentCockpitQuotas.current_account.gemini_5h.remaining_percent", vm.createContext ? sandbox : sandbox),
+    74
+  );
+
+  // Newer epoch with null current_account clears prior account
+  assert.equal(sandbox.applyCockpitQuotaSnapshot({
+    account_epoch: 8,
+    updated_at: 5000,
+    current_account: null,
+    accounts: [],
+  }, { fromBroadcast: true }), true);
+  assert.equal(vm.runInContext("currentCockpitQuotas.current_account", sandbox), null);
 });

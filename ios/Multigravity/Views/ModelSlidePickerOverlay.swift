@@ -575,8 +575,9 @@ public struct ModelSlidePickerOverlay: View {
     private func refreshQuotaOnce() async {
         let settings = AppSettings.shared
         guard settings.isPaired, settings.shouldShowModelPickerQuota, let url = settings.serverURL else { return }
-        if let fetched = try? await APIClient.shared.fetchCockpitQuotas(baseURL: url) {
-            ModelPickerQuotaCache.shared.account = fetched.currentAccount
+        if let fetched = try? await APIClient.shared.fetchCockpitQuotas(baseURL: url),
+           let acc = fetched.currentAccount, acc.hasDisplayableQuota {
+            ModelPickerQuotaCache.shared.account = acc
         }
     }
 

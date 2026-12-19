@@ -1146,7 +1146,7 @@ extension ConversationListViewModel {
                     }
                     return NetworkStatus.normalizedEndpointKey(settings.activeServerURL) != lanKey
                 }()
-                if probeStale || needsVpnLanCheck || !eventsClient.isConnected || quotaResponse == nil {
+                if probeStale || needsVpnLanCheck || !eventsClient.isConnected || quotaResponse?.hasDisplayableCurrentAccountQuota != true {
                     Task {
                         await ConnectionManager.shared.probeEndpoints()
                     }

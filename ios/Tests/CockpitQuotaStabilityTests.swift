@@ -1,0 +1,342 @@
+// From the repo root:
+// swiftc ios/Multigravity/Models/CockpitQuota.swift ios/Multigravity/Services/AIAssistModels.swift ios/Tests/CockpitQuotaStabilityTests.swift -o /tmp/cockpit-quota-stability-tests && /tmp/cockpit-quota-stability-tests && rm -f /tmp/cockpit-quota-stability-tests
+
+import Foundation
+
+// Standalone fixture stub so CockpitQuota.swift compiles without the full UIKit/AppSettings target.
+enum ModelDefaultsLogic {
+    static func formatFullNameToCompact(_ raw: String) -> String { raw }
+}
+
+@main
+enum CockpitQuotaStabilityTests {
+    static func main() {
+        testDecodesAccountEpochAndDefaultsNil()
+        testMergePreservesExistingCurrentAccountOnSameEpochNil()
+        testMergePreservesExistingCurrentAccountOnSameEpochBucketless()
+        testMergeClearsExistingCurrentAccountOnNewerEpochSignOutOrSwitch()
+        testMergeDiscardsOlderEpochSnapshot()
+        testMergePreservesExistingWhenGatewayOmitsAccountEpoch()
+        testMergeAcceptsFreshValidSnapshot()
+        testThrottleDoesNotLockOutFor300sAfterEmptyResponse()
+        testThrottleApplies300sOnlyWhenValidQuotaPresent()
+        testThrottleRetriesPromptlyWhenPeriodicRefreshReturnsEmpty()
+        testThrottleForceAlwaysBypassesAndBackwardClockSafe()
+        print("CockpitQuotaStabilityTests passed")
+    }
+
+    private static func makeBucket(percent: Double) -> CockpitQuotaBucket {
+        let json = """
+        {"remaining_fraction":\(percent / 100.0),"remaining_percent":\(percent),"reset_time":"2030-01-01T05:00:00Z","reset_friendly":"4h 12m"}
+        """
+        return try! JSONDecoder().decode(CockpitQuotaBucket.self, from: Data(json.utf8))
+    }
+
+    private static func makeAccount(
+        id: String = "live:user@example.com",
+        email: String = "user@example.com",
+        tier: String = "PRO",
+        gemini5hPct: Double? = 74.0
+    ) -> CockpitAccountQuota {
+        CockpitAccountQuota(
+            id: id,
+            email: email,
+            name: "User",
+            subscriptionTier: tier,
+            organizationName: nil,
+            licenseType: nil,
+            isCurrent: true,
+            claude5h: nil,
+            claudeWeekly: nil,
+            gemini5h: gemini5hPct.map(makeBucket),
+            geminiWeekly: nil,
+            gemini4Argon: nil,
+            bankedResets: nil,
+            updatedAt: 1_700_000_000_000
+        )
+    }
+
+    private static func testDecodesAccountEpochAndDefaultsNil() {
+        let withEpoch = Data("""
+        {"current_account":null,"accounts":[],"updated_at":1234,"account_epoch":7}
+        """.utf8)
+        let decodedWith = try! JSONDecoder().decode(CockpitQuotaResponse.self, from: withEpoch)
+        precondition(decodedWith.accountEpoch == 7, "expected accountEpoch == 7")
+        precondition(!decodedWith.hasDisplayableCurrentAccountQuota)
+
+        let legacyWithoutEpoch = Data("""
+        {"current_account":null,"accounts":[],"updated_at":1234}
+        """.utf8)
+        let decodedLegacy = try! JSONDecoder().decode(CockpitQuotaResponse.self, from: legacyWithoutEpoch)
+        precondition(decodedLegacy.accountEpoch == nil, "expected nil accountEpoch for legacy gateway")
+    }
+
+    private static func testMergePreservesExistingCurrentAccountOnSameEpochNil() {
+        let backup = makeAccount(id: "b1", email: "backup@example.com", gemini5hPct: 100)
+        let existing = CockpitQuotaResponse(
+            currentAccount: makeAccount(gemini5hPct: 74),
+            accounts: [backup],
+            updatedAt: 1000,
+            source: "live",
+            cockpitInstalled: false,
+            accountEpoch: 5
+        )
+        let transientEmpty = CockpitQuotaResponse(
+            currentAccount: nil,
+            accounts: [],
+            updatedAt: 2000,
+            source: "live",
+            cockpitInstalled: false,
+            refreshStatus: "no_backups",
+            accountEpoch: 5
+        )
+
+        let outcome = CockpitQuotaResponse.mergeIncoming(existing: existing, incoming: transientEmpty)
+        precondition(outcome.accepted)
+        precondition(outcome.preservedExistingCurrentAccount)
+        precondition(outcome.response.currentAccount?.email == "user@example.com")
+        precondition(outcome.response.currentAccount?.gemini5h?.remainingPercent == 74)
+        precondition(outcome.response.accounts.count == 1)
+        precondition(outcome.response.updatedAt == 1000)
+        precondition(outcome.response.refreshStatus == "no_backups")
+        precondition(outcome.response.accountEpoch == 5)
+    }
+
+    private static func testMergePreservesExistingCurrentAccountOnSameEpochBucketless() {
+        let existing = CockpitQuotaResponse(
+            currentAccount: makeAccount(gemini5hPct: 74),
+            accounts: [],
+            updatedAt: 1000,
+            accountEpoch: 5
+        )
+        let bucketlessIncoming = CockpitQuotaResponse(
+            currentAccount: makeAccount(gemini5hPct: nil),
+            accounts: [],
+            updatedAt: 2000,
+            accountEpoch: 5
+        )
+
+        let outcome = CockpitQuotaResponse.mergeIncoming(existing: existing, incoming: bucketlessIncoming)
+        precondition(outcome.accepted)
+        precondition(outcome.preservedExistingCurrentAccount)
+        precondition(outcome.response.hasDisplayableCurrentAccountQuota)
+        precondition(outcome.response.currentAccount?.gemini5h?.remainingPercent == 74)
+    }
+
+    private static func testMergeClearsExistingCurrentAccountOnNewerEpochSignOutOrSwitch() {
+        let existing = CockpitQuotaResponse(
+            currentAccount: makeAccount(gemini5hPct: 74),
+            accounts: [],
+            updatedAt: 1000,
+            accountEpoch: 5
+        )
+        let signedOutOrSwitched = CockpitQuotaResponse(
+            currentAccount: nil,
+            accounts: [],
+            updatedAt: 2000,
+            accountEpoch: 6
+        )
+
+        let outcome = CockpitQuotaResponse.mergeIncoming(existing: existing, incoming: signedOutOrSwitched)
+        precondition(outcome.accepted)
+        precondition(!outcome.preservedExistingCurrentAccount)
+        precondition(outcome.response.currentAccount == nil)
+        precondition(outcome.response.accountEpoch == 6)
+    }
+
+    private static func testMergeDiscardsOlderEpochSnapshot() {
+        let existing = CockpitQuotaResponse(
+            currentAccount: makeAccount(email: "new@example.com", gemini5hPct: 90),
+            accounts: [],
+            updatedAt: 2000,
+            accountEpoch: 6
+        )
+        let staleOlder = CockpitQuotaResponse(
+            currentAccount: makeAccount(email: "old@example.com", gemini5hPct: 12),
+            accounts: [],
+            updatedAt: 3000,
+            accountEpoch: 5
+        )
+
+        let outcome = CockpitQuotaResponse.mergeIncoming(existing: existing, incoming: staleOlder)
+        precondition(!outcome.accepted)
+        precondition(outcome.response.currentAccount?.email == "new@example.com")
+    }
+
+    private static func testMergePreservesExistingWhenGatewayOmitsAccountEpoch() {
+        let existing = CockpitQuotaResponse(
+            currentAccount: makeAccount(gemini5hPct: 74),
+            accounts: [],
+            updatedAt: 1000,
+            accountEpoch: nil
+        )
+        let transientEmpty = CockpitQuotaResponse(
+            currentAccount: nil,
+            accounts: [],
+            updatedAt: 2000,
+            accountEpoch: nil
+        )
+
+        let outcome = CockpitQuotaResponse.mergeIncoming(existing: existing, incoming: transientEmpty)
+        precondition(outcome.accepted)
+        precondition(outcome.preservedExistingCurrentAccount)
+        precondition(outcome.response.currentAccount?.gemini5h?.remainingPercent == 74)
+    }
+
+    private static func testMergeAcceptsFreshValidSnapshot() {
+        let existing = CockpitQuotaResponse(
+            currentAccount: makeAccount(gemini5hPct: 74),
+            accounts: [],
+            updatedAt: 1000,
+            accountEpoch: 5
+        )
+        let fresh = CockpitQuotaResponse(
+            currentAccount: makeAccount(gemini5hPct: 68),
+            accounts: [],
+            updatedAt: 2500,
+            accountEpoch: 5
+        )
+
+        let outcome = CockpitQuotaResponse.mergeIncoming(existing: existing, incoming: fresh)
+        precondition(outcome.accepted)
+        precondition(!outcome.preservedExistingCurrentAccount)
+        precondition(outcome.response.currentAccount?.gemini5h?.remainingPercent == 68)
+        precondition(outcome.response.updatedAt == 2500)
+    }
+
+    private static func testThrottleDoesNotLockOutFor300sAfterEmptyResponse() {
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let emptyResp = CockpitQuotaResponse(currentAccount: nil, accounts: [], updatedAt: 1000, accountEpoch: 1)
+
+        // Cold start -> not throttled.
+        precondition(!CockpitQuotaResponse.shouldThrottleQuotaFetch(
+            force: false,
+            now: t0,
+            lastValidFetchTime: .distantPast,
+            lastEmptyAttemptTime: .distantPast,
+            currentResponse: nil,
+            refreshInterval: 300,
+            emptyRetryInterval: 10
+        ))
+
+        // 4s after empty response -> brief anti-storm guard throttles.
+        precondition(CockpitQuotaResponse.shouldThrottleQuotaFetch(
+            force: false,
+            now: t0.addingTimeInterval(4),
+            lastValidFetchTime: .distantPast,
+            lastEmptyAttemptTime: t0,
+            currentResponse: emptyResp,
+            refreshInterval: 300,
+            emptyRetryInterval: 10
+        ))
+
+        // 12s after empty response -> MUST NOT be locked out for 300s; retries promptly!
+        precondition(!CockpitQuotaResponse.shouldThrottleQuotaFetch(
+            force: false,
+            now: t0.addingTimeInterval(12),
+            lastValidFetchTime: .distantPast,
+            lastEmptyAttemptTime: t0,
+            currentResponse: emptyResp,
+            refreshInterval: 300,
+            emptyRetryInterval: 10
+        ))
+    }
+
+    private static func testThrottleApplies300sOnlyWhenValidQuotaPresent() {
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let validResp = CockpitQuotaResponse(
+            currentAccount: makeAccount(gemini5hPct: 74),
+            accounts: [],
+            updatedAt: 1000,
+            accountEpoch: 1
+        )
+
+        // 120s after valid fetch -> throttled within 300s window.
+        precondition(CockpitQuotaResponse.shouldThrottleQuotaFetch(
+            force: false,
+            now: t0.addingTimeInterval(120),
+            lastValidFetchTime: t0,
+            lastEmptyAttemptTime: .distantPast,
+            currentResponse: validResp,
+            refreshInterval: 300,
+            emptyRetryInterval: 10
+        ))
+
+        // 301s after valid fetch -> allowed to refresh.
+        precondition(!CockpitQuotaResponse.shouldThrottleQuotaFetch(
+            force: false,
+            now: t0.addingTimeInterval(301),
+            lastValidFetchTime: t0,
+            lastEmptyAttemptTime: .distantPast,
+            currentResponse: validResp,
+            refreshInterval: 300,
+            emptyRetryInterval: 10
+        ))
+    }
+
+    private static func testThrottleRetriesPromptlyWhenPeriodicRefreshReturnsEmpty() {
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let validResp = CockpitQuotaResponse(
+            currentAccount: makeAccount(gemini5hPct: 74),
+            accounts: [],
+            updatedAt: 1000,
+            accountEpoch: 1
+        )
+        // At t0+301s a periodic refresh returned empty; existing validResp was preserved,
+        // lastValidFetchTime remained at t0, and lastEmptyAttemptTime became t0+301s.
+        let tFail = t0.addingTimeInterval(301)
+
+        // At tFail+5s -> brief 10s guard suppresses storm.
+        precondition(CockpitQuotaResponse.shouldThrottleQuotaFetch(
+            force: false,
+            now: tFail.addingTimeInterval(5),
+            lastValidFetchTime: t0,
+            lastEmptyAttemptTime: tFail,
+            currentResponse: validResp,
+            refreshInterval: 300,
+            emptyRetryInterval: 10
+        ))
+
+        // At tFail+11s -> retries promptly without waiting another 300s.
+        precondition(!CockpitQuotaResponse.shouldThrottleQuotaFetch(
+            force: false,
+            now: tFail.addingTimeInterval(11),
+            lastValidFetchTime: t0,
+            lastEmptyAttemptTime: tFail,
+            currentResponse: validResp,
+            refreshInterval: 300,
+            emptyRetryInterval: 10
+        ))
+    }
+
+    private static func testThrottleForceAlwaysBypassesAndBackwardClockSafe() {
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let validResp = CockpitQuotaResponse(
+            currentAccount: makeAccount(gemini5hPct: 74),
+            accounts: [],
+            updatedAt: 1000,
+            accountEpoch: 1
+        )
+
+        precondition(!CockpitQuotaResponse.shouldThrottleQuotaFetch(
+            force: true,
+            now: t0.addingTimeInterval(1),
+            lastValidFetchTime: t0,
+            lastEmptyAttemptTime: t0,
+            currentResponse: validResp,
+            refreshInterval: 300,
+            emptyRetryInterval: 10
+        ))
+
+        // Backward clock jump must not permanently lock out quota fetch.
+        precondition(!CockpitQuotaResponse.shouldThrottleQuotaFetch(
+            force: false,
+            now: t0.addingTimeInterval(-30),
+            lastValidFetchTime: t0,
+            lastEmptyAttemptTime: t0,
+            currentResponse: validResp,
+            refreshInterval: 300,
+            emptyRetryInterval: 10
+        ))
+    }
+}

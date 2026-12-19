@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,6 +21,10 @@ import (
 
 // CockpitInstallHint is shown to clients when Cockpit Tools is not configured.
 const CockpitInstallHint = "请安装 Cockpit Tools,并在网关里用 mgy cockpit 进行配置,即可享受备用账号切换等功能"
+
+// ErrNoSignedInUser is returned by FetchLiveQuota when GetUserStatus succeeds
+// but reports no signed-in user email (explicit sign-out state).
+var ErrNoSignedInUser = errors.New("language server has no signed-in user")
 
 const lsServicePath = "/exa.language_server_pb.LanguageServerService/"
 
@@ -405,7 +410,7 @@ func FetchLiveQuota(client *http.Client, baseURL, token string) (*AccountQuota, 
 	}
 	email := strings.TrimSpace(us.UserStatus.Email)
 	if email == "" {
-		return nil, fmt.Errorf("language server has no signed-in user")
+		return nil, ErrNoSignedInUser
 	}
 
 	// userTier is authoritative (planName may lag, e.g. Ultra reported as Pro).

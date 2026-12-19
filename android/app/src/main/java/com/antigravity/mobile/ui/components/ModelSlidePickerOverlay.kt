@@ -446,7 +446,9 @@ fun ModelSlidePickerOverlay(
         while (state.isPresented) {
             if (lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 client.fetchCockpitQuotas().onSuccess { resp ->
-                    ModelPickerQuotaCache.account.value = resp.currentAccount
+                    if (resp.hasDisplayableCurrentAccountQuota) {
+                        ModelPickerQuotaCache.account.value = resp.currentAccount
+                    }
                 }
             }
             kotlinx.coroutines.delay(5_000L)

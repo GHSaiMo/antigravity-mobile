@@ -82,23 +82,61 @@ function observeCockpitAccountChange(data) {
   }
 }
 
+function hasDisplayableQuotaAccount(acc) {
+  return Boolean(acc && resolveAccountQuotaDisplay(acc, "auto"));
+}
+
+function mergeCockpitQuotaSnapshot(existing, incoming, knownEpoch = 0) {
+  if (!incoming || typeof incoming !== "object") {
+    return { snapshot: existing, accepted: false, preservedCurrentAccount: false };
+  }
+  const existingEpoch = Number(existing?.account_epoch || 0) || 0;
+  const incomingEpoch = Number(incoming.account_epoch || 0) || 0;
+  if (incomingEpoch > 0 && existingEpoch > 0 && incomingEpoch < existingEpoch) {
+    return { snapshot: existing, accepted: false, preservedCurrentAccount: false };
+  }
+  if (hasDisplayableQuotaAccount(incoming.current_account)) {
+    return { snapshot: incoming, accepted: true, preservedCurrentAccount: false };
+  }
+  const effectiveEpoch = incomingEpoch > 0 ? incomingEpoch : Number(knownEpoch || 0) || 0;
+  const isNewerEpoch = existingEpoch > 0 && effectiveEpoch > existingEpoch;
+  if (existing && hasDisplayableQuotaAccount(existing.current_account) && !isNewerEpoch) {
+    const incomingAccounts = Array.isArray(incoming.accounts) ? incoming.accounts : [];
+    const existingAccounts = Array.isArray(existing.accounts) ? existing.accounts : [];
+    const merged = {
+      ...incoming,
+      current_account: existing.current_account,
+      accounts: incomingAccounts.length > 0 ? incomingAccounts : existingAccounts,
+      updated_at: existing.updated_at,
+      account_epoch: incomingEpoch > 0 ? incomingEpoch : existing.account_epoch,
+    };
+    return { snapshot: merged, accepted: true, preservedCurrentAccount: true };
+  }
+  return { snapshot: incoming, accepted: true, preservedCurrentAccount: false };
+}
+
 function applyCockpitQuotaSnapshot(data, opts = {}) {
   if (!data || typeof data !== "object") return false;
   const incomingEpoch = Number(data.account_epoch || 0) || 0;
   if (incomingEpoch > 0 && lastObservedCockpitEpoch > 0 && incomingEpoch < lastObservedCockpitEpoch) {
     return false;
   }
+  const outcome = mergeCockpitQuotaSnapshot(currentCockpitQuotas, data, lastObservedCockpitEpoch);
+  if (!outcome.accepted) return false;
   if (incomingEpoch > lastObservedCockpitEpoch) {
     lastObservedCockpitEpoch = incomingEpoch;
   }
+  const effectiveData = outcome.snapshot;
   lastCockpitQuotaFetchedAt = Date.now();
-  currentCockpitQuotas = data;
-  observeCockpitAccountChange(data);
-  renderQuotaStatusBar(data);
-  renderQuotaSheet(data);
+  currentCockpitQuotas = effectiveData;
+  if (!outcome.preservedCurrentAccount) {
+    observeCockpitAccountChange(effectiveData);
+  }
+  renderQuotaStatusBar(effectiveData);
+  renderQuotaSheet(effectiveData);
   if (typeof updateModelSwitchUI === "function") updateModelSwitchUI();
   if (!opts.fromBroadcast) {
-    window.MgyEventsBus?.broadcastAux?.("quota_snapshot", data);
+    window.MgyEventsBus?.broadcastAux?.("quota_snapshot", effectiveData);
   }
   return true;
 }
@@ -341,7 +379,7 @@ function renderQuotaStatusBar(data) {
     : resolved.title;
   if (statusBar) statusBar.style.display = "";
 
-  const nameEl = statusBar.querySelector(".quota-metric-name");
+  const nameEl = statusBar ? statusBar.querySelector(".quota-metric-name") : null;
   if (nameEl) nameEl.textContent = titleText;
 
   const percentEl = document.getElementById("quota-status-percent");

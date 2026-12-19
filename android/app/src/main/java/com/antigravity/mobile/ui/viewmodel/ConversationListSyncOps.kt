@@ -625,11 +625,11 @@ internal suspend fun ConversationListViewModel.refreshConversationsFromServer() 
             _globalBackgroundTasks.value = it
         }
     }
-    // Self-heal home quota bar if initial startup fetch failed before route migration completed.
-    if (_quotaData.value == null) {
+    // Self-heal home quota bar if initial startup fetch failed or returned an empty transient snapshot.
+    if (_quotaData.value?.hasDisplayableCurrentAccountQuota != true) {
         apiClient.fetchCockpitQuotas().onSuccess {
             if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
-                _quotaData.value = it
+                applyIncomingQuotaResponse(it)
             }
         }
     }
@@ -1021,7 +1021,9 @@ internal suspend fun ConversationListViewModel.loadInitialDataImpl(): Boolean {
             }
         }
         apiClient.fetchCockpitQuotas().onSuccess {
-            _quotaData.value = it
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                applyIncomingQuotaResponse(it)
+            }
         }
         apiClient.fetchProjects().onSuccess { list ->
             _projects.value = list
@@ -1122,7 +1124,7 @@ internal fun ConversationListViewModel.refreshImpl(onComplete: (() -> Unit)? = n
                     }
                     if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                     quotaResult.onSuccess {
-                        _quotaData.value = it
+                        applyIncomingQuotaResponse(it)
                     }
                 }
                 viewModelScope.launch {
@@ -1192,7 +1194,7 @@ internal fun ConversationListViewModel.loadConversationsImpl(force: Boolean = fa
         if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
         result.onSuccess { res ->
             handleConditionalConversationsSuccess(res, forceReorder = true)
-            if (_quotaData.value == null) {
+            if (_quotaData.value?.hasDisplayableCurrentAccountQuota != true) {
                 loadQuotas()
             }
         }.onFailure { err ->
@@ -1203,6 +1205,19 @@ internal fun ConversationListViewModel.loadConversationsImpl(force: Boolean = fa
             }
         }
     }
+}
+
+internal fun ConversationListViewModel.applyIncomingQuotaResponse(
+    incoming: CockpitQuotaResponse
+): CockpitQuotaResponse {
+    val outcome = CockpitQuotaResponse.mergeIncoming(
+        existing = _quotaData.value,
+        incoming = incoming
+    )
+    if (outcome.accepted) {
+        _quotaData.value = outcome.response
+    }
+    return outcome.response
 }
 
 internal fun ConversationListViewModel.loadQuotasImpl() {
@@ -1220,7 +1235,7 @@ internal fun ConversationListViewModel.loadQuotasImpl() {
         }
         if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
         result.onSuccess {
-            _quotaData.value = it
+            applyIncomingQuotaResponse(it)
         }
     }
 }
@@ -1264,18 +1279,22 @@ internal fun ConversationListViewModel.refreshQuotasImpl(lazy: Boolean = false) 
             }
             if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
             val resp = result.getOrNull() ?: return@launch
-            _quotaData.value = resp
+            val applied = applyIncomingQuotaResponse(resp)
 
             // Only poll briefly when gateway explicitly indicates background backup refresh is still running.
-            if (resp.refreshStatus == "in_flight") {
-                val baseline = maxOf(initialUpdatedAt, resp.updatedAt)
+            if (applied.refreshStatus == "in_flight") {
+                val baseline = maxOf(initialUpdatedAt, applied.updatedAt)
                 val deadline = System.currentTimeMillis() + if (lazy) 30_000L else 45_000L
                 while (System.currentTimeMillis() < deadline) {
                     kotlinx.coroutines.delay(2_000L)
                     if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                     val polled = apiClient.fetchCockpitQuotas().getOrNull() ?: continue
-                    _quotaData.value = polled
-                    if (polled.updatedAt > baseline) break
+                    val mergedPolled = applyIncomingQuotaResponse(polled)
+                    if (polled.updatedAt > baseline &&
+                        (polled.hasDisplayableCurrentAccountQuota || !mergedPolled.hasDisplayableCurrentAccountQuota)
+                    ) {
+                        break
+                    }
                 }
             }
         } finally {
@@ -1377,13 +1396,15 @@ internal suspend fun ConversationListViewModel.claimBankedQuotaResetImpl(
 ): Result<CockpitQuotaResponse> {
     val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     val result = apiClient.claimBankedQuotaReset(resetId, requestId)
-    result.onSuccess { updated ->
+    return result.map { updated ->
         if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
-            _quotaData.value = updated
+            val applied = applyIncomingQuotaResponse(updated)
             viewModelScope.launch { loadModelCatalog(force = true) }
+            applied
+        } else {
+            updated
         }
     }
-    return result
 }
 
 internal fun ConversationListViewModel.loadProjectsImpl() {

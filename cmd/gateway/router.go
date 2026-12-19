@@ -739,8 +739,14 @@ func buildRouterWithOptions(
 		mode := cockpit.ParseRefreshMode(r.URL.Query().Get("mode"))
 		cockpit.InvalidateQuotaCache()
 		qp := activeQuotaProxy(p, opts.CLIProxy)
-		live, liveEmail, upstreamProbed := fetchLiveQuota(qp, true)
-		if liveEmail == "" && !upstreamProbed {
+		var port int
+		var token string
+		if qp != nil {
+			port, token = qp.ActiveUpstream()
+		}
+		epoch := cockpit.CurrentAccountEpoch()
+		live, liveEmail, upstreamProbed, signedOut, usedStaleBuckets := fetchLiveQuotaDetailed(qp, true)
+		if liveEmail == "" && !upstreamProbed && !signedOut && qp != nil {
 			liveEmail, _, _ = qp.GetActiveUserStatus()
 		}
 
@@ -760,6 +766,12 @@ func buildRouterWithOptions(
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load quotas"})
 			return
 		}
+		usedStaleFallback := usedStaleBuckets
+		if quotas != nil && quotas.CurrentAccount == nil && !signedOut {
+			if applyLastGoodLiveQuotaFallback(qp, port, token, epoch, quotas, signedOut) {
+				usedStaleFallback = true
+			}
+		}
 		quotas.RefreshStatus = outcome.Status
 		quotas.CooldownRemainingSec = outcome.CooldownRemainingSec
 		slog.Info("[Cockpit] Quota refresh handled", "mode", mode, "status", outcome.Status, "cooldown_remaining_sec", outcome.CooldownRemainingSec)
@@ -774,7 +786,7 @@ func buildRouterWithOptions(
 			p.BroadcastQuotaChanged(liveEmail, cockpit.CurrentAccountEpoch(), "manual_refresh")
 		}
 		writeJSON(w, http.StatusOK, localizeQuotaResponseForLang(quotas, proxy.ResolveDesktopLang(r)))
-		if live != nil && quotaAlerter != nil {
+		if live != nil && !usedStaleFallback && quotaAlerter != nil {
 			go quotaAlerter.ObserveSnapshot(quotas, liveEmail)
 		}
 	})))
@@ -874,19 +886,16 @@ func buildRouterWithOptions(
 		}
 
 		cockpit.InvalidateQuotaCache()
-		live, liveEmail, upstreamProbed := fetchLiveQuota(qp, true)
-		if liveEmail == "" && !upstreamProbed {
+		epoch := cockpit.CurrentAccountEpoch()
+		live, liveEmail, upstreamProbed, signedOut, usedStaleBuckets := fetchLiveQuotaDetailed(qp, true)
+		if liveEmail == "" && !upstreamProbed && !signedOut {
 			liveEmail, _, _ = qp.GetActiveUserStatus()
 		}
 		if claimRes != nil && claimRes.HasSummary() && live != nil {
 			claimRes.ApplyTo(live)
 			// Refresh in-memory live cache with the authoritative post-claim snapshot
 			// so concurrent GET /api/v1/cockpit/quotas immediately sees 100% limits.
-			liveQuotaCacheMu.Lock()
-			if liveQuotaCached != nil {
-				liveQuotaCached.acc = cloneAccountQuota(live)
-			}
-			liveQuotaCacheMu.Unlock()
+			updateLiveQuotaCacheAfterClaim(qp, live)
 		}
 
 		quotas, err := cockpit.BuildQuotaResponse(live, liveEmail)
@@ -894,6 +903,17 @@ func buildRouterWithOptions(
 			slog.Warn("[Cockpit] BuildQuotaResponse after claim failed", "err", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": bankedResetQuotaReloadFailedMessage(uiLang), "code": "QUOTA_RELOAD_FAILED"})
 			return
+		}
+		usedStaleFallback := usedStaleBuckets
+		if quotas != nil && quotas.CurrentAccount == nil && !signedOut {
+			if applyLastGoodLiveQuotaFallback(qp, port, token, epoch, quotas, signedOut) {
+				if claimRes != nil && claimRes.HasSummary() && quotas.CurrentAccount != nil {
+					claimRes.ApplyTo(quotas.CurrentAccount)
+					cockpit.ApplyQuotaTokenEstimatesReadOnly(quotas, time.Now())
+					updateLiveQuotaCacheAfterClaim(qp, quotas.CurrentAccount)
+				}
+				usedStaleFallback = true
+			}
 		}
 		if liveEmail != "" {
 			liveTier := ""
@@ -904,7 +924,7 @@ func buildRouterWithOptions(
 		}
 		p.BroadcastQuotaChanged(liveEmail, cockpit.CurrentAccountEpoch(), "banked_reset_claimed")
 		writeJSON(w, http.StatusOK, localizeQuotaResponseForLang(quotas, proxy.ResolveDesktopLang(r)))
-		if live != nil && quotaAlerter != nil {
+		if live != nil && !usedStaleFallback && quotaAlerter != nil {
 			go quotaAlerter.ObserveSnapshot(quotas, liveEmail)
 		}
 	})))

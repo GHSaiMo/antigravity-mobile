@@ -512,6 +512,7 @@ extension ConversationListViewModel {
         accountSwitchCompatTask?.cancel()
         accountSwitchCompatTask = nil
         lastQuotaFetchTime = .distantPast
+        lastEmptyQuotaFetchTime = .distantPast
         lastObservedAccountEmail = nil
         lastTokenHistoryFetchTime = .distantPast
         lastTokenHistorySessionKey = nil
@@ -923,10 +924,46 @@ extension ConversationListViewModel {
     }
     
     @MainActor
+    @discardableResult
+    func applyFetchedQuotaResponse(
+        _ fetched: CockpitQuotaResponse,
+        fetchedAt: Date = Date(),
+        baseURL: URL? = nil
+    ) -> CockpitQuotaResponse {
+        let outcome = CockpitQuotaResponse.mergeIncoming(existing: self.quotaResponse, incoming: fetched)
+        guard outcome.accepted else {
+            return outcome.response
+        }
+        self.quotaResponse = outcome.response
+        if outcome.response.hasDisplayableCurrentAccountQuota && !outcome.preservedExistingCurrentAccount {
+            self.lastQuotaFetchTime = fetchedAt
+            self.lastEmptyQuotaFetchTime = .distantPast
+        } else {
+            if !outcome.response.hasDisplayableCurrentAccountQuota {
+                self.lastQuotaFetchTime = .distantPast
+            }
+            self.lastEmptyQuotaFetchTime = fetchedAt
+        }
+        publishQuotaToWidget()
+        if let baseURL, outcome.response.hasDisplayableCurrentAccountQuota && !outcome.preservedExistingCurrentAccount {
+            observeQuotaAccountChange(outcome.response, baseURL: baseURL)
+        }
+        return outcome.response
+    }
+
+    @MainActor
     public func fetchQuotas(force: Bool = false) async {
         guard settings.isPaired else { return }
         let now = Date()
-        if !force && now.timeIntervalSince(lastQuotaFetchTime) < quotaRefreshInterval && quotaResponse != nil {
+        if CockpitQuotaResponse.shouldThrottleQuotaFetch(
+            force: force,
+            now: now,
+            lastValidFetchTime: lastQuotaFetchTime,
+            lastEmptyAttemptTime: lastEmptyQuotaFetchTime,
+            currentResponse: quotaResponse,
+            refreshInterval: quotaRefreshInterval,
+            emptyRetryInterval: quotaEmptyRetryInterval
+        ) {
             return
         }
         guard let url = settings.serverURL else { return }
@@ -934,10 +971,7 @@ extension ConversationListViewModel {
         do {
             let fetched = try await apiClient.fetchCockpitQuotas(baseURL: url)
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
-            self.quotaResponse = fetched
-            self.lastQuotaFetchTime = now
-            publishQuotaToWidget()
-            observeQuotaAccountChange(fetched, baseURL: url)
+            applyFetchedQuotaResponse(fetched, fetchedAt: Date(), baseURL: url)
         } catch {
             // Silently ignore quota fetch error to not disturb chat list
         }
@@ -1022,13 +1056,11 @@ extension ConversationListViewModel {
             throw APIError.invalidURL
         }
         let updated = try await apiClient.claimBankedQuotaReset(baseURL: url, resetId: resetId, requestId: requestId)
-        self.quotaResponse = updated
-        self.lastQuotaFetchTime = Date()
-        publishQuotaToWidget()
+        let applied = applyFetchedQuotaResponse(updated, baseURL: url)
         Task {
             await ModelCatalogStore.shared.refresh(settings: settings, baseURL: url, force: true)
         }
-        return updated
+        return applied
     }
     
     @MainActor
@@ -1049,15 +1081,13 @@ extension ConversationListViewModel {
         let directRes = try? await apiClient.refreshCockpitQuotas(baseURL: url, lazy: lazy)
         guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
         if let direct = directRes {
-            self.quotaResponse = direct
-            self.lastQuotaFetchTime = Date()
-            publishQuotaToWidget()
+            let applied = applyFetchedQuotaResponse(direct, baseURL: url)
             // New gateways explicitly return refresh_status; stop immediately unless still in flight.
-            if let status = direct.refreshStatus {
+            if let status = applied.refreshStatus {
                 if status != "in_flight" {
                     return
                 }
-            } else if direct.updatedAt > initialUpdatedAt {
+            } else if applied.updatedAt > initialUpdatedAt {
                 return
             }
         } else if lazy {
@@ -1072,10 +1102,9 @@ extension ConversationListViewModel {
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
             if let res = try? await apiClient.fetchCockpitQuotas(baseURL: url) {
                 guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
-                if res.updatedAt > initialUpdatedAt {
-                    self.quotaResponse = res
-                    self.lastQuotaFetchTime = Date()
-                    publishQuotaToWidget()
+                if res.updatedAt > initialUpdatedAt &&
+                    (res.hasDisplayableCurrentAccountQuota || self.quotaResponse?.hasDisplayableCurrentAccountQuota != true) {
+                    applyFetchedQuotaResponse(res, baseURL: url)
                     return
                 }
             }
@@ -1085,9 +1114,7 @@ extension ConversationListViewModel {
         guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
         if let res = try? await apiClient.fetchCockpitQuotas(baseURL: url) {
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
-            self.quotaResponse = res
-            self.lastQuotaFetchTime = Date()
-            publishQuotaToWidget()
+            applyFetchedQuotaResponse(res, baseURL: url)
         }
     }
     
