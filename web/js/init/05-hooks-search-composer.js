@@ -670,6 +670,10 @@
     submitDictationPatchWeb(buildDictationSavePatchWeb(true), true);
   });
 
+  document.getElementById("settings-ai-stt-trailing-punctuation")?.addEventListener("change", (e) => {
+    window.AIAssist.patch({ dictationTrailingPunctuation: Boolean(e.target.checked) });
+  });
+
   document.getElementById("btn-ai-remote-models-refresh")?.addEventListener("click", () => {
     fetchRemoteModelsWeb(false);
   });

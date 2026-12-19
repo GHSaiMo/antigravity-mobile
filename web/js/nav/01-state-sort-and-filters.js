@@ -150,7 +150,11 @@ function renderRoute() {
   if (leavingCascade && typeof saveCurrentChatScrollBookmark === "function") {
     saveCurrentChatScrollBookmark(activeCascadeId);
   }
-  if (lastRenderedScopeKey && lastRenderedScopeKey !== incomingScopeKey) {
+  const scopeChanged = Boolean(lastRenderedScopeKey && lastRenderedScopeKey !== incomingScopeKey);
+  if (scopeChanged || leavingCascade) {
+    window.Phase3?.abortDictationOnScopeChange?.();
+  }
+  if (scopeChanged) {
     if (typeof syncCurrentComposerToDraft === "function") {
       syncCurrentComposerToDraft(lastRenderedScopeKey, { immediate: true, keepalive: true });
     } else if (activeCascadeId && chatInput) {

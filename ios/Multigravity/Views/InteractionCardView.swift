@@ -637,6 +637,14 @@ public struct InteractionCardView: View {
             cascadeId: cascadeId,
             baseURL: gwUrl,
             initialText: initialText,
+            readCurrentText: {
+                switch target {
+                case .single:
+                    return writeInText
+                case .multi(let qIdx):
+                    return writeInByQuestion[qIdx] ?? ""
+                }
+            },
             onTranscriptUpdate: { fullText in
                 switch target {
                 case .single:
@@ -699,13 +707,14 @@ public struct InteractionCardView: View {
             let target = activeDictationTarget
             isFlushingDictationBeforeSubmit = true
             Task { @MainActor in
-                let flushed = await dictationManager.stopAndFlush()
-                if !flushed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let result = await dictationManager.stopAndFlushResult()
+                if !result.userEditedManually,
+                   !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     switch target {
                     case .single:
-                        writeInText = flushed
+                        writeInText = result.text
                     case .multi(let qIdx):
-                        writeInByQuestion[qIdx] = flushed
+                        writeInByQuestion[qIdx] = result.text
                     case nil:
                         break
                     }

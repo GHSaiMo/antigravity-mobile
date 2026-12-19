@@ -901,6 +901,11 @@
       subFooter.textContent = t("自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。");
     }
 
+    const trailingPunctToggle = document.getElementById("settings-ai-stt-trailing-punctuation");
+    if (trailingPunctToggle) {
+      trailingPunctToggle.checked = Boolean(aiAssistState.prefs.dictationTrailingPunctuation);
+    }
+
     const banner = document.getElementById("ai-stt-test-banner");
     if (banner) {
       if (draft.feedbackMsg) {
@@ -978,6 +983,9 @@
     },
     isVoiceSummaryTranslateActive() {
       return isVoiceSummaryTranslateActiveWeb();
+    },
+    isDictationTrailingPunctuationEnabled() {
+      return Boolean(aiAssistState.prefs.dictationTrailingPunctuation);
     },
     getCachedVoiceSummary(rawText) {
       return getCachedVoiceSummaryWeb(rawText);

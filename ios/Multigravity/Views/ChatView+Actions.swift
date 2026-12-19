@@ -21,9 +21,10 @@ extension ChatView {
         guard !viewModel.isSending else { return }
         if dictationManager.isDictating || dictationManager.isFinalizing {
             Task { @MainActor in
-                let flushed = await dictationManager.stopAndFlush()
-                if !flushed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    viewModel.inputText = flushed
+                let result = await dictationManager.stopAndFlushResult()
+                if !result.userEditedManually,
+                   !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    viewModel.inputText = result.text
                 }
                 performSendNow()
             }

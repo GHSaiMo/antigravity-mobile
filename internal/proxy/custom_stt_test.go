@@ -5,11 +5,14 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -227,6 +230,55 @@ func TestCustomSTTPrefsAndWebSocketDictation(t *testing.T) {
 		t.Fatalf("unexpected transcripts = %v, want [第1句 第2句]", texts)
 	}
 
+	// 2b. Soft iOS .measurement-mode speech (~ -45 dBFS, amplitude 0.008 -> RMS ~0.0056) in second half
+	// after an initial louder clause must NOT be silently dropped by the VAD gate.
+	callCount.Store(0)
+	connSoft, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial soft ws: %v", err)
+	}
+	defer connSoft.Close()
+	sendSoftSlices := func(pcm []byte) {
+		const sliceBytes = 16000 * 2 * 200 / 1000
+		for off := 0; off < len(pcm); off += sliceBytes {
+			end := off + sliceBytes
+			if end > len(pcm) {
+				end = len(pcm)
+			}
+			if err := connSoft.WriteMessage(websocket.BinaryMessage, pcm[off:end]); err != nil {
+				t.Fatalf("write soft pcm: %v", err)
+			}
+		}
+	}
+	sendSoftSlices(synthSpeechPCM16(16000, 1400, 0.25))
+	sendSoftSlices(make([]byte, 16000*2*800/1000))
+	sendSoftSlices(synthSpeechPCM16(16000, 1500, 0.008)) // soft tail (RMS ~0.0056 < old 0.012)
+	if err := connSoft.WriteJSON(map[string]string{"type": "end"}); err != nil {
+		t.Fatalf("write soft end: %v", err)
+	}
+	var softTexts []string
+	softComplete := false
+	_ = connSoft.SetReadDeadline(time.Now().Add(5 * time.Second))
+	for {
+		_, msgBytes, rErr := connSoft.ReadMessage()
+		if rErr != nil {
+			break
+		}
+		var m map[string]interface{}
+		if json.Unmarshal(msgBytes, &m) == nil {
+			if txt, ok := m["text"].(string); ok && txt != "" {
+				softTexts = append(softTexts, txt)
+			}
+			if m["type"] == "complete" {
+				softComplete = true
+				break
+			}
+		}
+	}
+	if !softComplete || len(softTexts) != 2 {
+		t.Fatalf("soft tail dropped: complete=%v texts=%v, want 2 segments", softComplete, softTexts)
+	}
+
 	// 3. Pure silence tap must skip calling STT (anti-hallucination) and still send complete
 	beforeCalls := callCount.Load()
 	connSil, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
@@ -320,7 +372,7 @@ func TestCustomSTTPromptAndRefineFallback(t *testing.T) {
 		"dictationRefineEngineMode": "custom",
 		"dictationRefineBaseUrl":    refineSrv.URL + "/v1",
 		"dictationRefineModel":      "deepseek-chat",
-		"dictationRefineApiKey":     "test-refine-key-placeholder",
+		"dictationRefineApiKey":     "sk-deepseek-test-12345678",
 	}
 	raw, _ := json.Marshal(reqBody)
 	rec := httptest.NewRecorder()
@@ -337,7 +389,7 @@ func TestCustomSTTPromptAndRefineFallback(t *testing.T) {
 	if !status.DictationRefineAvailable || !status.DictationRefineHasCustomAPIKey {
 		t.Fatalf("expected refine ready with key, got avail=%v hasKey=%v", status.DictationRefineAvailable, status.DictationRefineHasCustomAPIKey)
 	}
-	if strings.Contains(rec.Body.String(), "test-refine-key-placeholder") {
+	if strings.Contains(rec.Body.String(), "sk-deepseek-test-12345678") {
 		t.Fatalf("refine API key leaked in status JSON")
 	}
 
@@ -362,5 +414,369 @@ func TestCustomSTTPromptAndRefineFallback(t *testing.T) {
 	fallback := p.refineDictationTranscript(t.Context(), cfg, rawText, "127.0.0.1:58900", "zh-CN")
 	if fallback != rawText {
 		t.Fatalf("expected lossless fallback %q, got %q", rawText, fallback)
+	}
+}
+
+func TestDictationTrailingPunctuationPref_DefaultFalseAndPatchToggle(t *testing.T) {
+	t.Setenv("MGY_AI_ASSIST_PREFS_PATH", filepath.Join(t.TempDir(), "ai_assist_prefs.json"))
+	p := &Proxy{}
+
+	// Default must be false (strip trailing punctuation by default).
+	if got := p.AIAssistPrefs().DictationTrailingPunctuation; got {
+		t.Fatalf("default DictationTrailingPunctuation = %v, want false", got)
+	}
+
+	// Toggle on via HTTP prefs endpoint and verify persistence across reload.
+	reqOn := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(`{"dictationTrailingPunctuation":true}`))
+	recOn := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(recOn, reqOn)
+	if recOn.Code != http.StatusOK {
+		t.Fatalf("POST toggle on status=%d body=%s", recOn.Code, recOn.Body.String())
+	}
+	var st AIAssistStatusResponse
+	if err := json.Unmarshal(recOn.Body.Bytes(), &st); err != nil {
+		t.Fatalf("decode status on: %v", err)
+	}
+	if !st.Prefs.DictationTrailingPunctuation {
+		t.Fatalf("expected dictationTrailingPunctuation=true after patch on")
+	}
+
+	// Reload from disk in a fresh Proxy instance to verify persistence.
+	p2 := &Proxy{}
+	if !p2.AIAssistPrefs().DictationTrailingPunctuation {
+		t.Fatalf("expected persisted dictationTrailingPunctuation=true after reload")
+	}
+
+	// Toggle back off.
+	reqOff := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(`{"dictationTrailingPunctuation":false}`))
+	recOff := httptest.NewRecorder()
+	p2.HandleAIAssistPrefs(recOff, reqOff)
+	if recOff.Code != http.StatusOK {
+		t.Fatalf("POST toggle off status=%d body=%s", recOff.Code, recOff.Body.String())
+	}
+	if p2.AIAssistPrefs().DictationTrailingPunctuation {
+		t.Fatalf("expected dictationTrailingPunctuation=false after patch off")
+	}
+}
+
+func TestCustomSTT_EndTelemetryLoggedSafely(t *testing.T) {
+	sttSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"text":"测试遥测"}`))
+	}))
+	defer sttSrv.Close()
+
+	p := &Proxy{}
+	t.Setenv("MGY_AI_ASSIST_PREFS_PATH", filepath.Join(t.TempDir(), "ai_assist_prefs.json"))
+	patchBody := map[string]interface{}{
+		"dictationEngineMode": "openai_stt",
+		"dictationBaseUrl":    sttSrv.URL + "/v1",
+		"dictationModel":      "SenseVoiceSmall",
+		"dictationLanguage":   "zh",
+		"dictationApiKey":     "sk-test",
+	}
+	rawPatch, _ := json.Marshal(patchBody)
+	req := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", bytes.NewReader(rawPatch))
+	rec := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /gateway/ai-assist/prefs status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	var logMu sync.Mutex
+	var logBuf bytes.Buffer
+	origOut := log.Writer()
+	log.SetOutput(&lockedWriter{mu: &logMu, buf: &logBuf})
+	defer log.SetOutput(origOut)
+
+	gwSrv := httptest.NewServer(http.HandlerFunc(p.HandleAudioDictate))
+	defer gwSrv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(gwSrv.URL, "http") + "/gateway/audio/dictate?cascadeId=test-tel&mimeType=audio/pcm;rate=16000"
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial ws: %v", err)
+	}
+	defer conn.Close()
+
+	var ready map[string]interface{}
+	if err := conn.ReadJSON(&ready); err != nil {
+		t.Fatalf("read ready: %v", err)
+	}
+
+	pcm := make([]byte, 32000) // 1s @ 16kHz PCM16
+	for i := 0; i < len(pcm); i += 2 {
+		v := int16(1200)
+		if (i/2)%2 == 0 {
+			v = -1200
+		}
+		pcm[i] = byte(v)
+		pcm[i+1] = byte(v >> 8)
+	}
+	if err := conn.WriteMessage(websocket.BinaryMessage, pcm); err != nil {
+		t.Fatalf("write pcm: %v", err)
+	}
+	endMsg := `{"type":"end","telemetry":{"capturedChunks":10,"sentChunks":9,"droppedOverflow":1,"convertErrs":2,"sendErrs":1,"firstChunkMs":50,"lastChunkMs":990,"lastChunkGapMs":120,"interruptions":1,"routeChanges":2,"configChanges":1,"converterRebuilds":1,"lastEvent":"interruption_ended"}}`
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(endMsg)); err != nil {
+		t.Fatalf("write end: %v", err)
+	}
+
+	gotComplete := false
+	for i := 0; i < 4; i++ {
+		var msg map[string]interface{}
+		if err := conn.ReadJSON(&msg); err != nil {
+			break
+		}
+		if msg["type"] == "complete" {
+			gotComplete = true
+			break
+		}
+	}
+	if !gotComplete {
+		t.Fatalf("expected complete message after end with telemetry")
+	}
+	var logs string
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		logMu.Lock()
+		logs = logBuf.String()
+		logMu.Unlock()
+		if strings.Contains(logs, "🏁 会话结束") || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	for _, want := range []string{"client={cap=10 sent=9 drop=1 convErr=2 sendErr=1", "intr=1 route=2 cfg=1 rebuild=1", `ev="interruption_ended"`} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("missing %q in logs:\n%s", want, logs)
+		}
+	}
+}
+
+func TestCustomSTT_LANInterimStreamingAndFinalOverride(t *testing.T) {
+	t.Setenv("MGY_AI_ASSIST_PREFS_PATH", filepath.Join(t.TempDir(), "ai_assist_prefs.json"))
+	t.Setenv("MGY_AI_ASSIST_API_KEY", "")
+	t.Setenv("MGY_STT_BASE_URL", "")
+	t.Setenv("MGY_STT_API_KEY", "")
+
+	// Speed up interim cadence for deterministic fast test execution, restore on exit.
+	origFirst := sttInterimFirstDelay
+	origMin := sttInterimMinInterval
+	origCool := sttInterimCooldown
+	sttInterimFirstDelay = 30 * time.Millisecond
+	sttInterimMinInterval = 40 * time.Millisecond
+	sttInterimCooldown = 10 * time.Millisecond
+	t.Cleanup(func() {
+		sttInterimFirstDelay = origFirst
+		sttInterimMinInterval = origMin
+		sttInterimCooldown = origCool
+	})
+
+	var calls atomic.Int32
+	var failFirst atomic.Bool
+	mockSTT := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		if failFirst.Load() && n == 1 {
+			http.Error(w, "transient interim busy", http.StatusServiceUnavailable)
+			return
+		}
+		// Inspect uploaded WAV size so we can return progressively longer text as PCM grows.
+		_ = r.ParseMultipartForm(4 << 20)
+		var wavLen int64
+		if f, hdr, err := r.FormFile("file"); err == nil {
+			wavLen = hdr.Size
+			_ = f.Close()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case wavLen < 24000:
+			_, _ = w.Write([]byte(`{"text":"实时第一段"}`))
+		case wavLen < 42000:
+			_, _ = w.Write([]byte(`{"text":"实时第一段继续说"}`))
+		default:
+			_, _ = w.Write([]byte(`{"text":"实时第一段继续说完终稿。"}`))
+		}
+	}))
+	defer mockSTT.Close()
+
+	p := &Proxy{}
+	patchBody := map[string]interface{}{
+		"dictationEngineMode": DictationEngineOpenAISTT,
+		"dictationBaseUrl":    mockSTT.URL + "/v1",
+		"dictationModel":      "FunAudioLLM/SenseVoiceSmall",
+		"dictationLanguage":   "zh",
+	}
+	rawPatch, _ := json.Marshal(patchBody)
+	req := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", bytes.NewReader(rawPatch))
+	rec := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /gateway/ai-assist/prefs status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	gwSrv := httptest.NewServer(http.HandlerFunc(p.HandleAudioDictate))
+	defer gwSrv.Close()
+	wsURL := "ws" + strings.TrimPrefix(gwSrv.URL, "http") + "/gateway/audio/dictate?cascadeId=test-interim&mimeType=audio/pcm;rate=16000"
+
+	type wsEvent struct {
+		text    string
+		isFinal bool
+		typ     string
+	}
+	readUntilComplete := func(conn *websocket.Conn) []wsEvent {
+		t.Helper()
+		var out []wsEvent
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		for {
+			_, raw, err := conn.ReadMessage()
+			if err != nil {
+				t.Fatalf("read ws: %v", err)
+			}
+			var m map[string]interface{}
+			if err := json.Unmarshal(raw, &m); err != nil {
+				continue
+			}
+			if typ, _ := m["type"].(string); typ == "error" {
+				t.Fatalf("unexpected error frame: %s", string(raw))
+			} else if typ == "complete" {
+				out = append(out, wsEvent{typ: "complete"})
+				return out
+			}
+			if txt, _ := m["text"].(string); txt != "" {
+				fin, _ := m["isFinal"].(bool)
+				out = append(out, wsEvent{text: txt, isFinal: fin})
+			}
+		}
+	}
+
+	// Case 1: Progressive LAN interim updates followed by final override on end.
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial ws: %v", err)
+	}
+	defer conn.Close()
+
+	// Send first 500ms speech (~16KB) -> after 35ms triggers interim #1.
+	if err := conn.WriteMessage(websocket.BinaryMessage, synthSpeechPCM16(16000, 300, 0.25)); err != nil {
+		t.Fatalf("write chunk 1a: %v", err)
+	}
+	time.Sleep(45 * time.Millisecond)
+	if err := conn.WriteMessage(websocket.BinaryMessage, synthSpeechPCM16(16000, 250, 0.25)); err != nil {
+		t.Fatalf("write chunk 1b: %v", err)
+	}
+	time.Sleep(80 * time.Millisecond)
+
+	// Send another 500ms speech (total ~33KB) -> triggers interim #2.
+	if err := conn.WriteMessage(websocket.BinaryMessage, synthSpeechPCM16(16000, 500, 0.25)); err != nil {
+		t.Fatalf("write chunk 2: %v", err)
+	}
+	time.Sleep(80 * time.Millisecond)
+
+	// Send final tail (~50KB total) and end -> triggers final.
+	if err := conn.WriteMessage(websocket.BinaryMessage, synthSpeechPCM16(16000, 500, 0.25)); err != nil {
+		t.Fatalf("write chunk 3: %v", err)
+	}
+	if err := conn.WriteJSON(map[string]string{"type": "end"}); err != nil {
+		t.Fatalf("write end: %v", err)
+	}
+
+	events := readUntilComplete(conn)
+	interimCount := 0
+	finalIdx := -1
+	for i, ev := range events {
+		if ev.typ == "complete" {
+			continue
+		}
+		if ev.isFinal {
+			finalIdx = i
+		} else {
+			if finalIdx != -1 {
+				t.Fatalf("stale interim arrived after final: %+v", events)
+			}
+			interimCount++
+		}
+	}
+	if interimCount < 1 {
+		t.Fatalf("expected at least 1 interim preview frame, got events=%+v", events)
+	}
+	if finalIdx == -1 || events[finalIdx].text != "实时第一段继续说完终稿。" {
+		t.Fatalf("expected final transcript override, got events=%+v", events)
+	}
+
+	// Case 2: Transient interim failure must be non-fatal and final must still succeed.
+	calls.Store(0)
+	failFirst.Store(true)
+	conn2, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial ws2: %v", err)
+	}
+	defer conn2.Close()
+
+	_ = conn2.WriteMessage(websocket.BinaryMessage, synthSpeechPCM16(16000, 300, 0.25))
+	time.Sleep(45 * time.Millisecond)
+	_ = conn2.WriteMessage(websocket.BinaryMessage, synthSpeechPCM16(16000, 300, 0.25))
+	time.Sleep(80 * time.Millisecond)
+	_ = conn2.WriteMessage(websocket.BinaryMessage, synthSpeechPCM16(16000, 1000, 0.25))
+	_ = conn2.WriteJSON(map[string]string{"type": "end"})
+
+	events2 := readUntilComplete(conn2)
+	gotFinal2 := false
+	for _, ev := range events2 {
+		if ev.isFinal && ev.text != "" {
+			gotFinal2 = true
+		}
+	}
+	if !gotFinal2 {
+		t.Fatalf("expected final transcript to succeed despite failed interim, got events=%+v", events2)
+	}
+}
+
+type lockedWriter struct {
+	mu  *sync.Mutex
+	buf *bytes.Buffer
+}
+
+func (w *lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(p)
+}
+
+func TestAIAssistPrefsStore_FailClosedOnCorruptDiskFile(t *testing.T) {
+	prefsPath := filepath.Join(t.TempDir(), "ai_assist_prefs.json")
+	t.Setenv("MGY_AI_ASSIST_PREFS_PATH", prefsPath)
+
+	corruptContent := `{"engineMode":"openai","customApiKeys":{"openai|https://api.example.com":"sk-precious"}, BROKEN_JSON`
+	if err := os.WriteFile(prefsPath, []byte(corruptContent), 0o600); err != nil {
+		t.Fatalf("write corrupt prefs: %v", err)
+	}
+
+	var store aiAssistPrefsStore
+	keepTail := true
+	if _, err := store.UpdateGuarded(AIAssistPrefsPatch{DictationTrailingPunctuation: &keepTail}, false); err == nil {
+		t.Fatalf("expected UpdateGuarded to fail closed when ai_assist_prefs.json failed to parse")
+	}
+	if err := store.SetKeyForSlot(AIAssistEngineOpenAI, "https://api.example.com/v1", "sk-new"); err == nil {
+		t.Fatalf("expected SetKeyForSlot to fail closed when ai_assist_prefs.json failed to parse")
+	}
+
+	gotBytes, err := os.ReadFile(prefsPath)
+	if err != nil {
+		t.Fatalf("read prefs after failed writes: %v", err)
+	}
+	if string(gotBytes) != corruptContent {
+		t.Fatalf("corrupt ai_assist_prefs.json was overwritten!\n got: %s\nwant: %s", string(gotBytes), corruptContent)
+	}
+
+	validContent := `{"engineMode":"openai","customBaseUrl":"https://api.example.com/v1","customModel":"gpt-4o-mini"}`
+	if err := os.WriteFile(prefsPath, []byte(validContent), 0o600); err != nil {
+		t.Fatalf("repair prefs file: %v", err)
+	}
+	updated, err := store.UpdateGuarded(AIAssistPrefsPatch{DictationTrailingPunctuation: &keepTail}, false)
+	if err != nil {
+		t.Fatalf("expected UpdateGuarded to succeed after file repair, got: %v", err)
+	}
+	if updated.EngineMode != AIAssistEngineOpenAI || !updated.DictationTrailingPunctuation {
+		t.Fatalf("unexpected recovered prefs: %+v", updated)
 	}
 }

@@ -1488,6 +1488,17 @@
               <div id="settings-ai-stt-sub-footer" class="settings-note" style="margin: 8px 4px 12px;" data-i18n-skip="1">自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。</div>
             </div>
 
+            <div class="quota-section-header" style="margin: 12px 4px 6px;" data-i18n-skip="1">末尾标点</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-ai-stt-trailing-punctuation" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n-skip="1">保留末尾标点</span>
+                  <span class="compact-subdesc" data-i18n-skip="1">默认关闭：自动去掉识别结果末尾的标点；继续说话接续上一句时，若前文末尾无标点会自动补齐。</span>
+                </div>
+                <input type="checkbox" id="settings-ai-stt-trailing-punctuation" class="ios-switch-input" />
+              </label>
+            </div>
+
             <div id="ai-stt-test-banner" class="ai-engine-test-banner hidden" role="status" data-i18n-skip="1"></div>
           </div>
           <div id="settings-sub-permissions" class="hidden">

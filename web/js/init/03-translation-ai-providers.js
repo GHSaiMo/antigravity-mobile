@@ -822,6 +822,7 @@
         dictationLanguage: typeof data.prefs.dictationLanguage === "string"
           ? data.prefs.dictationLanguage
           : "",
+        dictationTrailingPunctuation: Boolean(data.prefs.dictationTrailingPunctuation),
       };
     }
     aiAssistState.engineSchemaVersion = Number(data.engineSchemaVersion) || 1;

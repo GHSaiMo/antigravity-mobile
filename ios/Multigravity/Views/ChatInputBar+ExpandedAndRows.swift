@@ -662,11 +662,13 @@ struct ChatClassicInputTextAndSendRow: View {
                             dictationManager.cancel()
                         } else if settings.dictationHoldToTalkAutoSend {
                             Task {
-                                let finalText = await dictationManager.stopAndFlush(timeoutSeconds: 12.0)
-                                let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if !trimmed.isEmpty {
+                                let result = await dictationManager.stopAndFlushResult(timeoutSeconds: 12.0)
+                                let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if result.canAutoSend {
                                     viewModel.inputText = trimmed
                                     onSend()
+                                } else if !trimmed.isEmpty {
+                                    suppressDraftTextBox = false
                                 }
                             }
                         } else {
@@ -909,11 +911,13 @@ struct ChatFloatingInputTextRow: View {
                                 dictationManager.cancel()
                             } else if settings.dictationHoldToTalkAutoSend {
                                 Task {
-                                    let finalText = await dictationManager.stopAndFlush(timeoutSeconds: 12.0)
-                                    let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    if !trimmed.isEmpty {
+                                    let result = await dictationManager.stopAndFlushResult(timeoutSeconds: 12.0)
+                                    let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if result.canAutoSend {
                                         viewModel.inputText = trimmed
                                         onSend()
+                                    } else if !trimmed.isEmpty {
+                                        suppressDraftTextBox = false
                                     }
                                 }
                             } else {

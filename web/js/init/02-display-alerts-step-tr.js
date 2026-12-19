@@ -724,6 +724,7 @@
       dictationBaseUrl: "",
       dictationModel: "",
       dictationLanguage: "",
+      dictationTrailingPunctuation: false,
     },
     engineSchemaVersion: 2,
     modelName: "",

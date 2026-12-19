@@ -1470,6 +1470,24 @@ struct VoiceDictationEngineSettingsView: View {
             }
 
             Section(
+                header: Text(String(localized: "末尾标点")),
+                footer: Text(String(localized: "默认关闭：自动去掉识别结果末尾的标点；若继续说话接续上一句，检测到前文末尾无标点时会自动补齐。"))
+            ) {
+                Toggle(
+                    String(localized: "保留末尾标点"),
+                    isOn: Binding(
+                        get: { manager.prefs.dictationTrailingPunctuation },
+                        set: { newVal in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            Task { await manager.setDictationTrailingPunctuation(newVal) }
+                        }
+                    )
+                )
+                .tint(.indigo)
+                .disabled(settings.isDemoMode)
+            }
+
+            Section(
                 header: Text(String(localized: "微信按住说话交互")),
                 footer: Text(String(localized: "默认关闭：松手后先将识别文字填入输入框，方便确认或补充后再发；开启后松手转写完成将自动直接发送。"))
             ) {

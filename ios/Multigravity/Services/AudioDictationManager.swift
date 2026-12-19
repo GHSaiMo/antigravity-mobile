@@ -10,7 +10,7 @@ import UIKit
 /// Buffers early/reconnecting PCM chunks until the WebSocket handshake (and E2EE ws-open) succeeds
 /// so dictation never drops first syllables or triggers POSIX ENOTCONN ("Socket is not connected").
 private nonisolated final class DictationPCMGate: @unchecked Sendable {
-    private static let maxPendingChunks = 64 // ~4s of 16kHz mono PCM16
+    private static let maxPendingChunks = 64 // ~6.4s of 16kHz mono PCM16 (~100ms iOS tap frames)
 
     private struct State {
         var socket: GatewayWebSocketTask?
@@ -19,11 +19,25 @@ private nonisolated final class DictationPCMGate: @unchecked Sendable {
         var pendingChunks: [Data] = []
         var lastMeterUptime: TimeInterval = 0
         var pendingMeterLevel: CGFloat = 0
+        var sessionStartUptime: TimeInterval = 0
+        var firstChunkUptime: TimeInterval = 0
+        var lastChunkUptime: TimeInterval = 0
+        var capturedChunks: Int = 0
+        var sentChunks: Int = 0
+        var droppedOverflowChunks: Int = 0
+        var convertErrors: Int = 0
+        var sendErrors: Int = 0
+        var audioInterruptions: Int = 0
+        var routeChanges: Int = 0
+        var configChanges: Int = 0
+        var converterRebuilds: Int = 0
+        var lastEvent: String = ""
     }
 
     private let lock = OSAllocatedUnfairLock(initialState: State())
 
     func prepareForNewSession() {
+        let now = ProcessInfo.processInfo.systemUptime
         lock.withLock { st in
             st.socket = nil
             st.socketGen = 0
@@ -31,7 +45,83 @@ private nonisolated final class DictationPCMGate: @unchecked Sendable {
             st.pendingChunks.removeAll(keepingCapacity: true)
             st.lastMeterUptime = 0
             st.pendingMeterLevel = 0
+            st.sessionStartUptime = now
+            st.firstChunkUptime = 0
+            st.lastChunkUptime = 0
+            st.capturedChunks = 0
+            st.sentChunks = 0
+            st.droppedOverflowChunks = 0
+            st.convertErrors = 0
+            st.sendErrors = 0
+            st.audioInterruptions = 0
+            st.routeChanges = 0
+            st.configChanges = 0
+            st.converterRebuilds = 0
+            st.lastEvent = ""
         }
+    }
+
+    func recordConvertError() {
+        lock.withLock { st in
+            st.convertErrors += 1
+            st.lastEvent = "convert_error"
+        }
+    }
+
+    func recordSendError() {
+        lock.withLock { st in
+            st.sendErrors += 1
+            st.lastEvent = "send_error"
+        }
+    }
+
+    func recordRuntimeEvent(
+        _ name: String,
+        interruption: Bool = false,
+        routeChange: Bool = false,
+        configChange: Bool = false,
+        rebuild: Bool = false
+    ) {
+        lock.withLock { st in
+            if interruption { st.audioInterruptions += 1 }
+            if routeChange { st.routeChanges += 1 }
+            if configChange { st.configChanges += 1 }
+            if rebuild { st.converterRebuilds += 1 }
+            st.lastEvent = name
+        }
+    }
+
+    func endPayloadJSON() -> String {
+        let now = ProcessInfo.processInfo.systemUptime
+        let telemetry: [String: Any] = lock.withLock { st in
+            let firstMs = st.firstChunkUptime > 0 ? Int((st.firstChunkUptime - st.sessionStartUptime) * 1000) : -1
+            let lastMs = st.lastChunkUptime > 0 ? Int((st.lastChunkUptime - st.sessionStartUptime) * 1000) : -1
+            let lastGapMs = st.lastChunkUptime > 0 ? Int((now - st.lastChunkUptime) * 1000) : -1
+            return [
+                "capturedChunks": st.capturedChunks,
+                "sentChunks": st.sentChunks,
+                "droppedOverflow": st.droppedOverflowChunks,
+                "convertErrs": st.convertErrors,
+                "sendErrs": st.sendErrors,
+                "firstChunkMs": firstMs,
+                "lastChunkMs": lastMs,
+                "lastChunkGapMs": lastGapMs,
+                "interruptions": st.audioInterruptions,
+                "routeChanges": st.routeChanges,
+                "configChanges": st.configChanges,
+                "converterRebuilds": st.converterRebuilds,
+                "lastEvent": st.lastEvent
+            ]
+        }
+        let payload: [String: Any] = [
+            "type": "end",
+            "telemetry": telemetry
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: payload),
+           let json = String(data: data, encoding: .utf8) {
+            return json
+        }
+        return "{\"type\":\"end\"}"
     }
 
     /// Accumulates peak waveform levels across all CoreAudio tap buffers and emits the
@@ -58,13 +148,28 @@ private nonisolated final class DictationPCMGate: @unchecked Sendable {
         }
     }
 
-    func markOpenAndDrain(socketGen: UInt64) -> (GatewayWebSocketTask, [Data])? {
-        lock.withLock { st in
-            guard st.socketGen == socketGen, let ws = st.socket else { return nil }
-            st.isOpen = true
-            let chunks = st.pendingChunks
-            st.pendingChunks.removeAll(keepingCapacity: true)
-            return (ws, chunks)
+    func markOpenAndDrain(socketGen: UInt64) -> GatewayWebSocketTask? {
+        while true {
+            let batch: (GatewayWebSocketTask, [Data])? = lock.withLock { st in
+                guard st.socketGen == socketGen, let ws = st.socket else { return nil }
+                // Keep the tap buffering until the last batch has been submitted.
+                let chunks = st.pendingChunks
+                st.pendingChunks = []
+                st.isOpen = chunks.isEmpty
+                return (ws, chunks)
+            }
+            guard let (ws, chunks) = batch else { return nil }
+            if chunks.isEmpty { return ws }
+            for chunk in chunks {
+                ws.send(.data(chunk)) { [weak self] err in
+                    if err != nil {
+                        self?.recordSendError()
+                    }
+                }
+            }
+            lock.withLock { st in
+                st.sentChunks += chunks.count
+            }
         }
     }
 
@@ -83,17 +188,29 @@ private nonisolated final class DictationPCMGate: @unchecked Sendable {
     }
 
     func enqueueOrSend(_ data: Data) {
+        let now = ProcessInfo.processInfo.systemUptime
         let target: GatewayWebSocketTask? = lock.withLock { st in
+            st.capturedChunks += 1
+            if st.firstChunkUptime == 0 {
+                st.firstChunkUptime = now
+            }
+            st.lastChunkUptime = now
             if st.isOpen, let ws = st.socket {
+                st.sentChunks += 1
                 return ws
             }
             if st.pendingChunks.count >= Self.maxPendingChunks {
                 st.pendingChunks.removeFirst()
+                st.droppedOverflowChunks += 1
             }
             st.pendingChunks.append(data)
             return nil
         }
-        target?.send(.data(data)) { _ in }
+        target?.send(.data(data)) { [weak self] err in
+            if err != nil {
+                self?.recordSendError()
+            }
+        }
     }
 }
 
@@ -113,13 +230,117 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
         var hasEngine = false
     }
 
+    private struct ActiveCaptureContext {
+        let generation: UInt64
+        let gate: DictationPCMGate
+        let micUnavailableError: String
+        let onMeterLevel: @Sendable (CGFloat) -> Void
+        let onFailure: @Sendable (String) -> Void
+    }
+
     private static let warmSessionHoldSeconds: Double = 12.0
+    private static let maxRebuildsPerSession = 3
+    private static let minRebuildIntervalSeconds: TimeInterval = 0.4
+    private static let logger = Logger(subsystem: "com.multigravity.app", category: "dictation")
 
     private let queue = DispatchQueue(label: "com.multigravity.dictation.audio", qos: .userInteractive)
+    private let queueKey = DispatchSpecificKey<Void>()
     private let stateLock = OSAllocatedUnfairLock(initialState: LockState())
     private var audioEngine: AVAudioEngine?
     private var isSessionActive = false
     private var deactivateWorkItem: DispatchWorkItem?
+    private var activeContext: ActiveCaptureContext?
+    private var activeHWFormatSignature: String = ""
+    private var rebuildCount = 0
+    private var lastRebuildUptime: TimeInterval = 0
+    private var observers: [NSObjectProtocol] = []
+
+    init() {
+        queue.setSpecific(key: queueKey, value: ())
+        registerAudioObservers()
+    }
+
+    deinit {
+        for token in observers {
+            NotificationCenter.default.removeObserver(token)
+        }
+        observers.removeAll()
+    }
+
+    private func registerAudioObservers() {
+        let center = NotificationCenter.default
+        let configToken = center.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: nil,
+            queue: nil
+        ) { [weak self] note in
+            let changedObject = note.object as AnyObject?
+            self?.queue.async { [weak self] in
+                guard let self, let ctx = self.activeContext, self.isIntended(ctx.generation) else { return }
+                if let changedObject, let engine = self.audioEngine, changedObject !== engine { return }
+                Self.logger.warning("AVAudioEngine configuration changed during dictation")
+                ctx.gate.recordRuntimeEvent("config_change", configChange: true)
+                self.attemptRecoveryOnQueue(reason: "config_change")
+            }
+        }
+        observers.append(configToken)
+
+        #if canImport(UIKit)
+        let interruptionToken = center.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: nil
+        ) { [weak self] note in
+            let rawType = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            self?.queue.async { [weak self] in
+                guard let self, let ctx = self.activeContext, self.isIntended(ctx.generation) else { return }
+                guard let rawType, let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+                switch type {
+                case .began:
+                    Self.logger.warning("AVAudioSession interruption began during dictation")
+                    ctx.gate.recordRuntimeEvent("interruption_began", interruption: true)
+                case .ended:
+                    Self.logger.info("AVAudioSession interruption ended during dictation; recovering")
+                    ctx.gate.recordRuntimeEvent("interruption_ended")
+                    let session = AVAudioSession.sharedInstance()
+                    try? session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothHFP])
+                    try? session.setActive(true)
+                    self.isSessionActive = true
+                    self.attemptRecoveryOnQueue(reason: "interruption_ended")
+                @unknown default:
+                    break
+                }
+            }
+        }
+        observers.append(interruptionToken)
+
+        let routeToken = center.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: nil
+        ) { [weak self] note in
+            let rawReason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            self?.queue.async { [weak self] in
+                guard let self, let ctx = self.activeContext, self.isIntended(ctx.generation) else { return }
+                let reason = rawReason.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+                if reason == .categoryChange { return }
+                let label = "route_change_\(rawReason ?? 0)"
+                Self.logger.warning("AVAudioSession route changed during dictation: \(label, privacy: .public)")
+                ctx.gate.recordRuntimeEvent(label, routeChange: true)
+                let engineRunning = self.audioEngine?.isRunning ?? false
+                let currentSig = self.audioEngine.map { Self.formatSignature($0.inputNode.outputFormat(forBus: 0)) } ?? ""
+                if !engineRunning || (!currentSig.isEmpty && currentSig != self.activeHWFormatSignature) {
+                    self.attemptRecoveryOnQueue(reason: label)
+                }
+            }
+        }
+        observers.append(routeToken)
+        #endif
+    }
+
+    private static func formatSignature(_ fmt: AVAudioFormat) -> String {
+        "\(Int(fmt.sampleRate))x\(fmt.channelCount)x\(fmt.commonFormat.rawValue)"
+    }
 
     var hasActiveEngine: Bool {
         stateLock.withLock { $0.hasEngine }
@@ -140,12 +361,24 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
             st.intendedGeneration = generation
         }
 
+        let ctx = ActiveCaptureContext(
+            generation: generation,
+            gate: gate,
+            micUnavailableError: micUnavailableError,
+            onMeterLevel: onMeterLevel,
+            onFailure: onFailure
+        )
+
         queue.async { [weak self] in
             guard let self else { return }
             self.deactivateWorkItem?.cancel()
             self.deactivateWorkItem = nil
 
             guard self.isIntended(generation) else { return }
+
+            self.activeContext = ctx
+            self.rebuildCount = 0
+            self.lastRebuildUptime = 0
 
             let session = AVAudioSession.sharedInstance()
             if !self.isSessionActive || session.category != .playAndRecord || session.mode != .measurement {
@@ -154,6 +387,7 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
                     try session.setActive(true)
                     self.isSessionActive = true
                 } catch {
+                    self.activeContext = nil
                     if self.isIntended(generation) {
                         onFailure(String(localized: "无法配置音频会话: \(error.localizedDescription)"))
                     }
@@ -162,98 +396,152 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
             }
 
             guard self.isIntended(generation) else {
+                self.activeContext = nil
                 self.scheduleSessionDeactivation()
                 return
             }
 
-            self.teardownEngineOnQueue()
+            _ = self.buildAndStartEngineOnQueue(ctx: ctx)
+        }
+    }
 
-            let engine = AVAudioEngine()
-            let inputNode = engine.inputNode
-            let hwFormat = inputNode.outputFormat(forBus: 0)
-            guard hwFormat.sampleRate > 0, hwFormat.channelCount > 0 else {
-                self.deactivateSessionIfOwnedOnQueue()
-                if self.isIntended(generation) {
-                    onFailure(micUnavailableError)
-                }
-                return
-            }
-            guard let targetFormat = AVAudioFormat(
-                commonFormat: .pcmFormatInt16,
-                sampleRate: 16000,
-                channels: 1,
-                interleaved: true
-            ) else {
-                self.deactivateSessionIfOwnedOnQueue()
-                if self.isIntended(generation) {
-                    onFailure(String(localized: "不支持 16kHz PCM 音频格式"))
-                }
-                return
-            }
-            guard let converter = AVAudioConverter(from: hwFormat, to: targetFormat) else {
-                self.deactivateSessionIfOwnedOnQueue()
-                if self.isIntended(generation) {
-                    onFailure(String(localized: "音频采样率转换初始化失败"))
-                }
-                return
-            }
+    private func attemptRecoveryOnQueue(reason: String) {
+        guard let ctx = activeContext, isIntended(ctx.generation) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard rebuildCount < Self.maxRebuildsPerSession else {
+            Self.logger.error("Dictation audio recovery exhausted after \(self.rebuildCount) attempts (\(reason, privacy: .public))")
+            ctx.gate.recordRuntimeEvent("recovery_exhausted")
+            teardownEngineOnQueue()
+            activeContext = nil
+            ctx.onFailure(String(localized: "麦克风中断未能恢复，请重新按住说话"))
+            return
+        }
+        guard now - lastRebuildUptime >= Self.minRebuildIntervalSeconds else { return }
+        rebuildCount += 1
+        lastRebuildUptime = now
+        ctx.gate.recordRuntimeEvent("rebuild_\(reason)", rebuild: true)
+        if !buildAndStartEngineOnQueue(ctx: ctx) {
+            activeContext = nil
+        }
+    }
 
-            inputNode.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { buffer, _ in
-                let ratio = targetFormat.sampleRate / max(1.0, hwFormat.sampleRate)
-                let cap = AVAudioFrameCount(max(256, Int(Double(buffer.frameLength) * ratio) + 64))
-                guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: cap) else { return }
-                var err: NSError?
-                var consumed = false
-                let status = converter.convert(to: outBuf, error: &err) { _, outStatus in
-                    if consumed {
-                        outStatus.pointee = .noDataNow
-                        return nil
+    @discardableResult
+    private func buildAndStartEngineOnQueue(ctx: ActiveCaptureContext) -> Bool {
+        teardownEngineOnQueue()
+
+        let engine = AVAudioEngine()
+        let inputNode = engine.inputNode
+        let hwFormat = inputNode.outputFormat(forBus: 0)
+        guard hwFormat.sampleRate > 0, hwFormat.channelCount > 0 else {
+            deactivateSessionIfOwnedOnQueue()
+            if isIntended(ctx.generation) {
+                ctx.onFailure(ctx.micUnavailableError)
+            }
+            return false
+        }
+        guard let targetFormat = AVAudioFormat(
+            commonFormat: .pcmFormatInt16,
+            sampleRate: 16000,
+            channels: 1,
+            interleaved: true
+        ) else {
+            deactivateSessionIfOwnedOnQueue()
+            if isIntended(ctx.generation) {
+                ctx.onFailure(String(localized: "不支持 16kHz PCM 音频格式"))
+            }
+            return false
+        }
+        guard let initialConverter = AVAudioConverter(from: hwFormat, to: targetFormat) else {
+            deactivateSessionIfOwnedOnQueue()
+            if isIntended(ctx.generation) {
+                ctx.onFailure(String(localized: "音频采样率转换初始化失败"))
+            }
+            return false
+        }
+
+        let gate = ctx.gate
+        let generation = ctx.generation
+        let onMeterLevel = ctx.onMeterLevel
+        var currentConverter = initialConverter
+        var consecutiveConvertErrors = 0
+        var rebuildDispatched = false
+
+        inputNode.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { [weak self] buffer, _ in
+            let ratio = targetFormat.sampleRate / max(1.0, buffer.format.sampleRate)
+            let cap = AVAudioFrameCount(max(256, Int(Double(buffer.frameLength) * ratio) + 64))
+            guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: cap) else { return }
+            var err: NSError?
+            var consumed = false
+            let status = currentConverter.convert(to: outBuf, error: &err) { _, outStatus in
+                if consumed {
+                    outStatus.pointee = .noDataNow
+                    return nil
+                }
+                consumed = true
+                outStatus.pointee = .haveData
+                return buffer
+            }
+            guard status != .error, err == nil, outBuf.frameLength > 0,
+                  let ch = outBuf.int16ChannelData?[0] else {
+                consecutiveConvertErrors += 1
+                gate.recordConvertError()
+                Self.logger.warning("Dictation PCM convert failed (status=\(status.rawValue), streak=\(consecutiveConvertErrors))")
+                if let freshConverter = AVAudioConverter(from: buffer.format, to: targetFormat) {
+                    currentConverter = freshConverter
+                } else {
+                    currentConverter.reset()
+                }
+                if consecutiveConvertErrors >= 3 && !rebuildDispatched {
+                    rebuildDispatched = true
+                    self?.queue.async { [weak self] in
+                        guard let self, self.isIntended(generation) else { return }
+                        self.attemptRecoveryOnQueue(reason: "convert_errors")
                     }
-                    consumed = true
-                    outStatus.pointee = .haveData
-                    return buffer
                 }
-                guard status != .error, err == nil, outBuf.frameLength > 0,
-                      let ch = outBuf.int16ChannelData?[0] else { return }
-                let frameCount = Int(outBuf.frameLength)
-                let byteCount = frameCount * MemoryLayout<Int16>.size
-                let data = Data(bytes: ch, count: byteCount)
-                gate.enqueueOrSend(data)
-
-                var sumSquares: Float = 0
-                var peakAbs: Float = 0
-                for i in 0..<frameCount {
-                    let sample = Float(ch[i]) / 32768.0
-                    let absSample = abs(sample)
-                    if absSample > peakAbs {
-                        peakAbs = absSample
-                    }
-                    sumSquares += sample * sample
-                }
-                let rms = sqrt(sumSquares / Float(max(1, frameCount)))
-                let sampleLevel = AudioDictationManager.normalizedMeterLevel(rms: rms, peak: peakAbs)
-                if let level = gate.recordAndConsumeMeter(sampleLevel, now: ProcessInfo.processInfo.systemUptime) {
-                    onMeterLevel(level)
-                }
-            }
-
-            guard self.isIntended(generation) else {
-                inputNode.removeTap(onBus: 0)
-                self.scheduleSessionDeactivation()
                 return
             }
+            consecutiveConvertErrors = 0
+            let frameCount = Int(outBuf.frameLength)
+            let byteCount = frameCount * MemoryLayout<Int16>.size
+            let data = Data(bytes: ch, count: byteCount)
+            gate.enqueueOrSend(data)
 
-            do {
-                try engine.start()
-                self.audioEngine = engine
-                self.stateLock.withLock { $0.hasEngine = true }
-            } catch {
-                inputNode.removeTap(onBus: 0)
-                self.deactivateSessionIfOwnedOnQueue()
-                if self.isIntended(generation) {
-                    onFailure(String(localized: "启动麦克风失败: \(error.localizedDescription)"))
+            var sumSquares: Float = 0
+            var peakAbs: Float = 0
+            for i in 0..<frameCount {
+                let sample = Float(ch[i]) / 32768.0
+                let absSample = abs(sample)
+                if absSample > peakAbs {
+                    peakAbs = absSample
                 }
+                sumSquares += sample * sample
             }
+            let rms = sqrt(sumSquares / Float(max(1, frameCount)))
+            let sampleLevel = AudioDictationManager.normalizedMeterLevel(rms: rms, peak: peakAbs)
+            if let level = gate.recordAndConsumeMeter(sampleLevel, now: ProcessInfo.processInfo.systemUptime) {
+                onMeterLevel(level)
+            }
+        }
+
+        guard isIntended(ctx.generation) else {
+            inputNode.removeTap(onBus: 0)
+            scheduleSessionDeactivation()
+            return false
+        }
+
+        do {
+            try engine.start()
+            audioEngine = engine
+            activeHWFormatSignature = Self.formatSignature(hwFormat)
+            stateLock.withLock { $0.hasEngine = true }
+            return true
+        } catch {
+            inputNode.removeTap(onBus: 0)
+            deactivateSessionIfOwnedOnQueue()
+            if isIntended(ctx.generation) {
+                ctx.onFailure(String(localized: "启动麦克风失败: \(error.localizedDescription)"))
+            }
+            return false
         }
     }
 
@@ -264,6 +552,8 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
         }
         queue.async { [weak self] in
             guard let self else { return }
+            self.activeContext = nil
+            self.activeHWFormatSignature = ""
             self.teardownEngineOnQueue()
             if deactivateImmediately {
                 self.deactivateSessionIfOwnedOnQueue()
@@ -278,11 +568,16 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
             st.intendedGeneration = 0
             st.hasEngine = false
         }
-        let engine = self.audioEngine
-        self.audioEngine = nil
-        if let engine {
-            engine.inputNode.removeTap(onBus: 0)
-            engine.stop()
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            activeContext = nil
+            activeHWFormatSignature = ""
+            teardownEngineOnQueue()
+        } else {
+            queue.sync {
+                activeContext = nil
+                activeHWFormatSignature = ""
+                teardownEngineOnQueue()
+            }
         }
     }
 
@@ -313,9 +608,41 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
         guard isSessionActive else { return }
         isSessionActive = false
         let session = AVAudioSession.sharedInstance()
-        if session.category == .playAndRecord {
+        if session.category == .playAndRecord && session.mode == .measurement {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
         }
+    }
+}
+
+public nonisolated struct DictationFlushResult: Sendable {
+    public let text: String
+    public let recognizedNewSpeech: Bool
+    public let failed: Bool
+    public let completedCleanly: Bool
+    public let userEditedManually: Bool
+
+    public init(
+        text: String,
+        recognizedNewSpeech: Bool,
+        failed: Bool,
+        completedCleanly: Bool = false,
+        userEditedManually: Bool = false
+    ) {
+        self.text = text
+        self.recognizedNewSpeech = recognizedNewSpeech
+        self.failed = failed
+        self.completedCleanly = completedCleanly
+        self.userEditedManually = userEditedManually
+    }
+
+    /// 仅当本轮收到服务端 `complete` 定稿信号、全程未发生断线重连、用户未手动接管编辑、未报错且确有新语音文本时才允许自动发送；
+    /// 断线、超时、主动中止或用户已改稿仍保留草稿，但严禁自动发送半截指令。
+    public var canAutoSend: Bool {
+        !failed
+            && completedCleanly
+            && !userEditedManually
+            && recognizedNewSpeech
+            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
 
@@ -326,9 +653,15 @@ public final class AudioDictationManager {
     public private(set) var isDictating = false
     public private(set) var isFinalizing = false
     public private(set) var soundLevels: [CGFloat] = Array(repeating: idleSoundLevel, count: waveformBarCount)
+    public private(set) var liveCommittedText: String = ""
+    public private(set) var liveInterimText: String = ""
     public var triggerSource: DictationTriggerSource = .none
     public var isHoldToTalkActive = false
     public var isCancellingHold = false
+
+    public var hasLivePreviewText: Bool {
+        !liveCommittedText.isEmpty || !liveInterimText.isEmpty
+    }
 
     private nonisolated static let waveformBarCount = 16
     private nonisolated static let idleSoundLevel: CGFloat = 0.0
@@ -346,19 +679,41 @@ public final class AudioDictationManager {
     @ObservationIgnored private nonisolated(unsafe) var reconnectTask: Task<Void, Never>?
     private var authRejectedInAttempt = false
     private var relayUnavailableInAttempt = false
-    private var receivedServerError = false
-    @ObservationIgnored private nonisolated(unsafe) var finalizeWaiters: [CheckedContinuation<String, Never>] = []
+    private var failedInSession = false
+    private var receivedServerComplete = false
+    private var hadTransportDisconnectInSession = false
+    private var readCurrentText: (() -> String)?
+    private var lastWrittenText: String?
+    private var userEditedManuallyInSession = false
+    @ObservationIgnored private nonisolated(unsafe) var finalizeWaiters: [CheckedContinuation<DictationFlushResult, Never>] = []
     private var onTranscriptUpdate: ((String) -> Void)?
     private var onError: ((String) -> Void)?
     @ObservationIgnored private nonisolated(unsafe) var backgroundObserver: NSObjectProtocol?
 
-    // 句段多句累加状态机（防止停顿后新一句话冲掉前面已定稿的句子）
-    private var initialRawText: String = ""
-    private var committedText: String = ""
-    private var currentInterim: String = ""
+    // 句段多句累加与末尾标点状态机（含跨轮原标点记忆与续说自动补标点）
+    private var transcriptAssembler = DictationTranscriptAssembler()
+
+    private var keepTrailingPunctuation: Bool {
+        AIAssistManager.shared.prefs.dictationTrailingPunctuation
+    }
 
     public var currentMergedText: String {
-        Self.joinText(committedText, currentInterim)
+        transcriptAssembler.currentDisplayText(keepTrailingPunctuation: keepTrailingPunctuation)
+    }
+
+    private func syncLivePreviewState(clear: Bool = false) {
+        if clear {
+            if !liveCommittedText.isEmpty { liveCommittedText = "" }
+            if !liveInterimText.isEmpty { liveInterimText = "" }
+            return
+        }
+        let parts = transcriptAssembler.livePreviewParts(keepTrailingPunctuation: keepTrailingPunctuation)
+        if liveCommittedText != parts.committed {
+            liveCommittedText = parts.committed
+        }
+        if liveInterimText != parts.interim {
+            liveInterimText = parts.interim
+        }
     }
 
     public init() {
@@ -384,7 +739,7 @@ public final class AudioDictationManager {
         audioRuntime.stopForDeinit()
         webSocketTask?.cancel()
         for waiter in finalizeWaiters {
-            waiter.resume(returning: "")
+            waiter.resume(returning: DictationFlushResult(text: "", recognizedNewSpeech: false, failed: true))
         }
         finalizeWaiters.removeAll()
     }
@@ -395,6 +750,7 @@ public final class AudioDictationManager {
         initialText: String = "",
         triggerSource: DictationTriggerSource = .voiceButton,
         isHoldToTalk: Bool = false,
+        readCurrentText: (() -> String)? = nil,
         onTranscriptUpdate: @escaping (String) -> Void,
         onError: @escaping (String) -> Void
     ) {
@@ -405,15 +761,19 @@ public final class AudioDictationManager {
         sessionGeneration &+= 1
         let activeGen = sessionGeneration
 
-        self.initialRawText = initialText
-        self.committedText = initialText.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.currentInterim = ""
+        transcriptAssembler.beginSession(initialText: initialText)
+        syncLivePreviewState(clear: true)
         self.activeCascadeId = cascadeId
         self.activeBaseURL = baseURL
         self.reconnectAttempts = 0
         self.authRejectedInAttempt = false
         self.relayUnavailableInAttempt = false
-        self.receivedServerError = false
+        self.failedInSession = false
+        self.receivedServerComplete = false
+        self.hadTransportDisconnectInSession = false
+        self.readCurrentText = readCurrentText
+        self.lastWrittenText = initialText
+        self.userEditedManuallyInSession = false
 
         self.onTranscriptUpdate = onTranscriptUpdate
         self.onError = onError
@@ -444,7 +804,7 @@ public final class AudioDictationManager {
                 Task { @MainActor [weak self] in
                     guard let self, self.sessionGeneration == activeGen else { return }
                     self.onError?(message)
-                    self.cleanupWebSocket(expectedGeneration: activeGen)
+                    self.cleanupWebSocket(expectedGeneration: activeGen, failed: true)
                 }
             }
         )
@@ -467,7 +827,7 @@ public final class AudioDictationManager {
         guard isDictating, sessionGen == sessionGeneration, let baseURL = activeBaseURL else { return }
         guard let request = buildDictationRequest(cascadeId: activeCascadeId, baseURL: baseURL) else {
             onError?(String(localized: "无法构建语音识别连接"))
-            cleanupWebSocket(expectedGeneration: sessionGen)
+            cleanupWebSocket(expectedGeneration: sessionGen, failed: true)
             return
         }
 
@@ -526,14 +886,11 @@ public final class AudioDictationManager {
     private func handleSocketOpened(sessionGen: UInt64, socketGen: UInt64) {
         guard sessionGen == sessionGeneration, socketGen == socketGeneration else { return }
         reconnectAttempts = 0
-        guard let (ws, bufferedChunks) = pcmGate.markOpenAndDrain(socketGen: socketGen) else { return }
-        for chunk in bufferedChunks {
-            ws.send(.data(chunk)) { _ in }
-        }
+        guard let ws = pcmGate.markOpenAndDrain(socketGen: socketGen) else { return }
         // If the user already tapped stop before the socket finished opening, flush buffered PCM
         // and send the end signal now so short dictations still finalize cleanly.
         if isFinalizing && !isDictating {
-            ws.send(.string("{\"type\":\"end\"}")) { _ in }
+            ws.send(.string(pcmGate.endPayloadJSON())) { _ in }
         }
     }
 
@@ -552,12 +909,12 @@ public final class AudioDictationManager {
         webSocketTask?.cancel()
         webSocketTask = nil
 
-        if !receivedServerError && !authRejectedInAttempt && reconnectAttempts < Self.maxReconnectAttempts {
+        if !authRejectedInAttempt && reconnectAttempts < Self.maxReconnectAttempts {
             reconnectAttempts += 1
-            if !currentInterim.isEmpty {
-                committedText = Self.joinText(committedText, currentInterim)
-                currentInterim = ""
-                onTranscriptUpdate?(committedText)
+            hadTransportDisconnectInSession = true
+            if let committed = transcriptAssembler.commitPendingInterim(keepTrailingPunctuation: keepTrailingPunctuation) {
+                syncLivePreviewState()
+                emitTranscriptUpdate(committed)
             }
             pcmGate.markDisconnected(keepPending: true)
             let delayNs: UInt64 = reconnectAttempts == 1 ? 300_000_000 : 800_000_000
@@ -576,13 +933,20 @@ public final class AudioDictationManager {
             relayUnavailable: relayUnavailableInAttempt
         )
         onError?(friendly)
-        cleanupWebSocket(expectedGeneration: sessionGen)
+        cleanupWebSocket(expectedGeneration: sessionGen, failed: true)
     }
 
     /// 取消本次听写并丢弃本次识别文本，将输入框回滚至听写前的原始草稿。
     public func cancel() {
-        let restoreText = initialRawText
+        let restoreText = transcriptAssembler.cancelSession()
+        syncLivePreviewState(clear: true)
         let callback = onTranscriptUpdate
+        failedInSession = false
+        receivedServerComplete = false
+        hadTransportDisconnectInSession = false
+        userEditedManuallyInSession = false
+        lastWrittenText = nil
+        readCurrentText = nil
         sessionGeneration &+= 1
         socketGeneration &+= 1
         reconnectTask?.cancel()
@@ -596,14 +960,12 @@ public final class AudioDictationManager {
         pcmGate.markDisconnected(keepPending: false)
         webSocketTask?.cancel()
         webSocketTask = nil
-        committedText = restoreText.trimmingCharacters(in: .whitespacesAndNewlines)
-        currentInterim = ""
         callback?(restoreText)
         if !finalizeWaiters.isEmpty {
             let waiters = finalizeWaiters
             finalizeWaiters.removeAll()
             for waiter in waiters {
-                waiter.resume(returning: restoreText)
+                waiter.resume(returning: DictationFlushResult(text: restoreText, recognizedNewSpeech: false, failed: false, completedCleanly: false))
             }
         }
     }
@@ -618,7 +980,7 @@ public final class AudioDictationManager {
         if let ws = webSocketTask, isReceiving {
             isFinalizing = true
             if pcmGate.isSocketOpen {
-                ws.send(.string("{\"type\":\"end\"}")) { [weak self] _ in
+                ws.send(.string(pcmGate.endPayloadJSON())) { [weak self] _ in
                     // 保留接收窗口（绑定代际号），等待上游或自定义 OpenAI 兼容 STT 返回最终识别结果及 complete 标志
                     DispatchQueue.main.asyncAfter(deadline: .now() + 12.0) { [weak self] in
                         self?.cleanupWebSocket(expectedGeneration: gen)
@@ -637,25 +999,64 @@ public final class AudioDictationManager {
 
     /// 停止听写并等待最终识别片段定稿后再返回，防止点击发送时丢失末尾 1-2 个词或事后倒灌输入框。
     public func stopAndFlush(timeoutSeconds: Double = 12.0) async -> String {
+        await stopAndFlushResult(timeoutSeconds: timeoutSeconds).text
+    }
+
+    private func hasUserEditedTarget() -> Bool {
+        if userEditedManuallyInSession {
+            return true
+        }
+        guard let readCurrentText, let expected = lastWrittenText else {
+            return false
+        }
+        if readCurrentText() != expected {
+            userEditedManuallyInSession = true
+            return true
+        }
+        return false
+    }
+
+    private func emitTranscriptUpdate(_ fullText: String) {
+        guard !hasUserEditedTarget() else { return }
+        lastWrittenText = fullText
+        onTranscriptUpdate?(fullText)
+    }
+
+    private var flushResult: DictationFlushResult {
+        let editedManually = hasUserEditedTarget()
+        return DictationFlushResult(
+            text: currentMergedText,
+            recognizedNewSpeech: transcriptAssembler.recognizedNewSpeech,
+            failed: failedInSession,
+            completedCleanly: receivedServerComplete && !hadTransportDisconnectInSession && !editedManually,
+            userEditedManually: editedManually
+        )
+    }
+
+    public func stopAndFlushResult(timeoutSeconds: Double = 12.0) async -> DictationFlushResult {
         if !isDictating && !isReceiving && !isFinalizing && !audioRuntime.hasActiveEngine && webSocketTask == nil && reconnectTask == nil {
-            return currentMergedText
+            return flushResult
         }
         let gen = sessionGeneration
+        if hasUserEditedTarget() {
+            cleanupWebSocket(expectedGeneration: gen)
+            return flushResult
+        }
         if isDictating || audioRuntime.hasActiveEngine {
             stop()
         }
         if !isReceiving && !isFinalizing {
-            return currentMergedText
+            return flushResult
         }
         if Task.isCancelled {
             cleanupWebSocket(expectedGeneration: gen)
-            return currentMergedText
+            return flushResult
         }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 if Task.isCancelled || (!isReceiving && !isFinalizing) {
                     cleanupWebSocket(expectedGeneration: gen)
-                    continuation.resume(returning: currentMergedText)
+                    continuation.resume(returning: flushResult)
                     return
                 }
                 finalizeWaiters.append(continuation)
@@ -703,9 +1104,10 @@ public final class AudioDictationManager {
         audioRuntime.stopCapture(deactivateImmediately: deactivateImmediately)
     }
 
-    private func cleanupWebSocket(expectedGeneration: UInt64? = nil) {
-        if let expected = expectedGeneration, expected != sessionGeneration {
-            return
+    private func cleanupWebSocket(expectedGeneration: UInt64, failed: Bool = false) {
+        guard expectedGeneration == sessionGeneration else { return }
+        if failed {
+            failedInSession = true
         }
         reconnectTask?.cancel()
         reconnectTask = nil
@@ -723,16 +1125,15 @@ public final class AudioDictationManager {
         webSocketTask?.cancel()
         webSocketTask = nil
 
-        // 若连接关闭时仍有尚未定稿的临时文本，自动提交定稿
-        if hadActive && !currentInterim.isEmpty {
-            committedText = Self.joinText(committedText, currentInterim)
-            currentInterim = ""
-            onTranscriptUpdate?(committedText)
+        // 若连接关闭时仍有尚未定稿的临时文本，自动提交定稿（用户已手动编辑草稿时绝不覆写）
+        if hadActive, let committed = transcriptAssembler.commitPendingInterim(keepTrailingPunctuation: keepTrailingPunctuation) {
+            emitTranscriptUpdate(committed)
         }
+        syncLivePreviewState(clear: true)
         if !finalizeWaiters.isEmpty {
             let waiters = finalizeWaiters
             finalizeWaiters.removeAll()
-            let finalOutput = committedText
+            let finalOutput = flushResult
             for waiter in waiters {
                 waiter.resume(returning: finalOutput)
             }
@@ -774,12 +1175,12 @@ public final class AudioDictationManager {
                     forDescription: err
                 )
             }
-            receivedServerError = true
             onError?(err)
-            cleanupWebSocket(expectedGeneration: gen)
+            cleanupWebSocket(expectedGeneration: gen, failed: true)
             return
         }
         if let type = obj["type"] as? String, type == "complete" {
+            receivedServerComplete = true
             cleanupWebSocket(expectedGeneration: gen)
             return
         }
@@ -795,16 +1196,19 @@ public final class AudioDictationManager {
         let isFinal = isFinalDirect ?? isFinalNested ?? false
 
         if !resolved.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let keepTail = keepTrailingPunctuation
             if isFinal {
-                // 当前句子已定稿：提交进 committedText，并清空临时区
-                committedText = Self.joinText(committedText, resolved)
-                currentInterim = ""
-                onTranscriptUpdate?(committedText)
+                // 当前句子已定稿：提交并按末尾标点策略输出
+                if let updated = transcriptAssembler.applyFinal(resolved, keepTrailingPunctuation: keepTail) {
+                    syncLivePreviewState()
+                    emitTranscriptUpdate(updated)
+                }
             } else {
                 // 当前句子正在流式识别中：拼在已定稿文本后面实时预览
-                currentInterim = resolved
-                let merged = Self.joinText(committedText, currentInterim)
-                onTranscriptUpdate?(merged)
+                if let updated = transcriptAssembler.applyInterim(resolved, keepTrailingPunctuation: keepTail) {
+                    syncLivePreviewState()
+                    emitTranscriptUpdate(updated)
+                }
             }
         }
     }
@@ -931,32 +1335,6 @@ public final class AudioDictationManager {
             }
         }
         return String(localized: "语音识别连接中断: \(error.localizedDescription)")
-    }
-
-    private static func joinText(_ base: String, _ append: String) -> String {
-        let b = base.trimmingCharacters(in: .whitespacesAndNewlines)
-        let a = append.trimmingCharacters(in: .whitespacesAndNewlines)
-        if b.isEmpty { return a }
-        if a.isEmpty { return b }
-        if base.hasSuffix(" ") || base.hasSuffix("\n") || append.hasPrefix(" ") {
-            return base + append
-        }
-        guard let lastB = b.last, let firstA = a.first else { return "\(b) \(a)" }
-        if isCJK(lastB) || isCJK(firstA) {
-            return "\(b)\(a)"
-        }
-        return "\(b) \(a)"
-    }
-
-    private static func isCJK(_ c: Character) -> Bool {
-        guard let scalar = c.unicodeScalars.first else { return false }
-        let v = scalar.value
-        return (v >= 0x4E00 && v <= 0x9FFF) ||
-               (v >= 0x3400 && v <= 0x4DBF) ||
-               (v >= 0x3000 && v <= 0x303F) ||
-               (v >= 0x3040 && v <= 0x309F) || // Hiragana
-               (v >= 0x30A0 && v <= 0x30FF) || // Katakana
-               (v >= 0xFF00 && v <= 0xFFEF)
     }
 }
 

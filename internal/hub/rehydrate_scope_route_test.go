@@ -2,6 +2,7 @@ package hub
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -258,5 +259,32 @@ func TestHubAIAssistPrefs_HeadlessRejectsExplicitLocalNode(t *testing.T) {
 	}
 	if localHits.Load() != 0 || peerHits.Load() != 0 {
 		t.Fatalf("headless ?node=local should not hit local (%d) or peer (%d)", localHits.Load(), peerHits.Load())
+	}
+}
+
+func TestIsSingleNodeAIAssistPrefsPatch_DictationEngineVsDisplayPref(t *testing.T) {
+	singleNodeBodies := []string{
+		`{"dictationEngineMode":"openai_stt","dictationBaseUrl":"http://192.168.9.89:4402/v1"}`,
+		`{"dictationApiKey":"sk-stt-secret"}`,
+		`{"dictationRefineEnabled":true,"dictationRefineBaseUrl":"https://api.deepseek.com/v1","dictationRefineModel":"deepseek-flash"}`,
+		`{"dictationRefineApiKey":"sk-refine-secret"}`,
+		`{"dictationPrompt":"Multigravity"}`,
+	}
+	for _, body := range singleNodeBodies {
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(body), &raw); err != nil {
+			t.Fatalf("unmarshal %s: %v", body, err)
+		}
+		if !isSingleNodeAIAssistPrefsPatch(raw) {
+			t.Fatalf("expected voice engine patch to stay single-node: %s", body)
+		}
+	}
+
+	var displayRaw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(`{"dictationTrailingPunctuation":true}`), &displayRaw); err != nil {
+		t.Fatalf("unmarshal display pref: %v", err)
+	}
+	if isSingleNodeAIAssistPrefsPatch(displayRaw) {
+		t.Fatalf("expected pure display pref dictationTrailingPunctuation to remain broadcastable")
 	}
 }
