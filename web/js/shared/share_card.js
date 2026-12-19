@@ -1022,9 +1022,7 @@
     {
       id: "lunar-leap",
       titleKey: "月面跃迁",
-      taglineKey: "与 MGY 冲破重力极限",
       badgePrefix: "LUNAR",
-      code: "MGY-01",
       heroUrl: "/icons/posters/lunar-leap.webp?v=2",
       isLight: false,
       fullBleedBottom: false,
@@ -1035,7 +1033,7 @@
       divider: "rgba(255,255,255,0.11)",
       brandMark: "#00D8F5",
       accent: "#F6DF18",
-      footerCode: "#F6DF18",
+      footerBrand: "#F6DF18",
       badgeText: "#F6DF18",
       badgeBg: "rgba(246,223,24,0.08)",
       badgeBorder: "rgba(246,223,24,0.28)",
@@ -1045,9 +1043,7 @@
     {
       id: "lunar-sunlight",
       titleKey: "月面晴光",
-      taglineKey: "与 MGY 沐浴月面晴光",
       badgePrefix: "MOONLIGHT",
-      code: "MGY-02",
       heroUrl: "/icons/posters/lunar-sunlight.webp?v=3",
       isLight: true,
       fullBleedBottom: true,
@@ -1058,7 +1054,7 @@
       divider: "rgba(20,25,38,0.11)",
       brandMark: "#141926",
       accent: "#E05A1E",
-      footerCode: "#DC2626",
+      footerBrand: "#DC2626",
       badgeText: "rgba(20,25,38,0.75)",
       badgeBg: "rgba(20,25,38,0.04)",
       badgeBorder: "rgba(20,25,38,0.16)",
@@ -1068,9 +1064,7 @@
     {
       id: "earthrise",
       titleKey: "仰望地球",
-      taglineKey: "与 MGY 并肩仰望地球",
       badgePrefix: "EARTHRISE",
-      code: "MGY-03",
       heroUrl: "/icons/posters/lunar-earthrise.webp?v=2",
       isLight: false,
       fullBleedBottom: false,
@@ -1081,7 +1075,7 @@
       divider: "rgba(255,255,255,0.11)",
       brandMark: "#38BDF8",
       accent: "#38BDF8",
-      footerCode: "#38BDF8",
+      footerBrand: "#38BDF8",
       badgeText: "#38BDF8",
       badgeBg: "rgba(56,189,248,0.09)",
       badgeBorder: "rgba(56,189,248,0.28)",
@@ -1307,9 +1301,9 @@
       ctx.drawImage(heroImg, 0, H - drawH, drawW, drawH);
     }
 
-    // 1. Header Row (Brand Mark + Multigravity. + Year Badge)
+    // 1. Header Row (Brand Mark + Multigravity + Year Badge)
     const padX = 22;
-    const headY = 27;
+    const headY = 29;
     if (typeof Path2D === "function") {
       ctx.save();
       const markW = 21;
@@ -1333,10 +1327,6 @@
     ctx.fillStyle = style.ink;
     const brandX = padX + 27;
     ctx.fillText("Multigravity", brandX, headY);
-    const brandW = ctx.measureText("Multigravity").width;
-    ctx.font = `900 18px ${FONT_SANS}`;
-    ctx.fillStyle = style.accent;
-    ctx.fillText(".", brandX + brandW + 0.5, headY - 0.5);
 
     // Top-right badge pill
     const badgeStr = `${style.badgePrefix} · ${snap.badgeYear}`;
@@ -1364,15 +1354,7 @@
     ctx.textBaseline = "middle";
     ctx.fillText(badgeStr, badgeX + badgePadX + 9.5, headY + 0.3);
 
-    // 2. Tagline
-    const tagline = tr(style.taglineKey);
-    ctx.fillStyle = style.muted;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    fitFont(ctx, tagline, 500, 13.5, 10.5, FONT_SANS, W - padX * 2);
-    ctx.fillText(tagline, W / 2, 56);
-
-    // 3. Hero Token Number + Unit (baseline aligned, centered)
+    // 2. Hero Token Number + Unit (baseline aligned, centered)
     const numFontPx = snap.heroNumber.length >= 8 ? 36 : snap.heroNumber.length >= 7 ? 40 : 46;
     const unitFontPx = 16;
     ctx.font = `900 ${numFontPx}px ${FONT_SANS}`;
@@ -1382,7 +1364,7 @@
     const gapHero = 6;
     const totalHeroW = numW + gapHero + unitW;
     const heroScale = totalHeroW > W - padX * 2 ? (W - padX * 2) / totalHeroW : 1;
-    const baseY = 109;
+    const baseY = 96;
 
     ctx.save();
     ctx.translate(W / 2, baseY);
@@ -1398,11 +1380,11 @@
     ctx.fillText(snap.heroUnit, startHeroX + numW + gapHero, 0);
     ctx.restore();
 
-    // 4. Hairline Divider
+    // 3. Hairline Divider
     ctx.fillStyle = style.divider;
-    ctx.fillRect(padX, 125, W - padX * 2, 1);
+    ctx.fillRect(padX, 114, W - padX * 2, 1);
 
-    // 5. 3-Column Metrics Row
+    // 4. 3-Column Metrics Row
     const stats = [
       { value: snap.activeDaysText, label: tr("活跃天数") },
       { value: snap.peakDateText, label: tr("用量峰值") },
@@ -1417,19 +1399,19 @@
       ctx.textBaseline = "middle";
       ctx.fillStyle = style.ink;
       fitFont(ctx, st.value, 700, 16.5, 11.5, FONT_SANS, colW - 10);
-      ctx.fillText(st.value, cx, 146);
+      ctx.fillText(st.value, cx, 136);
 
       ctx.fillStyle = style.muted;
       fitFont(ctx, st.label, 500, 10, 8.5, FONT_SANS, colW - 8);
-      ctx.fillText(st.label, cx, 164);
+      ctx.fillText(st.label, cx, 154);
 
       if (idx < 2) {
         ctx.fillStyle = style.divider;
-        ctx.fillRect(18 + colW * (idx + 1), 142, 1, 24);
+        ctx.fillRect(18 + colW * (idx + 1), 132, 1, 24);
       }
     });
 
-    // 6. Model Pill (Middle Dot `·`)
+    // 5. Model Pill (Middle Dot `·`)
     const pillText = `${snap.topModelName} · Antigravity`;
     const pillFontSz = fitFont(ctx, pillText, 600, 11.5, 9, FONT_SANS, W - 92);
     ctx.font = `600 ${pillFontSz}px ${FONT_SANS}`;
@@ -1437,7 +1419,7 @@
     const pillH = 26;
     const pillW = Math.min(W - 40, pillTextW + 14 * 2 + 12.5);
     const pillX = (W - pillW) / 2;
-    const pillY = 182;
+    const pillY = 173;
 
     ctx.save();
     ctx.shadowColor = style.isLight ? "rgba(0,0,0,0.14)" : "rgba(29,92,224,0.38)";
@@ -1458,12 +1440,12 @@
     ctx.textBaseline = "middle";
     ctx.fillText(pillText, pillX + 14 + 12.5, pillY + pillH / 2 + 0.3);
 
-    // 7. Centered Hero Illustration for Style 01 & Style 03
+    // 6. Centered Hero Illustration for Style 01 & Style 03
     if (!style.fullBleedBottom && heroImg && heroImg.naturalWidth > 0) {
-      const boxTop = 218;
+      const boxTop = 210;
       const boxBottom = 442;
-      const maxHeroW = 270;
-      const maxHeroH = Math.min(204, boxBottom - boxTop);
+      const maxHeroW = 274;
+      const maxHeroH = Math.min(212, boxBottom - boxTop);
       const ratio = Math.min(maxHeroW / heroImg.naturalWidth, maxHeroH / heroImg.naturalHeight);
       const drawW = heroImg.naturalWidth * ratio;
       const drawH = heroImg.naturalHeight * ratio;
@@ -1472,19 +1454,19 @@
       ctx.drawImage(heroImg, drawX, drawY, drawW, drawH);
     }
 
-    // 8. Footer Metadata Row
+    // 7. Footer Metadata Row (with MGY mark on the right)
     const footY = H - 18;
     const metaStr = `IDE ${snap.desktopPct}% · CLI ${snap.cliPct}%  /  ${snap.dateRangeText}  /  multigravity.app`;
     ctx.font = `800 9.5px ${FONT_MONO}`;
-    const codeW = ctx.measureText(style.code).width;
-    ctx.fillStyle = style.footerCode;
+    const brandFootW = ctx.measureText("MGY").width;
+    ctx.fillStyle = style.footerBrand;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
-    ctx.fillText(style.code, W - padX, footY);
+    ctx.fillText("MGY", W - padX, footY);
 
     ctx.fillStyle = style.subtle;
     ctx.textAlign = "left";
-    fitFont(ctx, metaStr, 500, 8.5, 6.8, FONT_MONO, W - padX * 2 - codeW - 10);
+    fitFont(ctx, metaStr, 500, 8.5, 6.8, FONT_MONO, W - padX * 2 - brandFootW - 10);
     ctx.fillText(metaStr, padX, footY);
 
     return canvas;

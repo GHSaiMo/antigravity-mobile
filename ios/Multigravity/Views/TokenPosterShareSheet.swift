@@ -17,27 +17,11 @@ public enum TokenPosterStyle: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    public var tagline: String {
-        switch self {
-        case .lunarLeap: return String(localized: "与 MGY 冲破重力极限")
-        case .lunarSunlight: return String(localized: "与 MGY 沐浴月面晴光")
-        case .earthrise: return String(localized: "与 MGY 并肩仰望地球")
-        }
-    }
-
     public var badgePrefix: String {
         switch self {
         case .lunarLeap: return "LUNAR"
         case .lunarSunlight: return "MOONLIGHT"
         case .earthrise: return "EARTHRISE"
-        }
-    }
-
-    public var codeLabel: String {
-        switch self {
-        case .lunarLeap: return "MGY-01"
-        case .lunarSunlight: return "MGY-02"
-        case .earthrise: return "MGY-03"
         }
     }
 
@@ -107,7 +91,7 @@ public enum TokenPosterStyle: String, CaseIterable, Identifiable, Sendable {
         swatchColor
     }
 
-    var footerCodeColor: Color {
+    var footerBrandColor: Color {
         switch self {
         case .lunarLeap: return Color(red: 0.965, green: 0.875, blue: 0.094) // #F6DF18
         case .lunarSunlight: return Color(red: 0.863, green: 0.149, blue: 0.149) // #DC2626
@@ -379,29 +363,25 @@ public struct TokenPosterCardView: View {
 
             VStack(spacing: 0) {
                 headerRow
-                    .padding(.top, 20)
-                    .padding(.horizontal, 22)
-
-                taglineRow
-                    .padding(.top, 10)
+                    .padding(.top, 22)
                     .padding(.horizontal, 22)
 
                 heroNumberRow
-                    .padding(.top, 2)
+                    .padding(.top, 14)
                     .padding(.horizontal, 22)
 
                 Rectangle()
                     .fill(style.dividerColor)
                     .frame(height: 1)
                     .padding(.horizontal, 22)
-                    .padding(.top, 11)
+                    .padding(.top, 14)
 
                 statsRow
-                    .padding(.top, 10)
+                    .padding(.top, 12)
                     .padding(.horizontal, 18)
 
                 modelPill
-                    .padding(.top, 11)
+                    .padding(.top, 13)
 
                 if !style.isFullBleedBottomHero {
                     Spacer(minLength: 4)
@@ -409,7 +389,7 @@ public struct TokenPosterCardView: View {
                         .resizable()
                         .interpolation(.high)
                         .scaledToFit()
-                        .frame(maxWidth: 270, maxHeight: 204)
+                        .frame(maxWidth: 274, maxHeight: 212)
                     Spacer(minLength: 4)
                 } else {
                     Spacer(minLength: 0)
@@ -435,15 +415,10 @@ public struct TokenPosterCardView: View {
                 .frame(width: 21, height: 14)
                 .foregroundColor(style.brandMarkColor)
 
-            HStack(spacing: 0.5) {
-                Text("Multigravity")
-                    .font(.system(size: 16.5, weight: .heavy))
-                    .tracking(-0.3)
-                    .foregroundColor(style.primaryInk)
-                Text(".")
-                    .font(.system(size: 18, weight: .black))
-                    .foregroundColor(style.accentColor)
-            }
+            Text("Multigravity")
+                .font(.system(size: 16.5, weight: .heavy))
+                .tracking(-0.3)
+                .foregroundColor(style.primaryInk)
 
             Spacer(minLength: 8)
 
@@ -465,15 +440,6 @@ public struct TokenPosterCardView: View {
             )
         }
         .environment(\.layoutDirection, .leftToRight)
-    }
-
-    private var taglineRow: some View {
-        Text(style.tagline)
-            .font(.system(size: 13.5, weight: .medium))
-            .tracking(0.3)
-            .foregroundColor(style.mutedInk)
-            .lineLimit(1)
-            .minimumScaleFactor(0.72)
     }
 
     private var heroNumberRow: some View {
@@ -559,9 +525,9 @@ public struct TokenPosterCardView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.68)
             Spacer(minLength: 4)
-            Text(style.codeLabel)
+            Text("MGY")
                 .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                .foregroundColor(style.footerCodeColor)
+                .foregroundColor(style.footerBrandColor)
                 .lineLimit(1)
         }
         .environment(\.layoutDirection, .leftToRight)

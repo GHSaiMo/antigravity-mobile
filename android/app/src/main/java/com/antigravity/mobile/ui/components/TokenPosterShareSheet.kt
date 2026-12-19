@@ -83,64 +83,56 @@ private val TOKEN_POSTER_DESIGN_HEIGHT = 475.dp
 enum class TokenPosterStyle(
     val id: String,
     val titleKey: String,
-    val taglineKey: String,
     val badgePrefix: String,
-    val codeLabel: String,
     @param:DrawableRes val heroResId: Int,
     val isLightTheme: Boolean,
     val isFullBleedBottomHero: Boolean,
     val bgColor: Color,
     val brandMarkColor: Color,
     val accentColor: Color,
-    val footerCodeColor: Color,
+    val footerBrandColor: Color,
     val pillBgColor: Color,
     val pillDotColor: Color
 ) {
     LUNAR_LEAP(
         id = "lunar_leap",
         titleKey = "月面跃迁",
-        taglineKey = "与 MGY 冲破重力极限",
         badgePrefix = "LUNAR",
-        codeLabel = "MGY-01",
         heroResId = R.drawable.poster_lunar_leap,
         isLightTheme = false,
         isFullBleedBottomHero = false,
         bgColor = Color(0xFF0C1019),
         brandMarkColor = Color(0xFF00D8F5),
         accentColor = Color(0xFFF6DF18),
-        footerCodeColor = Color(0xFFF6DF18),
+        footerBrandColor = Color(0xFFF6DF18),
         pillBgColor = Color(0xFF1D5CE0),
         pillDotColor = Color(0xFFF6DF18)
     ),
     LUNAR_SUNLIGHT(
         id = "lunar_sunlight",
         titleKey = "月面晴光",
-        taglineKey = "与 MGY 沐浴月面晴光",
         badgePrefix = "MOONLIGHT",
-        codeLabel = "MGY-02",
         heroResId = R.drawable.poster_lunar_sunlight,
         isLightTheme = true,
         isFullBleedBottomHero = true,
         bgColor = Color(0xFFF7F3E7),
         brandMarkColor = Color(0xFF141926),
         accentColor = Color(0xFFE05A1E),
-        footerCodeColor = Color(0xFFDC2626),
+        footerBrandColor = Color(0xFFDC2626),
         pillBgColor = Color(0xFF141926),
         pillDotColor = Color(0xFF22D3EE)
     ),
     EARTHRISE(
         id = "earthrise",
         titleKey = "仰望地球",
-        taglineKey = "与 MGY 并肩仰望地球",
         badgePrefix = "EARTHRISE",
-        codeLabel = "MGY-03",
         heroResId = R.drawable.poster_lunar_earthrise,
         isLightTheme = false,
         isFullBleedBottomHero = false,
         bgColor = Color(0xFF0C131F),
         brandMarkColor = Color(0xFF38BDF8),
         accentColor = Color(0xFF38BDF8),
-        footerCodeColor = Color(0xFF38BDF8),
+        footerBrandColor = Color(0xFF38BDF8),
         pillBgColor = Color(0xFF1D5CE0),
         pillDotColor = Color(0xFFF6DF18)
     );
@@ -374,7 +366,7 @@ internal fun TokenPosterCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 22.dp, end = 22.dp, top = 20.dp),
+                            .padding(start = 22.dp, end = 22.dp, top = 22.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -384,27 +376,16 @@ internal fun TokenPosterCard(
                             modifier = Modifier.size(width = 21.dp, height = 14.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = "Multigravity",
-                                color = style.primaryInk,
-                                fontSize = 16.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = (-0.3).sp,
-                                fontFamily = FontFamily.Default,
-                                style = noPad,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = ".",
-                                color = style.accentColor,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = FontFamily.Default,
-                                style = noPad,
-                                maxLines = 1
-                            )
-                        }
+                        Text(
+                            text = "Multigravity",
+                            color = style.primaryInk,
+                            fontSize = 16.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.3).sp,
+                            fontFamily = FontFamily.Default,
+                            style = noPad,
+                            maxLines = 1
+                        )
                         Spacer(Modifier.weight(1f))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -435,28 +416,12 @@ internal fun TokenPosterCard(
                     }
                 }
 
-                // Tagline
-                Text(
-                    text = style.taglineKey.loc,
-                    color = style.mutedInk,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.3.sp,
-                    fontFamily = FontFamily.Default,
-                    style = noPad,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .padding(top = 12.dp, start = 22.dp, end = 22.dp)
-                )
-
                 // Hero Token Number (always LTR so number + unit stay crisp)
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Row(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(top = 4.dp, start = 22.dp, end = 22.dp)
+                        modifier = Modifier.padding(top = 16.dp, start = 22.dp, end = 22.dp)
                     ) {
                         val heroFontSize = when {
                             snapshot.heroNumber.length >= 8 -> 36.sp
@@ -491,7 +456,7 @@ internal fun TokenPosterCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 22.dp, end = 22.dp, top = 11.dp)
+                        .padding(start = 22.dp, end = 22.dp, top = 14.dp)
                         .height(1.dp)
                         .background(style.dividerColor)
                 )
@@ -500,7 +465,7 @@ internal fun TokenPosterCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     PosterStatCell(
@@ -544,7 +509,7 @@ internal fun TokenPosterCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                         modifier = Modifier
-                            .padding(top = 11.dp, start = 20.dp, end = 20.dp)
+                            .padding(top = 13.dp, start = 20.dp, end = 20.dp)
                             .shadow(
                                 elevation = if (style.isLightTheme) 5.dp else 8.dp,
                                 shape = CircleShape,
@@ -587,14 +552,14 @@ internal fun TokenPosterCard(
                             painter = painterResource(id = style.heroResId),
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.sizeIn(maxWidth = 270.dp, maxHeight = 204.dp)
+                            modifier = Modifier.sizeIn(maxWidth = 274.dp, maxHeight = 212.dp)
                         )
                     }
                 } else {
                     Spacer(Modifier.weight(1f))
                 }
 
-                // Footer Metadata Row (always LTR)
+                // Footer Metadata Row (always LTR, with MGY mark on the right)
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Row(
                         modifier = Modifier
@@ -615,8 +580,8 @@ internal fun TokenPosterCard(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = style.codeLabel,
-                            color = style.footerCodeColor,
+                            text = "MGY",
+                            color = style.footerBrandColor,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             fontFamily = FontFamily.Monospace,
