@@ -987,9 +987,47 @@ func (p *Proxy) IsTranslationAvailable() bool {
 	return active
 }
 
+// isTranslationOnlyModelID reports whether modelID belongs to a dedicated machine-translation
+// model family (e.g. Tencent HY-MT, OPUS-MT, NLLB, M2M100, TranslateGemma) that cannot follow
+// general instruction prompts like next-prompt prediction.
+func isTranslationOnlyModelID(modelID string) bool {
+	m := strings.ToLower(strings.TrimSpace(modelID))
+	if m == "" {
+		return false
+	}
+	if idx := strings.LastIndexByte(m, '/'); idx >= 0 && idx+1 < len(m) {
+		m = m[idx+1:]
+	}
+	return strings.HasPrefix(m, "hy-mt") ||
+		strings.HasPrefix(m, "hunyuan-mt") ||
+		strings.HasPrefix(m, "opus-mt") ||
+		strings.HasPrefix(m, "nllb-") ||
+		strings.HasPrefix(m, "m2m100") ||
+		strings.HasPrefix(m, "translategemma")
+}
+
+// isNextPromptEngineTranslationOnly reports whether the primary AI Assist engine configured for
+// Next-Prompt prediction is a dedicated machine-translation endpoint/model.
+func (p *Proxy) isNextPromptEngineTranslationOnly() bool {
+	if p == nil {
+		return false
+	}
+	mode, _, _, modelID, _, active := p.activeCustomNextPromptConfig()
+	if !active || mode == "" || mode == AIAssistEngineBuiltin {
+		return false
+	}
+	if isMachineMode(mode) {
+		return true
+	}
+	return isTranslationOnlyModelID(modelID)
+}
+
 // IsNextPromptAvailable reports whether Next-Prompt suggestions can execute model calls (uses primary AI Assist engine).
 func (p *Proxy) IsNextPromptAvailable() bool {
-	return p.IsAIAssistAvailable()
+	if !p.IsAIAssistAvailable() {
+		return false
+	}
+	return !p.isNextPromptEngineTranslationOnly()
 }
 
 // TestAIAssistConnection sends a minimal verification prompt through the currently selected engine.
