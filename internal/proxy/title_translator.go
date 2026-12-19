@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -543,12 +544,82 @@ func looksLikeEnglishPhrase(s string) bool {
 	return false
 }
 
+var (
+	reLeakedXBTPlaceholder = regexp.MustCompile(`(?i)@\s*@\s*XBT\s*\d+\s*@`)
+	reValidMGYPlaceholder  = regexp.MustCompile(`\[\[MGY_\d+\]\]`)
+	reExtraBracketMGYToken = regexp.MustCompile(`(?i)(?:\[{3}\s*MG|MG(?:Y_?\d*)?\s*\]{3})`)
+	reCorruptedMGYToken    = regexp.MustCompile(`(?i)\[\s*\[\s*\[?\s*MG(?:Y_?\d*)?\s*\]`)
+)
+
+// looksLikeCorruptedOrLeakedTranslation rejects model outputs that accidentally translated
+// or echoed translation instructions (e.g. when a dedicated MT/NMT backend receives a chat
+// prompt) or leaked broken placeholder tokens such as "@ @ XBT0@@" or "[[[MG]]".
+func looksLikeCorruptedOrLeakedTranslation(source, translated string) bool {
+	trLower := strings.ToLower(strings.TrimSpace(translated))
+	if trLower == "" {
+		return true
+	}
+	srcLower := strings.ToLower(strings.TrimSpace(source))
+
+	if !strings.Contains(srcLower, "xbt") && reLeakedXBTPlaceholder.MatchString(translated) {
+		return true
+	}
+
+	if !reExtraBracketMGYToken.MatchString(source) && reExtraBracketMGYToken.MatchString(translated) {
+		return true
+	}
+	if !reValidMGYPlaceholder.MatchString(source) && reValidMGYPlaceholder.MatchString(translated) {
+		return true
+	}
+	strippedTr := reValidMGYPlaceholder.ReplaceAllString(translated, " ")
+	strippedSrc := reValidMGYPlaceholder.ReplaceAllString(source, " ")
+	if !reCorruptedMGYToken.MatchString(strippedSrc) && reCorruptedMGYToken.MatchString(strippedTr) {
+		return true
+	}
+
+	for _, marker := range []string{
+		"将 json 数组中的每个",
+		"将json数组中的每个",
+		"将以下技术文本翻译",
+		"将以下文本翻译为",
+		"将以下部分翻译成",
+		"将以下片段翻译成",
+		"保留代码标识符",
+		"保持代码标识符",
+		"保留任何占位符",
+		"占位符令牌",
+		"你是一个精确的 ui 翻译",
+		"你是一个精准的 ui 翻译",
+		"无需额外解释",
+		"不要额外解释",
+		"只输出译文",
+		"translate each item in the json array",
+		"translate each technical reasoning",
+		"translate the following technical text",
+		"translate the following segment",
+		"preserve code identifiers",
+		"preserve any placeholder tokens",
+		"placeholder token",
+		"output only a valid json",
+		"you are a precise ui translator",
+		"no extra explanation",
+	} {
+		if strings.Contains(trLower, marker) && !strings.Contains(srcLower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // isTranslationAcceptable verifies that a model translation actually produced text in targetLang
 // rather than echoing or truncating the untranslated source text.
 func isTranslationAcceptable(source, translated, targetLang string) bool {
 	src := strings.TrimSpace(source)
 	tr := strings.TrimSpace(translated)
 	if tr == "" {
+		return false
+	}
+	if looksLikeCorruptedOrLeakedTranslation(src, tr) {
 		return false
 	}
 	if isTruncatedEcho(src, tr) {
