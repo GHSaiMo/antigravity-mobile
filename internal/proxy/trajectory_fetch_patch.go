@@ -828,10 +828,12 @@ func (p *Proxy) ParseTrajectoryDetailsCached(rawResp *upstreamTrajectoryResp) Tr
 				cached.touch(time.Now())
 				cp := *cached.parsed
 				defaultTrajCache.trajCacheMu.RUnlock()
-				cp.ProceedDismissed = cp.CanProceed && IsProceedDismissed(cp.CascadeID, cp.TotalSteps)
-				cp.ErrorDismissed = cp.HasError && IsErrorDismissed(cp.CascadeID, cp.TotalSteps)
-				cp.InteractionDismissed = cp.PendingInteraction != nil && IsInteractionDismissed(cp.CascadeID, cp.TotalSteps)
+				procDim, errDim, interDim, attRev := SnapshotAttentionDismiss(cp.CascadeID, cp.TotalSteps)
+				cp.ProceedDismissed = cp.CanProceed && procDim
+				cp.ErrorDismissed = cp.HasError && errDim
+				cp.InteractionDismissed = cp.PendingInteraction != nil && interDim
 				cp.AttentionDismissed = cp.ProceedDismissed || cp.ErrorDismissed || cp.InteractionDismissed
+				cp.AttentionRev = attRev
 				return cp
 			}
 			stepHashes = cached.stepHashes

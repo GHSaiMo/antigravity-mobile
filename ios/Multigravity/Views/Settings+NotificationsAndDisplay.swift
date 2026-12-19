@@ -896,6 +896,11 @@ struct HomeListSettingsView: View {
                     subtitle: "在首页会话卡片上显示当前所属分支（如 main）",
                     isOn: $settings.showConversationBranchBadge
                 )
+                settingsDisplayToggle(
+                    title: "项目聚合",
+                    subtitle: "开启后轻点卡片左下角项目图标可一键聚合筛选该项目的所有会话；关闭可避免打开对话时误触",
+                    isOn: $settings.cardIconWorkspaceFilterEnabled
+                )
             }
         }
         .navigationTitle("首页界面")

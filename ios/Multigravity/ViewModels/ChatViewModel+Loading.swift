@@ -583,15 +583,33 @@ extension ChatViewModel {
                 }
             }
             
+            let staleAttentionFrame = self.shouldIgnoreStaleAttentionFrame(
+                incomingRev: result.attentionRev,
+                incomingSteps: result.totalSteps
+            )
+            if result.errorDismissed || !staleAttentionFrame {
+                if self.errorDismissed != result.errorDismissed {
+                    self.errorDismissed = result.errorDismissed
+                }
+            }
+            if result.interactionDismissed || !staleAttentionFrame || result.pendingInteraction == nil {
+                if self.interactionDismissed != result.interactionDismissed {
+                    self.interactionDismissed = result.interactionDismissed
+                }
+            }
+
             if !self.isRunning && !self.isAwaitingResponse {
-                self.proceedDismissed = result.proceedDismissed || activityManager.isProceedDismissed(cascadeId: cascadeId, stepCount: result.totalSteps)
-                self.updateProceedState(canProceed: result.canProceed, artifactUri: result.proceedArtifactUri)
+                let incomingProceedDismissed = result.proceedDismissed || activityManager.isProceedDismissed(cascadeId: cascadeId, stepCount: result.totalSteps)
+                if incomingProceedDismissed || !staleAttentionFrame {
+                    self.proceedDismissed = incomingProceedDismissed
+                }
+                self.updateProceedState(canProceed: result.canProceed && !self.proceedDismissed, artifactUri: result.proceedArtifactUri)
             } else {
                 self.proceedDismissed = false
                 self.updateProceedState(canProceed: false, artifactUri: nil)
             }
             
-            if self.isRunning {
+            if self.isRunning && !self.interactionDismissed {
                 self.pendingInteraction = result.pendingInteraction
             } else {
                 self.pendingInteraction = nil

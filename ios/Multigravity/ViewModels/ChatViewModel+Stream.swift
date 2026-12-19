@@ -216,12 +216,10 @@ extension ChatViewModel {
         // Live WS frame arrived: clear any stale cache / sync banner immediately and briefly show green "已同步".
         let wasSyncPillVisible = self.isSyncingLive || self.isShowingCachedMessages || self.syncFailureWhileCached || self.isRetryingSync
         self.markLiveSyncCompleted(wasVisible: wasSyncPillVisible)
-        let incomingAttentionRev = payload.attentionRev ?? 0
-        if incomingAttentionRev > self.ackedAttentionRev {
-            self.ackedAttentionRev = incomingAttentionRev
-        }
-        let staleAttentionFrame = self.attentionDismissInFlight > 0
-            || (self.ackedAttentionRev > 0 && incomingAttentionRev < self.ackedAttentionRev)
+        let staleAttentionFrame = self.shouldIgnoreStaleAttentionFrame(
+            incomingRev: payload.attentionRev ?? 0,
+            incomingSteps: payload.totalSteps ?? self.stepCount
+        )
         let incomingErrorDismissed = payload.errorDismissed ?? false
         if incomingErrorDismissed || !staleAttentionFrame {
             if self.errorDismissed != incomingErrorDismissed {
@@ -667,8 +665,11 @@ extension ChatViewModel {
         
         if let cp = payload.canProceed {
             if !self.isRunning && !self.isAwaitingResponse {
-                self.proceedDismissed = (payload.proceedDismissed ?? false) || activityManager.isProceedDismissed(cascadeId: cascadeId, stepCount: self.stepCount)
-                self.updateProceedState(canProceed: cp, artifactUri: payload.proceedArtifactUri)
+                let incomingProceedDismissed = (payload.proceedDismissed ?? false) || activityManager.isProceedDismissed(cascadeId: cascadeId, stepCount: self.stepCount)
+                if incomingProceedDismissed || !staleAttentionFrame {
+                    self.proceedDismissed = incomingProceedDismissed
+                }
+                self.updateProceedState(canProceed: cp && !self.proceedDismissed, artifactUri: payload.proceedArtifactUri)
             } else {
                 self.proceedDismissed = false
                 self.updateProceedState(canProceed: false, artifactUri: nil)
@@ -688,7 +689,7 @@ extension ChatViewModel {
                     if statusString != "CASCADE_RUN_STATUS_RUNNING" {
                         if self.isRunning { self.isRunning = false }
                         if let cp = payload.canProceed {
-                            self.updateProceedState(canProceed: cp, artifactUri: payload.proceedArtifactUri)
+                            self.updateProceedState(canProceed: cp && !self.proceedDismissed, artifactUri: payload.proceedArtifactUri)
                         }
                     }
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()

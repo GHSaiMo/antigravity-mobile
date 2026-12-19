@@ -3,6 +3,7 @@ import SwiftUI
 public struct TipsAndGesturesGuideView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @State private var settings = AppSettings.shared
 
     public init() {}
 
@@ -78,6 +79,17 @@ public struct TipsAndGesturesGuideView: View {
                     title: String(localized: "长按拖动排序与左缘工作区抽屉"),
                     description: String(localized: "按住会话卡片或工作区标题触发原生震动后即可上下拖动排序（即使已弹出快捷菜单也可直接拖走）；从首页左侧边缘向右滑拉出工作区抽屉，非边缘右滑卡片则触发置顶。")
                 )
+                if settings.cardIconWorkspaceFilterEnabled {
+                    TipRow(
+                        icon: "folder.badge.gearshape",
+                        badgeColor: badgeColor(
+                            light: .teal,
+                            dark: Color(red: 0.34, green: 0.56, blue: 0.56)
+                        ),
+                        title: String(localized: "点击左下角项目图标"),
+                        description: String(localized: "精准轻按卡片左下角的文件夹或气泡图标，一键聚合筛选该项目的所有会话；在聚合模式下，下拉菜单可切换会话排序，点击「新建对话」即可直接在该项目里新建对话。")
+                    )
+                }
                 TipRow(
                     icon: "archivebox.fill",
                     badgeColor: badgeColor(
@@ -125,7 +137,7 @@ public struct TipsAndGesturesGuideView: View {
                         dark: Color(red: 0.42, green: 0.44, blue: 0.72) // 深色模式保持灰调靛蓝
                     ),
                     title: String(localized: "提示词建议胶囊"),
-                    description: String(localized: "短按建议胶囊可将其填入输入框方便修改；长按 1.2 秒待进度条走满后直接发送，提前松手即可取消防误触。")
+                    description: String(localized: "默认短按填入输入框方便修改、长按 1.2 秒待进度条走满后直接发送（提前松手取消防误触）；也可在「设置 → 智能辅助」开启轻点直接发送。")
                 )
                 TipRow(
                     icon: "hand.tap.fill",

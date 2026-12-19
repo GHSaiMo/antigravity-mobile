@@ -470,26 +470,13 @@ extension APIClient {
         restore: Bool = false,
         baseURL: URL
     ) async -> Bool {
-        let endpoint = baseURL.appendingPathComponent("gateway/cascade/attention/dismiss")
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 8
-        var payload: [String: Any] = [
-            "cascadeId": cascadeId,
-            "kind": kind,
-            "restore": restore
-        ]
-        if let steps = totalSteps, steps > 0 {
-            payload["totalSteps"] = steps
-        }
-        request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        guard let (data, resp) = try? await transport.send(request: request),
-              let http = resp as? HTTPURLResponse,
-              (200...299).contains(http.statusCode) else {
-            return false
-        }
-        return !data.isEmpty || (200...299).contains(http.statusCode)
+        await dismissAttentionWithRev(
+            cascadeId: cascadeId,
+            kind: kind,
+            totalSteps: totalSteps,
+            restore: restore,
+            baseURL: baseURL
+        ) != nil
     }
 
     public func dismissAttentionWithRev(

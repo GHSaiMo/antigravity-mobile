@@ -65,21 +65,92 @@ func nextAttentionRevLocked(cascadeID string) int64 {
 	return nowMs
 }
 
+// bumpAttentionRevision advances the monotonic attention revision for cascadeID.
+// Must NOT be called while holding dismissedAttentionMu or dismissedProceedMu.
+func bumpAttentionRevision(cascadeID string) int64 {
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" {
+		return 0
+	}
+	dismissedAttentionMu.Lock()
+	ensureDismissedAttentionLoadedLocked()
+	rev := nextAttentionRevLocked(cascadeID)
+	dismissedAttentionMu.Unlock()
+	return rev
+}
+
 // AttentionRevision returns the monotonic causal revision of attention dismissal mutations for cascadeID.
 func AttentionRevision(cascadeID string) int64 {
 	cascadeID = strings.TrimSpace(cascadeID)
 	if cascadeID == "" {
 		return 0
 	}
+	path := getDismissedAttentionFilePath()
 	dismissedAttentionMu.RLock()
+	if dismissedAttentionLoaded && dismissedAttentionFilePath == path {
+		rev := dismissedAttentionRevs[cascadeID]
+		if rev == 0 {
+			if entry, ok := dismissedAttentionEntries[cascadeID]; ok {
+				rev = entry.UpdatedAtMs
+			}
+		}
+		dismissedAttentionMu.RUnlock()
+		return rev
+	}
+	dismissedAttentionMu.RUnlock()
+
+	dismissedAttentionMu.Lock()
+	ensureDismissedAttentionLoadedLocked()
 	rev := dismissedAttentionRevs[cascadeID]
 	if rev == 0 {
 		if entry, ok := dismissedAttentionEntries[cascadeID]; ok {
 			rev = entry.UpdatedAtMs
 		}
 	}
-	dismissedAttentionMu.RUnlock()
+	dismissedAttentionMu.Unlock()
 	return rev
+}
+
+// SnapshotAttentionDismiss atomically captures the attention dismissal watermarks and their
+// causal attentionRev for cascadeID at currentTotalSteps. Because proceed mutations write
+// dismissedProceedSteps BEFORE bumping attentionRev, reading (entry, rev) under
+// dismissedAttentionMu first and then reading IsProceedDismissed guarantees that any frame
+// carrying a newer attentionRev will never pair it with stale pre-mutation dismissal flags.
+func SnapshotAttentionDismiss(cascadeID string, currentTotalSteps int) (proceedDismissed, errorDismissed, interactionDismissed bool, attentionRev int64) {
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" {
+		return false, false, false, 0
+	}
+	path := getDismissedAttentionFilePath()
+	var entry AttentionDismissEntry
+	var ok bool
+
+	dismissedAttentionMu.RLock()
+	if dismissedAttentionLoaded && dismissedAttentionFilePath == path {
+		entry, ok = dismissedAttentionEntries[cascadeID]
+		attentionRev = dismissedAttentionRevs[cascadeID]
+		if attentionRev == 0 && ok {
+			attentionRev = entry.UpdatedAtMs
+		}
+		dismissedAttentionMu.RUnlock()
+	} else {
+		dismissedAttentionMu.RUnlock()
+		dismissedAttentionMu.Lock()
+		ensureDismissedAttentionLoadedLocked()
+		entry, ok = dismissedAttentionEntries[cascadeID]
+		attentionRev = dismissedAttentionRevs[cascadeID]
+		if attentionRev == 0 && ok {
+			attentionRev = entry.UpdatedAtMs
+		}
+		dismissedAttentionMu.Unlock()
+	}
+
+	if ok {
+		errorDismissed = stepWatermarkActive(entry.ErrorAtStep, currentTotalSteps)
+		interactionDismissed = stepWatermarkActive(entry.InteractionAtStep, currentTotalSteps)
+	}
+	proceedDismissed = IsProceedDismissed(cascadeID, currentTotalSteps)
+	return proceedDismissed, errorDismissed, interactionDismissed, attentionRev
 }
 
 func getDismissedProceedFilePath() string {
@@ -97,6 +168,7 @@ func ensureDismissedAttentionLoadedLocked() {
 	}
 	dismissedAttentionFilePath = path
 	dismissedAttentionEntries = make(map[string]AttentionDismissEntry)
+	dismissedAttentionRevs = make(map[string]int64)
 	dismissedAttentionLoaded = true
 
 	data, err := os.ReadFile(path)
@@ -374,13 +446,16 @@ func MarkProceedDismissed(cascadeID string, stepCount int) {
 		stepCount = 0
 	}
 	dismissedProceedMu.Lock()
-	defer dismissedProceedMu.Unlock()
 	ensureDismissedProceedLoadedLocked()
 	if cur, ok := dismissedProceedSteps[cascadeID]; ok && cur == stepCount {
+		dismissedProceedMu.Unlock()
+		bumpAttentionRevision(cascadeID)
 		return
 	}
 	dismissedProceedSteps[cascadeID] = stepCount
 	saveDismissedProceedLocked()
+	dismissedProceedMu.Unlock()
+	bumpAttentionRevision(cascadeID)
 }
 
 // ClearProceedDismissed removes any persisted proceed dismissal for cascadeID.
@@ -390,13 +465,15 @@ func ClearProceedDismissed(cascadeID string) {
 		return
 	}
 	dismissedProceedMu.Lock()
-	defer dismissedProceedMu.Unlock()
 	ensureDismissedProceedLoadedLocked()
 	if _, ok := dismissedProceedSteps[cascadeID]; !ok {
+		dismissedProceedMu.Unlock()
 		return
 	}
 	delete(dismissedProceedSteps, cascadeID)
 	saveDismissedProceedLocked()
+	dismissedProceedMu.Unlock()
+	bumpAttentionRevision(cascadeID)
 }
 
 // IsProceedDismissed reports whether the plan-proceed reminder at currentTotalSteps
@@ -547,6 +624,7 @@ func (p *Proxy) HandleDismissProceed(w http.ResponseWriter, r *http.Request) {
 		"ok":              true,
 		"cascadeId":       cascadeID,
 		"dismissedAtStep": stepCount,
+		"attentionRev":    AttentionRevision(cascadeID),
 	})
 }
 
@@ -586,7 +664,11 @@ func (p *Proxy) HandleDismissAttention(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Restore {
+		prevRev := AttentionRevision(cascadeID)
 		ClearAttentionDismissed(cascadeID, kind)
+		if AttentionRevision(cascadeID) == prevRev {
+			bumpAttentionRevision(cascadeID)
+		}
 	} else {
 		MarkAttentionDismissed(cascadeID, kind, stepCount)
 	}

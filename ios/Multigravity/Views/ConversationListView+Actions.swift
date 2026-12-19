@@ -377,6 +377,20 @@ extension ConversationListView {
     }
 
 
+    func toggleWorkspaceFilter(for item: ConversationItem) {
+        DiscoveryTooltipStore.shared.markWorkspaceFilterUsed()
+        dismissHomeDiscoveryTooltips()
+        let target: ConversationListViewModel.WorkspaceFilter = item.isPureChat ? .chat : .workspace(item.workspaceName)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            if viewModel.selectedWorkspaceFilter == target {
+                viewModel.selectedWorkspaceFilter = nil
+            } else {
+                viewModel.selectedWorkspaceFilter = target
+            }
+        }
+    }
+
     func selectConversationSortOrder(_ order: AppSettings.ConversationSortOrder) {
         dismissHomeDiscoveryTooltips()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -397,6 +411,7 @@ extension ConversationListView {
     func scheduleHomeDiscoveryTooltipIfNeeded() {
         guard settings.isPaired,
               !settings.isDemoMode,
+              settings.cardIconWorkspaceFilterEnabled,
               navigationPath.isEmpty,
               viewModel.selectedWorkspaceFilter == nil,
               viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

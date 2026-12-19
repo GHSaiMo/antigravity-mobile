@@ -565,7 +565,7 @@ extension ChatView {
             return .handled
         }
         if url.scheme?.lowercased() == "conversation" {
-            guard let targetId = MarkdownContentView.conversationId(from: url) else { return .discarded }
+            guard let targetId = MarkdownContentView.conversationId(from: url) else { return .handled }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             NotificationCenter.default.post(name: .openConversationById, object: targetId)
             return .handled

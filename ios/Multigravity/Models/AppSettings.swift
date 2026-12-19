@@ -307,6 +307,7 @@ public final class AppSettings {
     private let sortProjectFoldersByRecentActivityKey = "antigravity.sort_project_folders_by_recent_activity"
     private let showHomeStatusFilterBarKey = "antigravity.show_home_status_filter_bar"
     private let showConversationBranchBadgeKey = "antigravity.show_conversation_branch_badge"
+    private let cardIconWorkspaceFilterEnabledKey = "antigravity.card_icon_workspace_filter_enabled"
     private let showActiveHostAsHomeTitleKey = "antigravity.show_active_host_as_home_title"
     private let taskAssistModeKey = "antigravity.task_assist_mode"
     private let useFloatingOverviewHubKey = "antigravity.use_floating_overview_hub"
@@ -382,6 +383,13 @@ public final class AppSettings {
     public var showConversationBranchBadge: Bool {
         didSet {
             UserDefaults.standard.set(showConversationBranchBadge, forKey: showConversationBranchBadgeKey)
+        }
+    }
+
+    /// 首页会话卡片左下角项目图标点击聚合筛选（本机偏好，默认开启；关闭后图标仅作展示，避免打开会话时误触）
+    public var cardIconWorkspaceFilterEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(cardIconWorkspaceFilterEnabled, forKey: cardIconWorkspaceFilterEnabledKey)
         }
     }
 
@@ -759,7 +767,7 @@ public final class AppSettings {
         }
     }
 
-    /// 建议提示词胶囊是否支持轻点直接发送上屏（默认开启；关闭时轻点填框、长按 1.2 秒发送）
+    /// 建议提示词胶囊是否支持轻点直接发送上屏（默认关闭；开启后轻点直接发送，关闭时轻点填框、长按 1.2 秒发送）
     public var suggestedReplyTapToSend: Bool {
         didSet {
             UserDefaults.standard.set(suggestedReplyTapToSend, forKey: suggestedReplyTapToSendKey)
@@ -2154,11 +2162,7 @@ public final class AppSettings {
         self.activeModel = savedModel
         
         self.enableVoiceMode = UserDefaults.standard.bool(forKey: enableVoiceModeKey)
-        if UserDefaults.standard.object(forKey: suggestedReplyTapToSendKey) == nil {
-            self.suggestedReplyTapToSend = true
-        } else {
-            self.suggestedReplyTapToSend = UserDefaults.standard.bool(forKey: suggestedReplyTapToSendKey)
-        }
+        self.suggestedReplyTapToSend = UserDefaults.standard.bool(forKey: suggestedReplyTapToSendKey)
         self.hasShownVoiceTroubleshootBubble = UserDefaults.standard.bool(forKey: voiceTroubleshootBubbleShownKey)
         if UserDefaults.standard.object(forKey: weeklyPaceCursorKey) == nil {
             self.weeklyPaceCursorEnabled = true
@@ -2252,6 +2256,11 @@ public final class AppSettings {
         self.sortProjectFoldersByRecentActivity = defaults.bool(forKey: sortProjectFoldersByRecentActivityKey)
         self.showHomeStatusFilterBar = defaults.bool(forKey: showHomeStatusFilterBarKey)
         self.showConversationBranchBadge = defaults.bool(forKey: showConversationBranchBadgeKey)
+        if defaults.object(forKey: cardIconWorkspaceFilterEnabledKey) == nil {
+            self.cardIconWorkspaceFilterEnabled = true
+        } else {
+            self.cardIconWorkspaceFilterEnabled = defaults.bool(forKey: cardIconWorkspaceFilterEnabledKey)
+        }
         self.showActiveHostAsHomeTitle = defaults.bool(forKey: showActiveHostAsHomeTitleKey)
         var resolvedOverviewHub: Bool
         if defaults.object(forKey: useFloatingOverviewHubKey) != nil {

@@ -1278,8 +1278,12 @@ extension MarkdownContentView {
 
     private static func scanAngleURL(in chars: [Character], from start: Int) -> Int? {
         guard start < chars.count, chars[start] == "<" else { return nil }
-        let rest = String(chars[(start + 1)..<min(chars.count, start + 10)]).lowercased()
-        guard rest.hasPrefix("https://") || rest.hasPrefix("http://") || rest.hasPrefix("file://") else {
+        let rest = String(chars[(start + 1)..<min(chars.count, start + 16)]).lowercased()
+        guard rest.hasPrefix("conversation://")
+            || rest.hasPrefix("sidecar://")
+            || rest.hasPrefix("https://")
+            || rest.hasPrefix("http://")
+            || rest.hasPrefix("file://") else {
             return nil
         }
         var i = start + 1
@@ -1518,9 +1522,16 @@ extension MarkdownContentView {
     static func conversationId(from url: URL) -> String? {
         guard url.scheme?.lowercased() == "conversation" else { return nil }
 
-        let host = url.host ?? ""
-        let targetId = (host.isEmpty ? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) : host)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let host = (url.host ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetId: String
+        if !host.isEmpty {
+            guard url.path.isEmpty || url.path == "/" else { return nil }
+            targetId = host
+        } else {
+            targetId = url.path
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         guard !targetId.isEmpty, targetId.allSatisfy({
             $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_")
         }) else { return nil }

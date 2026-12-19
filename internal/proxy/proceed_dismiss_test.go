@@ -233,3 +233,152 @@ func TestHandleDismissAttentionErrorAndInteractionWithAutoRevive(t *testing.T) {
 		t.Fatalf("expected restore=true to clear all attention dismissals")
 	}
 }
+
+func TestAttentionRevisionMonotonicReloadAndDataDirIsolation(t *testing.T) {
+	testutil.TempHome(t)
+	cid := "55555555-5555-5555-5555-555555555555"
+
+	if got := AttentionRevision(cid); got != 0 {
+		t.Fatalf("expected initial AttentionRevision=0, got %d", got)
+	}
+
+	p := &Proxy{}
+	postJSON := func(path string, payload map[string]interface{}) map[string]interface{} {
+		t.Helper()
+		b, _ := json.Marshal(payload)
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, bytes.NewReader(b)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST %s returned %d: %s", path, rec.Code, rec.Body.String())
+		}
+		var out map[string]interface{}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode %s response: %v", path, err)
+		}
+		return out
+	}
+
+	// 1. Dismiss error returns positive attentionRev
+	resp1 := postJSON("/gateway/cascade/attention/dismiss", map[string]interface{}{
+		"cascadeId":  cid,
+		"kind":       "error",
+		"totalSteps": 10,
+	})
+	rev1 := int64(resp1["attentionRev"].(float64))
+	if rev1 <= 0 {
+		t.Fatalf("expected positive attentionRev on dismiss, got %d", rev1)
+	}
+
+	// 2. Idempotent re-dismiss strictly advances attentionRev
+	resp2 := postJSON("/gateway/cascade/attention/dismiss", map[string]interface{}{
+		"cascadeId":  cid,
+		"kind":       "error",
+		"totalSteps": 10,
+	})
+	rev2 := int64(resp2["attentionRev"].(float64))
+	if rev2 <= rev1 {
+		t.Fatalf("expected monotonic advance on re-dismiss: rev2=%d <= rev1=%d", rev2, rev1)
+	}
+
+	// 3. Cold-start reload: resetting in-memory maps still resolves persisted UpdatedAtMs via AttentionRevision directly
+	dismissedAttentionMu.Lock()
+	dismissedAttentionLoaded = false
+	dismissedAttentionEntries = nil
+	dismissedAttentionRevs = nil
+	dismissedAttentionMu.Unlock()
+
+	if reloaded := AttentionRevision(cid); reloaded <= 0 {
+		t.Fatalf("expected AttentionRevision to load persisted rev from disk after restart, got %d", reloaded)
+	}
+
+	// 4. Legacy /gateway/cascade/proceed/dismiss also advances and returns attentionRev
+	resp3 := postJSON("/gateway/cascade/proceed/dismiss", map[string]interface{}{
+		"cascadeId":  cid,
+		"totalSteps": 10,
+	})
+	rev3 := int64(resp3["attentionRev"].(float64))
+	if rev3 <= rev2 {
+		t.Fatalf("expected HandleDismissProceed to advance attentionRev: rev3=%d <= rev2=%d", rev3, rev2)
+	}
+
+	// 5. Restore (including idempotent no-op restore) strictly advances attentionRev
+	resp4 := postJSON("/gateway/cascade/attention/dismiss", map[string]interface{}{
+		"cascadeId": cid,
+		"kind":      "all",
+		"restore":   true,
+	})
+	rev4 := int64(resp4["attentionRev"].(float64))
+	if rev4 <= rev3 {
+		t.Fatalf("expected restore to advance attentionRev: rev4=%d <= rev3=%d", rev4, rev3)
+	}
+	resp5 := postJSON("/gateway/cascade/attention/dismiss", map[string]interface{}{
+		"cascadeId": cid,
+		"kind":      "all",
+		"restore":   true,
+	})
+	rev5 := int64(resp5["attentionRev"].(float64))
+	if rev5 <= rev4 {
+		t.Fatalf("expected idempotent restore to advance attentionRev: rev5=%d <= rev4=%d", rev5, rev4)
+	}
+
+	// 6. Switching dataDir resets in-memory revs so prior home state does not leak
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	if isolated := AttentionRevision(cid); isolated != 0 {
+		t.Fatalf("expected isolated dataDir to start at AttentionRevision=0, got %d", isolated)
+	}
+}
+
+func TestAttentionDismissSnapshotAtomicAndStreamFingerprint(t *testing.T) {
+	testutil.TempHome(t)
+	cid := "66666666-6666-6666-6666-666666666666"
+	defer ClearTrajectoryCache(cid)
+
+	var raw upstreamTrajectoryResp
+	if err := json.Unmarshal([]byte(`{
+		"status": "CASCADE_RUN_STATUS_ERROR",
+		"trajectory": {
+			"cascadeId": "66666666-6666-6666-6666-666666666666",
+			"steps": [
+				{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": {"userResponse": "check"}},
+				{"type": "CORTEX_STEP_TYPE_ERROR_MESSAGE", "status": "CORTEX_STEP_STATUS_ERROR", "errorMessage": {"error": {"userErrorMessage": "boom"}}}
+			]
+		}
+	}`), &raw); err != nil {
+		t.Fatalf("unmarshal test trajectory: %v", err)
+	}
+
+	p := &Proxy{}
+	// Snapshot taken BEFORE dismiss
+	beforeSnap := p.ParseTrajectoryDetailsCached(&raw)
+	if beforeSnap.ErrorDismissed {
+		t.Fatalf("expected ErrorDismissed=false before dismiss")
+	}
+	if beforeSnap.AttentionRev != 0 {
+		t.Fatalf("expected beforeSnap.AttentionRev=0, got %d", beforeSnap.AttentionRev)
+	}
+
+	// Concurrent dismiss mutates global attentionRev AFTER beforeSnap was produced
+	MarkAttentionDismissed(cid, "error", beforeSnap.TotalSteps)
+	liveRev := AttentionRevision(cid)
+	if liveRev <= 0 {
+		t.Fatalf("expected live AttentionRevision > 0, got %d", liveRev)
+	}
+
+	// The pre-mutation snapshot MUST retain its original rev (0), never stamped with liveRev
+	if beforeSnap.AttentionRev != 0 || beforeSnap.ErrorDismissed {
+		t.Fatalf("pre-mutation snapshot must stay frozen: ErrorDismissed=%v AttentionRev=%d", beforeSnap.ErrorDismissed, beforeSnap.AttentionRev)
+	}
+
+	// A fresh parse observes BOTH ErrorDismissed=true AND AttentionRev=liveRev atomically
+	afterSnap := p.ParseTrajectoryDetailsCached(&raw)
+	if !afterSnap.ErrorDismissed || afterSnap.AttentionRev != liveRev {
+		t.Fatalf("expected post-dismiss snapshot ErrorDismissed=true & AttentionRev=%d, got %v / %d", liveRev, afterSnap.ErrorDismissed, afterSnap.AttentionRev)
+	}
+
+	// StreamUpdatePayload.Fingerprint must differentiate differing AttentionRev
+	fpA := (&StreamUpdatePayload{Type: "update", CascadeID: cid, Status: "CASCADE_RUN_STATUS_ERROR", ErrorDismissed: true, AttentionRev: liveRev}).Fingerprint()
+	fpB := (&StreamUpdatePayload{Type: "update", CascadeID: cid, Status: "CASCADE_RUN_STATUS_ERROR", ErrorDismissed: true, AttentionRev: liveRev + 1}).Fingerprint()
+	if fpA == fpB {
+		t.Fatalf("expected StreamUpdatePayload.Fingerprint to change when AttentionRev advances")
+	}
+}

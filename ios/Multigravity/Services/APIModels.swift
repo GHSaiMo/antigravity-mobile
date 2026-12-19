@@ -280,6 +280,9 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
     public let cascadeConfigRaw: String?
     public let canProceed: Bool?
     public let proceedDismissed: Bool?
+    public let errorDismissed: Bool?
+    public let interactionDismissed: Bool?
+    public let attentionRev: Int64?
     public let proceedArtifactUri: String?
     public let pendingInteraction: PendingInteraction?
     public let queuedMessages: [QueuedMessageItem]?
@@ -584,6 +587,9 @@ public nonisolated struct FetchMessagesResult: Sendable {
     public let title: String?
     public let canProceed: Bool
     public let proceedDismissed: Bool
+    public let errorDismissed: Bool
+    public let interactionDismissed: Bool
+    public let attentionRev: Int64
     public let proceedArtifactUri: String?
     public let pendingInteraction: PendingInteraction?
     public let queuedMessages: [QueuedMessageItem]

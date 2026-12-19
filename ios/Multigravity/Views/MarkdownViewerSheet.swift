@@ -495,10 +495,17 @@ public struct MarkdownViewerSheet: View {
                 return .handled
             }
             if url.scheme?.lowercased() == "conversation" {
-                guard let targetId = MarkdownContentView.conversationId(from: url) else { return .discarded }
+                guard let targetId = MarkdownContentView.conversationId(from: url),
+                      AppSettings.shared.isPaired else { return .handled }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                onDismiss?()
-                NotificationCenter.default.post(name: .openConversationById, object: targetId)
+                if let onDismiss {
+                    onDismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                        NotificationCenter.default.post(name: .openConversationById, object: targetId)
+                    }
+                } else {
+                    NotificationCenter.default.post(name: .openConversationById, object: targetId)
+                }
                 return .handled
             }
             if MarkdownContentView.isExternalWebURL(url) {
