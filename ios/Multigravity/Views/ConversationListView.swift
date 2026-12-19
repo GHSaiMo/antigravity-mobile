@@ -67,6 +67,7 @@ public struct ConversationListView: View {
     @State var homeTipTask: Task<Void, Never>? = nil
 
     @State var gatewayPickerState = GatewaySlidePickerState()
+    @State var quickNewChatPickerState = QuickNewChatSlidePickerState()
     @State var gatewayStore = GatewayProfileStore.shared
     @State var gatewaySwitcher = GatewaySwitcher.shared
     @State var navTitleState = NavTitleCollapseState()
@@ -329,6 +330,11 @@ public struct ConversationListView: View {
                 }
             )
 
+            QuickNewChatSlidePickerOverlay(
+                state: quickNewChatPickerState,
+                onSelect: handleQuickNewChatPickerSelect
+            )
+
             if let bannerText = gatewaySwitcher.switchBannerText {
                 VStack {
                     HStack(spacing: 6) {
@@ -458,6 +464,7 @@ public struct ConversationListView: View {
                     rootGeometryCoalescer.enqueueGeometry(newGeometry) { pendingGeo, pendingOrigin in
                         if let pendingGeo, layoutGeometry != pendingGeo {
                             layoutGeometry = pendingGeo
+                            quickNewChatPickerState.containerSize = CGSize(width: pendingGeo.width, height: pendingGeo.height)
                         }
                         if let pendingOrigin,
                            !hasMeasuredHomeOverlayOrigin || abs(homeOverlayGlobalOrigin.y - pendingOrigin.y) > 0.5 || abs(homeOverlayGlobalOrigin.x - pendingOrigin.x) > 0.5 {
@@ -717,6 +724,35 @@ public struct ConversationListView: View {
                     }
                 )
             )
+            .overlay {
+                if settings.isPaired
+                    && settings.showFloatingQuickNewChatButton
+                    && (usesSplitLayout || navigationPath.isEmpty)
+                    && !isCompactSearchPresented
+                    && !isSplitSearchFocused
+                    && !workspaceDrawer.isPresented
+                    && !gatewayPickerState.isPresented {
+                    FloatingQuickNewChatButton(
+                        pickerState: quickNewChatPickerState,
+                        usesSplitLayout: usesSplitLayout,
+                        verticalRatio: $settings.floatingQuickNewChatVerticalRatio,
+                        onLeadingEdge: $settings.floatingQuickNewChatOnLeadingEdge,
+                        accessibilityTargetName: settings.quickNewChatTargetSummary(from: availableQuickNewChatProjects()),
+                        buildOptions: {
+                            if layoutGeometry.width > 0 && layoutGeometry.height > 0 {
+                                quickNewChatPickerState.containerSize = CGSize(
+                                    width: layoutGeometry.width,
+                                    height: layoutGeometry.height
+                                )
+                            }
+                            return buildQuickNewChatPickerOptions()
+                        },
+                        onTap: handleFloatingQuickNewChatTapped,
+                        onSelectOption: handleQuickNewChatPickerSelect
+                    )
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                }
+            }
     }
     
     /// Wide screens (iPad / unfolded iPhone Duo landscape): the conversation list column is the
@@ -784,7 +820,10 @@ public struct ConversationListView: View {
             },
             onRequestBack: shouldPopSharedPath ? {
                 popTopConversationSafely()
-            } : nil
+            } : nil,
+            onStartNewConversationInCurrentWorkspace: { activeProject in
+                startNewConversationInSameWorkspace(as: item, activeProject: activeProject)
+            }
         )
             .id(item.id)
             .environment(\.isSplitDetail, forceNonSplitDetail ? false : usesSplitLayout)

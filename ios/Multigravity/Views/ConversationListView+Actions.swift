@@ -143,6 +143,7 @@ extension ConversationListView {
             hadModal = true
         }
         if gatewayPickerState.isPresented { gatewayPickerState.dismiss() }
+        if quickNewChatPickerState.isPresented { quickNewChatPickerState.dismiss() }
         showGatewayRenameAlert = false
         showGatewayRemoveAlert = false
         showRenameAlert = false
@@ -506,11 +507,227 @@ extension ConversationListView {
         ) : nil)
 
         if let project = matched {
+            settings.recordLastUsedQuickNewWorkspace(project)
             let session = CacheManager.shared.createLocalDraftSession(project: project)
             openConversation(session.toConversationItem())
         } else {
             showNewConversation = true
         }
+    }
+
+    func availableQuickNewChatProjects() -> [ProjectItem] {
+        var result: [ProjectItem] = []
+        var seenKeys = Set<String>()
+
+        func appendIfUnique(_ project: ProjectItem) {
+            guard !project.isPureChat && !project.isCloud else { return }
+            let uriKey = project.uri.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let idKey = (project.rawId ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let nameKey = project.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let dedupKey = !uriKey.isEmpty ? "uri:\(uriKey)" : (!idKey.isEmpty ? "id:\(idKey)" : "name:\(nameKey)")
+            guard !dedupKey.isEmpty, seenKeys.insert(dedupKey).inserted else { return }
+            result.append(project)
+        }
+
+        for cached in ProjectCacheManager.shared.loadProjects() {
+            appendIfUnique(cached)
+        }
+
+        for item in viewModel.conversations {
+            if let draftProj = item.draftProject, !draftProj.isPureChat {
+                appendIfUnique(draftProj)
+                continue
+            }
+            guard !item.isPureChat else { continue }
+            let uri = item.workspaceURI?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let pid = item.projectID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let hasURI = !uri.isEmpty
+            let hasPID = !pid.isEmpty && pid != "outside-of-project"
+            guard hasURI || hasPID else { continue }
+            let synth = ProjectItem(
+                rawId: hasPID ? pid : nil,
+                name: item.workspaceName,
+                uri: uri,
+                path: hasURI ? (URL(string: uri)?.path(percentEncoded: false) ?? "") : "",
+                isWorkspace: hasURI,
+                isVirtual: !hasURI && hasPID
+            )
+            appendIfUnique(synth)
+        }
+        return result
+    }
+
+    func openQuickNewConversation(for project: ProjectItem, replaceStack: Bool = false) {
+        dismissHomeDiscoveryTooltips()
+        settings.recordLastUsedQuickNewWorkspace(project)
+        let session = CacheManager.shared.createLocalDraftSession(project: project)
+        let newItem = session.toConversationItem()
+        if replaceStack {
+            navigationPath = [newItem]
+        } else {
+            openConversation(newItem)
+        }
+    }
+
+    func handleFloatingQuickNewChatTapped() {
+        dismissHomeDiscoveryTooltips()
+        let projects = availableQuickNewChatProjects()
+        guard let target = settings.resolveQuickNewChatProject(from: projects) else {
+            showNewConversation = true
+            return
+        }
+        openQuickNewConversation(for: target)
+    }
+
+    func buildQuickNewChatPickerOptions() -> [QuickNewChatPickerOption] {
+        let projects = availableQuickNewChatProjects()
+        let resolvedDefault = settings.resolveQuickNewChatProject(from: projects)
+        let defaultWorkspaceID: String? = {
+            guard let resolvedDefault, !resolvedDefault.isPureChat else { return nil }
+            return resolvedDefault.id
+        }()
+
+        var orderedProjects: [ProjectItem] = []
+        var usedIDs = Set<String>()
+
+        func appendCandidate(_ project: ProjectItem) {
+            guard !project.isPureChat && !project.isCloud else { return }
+            guard usedIDs.insert(project.id).inserted else { return }
+            orderedProjects.append(project)
+        }
+
+        if let resolvedDefault, !resolvedDefault.isPureChat {
+            appendCandidate(resolvedDefault)
+        }
+
+        // 优先纳入首页工作区分组靠前（置顶/最近活跃）的项目，最多保留 5 个保持单手选单紧凑易滑。
+        let sections = viewModel.makeWorkspaceSections(from: viewModel.visibleConversations)
+        for section in sections where !section.isPureChat && section.supportsProjectActions {
+            let sectionURI = section.workspaceURI?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let sectionPID = section.projectID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if let matched = projects.first(where: { proj in
+                (!sectionPID.isEmpty && proj.rawId == sectionPID)
+                    || (!sectionURI.isEmpty && proj.uri == sectionURI)
+                    || proj.name == section.workspaceName
+                    || proj.displayName == section.workspaceName
+            }) {
+                appendCandidate(matched)
+            }
+            if orderedProjects.count >= 5 { break }
+        }
+
+        if orderedProjects.count < 5 {
+            for proj in projects {
+                appendCandidate(proj)
+                if orderedProjects.count >= 5 { break }
+            }
+        }
+
+        var options: [QuickNewChatPickerOption] = orderedProjects.enumerated().map { idx, proj in
+            let isDefault = (defaultWorkspaceID == proj.id)
+                && (settings.quickNewChatTargetMode == .workspace || settings.quickNewChatTargetMode == .lastUsed)
+            return QuickNewChatPickerOption(
+                id: "ws:\(proj.id)",
+                title: proj.displayName,
+                subtitle: isDefault ? String(localized: "默认") : nil,
+                iconName: "folder.fill",
+                accentColor: isDefault ? .indigo : (idx == 0 ? .blue : .teal),
+                isDefault: isDefault,
+                isGroupStart: false,
+                action: .project(proj)
+            )
+        }
+
+        let hasWorkspaceGroup = !options.isEmpty
+        options.append(
+            QuickNewChatPickerOption(
+                id: "action:pure-chat",
+                title: String(localized: "纯对话"),
+                subtitle: settings.quickNewChatTargetMode == .pureChat ? String(localized: "默认") : nil,
+                iconName: "bubble.left.and.bubble.right.fill",
+                accentColor: .indigo,
+                isDefault: settings.quickNewChatTargetMode == .pureChat,
+                isGroupStart: hasWorkspaceGroup,
+                action: .pureChat
+            )
+        )
+        options.append(
+            QuickNewChatPickerOption(
+                id: "action:all-workspaces",
+                title: String(localized: "全部工作区…"),
+                subtitle: nil,
+                iconName: "square.grid.2x2",
+                accentColor: .secondary,
+                isDefault: false,
+                isGroupStart: false,
+                action: .openAllPicker
+            )
+        )
+        return options
+    }
+
+    func handleQuickNewChatPickerSelect(_ option: QuickNewChatPickerOption) {
+        switch option.action {
+        case .project(let project):
+            openQuickNewConversation(for: project)
+        case .pureChat:
+            openQuickNewConversation(for: .pureChat)
+        case .openAllPicker:
+            showNewConversation = true
+        }
+    }
+
+    func startNewConversationInSameWorkspace(as item: ConversationItem, activeProject: ProjectItem? = nil) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if let activeProject {
+            openQuickNewConversation(for: activeProject, replaceStack: true)
+            return
+        }
+        if item.isPureChat {
+            openQuickNewConversation(for: .pureChat, replaceStack: true)
+            return
+        }
+        if let draftProj = item.draftProject {
+            openQuickNewConversation(for: draftProj, replaceStack: true)
+            return
+        }
+        let projects = availableQuickNewChatProjects()
+        let itemURI = item.workspaceURI?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let itemPID = item.projectID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let hasURI = !itemURI.isEmpty
+        let hasPID = !itemPID.isEmpty && itemPID != "outside-of-project"
+
+        if hasPID, let matchedByPID = projects.first(where: { $0.rawId == itemPID }) {
+            openQuickNewConversation(for: matchedByPID, replaceStack: true)
+            return
+        }
+        if hasURI, let matchedByURI = projects.first(where: { $0.uri == itemURI }) {
+            openQuickNewConversation(for: matchedByURI, replaceStack: true)
+            return
+        }
+
+        if hasURI || hasPID {
+            let synth = ProjectItem(
+                rawId: hasPID ? itemPID : nil,
+                name: item.workspaceName,
+                uri: itemURI,
+                path: hasURI ? (URL(string: itemURI)?.path(percentEncoded: false) ?? "") : "",
+                isWorkspace: hasURI,
+                isVirtual: !hasURI && hasPID
+            )
+            openQuickNewConversation(for: synth, replaceStack: true)
+            return
+        }
+
+        let nameMatches = projects.filter { proj in
+            proj.name == item.workspaceName || proj.displayName == item.workspaceName
+        }
+        if nameMatches.count == 1, let matchedByName = nameMatches.first {
+            openQuickNewConversation(for: matchedByName, replaceStack: true)
+            return
+        }
+
+        handleFloatingQuickNewChatTapped()
     }
 
     func handleDirectPureChatLongPress() {
@@ -572,6 +789,9 @@ extension ConversationListView {
         dismissHomeDiscoveryTooltips()
         if gatewayPickerState.isPresented {
             gatewayPickerState.dismiss()
+        }
+        if quickNewChatPickerState.isPresented {
+            quickNewChatPickerState.dismiss()
         }
         if workspaceDrawer.isPresented {
             workspaceDrawer.close(animated: false)
