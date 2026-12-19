@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -74,6 +75,9 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 		// Unfiltered list: share one upstream call with the Watcher and other clients
 		// and read per-ID raw entries directly without marshaling/unmarshaling a combined envelope.
 		entries, idx, err := p.fetchAllTrajectoriesEntriesMaxAge(listCtx, port, token, allTrajectoriesTTL)
+		if err == nil && entries == nil {
+			err = fmt.Errorf("trajectory snapshot entries unavailable")
+		}
 		if err != nil {
 			// Zero-RPC Fallback to Antigravity 2.26 local SQLite store
 			if localSummaries, lerr := FetchLocalConversationSummariesForDB(listCtx, p.getAntigravityDBPath()); lerr == nil && len(localSummaries) > 0 {
@@ -203,7 +207,7 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 	}
 
 	etag := computeWeakETag(respBytes)
-	if canUseCache && !usedFallback {
+	if canUseCache && !usedFallback && rawEntries != nil {
 		// Refresh enrichmentVer in case fast-path inline probe updated SummaryEnrichmentStore.
 		cacheKey.enrichmentVer = defaultSummaryEnrichment.Version()
 		p.enrichedList.put(cacheKey, respBytes, etag, archivedCount)

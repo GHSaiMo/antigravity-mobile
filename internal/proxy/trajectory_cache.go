@@ -167,10 +167,11 @@ type TrajectoryCache struct {
 	metadataCacheMu sync.RWMutex
 
 	// annotationFieldsCache caches all parsed .pbtxt annotation fields (TTL: 5s, cap: 4096)
-	// and annotationDirIndex caches existing .pbtxt filenames per annotations/ dir (TTL: 2s)
+	// and annotationDirIndex caches existing .pbtxt filenames per annotations/ dir (TTL: 15s)
 	// to eliminate repeated hot-path disk I/O across 500+ conversations.
 	annotationFieldsCache   map[string]*annotationFieldsCacheEntry
 	annotationDirIndex      map[string]*annotationDirIndexEntry
+	annotationDirFlights    flightGroup[map[string]struct{}]
 	annotationFieldsCacheMu sync.RWMutex
 }
 
@@ -741,10 +742,10 @@ func (tc *TrajectoryCache) evictTrajCacheLockedKeep(keepID string) {
 
 	// 3. Evict LRU entries (non-running first) while keeping keepID intact.
 	type evictCand struct {
-		key       string
-		running   bool
-		t         time.Time
-		estBytes  int64
+		key      string
+		running  bool
+		t        time.Time
+		estBytes int64
 	}
 	cands := make([]evictCand, 0, len(tc.trajCache))
 	for k, v := range tc.trajCache {
@@ -1038,29 +1039,41 @@ func annotationFileExistsInDir(annDir, filename string) bool {
 	}
 	defaultTrajCache.annotationFieldsCacheMu.RUnlock()
 
-	files := make(map[string]struct{})
-	if entries, err := os.ReadDir(annDir); err == nil {
-		for _, e := range entries {
-			if !e.IsDir() {
-				name := e.Name()
-				if strings.HasSuffix(name, ".pbtxt") {
-					files[name] = struct{}{}
+	files, _ := defaultTrajCache.annotationDirFlights.do(annDir, func() (map[string]struct{}, error) {
+		fetchedAt := time.Now()
+		defaultTrajCache.annotationFieldsCacheMu.RLock()
+		if idx, ok := defaultTrajCache.annotationDirIndex[annDir]; ok && fetchedAt.Sub(idx.fetchedAt) < annotationDirIndexTTL {
+			cachedFiles := idx.files
+			defaultTrajCache.annotationFieldsCacheMu.RUnlock()
+			return cachedFiles, nil
+		}
+		defaultTrajCache.annotationFieldsCacheMu.RUnlock()
+
+		loaded := make(map[string]struct{})
+		if entries, err := os.ReadDir(annDir); err == nil {
+			for _, e := range entries {
+				if !e.IsDir() {
+					name := e.Name()
+					if strings.HasSuffix(name, ".pbtxt") {
+						loaded[name] = struct{}{}
+					}
 				}
 			}
 		}
-	}
-	defaultTrajCache.annotationFieldsCacheMu.Lock()
-	if defaultTrajCache.annotationDirIndex == nil {
-		defaultTrajCache.annotationDirIndex = make(map[string]*annotationDirIndexEntry)
-	}
-	if len(defaultTrajCache.annotationDirIndex) > 32 {
-		clear(defaultTrajCache.annotationDirIndex)
-	}
-	defaultTrajCache.annotationDirIndex[annDir] = &annotationDirIndexEntry{
-		files:     files,
-		fetchedAt: now,
-	}
-	defaultTrajCache.annotationFieldsCacheMu.Unlock()
+		defaultTrajCache.annotationFieldsCacheMu.Lock()
+		if defaultTrajCache.annotationDirIndex == nil {
+			defaultTrajCache.annotationDirIndex = make(map[string]*annotationDirIndexEntry)
+		}
+		if len(defaultTrajCache.annotationDirIndex) > 32 {
+			clear(defaultTrajCache.annotationDirIndex)
+		}
+		defaultTrajCache.annotationDirIndex[annDir] = &annotationDirIndexEntry{
+			files:     loaded,
+			fetchedAt: fetchedAt,
+		}
+		defaultTrajCache.annotationFieldsCacheMu.Unlock()
+		return loaded, nil
+	})
 	_, exists := files[filename]
 	return exists
 }
@@ -1647,4 +1660,3 @@ func writeAnnotationPermissionPresetInDir(baseDir, cascadeID, upPreset string) {
 	newContent := appendPbtxtTopLevelField(s, entry)
 	_ = writeFileAtomic(p, []byte(newContent), 0600)
 }
-
