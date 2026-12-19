@@ -117,6 +117,7 @@ fun FileIconSvgView(
     val request = remember(context, iconName) {
         ImageRequest.Builder(context)
             .data("file:///android_asset/file_icons/$iconName.svg")
+            .decoderFactory(coil.decode.SvgDecoder.Factory())
             .crossfade(false)
             .build()
     }

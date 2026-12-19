@@ -732,6 +732,8 @@ public enum FileIconResolver {
         "drawio": "file_icon_drawio",
         "dtd": "file_icon_xml",
         "dtx": "file_icon_tex",
+        "dwg": "file_icon_cad_dwg",
+        "dxf": "file_icon_cad_dxf",
         "earthlyignore": "file_icon_earthfile",
         "editorconfig": "file_icon_editorconfig",
         "eex": "file_icon_elixir",
@@ -1646,7 +1648,7 @@ public enum FileIconResolver {
         "flex": FileTypeInfo(displayName: "Flex", color: hexColor(0x5C6BC0)),
         "lex": FileTypeInfo(displayName: "Lex", color: hexColor(0x5C6BC0)),
 
-        // Documents
+        // Documents & CAD Drawings
         "pdf": FileTypeInfo(displayName: "PDF", color: hexColor(0xF40F02)),
         "docx": FileTypeInfo(displayName: "Word", color: hexColor(0x185ABD)),
         "doc": FileTypeInfo(displayName: "Word", color: hexColor(0x185ABD)),
@@ -1654,7 +1656,17 @@ public enum FileIconResolver {
         "xls": FileTypeInfo(displayName: "Excel", color: hexColor(0x1D6F42)),
         "pptx": FileTypeInfo(displayName: "PowerPoint", color: hexColor(0xD24726)),
         "ppt": FileTypeInfo(displayName: "PowerPoint", color: hexColor(0xD24726)),
-        "key": FileTypeInfo(displayName: "Keynote", color: hexColor(0x007AFF))
+        "key": FileTypeInfo(displayName: "Keynote", color: hexColor(0x007AFF)),
+        "dwg": FileTypeInfo(displayName: "AutoCAD DWG", color: hexColor(0x0284C7)),
+        "dxf": FileTypeInfo(displayName: "AutoCAD DXF", color: hexColor(0x0D9488)),
+        "zip": FileTypeInfo(displayName: "ZIP", color: hexColor(0xD97706)),
+        "rar": FileTypeInfo(displayName: "RAR", color: hexColor(0xD97706)),
+        "7z": FileTypeInfo(displayName: "7-Zip", color: hexColor(0xD97706)),
+        "tar": FileTypeInfo(displayName: "TAR", color: hexColor(0xD97706)),
+        "gz": FileTypeInfo(displayName: "GZIP", color: hexColor(0xD97706)),
+        "tgz": FileTypeInfo(displayName: "TAR.GZ", color: hexColor(0xD97706)),
+        "bz2": FileTypeInfo(displayName: "BZIP2", color: hexColor(0xD97706)),
+        "xz": FileTypeInfo(displayName: "XZ", color: hexColor(0xD97706))
     ]
 }
 

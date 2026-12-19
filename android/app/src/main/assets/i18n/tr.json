@@ -3397,5 +3397,19 @@
   "暂无活跃对话，轻点打开 Multigravity": "Aktif sohbet yok — Multigravity'yi açın",
   "已取消": "İptal edildi",
   "全部空闲": "Tümü boşta",
-  "数据可能滞后": "Güncel olmayabilir"
+  "数据可能滞后": "Güncel olmayabilir",
+  "一键转发到微信": "WeChat'e İlet",
+  "一键转发 / 分享原文件": "Dosyayı İlet / Paylaş",
+  "第三方应用打开": "Başka Uygulamada Aç",
+  "保存到下载": "İndirilenlere Kaydet",
+  "DWG 图纸": "DWG Çizimi",
+  "DXF 图纸": "DXF Çizimi",
+  "%s 压缩包": "%s Arşivi",
+  "%s 文件": "%s Dosyası",
+  "Word 文档": "Word Belgesi",
+  "Excel 表格": "Excel Tablosu",
+  "3D 模型": "3D Model",
+  "手机端暂不支持直接渲染 CAD 图纸，可直接一键转发或交给专业看图软件打开。": "CAD çizimleri mobilde doğrudan görüntülenemez. Orijinal dosyayı iletin veya bir CAD görüntüleyiciyle açın.",
+  "手机端暂不支持直接展开此压缩包，可直接一键转发或用其他应用打开。": "Bu arşiv mobilde doğrudan önizlenemez. Orijinal dosyayı iletin veya başka bir uygulamada açın.",
+  "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。": "Bu dosya biçimi mobilde doğrudan önizlenemez. Orijinal dosyayı iletin veya başka bir uygulamada açın."
 }

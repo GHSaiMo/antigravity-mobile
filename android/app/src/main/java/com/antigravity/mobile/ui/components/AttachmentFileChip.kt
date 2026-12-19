@@ -94,6 +94,16 @@ internal fun FileTypeBadge(fileName: String, size: androidx.compose.ui.unit.Dp =
         )
         return
     }
+    val resolvedIcon = FileIconResolver.resolveIcon(fileName)
+    if (resolvedIcon == "file_icon_cad_dwg" || resolvedIcon == "file_icon_cad_dxf") {
+        FileIconSvgView(
+            iconName = resolvedIcon,
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(8.dp))
+        )
+        return
+    }
     val info = FileIconResolver.resolve(fileName)
     val ext = fileName.substringAfterLast('.', "").take(4).uppercase().ifBlank { "FILE" }
     Box(

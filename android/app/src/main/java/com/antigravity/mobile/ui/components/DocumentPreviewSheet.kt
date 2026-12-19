@@ -33,6 +33,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.URLDecoder
 import java.util.zip.ZipFile
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -103,6 +105,30 @@ import kotlinx.coroutines.withContext
  * - Supports SVG vector graphics (via Coil SVG), PPTX (multi-slide XML structure parser + theme),
  *   PDF (PdfRenderer), HTML/Marp (WebView), code & text, and Office docs (DOCX, XLSX).
  */
+internal fun isInlinePreviewableExtension(ext: String): Boolean {
+    return when (ext.lowercase()) {
+        "svg",
+        "png", "jpg", "jpeg", "webp", "gif",
+        "mp4", "mov", "m4v", "webm", "3gp", "mkv", "avi",
+        "m4a", "mp3", "wav", "aac", "caf", "flac", "ogg", "oga", "opus", "amr", "wma",
+        "html", "htm",
+        "pptx", "ppt",
+        "pdf",
+        "md", "markdown", "rmd", "rmarkdown", "tex", "latex",
+        "txt", "json", "jsonc", "json5", "jsonl", "ndjson", "csv", "tsv", "log",
+        "xml", "yaml", "yml", "toml", "ini", "cfg", "conf", "ovpn", "properties",
+        "plist", "pac", "list", "rules", "sgmodule", "stoverride", "snippet",
+        "srt", "vtt", "ass", "sub", "ics", "vcf", "gpx", "kml",
+        "sh", "py", "js", "ts", "kt", "swift", "r" -> true
+        else -> false
+    }
+}
+
+private val ARCHIVE_DELIVERY_EXTS = setOf("zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz")
+private val CAD_DELIVERY_EXTS = setOf("dwg", "dxf")
+private val MODEL_3D_DELIVERY_EXTS = setOf("stl", "step", "stp", "iges", "igs", "fbx", "glb", "gltf", "obj", "blend")
+private val FULL_BLEED_SQUARE_SVG_ICONS = setOf("file_icon_cad_dwg", "file_icon_cad_dxf", "file_icon_wechat")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentPreviewSheet(
@@ -115,24 +141,51 @@ fun DocumentPreviewSheet(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val haptic = rememberHaptic()
-    val ext = file.extension.lowercase()
-    val isLatexExt = ext == "tex" || ext == "latex"
-    val isMarkdownExt = ext == "md" || ext == "markdown" || ext == "rmd" || ext == "rmarkdown" || isLatexExt
-    var showMarkdownSource by remember(file) { mutableStateOf(false) }
     val decodedTitle = remember(title, file) {
         val raw = title.ifEmpty { file.name }
         try {
-            URLDecoder.decode(raw, "UTF-8")
+            URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
         } catch (_: Exception) {
             raw
         }
     }
+    val ext = remember(file, decodedTitle) {
+        file.extension.lowercase().ifEmpty {
+            com.antigravity.mobile.data.service.FileIconResolver.extractSafeExtension(decodedTitle)
+        }
+    }
+    val isInlinePreviewable = remember(ext) { isInlinePreviewableExtension(ext) }
+    val isLatexExt = ext == "tex" || ext == "latex"
+    val isMarkdownExt = ext == "md" || ext == "markdown" || ext == "rmd" || ext == "rmarkdown" || isLatexExt
+    var showMarkdownSource by remember(file) { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val textToolbar = LocalTextToolbar.current
     DisposableEffect(Unit) {
         onDispose {
             textToolbar.hide()
         }
+    }
+
+    if (!isInlinePreviewable) {
+        ModalBottomSheet(
+            onDismissRequest = { onDismiss() },
+            sheetState = sheetState,
+            sheetMaxWidth = Dp.Unspecified,
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+            tonalElevation = 0.dp,
+            dragHandle = null,
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+            modifier = modifier.fillMaxWidth()
+        ) {
+            CompactFileDeliverySheetContent(
+                file = file,
+                displayTitle = decodedTitle,
+                ext = ext,
+                colors = colors
+            )
+        }
+        return
     }
 
     ModalBottomSheet(
@@ -2146,6 +2199,343 @@ private fun TextDocumentViewer(file: File, colors: AppColors, displayTitle: Stri
     }
 }
 
+private data class UnpreviewableFilePresentation(
+    val formatLabel: String,
+    val accentColor: Color,
+    val caption: String
+)
+
+private fun resolveUnpreviewablePresentation(ext: String, colors: AppColors): UnpreviewableFilePresentation {
+    val lower = ext.lowercase()
+    val upper = lower.uppercase()
+    return when {
+        lower == "dwg" -> UnpreviewableFilePresentation(
+            formatLabel = "DWG 图纸".loc,
+            accentColor = if (colors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
+            caption = "手机端暂不支持直接渲染 CAD 图纸，可直接一键转发或交给专业看图软件打开。".loc
+        )
+        lower == "dxf" -> UnpreviewableFilePresentation(
+            formatLabel = "DXF 图纸".loc,
+            accentColor = if (colors.isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488),
+            caption = "手机端暂不支持直接渲染 CAD 图纸，可直接一键转发或交给专业看图软件打开。".loc
+        )
+        lower in ARCHIVE_DELIVERY_EXTS -> UnpreviewableFilePresentation(
+            formatLabel = "%s 压缩包".loc(upper),
+            accentColor = if (colors.isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
+            caption = "手机端暂不支持直接展开此压缩包，可直接一键转发或用其他应用打开。".loc
+        )
+        lower == "docx" || lower == "doc" || lower == "pages" -> UnpreviewableFilePresentation(
+            formatLabel = "Word 文档".loc,
+            accentColor = if (colors.isDark) Color(0xFF60A5FA) else Color(0xFF185ABD),
+            caption = "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。".loc
+        )
+        lower == "xlsx" || lower == "xls" || lower == "numbers" -> UnpreviewableFilePresentation(
+            formatLabel = "Excel 表格".loc,
+            accentColor = if (colors.isDark) Color(0xFF4ADE80) else Color(0xFF16A34A),
+            caption = "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。".loc
+        )
+        lower in MODEL_3D_DELIVERY_EXTS -> UnpreviewableFilePresentation(
+            formatLabel = "3D 模型".loc,
+            accentColor = if (colors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
+            caption = "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。".loc
+        )
+        else -> UnpreviewableFilePresentation(
+            formatLabel = if (upper.isNotEmpty()) "%s 文件".loc(upper) else "文件".loc,
+            accentColor = colors.accentIndigo,
+            caption = "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。".loc
+        )
+    }
+}
+
+private fun formatDeliveryFileSize(bytes: Long): String {
+    return when {
+        bytes < 1024L -> "$bytes B"
+        bytes < 1024L * 1024L -> "${bytes / 1024L} KB"
+        bytes < 10L * 1024L * 1024L -> String.format(java.util.Locale.US, "%.2f MB", bytes.toDouble() / (1024.0 * 1024.0))
+        else -> String.format(java.util.Locale.US, "%.1f MB", bytes.toDouble() / (1024.0 * 1024.0))
+    }
+}
+
+@Composable
+private fun UnpreviewableFileBadge(
+    fileName: String,
+    ext: String,
+    accentColor: Color,
+    colors: AppColors,
+    size: Dp = 48.dp
+) {
+    val iconName = remember(fileName) {
+        com.antigravity.mobile.data.service.FileIconResolver.resolveIcon(fileName)
+    }
+    if (iconName != null && iconName in FULL_BLEED_SQUARE_SVG_ICONS) {
+        FileIconSvgView(
+            iconName = iconName,
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(12.dp))
+        )
+        return
+    }
+    if (iconName != null) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(12.dp))
+                .background(accentColor.copy(alpha = 0.14f))
+                .border(0.6.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            FileIconSvgView(
+                iconName = iconName,
+                modifier = Modifier.size(size * 0.62f)
+            )
+        }
+        return
+    }
+    val lower = ext.lowercase()
+    val categoryIcon = when {
+        lower in ARCHIVE_DELIVERY_EXTS -> Icons.Default.FolderZip
+        lower == "docx" || lower == "doc" || lower == "pages" || lower == "rtf" || lower == "epub" -> Icons.Default.Description
+        lower == "xlsx" || lower == "xls" || lower == "numbers" -> Icons.Default.GridOn
+        lower in MODEL_3D_DELIVERY_EXTS -> Icons.Default.ViewInAr
+        else -> Icons.AutoMirrored.Filled.InsertDriveFile
+    }
+    val shortExt = lower.take(4).uppercase()
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(12.dp))
+            .background(accentColor.copy(alpha = 0.14f))
+            .border(0.6.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = categoryIcon,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(if (shortExt.isNotEmpty()) 21.dp else 24.dp)
+            )
+            if (shortExt.isNotEmpty()) {
+                Text(
+                    text = shortExt,
+                    color = accentColor,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    lineHeight = 10.sp
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Compact half-screen file delivery sheet for formats that cannot be rendered inline on mobile
+ * (e.g. .dwg, .dxf, non-WeChat .zip/.rar/.7z, .docx/.xlsx, .psd, 3D models).
+ * Uses only the top drag handle (pull down or tap scrim to dismiss) with one-tap forwarding first.
+ */
+@Composable
+private fun CompactFileDeliverySheetContent(
+    file: File,
+    displayTitle: String,
+    ext: String,
+    colors: AppColors
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val haptic = rememberHaptic()
+    val shownName = displayTitle.ifBlank { file.name }
+    val sizeStr = remember(file) { formatDeliveryFileSize(file.length()) }
+    val presentation = remember(ext, colors.isDark) { resolveUnpreviewablePresentation(ext, colors) }
+    val hasWeChat = remember(context) { com.antigravity.mobile.ui.util.ShareImageUtils.isWeChatInstalled(context) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 18.dp)
+    ) {
+        SheetGrabHandle(colors.textMuted.copy(alpha = 0.38f))
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Compact file identity card
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.background.copy(alpha = if (colors.isDark) 0.55f else 0.72f))
+                .border(0.5.dp, colors.border, RoundedCornerShape(14.dp))
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            UnpreviewableFileBadge(
+                fileName = shownName,
+                ext = ext,
+                accentColor = presentation.accentColor,
+                colors = colors,
+                size = 48.dp
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = shownName,
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 20.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = presentation.formatLabel,
+                        color = presentation.accentColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                    Text(text = "·", color = colors.textMuted, fontSize = 12.sp)
+                    Text(
+                        text = sizeStr,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1
+                    )
+                    Text(text = "·", color = colors.textMuted, fontSize = 12.sp)
+                    Text(
+                        text = "已就绪".loc,
+                        color = colors.accentGreen,
+                        fontSize = 12.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text(
+            text = presentation.caption,
+            color = colors.textMuted,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Primary CTA: One-tap Forward / Share
+        Button(
+            onClick = {
+                haptic.medium()
+                shareDocument(context, file, shownName)
+            },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.accentIndigo,
+                contentColor = Color.White
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Share,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (hasWeChat) "一键转发到微信".loc else "一键转发 / 分享原文件".loc,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Balanced secondary actions
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    haptic.medium()
+                    openInExternalApp(context, file, shownName)
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(0.7.dp, colors.border),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = colors.surfaceVariant.copy(alpha = 0.45f),
+                    contentColor = colors.textPrimary
+                ),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "第三方应用打开".loc,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            OutlinedButton(
+                onClick = {
+                    haptic.light()
+                    coroutineScope.launch {
+                        saveFileToDownloads(context, file, resolveExportFileName(shownName, file))
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(0.7.dp, colors.border),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = colors.surfaceVariant.copy(alpha = 0.45f),
+                    contentColor = colors.textPrimary
+                ),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FileDownload,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "保存到下载".loc,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun OfficeDocumentFallback(
     file: File,
@@ -2158,12 +2548,14 @@ private fun OfficeDocumentFallback(
     val coroutineScope = rememberCoroutineScope()
     val haptic = rememberHaptic()
     val shownName = displayTitle.ifBlank { file.name }
-    val sizeStr = remember(file) {
-        val bytes = file.length()
-        if (bytes < 1024) "$bytes B"
-        else if (bytes < 1024 * 1024) "${bytes / 1024} KB"
-        else String.format(java.util.Locale.US, "%.1f MB", bytes.toFloat() / (1024 * 1024))
+    val ext = remember(file, shownName) {
+        file.extension.lowercase().ifEmpty {
+            com.antigravity.mobile.data.service.FileIconResolver.extractSafeExtension(shownName)
+        }
     }
+    val sizeStr = remember(file) { formatDeliveryFileSize(file.length()) }
+    val presentation = remember(ext, colors.isDark) { resolveUnpreviewablePresentation(ext, colors) }
+    val hasWeChat = remember(context) { com.antigravity.mobile.ui.util.ShareImageUtils.isWeChatInstalled(context) }
 
     Column(
         modifier = Modifier
@@ -2172,20 +2564,13 @@ private fun OfficeDocumentFallback(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(colors.accentIndigo.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Description,
-                contentDescription = null,
-                tint = colors.accentIndigo,
-                modifier = Modifier.size(36.dp)
-            )
-        }
+        UnpreviewableFileBadge(
+            fileName = shownName,
+            ext = ext,
+            accentColor = presentation.accentColor,
+            colors = colors,
+            size = 64.dp
+        )
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -2209,6 +2594,7 @@ private fun OfficeDocumentFallback(
                 text = customMessage,
                 color = Color(0xFFFF9800),
                 fontSize = 12.sp,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp)
             )
         }
@@ -2222,8 +2608,8 @@ private fun OfficeDocumentFallback(
                     onRetry()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth(0.75f)
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(0.78f).height(46.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Refresh,
@@ -2240,33 +2626,14 @@ private fun OfficeDocumentFallback(
         Button(
             onClick = {
                 haptic.medium()
-                openInExternalApp(context, file)
+                shareDocument(context, file, shownName)
             },
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (onRetry != null) colors.surfaceVariant else colors.accentIndigo,
                 contentColor = if (onRetry != null) colors.textPrimary else Color.White
             ),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth(0.75f)
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(text = "在第三方应用中打开".loc, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        OutlinedButton(
-            onClick = {
-                haptic.medium()
-                shareDocument(context, file, shownName)
-            },
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth(0.75f)
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(0.78f).height(46.dp)
         ) {
             Icon(
                 imageVector = Icons.Default.Share,
@@ -2274,40 +2641,72 @@ private fun OfficeDocumentFallback(
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(text = "分享文件".loc, fontSize = 14.sp)
+            Text(
+                text = if (hasWeChat) "一键转发到微信".loc else "一键转发 / 分享原文件".loc,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        OutlinedButton(
-            onClick = {
-                haptic.light()
-                coroutineScope.launch {
-                    saveFileToDownloads(context, file, resolveExportFileName(shownName, file))
-                }
-            },
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth(0.75f)
+        Row(
+            modifier = Modifier.fillMaxWidth(0.78f),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.FileDownload,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(text = "保存到下载目录".loc, fontSize = 14.sp)
+            OutlinedButton(
+                onClick = {
+                    haptic.medium()
+                    openInExternalApp(context, file, shownName)
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(0.7.dp, colors.border),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(text = "第三方应用打开".loc, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            OutlinedButton(
+                onClick = {
+                    haptic.light()
+                    coroutineScope.launch {
+                        saveFileToDownloads(context, file, resolveExportFileName(shownName, file))
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(0.7.dp, colors.border),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FileDownload,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(text = "保存到下载".loc, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
 
-private fun openInExternalApp(context: Context, file: File) {
+private fun openInExternalApp(context: Context, file: File, displayTitle: String = file.name) {
     try {
+        val safeName = resolveExportFileName(displayTitle, file)
+        val openFile = stageCleanShareFile(context, file, safeName)
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
-            file
+            openFile
         )
-        val mimeType = getMimeType(file)
+        val mimeType = getMimeType(openFile)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -2523,6 +2922,11 @@ private fun getMimeType(file: File): String {
         "json" -> "application/json"
         "md" -> "text/markdown"
         "zip" -> "application/zip"
+        "rar" -> "application/vnd.rar"
+        "7z" -> "application/x-7z-compressed"
+        "tar" -> "application/x-tar"
+        "gz", "tgz" -> "application/gzip"
+        "epub" -> "application/epub+zip"
         else -> "*/*"
     }
 }

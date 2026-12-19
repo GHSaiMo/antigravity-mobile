@@ -1626,13 +1626,17 @@ test("literal '#' in directory/filename is preserved and /brain/ .dwg links do n
   );
 
   // Markdown rendering must NOT tag /brain/ .dwg (with or without '#') as markdown-file-link,
-  // and must convert local file:// .dwg to a safe /api/v1/files/raw?...&download=1 link
+  // and must convert local file:// .dwg to a safe /api/v1/files/raw?...&download=1 link with CAD icon
   const renderedHashDwg = media.renderMarkdown(`[祁东经典科技1#厂房-基础.dwg](${hashDwg})`);
   assert.ok(!renderedHashDwg.includes("markdown-file-link"), `brain .dwg must not open MarkdownViewer: ${renderedHashDwg}`);
   assert.ok(!renderedHashDwg.includes("data-md-url"), `brain .dwg must not carry data-md-url: ${renderedHashDwg}`);
   assert.match(renderedHashDwg, /\/api\/v1\/files\/raw\?uri(?:=|&#61;)/, `brain .dwg must resolve to /api/v1/files/raw: ${renderedHashDwg}`);
   assert.match(renderedHashDwg, /download(?:=|&#61;)1/, `brain .dwg must trigger raw download: ${renderedHashDwg}`);
   assert.ok(renderedHashDwg.includes("%23"), `literal '#' must be encoded in /api/v1/files/raw href: ${renderedHashDwg}`);
+  assert.ok(renderedHashDwg.includes("/icons/files/cad-dwg.svg"), `dwg link must render dedicated CAD DWG icon: ${renderedHashDwg}`);
+
+  const renderedDxf = media.renderMarkdown(`[总平面.dxf](file:///Users/alice/1#厂房/总平面.dxf)`);
+  assert.ok(renderedDxf.includes("/icons/files/cad-dxf.svg"), `dxf link must render dedicated CAD DXF icon: ${renderedDxf}`);
 
   const plainBrainDwg = "file:///Users/alice/.gemini/antigravity/brain/id1/结构CAD/1号厂房/图.dwg";
   const renderedPlainDwg = media.renderMarkdown(`[图.dwg](${plainBrainDwg})`);

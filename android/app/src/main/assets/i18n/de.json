@@ -3397,5 +3397,19 @@
   "暂无活跃对话，轻点打开 Multigravity": "Keine aktiven Chats – Multigravity öffnen",
   "已取消": "Abgebrochen",
   "全部空闲": "Alle im Leerlauf",
-  "数据可能滞后": "Evtl. veraltet"
+  "数据可能滞后": "Evtl. veraltet",
+  "一键转发到微信": "An WeChat weiterleiten",
+  "一键转发 / 分享原文件": "Datei weiterleiten / teilen",
+  "第三方应用打开": "In anderer App öffnen",
+  "保存到下载": "In Downloads sichern",
+  "DWG 图纸": "DWG-Zeichnung",
+  "DXF 图纸": "DXF-Zeichnung",
+  "%s 压缩包": "%s-Archiv",
+  "%s 文件": "%s-Datei",
+  "Word 文档": "Word-Dokument",
+  "Excel 表格": "Excel-Tabelle",
+  "3D 模型": "3D-Modell",
+  "手机端暂不支持直接渲染 CAD 图纸，可直接一键转发或交给专业看图软件打开。": "CAD-Zeichnungen können mobil nicht direkt gerendert werden. Leite die Originaldatei weiter oder öffne sie in einer CAD-App.",
+  "手机端暂不支持直接展开此压缩包，可直接一键转发或用其他应用打开。": "Dieses Archiv kann mobil nicht direkt angezeigt werden. Leite die Originaldatei weiter oder öffne sie in einer anderen App.",
+  "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。": "Dieses Dateiformat kann mobil nicht direkt angezeigt werden. Leite die Originaldatei weiter oder öffne sie in einer anderen App."
 }

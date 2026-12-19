@@ -22,6 +22,66 @@ public struct QuickLookPreviewSheet: View {
     @State private var toastSuccessMessage: String? = nil
     @State private var toastErrorMessage: String? = nil
     @State private var showMarkdownSource: Bool = false
+    @State private var compactSheetHeight: CGFloat = 312
+
+    private static let compactDeliveryArchiveOrCadExtensions: Set<String> = [
+        "dwg", "dxf", "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz"
+    ]
+
+    public static func usesCompactDeliverySheet(for url: URL) -> Bool {
+        guard url.isFileURL else { return false }
+        if isRasterImageStatic(url: url)
+            || isVideoStatic(url: url)
+            || isNotebookStatic(url: url)
+            || isMarkdownStatic(url: url)
+            || isPDFStatic(url: url)
+            || LocalFileLinkRouter.isPlainTextConfigFile(url) {
+            return false
+        }
+        let ext = resolvedExtension(for: url)
+        if compactDeliveryArchiveOrCadExtensions.contains(ext) {
+            return true
+        }
+        return !QLPreviewController.canPreview(url as NSURL)
+    }
+
+    private static func resolvedExtension(for url: URL) -> String {
+        let direct = url.pathExtension.lowercased()
+        if !direct.isEmpty { return direct }
+        if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           let uri = comps.queryItems?.first(where: { $0.name == "uri" })?.value {
+            let clean = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(uri)
+            return (clean as NSString).pathExtension.lowercased()
+        }
+        return ""
+    }
+
+    private static func isRasterImageStatic(url: URL) -> Bool {
+        let rasterExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "tiff", "tif"]
+        return rasterExtensions.contains(resolvedExtension(for: url))
+    }
+
+    private static func isVideoStatic(url: URL) -> Bool {
+        let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp", "ts", "flv"]
+        return videoExtensions.contains(resolvedExtension(for: url))
+    }
+
+    private static func isNotebookStatic(url: URL) -> Bool {
+        resolvedExtension(for: url) == "ipynb"
+    }
+
+    private static func isMarkdownStatic(url: URL) -> Bool {
+        let mdExtensions: Set<String> = ["md", "markdown", "rmd", "rmarkdown", "tex", "latex"]
+        return mdExtensions.contains(resolvedExtension(for: url))
+    }
+
+    private static func isPDFStatic(url: URL) -> Bool {
+        resolvedExtension(for: url) == "pdf"
+    }
+
+    private var isCompactDelivery: Bool {
+        Self.usesCompactDeliverySheet(for: url)
+    }
     
     public init(url: URL, title: String = "", onDismiss: @escaping () -> Void) {
         self.url = url
@@ -123,96 +183,112 @@ public struct QuickLookPreviewSheet: View {
     }
     
     public var body: some View {
-        NavigationStack {
-            Group {
-                if isRasterImage(url: url) {
-                    HighResolutionImageViewer(url: url)
-                        .ignoresSafeArea(edges: .bottom)
-                } else if isVideo(url: url) {
-                    NativeVideoPlayerViewer(url: url)
-                        .ignoresSafeArea(edges: .bottom)
-                } else if isNotebook(url: url) {
-                    NotebookPreviewView(url: url)
-                } else if isMarkdown(url: url) && !showMarkdownSource {
-                    QuickLookMarkdownPreviewView(url: url)
-                } else if isPDF(url: url) {
-                    PdfDocumentPreviewView(url: url)
-                        .ignoresSafeArea(edges: .bottom)
-                } else if LocalFileLinkRouter.isPlainTextConfigFile(url) {
-                    QuickLookPlainTextPreviewView(
-                        url: url,
-                        title: title,
-                        onSaveToFiles: {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            isShowingDocumentPicker = true
-                        },
-                        onShare: {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            presentNativeFileShare()
-                        }
-                    )
-                } else if url.isFileURL && !QLPreviewController.canPreview(url as NSURL) {
-                    QuickLookUnsupportedFileView(
-                        url: url,
-                        title: title,
-                        onSaveToFiles: {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            isShowingDocumentPicker = true
-                        },
-                        onShare: {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            presentNativeFileShare()
-                        }
-                    )
-                } else {
-                    QuickLookControllerRepresentable(url: url)
-                        .ignoresSafeArea(edges: .bottom)
-                }
-            }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    saveButton
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if isMarkdown(url: url) {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            showMarkdownSource.toggle()
-                        } label: {
-                            Image(systemName: showMarkdownSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
-                                .font(.system(size: 15, weight: .semibold))
-                        }
-                        .accessibilityLabel(showMarkdownSource ? String(localized: "文档详情") : String(localized: "查看源码"))
+        Group {
+            if isCompactDelivery {
+                QuickLookUnsupportedFileView(
+                    url: url,
+                    title: title,
+                    onSaveToFiles: {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        isShowingDocumentPicker = true
+                    },
+                    onShare: {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        presentNativeFileShare()
                     }
-                    if url.isFileURL {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            presentNativeFileShare()
-                        } label: {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 16, weight: .semibold))
-                        }
-                        .accessibilityLabel("分享")
-                    } else {
-                        ShareLink(item: url, preview: SharePreview(title)) {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 16, weight: .semibold))
-                        }
-                        .accessibilityLabel("分享")
+                )
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear
+                            .preference(key: CompactDeliveryHeightPreferenceKey.self, value: proxy.size.height)
+                    }
+                )
+                .onPreferenceChange(CompactDeliveryHeightPreferenceKey.self) { measured in
+                    guard measured > 0 else { return }
+                    let clamped = min(max(ceil(measured), 268), 440)
+                    if abs(clamped - compactSheetHeight) > 1 {
+                        compactSheetHeight = clamped
                     }
                 }
-            }
-            .sheet(isPresented: $isShowingDocumentPicker) {
-                DocumentExporterRepresentable(url: preparedExportURL()) { _ in
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    showSuccessToast(String(localized: "已保存至“文件”"))
+            } else {
+                NavigationStack {
+                    Group {
+                        if isRasterImage(url: url) {
+                            HighResolutionImageViewer(url: url)
+                                .ignoresSafeArea(edges: .bottom)
+                        } else if isVideo(url: url) {
+                            NativeVideoPlayerViewer(url: url)
+                                .ignoresSafeArea(edges: .bottom)
+                        } else if isNotebook(url: url) {
+                            NotebookPreviewView(url: url)
+                        } else if isMarkdown(url: url) && !showMarkdownSource {
+                            QuickLookMarkdownPreviewView(url: url)
+                        } else if isPDF(url: url) {
+                            PdfDocumentPreviewView(url: url)
+                                .ignoresSafeArea(edges: .bottom)
+                        } else if LocalFileLinkRouter.isPlainTextConfigFile(url) {
+                            QuickLookPlainTextPreviewView(
+                                url: url,
+                                title: title,
+                                onSaveToFiles: {
+                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                    isShowingDocumentPicker = true
+                                },
+                                onShare: {
+                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                    presentNativeFileShare()
+                                }
+                            )
+                        } else {
+                            QuickLookControllerRepresentable(url: url)
+                                .ignoresSafeArea(edges: .bottom)
+                        }
+                    }
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            saveButton
+                        }
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            if isMarkdown(url: url) {
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    showMarkdownSource.toggle()
+                                } label: {
+                                    Image(systemName: showMarkdownSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+                                        .font(.system(size: 15, weight: .semibold))
+                                }
+                                .accessibilityLabel(showMarkdownSource ? String(localized: "文档详情") : String(localized: "查看源码"))
+                            }
+                            if url.isFileURL {
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                    presentNativeFileShare()
+                                } label: {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: 16, weight: .semibold))
+                                }
+                                .accessibilityLabel("分享")
+                            } else {
+                                ShareLink(item: url, preview: SharePreview(title)) {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: 16, weight: .semibold))
+                                }
+                                .accessibilityLabel("分享")
+                            }
+                        }
+                    }
                 }
             }
-            .presentationDragIndicator(.visible)
         }
-        .presentationDragIndicator(.visible)
+        .modifier(CompactDeliveryDetentModifier(enabled: isCompactDelivery, height: compactSheetHeight))
+        .sheet(isPresented: $isShowingDocumentPicker) {
+            DocumentExporterRepresentable(url: preparedExportURL()) { _ in
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                showSuccessToast(String(localized: "已保存至“文件”"))
+            }
+        }
         .onChange(of: url) { _, _ in
             showMarkdownSource = false
         }
@@ -1009,11 +1085,47 @@ private struct QuickLookPlainTextPreviewView: View {
 
 /// Clean native fallback view when iOS QuickLook cannot preview a downloaded file format.
 /// Provides prominent Share / Open-in-App and Save-to-Files actions instead of an empty QL placeholder.
+private struct CompactDeliveryHeightPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > 0 { value = next }
+    }
+}
+
+private struct CompactDeliveryDetentModifier: ViewModifier {
+    let enabled: Bool
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .presentationDetents([.height(height)])
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(24)
+        } else {
+            content
+                .presentationDragIndicator(.visible)
+        }
+    }
+}
+
 private struct QuickLookUnsupportedFileView: View {
     let url: URL
     let title: String
     let onSaveToFiles: () -> Void
     let onShare: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    private static let archiveExtensions: Set<String> = ["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz"]
+    private static let model3DExtensions: Set<String> = ["stl", "step", "stp", "iges", "igs", "fbx", "glb", "gltf", "obj", "blend"]
+    private static let fullBleedSquareIcons: Set<String> = ["file_icon_cad_dwg", "file_icon_cad_dxf", "file_icon_wechat"]
+
+    private var fileExt: String {
+        let fromURL = url.pathExtension.lowercased()
+        if !fromURL.isEmpty { return fromURL }
+        return (title as NSString).pathExtension.lowercased()
+    }
 
     private var formattedFileSize: String? {
         guard url.isFileURL,
@@ -1025,73 +1137,190 @@ private struct QuickLookUnsupportedFileView: View {
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
-    private var unsupportedCaption: String {
-        switch AppUILanguage.current {
-        case .zhHans:
-            return "此格式暂不支持直接预览，可存储到“文件”或分享至其他应用打开。"
-        case .zhHant:
-            return "此格式暫不支援直接預覽，可儲存到「檔案」或分享至其他 App 開啟。"
-        case .ja:
-            return "この形式は直接プレビューに対応していません。「ファイル」に保存するか、共有して他のアプリで開いてください。"
+    private var formatAccentColor: Color {
+        let isDark = colorScheme == .dark
+        switch fileExt {
+        case "dwg":
+            return isDark ? Color(red: 0.220, green: 0.741, blue: 0.973) : Color(red: 0.008, green: 0.518, blue: 0.780)
+        case "dxf":
+            return isDark ? Color(red: 0.176, green: 0.831, blue: 0.749) : Color(red: 0.051, green: 0.580, blue: 0.533)
+        case let e where Self.archiveExtensions.contains(e):
+            return isDark ? Color(red: 0.984, green: 0.749, blue: 0.141) : Color(red: 0.851, green: 0.467, blue: 0.024)
+        case let e where Self.model3DExtensions.contains(e):
+            return isDark ? Color(red: 0.220, green: 0.741, blue: 0.973) : Color(red: 0.008, green: 0.518, blue: 0.780)
         default:
-            return "Preview isn't available for this format. Save to Files or share to open in another app."
+            return Color.indigo
+        }
+    }
+
+    private var formatLabel: String {
+        let upper = fileExt.uppercased()
+        switch fileExt {
+        case "dwg":
+            return String(localized: "DWG 图纸")
+        case "dxf":
+            return String(localized: "DXF 图纸")
+        case let e where Self.archiveExtensions.contains(e):
+            return String(format: String(localized: "%@ 压缩包"), upper)
+        case let e where Self.model3DExtensions.contains(e):
+            return String(localized: "3D 模型")
+        default:
+            return upper.isEmpty ? String(localized: "文件") : String(format: String(localized: "%@ 文件"), upper)
+        }
+    }
+
+    private var unsupportedCaption: String {
+        switch fileExt {
+        case "dwg", "dxf":
+            return String(localized: "手机端暂不支持直接渲染 CAD 图纸，可直接一键转发或交给专业看图软件打开。")
+        case let e where Self.archiveExtensions.contains(e):
+            return String(localized: "手机端暂不支持直接展开此压缩包，可直接一键转发或用其他应用打开。")
+        default:
+            return String(localized: "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。")
+        }
+    }
+
+    @ViewBuilder
+    private var fileIconBadge: some View {
+        let resolvedName = FileIconResolver.resolveIcon(for: title) ?? FileIconResolver.resolveIcon(for: url.lastPathComponent)
+        if let icon = resolvedName, Self.fullBleedSquareIcons.contains(icon), UIImage(named: icon) != nil {
+            Image(icon)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 48, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } else if let icon = resolvedName, UIImage(named: icon) != nil {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(formatAccentColor.opacity(0.14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(formatAccentColor.opacity(0.28), lineWidth: 0.6)
+                    )
+                Image(icon)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 28, height: 28)
+            }
+            .frame(width: 48, height: 48)
+        } else {
+            let sfName: String = {
+                if Self.archiveExtensions.contains(fileExt) { return "doc.zipper" }
+                if Self.model3DExtensions.contains(fileExt) { return "cube.transparent" }
+                return "doc.fill"
+            }()
+            let shortExt = String(fileExt.prefix(4)).uppercased()
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(formatAccentColor.opacity(0.14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(formatAccentColor.opacity(0.28), lineWidth: 0.6)
+                    )
+                VStack(spacing: 2) {
+                    Image(systemName: sfName)
+                        .font(.system(size: shortExt.isEmpty ? 22 : 18, weight: .semibold))
+                        .foregroundColor(formatAccentColor)
+                    if !shortExt.isEmpty {
+                        Text(shortExt)
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundColor(formatAccentColor)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .frame(width: 48, height: 48)
         }
     }
 
     var body: some View {
-        VStack(spacing: 16) {
-            ZStack {
-                Circle()
-                    .fill(Color.indigo.opacity(0.12))
-                    .frame(width: 72, height: 72)
-                Image(systemName: "doc.fill")
-                    .font(.system(size: 32, weight: .semibold))
-                    .foregroundColor(.indigo)
-            }
-
-            VStack(spacing: 6) {
-                Text(title)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(.primary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(3)
-                if let sizeText = formattedFileSize {
-                    Text(sizeText)
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            // Compact file identity card
+            HStack(alignment: .center, spacing: 12) {
+                fileIconBadge
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        Text(formatLabel)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(formatAccentColor)
+                            .lineLimit(1)
+                        if let sizeText = formattedFileSize {
+                            Text("·")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                            Text(sizeText)
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                        Text("·")
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                        Text(String(localized: "已就绪"))
+                            .font(.system(size: 12))
+                            .foregroundColor(.green)
+                            .lineLimit(1)
+                    }
                 }
+                Spacer(minLength: 0)
             }
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color(uiColor: colorScheme == .dark ? .tertiarySystemBackground : .secondarySystemGroupedBackground))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08), lineWidth: 0.6)
+            )
 
             Text(unsupportedCaption)
-                .font(.system(size: 13.5))
+                .font(.system(size: 12.5))
                 .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 12)
+                .fixedSize(horizontal: false, vertical: true)
 
             VStack(spacing: 10) {
                 Button(action: onShare) {
-                    Label(String(localized: "分享"), systemImage: "square.and.arrow.up")
+                    Label(String(localized: "一键转发 / 分享原文件"), systemImage: "square.and.arrow.up")
                         .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .frame(height: 50)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Color.indigo)
+                        )
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.indigo)
+                .buttonStyle(.plain)
 
                 Button(action: onSaveToFiles) {
                     Label(String(localized: "存储到“文件”"), systemImage: "square.and.arrow.down")
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.primary)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .frame(height: 44)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(Color(uiColor: .secondarySystemFill).opacity(colorScheme == .dark ? 0.65 : 0.8))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Color.primary.opacity(0.10), lineWidth: 0.6)
+                        )
                 }
-                .buttonStyle(.bordered)
-                .tint(.primary)
+                .buttonStyle(.plain)
             }
-            .frame(maxWidth: 280)
-            .padding(.top, 8)
+            .padding(.top, 2)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.top, 26)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 

@@ -3397,5 +3397,19 @@
   "暂无活跃对话，轻点打开 Multigravity": "Chưa có cuộc trò chuyện hoạt động — chạm để mở Multigravity",
   "已取消": "Đã hủy",
   "全部空闲": "Tất cả nhàn rỗi",
-  "数据可能滞后": "Có thể đã cũ"
+  "数据可能滞后": "Có thể đã cũ",
+  "一键转发到微信": "Chuyển tiếp sang WeChat",
+  "一键转发 / 分享原文件": "Chuyển tiếp / Chia sẻ tệp gốc",
+  "第三方应用打开": "Mở bằng ứng dụng khác",
+  "保存到下载": "Lưu vào Tải xuống",
+  "DWG 图纸": "Bản vẽ DWG",
+  "DXF 图纸": "Bản vẽ DXF",
+  "%s 压缩包": "Tệp nén %s",
+  "%s 文件": "Tệp %s",
+  "Word 文档": "Tài liệu Word",
+  "Excel 表格": "Bảng tính Excel",
+  "3D 模型": "Mô hình 3D",
+  "手机端暂不支持直接渲染 CAD 图纸，可直接一键转发或交给专业看图软件打开。": "Không thể hiển thị trực tiếp bản vẽ CAD trên điện thoại. Hãy chuyển tiếp tệp gốc hoặc mở bằng ứng dụng xem CAD.",
+  "手机端暂不支持直接展开此压缩包，可直接一键转发或用其他应用打开。": "Không thể xem trực tiếp tệp nén này trên điện thoại. Hãy chuyển tiếp tệp gốc hoặc mở bằng ứng dụng khác.",
+  "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。": "Không thể xem trước trực tiếp định dạng này trên điện thoại. Hãy chuyển tiếp tệp gốc hoặc mở bằng ứng dụng khác."
 }

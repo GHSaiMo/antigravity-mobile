@@ -1,5 +1,6 @@
 package com.antigravity.mobile.data.service
 
+import com.antigravity.mobile.ui.components.isInlinePreviewableExtension
 import com.antigravity.mobile.ui.components.resolveExportFileName
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -150,5 +151,29 @@ class DocumentCacheManagerTest {
             "祁东经典科技1#厂房-基础及地梁部分结构图.dwg",
             resolveExportFileName("祁东经典科技1#厂房-基础及地梁部分结构图.dwg", File("/tmp/$cachedName"))
         )
+    }
+
+    @Test
+    fun cadIconsAndCompactDeliverySheetClassification() {
+        assertEquals(
+            "file_icon_cad_dwg",
+            FileIconResolver.resolveIcon("file:///Users/alice/结构CAD/1#厂房/祁东经典科技1#厂房-基础及地梁部分结构图.dwg")
+        )
+        assertEquals(
+            "file_icon_cad_dxf",
+            FileIconResolver.resolveIcon("祁东经典科技1#厂房-总平面布置.dxf")
+        )
+        assertEquals("AutoCAD DWG", FileIconResolver.resolve("厂房.dwg").displayName)
+        assertEquals("AutoCAD DXF", FileIconResolver.resolve("平面.dxf").displayName)
+
+        // All unpreviewable formats (CAD, non-WeChat archives, Office docs, design/3D binaries)
+        // must route into the compact half-screen delivery sheet.
+        for (ext in listOf("dwg", "dxf", "zip", "rar", "7z", "tar", "gz", "docx", "xlsx", "psd", "step", "stl", "bin")) {
+            assertFalse("Expected .$ext to use compact delivery sheet", isInlinePreviewableExtension(ext))
+        }
+        // Formats with native inline Android renderers remain full-height sheets.
+        for (ext in listOf("pdf", "pptx", "png", "jpg", "svg", "mp4", "html", "md", "json", "txt")) {
+            assertTrue("Expected .$ext to remain inline previewable", isInlinePreviewableExtension(ext))
+        }
     }
 }

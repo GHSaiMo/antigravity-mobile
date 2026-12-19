@@ -835,7 +835,7 @@ object FileIconResolver {
         "flex" to FileTypeInfo("Flex", Color(0xFF5C6BC0)),
         "lex" to FileTypeInfo("Lex", Color(0xFF5C6BC0)),
 
-        // Documents
+        // Documents & CAD Drawings
         "pdf" to FileTypeInfo("PDF", Color(0xFFF40F02)),
         "docx" to FileTypeInfo("Word", Color(0xFF185ABD)),
         "doc" to FileTypeInfo("Word", Color(0xFF185ABD)),
@@ -843,7 +843,17 @@ object FileIconResolver {
         "xls" to FileTypeInfo("Excel", Color(0xFF1D6F42)),
         "pptx" to FileTypeInfo("PowerPoint", Color(0xFFD24726)),
         "ppt" to FileTypeInfo("PowerPoint", Color(0xFFD24726)),
-        "key" to FileTypeInfo("Keynote", Color(0xFF007AFF))
+        "key" to FileTypeInfo("Keynote", Color(0xFF007AFF)),
+        "dwg" to FileTypeInfo("AutoCAD DWG", Color(0xFF0284C7)),
+        "dxf" to FileTypeInfo("AutoCAD DXF", Color(0xFF0D9488)),
+        "zip" to FileTypeInfo("ZIP", Color(0xFFD97706)),
+        "rar" to FileTypeInfo("RAR", Color(0xFFD97706)),
+        "7z" to FileTypeInfo("7-Zip", Color(0xFFD97706)),
+        "tar" to FileTypeInfo("TAR", Color(0xFFD97706)),
+        "gz" to FileTypeInfo("GZIP", Color(0xFFD97706)),
+        "tgz" to FileTypeInfo("TAR.GZ", Color(0xFFD97706)),
+        "bz2" to FileTypeInfo("BZIP2", Color(0xFFD97706)),
+        "xz" to FileTypeInfo("XZ", Color(0xFFD97706))
     )
 
     private val fileNames: Map<String, String> = mapOf(
@@ -1576,6 +1586,8 @@ object FileIconResolver {
         "drawio" to "file_icon_drawio",
         "dtd" to "file_icon_xml",
         "dtx" to "file_icon_tex",
+        "dwg" to "file_icon_cad_dwg",
+        "dxf" to "file_icon_cad_dxf",
         "earthlyignore" to "file_icon_earthfile",
         "editorconfig" to "file_icon_editorconfig",
         "eex" to "file_icon_elixir",

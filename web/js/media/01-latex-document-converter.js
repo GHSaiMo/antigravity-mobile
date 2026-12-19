@@ -94,7 +94,8 @@ const fileIconFallback = {
   "py": "python", "js": "js", "ts": "ts", "jsx": "react", "tsx": "react",
   "css": "sass", "scss": "sass", "sh": "shell", "bash": "shell", "zsh": "shell",
   "yaml": "yaml", "yml": "yaml", "sql": "database", "rs": "rust", "c": "c",
-  "cpp": "cplus", "java": "java", "kt": "kotlin", "png": "image", "jpg": "image"
+  "cpp": "cplus", "java": "java", "kt": "kotlin", "png": "image", "jpg": "image",
+  "dwg": "cad-dwg", "dxf": "cad-dxf"
 };
 
 const hasOwnProp = Object.hasOwn || ((obj, key) => Object.prototype.hasOwnProperty.call(obj, key));
@@ -104,8 +105,12 @@ function resolveFileIcon(nameOrUrl) {
   if (typeof isWeChatChatArchiveName === "function" && isWeChatChatArchiveName(nameOrUrl)) {
     return "wechat";
   }
-  let clean = nameOrUrl.trim().replace(/^file:\/\//, "");
-  let filename = clean.split("/").pop().toLowerCase();
+  let clean = nameOrUrl.trim().replace(/^file:\/\//i, "");
+  if (typeof stripTrailingLocalLocationSuffix === "function") {
+    clean = stripTrailingLocalLocationSuffix(clean);
+  }
+  clean = clean.replace(/:L?\d+(?:[:-]L?\d+)?$/i, "");
+  let filename = clean.split("/").pop().split("\\").pop().toLowerCase();
 
   // Fast path: common extensions from synchronous fallback table
   if (hasOwnProp(fileIconFallback, filename)) return fileIconFallback[filename];
