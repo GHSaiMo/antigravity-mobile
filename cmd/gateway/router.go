@@ -317,14 +317,13 @@ func buildRouterWithOptions(
 	}
 
 	// Wire ephemeral single-conversation guest share store into Proxy (and CLIProxy if present).
+	explicitShareBaseURL := config.GetShareBaseURL()
 	shareBaseURLFn := func(r *http.Request) string {
+		if explicitShareBaseURL != "" {
+			return explicitShareBaseURL
+		}
 		if authHandler != nil {
-			if u := strings.TrimSpace(authHandler.CloudURLForRequest(r)); u != "" {
-				return u
-			}
-			if u := strings.TrimSpace(authHandler.LANURL()); u != "" {
-				return u
-			}
+			return authHandler.ShareBaseURLForRequest(r, "")
 		}
 		return ""
 	}

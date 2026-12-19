@@ -334,6 +334,15 @@ function renderAgentBodyMarkdown(bodyEl, markdown) {
   }
 }
 
+function syncGuestShareActionButton(row) {
+  if (!row || !row.classList?.contains("user")) return;
+  const btn = row.querySelector?.('.msg-action-btn[data-msg-action="guest-share"]');
+  if (!btn || !btn.classList) return;
+  const cid = typeof activeCascadeId === "string" ? activeCascadeId : "";
+  const hide = Boolean(cid && window.GuestShareHost?.hasActiveShare?.(cid));
+  btn.classList.toggle("hidden", hide);
+}
+
 function syncTranslateReplyActionButton(row) {
   if (!row || row.classList.contains("user")) return;
   const btn = row.querySelector('.msg-action-btn[data-msg-action="translate-reply"]');
@@ -455,6 +464,10 @@ function initMessageActions() {
           title: convTitle && convTitle !== "会话详情" && convTitle !== "Conversation Details" ? convTitle : "",
         });
       } else if (action === "guest-share" && row) {
+        if (typeof activeCascadeId === "string" && window.GuestShareHost?.hasActiveShare?.(activeCascadeId)) {
+          row.classList.remove("actions-open");
+          return;
+        }
         const stepIdx = parseInt(row.getAttribute("data-step-index") || "0", 10) || 0;
         const userRows = Array.from(stream.querySelectorAll(".message-row.user"));
         const turnNum = Math.max(1, userRows.indexOf(row) + 1);
@@ -509,6 +522,7 @@ function initMessageActions() {
       const row = bubble.closest(".message-row");
       if (row && row.querySelector(".msg-actions")) {
         closeMessageActions(row);
+        if (expanded) syncGuestShareActionButton(row);
         row.classList.toggle("actions-open", expanded);
         if (expanded) ensureMessageActionsVisible(stream, row);
       }
@@ -523,7 +537,10 @@ function initMessageActions() {
     if (!row || !row.querySelector(".msg-actions")) return;
     const willOpen = !row.classList.contains("actions-open");
     closeMessageActions(row);
-    if (willOpen) syncTranslateReplyActionButton(row);
+    if (willOpen) {
+      syncTranslateReplyActionButton(row);
+      syncGuestShareActionButton(row);
+    }
     row.classList.toggle("actions-open", willOpen);
     if (willOpen) ensureMessageActionsVisible(stream, row);
   });
@@ -541,6 +558,7 @@ function initMessageActions() {
     const row = bubble.closest(".message-row");
     if (row && row.querySelector(".msg-actions")) {
       closeMessageActions(row);
+      if (expanded) syncGuestShareActionButton(row);
       row.classList.toggle("actions-open", expanded);
       if (expanded) ensureMessageActionsVisible(stream, row);
     }
@@ -566,7 +584,9 @@ function buildMessageActionsHtml(kind) {
   let html = "";
   html += `<button type="button" class="msg-action-btn" data-msg-action="copy">${icon.copy}<span>${tr("复制")}</span></button>`;
   if (kind === "user") {
-    html += `<button type="button" class="msg-action-btn" data-msg-action="guest-share">${icon.shareLink}<span>${tr("从此分享")}</span></button>`;
+    const cid = typeof activeCascadeId === "string" ? activeCascadeId : "";
+    const hideGuestShare = Boolean(cid && window.GuestShareHost?.hasActiveShare?.(cid));
+    html += `<button type="button" class="msg-action-btn${hideGuestShare ? " hidden" : ""}" data-msg-action="guest-share">${icon.shareLink}<span>${tr("从此分享")}</span></button>`;
   }
   html += `<button type="button" class="msg-action-btn" data-msg-action="btw">${icon.btw}<span>${tr("旁路提问")}</span></button>`;
   if (kind === "user") {

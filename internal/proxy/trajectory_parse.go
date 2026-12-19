@@ -101,6 +101,11 @@ func (p *Proxy) ParseTrajectoryDetailsWithCache(rawResp *upstreamTrajectoryResp,
 	taskProgress := extractLatestTaskProgress(steps, lastUserInputIdx)
 	activePlan, activeFocus, activeFocusStartedAt := extractActiveTurnPlanAndFocus(steps, lastUserInputIdx)
 
+	procDim, errDim, interDim, attRev := SnapshotAttentionDismiss(rawResp.Trajectory.CascadeID, totalSteps)
+	proceedDismissed := canProceed && procDim
+	errorDismissed := hasError && errDim
+	interactionDismissed := pendingInteraction != nil && interDim
+
 	details := TrajectoryDetails{
 		CascadeID:            rawResp.Trajectory.CascadeID,
 		Title:                title,
@@ -128,10 +133,11 @@ func (p *Proxy) ParseTrajectoryDetailsWithCache(rawResp *upstreamTrajectoryResp,
 		CascadeConfig:        activeConfig,
 		CascadeConfigRaw:     activeConfigStr,
 		CanProceed:           canProceed,
-		ProceedDismissed:     canProceed && IsProceedDismissed(rawResp.Trajectory.CascadeID, totalSteps),
-		ErrorDismissed:       hasError && IsErrorDismissed(rawResp.Trajectory.CascadeID, totalSteps),
-		InteractionDismissed: pendingInteraction != nil && IsInteractionDismissed(rawResp.Trajectory.CascadeID, totalSteps),
-		AttentionDismissed:   (canProceed && IsProceedDismissed(rawResp.Trajectory.CascadeID, totalSteps)) || (hasError && IsErrorDismissed(rawResp.Trajectory.CascadeID, totalSteps)) || (pendingInteraction != nil && IsInteractionDismissed(rawResp.Trajectory.CascadeID, totalSteps)),
+		ProceedDismissed:     proceedDismissed,
+		ErrorDismissed:       errorDismissed,
+		InteractionDismissed: interactionDismissed,
+		AttentionDismissed:   proceedDismissed || errorDismissed || interactionDismissed,
+		AttentionRev:         attRev,
 		ProceedArtifactURI:   proceedArtifactURI,
 		PendingInteraction:   pendingInteraction,
 		SuggestedResponses:   suggestedResponses,

@@ -187,15 +187,31 @@
     targetRow.parentNode.insertBefore(div, targetRow);
   }
 
+  function syncGuestShareActionButtons(activeCid) {
+    const stream = document.getElementById("messages-stream");
+    if (!stream || typeof stream.querySelectorAll !== "function") return;
+    const cid = typeof activeCid === "string"
+      ? activeCid
+      : (typeof activeCascadeId === "string" ? activeCascadeId : "");
+    const hide = Boolean(currentShare && currentShare.cascadeId === cid && currentShare.status === "active");
+    stream.querySelectorAll('.msg-action-btn[data-msg-action="guest-share"]').forEach((btn) => {
+      btn.classList.toggle("hidden", hide);
+    });
+  }
+
   function renderBar() {
     ensureStyles();
-    const bar = getOrCreateBar();
-    if (!bar) return;
     const activeCid = typeof activeCascadeId === "string" ? activeCascadeId : "";
+    const bar = getOrCreateBar();
+    if (!bar) {
+      syncGuestShareActionButtons(activeCid);
+      return;
+    }
     if (!currentShare || currentShare.cascadeId !== activeCid || currentShare.status === "revoked") {
       bar.classList.add("hidden");
       bar.innerHTML = "";
       syncAnchorDivider();
+      syncGuestShareActionButtons(activeCid);
       return;
     }
 
@@ -263,6 +279,7 @@
     };
 
     syncAnchorDivider();
+    syncGuestShareActionButtons(activeCid);
   }
 
   function startCountdownLoop() {
@@ -380,6 +397,7 @@
   function openCreateModal(cascadeId, fromStepIndex, fromTurnNumber) {
     ensureStyles();
     if (!cascadeId) return;
+    if (currentShare && currentShare.cascadeId === cascadeId && currentShare.status === "active") return;
     let selectedTTL = 7200; // Default 2h
     const overlay = document.createElement("div");
     overlay.className = "mgy-share-modal-overlay";

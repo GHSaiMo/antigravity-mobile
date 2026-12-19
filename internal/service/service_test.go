@@ -86,11 +86,16 @@ func TestRenderDarwinPlistValidXML(t *testing.T) {
 		"<string>-qr=false</string>",
 		"<key>RunAtLoad</key>",
 		"<key>KeepAlive</key>",
+		"<key>ProcessType</key>",
+		"<string>Interactive</string>",
 		"<string>/Users/alice/.multigravity/logs/service.log</string>",
 	} {
 		if !strings.Contains(plist, want) {
 			t.Fatalf("plist missing %q:\n%s", want, plist)
 		}
+	}
+	if strings.Contains(plist, "<string>Background</string>") {
+		t.Fatalf("darwin plist should use Interactive rather than Background ProcessType:\n%s", plist)
 	}
 	// macOS LaunchAgent uses StandardOutPath/StandardErrorPath, so -log-file should NOT be duplicated.
 	if strings.Contains(plist, "-log-file") {

@@ -411,6 +411,7 @@ extension ConversationListView {
     func scheduleHomeDiscoveryTooltipIfNeeded() {
         guard settings.isPaired,
               !settings.isDemoMode,
+              settings.cardIconWorkspaceFilterEnabled,
               navigationPath.isEmpty,
               viewModel.selectedWorkspaceFilter == nil,
               viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

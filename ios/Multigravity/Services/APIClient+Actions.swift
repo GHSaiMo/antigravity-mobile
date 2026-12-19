@@ -470,6 +470,22 @@ extension APIClient {
         restore: Bool = false,
         baseURL: URL
     ) async -> Bool {
+        await dismissAttentionWithRev(
+            cascadeId: cascadeId,
+            kind: kind,
+            totalSteps: totalSteps,
+            restore: restore,
+            baseURL: baseURL
+        ) != nil
+    }
+
+    public func dismissAttentionWithRev(
+        cascadeId: String,
+        kind: String = "all",
+        totalSteps: Int? = nil,
+        restore: Bool = false,
+        baseURL: URL
+    ) async -> Int64? {
         let endpoint = baseURL.appendingPathComponent("gateway/cascade/attention/dismiss")
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
@@ -484,12 +500,16 @@ extension APIClient {
             payload["totalSteps"] = steps
         }
         request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        guard let (_, resp) = try? await transport.send(request: request),
+        guard let (data, resp) = try? await transport.send(request: request),
               let http = resp as? HTTPURLResponse,
               (200...299).contains(http.statusCode) else {
-            return false
+            return nil
         }
-        return true
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let rev = (obj["attentionRev"] as? NSNumber)?.int64Value {
+            return rev
+        }
+        return 0
     }
     
     // Submit user decision on a pending interaction

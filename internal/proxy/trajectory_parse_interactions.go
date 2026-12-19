@@ -399,74 +399,233 @@ func (p *Proxy) buildQueuedMessages(rawResp *upstreamTrajectoryResp, steps []Tra
 	return queuedMessages
 }
 
+// StepBackgroundTaskID returns the explicit background task ID carried by a step,
+// checking TaskDetails.ID first and then any "with task id: <id>" notice in step text.
+func StepBackgroundTaskID(s TrajectoryStep) string {
+	if s.TaskDetails != nil {
+		if id := strings.TrimSpace(s.TaskDetails.ID); id != "" {
+			return id
+		}
+	}
+	var texts []string
+	if s.Content != "" {
+		texts = append(texts, s.Content)
+	}
+	if s.SystemMessage != nil {
+		if s.SystemMessage.Content != "" {
+			texts = append(texts, s.SystemMessage.Content)
+		}
+		if s.SystemMessage.Message != "" {
+			texts = append(texts, s.SystemMessage.Message)
+		}
+	}
+	if s.RunCommand != nil {
+		for _, out := range []*TrajectoryCommandOutput{s.RunCommand.CombinedOutput, s.RunCommand.StdoutOutput, s.RunCommand.StderrOutput} {
+			if out != nil && out.Full != "" {
+				texts = append(texts, out.Full)
+			}
+		}
+	}
+	for _, txt := range texts {
+		if m := backgroundTaskIDRegex.FindStringSubmatch(txt); len(m) >= 2 {
+			if id := strings.TrimSpace(m[1]); id != "" {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
+func extractSystemMessageBlocks(text string) []string {
+	if !strings.Contains(text, "<SYSTEM_MESSAGE>") && !strings.Contains(text, "<system_message>") {
+		return nil
+	}
+	blocks := systemMessageTagRegex.FindAllString(text, -1)
+	if len(blocks) > 0 {
+		return blocks
+	}
+	if idx := strings.Index(strings.ToUpper(text), "<SYSTEM_MESSAGE>"); idx >= 0 {
+		return []string{text[idx:]}
+	}
+	return nil
+}
+
+func extractSystemMessageTaskCompletions(s TrajectoryStep) []string {
+	var sources []string
+	if s.SystemMessage != nil {
+		if t := strings.TrimSpace(s.SystemMessage.Content); t != "" {
+			sources = append(sources, t)
+		}
+		if t := strings.TrimSpace(s.SystemMessage.Message); t != "" {
+			sources = append(sources, t)
+		}
+	}
+	if s.Type == "CORTEX_STEP_TYPE_SYSTEM_MESSAGE" {
+		if t := strings.TrimSpace(s.Content); t != "" {
+			sources = append(sources, t)
+		}
+	} else if s.Content != "" {
+		if blocks := extractSystemMessageBlocks(s.Content); len(blocks) > 0 {
+			sources = append(sources, blocks...)
+		}
+	}
+	if s.PlannerResponse != nil && s.PlannerResponse.Response != "" {
+		if blocks := extractSystemMessageBlocks(s.PlannerResponse.Response); len(blocks) > 0 {
+			sources = append(sources, blocks...)
+		}
+	}
+	if len(sources) == 0 {
+		return nil
+	}
+	var ids []string
+	for _, src := range sources {
+		matches := taskCompletedNoticeRegex.FindAllStringSubmatch(src, -1)
+		for _, m := range matches {
+			if len(m) >= 2 {
+				if id := strings.TrimSpace(m[1]); id != "" {
+					ids = append(ids, id)
+				}
+			}
+		}
+	}
+	return ids
+}
+
+func taskIDsMatch(a, b string) bool {
+	a = strings.TrimSpace(a)
+	b = strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	if !strings.Contains(a, "/") && strings.HasSuffix(b, "/"+a) {
+		return true
+	}
+	if !strings.Contains(b, "/") && strings.HasSuffix(a, "/"+b) {
+		return true
+	}
+	return false
+}
+
+// IsBackgroundTaskCompletedInRange reports whether steps[startIdx..endIdx] (inclusive)
+// contains a SYSTEM_MESSAGE completion/cancellation notice for taskID.
+// When taskID is empty, it reports whether any background task completion/cancellation
+// SYSTEM_MESSAGE exists in that range.
+func IsBackgroundTaskCompletedInRange(steps []TrajectoryStep, startIdx, endIdx int, taskID string) bool {
+	if len(steps) == 0 {
+		return false
+	}
+	if startIdx < 0 {
+		startIdx = 0
+	}
+	if endIdx >= len(steps) {
+		endIdx = len(steps) - 1
+	}
+	if startIdx > endIdx {
+		return false
+	}
+	target := strings.TrimSpace(taskID)
+	for j := startIdx; j <= endIdx; j++ {
+		completedIDs := extractSystemMessageTaskCompletions(steps[j])
+		if len(completedIDs) == 0 {
+			continue
+		}
+		if target == "" {
+			return true
+		}
+		for _, cid := range completedIDs {
+			if taskIDsMatch(cid, target) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // buildRunningTasks lists steps still RUNNING (background commands) with their best-effort command line.
+// Standing daemons (IsDaemon=true) are preserved across turns; non-daemon RUNNING steps from
+// superseded turns (idx < lastUserInputIdx) or already resolved by a subsequent SYSTEM_MESSAGE
+// completion/cancellation notice are ignored.
 func buildRunningTasks(steps []TrajectoryStep) []RunningTaskItem {
+	lastUserIdx := lastUserInputIndex(steps)
 	var runningTasks []RunningTaskItem
 	for idx, s := range steps {
+		if s.Status != "CORTEX_STEP_STATUS_RUNNING" {
+			continue
+		}
+		isDaemon := IsDaemonStep(s)
+		explicitTaskID := StepBackgroundTaskID(s)
+		if !isDaemon && idx < lastUserIdx {
+			continue
+		}
+		if explicitTaskID != "" && IsBackgroundTaskCompletedInRange(steps, idx+1, len(steps)-1, explicitTaskID) {
+			continue
+		}
+
 		stepIdx := idx
 		if s.Metadata.SourceTrajectoryStepInfo != nil && s.Metadata.SourceTrajectoryStepInfo.StepIndex > 0 {
 			stepIdx = s.Metadata.SourceTrajectoryStepInfo.StepIndex
 		}
 
-		if s.Status == "CORTEX_STEP_STATUS_RUNNING" {
-			cmdLine := ""
-			toolName := "run_command"
-			taskID := fmt.Sprintf("task-%d", stepIdx)
-			logURI := ""
+		cmdLine := ""
+		toolName := "run_command"
+		taskID := fmt.Sprintf("task-%d", stepIdx)
+		logURI := ""
 
-			if s.TaskDetails != nil {
-				if s.TaskDetails.ID != "" {
-					taskID = s.TaskDetails.ID
-				}
-				if s.TaskDetails.Description != "" {
-					cmdLine = s.TaskDetails.Description
-				}
-				if s.TaskDetails.LogURI != "" {
-					logURI = s.TaskDetails.LogURI
-				}
-			}
-			if cmdLine == "" && s.RunCommand != nil {
-				if s.RunCommand.CommandLine != "" {
-					cmdLine = s.RunCommand.CommandLine
-				} else if s.RunCommand.ProposedCommandLine != "" {
-					cmdLine = s.RunCommand.ProposedCommandLine
-				}
-			}
-			if s.Metadata.ToolCall != nil && s.Metadata.ToolCall.Name != "" {
-				toolName = s.Metadata.ToolCall.Name
-			}
-
-			if cmdLine == "" && s.Metadata.ToolCall != nil {
-				cmdLine = s.Metadata.ToolCall.ArgumentsJson
-			}
-			if cmdLine == "" {
-				cmdLine = s.Metadata.ToolAction
-			}
-
-			toolSummary := s.Metadata.ToolSummary
-			if toolSummary == "" {
-				if rawArgs := extractStepToolArgsJSON(s); rawArgs != "" && strings.Contains(rawArgs, "toolSummary") {
-					var argMeta struct {
-						ToolSummary string `json:"toolSummary"`
-					}
-					if err := json.Unmarshal([]byte(rawArgs), &argMeta); err == nil && argMeta.ToolSummary != "" {
-						toolSummary = argMeta.ToolSummary
-					}
-				}
-			}
-
-			runningTasks = append(runningTasks, RunningTaskItem{
-				ID:          taskID,
-				StepIndex:   stepIdx,
-				ToolName:    toolName,
-				CommandLine: cmdLine,
-				ToolSummary: toolSummary,
-				ToolAction:  s.Metadata.ToolAction,
-				LogURI:      logURI,
-				StartedAt:   s.Metadata.CreatedAt,
-				IsDaemon:    IsDaemonStep(s),
-			})
+		if explicitTaskID != "" {
+			taskID = explicitTaskID
 		}
+		if s.TaskDetails != nil {
+			if s.TaskDetails.Description != "" {
+				cmdLine = s.TaskDetails.Description
+			}
+			if s.TaskDetails.LogURI != "" {
+				logURI = s.TaskDetails.LogURI
+			}
+		}
+		if cmdLine == "" && s.RunCommand != nil {
+			if s.RunCommand.CommandLine != "" {
+				cmdLine = s.RunCommand.CommandLine
+			} else if s.RunCommand.ProposedCommandLine != "" {
+				cmdLine = s.RunCommand.ProposedCommandLine
+			}
+		}
+		if s.Metadata.ToolCall != nil && s.Metadata.ToolCall.Name != "" {
+			toolName = s.Metadata.ToolCall.Name
+		}
+
+		if cmdLine == "" && s.Metadata.ToolCall != nil {
+			cmdLine = s.Metadata.ToolCall.ArgumentsJson
+		}
+		if cmdLine == "" {
+			cmdLine = s.Metadata.ToolAction
+		}
+
+		toolSummary := s.Metadata.ToolSummary
+		if toolSummary == "" {
+			if rawArgs := extractStepToolArgsJSON(s); rawArgs != "" && strings.Contains(rawArgs, "toolSummary") {
+				var argMeta struct {
+					ToolSummary string `json:"toolSummary"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &argMeta); err == nil && argMeta.ToolSummary != "" {
+					toolSummary = argMeta.ToolSummary
+				}
+			}
+		}
+
+		runningTasks = append(runningTasks, RunningTaskItem{
+			ID:          taskID,
+			StepIndex:   stepIdx,
+			ToolName:    toolName,
+			CommandLine: cmdLine,
+			ToolSummary: toolSummary,
+			ToolAction:  s.Metadata.ToolAction,
+			LogURI:      logURI,
+			StartedAt:   s.Metadata.CreatedAt,
+			IsDaemon:    isDaemon,
+		})
 	}
 	return runningTasks
 }

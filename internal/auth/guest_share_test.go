@@ -248,3 +248,89 @@ func TestAuthMiddleware_GuestScopeIsolationAndExpiredState(t *testing.T) {
 		t.Fatalf("expected POST /share to NOT be whitelisted")
 	}
 }
+
+func TestAuthHandler_ShareBaseURLForRequest(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_ALLOWED_ORIGINS", "")
+	t.Setenv("ALLOWED_ORIGINS", "")
+	store, err := NewAuthStore(filepath.Join(t.TempDir(), "auth.json"))
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	defer store.Close()
+
+	h := NewAuthHandler(store, NewPairingManager(), "192.168.1.10", 58900, false)
+	h.SetEndpoints("192.168.1.10", "my.example.com")
+	h.SetCloudEndpoint("https://r-demo.tw2.multigravity.app", "relay_v1")
+
+	// 1. Explicit MGY_SHARE_BASE_URL wins unconditionally (normalized origin).
+	reqRelay := httptest.NewRequest(http.MethodPost, "http://r-demo.tw2.multigravity.app/api/v1/shares", nil)
+	reqRelay.Host = "r-demo.tw2.multigravity.app"
+	if got := h.ShareBaseURLForRequest(reqRelay, "https://share.example.com:8443/path#frag"); got != "https://share.example.com:8443" {
+		t.Fatalf("explicit share base URL failed, got %q", got)
+	}
+
+	// 2. Host matching configured DDNS_HOST uses canonical https:// origin even when official relay is active
+	// and even if the reverse proxy omitted X-Forwarded-Proto.
+	reqDDNS := httptest.NewRequest(http.MethodPost, "http://my.example.com/api/v1/shares", nil)
+	reqDDNS.Host = "my.example.com"
+	if got := h.ShareBaseURLForRequest(reqDDNS, ""); got != "https://my.example.com" {
+		t.Fatalf("matching DDNS_HOST failed, got %q", got)
+	}
+
+	// 3. Spoofed Host header is NEVER echoed back (falls through to managed relay URL).
+	reqSpoof := httptest.NewRequest(http.MethodPost, "http://evil.attacker.com/api/v1/shares", nil)
+	reqSpoof.Host = "evil.attacker.com"
+	reqSpoof.Header.Set("X-Forwarded-Proto", "https")
+	if got := h.ShareBaseURLForRequest(reqSpoof, ""); got != "https://r-demo.tw2.multigravity.app" {
+		t.Fatalf("spoofed Host must fall through to relay URL, got %q", got)
+	}
+
+	// 4. Host matching MULTIGRAVITY_ALLOWED_ORIGINS HTTPS origin keeps custom domain.
+	t.Setenv("MULTIGRAVITY_ALLOWED_ORIGINS", "https://proxy.example.org")
+	reqAllowed := httptest.NewRequest(http.MethodPost, "http://proxy.example.org/api/v1/shares", nil)
+	reqAllowed.Host = "proxy.example.org"
+	if got := h.ShareBaseURLForRequest(reqAllowed, ""); got != "https://proxy.example.org" {
+		t.Fatalf("matching ALLOWED_ORIGINS failed, got %q", got)
+	}
+
+	// 5. Dual-track mode: matching custom CF_DOMAIN keeps custom CF URL instead of switching to dual relayCloudURL.
+	h.SetCloudEndpoint("https://cf-custom.example.net", "cloudflare")
+	h.SetDualTrackRelayURL("https://r-dual.tw2.multigravity.app")
+	reqCF := httptest.NewRequest(http.MethodPost, "http://cf-custom.example.net/api/v1/shares", nil)
+	reqCF.Host = "cf-custom.example.net"
+	if got := h.ShareBaseURLForRequest(reqCF, ""); got != "https://cf-custom.example.net" {
+		t.Fatalf("matching dual-track cfURL failed, got %q", got)
+	}
+
+	// 6. No tunnel + DDNS_HOST configured: LAN request uses HTTPS DDNS_HOST instead of dead private LAN IP.
+	hNoTunnel := NewAuthHandler(store, NewPairingManager(), "192.168.1.10", 58900, false)
+	hNoTunnel.SetEndpoints("192.168.1.10", "home.example.com")
+	reqLAN := httptest.NewRequest(http.MethodPost, "http://192.168.1.10:58900/api/v1/shares", nil)
+	reqLAN.Host = "192.168.1.10:58900"
+	if got := hNoTunnel.ShareBaseURLForRequest(reqLAN, ""); got != "https://home.example.com" {
+		t.Fatalf("no-tunnel DDNS fallback failed, got %q", got)
+	}
+
+	// 7. Native TLS port mismatch must NOT collapse bare host onto wrong port.
+	hNativeTLS := NewAuthHandler(store, NewPairingManager(), "192.168.1.10", 58900, false)
+	hNativeTLS.SetEndpoints("192.168.1.10", "tls.example.com")
+	hNativeTLS.SetNativeTLSPort(58943)
+	hNativeTLS.SetCloudEndpoint("https://r-demo.tw2.multigravity.app", "relay_v1")
+	reqWrongPort := httptest.NewRequest(http.MethodPost, "http://tls.example.com/api/v1/shares", nil)
+	reqWrongPort.Host = "tls.example.com"
+	if got := hNativeTLS.ShareBaseURLForRequest(reqWrongPort, ""); got != "https://r-demo.tw2.multigravity.app" {
+		t.Fatalf("bare host must not match native TLS port 58943, got %q", got)
+	}
+	reqRightPort := httptest.NewRequest(http.MethodPost, "http://tls.example.com:58943/api/v1/shares", nil)
+	reqRightPort.Host = "tls.example.com:58943"
+	if got := hNativeTLS.ShareBaseURLForRequest(reqRightPort, ""); got != "https://tls.example.com:58943" {
+		t.Fatalf("matching native TLS port failed, got %q", got)
+	}
+
+	// 8. No explicit base, no custom domain, no tunnel -> LAN URL fallback preserved.
+	hLANOnly := NewAuthHandler(store, NewPairingManager(), "192.168.1.10", 58900, false)
+	hLANOnly.SetEndpoints("192.168.1.10", "")
+	if got := hLANOnly.ShareBaseURLForRequest(reqLAN, ""); got != "http://192.168.1.10:58900" {
+		t.Fatalf("LAN fallback failed, got %q", got)
+	}
+}

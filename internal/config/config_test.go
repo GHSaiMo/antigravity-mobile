@@ -778,3 +778,29 @@ func TestPushRelayFallbackAndFCMDefaults(t *testing.T) {
 		t.Fatalf("expected FCMDisabled=true when FCM_ENABLED=0, got %+v", cfgOff)
 	}
 }
+
+func TestGetShareBaseURL(t *testing.T) {
+	t.Setenv("MGY_SHARE_BASE_URL", "")
+	t.Setenv("MULTIGRAVITY_SHARE_BASE_URL", "")
+	if got := GetShareBaseURL(); got != "" {
+		t.Fatalf("expected empty default, got %q", got)
+	}
+
+	t.Setenv("MULTIGRAVITY_SHARE_BASE_URL", "https://Share.Example.com:8443/extra?foo=bar#frag")
+	if got := GetShareBaseURL(); got != "https://Share.Example.com:8443" {
+		t.Fatalf("expected normalized origin, got %q", got)
+	}
+
+	t.Setenv("MGY_SHARE_BASE_URL", "https://mgy.custom.dev/")
+	if got := GetShareBaseURL(); got != "https://mgy.custom.dev" {
+		t.Fatalf("expected MGY_ precedence, got %q", got)
+	}
+
+	for _, bad := range []string{"javascript:alert(1)", "ftp://example.com", "https://user:pass@example.com", "example.com"} {
+		t.Setenv("MGY_SHARE_BASE_URL", bad)
+		t.Setenv("MULTIGRAVITY_SHARE_BASE_URL", "")
+		if got := GetShareBaseURL(); got != "" {
+			t.Fatalf("expected invalid %q rejected, got %q", bad, got)
+		}
+	}
+}

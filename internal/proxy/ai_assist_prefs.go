@@ -1525,7 +1525,7 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 		TranslateUsingCustomEngine:  trCustomActive,
 		NextPromptModelID:           model.ID,
 		NextPromptModelName:         model.Name,
-		NextPromptAvailable:         mainAvail,
+		NextPromptAvailable:         p.IsNextPromptAvailable(),
 		NextPromptHasCustomAPIKey:   hasMainKey,
 		NextPromptMaskedAPIKey:      maskedMainKey,
 		NextPromptUsingCustomEngine: customActive,

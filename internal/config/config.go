@@ -3,6 +3,7 @@ package config
 import (
 	"bufio"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -1167,6 +1168,28 @@ func GetRelayDisableWeb() bool {
 // must be strictly gated by RelayGuardMiddleware (MGY_FORCE_E2EE=1).
 func GetForceE2EE() bool {
 	return envBoolAny("MGY_FORCE_E2EE", "MULTIGRAVITY_FORCE_E2EE")
+}
+
+// GetShareBaseURL returns the optional explicit public origin for guest share links
+// (MGY_SHARE_BASE_URL or MULTIGRAVITY_SHARE_BASE_URL), normalized to "scheme://host[:port]".
+// Only valid http/https URLs without userinfo are accepted.
+func GetShareBaseURL() string {
+	for _, key := range []string{"MGY_SHARE_BASE_URL", "MULTIGRAVITY_SHARE_BASE_URL"} {
+		raw := strings.TrimSpace(os.Getenv(key))
+		if raw == "" {
+			continue
+		}
+		u, err := url.Parse(raw)
+		if err != nil || u.User != nil || strings.TrimSpace(u.Hostname()) == "" {
+			continue
+		}
+		scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+		if scheme != "http" && scheme != "https" {
+			continue
+		}
+		return scheme + "://" + u.Host
+	}
+	return ""
 }
 
 // GetTrustedProxyCIDRs returns the optional comma/whitespace-separated list of proxy/connector

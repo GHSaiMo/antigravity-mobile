@@ -404,7 +404,7 @@ public struct ConversationListView: View {
                     }
                 }
 
-            if showWorkspaceFilterTip && navigationPath.isEmpty && hasMeasuredHomeOverlayOrigin && firstCardWorkspaceIconRect.width > 0 {
+            if settings.cardIconWorkspaceFilterEnabled && showWorkspaceFilterTip && navigationPath.isEmpty && hasMeasuredHomeOverlayOrigin && firstCardWorkspaceIconRect.width > 0 {
                 let containerW = layoutGeometry.width > 0 ? layoutGeometry.width : 390
                 let maxBubbleW = min(280, max(180, containerW - 24))
                 let localIconMinX = firstCardWorkspaceIconRect.minX - homeOverlayGlobalOrigin.x

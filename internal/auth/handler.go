@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -606,6 +607,104 @@ func (h *AuthHandler) CloudURLForRequest(r *http.Request) string {
 		return dualRelay
 	}
 	return h.CloudURL()
+}
+
+// NormalizeShareBaseURL validates and normalizes an explicit public origin ("http(s)://host[:port]")
+// for guest share links. Returns "" if empty, malformed, contains userinfo, or uses another scheme.
+func NormalizeShareBaseURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || strings.TrimSpace(u.Hostname()) == "" {
+		return ""
+	}
+	scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+	if scheme != "http" && scheme != "https" {
+		return ""
+	}
+	return scheme + "://" + u.Host
+}
+
+func matchTrustedHTTPSOrigin(reqHost, rawOrigin string) (string, bool) {
+	reqHost = strings.TrimSpace(reqHost)
+	rawOrigin = strings.TrimSpace(rawOrigin)
+	if reqHost == "" || rawOrigin == "" {
+		return "", false
+	}
+	u, err := url.Parse(rawOrigin)
+	if err != nil || u.User != nil || !strings.EqualFold(u.Scheme, "https") {
+		return "", false
+	}
+	originHost := strings.Trim(strings.TrimSpace(u.Hostname()), "[]")
+	if originHost == "" || isLoopbackHostname(originHost) {
+		return "", false
+	}
+	reqHostname := reqHost
+	if h, _, err := net.SplitHostPort(reqHost); err == nil {
+		reqHostname = h
+	}
+	reqHostname = strings.Trim(strings.TrimSpace(reqHostname), "[]")
+	if !strings.EqualFold(reqHostname, originHost) || !sameOriginPort(u, reqHost) {
+		return "", false
+	}
+	return "https://" + u.Host, true
+}
+
+// ShareBaseURLForRequest resolves the canonical public base URL for single-conversation guest share links
+// without blindly trusting arbitrary Host or X-Forwarded-Proto headers (anti Host Header Injection):
+//  1. Explicit configured override (explicitBaseURL, e.g. MGY_SHARE_BASE_URL)
+//  2. Canonical HTTPS origin matching r.Host against trusted custom configs (DDNS_HOST, cfURL, MULTIGRAVITY_ALLOWED_ORIGINS)
+//  3. Active managed cloud/relay endpoint (CloudURLForRequest)
+//  4. Configured public HTTPS DDNS/custom domain (DDNS_HOST) when no cloud tunnel is active
+//  5. Local LAN URL fallback
+func (h *AuthHandler) ShareBaseURLForRequest(r *http.Request, explicitBaseURL string) string {
+	if norm := NormalizeShareBaseURL(explicitBaseURL); norm != "" {
+		return norm
+	}
+
+	h.mu.RLock()
+	ddnsHost := h.ddnsHost
+	port := h.port
+	ssl := h.ssl
+	nativeTLSPort := h.nativeTLSPort
+	cfURL := h.cfURL
+	h.mu.RUnlock()
+
+	if isPlaceholderCustomMgyURL(cfURL) {
+		cfURL = ""
+	}
+	ddnsHTTPSURL := ""
+	if ddnsHost != "" {
+		if dHost, _, dSSL, dURL, ok := ResolveCustomDomainEndpoint(ddnsHost, port, ssl, nativeTLSPort); ok && dSSL && dURL != "" && !isLoopbackHostname(dHost) {
+			ddnsHTTPSURL = dURL
+		}
+	}
+
+	if r != nil && strings.TrimSpace(r.Host) != "" {
+		if matched, ok := matchTrustedHTTPSOrigin(r.Host, ddnsHTTPSURL); ok {
+			return matched
+		}
+		if matched, ok := matchTrustedHTTPSOrigin(r.Host, cfURL); ok {
+			return matched
+		}
+		for _, env := range []string{"MULTIGRAVITY_ALLOWED_ORIGINS", "ALLOWED_ORIGINS"} {
+			for _, entry := range strings.Split(os.Getenv(env), ",") {
+				if matched, ok := matchTrustedHTTPSOrigin(r.Host, entry); ok {
+					return matched
+				}
+			}
+		}
+	}
+
+	if u := strings.TrimSpace(h.CloudURLForRequest(r)); u != "" {
+		return u
+	}
+	if ddnsHTTPSURL != "" {
+		return ddnsHTTPSURL
+	}
+	return strings.TrimSpace(h.LANURL())
 }
 
 // relayHost extracts the hostname from the configured cloud relay URL.

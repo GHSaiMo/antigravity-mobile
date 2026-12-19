@@ -440833,6 +440833,750 @@
           }
         }
       }
+    },
+    "轻点提示词直接发送": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إرسال الاقتراح بنقرة واحدة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippen zum direkten Senden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap Suggestion to Send"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocar sugerencia para enviar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer d'un toucher"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקשה לשליחה מיידית"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketuk Saran untuk Kirim"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca suggerimento per inviare"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップで提案をそのまま送信"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "추천 탭하여 바로 전송"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik Cadangan untuk Hantar"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dotknij sugestii, aby wysłać"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocar sugestão para enviar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправка подсказки нажатием"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แตะคำแนะนำเพื่อส่งทันที"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öneri Çipine Dokunarak Gönder"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Надсилання підказки дотиком"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhấn gợi ý để gửi ngay"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点提示词直接发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點提示詞直接傳送"
+          }
+        }
+      }
+    },
+    "开启后轻点建议胶囊直接发送上屏；关闭时轻点填框、长按发送": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عند التفعيل، يؤدي النقر على شريحة الاقتراح إلى إرسالها فورًا؛ وعند الإيقاف، يملأ النقر حقل الإدخال ويُرسل الضغط المطول."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktiviert: Tippen auf einen Vorschlags-Chip sendet direkt. Deaktiviert: Tippen füllt das Eingabefeld, Gedrückthalten sendet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When enabled, tapping a suggestion pill sends immediately; when off, tap fills the input box and hold sends."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si está activado, tocar una sugerencia la envía al instante; si está desactivado, tocar la inserta y mantener la envía."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activé : toucher une suggestion l'envoie immédiatement ; désactivé : toucher l'insère dans le champ et maintenir l'envoie."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כשהאפשרות פעילה, הקשה על קיצור הצעה שולחת מיד; כשהיא כבויה, הקשה ממלאת את תיבת ההקלדה ולחיצה ארוכה שולחת."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika aktif, mengetuk chip saran langsung mengirim; jika nonaktif, ketuk mengisi kotak input dan tahan untuk mengirim."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se attivo, toccare un suggerimento lo invia subito; se disattivo, tocca per inserirlo nel campo e tieni premuto per inviare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンにすると提案チップをタップするだけで即送信されます。オフの場合はタップで入力欄に挿入、長押しで送信します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "켜면 추천 배지를 탭할 때 바로 전송되며, 끄면 탭해서 입력창에 채우고 길게 눌러 전송합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apabila dihidupkan, mengetik cip cadangan akan menghantar terus; apabila dimatikan, ketik mengisi kotak input dan tekan lama untuk menghantar."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gdy włączone, dotknięcie sugestii wysyła ją od razu; gdy wyłączone, dotknięcie wypełnia pole, a przytrzymanie wysyła."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ativado: tocar em uma sugestão envia na hora; desativado: tocar preenche o campo e segurar envia."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если включено, нажатие на подсказку сразу отправляет её; если выключено, нажатие вставляет в поле ввода, а удержание отправляет."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อเปิด แตะคำแนะนำเพื่อส่งทันที เมื่อปิด แตะเพื่อใส่ในช่องข้อความและกดค้างเพื่อส่ง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açıkken öneri çipine dokunmak doğrudan gönderir; kapalıyken dokunmak giriş kutusuna ekler, basılı tutmak gönderir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Якщо увімкнено, дотик до підказки одразу надсилає її; якщо вимкнено, дотик вставляє в поле вводу, а утримання надсилає."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi bật, nhấn thẻ gợi ý sẽ gửi ngay; khi tắt, nhấn để điền vào ô nhập và nhấn giữ để gửi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后轻点建议胶囊直接发送上屏；关闭时轻点填框、长按发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後輕點建議膠囊直接傳送上屏；關閉時輕點填框、長按傳送"
+          }
+        }
+      }
+    },
+    "轻点直接发送": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقر للإرسال مباشرة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum direkten Senden tippen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to send immediately"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca para enviar al instante"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez pour envoyer directement"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקש לשליחה מיידית"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketuk untuk kirim langsung"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca per inviare subito"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップしてそのまま送信"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "탭하여 바로 전송"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik untuk hantar terus"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dotknij, aby wysłać od razu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque para enviar imediatamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите для мгновенной отправки"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แตะเพื่อส่งทันที"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doğrudan göndermek için dokunun"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Торкніться для миттєвого надсилання"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhấn để gửi ngay"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点直接发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點直接傳送"
+          }
+        }
+      }
+    },
+    "项目聚合": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تجميع حسب المشروع"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projektfilter per Symbol"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project Aggregation"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agrupación por proyecto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtrage par icône projet"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קיבוץ לפי פרויקט"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agregasi Proyek"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggregazione progetto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロジェクト集約"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "프로젝트 모아보기"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengagregatan Projek"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agregacja projektu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agregação de projeto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Агрегация по проекту"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รวมตามโปรเจกต์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proje Toplama"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Агрегація за проєктом"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gom theo dự án"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目聚合"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "專案聚合"
+          }
+        }
+      }
+    },
+    "开启后轻点卡片左下角项目图标可一键聚合筛选该项目的所有会话；关闭可避免打开对话时误触": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عند التفعيل، يؤدي النقر على أيقونة المشروع أسفل يسار البطاقة إلى تصفية جميع محادثات المشروع؛ وأوقفه لتجنب النقرات العرضية عند فتح المحادثات."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktiviert: Tippen auf das Projektsymbol unten links auf einer Karte filtert alle Chats dieses Projekts. Deaktiviert verhindert versehentliches Auslösen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When enabled, tapping the bottom-left project icon on a card filters all conversations in that project; turn off to prevent accidental taps when opening chats."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si está activado, tocar el icono del proyecto en la esquina inferior izquierda de la tarjeta filtra todas sus conversaciones; desactívalo para evitar toques accidentales."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activé : toucher l'icône projet en bas à gauche d'une carte filtre toutes les conversations du projet ; désactivez-le pour éviter les touchers accidentels."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כשהאפשרות פעילה, הקשה על סמל הפרויקט בתחתית הכרטיס מסננת את כל השיחות באותו פרויקט; כבה כדי למנוע לחיצות בטעות בפתיחת שיחה."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika aktif, mengetuk ikon proyek di kiri bawah kartu akan memfilter semua percakapan proyek tersebut; nonaktifkan untuk mencegah ketukan tak sengaja saat membuka obrolan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se attivo, toccare l'icona del progetto in basso a sinistra sulla scheda filtra tutte le conversazioni del progetto; disattivalo per evitare tocchi accidentali."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンにするとカード左下のプロジェクトアイコンをタップして該当プロジェクトの会話を一括絞り込みできます。オフにすると会話を開く際の誤タップを防げます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "켜면 카드 왼쪽 하단의 프로젝트 아이콘을 탭해 해당 프로젝트의 모든 대화를 모아볼 수 있으며, 끄면 대화를 열 때 오작동을 방지합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apabila dihidupkan, mengetik ikon projek di kiri bawah kad menapis semua perbualan projek itu; matikan untuk mengelakkan ketikan tidak sengaja."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gdy włączone, dotknięcie ikony projektu w lewym dolnym rogu karty filtruje wszystkie rozmowy tego projektu; wyłącz, aby uniknąć przypadkowych dotknięć."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ativado: tocar no ícone do projeto no canto inferior esquerdo do card filtra todas as conversas do projeto; desative para evitar toques acidentais ao abrir chats."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если включено, нажатие на значок проекта в левом нижнем углу карточки фильтрует все диалоги этого проекта; выключите, чтобы избежать случайных нажатий при открытии чата."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อเปิด แตะไอคอนโปรเจกต์มุมซ้ายล่างของการ์ดเพื่อกรองแชททั้งหมดของโปรเจกต์นั้น ปิดเพื่อป้องกันการแตะพลาดขณะเปิดแชท"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açıkken kartın sol altındaki proje simgesine dokunmak o projenin tüm sohbetlerini filtreler; sohbet açarken yanlışlıkla dokunmayı önlemek için kapatın."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Якщо увімкнено, дотик до значка проєкту в лівому нижньому куті картки фільтрує всі чати цього проєкту; вимкніть, щоб уникнути випадкових натискань."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi bật, nhấn biểu tượng dự án ở góc dưới bên trái thẻ sẽ lọc toàn bộ hội thoại của dự án đó; tắt để tránh chạm nhầm khi mở hội thoại."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后轻点卡片左下角项目图标可一键聚合筛选该项目的所有会话；关闭可避免打开对话时误触"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後輕點卡片左下角專案圖示可一鍵聚合篩選該專案的所有對話；關閉可避免開啟對話時誤觸"
+          }
+        }
+      }
+    },
+    "默认短按填入输入框方便修改、长按 1.2 秒待进度条走满后直接发送（提前松手取消防误触）；也可在「设置 → 智能辅助」开启轻点直接发送。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افتراضيًا، اضغط على شريحة الاقتراح لملء حقل الإدخال وتعديله، أو اضغط مطولًا لمدة 1.2 ثانية حتى يكتمل شريط التقدم للإرسال مباشرة (ارفع إصبعك مبكرًا للإلغاء)؛ ويمكنك تفعيل الإرسال بنقرة واحدة من «الإعدادات ← مساعدة AI»."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standardmäßig fügt kurzes Tippen den Vorschlag zum Bearbeiten ein und 1,2 Sek. Gedrückthalten sendet direkt (früher loslassen bricht ab). Direktes Senden per Tippen lässt sich unter „Einstellungen → KI-Hilfe“ aktivieren."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By default, tap a suggestion pill to fill the input box for editing and hold for 1.2 seconds until the progress bar completes to send directly (release early to cancel). You can also enable tap-to-send in Settings → AI Assist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De forma predeterminada, toca una sugerencia para insertarla y editarla, o mantenla 1,2 s hasta llenar la barra para enviarla directo (suelta antes para cancelar). También puedes activar el envío con un toque en «Ajustes → Asistencia IA»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Par défaut, touchez une suggestion pour l'insérer et la modifier, ou maintenez 1,2 s jusqu'au bout de la barre pour l'envoyer directement (relâchez avant pour annuler). Vous pouvez aussi activer l'envoi d'un toucher dans « Réglages → Assistant IA »."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כברירת מחדל, הקשה קצרה ממלאת את תיבת ההקלדה לעריכה ולחיצה ארוכה של 1.2 שניות שולחת ישירות (שחרור מוקדם מבטל). ניתן גם להפעיל שליחה בהקשה ב״הגדרות ← סיוע AI״."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secara default, ketuk chip saran untuk mengisi kolom input agar bisa diedit, dan tahan 1,2 detik hingga bilah penuh untuk kirim langsung (lepas lebih awal untuk batal). Anda juga bisa mengaktifkan ketuk-untuk-kirim di Pengaturan → Bantuan AI."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per impostazione predefinita, tocca un suggerimento per inserirlo e modificarlo oppure tieni premuto 1,2 secondi fino al completamento della barra per inviarlo subito (rilascia prima per annullare). Puoi anche attivare l'invio con un tocco in Impostazioni → Assistente IA."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デフォルトでは短押しで入力欄に挿入して編集でき、1.2 秒間長押ししてプログレスバーが満タンになるとそのまま送信されます（途中で離すとキャンセル）。「設定 → AI アシスト」でタップ即送信も有効化できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기본적으로 탭하면 입력창에 채워져 수정할 수 있고, 진행 막대가 다 찰 때까지 1.2초간 길게 누르면 바로 전송됩니다(먼저 손을 떼면 취소). 「설정 → AI 지원」에서 탭 바로 전송을 켤 수도 있어요."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secara lalai, ketik cip cadangan untuk mengisinya ke kotak input bagi penyuntingan dan tekan lama 1.2 saat sehingga bar penuh untuk hantar terus (lepas awal untuk batal). Anda juga boleh menghidupkan ketik-untuk-hantar di Tetapan → Bantuan AI."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domyślnie krótkie dotknięcie wstawia sugestię do pola edycji, a przytrzymanie przez 1,2 s do zapełnienia paska wysyła ją od razu (wcześniejsze puszczenie anuluje). Wysyłanie dotknięciem można też włączyć w „Ustawienia → Asystent AI”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por padrão, toque em uma sugestão para preencher o campo e editar, ou segure por 1,2 segundo até a barra completar para enviar direto (solte antes para cancelar). Você também pode ativar o envio com um toque em Configurações → Assistente de IA."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По умолчанию нажатие вставляет подсказку в поле ввода для редактирования, а удержание 1,2 с до заполнения шкалы отправляет её сразу (отпустите раньше для отмены). В «Настройки → ИИ-помощник» также можно включить отправку одним нажатием."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ค่าเริ่มต้นคือแตะเพื่อใส่ในช่องข้อความสำหรับแก้ไข และกดค้าง 1.2 วินาทีจนแถบเต็มเพื่อส่งทันที (ปล่อยก่อนเพื่อยกเลิก) หรือเปิดแตะเพื่อส่งทันทีได้ใน การตั้งค่า → ผู้ช่วย AI"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varsayılan olarak öneri çipine dokunmak düzenlemek için giriş kutusuna ekler; ilerleme çubuğu dolana kadar 1,2 sn basılı tutmak doğrudan gönderir (iptal için erken bırakın). Dokunarak gönderimi «Ayarlar → AI Asistan» bölümünden de açabilirsiniz."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "За замовчуванням дотик вставляє підказку у поле вводу для редагування, а утримання 1,2 с до заповнення індикатора одразу надсилає її (відпустіть раніше для скасування). Надсилання дотиком також можна увімкнути в «Налаштування → ШІ-помічник»."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mặc định nhấn thẻ gợi ý để điền vào ô nhập và chỉnh sửa, nhấn giữ 1,2 giây đến khi thanh tiến trình đầy để gửi ngay (thả sớm để hủy). Bạn cũng có thể bật nhấn để gửi ngay trong Cài đặt → Trợ lý AI."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认短按填入输入框方便修改、长按 1.2 秒待进度条走满后直接发送（提前松手取消防误触）；也可在「设置 → 智能辅助」开启轻点直接发送。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設短按填入輸入框方便修改、長按 1.2 秒待進度條跑滿後直接傳送（提前放手取消防誤觸）；也可在「設定 → 智慧輔助」開啟輕點直接傳送。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

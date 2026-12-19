@@ -1359,6 +1359,7 @@ public struct SettingsSheet: View {
         let isDefault = settings.conversationGroupBy == .none
             && !settings.showHomeStatusFilterBar
             && !settings.showConversationBranchBadge
+            && settings.cardIconWorkspaceFilterEnabled
             && settings.weeklyPaceCursorEnabled
             && !(gatewayStore.profiles.count > 1 && settings.showActiveHostAsHomeTitle)
         return isDefault ? String(localized: "默认") : String(localized: "自定义")
@@ -1601,7 +1602,7 @@ extension SettingsSheet {
         let q = settingsSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let entries: [(id: String, title: String, keywords: String)] = {
             var list: [(id: String, title: String, keywords: String)] = [
-                ("homeList", String(localized: "首页界面"), "home interface home list title quota group workspace folder status filter git branch pace cursor host 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名"),
+                ("homeList", String(localized: "首页界面"), "home interface home list title quota group workspace folder status filter git branch pace cursor host aggregate project icon 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名 项目聚合 聚合 卡片 图标"),
                 ("chatInterface", String(localized: "对话界面"), "chat interface task assist overview hub top bar badge floating pill bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 顶栏徽标 悬浮胶囊 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口"),
                 ("inputInteraction", String(localized: "输入与交互"), "input interaction floating composer glass attachment popover voice call voice name dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 语音 通话 音色 听写 队列 合并 停止 二次确认"),
                 ("perm", String(localized: "Agent 权限模式"), "permission permission chip preset request review auto turbo sandbox 权限 权限胶囊 审批 沙箱 全自动"),

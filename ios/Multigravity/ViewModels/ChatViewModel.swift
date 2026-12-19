@@ -987,15 +987,34 @@ public final class ChatViewModel {
     /// Attention dismissal flags synced from gateway.
     public var errorDismissed: Bool = false
     public var interactionDismissed: Bool = false
-    /// Short guard window after a local dismiss tap so an in-flight pre-RPC WS frame (which omits `false` via Go `omitempty`) does not briefly resurrect the banner.
+    /// Monotonic gateway causal revision for attention dismissals, with 2s wall-clock fallback for older gateways.
+    @ObservationIgnored var ackedAttentionRev: Int64 = 0
+    @ObservationIgnored var attentionDismissInFlight: Int = 0
     @ObservationIgnored var localAttentionDismissedAt: Date = .distantPast
     @ObservationIgnored var localAttentionDismissedStepCount: Int = -1
+
+    @MainActor
+    func shouldIgnoreStaleAttentionFrame(incomingRev: Int64, incomingSteps: Int) -> Bool {
+        if incomingRev > self.ackedAttentionRev {
+            self.ackedAttentionRev = incomingRev
+        }
+        if self.attentionDismissInFlight > 0 {
+            return true
+        }
+        if self.ackedAttentionRev > 0 {
+            return incomingRev < self.ackedAttentionRev
+        }
+        return incomingSteps == self.localAttentionDismissedStepCount
+            && Date().timeIntervalSince(self.localAttentionDismissedAt) < 2.0
+    }
 
     @MainActor
     public func dismissCurrentAttention(kind: String) async {
         guard !cascadeId.isEmpty, let url = settings.serverURL else { return }
         self.localAttentionDismissedAt = Date()
         self.localAttentionDismissedStepCount = self.stepCount
+        self.attentionDismissInFlight += 1
+        defer { self.attentionDismissInFlight = max(0, self.attentionDismissInFlight - 1) }
         if kind == "error" || kind == "all" {
             self.errorDismissed = true
         }
@@ -1007,13 +1026,20 @@ public final class ChatViewModel {
             self.proceedDismissed = true
             self.canProceed = false
         }
-        _ = await apiClient.dismissAttention(
+        if let rev = await apiClient.dismissAttentionWithRev(
             cascadeId: cascadeId,
             kind: kind,
             totalSteps: stepCount,
             restore: false,
             baseURL: url
-        )
+        ) {
+            if rev > 0 {
+                if rev > self.ackedAttentionRev {
+                    self.ackedAttentionRev = rev
+                }
+                self.localAttentionDismissedAt = .distantPast
+            }
+        }
     }
 
     @MainActor

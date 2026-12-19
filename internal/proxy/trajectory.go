@@ -868,6 +868,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		ErrorDismissed:          details.ErrorDismissed,
 		InteractionDismissed:    details.InteractionDismissed,
 		AttentionDismissed:      details.AttentionDismissed,
+		AttentionRev:            details.AttentionRev,
 		ProceedArtifactURI:      details.ProceedArtifactURI,
 		PendingInteraction:      pendingInteraction,
 		Swarm:                   p.ApplySwarmBriefTranslation(cascadeID, GetSwarmBrief(cascadeID), extractRequestLangHint(r), true),

@@ -107,15 +107,8 @@ func hasHardLiveProgressSignals(details *proxy.TrajectoryDetails, sig CascadePro
 	if proxy.HasActiveNonDaemonTasks(details.RunningTasks) {
 		return true
 	}
-	for _, s := range details.Steps {
-		switch s.Status {
-		case "CORTEX_STEP_STATUS_RUNNING":
-			if !proxy.IsDaemonStep(s) {
-				return true
-			}
-		case "CORTEX_STEP_STATUS_PENDING", "CORTEX_STEP_STATUS_WAITING", "CORTEX_STEP_STATUS_GENERATING":
-			return true
-		}
+	if active, _ := hasActiveCurrentTurnStep(details.Steps); active {
+		return true
 	}
 	return false
 }

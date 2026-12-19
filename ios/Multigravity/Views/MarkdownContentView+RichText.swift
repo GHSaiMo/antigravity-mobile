@@ -673,6 +673,7 @@ extension MarkdownContentView {
                 guard let url = currentLinkUrl, let startIdx = currentLinkStartIndex else { return }
                 let linkText = currentLinkRunsText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !InlineCopyActionRegistry.isInternalCopyURL(url),
+                   url.scheme?.lowercased() != "conversation",
                    !Self.isExternalWebURL(url),
                    let icon = FileIconResolver.resolveIcon(for: linkText) ?? FileIconResolver.resolveIcon(for: url.absoluteString) {
                     overlayOps.append(.icon(name: icon, at: startIdx))
@@ -1277,8 +1278,12 @@ extension MarkdownContentView {
 
     private static func scanAngleURL(in chars: [Character], from start: Int) -> Int? {
         guard start < chars.count, chars[start] == "<" else { return nil }
-        let rest = String(chars[(start + 1)..<min(chars.count, start + 10)]).lowercased()
-        guard rest.hasPrefix("https://") || rest.hasPrefix("http://") || rest.hasPrefix("file://") else {
+        let rest = String(chars[(start + 1)..<min(chars.count, start + 16)]).lowercased()
+        guard rest.hasPrefix("conversation://")
+            || rest.hasPrefix("sidecar://")
+            || rest.hasPrefix("https://")
+            || rest.hasPrefix("http://")
+            || rest.hasPrefix("file://") else {
             return nil
         }
         var i = start + 1
@@ -1512,6 +1517,25 @@ extension MarkdownContentView {
     static func containsWebURLScheme(_ text: String) -> Bool {
         text.range(of: "http://", options: .caseInsensitive) != nil
             || text.range(of: "https://", options: .caseInsensitive) != nil
+    }
+
+    static func conversationId(from url: URL) -> String? {
+        guard url.scheme?.lowercased() == "conversation" else { return nil }
+
+        let host = (url.host ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetId: String
+        if !host.isEmpty {
+            guard url.path.isEmpty || url.path == "/" else { return nil }
+            targetId = host
+        } else {
+            targetId = url.path
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !targetId.isEmpty, targetId.allSatisfy({
+            $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_")
+        }) else { return nil }
+        return targetId
     }
 
     static func canonicalWebURL(_ url: URL) -> URL {
@@ -1942,10 +1966,12 @@ extension MarkdownContentView {
                 return nil
             }
         }
-        let maxPrefix = min(chars.count, start + 10)
+        let maxPrefix = min(chars.count, start + 15)
         let prefix = String(chars[start..<maxPrefix]).lowercased()
         let schemeLen: Int
-        if prefix.hasPrefix("sidecar://") {
+        if prefix.hasPrefix("conversation://") {
+            schemeLen = 15
+        } else if prefix.hasPrefix("sidecar://") {
             schemeLen = 10
         } else if prefix.hasPrefix("https://") {
             schemeLen = 8

@@ -863,7 +863,14 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 		bm = make(map[string]json.RawMessage, len(deltaRaw))
 		h.entriesByBackend[backend] = bm
 	}
+	actualRemoved := removed[:0]
 	for _, id := range removed {
+		_, existed := bm[id]
+		_, isGatOnly := h.gatOnlyIDs[id]
+		if !isInitial && !existed && !isGatOnly {
+			continue
+		}
+		actualRemoved = append(actualRemoved, id)
 		delete(bm, id)
 		if h.gatOnlyIDs != nil {
 			delete(h.gatOnlyIDs, id)
@@ -872,9 +879,19 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 			delete(h.cloudIDs, id)
 		}
 	}
+	removed = actualRemoved
+	changedDeltaCount := 0
 	var newlyLinkedSideIDs []string
 	for id, cp := range deltaRaw {
 		if !isInitial {
+			_, isGatOnly := h.gatOnlyIDs[id]
+			if prevRaw, ok := bm[id]; ok && bytes.Equal(prevRaw, cp) && !isGatOnly {
+				delete(deltaRaw, id)
+				delete(deltaSigs, id)
+				delete(deltaLive, id)
+				delete(hasLive, id)
+				continue
+			}
 			if curSideIDs := extractSideQuestionIDsFromRawSummary(cp); len(curSideIDs) > 0 {
 				var prevSet map[string]struct{}
 				if prevRaw := bm[id]; len(prevRaw) > 0 {
@@ -895,6 +912,7 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 				}
 			}
 		}
+		changedDeltaCount++
 		bm[id] = cp
 		if h.gatOnlyIDs != nil {
 			delete(h.gatOnlyIDs, id)
@@ -905,6 +923,11 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 			}
 			h.cloudIDs[id] = backend
 		}
+	}
+	if !isInitial && changedDeltaCount == 0 && len(removed) == 0 {
+		h.mu.Unlock()
+		// Return false so stream callers skip redundant h.broadcast() wakeups on no-op frames.
+		return false
 	}
 	merged := h.rebuildMergedEntriesLocked()
 	if isInitial && len(merged) > 0 {

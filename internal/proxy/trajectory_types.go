@@ -575,6 +575,7 @@ type CascadeMessagesResponse struct {
 	ErrorDismissed       bool                `json:"errorDismissed,omitempty"`
 	InteractionDismissed bool                `json:"interactionDismissed,omitempty"`
 	AttentionDismissed   bool                `json:"attentionDismissed,omitempty"`
+	AttentionRev         int64               `json:"attentionRev,omitempty"`
 	ProceedArtifactURI   string              `json:"proceedArtifactUri,omitempty"`
 	PendingInteraction *PendingInteraction    `json:"pendingInteraction,omitempty"`
 	Swarm              *SwarmBrief            `json:"swarm,omitempty"`
@@ -1361,6 +1362,7 @@ type TrajectoryDetails struct {
 	ErrorDismissed       bool                `json:"errorDismissed,omitempty"`
 	InteractionDismissed bool                `json:"interactionDismissed,omitempty"`
 	AttentionDismissed   bool                `json:"attentionDismissed,omitempty"`
+	AttentionRev         int64               `json:"attentionRev,omitempty"`
 	ProceedArtifactURI   string              `json:"proceedArtifactUri,omitempty"`
 	PendingInteraction *PendingInteraction  `json:"pendingInteraction,omitempty"`
 	ContextMeter            *ContextMeterItem   `json:"contextMeter,omitempty"`

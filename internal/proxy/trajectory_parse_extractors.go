@@ -352,9 +352,11 @@ func extractArtifactsFromStep(s TrajectoryStep) []ArtifactItem {
 }
 
 var (
-	markdownFileLinkRegex   = regexp.MustCompile(`(?i)\[([^\]]+)\]\(((?:file://)?(/[^\s\)><\*` + "`" + `]+\.(?:md|markdown)))\)`)
-	systemMessageIntroRegex = regexp.MustCompile(`(?is)The following is a <SYSTEM_MESSAGE> not actually sent by the user.*?(?:<SYSTEM_MESSAGE>|\z)`)
-	systemMessageTagRegex   = regexp.MustCompile(`(?is)<SYSTEM_MESSAGE>.*?</SYSTEM_MESSAGE>`)
+	markdownFileLinkRegex    = regexp.MustCompile(`(?i)\[([^\]]+)\]\(((?:file://)?(/[^\s\)><\*` + "`" + `]+\.(?:md|markdown)))\)`)
+	systemMessageIntroRegex  = regexp.MustCompile(`(?is)The following is a <SYSTEM_MESSAGE> not actually sent by the user.*?(?:<SYSTEM_MESSAGE>|\z)`)
+	systemMessageTagRegex    = regexp.MustCompile(`(?is)<SYSTEM_MESSAGE>.*?</SYSTEM_MESSAGE>`)
+	backgroundTaskIDRegex    = regexp.MustCompile(`(?i)with task id:\s*"?([^\s"',.;\)\]]+)"?`)
+	taskCompletedNoticeRegex = regexp.MustCompile(`(?i)Task id\s+"([^"]+)"\s+(?:finished|was cancel(?:ed|led)|completed|failed)\s+with result:`)
 )
 
 // CleanInternalSystemMessage removes internal system/task protocol messages (<SYSTEM_MESSAGE>...</SYSTEM_MESSAGE>)
@@ -888,12 +890,17 @@ func collectApprovedArtifacts(steps []TrajectoryStep) map[string]bool {
 	return approvedArtifacts
 }
 
-// lastUserInputIndex returns the index of the latest USER_INPUT step, or -1 if there is none.
-func lastUserInputIndex(steps []TrajectoryStep) int {
+// LastUserInputIndex returns the index of the latest USER_INPUT step, or -1 if there is none.
+func LastUserInputIndex(steps []TrajectoryStep) int {
 	for i := len(steps) - 1; i >= 0; i-- {
 		if steps[i].Type == "CORTEX_STEP_TYPE_USER_INPUT" {
 			return i
 		}
 	}
 	return -1
+}
+
+// lastUserInputIndex returns the index of the latest USER_INPUT step, or -1 if there is none.
+func lastUserInputIndex(steps []TrajectoryStep) int {
+	return LastUserInputIndex(steps)
 }

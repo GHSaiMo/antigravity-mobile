@@ -505,7 +505,8 @@ type allTrajectoriesSnapshot struct {
 	body                  []byte // lazily encoded when nil and entries != nil
 	parsed                *allTrajectoriesParsed
 	flight                *allTrajectoriesFlight
-	gen                   uint64 // bumped by invalidate so an in-flight result fetched before a mutation is not cached
+	gen                   uint64 // bumped on any cache mutation (invalidate or reactive update)
+	invalGen              uint64 // bumped only by explicit invalidateAllTrajectories
 	lastFullReconcileAt   time.Time
 	lastFullReconcilePort int
 	forceFullReconcile    bool
@@ -607,6 +608,9 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeInternal(ctx context.Context, port int
 			}
 			return marshaled, entriesCopy, idx, nil
 		}
+		if needEntries && s.entries == nil && s.body != nil {
+			s.entries, s.parsed = parseAllTrajectoriesWithEntries(s.body)
+		}
 		b, idx := s.body, s.parsed
 		var entriesCopy map[string]json.RawMessage
 		if needEntries {
@@ -620,6 +624,7 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeInternal(ctx context.Context, port int
 		f = &allTrajectoriesFlight{done: make(chan struct{})}
 		s.flight = f
 		gen := s.gen
+		invalGen := s.invalGen
 		safeGo("allTrajectories.flight", func() {
 			completed := false
 			defer func() {
@@ -655,11 +660,59 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeInternal(ctx context.Context, port int
 					resultGen = s.gen
 					resultCached = true
 				} else if (s.body != nil || s.entries != nil) && s.port == port && s.token == token {
+					if s.entries == nil && s.body != nil {
+						s.entries, s.parsed = parseAllTrajectoriesWithEntries(s.body)
+					}
 					entries = s.entries
 					body = s.body
 					parsed = s.parsed
 					resultGen = s.gen
 					resultCached = true
+				} else if s.entries == nil && s.body == nil && s.invalGen == invalGen && entries != nil {
+					// No explicit invalidateAllTrajectories happened during flight; only reactive
+					// summary deltas bumped s.gen while the cache was empty. Prune any cascades
+					// deleted/evicted while in flight and overlay fresh hub entries so we neither
+					// regress behind deltas nor resurrect removed sessions, then populate s.entries
+					// to break the empty-cache livelock.
+					s.mu.Unlock()
+					prunedOrMerged := false
+					for id := range entries {
+						if IsCascadeDeletedOrEvicted(id) {
+							delete(entries, id)
+							prunedOrMerged = true
+						}
+					}
+					if hubEntries, hasHub := p.summariesHub.SnapshotEntries(port); hasHub && len(hubEntries) > 0 {
+						for id, raw := range hubEntries {
+							if IsCascadeDeletedOrEvicted(id) {
+								continue
+							}
+							if !isCascadeRecentlyMutated(id) {
+								entries[id] = raw
+								prunedOrMerged = true
+							}
+						}
+					}
+					if prunedOrMerged {
+						parsed = buildTrajectoriesIndexFromMap(entries)
+						body = nil
+					}
+					s.mu.Lock()
+					if s.entries == nil && s.body == nil && s.invalGen == invalGen {
+						s.port, s.token, s.entries, s.body, s.parsed, s.fetchedAt = port, token, entries, body, parsed, time.Now()
+						s.gen++
+						resultGen = s.gen
+						resultCached = true
+					} else if (s.body != nil || s.entries != nil) && s.port == port && s.token == token {
+						if s.entries == nil && s.body != nil {
+							s.entries, s.parsed = parseAllTrajectoriesWithEntries(s.body)
+						}
+						entries = s.entries
+						body = s.body
+						parsed = s.parsed
+						resultGen = s.gen
+						resultCached = true
+					}
 				}
 			}
 			f.entries, f.body, f.parsed, f.err = entries, body, parsed, err
@@ -726,6 +779,7 @@ func (p *Proxy) invalidateAllTrajectories() {
 	s.parsed = nil
 	s.forceFullReconcile = true
 	s.gen++
+	s.invalGen++
 	s.mu.Unlock()
 	p.invalidateEnrichedListCache()
 	p.events.requestCheck()
