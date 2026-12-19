@@ -761,6 +761,7 @@ public struct ChatView: View {
         }
         .navigationTitle(viewModel.currentTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(CenterToolbarTitleIfAvailable())
         .navigationBarBackButtonHidden(true)
         .toolbar {
             chatToolbarContent
