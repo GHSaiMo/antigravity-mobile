@@ -88,7 +88,6 @@ enum class TokenPosterStyle(
     val codeLabel: String,
     @param:DrawableRes val heroResId: Int,
     val isLightTheme: Boolean,
-    val isFullBleedBottomHero: Boolean,
     val bgColor: Color,
     val brandMarkColor: Color,
     val accentColor: Color,
@@ -104,7 +103,6 @@ enum class TokenPosterStyle(
         codeLabel = "MGY-01",
         heroResId = R.drawable.poster_lunar_leap,
         isLightTheme = false,
-        isFullBleedBottomHero = false,
         bgColor = Color(0xFF0C1019),
         brandMarkColor = Color(0xFF00D8F5),
         accentColor = Color(0xFFF6DF18),
@@ -120,7 +118,6 @@ enum class TokenPosterStyle(
         codeLabel = "MGY-02",
         heroResId = R.drawable.poster_lunar_sunlight,
         isLightTheme = true,
-        isFullBleedBottomHero = true,
         bgColor = Color(0xFFF7F3E7),
         brandMarkColor = Color(0xFF141926),
         accentColor = Color(0xFFE05A1E),
@@ -136,7 +133,6 @@ enum class TokenPosterStyle(
         codeLabel = "MGY-03",
         heroResId = R.drawable.poster_lunar_earthrise,
         isLightTheme = false,
-        isFullBleedBottomHero = false,
         bgColor = Color(0xFF0C131F),
         brandMarkColor = Color(0xFF38BDF8),
         accentColor = Color(0xFF38BDF8),
@@ -211,7 +207,7 @@ internal data class TokenPosterSnapshot(
 
             val totalSrc = (s.desktopTokens + s.cliTokens).coerceAtLeast(1L)
             val desktopPct = if (s.desktopTokens + s.cliTokens > 0L) {
-                ((s.desktopTokens.toDouble() * 100.0) / totalSrc.toDouble()).roundToInt().coerceIn(0, 100)
+                ((s.desktopTokens.toDouble() * 100.0) / totalSrc.toDouble()).toInt().coerceIn(0, 100)
             } else {
                 100
             }
@@ -257,17 +253,8 @@ internal data class TokenPosterSnapshot(
                     v >= 10_000L -> String.format(Locale.US, "%.1f", d / 10_000.0) to "萬 tokens"
                     else -> formatGroupedInt(v) to "tokens"
                 }
-                L10n.AppLang.JA -> when {
-                    v >= 100_000_000L -> String.format(Locale.US, "%.2f", d / 100_000_000.0) to "億 tokens"
-                    v >= 10_000L -> String.format(Locale.US, "%.1f", d / 10_000.0) to "万 tokens"
-                    else -> formatGroupedInt(v) to "tokens"
-                }
-                L10n.AppLang.KO -> when {
-                    v >= 100_000_000L -> String.format(Locale.US, "%.2f", d / 100_000_000.0) to "억 tokens"
-                    v >= 10_000L -> String.format(Locale.US, "%.1f", d / 10_000.0) to "만 tokens"
-                    else -> formatGroupedInt(v) to "tokens"
-                }
                 else -> when {
+                    // All non-Chinese languages fall back to compact international units (e.g. 8.04B tokens)
                     v >= 1_000_000_000L -> String.format(Locale.US, "%.2fB", d / 1_000_000_000.0) to "tokens"
                     v >= 100_000_000L -> String.format(Locale.US, "%.1fM", d / 1_000_000.0) to "tokens"
                     v >= 1_000_000L -> String.format(Locale.US, "%.2fM", d / 1_000_000.0) to "tokens"
@@ -362,18 +349,6 @@ internal fun TokenPosterCard(
                 .size(width = TOKEN_POSTER_DESIGN_WIDTH, height = TOKEN_POSTER_DESIGN_HEIGHT)
                 .background(style.bgColor)
         ) {
-            // Full-bleed bottom lunar horizon illustration for Style 02 (月面晴光)
-            if (style.isFullBleedBottomHero) {
-                Image(
-                    painter = painterResource(id = style.heroResId),
-                    contentDescription = null,
-                    contentScale = ContentScale.FillWidth,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                )
-            }
-
             Column(
                 modifier = Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -583,24 +558,20 @@ internal fun TokenPosterCard(
                     }
                 }
 
-                // Centered Hero Illustration for Style 01 & Style 03
-                if (!style.isFullBleedBottomHero) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 4.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painter = painterResource(id = style.heroResId),
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.sizeIn(maxWidth = 270.dp, maxHeight = 204.dp)
-                        )
-                    }
-                } else {
-                    Spacer(Modifier.weight(1f))
+                // Centered Circular Medallion Hero Illustration (unified across all 3 styles)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = style.heroResId),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.sizeIn(maxWidth = 270.dp, maxHeight = 204.dp)
+                    )
                 }
 
                 // Footer Metadata Row (always LTR)

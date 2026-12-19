@@ -1025,9 +1025,8 @@
       taglineKey: "与 MGY 冲破重力极限",
       badgePrefix: "LUNAR",
       code: "MGY-01",
-      heroUrl: "/icons/posters/lunar-leap.webp",
+      heroUrl: "/icons/posters/lunar-leap.webp?v=2",
       isLight: false,
-      fullBleedBottom: false,
       bg: "#0C1019",
       ink: "#FFFFFF",
       muted: "#ABB9CE",
@@ -1048,9 +1047,8 @@
       taglineKey: "与 MGY 沐浴月面晴光",
       badgePrefix: "MOONLIGHT",
       code: "MGY-02",
-      heroUrl: "/icons/posters/lunar-sunlight.webp",
+      heroUrl: "/icons/posters/lunar-sunlight.webp?v=2",
       isLight: true,
-      fullBleedBottom: true,
       bg: "#F7F3E7",
       ink: "#141926",
       muted: "rgba(20,25,38,0.62)",
@@ -1071,9 +1069,8 @@
       taglineKey: "与 MGY 并肩仰望地球",
       badgePrefix: "EARTHRISE",
       code: "MGY-03",
-      heroUrl: "/icons/posters/lunar-earthrise.webp",
+      heroUrl: "/icons/posters/lunar-earthrise.webp?v=2",
       isLight: false,
-      fullBleedBottom: false,
       bg: "#0C131F",
       ink: "#FFFFFF",
       muted: "#ABB9CE",
@@ -1128,16 +1125,7 @@
       if (val >= 1e4) return { num: (val / 1e4).toFixed(1), unit: "萬 tokens" };
       return { num: Math.round(val).toLocaleString("en-US"), unit: "tokens" };
     }
-    if (lang === "ja") {
-      if (val >= 1e8) return { num: (val / 1e8).toFixed(2), unit: "億 tokens" };
-      if (val >= 1e4) return { num: (val / 1e4).toFixed(1), unit: "万 tokens" };
-      return { num: Math.round(val).toLocaleString("en-US"), unit: "tokens" };
-    }
-    if (lang === "ko") {
-      if (val >= 1e8) return { num: (val / 1e8).toFixed(2), unit: "억 tokens" };
-      if (val >= 1e4) return { num: (val / 1e4).toFixed(1), unit: "만 tokens" };
-      return { num: Math.round(val).toLocaleString("en-US"), unit: "tokens" };
-    }
+    // All non-Chinese languages fall back to compact international units (e.g. 8.04B tokens)
     if (val >= 1e9) return { num: (val / 1e9).toFixed(2) + "B", unit: "tokens" };
     if (val >= 1e8) return { num: (val / 1e6).toFixed(1) + "M", unit: "tokens" };
     if (val >= 1e6) return { num: (val / 1e6).toFixed(2) + "M", unit: "tokens" };
@@ -1251,7 +1239,7 @@
     const deskTok = Math.max(0, Number(s.desktop_tokens) || 0);
     const cliTok = Math.max(0, Number(s.cli_tokens) || 0);
     const srcTotal = deskTok + cliTok;
-    const desktopPct = srcTotal > 0 ? Math.round((deskTok / srcTotal) * 100) : 100;
+    const desktopPct = srcTotal > 0 ? Math.floor((deskTok / srcTotal) * 100) : 100;
     const cliPct = cliTok > 0 ? Math.max(0, 100 - desktopPct) : 0;
 
     const dates = (nonZero.length ? nonZero : matrix)
@@ -1308,13 +1296,6 @@
     // Background fill
     ctx.fillStyle = style.bg;
     ctx.fillRect(0, 0, W, H);
-
-    // Full-bleed bottom lunar horizon illustration for Style 02 (月面晴光)
-    if (style.fullBleedBottom && heroImg && heroImg.naturalWidth > 0) {
-      const drawW = W;
-      const drawH = (heroImg.naturalHeight / heroImg.naturalWidth) * drawW;
-      ctx.drawImage(heroImg, 0, H - drawH, drawW, drawH);
-    }
 
     // 1. Header Row (Brand Mark + Multigravity. + Year Badge)
     const padX = 22;
@@ -1467,8 +1448,8 @@
     ctx.textBaseline = "middle";
     ctx.fillText(pillText, pillX + 14 + 12.5, pillY + pillH / 2 + 0.3);
 
-    // 7. Centered Hero Illustration for Style 01 & Style 03
-    if (!style.fullBleedBottom && heroImg && heroImg.naturalWidth > 0) {
+    // 7. Centered Circular Medallion Hero Illustration (unified across all 3 styles)
+    if (heroImg && heroImg.naturalWidth > 0) {
       const boxTop = 218;
       const boxBottom = 442;
       const maxHeroW = 270;

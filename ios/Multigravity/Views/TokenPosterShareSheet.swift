@@ -53,10 +53,6 @@ public enum TokenPosterStyle: String, CaseIterable, Identifiable, Sendable {
         self == .lunarSunlight
     }
 
-    public var isFullBleedBottomHero: Bool {
-        self == .lunarSunlight
-    }
-
     public var swatchColor: Color {
         switch self {
         case .lunarLeap: return Color(red: 0.965, green: 0.875, blue: 0.094) // #F6DF18
@@ -200,7 +196,7 @@ struct TokenPosterSnapshot {
 
         let totalSrc = max(Int64(1), s.desktopTokens + s.cliTokens)
         let desktopPct = s.desktopTokens + s.cliTokens > 0
-            ? Int((Double(s.desktopTokens) * 100.0 / Double(totalSrc)).rounded())
+            ? Int((Double(s.desktopTokens) * 100.0) / Double(totalSrc))
             : 100
         let cliPct = s.cliTokens > 0 ? max(0, 100 - desktopPct) : 0
 
@@ -259,21 +255,8 @@ struct TokenPosterSnapshot {
                 return (String(format: "%.1f", locale: posix, d / 10_000.0), "萬 tokens")
             }
             return (formatGroupedInt(val), "tokens")
-        case .ja:
-            if val >= 100_000_000 {
-                return (String(format: "%.2f", locale: posix, d / 100_000_000.0), "億 tokens")
-            } else if val >= 10_000 {
-                return (String(format: "%.1f", locale: posix, d / 10_000.0), "万 tokens")
-            }
-            return (formatGroupedInt(val), "tokens")
-        case .ko:
-            if val >= 100_000_000 {
-                return (String(format: "%.2f", locale: posix, d / 100_000_000.0), "억 tokens")
-            } else if val >= 10_000 {
-                return (String(format: "%.1f", locale: posix, d / 10_000.0), "만 tokens")
-            }
-            return (formatGroupedInt(val), "tokens")
         default:
+            // All non-Chinese languages fall back to compact international units (e.g. 8.04B tokens)
             if val >= 1_000_000_000 {
                 return (String(format: "%.2fB", locale: posix, d / 1_000_000_000.0), "tokens")
             } else if val >= 1_000_000 {
@@ -378,18 +361,6 @@ public struct TokenPosterCardView: View {
         ZStack {
             style.backgroundColor
 
-            // Full-bleed bottom lunar horizon illustration for Style 02 (月面晴光)
-            if style.isFullBleedBottomHero {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    Image(style.heroAssetName)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(width: Self.designWidth)
-                }
-            }
-
             VStack(spacing: 0) {
                 headerRow
                     .padding(.top, 20)
@@ -416,17 +387,13 @@ public struct TokenPosterCardView: View {
                 modelPill
                     .padding(.top, 11)
 
-                if !style.isFullBleedBottomHero {
-                    Spacer(minLength: 4)
-                    Image(style.heroAssetName)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(maxWidth: 270, maxHeight: 204)
-                    Spacer(minLength: 4)
-                } else {
-                    Spacer(minLength: 0)
-                }
+                Spacer(minLength: 4)
+                Image(style.heroAssetName)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(maxWidth: 270, maxHeight: 204)
+                Spacer(minLength: 4)
 
                 footerRow
                     .padding(.horizontal, 22)
