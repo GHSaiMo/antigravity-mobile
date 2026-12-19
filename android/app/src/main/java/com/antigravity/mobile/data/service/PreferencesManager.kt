@@ -323,6 +323,15 @@ class PreferencesManager internal constructor(
     internal val _enableVoiceModeFlow = MutableStateFlow(prefs.getBoolean(KEY_ENABLE_VOICE_MODE, false))
     val enableVoiceModeFlow: StateFlow<Boolean> = _enableVoiceModeFlow.asStateFlow()
 
+    internal val _enableWeChatHoldToTalkFlow = MutableStateFlow(prefs.getBoolean(KEY_ENABLE_WECHAT_HOLD_TO_TALK, false))
+    val enableWeChatHoldToTalkFlow: StateFlow<Boolean> = _enableWeChatHoldToTalkFlow.asStateFlow()
+
+    internal val _dictationHoldToTalkAutoSendFlow = MutableStateFlow(prefs.getBoolean(KEY_DICTATION_HOLD_TO_TALK_AUTO_SEND, false))
+    val dictationHoldToTalkAutoSendFlow: StateFlow<Boolean> = _dictationHoldToTalkAutoSendFlow.asStateFlow()
+
+    internal val _wechatVoiceBarActiveFlow = MutableStateFlow(prefs.getBoolean(KEY_WECHAT_VOICE_BAR_ACTIVE, false))
+    val wechatVoiceBarActiveFlow: StateFlow<Boolean> = _wechatVoiceBarActiveFlow.asStateFlow()
+
     internal val _voiceNameFlow = MutableStateFlow(
         prefs.getString(KEY_VOICE_NAME, DEFAULT_VOICE_NAME)?.trim().orEmpty().ifEmpty { DEFAULT_VOICE_NAME }
     )
@@ -1088,6 +1097,27 @@ class PreferencesManager internal constructor(
             _enableVoiceModeFlow.value = value
         }
 
+    var enableWeChatHoldToTalk: Boolean
+        get() = prefs.getBoolean(KEY_ENABLE_WECHAT_HOLD_TO_TALK, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_ENABLE_WECHAT_HOLD_TO_TALK, value).apply()
+            _enableWeChatHoldToTalkFlow.value = value
+        }
+
+    var dictationHoldToTalkAutoSend: Boolean
+        get() = prefs.getBoolean(KEY_DICTATION_HOLD_TO_TALK_AUTO_SEND, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_DICTATION_HOLD_TO_TALK_AUTO_SEND, value).apply()
+            _dictationHoldToTalkAutoSendFlow.value = value
+        }
+
+    var wechatVoiceBarActive: Boolean
+        get() = prefs.getBoolean(KEY_WECHAT_VOICE_BAR_ACTIVE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_WECHAT_VOICE_BAR_ACTIVE, value).apply()
+            _wechatVoiceBarActiveFlow.value = value
+        }
+
     var voiceName: String
         get() = prefs.getString(KEY_VOICE_NAME, DEFAULT_VOICE_NAME)?.trim().orEmpty().ifEmpty { DEFAULT_VOICE_NAME }
         set(value) {
@@ -1679,6 +1709,9 @@ class PreferencesManager internal constructor(
         const val SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN = "lockScreenHidden"
         const val SUMMARY_VISIBILITY_NEVER = "never"
         internal const val KEY_ENABLE_VOICE_MODE = "enable_voice_mode"
+        internal const val KEY_ENABLE_WECHAT_HOLD_TO_TALK = "enable_wechat_hold_to_talk"
+        internal const val KEY_DICTATION_HOLD_TO_TALK_AUTO_SEND = "dictation_hold_to_talk_auto_send"
+        internal const val KEY_WECHAT_VOICE_BAR_ACTIVE = "wechat_voice_bar_active"
         internal const val KEY_VOICE_NAME = "antigravity_voice_name"
         const val DEFAULT_VOICE_NAME = "Fola"
         internal const val KEY_VOICE_SPEAKER_AUDIO_MODE = "voice_speaker_audio_mode"

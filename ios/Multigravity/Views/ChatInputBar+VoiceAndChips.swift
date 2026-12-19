@@ -453,7 +453,7 @@ struct WeChatVoiceToggleButton: View {
                                 lineWidth: 0.8
                             )
                     )
-                Image(systemName: isVoiceBarActive ? "keyboard" : "waveform")
+                Image(systemName: isVoiceBarActive ? "keyboard" : "mic")
                     .font(.system(size: size * 0.44, weight: .semibold))
                     .foregroundColor(.primary)
             }
@@ -477,6 +477,7 @@ struct WeChatHoldToTalkBar: View {
         WeChatHoldToTalkBarRepresentable(
             isExternalDictating: dictationManager.isDictating && dictationManager.triggerSource == .inputBox,
             isExternalCancelling: dictationManager.isCancellingHold,
+            isFinalizing: dictationManager.isFinalizing,
             autoSendOnRelease: autoSendOnRelease,
             barHeight: barHeight,
             cornerRadius: cornerRadius,
@@ -500,6 +501,7 @@ struct WeChatHoldToTalkBar: View {
 private struct WeChatHoldToTalkBarRepresentable: UIViewRepresentable {
     let isExternalDictating: Bool
     let isExternalCancelling: Bool
+    let isFinalizing: Bool
     let autoSendOnRelease: Bool
     let barHeight: CGFloat
     let cornerRadius: CGFloat
@@ -514,6 +516,7 @@ private struct WeChatHoldToTalkBarRepresentable: UIViewRepresentable {
             autoSendOnRelease: autoSendOnRelease,
             externalDictating: isExternalDictating,
             externalCancelling: isExternalCancelling,
+            isFinalizing: isFinalizing,
             onStartDictation: onStartDictation,
             onCancelStateChanged: onCancelStateChanged,
             onFinishDictation: onFinishDictation
@@ -527,6 +530,7 @@ private struct WeChatHoldToTalkBarRepresentable: UIViewRepresentable {
             autoSendOnRelease: autoSendOnRelease,
             externalDictating: isExternalDictating,
             externalCancelling: isExternalCancelling,
+            isFinalizing: isFinalizing,
             onStartDictation: onStartDictation,
             onCancelStateChanged: onCancelStateChanged,
             onFinishDictation: onFinishDictation
@@ -543,11 +547,13 @@ private final class WeChatHoldToTalkControlView: UIView {
         case idle
         case recording
         case cancelling
+        case finalizing
     }
 
     private let cancelDragThreshold: CGFloat = -44
     private let contentStack = UIStackView()
     private let iconView = UIImageView()
+    private let spinner = UIActivityIndicatorView(style: .medium)
     private let titleLabel = UILabel()
 
     private let startHaptic = UIImpactFeedbackGenerator(style: .medium)
@@ -561,6 +567,7 @@ private final class WeChatHoldToTalkControlView: UIView {
     private var autoSendOnRelease = false
     private var externalDictating = false
     private var externalCancelling = false
+    private var isFinalizing = false
     private var onStartDictation: (() -> Void)?
     private var onCancelStateChanged: ((Bool) -> Void)?
     private var onFinishDictation: ((Bool) -> Void)?
@@ -600,12 +607,17 @@ private final class WeChatHoldToTalkControlView: UIView {
         iconView.isUserInteractionEnabled = false
         iconView.setContentHuggingPriority(.required, for: .horizontal)
 
+        spinner.hidesWhenStopped = true
+        spinner.transform = CGAffineTransform(scaleX: 0.78, y: 0.78)
+        spinner.isUserInteractionEnabled = false
+
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         titleLabel.numberOfLines = 1
         titleLabel.adjustsFontSizeToFitWidth = true
         titleLabel.minimumScaleFactor = 0.85
         titleLabel.isUserInteractionEnabled = false
 
+        contentStack.addArrangedSubview(spinner)
         contentStack.addArrangedSubview(iconView)
         contentStack.addArrangedSubview(titleLabel)
         addSubview(contentStack)
@@ -642,6 +654,7 @@ private final class WeChatHoldToTalkControlView: UIView {
         autoSendOnRelease: Bool,
         externalDictating: Bool,
         externalCancelling: Bool,
+        isFinalizing: Bool,
         onStartDictation: @escaping () -> Void,
         onCancelStateChanged: @escaping (Bool) -> Void,
         onFinishDictation: @escaping (Bool) -> Void
@@ -650,6 +663,7 @@ private final class WeChatHoldToTalkControlView: UIView {
         self.autoSendOnRelease = autoSendOnRelease
         self.externalDictating = externalDictating
         self.externalCancelling = externalCancelling
+        self.isFinalizing = isFinalizing
         self.onStartDictation = onStartDictation
         self.onCancelStateChanged = onCancelStateChanged
         self.onFinishDictation = onFinishDictation
@@ -658,11 +672,11 @@ private final class WeChatHoldToTalkControlView: UIView {
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         // Keep active hold-to-talk immune from enclosing pan/tap/swipe gesture hijacking.
-        return pressState == .idle
+        return pressState == .idle && !isFinalizing
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard activeTouch == nil, let touch = touches.first else { return }
+        guard !isFinalizing, activeTouch == nil, let touch = touches.first else { return }
         activeTouch = touch
         startGlobalY = touch.location(in: nil).y
         pressState = .recording
@@ -700,8 +714,9 @@ private final class WeChatHoldToTalkControlView: UIView {
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let activeTouch, touches.contains(activeTouch) else { return }
-        let shouldCancel = (pressState == .cancelling)
-        finishCurrentPress(cancelled: shouldCancel, fireReleaseHaptic: false)
+        // System interruptions (mic permission dialog, incoming call, control center, edge swipe)
+        // must always cancel instead of committing or auto-sending partial audio/drafts.
+        finishCurrentPress(cancelled: true, fireReleaseHaptic: false)
     }
 
     private func finishCurrentPress(cancelled: Bool, fireReleaseHaptic: Bool) {
@@ -724,6 +739,9 @@ private final class WeChatHoldToTalkControlView: UIView {
         if externalDictating {
             return externalCancelling ? .cancelling : .recording
         }
+        if isFinalizing {
+            return .finalizing
+        }
         return .idle
     }
 
@@ -736,6 +754,7 @@ private final class WeChatHoldToTalkControlView: UIView {
         let fg: UIColor
         let icon: UIImage?
         let title: String
+        let showSpinner: Bool
 
         switch state {
         case .cancelling:
@@ -744,6 +763,7 @@ private final class WeChatHoldToTalkControlView: UIView {
             fg = .systemRed
             icon = Self.cancelImage
             title = String(localized: "松开手指，取消发送")
+            showSpinner = false
         case .recording:
             bg = UIColor.systemIndigo.withAlphaComponent(isDark ? 0.28 : 0.14)
             border = UIColor.systemIndigo.withAlphaComponent(0.45)
@@ -752,19 +772,40 @@ private final class WeChatHoldToTalkControlView: UIView {
             title = autoSendOnRelease
                 ? String(localized: "松开 发送 · 上滑取消")
                 : String(localized: "松开 转文字 · 上滑取消")
+            showSpinner = false
+        case .finalizing:
+            bg = UIColor.systemIndigo.withAlphaComponent(isDark ? 0.16 : 0.08)
+            border = UIColor.systemIndigo.withAlphaComponent(0.32)
+            fg = .systemIndigo
+            icon = nil
+            title = String(localized: "正在整理语音…")
+            showSpinner = true
         case .idle:
             bg = isDark ? .tertiarySystemBackground : .secondarySystemBackground
             border = UIColor.label.withAlphaComponent(isDark ? 0.12 : 0.08)
             fg = .label
             icon = Self.micImage
             title = String(localized: "按住 说话")
+            showSpinner = false
         }
 
         backgroundColor = bg
         layer.borderColor = border.resolvedColor(with: traitCollection).cgColor
         layer.borderWidth = (state == .idle) ? 0.8 : 1.2
-        iconView.image = icon
-        iconView.tintColor = fg
+        if showSpinner {
+            iconView.isHidden = true
+            spinner.color = fg
+            if !spinner.isAnimating {
+                spinner.startAnimating()
+            }
+        } else {
+            if spinner.isAnimating {
+                spinner.stopAnimating()
+            }
+            iconView.isHidden = false
+            iconView.image = icon
+            iconView.tintColor = fg
+        }
         titleLabel.text = title
         titleLabel.textColor = fg
         accessibilityLabel = title

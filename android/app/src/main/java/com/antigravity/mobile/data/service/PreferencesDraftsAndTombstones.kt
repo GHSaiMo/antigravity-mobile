@@ -923,6 +923,9 @@ internal fun PreferencesManager.clearImpl() {
     _themeModeFlow.value = "system"
     _fontSizeScaleFlow.value = "standard"
     _enableVoiceModeFlow.value = false
+    _enableWeChatHoldToTalkFlow.value = false
+    _dictationHoldToTalkAutoSendFlow.value = false
+    _wechatVoiceBarActiveFlow.value = false
     _showToolDetailsFlow.value = true
     _showRunningTasksExpandedFlow.value = true
     _showAlwaysContextMeterFlow.value = true

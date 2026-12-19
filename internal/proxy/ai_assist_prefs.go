@@ -521,6 +521,16 @@ func (s *aiAssistPrefsStore) pruneSlotProfilesLocked() {
 			protected[slot] = struct{}{}
 		}
 	}
+	if normalizeDictationEngineMode(s.prefs.DictationEngineMode) == DictationEngineOpenAISTT {
+		if slot := normalizeAIAssistOriginKey(DictationEngineOpenAISTT, s.prefs.DictationBaseURL); slot != "" {
+			protected[slot] = struct{}{}
+		}
+	}
+	if normalizeDictationRefineMode(s.prefs.DictationRefineEngineMode) == DictationRefineModeCustom {
+		if slot := normalizeAIAssistOriginKey(DictationRefineKeySlot, s.prefs.DictationRefineBaseURL); slot != "" {
+			protected[slot] = struct{}{}
+		}
+	}
 	for mode, prof := range s.providerProfiles {
 		if slot := normalizeAIAssistOriginKey(mode, prof.BaseURL); slot != "" {
 			protected[slot] = struct{}{}
@@ -1160,7 +1170,7 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 		}
 		if patch.DictationPrompt != nil {
 			pr := strings.TrimSpace(*patch.DictationPrompt)
-			if len(pr) <= 2000 {
+			if len([]rune(pr)) <= 2000 {
 				dst.DictationPrompt = pr
 			}
 		}
@@ -1666,8 +1676,29 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		if patch.DictationPrompt != nil && len(strings.TrimSpace(*patch.DictationPrompt)) > 2000 {
-			writeJSONError(w, "Dictation prompt must not exceed 2000 characters", http.StatusBadRequest)
+		if patch.DictationPrompt != nil && len([]rune(strings.TrimSpace(*patch.DictationPrompt))) > 2000 {
+			writeJSONError(w, i18n.T20For(uiLang,
+				"热词与术语提示长度不能超过 2000 字符",
+				"熱詞與術語提示長度不可超過 2000 字元",
+				"Dictation prompt must not exceed 2000 characters",
+				"ホットワード・用語プロンプトは 2000 文字以内で入力してください",
+				"Dikte istemi 2000 karakteri aşamaz",
+				"Gợi ý từ khóa nhận dạng giọng nói không được vượt quá 2000 ký tự",
+				"음성 인식 프롬프트는 2000자를 초과할 수 없습니다",
+				"O prompt de ditado não pode exceder 2000 caracteres",
+				"Подсказка для диктовки не может превышать 2000 символов",
+				"El prompt de dictado no puede superar los 2000 caracteres",
+				"Der Diktat-Prompt darf 2000 Zeichen nicht überschreiten",
+				"L'invite de dictée ne doit pas dépasser 2000 caractères",
+				"Prompt dikte tidak boleh melebihi 2000 karakter",
+				"พรอมต์คำศัพท์สำหรับการถอดเสียงต้องไม่เกิน 2000 ตัวอักษร",
+				"Il prompt di dettatura non può superare i 2000 caratteri",
+				"Prompt dyktowania nie może przekraczać 2000 znaków",
+				"يجب ألا يتجاوز طول تلميح الإملاء الصوتي 2000 حرف",
+				"Підказка для диктування не може перевищувати 2000 символів",
+				"אורך הנחיית ההכתבה לא יכול לעלות על 2000 תווים",
+				"Prompt imlak tidak boleh melebihi 2000 aksara",
+			), http.StatusBadRequest)
 			return
 		}
 

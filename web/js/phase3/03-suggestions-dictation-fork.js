@@ -640,10 +640,11 @@
           return;
         }
         const proto = location.protocol === "https:" ? "wss:" : "ws:";
-        const ws = new WebSocket(`${proto}//${location.host}/gateway/audio/dictate?cascadeId=${encodeURIComponent(activeCascadeId || "")}&mimeType=${encodeURIComponent("audio/pcm;rate=16000")}${ticketParam}`);
+        const ws = new WebSocket(`${proto}//${location.host}/gateway/audio/dictate?cascadeId=${encodeURIComponent(activeCascadeId || "")}&mimeType=${encodeURIComponent("audio/pcm;rate=16000")}&supportsReplace=1${ticketParam}`);
         this.dictateWs = ws;
 
-        this._dictateCommitted = inputEl ? inputEl.value.trim() : "";
+        this._dictateInitialBase = inputEl ? inputEl.value.trim() : "";
+        this._dictateCommitted = this._dictateInitialBase;
         this._dictateInterim = "";
         const applyTranscript = (full) => {
           if (!inputEl) return;
@@ -669,8 +670,13 @@
             }
             const txt = msg.text || msg.transcript || msg.transcription?.text || msg.update?.text || msg.update?.transcript || "";
             const isFinal = Boolean(msg.isFinal || msg.transcription?.isFinal || msg.update?.isFinal);
+            const isReplace = Boolean(msg.replace || msg.transcription?.replace);
             if (txt) {
-              if (isFinal) {
+              if (isReplace) {
+                this._dictateCommitted = this._joinDictationText(this._dictateInitialBase || "", txt);
+                this._dictateInterim = "";
+                applyTranscript(this._dictateCommitted);
+              } else if (isFinal) {
                 this._dictateCommitted = this._joinDictationText(this._dictateCommitted, txt);
                 this._dictateInterim = "";
                 applyTranscript(this._dictateCommitted);

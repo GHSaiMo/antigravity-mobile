@@ -468,6 +468,8 @@ internal fun InputInteractionSubpageContent(prefs: PreferencesManager) {
     val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
     val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
     val enableVoiceMode by prefs.enableVoiceModeFlow.collectAsState()
+    val enableWeChatHoldToTalk by prefs.enableWeChatHoldToTalkFlow.collectAsState()
+    val dictationHoldToTalkAutoSend by prefs.dictationHoldToTalkAutoSendFlow.collectAsState()
     val voiceName by prefs.voiceNameFlow.collectAsState()
     val availableVoices by prefs.availableVoicesFlow.collectAsState()
     val voiceSpeakerAudioMode by prefs.voiceSpeakerAudioModeFlow.collectAsState()
@@ -561,6 +563,40 @@ internal fun InputInteractionSubpageContent(prefs: PreferencesManager) {
                         prefs.enableVoiceMode = it
                     }
                 )
+                if (enableVoiceMode) {
+                    HorizontalDivider(
+                        color = colors.separator.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                    CompactSubpageToggleRow(
+                        title = "独立语音输入按钮".loc,
+                        subtitle = "在输入框左侧显示微信式语音切换键，切换后按住长条零延迟说话；键盘态自动隐藏框内重叠语音入口。".loc,
+                        checked = enableWeChatHoldToTalk,
+                        enabled = true,
+                        onCheckedChange = {
+                            haptic.light()
+                            prefs.enableWeChatHoldToTalk = it
+                        }
+                    )
+                    if (enableWeChatHoldToTalk) {
+                        HorizontalDivider(
+                            color = colors.separator.copy(alpha = 0.35f),
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 16.dp)
+                        )
+                        CompactSubpageToggleRow(
+                            title = "松手后直接发送".loc,
+                            subtitle = "默认关闭：松手后将识别文字填入输入框确认后再发；开启后松手定稿将自动发送。".loc,
+                            checked = dictationHoldToTalkAutoSend,
+                            enabled = true,
+                            onCheckedChange = {
+                                haptic.light()
+                                prefs.dictationHoldToTalkAutoSend = it
+                            }
+                        )
+                    }
+                }
                 if (enableVoiceMode && isPaired && !isDemoMode && voiceSettingsSupported != false) {
                     HorizontalDivider(
                         color = colors.separator.copy(alpha = 0.35f),

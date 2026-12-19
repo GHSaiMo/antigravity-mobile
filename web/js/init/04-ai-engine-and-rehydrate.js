@@ -844,6 +844,15 @@
       langInput.placeholder = t("留空自动检测，如 zh / en / ja");
     }
 
+    const promptPlaceholder = t("例如：Multigravity, Antigravity, SwiftUI, SenseVoice, DeepSeek");
+    const promptInput = document.getElementById("settings-ai-stt-prompt-input");
+    if (promptInput) {
+      if (document.activeElement !== promptInput && promptInput.value !== (draft.prompt || "")) {
+        promptInput.value = draft.prompt || "";
+      }
+      promptInput.placeholder = promptPlaceholder;
+    }
+
     const keyBadge = document.getElementById("ai-stt-key-badge");
     const keyClearBtn = document.getElementById("btn-ai-stt-key-clear");
     if (keyBadge) {
@@ -901,6 +910,162 @@
       subFooter.textContent = t("自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。");
     }
 
+    // Optional LLM Speech Polish section (available in both Native & Custom STT modes)
+    const refineEnabledEl = document.getElementById("settings-ai-stt-refine-enabled");
+    if (refineEnabledEl) {
+      refineEnabledEl.checked = Boolean(draft.refineEnabled);
+      refineEnabledEl.disabled = draft.busy;
+    }
+    const refineFieldsWrap = document.getElementById("ai-stt-refine-fields");
+    if (refineFieldsWrap) {
+      refineFieldsWrap.classList.toggle("hidden", !draft.refineEnabled);
+    }
+    const nativePromptWrap = document.getElementById("ai-stt-refine-native-prompt-wrap");
+    if (nativePromptWrap) {
+      nativePromptWrap.classList.toggle("hidden", isCustom);
+    }
+    const refinePromptInput = document.getElementById("settings-ai-stt-refine-prompt-input");
+    if (refinePromptInput) {
+      if (document.activeElement !== refinePromptInput && refinePromptInput.value !== (draft.prompt || "")) {
+        refinePromptInput.value = draft.prompt || "";
+      }
+      refinePromptInput.placeholder = promptPlaceholder;
+    }
+    const refineModeEl = document.getElementById("settings-ai-stt-refine-mode");
+    const isCustomRefine = draft.refineMode === "custom";
+    if (refineModeEl) {
+      const rOpts = [
+        { id: "", label: t("复用 AI Assist 主引擎") },
+        { id: "custom", label: t("独立模型（推荐 DeepSeek）") },
+      ];
+      const rSig = rOpts.map((o) => `${o.id}:${o.label}`).join("|");
+      if (refineModeEl.dataset.refineSig !== rSig) {
+        refineModeEl.dataset.refineSig = rSig;
+        refineModeEl.textContent = "";
+        for (const item of rOpts) {
+          const opt = document.createElement("option");
+          opt.value = item.id;
+          opt.textContent = item.label;
+          refineModeEl.appendChild(opt);
+        }
+      }
+      const wantVal = isCustomRefine ? "custom" : "";
+      if (refineModeEl.value !== wantVal) {
+        refineModeEl.value = wantVal;
+      }
+      refineModeEl.disabled = draft.busy;
+    }
+    const refineInheritRow = document.getElementById("ai-stt-refine-inherit-row");
+    if (refineInheritRow) refineInheritRow.classList.toggle("hidden", isCustomRefine);
+    const refineActiveEl = document.getElementById("settings-ai-stt-refine-active-name");
+    if (refineActiveEl) {
+      refineActiveEl.textContent = aiAssistState.dictationRefineDisplayName || aiAssistState.modelName || "AI Assist";
+    }
+    const refineCustomWrap = document.getElementById("ai-stt-refine-custom-wrap");
+    if (refineCustomWrap) refineCustomWrap.classList.toggle("hidden", !isCustomRefine);
+
+    const refinePresetsList = document.getElementById("ai-stt-refine-presets-list");
+    const refinePresets = (Array.isArray(aiAssistState.dictationRefinePresets) && aiAssistState.dictationRefinePresets.length > 0)
+      ? aiAssistState.dictationRefinePresets
+      : [
+          { id: "deepseek-refine", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", defaultModel: "deepseek-chat" },
+          { id: "siliconflow-refine", label: "SiliconFlow", baseUrl: "https://api.siliconflow.cn/v1", defaultModel: "Qwen/Qwen2.5-7B-Instruct" },
+          { id: "groq-refine", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", defaultModel: "llama-3.1-8b-instant" },
+        ];
+    if (refinePresetsList) {
+      refinePresetsList.textContent = "";
+      for (const preset of refinePresets) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const isActive = String(draft.refineBaseUrl || "").trim().toLowerCase() === String(preset.baseUrl || "").trim().toLowerCase();
+        btn.className = "ai-engine-pill" + (isActive ? " is-active" : "");
+        btn.textContent = preset.label || preset.id;
+        btn.addEventListener("click", () => {
+          editDictationDraftWeb();
+          draft.refineBaseUrl = preset.baseUrl || "";
+          draft.refineModel = preset.defaultModel || "";
+          draft.refineApiKey = "";
+          const ru = document.getElementById("settings-ai-stt-refine-base-url");
+          const rm = document.getElementById("settings-ai-stt-refine-model");
+          const rk = document.getElementById("settings-ai-stt-refine-api-key");
+          if (ru) ru.value = draft.refineBaseUrl;
+          if (rm) rm.value = draft.refineModel;
+          if (rk) rk.value = "";
+          renderDictationEngineSubpage();
+        });
+        refinePresetsList.appendChild(btn);
+      }
+    }
+
+    const refineUrlInput = document.getElementById("settings-ai-stt-refine-base-url");
+    if (refineUrlInput) {
+      if (document.activeElement !== refineUrlInput && refineUrlInput.value !== (draft.refineBaseUrl || "")) {
+        refineUrlInput.value = draft.refineBaseUrl || "";
+      }
+      refineUrlInput.placeholder = "https://api.deepseek.com/v1";
+    }
+    const refineModelInput = document.getElementById("settings-ai-stt-refine-model");
+    if (refineModelInput) {
+      if (document.activeElement !== refineModelInput && refineModelInput.value !== (draft.refineModel || "")) {
+        refineModelInput.value = draft.refineModel || "";
+      }
+      refineModelInput.placeholder = "deepseek-chat";
+    }
+    const refineSlotMasked = getSavedDictationRefineMaskedKeyWeb(draft.refineBaseUrl);
+    const refineKeyOptional = isKeyOptionalSTTEndpointWeb(draft.refineBaseUrl);
+    const refineKeyBadge = document.getElementById("ai-stt-refine-key-badge");
+    const refineKeyClearBtn = document.getElementById("btn-ai-stt-refine-key-clear");
+    if (refineKeyBadge) {
+      if (refineSlotMasked) {
+        refineKeyBadge.textContent = p4AI(`已保存 ${refineSlotMasked}`, `已儲存 ${refineSlotMasked}`, `Saved ${refineSlotMasked}`, `保存済み ${refineSlotMasked}`, `Kayıtlı ${refineSlotMasked}`, `Đã lưu ${refineSlotMasked}`, `저장됨 ${refineSlotMasked}`, `Salvo ${refineSlotMasked}`, `Сохранено ${refineSlotMasked}`, `Guardado ${refineSlotMasked}`, `Gespeichert ${refineSlotMasked}`, `Enregistré ${refineSlotMasked}`, `Tersimpan ${refineSlotMasked}`, `บันทึกแล้ว ${refineSlotMasked}`, `Salvata ${refineSlotMasked}`, `Zapisano ${refineSlotMasked}`, `محفوظ ${refineSlotMasked}`, `Збережено ${refineSlotMasked}`, `נשמר ${refineSlotMasked}`, `Disimpan ${refineSlotMasked}`);
+        refineKeyBadge.classList.add("is-saved");
+      } else {
+        refineKeyBadge.textContent = refineKeyOptional
+          ? p4AI("可选", "選填", "Optional", "任意", "İsteğe bağlı", "Tùy chọn", "선택 사항", "Opcional", "Необязательно", "Opcional", "Optional", "Facultatif", "Opsional", "ไม่บังคับ", "Opzionale", "Opcjonalne", "اختياري", "Необов’язково", "אופציונלי", "Pilihan")
+          : p4AI("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存", "Bu host için kayıtlı değil", "Chưa lưu cho máy chủ này", "이 호스트에 미저장", "Não salvo para este host", "Не сохранено для хоста", "No guardado para este host", "Für Host nicht gespeichert", "Non enregistré pour cet hôte", "Belum disimpan untuk host ini", "ยังไม่บันทึกสำหรับโฮสต์นี้", "Non salvata per host", "Niezapisano dla hosta", "غير محفوظ لهذا المضيف", "Не збережено для хоста", "לא נשמר למארח זה", "Belum disimpan untuk hos ini");
+        refineKeyBadge.classList.remove("is-saved");
+      }
+    }
+    if (refineKeyClearBtn) {
+      refineKeyClearBtn.classList.toggle("hidden", !refineSlotMasked);
+      refineKeyClearBtn.disabled = draft.busy;
+      refineKeyClearBtn.textContent = p4AI("清除", "清除", "Clear", "消去", "Temizle", "Xóa", "지우기", "Limpar", "Очистить", "Borrar", "Löschen", "Effacer", "Hapus", "ล้าง", "Cancella", "Wyczyść", "مسح", "Очистити", "ניקוי", "Kosongkan");
+    }
+    const refineKeyInput = document.getElementById("settings-ai-stt-refine-api-key");
+    if (refineKeyInput) {
+      refineKeyInput.type = draft.showRefineKey ? "text" : "password";
+      if (document.activeElement !== refineKeyInput && refineKeyInput.value !== (draft.refineApiKey || "")) {
+        refineKeyInput.value = draft.refineApiKey || "";
+      }
+      refineKeyInput.placeholder = refineSlotMasked
+        ? p4AI("已保存在本机网关，留空仅在同域名复用", "已儲存在本機閘道，留空僅於同網域沿用", "Saved locally; leave blank for same host", "保存済み（同一ホストは空欄で再利用）", "Yerelde kayıtlı; aynı host için boş bırakın", "Đã lưu cục bộ; để trống để dùng lại cùng máy chủ", "로컬에 저장됨; 같은 호스트는 비워 두면 재사용돼요", "Salvo localmente; deixe em branco para o mesmo host", "Сохранено локально; оставьте пустым для этого хоста", "Guardado localmente; déjalo vacío para el mismo host", "Lokal gespeichert; für denselben Host leer lassen", "Enregistré localement ; laisser vide pour le même hôte", "Tersimpan lokal; biarkan kosong untuk host yang sama", "บันทึกในเครื่องแล้ว เว้นว่างเพื่อใช้ซ้ำบนโฮสต์เดิม", "Salvata in locale; lascia vuoto per lo stesso host", "Zapisano lokalnie; zostaw puste dla tego hosta", "محفوظ محليًا؛ اتركه فارغًا لنفس المضيف", "Збережено локально; залиште порожнім для цього хоста", "נשמר מקומית; השאירו ריק לאותו מארח", "Disimpan setempat; biarkan kosong untuk hos yang sama")
+        : (refineKeyOptional
+          ? p4AI("可选（本地服务通常无需 Key）", "選填（本機服務通常無需 Key）", "Optional for local endpoints", "任意（ローカルサービスでは通常不要）", "Yerel uç noktalar için isteğe bağlı", "Tùy chọn cho dịch vụ cục bộ", "로컬 서비스는 보통 키가 필요 없어요", "Opcional para endpoints locais", "Необязательно для локальных сервисов", "Opcional para endpoints locales", "Optional für lokale Endpunkte", "Facultatif pour les endpoints locaux", "Opsional untuk endpoint lokal", "ไม่บังคับสำหรับบริการในเครื่อง", "Opzionale per endpoint locali", "Opcjonalne dla lokalnych usług", "اختياري لنقاط النهاية المحلية", "Необов’язково для локальних сервісів", "אופציונלי לנקודות קצה מקומיות", "Pilihan untuk titik akhir tempatan")
+          : "sk-...");
+    }
+    const refineKeyToggleBtn = document.getElementById("btn-ai-stt-refine-key-toggle");
+    if (refineKeyToggleBtn) {
+      refineKeyToggleBtn.textContent = draft.showRefineKey
+        ? p4AI("隐藏", "隱藏", "Hide", "隠す", "Gizle", "Ẩn", "숨기기", "Ocultar", "Скрыть", "Ocultar", "Ausblenden", "Masquer", "Sembunyikan", "ซ่อน", "Nascondi", "Ukryj", "إخفاء", "Сховати", "הסתרה", "Sembunyikan")
+        : p4AI("显示", "顯示", "Show", "表示", "Göster", "Hiện", "표시", "Mostrar", "Показать", "Mostrar", "Anzeigen", "Afficher", "Tampilkan", "แสดง", "Mostra", "Pokaż", "إظهار", "Показати", "הצגה", "Paparkan");
+    }
+    const refineSaveBtn = document.getElementById("btn-ai-stt-refine-save");
+    const refineSaveTestBtn = document.getElementById("btn-ai-stt-refine-save-test");
+    if (refineSaveBtn) {
+      refineSaveBtn.disabled = draft.busy;
+      refineSaveBtn.textContent = p4AI("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet", "Lưu", "저장", "Salvar", "Сохранить", "Guardar", "Speichern", "Enregistrer", "Simpan", "บันทึก", "Salva", "Zapisz", "حفظ", "Зберегти", "שמירה", "Simpan");
+    }
+    if (refineSaveTestBtn) {
+      refineSaveTestBtn.disabled = draft.busy;
+      refineSaveTestBtn.textContent = draft.busy
+        ? p4AI("测试中...", "測試中...", "Testing...", "テスト中...", "Test ediliyor...", "Đang kiểm tra...", "테스트 중...", "Testando...", "Проверка...", "Probando...", "Teste...", "Test en cours...", "Menguji...", "กำลังทดสอบ...", "Verifica...", "Testowanie...", "جارٍ الاختبار...", "Перевірка...", "בודק...", "Menguji...")
+        : t("保存并测试口语精修");
+    }
+    const refineFooter = document.getElementById("settings-ai-stt-refine-footer");
+    if (refineFooter) {
+      refineFooter.textContent = t("原生听写与自定义 STT 均可使用。开启后，松手定稿时对整段语音统一精修一次（去口癖、补标点、按热词纠偏）；关闭时零额外延迟，超时或报错会自动无损回退原转写。");
+    }
+
     const banner = document.getElementById("ai-stt-test-banner");
     if (banner) {
       if (draft.feedbackMsg) {
@@ -939,14 +1104,23 @@
     }
     if (res.ok) {
       draft.apiKey = "";
+      draft.refineApiKey = "";
       draft.dirty = false;
       const dm = String(aiAssistState.prefs.dictationEngineMode || "").trim().toLowerCase();
       draft.mode = dm === "openai_stt" ? "openai_stt" : "builtin";
       draft.baseUrl = aiAssistState.prefs.dictationBaseUrl || "";
       draft.model = aiAssistState.prefs.dictationModel || "";
       draft.language = aiAssistState.prefs.dictationLanguage || "";
+      draft.prompt = aiAssistState.prefs.dictationPrompt || "";
+      draft.refineEnabled = Boolean(aiAssistState.prefs.dictationRefineEnabled);
+      const rm = String(aiAssistState.prefs.dictationRefineEngineMode || "").trim().toLowerCase();
+      draft.refineMode = rm === "custom" ? "custom" : "";
+      draft.refineBaseUrl = aiAssistState.prefs.dictationRefineBaseUrl || "https://api.deepseek.com/v1";
+      draft.refineModel = aiAssistState.prefs.dictationRefineModel || "deepseek-chat";
       const keyInput = document.getElementById("settings-ai-stt-api-key");
       if (keyInput) keyInput.value = "";
+      const refineKeyInput = document.getElementById("settings-ai-stt-refine-api-key");
+      if (refineKeyInput) refineKeyInput.value = "";
       if (isTest && typeof res.data?.testOk === "boolean") {
         draft.feedbackOk = res.data.testOk;
         draft.feedbackLatencyMs = Number(res.data.testLatencyMs) || 0;
@@ -1055,8 +1229,16 @@
       aiAssistState.dictationDraft.baseUrl = aiAssistState.prefs.dictationBaseUrl || "";
       aiAssistState.dictationDraft.model = aiAssistState.prefs.dictationModel || "";
       aiAssistState.dictationDraft.language = aiAssistState.prefs.dictationLanguage || "";
+      aiAssistState.dictationDraft.prompt = aiAssistState.prefs.dictationPrompt || "";
       aiAssistState.dictationDraft.apiKey = "";
       aiAssistState.dictationDraft.showKey = false;
+      aiAssistState.dictationDraft.refineEnabled = Boolean(aiAssistState.prefs.dictationRefineEnabled);
+      const rm = String(aiAssistState.prefs.dictationRefineEngineMode || "").trim().toLowerCase();
+      aiAssistState.dictationDraft.refineMode = rm === "custom" ? "custom" : "";
+      aiAssistState.dictationDraft.refineBaseUrl = aiAssistState.prefs.dictationRefineBaseUrl || "https://api.deepseek.com/v1";
+      aiAssistState.dictationDraft.refineModel = aiAssistState.prefs.dictationRefineModel || "deepseek-chat";
+      aiAssistState.dictationDraft.refineApiKey = "";
+      aiAssistState.dictationDraft.showRefineKey = false;
       aiAssistState.dictationDraft.dirty = false;
       aiAssistState.dictationDraft.feedbackOk = null;
       aiAssistState.dictationDraft.feedbackMsg = "";
@@ -1068,6 +1250,8 @@
       aiAssistState.dictationDraft.draftVersion++;
       aiAssistState.dictationDraft.apiKey = "";
       aiAssistState.dictationDraft.showKey = false;
+      aiAssistState.dictationDraft.refineApiKey = "";
+      aiAssistState.dictationDraft.showRefineKey = false;
       aiAssistState.dictationDraft.dirty = false;
     },
     async refresh(force = false) {

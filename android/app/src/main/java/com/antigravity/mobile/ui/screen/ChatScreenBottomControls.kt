@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.LinearScale
@@ -924,23 +925,240 @@ internal fun ColumnScope.ChatScreenBottomControls(
                         // Isolated in ChatScopedBoundary so typing recomposes only the input bar, never LazyColumn/MessageBubble.
                         ChatScopedBoundary {
                             val inputText by viewModel.inputText.collectAsStateWithLifecycle()
+                            val enableWeChatHoldToTalk by voicePrefs.enableWeChatHoldToTalkFlow.collectAsState()
+                            val dictationHoldToTalkAutoSend by voicePrefs.dictationHoldToTalkAutoSendFlow.collectAsState()
+                            val wechatVoiceBarActive by voicePrefs.wechatVoiceBarActiveFlow.collectAsState()
                             val inputFieldValue = composerState.fieldValue
                             var isInputBoxHoldingLocal by remember { mutableStateOf(false) }
+                            var suppressDraftTextBox by remember(cascadeId) { mutableStateOf(false) }
+                            var stayInTextEditor by remember(cascadeId) { mutableStateOf(false) }
                             var inlineInputLineCount by remember(cascadeId) { mutableStateOf(1) }
                             val holdDensity = LocalDensity.current
                             val cancelDragThresholdPx = with(holdDensity) { 44.dp.toPx() }
                             val slopMoveThresholdPx = with(holdDensity) { 16.dp.toPx() }
-                            val isHoldVoiceReady = !isInputFocused && inputText.isEmpty() && enableVoiceMode && !isInVoiceCall
+                            val isWeChatFeatureEnabled = enableVoiceMode && enableWeChatHoldToTalk && !isInVoiceCall
+                            val isWeChatVoiceBarVisible = remember(
+                                isWeChatFeatureEnabled,
+                                wechatVoiceBarActive,
+                                isDictating,
+                                isDictationFinalizing,
+                                dictationTriggerSource,
+                                dictationHoldToTalkAutoSend,
+                                suppressDraftTextBox,
+                                stayInTextEditor,
+                                inputText
+                            ) {
+                                if (!isWeChatFeatureEnabled || !wechatVoiceBarActive) {
+                                    false
+                                } else if (isDictating && dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INPUT_BOX) {
+                                    true
+                                } else if (dictationHoldToTalkAutoSend && isDictationFinalizing) {
+                                    true
+                                } else if (suppressDraftTextBox) {
+                                    true
+                                } else if (stayInTextEditor) {
+                                    false
+                                } else if (!dictationHoldToTalkAutoSend && isDictationFinalizing) {
+                                    false
+                                } else {
+                                    inputText.isEmpty()
+                                }
+                            }
+                            LaunchedEffect(inputText) {
+                                if (inputText.isEmpty() && suppressDraftTextBox) {
+                                    suppressDraftTextBox = false
+                                }
+                            }
+                            LaunchedEffect(uiState.isAwaitingResponse) {
+                                if (uiState.isAwaitingResponse) {
+                                    stayInTextEditor = false
+                                    suppressDraftTextBox = false
+                                }
+                            }
+                            val isHoldVoiceReady = !isInputFocused && inputText.isEmpty() && enableVoiceMode && !isWeChatFeatureEnabled && !isInVoiceCall
                             val isHoldingInputBox = isInputBoxHoldingLocal || (isDictating && dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INPUT_BOX)
-                            val showInlineMic = enableVoiceMode && !isInVoiceCall && !isHoldingInputBox && (isInputFocused || inputText.isNotEmpty() || dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INLINE_MIC)
+                            val showInlineMic = enableVoiceMode && !isWeChatFeatureEnabled && !isInVoiceCall && !isHoldingInputBox && (isInputFocused || inputText.isNotEmpty() || dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INLINE_MIC)
                             val isInlineMicActive = isDictating && dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INLINE_MIC
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp),
                                 verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(if (isWeChatFeatureEnabled) 8.dp else 10.dp)
                             ) {
+                                if (isWeChatFeatureEnabled) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(bottom = 3.dp)
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.surfaceVariant)
+                                            .border(0.8.dp, colors.border.copy(alpha = 0.7f), CircleShape)
+                                            .clickable {
+                                                haptic.light()
+                                                if (isWeChatVoiceBarVisible) {
+                                                    suppressDraftTextBox = false
+                                                    stayInTextEditor = false
+                                                    voicePrefs.wechatVoiceBarActive = false
+                                                    focusRequester.requestFocus()
+                                                    keyboardController?.show()
+                                                } else {
+                                                    dismissKeyboard()
+                                                    stayInTextEditor = false
+                                                    voicePrefs.wechatVoiceBarActive = true
+                                                    suppressDraftTextBox = inputText.isNotEmpty()
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isWeChatVoiceBarVisible) Icons.Default.Keyboard else Icons.Default.Mic,
+                                            contentDescription = if (isWeChatVoiceBarVisible) "切换为键盘输入".loc else "切换为按住说话".loc,
+                                            tint = colors.textPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+
+                                if (isWeChatVoiceBarVisible) {
+                                    val barRecording = isHoldingInputBox && !isDictationCancelling
+                                    val barCancelling = isHoldingInputBox && isDictationCancelling
+                                    val barFinalizing = !isHoldingInputBox && isDictationFinalizing
+                                    val barBg = when {
+                                        barCancelling -> colors.accentRed.copy(alpha = 0.16f)
+                                        barRecording -> colors.accentIndigo.copy(alpha = 0.18f)
+                                        barFinalizing -> colors.accentIndigo.copy(alpha = 0.10f)
+                                        else -> colors.surfaceVariant
+                                    }
+                                    val barBorder = when {
+                                        barCancelling -> colors.accentRed.copy(alpha = 0.55f)
+                                        barRecording -> colors.accentIndigo.copy(alpha = 0.45f)
+                                        barFinalizing -> colors.accentIndigo.copy(alpha = 0.30f)
+                                        else -> colors.border.copy(alpha = 0.7f)
+                                    }
+                                    val barFg = when {
+                                        barCancelling -> colors.accentRed
+                                        barRecording || barFinalizing -> colors.accentIndigo
+                                        else -> colors.textPrimary
+                                    }
+                                    val barLabel = when {
+                                        barCancelling -> "松开手指，取消发送".loc
+                                        barRecording -> if (dictationHoldToTalkAutoSend) "松开 发送 · 上滑取消".loc else "松开 转文字 · 上滑取消".loc
+                                        barFinalizing -> "正在整理语音…".loc
+                                        else -> "按住 说话".loc
+                                    }
+                                    val currentAutoSend by rememberUpdatedState(dictationHoldToTalkAutoSend)
+                                    val currentFinalizing by rememberUpdatedState(isDictationFinalizing)
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(44.dp)
+                                            .clip(RoundedCornerShape(22.dp))
+                                            .background(barBg)
+                                            .border(if (barRecording || barCancelling) 1.2.dp else 0.8.dp, barBorder, RoundedCornerShape(22.dp))
+                                            .pointerInput(enableVoiceMode, isInVoiceCall, cascadeId) {
+                                                awaitEachGesture {
+                                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                                    if (currentFinalizing) return@awaitEachGesture
+                                                    down.consume()
+                                                    dismissKeyboard()
+                                                    dictationManager.setCancellingHold(false)
+                                                    val started = requestStartDictation(
+                                                        com.antigravity.mobile.ui.util.DictationTriggerSource.INPUT_BOX,
+                                                        true
+                                                    )
+                                                    if (!started) return@awaitEachGesture
+                                                    isInputBoxHoldingLocal = true
+                                                    haptic.medium()
+                                                    var endedNormally = false
+                                                    var shouldCancel = false
+                                                    try {
+                                                        while (true) {
+                                                            val event = awaitPointerEvent()
+                                                            val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                                            if (change == null) {
+                                                                shouldCancel = true
+                                                                break
+                                                            }
+                                                            if (!change.pressed) {
+                                                                val dy = change.position.y - down.position.y
+                                                                shouldCancel = shouldCancel || (dy < -cancelDragThresholdPx)
+                                                                endedNormally = true
+                                                                break
+                                                            }
+                                                            change.consume()
+                                                            val dy = change.position.y - down.position.y
+                                                            val nextCancel = dy < -cancelDragThresholdPx
+                                                            if (shouldCancel != nextCancel) {
+                                                                shouldCancel = nextCancel
+                                                                dictationManager.setCancellingHold(nextCancel)
+                                                                if (nextCancel) haptic.heavy() else haptic.light()
+                                                            }
+                                                        }
+                                                    } finally {
+                                                        isInputBoxHoldingLocal = false
+                                                        dictationManager.setCancellingHold(false)
+                                                        val cancelFinal = !endedNormally || shouldCancel
+                                                        if (cancelFinal) {
+                                                            dictationManager.cancel()
+                                                        } else {
+                                                            haptic.medium()
+                                                            if (currentAutoSend) {
+                                                                coroutineScope.launch {
+                                                                    val flushed = dictationManager.stopAndFlush(timeoutMs = 15_000L)
+                                                                    val trimmed = flushed.trim()
+                                                                    if (dictationManager.didReceiveTranscriptInSession && trimmed.isNotEmpty()) {
+                                                                        viewModel.onInputTextChanged(trimmed)
+                                                                        suppressDraftTextBox = false
+                                                                        stayInTextEditor = false
+                                                                        viewModel.sendCurrentMessage()
+                                                                    }
+                                                                }
+                                                            } else {
+                                                                suppressDraftTextBox = false
+                                                                stayInTextEditor = true
+                                                                dictationManager.stop()
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp)
+                                        ) {
+                                            if (barFinalizing) {
+                                                CircularProgressIndicator(
+                                                    color = barFg,
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = when {
+                                                        barCancelling -> Icons.Default.Close
+                                                        barRecording -> Icons.Default.GraphicEq
+                                                        else -> Icons.Default.Mic
+                                                    },
+                                                    contentDescription = null,
+                                                    tint = barFg,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = barLabel,
+                                                color = barFg,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                } else {
                                 BasicTextField(
                                     value = inputFieldValue,
                                     onValueChange = { newValue ->
@@ -1231,6 +1449,7 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                         }
                                     }
                                 )
+                                }
 
                                 val isActivelyRunning = uiState.isRunning || uiState.isAwaitingResponse || uiState.runningTasks.hasBlockingTasks
                                 val isInputBlank = inputText.isBlank()
@@ -1314,6 +1533,8 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                                 )
                                                 .clickable(enabled = isEnabled) {
                                                     dismissKeyboard()
+                                                    stayInTextEditor = false
+                                                    suppressDraftTextBox = false
                                                     val performSend: (String) -> Unit = { effectiveText ->
                                                         val trimmedSend = effectiveText.trim()
                                                         val slashCmds = uiState.selectedSlashCommands

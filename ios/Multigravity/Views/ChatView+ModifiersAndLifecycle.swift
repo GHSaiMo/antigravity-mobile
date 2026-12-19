@@ -938,7 +938,7 @@ extension ChatView {
             initialKeyboardLatch = false
             scheduleInitialLaunchAction(launchAction)
         } else if shouldAutoFocus && !hasAutoFocused && viewModel.pendingInteraction == nil {
-            if AppSettings.shared.wechatVoiceBarActive && viewModel.inputText.isEmpty {
+            if AppSettings.shared.isWeChatHoldToTalkEnabled && AppSettings.shared.wechatVoiceBarActive && viewModel.inputText.isEmpty {
                 initialKeyboardLatch = false
             } else {
                 // 首帧保持 initialKeyboardLatch = true 直接锁定 2×2 速发态（零闪动）；
@@ -1184,7 +1184,7 @@ extension ChatView {
     func handlePushTransitionComplete() {
         guard shouldAutoFocus, !hasAutoFocused, isViewAppeared, initialKeyboardLatch,
               viewModel.messages.isEmpty, viewModel.pendingInteraction == nil,
-              !(AppSettings.shared.wechatVoiceBarActive && viewModel.inputText.isEmpty) else {
+              !(AppSettings.shared.isWeChatHoldToTalkEnabled && AppSettings.shared.wechatVoiceBarActive && viewModel.inputText.isEmpty) else {
             return
         }
         hasAutoFocused = true

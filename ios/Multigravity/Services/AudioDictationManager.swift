@@ -113,13 +113,10 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
         var hasEngine = false
     }
 
-    private static let warmSessionHoldSeconds: Double = 12.0
-
     private let queue = DispatchQueue(label: "com.multigravity.dictation.audio", qos: .userInteractive)
     private let stateLock = OSAllocatedUnfairLock(initialState: LockState())
     private var audioEngine: AVAudioEngine?
     private var isSessionActive = false
-    private var deactivateWorkItem: DispatchWorkItem?
 
     var hasActiveEngine: Bool {
         stateLock.withLock { $0.hasEngine }
@@ -142,9 +139,6 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
 
         queue.async { [weak self] in
             guard let self else { return }
-            self.deactivateWorkItem?.cancel()
-            self.deactivateWorkItem = nil
-
             guard self.isIntended(generation) else { return }
 
             let session = AVAudioSession.sharedInstance()
@@ -162,7 +156,7 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
             }
 
             guard self.isIntended(generation) else {
-                self.scheduleSessionDeactivation()
+                self.deactivateSessionIfOwnedOnQueue()
                 return
             }
 
@@ -239,7 +233,7 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
 
             guard self.isIntended(generation) else {
                 inputNode.removeTap(onBus: 0)
-                self.scheduleSessionDeactivation()
+                self.deactivateSessionIfOwnedOnQueue()
                 return
             }
 
@@ -257,19 +251,19 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
         }
     }
 
-    func stopCapture(deactivateImmediately: Bool = false) {
+    func stopCapture(deactivateImmediately: Bool = true) {
+        _ = deactivateImmediately
         stateLock.withLock { st in
             st.intendedGeneration = 0
             st.hasEngine = false
         }
+        // Always release the owned playAndRecord session asynchronously off MainActor right after
+        // teardown so background transitions, VoiceCallManager, AudioRecorderManager, and TTS are
+        // never interrupted by a stale delayed deactivation timer.
         queue.async { [weak self] in
             guard let self else { return }
             self.teardownEngineOnQueue()
-            if deactivateImmediately {
-                self.deactivateSessionIfOwnedOnQueue()
-            } else {
-                self.scheduleSessionDeactivation()
-            }
+            self.deactivateSessionIfOwnedOnQueue()
         }
     }
 
@@ -278,12 +272,21 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
             st.intendedGeneration = 0
             st.hasEngine = false
         }
-        let engine = self.audioEngine
-        self.audioEngine = nil
-        if let engine {
-            engine.inputNode.removeTap(onBus: 0)
-            engine.stop()
+        let q = queue
+        q.async { [audioEngine, isSessionActive] in
+            if let engine = audioEngine {
+                engine.inputNode.removeTap(onBus: 0)
+                engine.stop()
+            }
+            if isSessionActive {
+                let session = AVAudioSession.sharedInstance()
+                if session.category == .playAndRecord && session.mode == .measurement {
+                    try? session.setActive(false, options: .notifyOthersOnDeactivation)
+                }
+            }
         }
+        self.audioEngine = nil
+        self.isSessionActive = false
     }
 
     private func teardownEngineOnQueue() {
@@ -295,25 +298,12 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
         stateLock.withLock { $0.hasEngine = false }
     }
 
-    private func scheduleSessionDeactivation() {
-        deactivateWorkItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            let idle = self.stateLock.withLock { $0.intendedGeneration == 0 }
-            guard idle else { return }
-            self.deactivateSessionIfOwnedOnQueue()
-        }
-        deactivateWorkItem = item
-        queue.asyncAfter(deadline: .now() + Self.warmSessionHoldSeconds, execute: item)
-    }
-
     private func deactivateSessionIfOwnedOnQueue() {
-        deactivateWorkItem?.cancel()
-        deactivateWorkItem = nil
         guard isSessionActive else { return }
         isSessionActive = false
         let session = AVAudioSession.sharedInstance()
-        if session.category == .playAndRecord {
+        // Only deactivate if no other module (VoiceCall uses .voiceChat, TTS uses .playback) took over.
+        if session.category == .playAndRecord && session.mode == .measurement {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
@@ -356,6 +346,7 @@ public final class AudioDictationManager {
     private var initialRawText: String = ""
     private var committedText: String = ""
     private var currentInterim: String = ""
+    public private(set) var didReceiveTranscriptInSession: Bool = false
 
     public var currentMergedText: String {
         Self.joinText(committedText, currentInterim)
@@ -408,6 +399,7 @@ public final class AudioDictationManager {
         self.initialRawText = initialText
         self.committedText = initialText.trimmingCharacters(in: .whitespacesAndNewlines)
         self.currentInterim = ""
+        self.didReceiveTranscriptInSession = false
         self.activeCascadeId = cascadeId
         self.activeBaseURL = baseURL
         self.reconnectAttempts = 0
@@ -458,7 +450,7 @@ public final class AudioDictationManager {
         let cid = APIClient.encodeQueryValue(cascadeId)
         let mime = APIClient.encodeQueryValue("audio/pcm;rate=16000")
         return APIClient.shared.authorizedWebSocketRequest(
-            pathAndQuery: "gateway/audio/dictate?cascadeId=\(cid)&mimeType=\(mime)",
+            pathAndQuery: "gateway/audio/dictate?cascadeId=\(cid)&mimeType=\(mime)&supportsReplace=1",
             baseURL: baseURL
         )
     }
@@ -793,9 +785,19 @@ public final class AudioDictationManager {
         let isFinalDirect = obj["isFinal"] as? Bool
         let isFinalNested = (obj["transcription"] as? [String: Any])?["isFinal"] as? Bool
         let isFinal = isFinalDirect ?? isFinalNested ?? false
+        let isReplaceDirect = obj["replace"] as? Bool
+        let isReplaceNested = (obj["transcription"] as? [String: Any])?["replace"] as? Bool
+        let isReplace = isReplaceDirect ?? isReplaceNested ?? false
 
         if !resolved.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            if isFinal {
+            didReceiveTranscriptInSession = true
+            if isReplace {
+                // 整段口语精修定稿：保留听写前已有草稿，整体替换本次听写内容（防止重复拼接）
+                let basePrefix = initialRawText.trimmingCharacters(in: .whitespacesAndNewlines)
+                committedText = Self.joinText(basePrefix, resolved)
+                currentInterim = ""
+                onTranscriptUpdate?(committedText)
+            } else if isFinal {
                 // 当前句子已定稿：提交进 committedText，并清空临时区
                 committedText = Self.joinText(committedText, resolved)
                 currentInterim = ""

@@ -3457,4 +3457,14 @@ test("Custom OpenAI-compatible STT dictation engine: Web/Desktop UI contracts an
   assert.match(desktopAiSrc, /renderDictationEngineCardInto/);
   assert.match(desktopAiSrc, /testTarget\s*[:=]\s*"dictation"/);
   assert.match(desktopAiSrc, /dictationEngineMode/);
+
+  // Dual-channel hotwords prompt, LLM speech polish settings, and end-of-utterance replace protocol
+  assert.match(phase3Src, /supportsReplace=1/);
+  assert.match(phase3Src, /msg\.replace/);
+  assert.match(indexHtml, /id="settings-ai-stt-prompt-input"/);
+  assert.match(indexHtml, /id="settings-ai-stt-refine-enabled"/);
+  assert.match(indexHtml, /id="settings-ai-stt-refine-mode"/);
+  assert.match(indexHtml, /id="btn-ai-stt-refine-save-test"/);
+  assert.match(initSrc, /dictationRefineEnabled/);
+  assert.match(initSrc, /"dictation_refine"/);
 });

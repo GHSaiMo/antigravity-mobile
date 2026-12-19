@@ -3305,7 +3305,19 @@
     "下次实时语音会话生效": "Takes effect next voice session",
     "当前电脑网关版本较旧，不支持切换「语音音色」，请先运行 mgy update 升级网关。": "Your desktop gateway is outdated and does not support switching Voice yet. Run `mgy update` to upgrade.",
     "单会话快捷入口": "Per-Chat Shortcut",
-    "下次会话音色": "Voice for Next Session"
+    "下次会话音色": "Voice for Next Session",
+    "热词与术语提示（Prompt，可选）": "Hotwords & Terms Prompt (Optional)",
+    "例如：Multigravity, Antigravity, SwiftUI, SenseVoice, DeepSeek": "e.g., Multigravity, Antigravity, SwiftUI, SenseVoice, DeepSeek",
+    "LLM 口语精修（可选）": "LLM Speech Polish (Optional)",
+    "原生听写与自定义 STT 均可使用。开启后，松手定稿时对整段语音统一精修一次（去口癖、补标点、按热词纠偏）；关闭时零额外延迟，超时或报错会自动无损回退原转写。": "Works with both Native Dictation and Custom STT. When enabled, polishes the full utterance once on release (removes fillers, adds punctuation, fixes hotwords). Zero latency when off; timeouts or errors fall back seamlessly to the raw transcript.",
+    "启用极速口语精修": "Enable Fast Speech Polish",
+    "精修模型通道": "Polish Model Channel",
+    "复用 AI Assist 主引擎": "Reuse AI Assist Engine",
+    "独立模型（推荐 DeepSeek）": "Dedicated Model (DeepSeek Recommended)",
+    "当前复用引擎": "Inherited Engine",
+    "精修模型 ID": "Polish Model ID",
+    "精修 API Key": "Polish API Key",
+    "保存并测试口语精修": "Save & Test Speech Polish"
   },
   "rules": [
     [

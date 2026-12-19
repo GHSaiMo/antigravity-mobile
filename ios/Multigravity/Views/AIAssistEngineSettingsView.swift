@@ -906,11 +906,13 @@ struct VoiceDictationEngineSettingsView: View {
     @State private var revealApiKey: Bool = false
 
     @State private var draftRefineEnabled: Bool = false
-    @State private var draftRefineMode: String = "custom" // "" (inherit) | "custom"
+    @State private var draftRefineMode: String = "" // "" (inherit) | "custom"
     @State private var draftRefineBaseURL: String = "https://api.deepseek.com/v1"
     @State private var draftRefineModel: String = "deepseek-chat"
     @State private var draftRefineApiKey: String = ""
     @State private var revealRefineApiKey: Bool = false
+    @State private var lastTestTarget: String = "dictation"
+    @State private var hasSyncedInitialDraft: Bool = false
 
     private var isCustomMode: Bool {
         selectedMode == "openai_stt"
@@ -1267,7 +1269,7 @@ struct VoiceDictationEngineSettingsView: View {
                     }
                     .padding(.vertical, 2)
 
-                    if let testOk = manager.lastTestSucceeded, let msg = manager.lastTestMessage {
+                    if lastTestTarget == "dictation", let testOk = manager.lastTestSucceeded, let msg = manager.lastTestMessage {
                         HStack(alignment: .top, spacing: 6) {
                             Image(systemName: testOk ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                                 .foregroundColor(testOk ? .green : .red)
@@ -1280,169 +1282,119 @@ struct VoiceDictationEngineSettingsView: View {
                         .padding(.vertical, 2)
                     }
                 }
+            }
 
-                Section(
-                    header: Text(String(localized: "LLM 口语精修（可选）")),
-                    footer: Text(String(localized: "开启后，语音松手出字前自动去除“呃/那个”等口癖、补齐自然标点，并结合上方热词修正中英技术名词；关闭时零额外延迟，超时或报错会自动无损回退原转写。"))
-                ) {
-                    Toggle(String(localized: "启用极速口语精修"), isOn: $draftRefineEnabled)
-                        .tint(.indigo)
-                        .disabled(settings.isDemoMode)
-
-                    if draftRefineEnabled {
-                        HStack(spacing: 8) {
-                            Text(String(localized: "精修模型通道"))
-                                .lineLimit(1)
-                            Spacer(minLength: 8)
-                            Menu {
-                                Button {
-                                    draftRefineMode = "custom"
-                                    if draftRefineBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                        draftRefineBaseURL = "https://api.deepseek.com/v1"
-                                        draftRefineModel = "deepseek-chat"
-                                    }
-                                } label: {
-                                    let label = String(localized: "独立模型（推荐 DeepSeek）")
-                                    if isCustomRefineMode { Label(label, systemImage: "checkmark") } else { Text(label) }
-                                }
-                                Button {
-                                    draftRefineMode = ""
-                                } label: {
-                                    let label = String(localized: "复用 AI Assist 主引擎")
-                                    if !isCustomRefineMode { Label(label, systemImage: "checkmark") } else { Text(label) }
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(isCustomRefineMode ? String(localized: "独立模型") : String(localized: "复用 AI Assist"))
-                                        .foregroundColor(.secondary)
-                                    Image(systemName: "chevron.up.chevron.down")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(.secondary.opacity(0.75))
-                                }
-                            }
-                            .disabled(settings.isDemoMode)
+            Section(
+                header: Text(String(localized: "LLM 口语精修（可选）")),
+                footer: Text(String(localized: "原生听写与自定义 STT 均可使用。开启后，松手定稿时对整段语音统一精修一次（去口癖、补标点、按热词纠偏）；关闭时零额外延迟，超时或报错会自动无损回退原转写。"))
+            ) {
+                Toggle(String(localized: "启用极速口语精修"), isOn: $draftRefineEnabled)
+                    .tint(.indigo)
+                    .disabled(settings.isDemoMode)
+                    .onChange(of: draftRefineEnabled) { _, newValue in
+                        guard hasSyncedInitialDraft, !settings.isDemoMode else { return }
+                        if !newValue {
+                            // Turning off immediately persists so collapsing the section never drops the toggle state.
+                            saveConfig(testAfterSave: false, testTarget: "dictation_refine")
                         }
+                    }
 
-                        if isCustomRefineMode {
-                            let refinePresets: [AIAssistEndpointPreset] = manager.dictationRefinePresets.isEmpty
-                                ? [
-                                    AIAssistEndpointPreset(id: "deepseek-refine", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", defaultModel: "deepseek-chat"),
-                                    AIAssistEndpointPreset(id: "siliconflow-refine", label: "SiliconFlow", baseUrl: "https://api.siliconflow.cn/v1", defaultModel: "Qwen/Qwen2.5-7B-Instruct"),
-                                    AIAssistEndpointPreset(id: "groq-refine", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", defaultModel: "llama-3.1-8b-instant")
-                                ]
-                                : manager.dictationRefinePresets
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) {
-                                    ForEach(refinePresets) { preset in
-                                        let isSelected = draftRefineBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                                            == preset.baseUrl.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                                        Button {
-                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                            draftRefineBaseURL = preset.baseUrl
-                                            draftRefineModel = preset.defaultModel
-                                            draftRefineApiKey = ""
-                                            manager.clearTestFeedback()
-                                        } label: {
-                                            Text(preset.label)
-                                                .font(.system(size: 12, weight: .semibold))
-                                                .foregroundColor(isSelected ? .white : .indigo)
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 5)
-                                                .background(
-                                                    Capsule()
-                                                        .fill(isSelected ? Color.indigo : Color.indigo.opacity(0.12))
-                                                )
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
+                if draftRefineEnabled {
+                    if !isCustomMode {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(String(localized: "热词与术语提示（Prompt，可选）"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            TextField(
+                                String(localized: "例如：Multigravity, Antigravity, SwiftUI, SenseVoice, DeepSeek"),
+                                text: $draftPrompt,
+                                axis: .vertical
+                            )
+                            .lineLimit(2...4)
+                            .font(.system(size: 13.5))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    HStack(spacing: 8) {
+                        Text(String(localized: "精修模型通道"))
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Menu {
+                            Button {
+                                draftRefineMode = ""
+                                manager.clearTestFeedback()
+                            } label: {
+                                let label = String(localized: "复用 AI Assist 主引擎")
+                                if !isCustomRefineMode { Label(label, systemImage: "checkmark") } else { Text(label) }
+                            }
+                            Button {
+                                draftRefineMode = "custom"
+                                if draftRefineBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    draftRefineBaseURL = "https://api.deepseek.com/v1"
+                                    draftRefineModel = "deepseek-chat"
                                 }
-                                .padding(.vertical, 2)
+                                manager.clearTestFeedback()
+                            } label: {
+                                let label = String(localized: "独立模型（推荐 DeepSeek）")
+                                if isCustomRefineMode { Label(label, systemImage: "checkmark") } else { Text(label) }
                             }
-
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Refine Base URL")
-                                    .font(.caption)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(isCustomRefineMode ? String(localized: "独立模型") : String(localized: "复用 AI Assist"))
                                     .foregroundColor(.secondary)
-                                TextField("https://api.deepseek.com/v1", text: $draftRefineBaseURL)
-                                    .font(.system(size: 13.5, design: .monospaced))
-                                    .keyboardType(.URL)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.secondary.opacity(0.75))
                             }
-                            .padding(.vertical, 2)
+                        }
+                        .disabled(settings.isDemoMode)
+                    }
 
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(String(localized: "精修模型 ID"))
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                TextField("deepseek-chat", text: $draftRefineModel)
-                                    .font(.system(size: 13.5, design: .monospaced))
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                            }
-                            .padding(.vertical, 2)
+                    if !isCustomRefineMode {
+                        HStack(spacing: 8) {
+                            Text(String(localized: "当前复用引擎"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            Spacer(minLength: 8)
+                            Text(manager.dictationRefineDisplayName.isEmpty ? manager.engineSummaryLabel : manager.dictationRefineDisplayName)
+                                .font(.caption.weight(.medium))
+                                .foregroundColor(.indigo)
+                                .lineLimit(1)
+                        }
+                    }
 
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 6) {
-                                    Text(String(localized: "精修 API Key"))
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                        .fixedSize()
-                                    Spacer(minLength: 6)
-                                    if let masked = savedRefineMaskedKey, draftRefineApiKey.isEmpty {
-                                        HStack(spacing: 6) {
-                                            Text(String(localized: "已保存 \(masked)"))
-                                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                                .foregroundColor(.green)
-                                                .lineLimit(1)
-                                            Button(String(localized: "清除")) {
-                                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                                Task {
-                                                    await manager.updateDictationEngine(
-                                                        mode: selectedMode,
-                                                        baseURL: draftBaseURL,
-                                                        model: draftModel,
-                                                        language: draftLanguage,
-                                                        prompt: draftPrompt,
-                                                        newApiKey: nil,
-                                                        refineEnabled: draftRefineEnabled,
-                                                        refineEngineMode: draftRefineMode,
-                                                        refineBaseURL: draftRefineBaseURL,
-                                                        refineModel: draftRefineModel,
-                                                        newRefineApiKey: "",
-                                                        testConnection: false
-                                                    )
-                                                }
-                                            }
-                                            .font(.system(size: 11, weight: .semibold))
-                                            .foregroundColor(.red)
-                                            .buttonStyle(.plain)
-                                        }
-                                    } else if draftRefineApiKey.isEmpty {
-                                        Text(refineKeyOptional ? String(localized: "选填") : String(localized: "本域未保存"))
-                                            .font(.system(size: 11, weight: .medium))
-                                            .foregroundColor(.secondary)
-                                    }
-                                }
-
-                                HStack(spacing: 8) {
-                                    Group {
-                                        if revealRefineApiKey {
-                                            TextField("sk-...", text: $draftRefineApiKey)
-                                        } else {
-                                            SecureField("sk-...", text: $draftRefineApiKey)
-                                        }
-                                    }
-                                    .font(.system(size: 14, design: .monospaced))
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-
+                    if isCustomRefineMode {
+                        let refinePresets: [AIAssistEndpointPreset] = manager.dictationRefinePresets.isEmpty
+                            ? [
+                                AIAssistEndpointPreset(id: "deepseek-refine", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", defaultModel: "deepseek-chat"),
+                                AIAssistEndpointPreset(id: "siliconflow-refine", label: "SiliconFlow", baseUrl: "https://api.siliconflow.cn/v1", defaultModel: "Qwen/Qwen2.5-7B-Instruct"),
+                                AIAssistEndpointPreset(id: "groq-refine", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", defaultModel: "llama-3.1-8b-instant")
+                            ]
+                            : manager.dictationRefinePresets
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(refinePresets) { preset in
+                                    let isSelected = draftRefineBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                        == preset.baseUrl.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                                     Button {
-                                        revealRefineApiKey.toggle()
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        draftRefineBaseURL = preset.baseUrl
+                                        draftRefineModel = preset.defaultModel
+                                        draftRefineApiKey = ""
+                                        manager.clearTestFeedback()
                                     } label: {
-                                        Image(systemName: revealRefineApiKey ? "eye.slash" : "eye")
-                                            .font(.system(size: 14))
-                                            .foregroundColor(.secondary)
+                                        Text(preset.label)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(isSelected ? .white : .indigo)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(
+                                                Capsule()
+                                                    .fill(isSelected ? Color.indigo : Color.indigo.opacity(0.12))
+                                            )
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -1450,31 +1402,151 @@ struct VoiceDictationEngineSettingsView: View {
                             .padding(.vertical, 2)
                         }
 
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Refine Base URL")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            TextField("https://api.deepseek.com/v1", text: $draftRefineBaseURL)
+                                .font(.system(size: 13.5, design: .monospaced))
+                                .keyboardType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        }
+                        .padding(.vertical, 2)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(String(localized: "精修模型 ID"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            TextField("deepseek-chat", text: $draftRefineModel)
+                                .font(.system(size: 13.5, design: .monospaced))
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        }
+                        .padding(.vertical, 2)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Text(String(localized: "精修 API Key"))
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .fixedSize()
+                                Spacer(minLength: 6)
+                                if let masked = savedRefineMaskedKey, draftRefineApiKey.isEmpty {
+                                    HStack(spacing: 6) {
+                                        Text(String(localized: "已保存 \(masked)"))
+                                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                            .foregroundColor(.green)
+                                            .lineLimit(1)
+                                        Button(String(localized: "清除")) {
+                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                            Task {
+                                                await manager.updateDictationEngine(
+                                                    mode: selectedMode,
+                                                    baseURL: draftBaseURL,
+                                                    model: draftModel,
+                                                    language: draftLanguage,
+                                                    prompt: draftPrompt,
+                                                    newApiKey: nil,
+                                                    refineEnabled: draftRefineEnabled,
+                                                    refineEngineMode: draftRefineMode,
+                                                    refineBaseURL: draftRefineBaseURL,
+                                                    refineModel: draftRefineModel,
+                                                    newRefineApiKey: "",
+                                                    testConnection: false
+                                                )
+                                            }
+                                        }
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(.red)
+                                        .buttonStyle(.plain)
+                                    }
+                                } else if draftRefineApiKey.isEmpty {
+                                    Text(refineKeyOptional ? String(localized: "选填") : String(localized: "本域未保存"))
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+
+                            HStack(spacing: 8) {
+                                Group {
+                                    if revealRefineApiKey {
+                                        TextField("sk-...", text: $draftRefineApiKey)
+                                    } else {
+                                        SecureField("sk-...", text: $draftRefineApiKey)
+                                    }
+                                }
+                                .font(.system(size: 14, design: .monospaced))
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+
+                                Button {
+                                    revealRefineApiKey.toggle()
+                                } label: {
+                                    Image(systemName: revealRefineApiKey ? "eye.slash" : "eye")
+                                        .font(.system(size: 14))
+                                        .foregroundColor(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    HStack(spacing: 12) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            saveConfig(testAfterSave: false, testTarget: "dictation_refine")
+                        } label: {
+                            Text(String(localized: "仅保存"))
+                                .font(.system(size: 14, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(settings.isDemoMode || manager.isTestingConnection)
+
                         Button {
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                             saveConfig(testAfterSave: true, testTarget: "dictation_refine")
                         } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "sparkles")
+                            HStack(spacing: 5) {
+                                if manager.isTestingConnection && lastTestTarget == "dictation_refine" {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Image(systemName: "sparkles")
+                                }
                                 Text(String(localized: "保存并测试口语精修"))
                                     .font(.system(size: 14, weight: .semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.82)
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
+                            .padding(.vertical, 6)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.borderedProminent)
                         .tint(.indigo)
                         .disabled(settings.isDemoMode || manager.isTestingConnection)
                     }
-                }
-            }
+                    .padding(.vertical, 2)
 
-            Section(
-                header: Text(String(localized: "微信按住说话交互")),
-                footer: Text(String(localized: "默认关闭：松手后先将识别文字填入输入框，方便确认或补充后再发；开启后松手转写完成将自动直接发送。"))
-            ) {
-                Toggle(String(localized: "松手后直接发送"), isOn: $settings.dictationHoldToTalkAutoSend)
-                    .tint(.indigo)
+                    if lastTestTarget == "dictation_refine", let testOk = manager.lastTestSucceeded, let msg = manager.lastTestMessage {
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: testOk ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .foregroundColor(testOk ? .green : .red)
+                                .font(.system(size: 14))
+                            Text(msg)
+                                .font(.system(size: 12.5))
+                                .foregroundColor(testOk ? .green : .red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
             }
         }
         .navigationTitle(String(localized: "语音识别引擎"))
@@ -1517,14 +1589,16 @@ struct VoiceDictationEngineSettingsView: View {
         draftLanguage = (manager.prefs.dictationLanguage ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         draftPrompt = (manager.prefs.dictationPrompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         draftRefineEnabled = manager.prefs.dictationRefineEnabled ?? false
-        draftRefineMode = manager.prefs.isCustomDictationRefineMode ? "custom" : ((manager.prefs.dictationRefineBaseUrl ?? "").isEmpty ? "custom" : "")
+        draftRefineMode = manager.prefs.isCustomDictationRefineMode ? "custom" : ""
         let savedRefineURL = (manager.prefs.dictationRefineBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let savedRefineModel = (manager.prefs.dictationRefineModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         draftRefineBaseURL = savedRefineURL.isEmpty ? "https://api.deepseek.com/v1" : savedRefineURL
         draftRefineModel = savedRefineModel.isEmpty ? "deepseek-chat" : savedRefineModel
+        hasSyncedInitialDraft = true
     }
 
     private func saveConfig(testAfterSave: Bool, testTarget: String = "dictation") {
+        lastTestTarget = testTarget
         let trimmedKey = draftApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let keyParam: String? = trimmedKey.isEmpty ? nil : trimmedKey
         let trimmedRefineKey = draftRefineApiKey.trimmingCharacters(in: .whitespacesAndNewlines)

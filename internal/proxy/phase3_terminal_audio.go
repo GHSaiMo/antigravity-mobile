@@ -602,12 +602,14 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 
 	cascadeID := strings.TrimSpace(r.URL.Query().Get("cascadeId"))
 	mimeType := firstNonEmpty(r.URL.Query().Get("mimeType"), "audio/pcm;rate=16000")
+	supportsReplace := r.URL.Query().Get("supportsReplace") == "1"
 	uiLang := resolveRequestUILang(r)
 	if dictCfg.Configured {
 		p.handleCustomSTTDictate(r, conn, writeJSONMsg, writeRawMsg, cascadeID, mimeType, uiLang, dictCfg)
 		return
 	}
-	log.Printf("[Dictate] 🎙️ 原生流式听写开始 (cascadeId=%s, mime=%s)", cascadeID, mimeType)
+	nativeRefineActive := supportsReplace && dictCfg.Refine.Enabled && dictCfg.Refine.Ready
+	log.Printf("[Dictate] 🎙️ 原生流式听写开始 (cascadeId=%s, mime=%s, refine=%v)", cascadeID, mimeType, nativeRefineActive)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -700,6 +702,7 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 			_ = conn.SetReadDeadline(time.Now())
 		}()
 		sentSession := false
+		var committedNative, lastInterimNative string
 		for {
 			flag, body, readErr := readConnectEnvelope(resp.Body)
 			if readErr != nil {
@@ -732,6 +735,26 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 					}
 					_ = writeJSONMsg(payload)
 				} else {
+					if nativeRefineActive {
+						fullRaw := joinDictationSegments(committedNative, lastInterimNative)
+						if fullRaw != "" {
+							refined := p.refineDictationTranscript(ctx, dictCfg, fullRaw, r.Host, uiLang)
+							if refined != "" && refined != fullRaw {
+								_ = writeJSONMsg(map[string]interface{}{
+									"text":       refined,
+									"transcript": refined,
+									"isFinal":    true,
+									"replace":    true,
+									"refined":    true,
+									"transcription": map[string]interface{}{
+										"text":    refined,
+										"isFinal": true,
+										"replace": true,
+									},
+								})
+							}
+						}
+					}
 					_ = writeJSONMsg(map[string]interface{}{"type": "complete"})
 				}
 				break
@@ -761,6 +784,12 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 							body = norm
 						}
 						isFinal, _ := tr["isFinal"].(bool)
+						if isFinal {
+							committedNative = joinDictationSegments(committedNative, txt)
+							lastInterimNative = ""
+						} else if strings.TrimSpace(txt) != "" {
+							lastInterimNative = strings.TrimSpace(txt)
+						}
 						slog.Debug("[Dictate] transcription chunk", "runes", len([]rune(txt)), "isFinal", isFinal)
 					}
 				}
@@ -833,11 +862,15 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 					"lastSequenceNumber": seq,
 				})
 				endCancel()
-				// Antigravity 2.37.0 parity: wait up to 5s for upstream finalization words before closing
-				// (returns immediately as soon as doneCh signals complete).
+				// Antigravity 2.37.0 parity: wait up to 5s (or 12s when end-of-utterance LLM refine is active)
+				// for upstream finalization words before closing (returns immediately as soon as doneCh signals complete).
+				finalizeWait := 5 * time.Second
+				if nativeRefineActive {
+					finalizeWait = 12 * time.Second
+				}
 				select {
 				case <-doneCh:
-				case <-time.After(5 * time.Second):
+				case <-time.After(finalizeWait):
 				}
 				return
 			}

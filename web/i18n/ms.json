@@ -3305,7 +3305,19 @@
     "下次实时语音会话生效": "Berkuat kuasa pada sesi suara seterusnya",
     "当前电脑网关版本较旧，不支持切换「语音音色」，请先运行 mgy update 升级网关。": "Gerbang desktop anda sudah lama dan belum menyokong penukaran Suara. Jalankan `mgy update` untuk mengemas kini.",
     "单会话快捷入口": "Pintasan Setiap Sembang",
-    "下次会话音色": "Suara Sesi Seterusnya"
+    "下次会话音色": "Suara Sesi Seterusnya",
+    "热词与术语提示（Prompt，可选）": "Prompt Kata Kunci & Istilah (Pilihan)",
+    "例如：Multigravity, Antigravity, SwiftUI, SenseVoice, DeepSeek": "Cth.: Multigravity, Antigravity, SwiftUI, SenseVoice, DeepSeek",
+    "LLM 口语精修（可选）": "Pengemaskinian Pertuturan LLM (Pilihan)",
+    "原生听写与自定义 STT 均可使用。开启后，松手定稿时对整段语音统一精修一次（去口癖、补标点、按热词纠偏）；关闭时零额外延迟，超时或报错会自动无损回退原转写。": "Berfungsi dengan imlak asal dan STT tersuai. Apabila diaktifkan, mengemas kini seluruh ayat sekali apabila dilepaskan (buang kata pengisi, tambah tanda baca, betulkan istilah). Tiada lengahan apabila dimatikan; ralat atau tamat masa akan kembali ke transkripsi asal secara automatik.",
+    "启用极速口语精修": "Aktifkan Pengemaskinian Pertuturan Pantas",
+    "精修模型通道": "Saluran Model Pengemaskinian",
+    "复用 AI Assist 主引擎": "Guna Semula Enjin Utama AI Assist",
+    "独立模型（推荐 DeepSeek）": "Model Khusus (Disyorkan DeepSeek)",
+    "当前复用引擎": "Enjin Digunakan",
+    "精修模型 ID": "ID Model Pengemaskinian",
+    "精修 API Key": "Kunci API Pengemaskinian",
+    "保存并测试口语精修": "Simpan & Uji Pengemaskinian"
   },
   "rules": [
     [

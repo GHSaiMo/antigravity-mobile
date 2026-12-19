@@ -98,6 +98,8 @@ class AudioDictationManager(private val apiClient: ApiClient) {
     private var initialRawText: String = ""
     private var committedText: String = ""
     private var currentInterim: String = ""
+    @Volatile var didReceiveTranscriptInSession: Boolean = false
+        private set
 
     val currentMergedText: String
         get() = synchronized(stateLock) { joinText(committedText, currentInterim) }
@@ -121,6 +123,7 @@ class AudioDictationManager(private val apiClient: ApiClient) {
             initialRawText = initialText
             committedText = initialText.trim()
             currentInterim = ""
+            didReceiveTranscriptInSession = false
             onTranscriptCallback = onTranscriptUpdate
             finalizationDeferred = null
             sessionGeneration
@@ -130,7 +133,7 @@ class AudioDictationManager(private val apiClient: ApiClient) {
             return
         }
         val wsBase = base.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://").trimEnd('/')
-        val wsUrl = "$wsBase/gateway/audio/dictate?cascadeId=${URLEncoder.encode(cascadeId, "UTF-8")}&mimeType=${URLEncoder.encode("audio/pcm;rate=16000", "UTF-8")}"
+        val wsUrl = "$wsBase/gateway/audio/dictate?cascadeId=${URLEncoder.encode(cascadeId, "UTF-8")}&mimeType=${URLEncoder.encode("audio/pcm;rate=16000", "UTF-8")}&supportsReplace=1"
 
         val sampleRate = 16000
         val minBuf = AudioRecord.getMinBufferSize(
@@ -196,16 +199,28 @@ class AudioDictationManager(private val apiClient: ApiClient) {
                         .ifBlank { obj.optJSONObject("update")?.optString("text").orEmpty() }
                     val isFinal = obj.optBoolean("isFinal", false) ||
                         (obj.optJSONObject("transcription")?.optBoolean("isFinal", false) ?: false)
+                    val isReplace = obj.optBoolean("replace", false) ||
+                        (obj.optJSONObject("transcription")?.optBoolean("replace", false) ?: false)
                     if (t.isNotBlank()) {
                         val merged = synchronized(stateLock) {
                             if (gen != sessionGeneration) return
-                            if (isFinal) {
-                                committedText = joinText(committedText, t)
-                                currentInterim = ""
-                                committedText
-                            } else {
-                                currentInterim = t
-                                joinText(committedText, currentInterim)
+                            didReceiveTranscriptInSession = true
+                            when {
+                                isReplace -> {
+                                    // Whole-utterance refined transcript: keep pre-existing draft, replace only new speech.
+                                    committedText = joinText(initialRawText.trim(), t)
+                                    currentInterim = ""
+                                    committedText
+                                }
+                                isFinal -> {
+                                    committedText = joinText(committedText, t)
+                                    currentInterim = ""
+                                    committedText
+                                }
+                                else -> {
+                                    currentInterim = t
+                                    joinText(committedText, currentInterim)
+                                }
                             }
                         }
                         runOnMain {

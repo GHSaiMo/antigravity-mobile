@@ -404,6 +404,7 @@ struct ChatComposerBottomTrailingCluster: View {
         let isHoldingInputBox = dictationManager.isDictating && dictationManager.triggerSource == .inputBox
         let isHoldingVoiceBtn = dictationManager.isDictating && dictationManager.triggerSource == .voiceButton
         return AppSettings.shared.enableVoiceMode
+            && !AppSettings.shared.isWeChatHoldToTalkEnabled
             && !voiceCall.isInCall
             && !isHoldingInputBox
             && !isHoldingVoiceBtn
@@ -531,15 +532,26 @@ struct ChatClassicInputTextAndSendRow: View {
     @State private var isHoldingInputBoxLocal = false
     @State private var hasAtLeastThreeVisualLines = false
     @State private var suppressDraftTextBox = false
+    @State private var stayInTextEditor = false
     @State private var settings = AppSettings.shared
 
+    private var isWeChatFeatureEnabled: Bool {
+        settings.isWeChatHoldToTalkEnabled && !voiceCall.isInCall
+    }
+
     private var isWeChatVoiceBarVisible: Bool {
-        guard settings.wechatVoiceBarActive, !voiceCall.isInCall else { return false }
+        guard isWeChatFeatureEnabled, settings.wechatVoiceBarActive else { return false }
         if dictationManager.isDictating && dictationManager.triggerSource == .inputBox {
+            return true
+        }
+        if settings.dictationHoldToTalkAutoSend && dictationManager.isFinalizing {
             return true
         }
         if suppressDraftTextBox {
             return true
+        }
+        if stayInTextEditor {
+            return false
         }
         if !settings.dictationHoldToTalkAutoSend && dictationManager.isFinalizing {
             return false
@@ -580,6 +592,7 @@ struct ChatClassicInputTextAndSendRow: View {
         !isInputFocused
             && viewModel.inputText.isEmpty
             && AppSettings.shared.enableVoiceMode
+            && !isWeChatFeatureEnabled
             && !voiceCall.isInCall
             && !dictationManager.isDictating
     }
@@ -590,6 +603,7 @@ struct ChatClassicInputTextAndSendRow: View {
 
     private var showInlineMicButton: Bool {
         AppSettings.shared.enableVoiceMode
+            && !isWeChatFeatureEnabled
             && !voiceCall.isInCall
             && !isHoldingInputBox
             && (isInputFocused || !viewModel.inputText.isEmpty || dictationManager.triggerSource == .inlineMic)
@@ -627,18 +641,20 @@ struct ChatClassicInputTextAndSendRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            if !voiceCall.isInCall {
+        HStack(alignment: .bottom, spacing: isWeChatFeatureEnabled ? 8 : 10) {
+            if isWeChatFeatureEnabled {
                 WeChatVoiceToggleButton(
                     isVoiceBarActive: isWeChatVoiceBarVisible,
                     size: 38,
                     onToggle: {
                         if isWeChatVoiceBarVisible {
                             suppressDraftTextBox = false
+                            stayInTextEditor = false
                             settings.wechatVoiceBarActive = false
                             isInputFocused = true
                         } else {
                             isInputFocused = false
+                            stayInTextEditor = false
                             settings.wechatVoiceBarActive = true
                             suppressDraftTextBox = !viewModel.inputText.isEmpty
                         }
@@ -662,15 +678,18 @@ struct ChatClassicInputTextAndSendRow: View {
                             dictationManager.cancel()
                         } else if settings.dictationHoldToTalkAutoSend {
                             Task {
-                                let finalText = await dictationManager.stopAndFlush(timeoutSeconds: 12.0)
+                                let finalText = await dictationManager.stopAndFlush(timeoutSeconds: 15.0)
                                 let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if !trimmed.isEmpty {
+                                if dictationManager.didReceiveTranscriptInSession && !trimmed.isEmpty {
                                     viewModel.inputText = trimmed
+                                    suppressDraftTextBox = false
+                                    stayInTextEditor = false
                                     onSend()
                                 }
                             }
                         } else {
                             suppressDraftTextBox = false
+                            stayInTextEditor = true
                             dictationManager.stop()
                         }
                     }
@@ -767,7 +786,11 @@ struct ChatClassicInputTextAndSendRow: View {
                 compact: false,
                 hasSendableDraft: hasSendableDraft,
                 isSendDisabled: isSendDisabled,
-                onSend: onSend,
+                onSend: {
+                    stayInTextEditor = false
+                    suppressDraftTextBox = false
+                    onSend()
+                },
                 onCancel: onCancel,
                 onStartVoiceCall: onStartVoiceCall,
                 onStartDictation: onStartDictation
@@ -778,6 +801,12 @@ struct ChatClassicInputTextAndSendRow: View {
         .animation(.easeInOut(duration: 0.2), value: viewModel.isActivelyRunning)
         .animation(.easeInOut(duration: 0.2), value: voiceCall.isInCall)
         .animation(.easeInOut(duration: 0.18), value: hasSendableDraft)
+        .onChange(of: viewModel.isSending) { _, sending in
+            if sending {
+                stayInTextEditor = false
+                suppressDraftTextBox = false
+            }
+        }
         .onChange(of: viewModel.inputText) { oldText, newText in
             if newText.isEmpty {
                 if hasAtLeastThreeVisualLines {
@@ -820,15 +849,26 @@ struct ChatFloatingInputTextRow: View {
 
     @State private var isHoldingInputBoxLocal = false
     @State private var suppressDraftTextBox = false
+    @State private var stayInTextEditor = false
     @State private var settings = AppSettings.shared
 
+    private var isWeChatFeatureEnabled: Bool {
+        settings.isWeChatHoldToTalkEnabled && !voiceCall.isInCall
+    }
+
     private var isWeChatVoiceBarVisible: Bool {
-        guard settings.wechatVoiceBarActive, !voiceCall.isInCall else { return false }
+        guard isWeChatFeatureEnabled, settings.wechatVoiceBarActive else { return false }
         if dictationManager.isDictating && dictationManager.triggerSource == .inputBox {
+            return true
+        }
+        if settings.dictationHoldToTalkAutoSend && dictationManager.isFinalizing {
             return true
         }
         if suppressDraftTextBox {
             return true
+        }
+        if stayInTextEditor {
+            return false
         }
         if !settings.dictationHoldToTalkAutoSend && dictationManager.isFinalizing {
             return false
@@ -840,6 +880,7 @@ struct ChatFloatingInputTextRow: View {
         !isInputFocused
             && viewModel.inputText.isEmpty
             && AppSettings.shared.enableVoiceMode
+            && !isWeChatFeatureEnabled
             && !voiceCall.isInCall
             && !dictationManager.isDictating
     }
@@ -891,6 +932,7 @@ struct ChatFloatingInputTextRow: View {
                         size: 36,
                         onToggle: {
                             suppressDraftTextBox = false
+                            stayInTextEditor = false
                             settings.wechatVoiceBarActive = false
                             isInputFocused = true
                         }
@@ -909,15 +951,18 @@ struct ChatFloatingInputTextRow: View {
                                 dictationManager.cancel()
                             } else if settings.dictationHoldToTalkAutoSend {
                                 Task {
-                                    let finalText = await dictationManager.stopAndFlush(timeoutSeconds: 12.0)
+                                    let finalText = await dictationManager.stopAndFlush(timeoutSeconds: 15.0)
                                     let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    if !trimmed.isEmpty {
+                                    if dictationManager.didReceiveTranscriptInSession && !trimmed.isEmpty {
                                         viewModel.inputText = trimmed
+                                        suppressDraftTextBox = false
+                                        stayInTextEditor = false
                                         onSend()
                                     }
                                 }
                             } else {
                                 suppressDraftTextBox = false
+                                stayInTextEditor = true
                                 dictationManager.stop()
                             }
                         }
@@ -927,13 +972,14 @@ struct ChatFloatingInputTextRow: View {
                 .padding(.top, hasTopAttachments ? 6 : 9)
                 .padding(.bottom, 6)
             } else {
-                HStack(alignment: .bottom, spacing: 4) {
-                    if !voiceCall.isInCall {
+                HStack(alignment: .bottom, spacing: isWeChatFeatureEnabled ? 4 : 0) {
+                    if isWeChatFeatureEnabled {
                         WeChatVoiceToggleButton(
                             isVoiceBarActive: false,
                             size: 32,
                             onToggle: {
                                 isInputFocused = false
+                                stayInTextEditor = false
                                 settings.wechatVoiceBarActive = true
                                 suppressDraftTextBox = !viewModel.inputText.isEmpty
                             }
@@ -1009,6 +1055,12 @@ struct ChatFloatingInputTextRow: View {
         .animation(.easeOut(duration: 0.16), value: shouldShowInlineExpandButton)
         .animation(.easeOut(duration: 0.16), value: isHoldingInputBox)
         .animation(.easeOut(duration: 0.14), value: dictationManager.isCancellingHold)
+        .onChange(of: viewModel.isSending) { _, sending in
+            if sending {
+                stayInTextEditor = false
+                suppressDraftTextBox = false
+            }
+        }
         .onChange(of: viewModel.inputText) { oldText, newText in
             if newText.isEmpty && suppressDraftTextBox {
                 suppressDraftTextBox = false

@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=23"></script>
+  <script src="/js/boot.js?v=24"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -1467,6 +1467,11 @@
                 </div>
 
                 <div class="ai-engine-field">
+                  <label for="settings-ai-stt-prompt-input" class="ai-engine-label">热词与术语提示（Prompt，可选）</label>
+                  <textarea id="settings-ai-stt-prompt-input" class="ai-engine-input" rows="2" autocomplete="off" spellcheck="false" data-i18n-skip="1" style="resize: vertical; min-height: 52px; font-family: inherit;"></textarea>
+                </div>
+
+                <div class="ai-engine-field">
                   <div class="ai-engine-field-head">
                     <label for="settings-ai-stt-api-key" class="ai-engine-label">API Key（可选）</label>
                     <div class="ai-engine-key-meta">
@@ -1487,6 +1492,66 @@
               </div>
               <div id="settings-ai-stt-sub-footer" class="settings-note" style="margin: 8px 4px 12px;" data-i18n-skip="1">自定义 STT 音频将直接以 WAV 格式发送到上方 Base URL（/v1/audio/transcriptions），失败时直接报错而不会回退到 Google 原生通道；本机或局域网服务可留空 API Key。</div>
             </div>
+
+            <div class="quota-section-header" style="margin: 14px 4px 6px;">LLM 口语精修（可选）</div>
+            <div class="ios-grouped-section">
+              <label class="ios-cell between compact-subcell-page" for="settings-ai-stt-refine-enabled" style="cursor: pointer;">
+                <span class="cell-label">启用极速口语精修</span>
+                <input type="checkbox" id="settings-ai-stt-refine-enabled" class="ios-switch-input" />
+              </label>
+            </div>
+            <div id="ai-stt-refine-fields" class="hidden">
+              <div id="ai-stt-refine-native-prompt-wrap" class="ios-grouped-section ai-engine-form-card hidden" style="margin-top: 8px;">
+                <div class="ai-engine-field">
+                  <label for="settings-ai-stt-refine-prompt-input" class="ai-engine-label">热词与术语提示（Prompt，可选）</label>
+                  <textarea id="settings-ai-stt-refine-prompt-input" class="ai-engine-input" rows="2" autocomplete="off" spellcheck="false" data-i18n-skip="1" style="resize: vertical; min-height: 52px; font-family: inherit;"></textarea>
+                </div>
+              </div>
+
+              <div class="ios-grouped-section" style="margin-top: 8px;">
+                <div class="ios-cell between">
+                  <span id="settings-ai-stt-refine-mode-label" class="cell-label">精修模型通道</span>
+                  <select id="settings-ai-stt-refine-mode" class="ai-engine-select" aria-labelledby="settings-ai-stt-refine-mode-label" data-i18n-skip="1"></select>
+                </div>
+                <div id="ai-stt-refine-inherit-row" class="ios-cell between">
+                  <span class="cell-label">当前复用引擎</span>
+                  <span id="settings-ai-stt-refine-active-name" class="cell-value" data-i18n-skip="1">AI Assist</span>
+                </div>
+              </div>
+
+              <div id="ai-stt-refine-custom-wrap" class="hidden" style="margin-top: 8px;">
+                <div id="ai-stt-refine-presets-list" class="ai-engine-pill-row" style="margin-bottom: 8px;" data-i18n-skip="1"></div>
+                <div class="ios-grouped-section ai-engine-form-card">
+                  <div class="ai-engine-field">
+                    <label for="settings-ai-stt-refine-base-url" class="ai-engine-label" data-i18n-skip="1">Refine Base URL</label>
+                    <input type="url" id="settings-ai-stt-refine-base-url" class="ai-engine-input" autocomplete="off" spellcheck="false" data-i18n-skip="1" />
+                  </div>
+                  <div class="ai-engine-field">
+                    <label for="settings-ai-stt-refine-model" class="ai-engine-label">精修模型 ID</label>
+                    <input type="text" id="settings-ai-stt-refine-model" class="ai-engine-input" autocomplete="off" spellcheck="false" data-i18n-skip="1" />
+                  </div>
+                  <div class="ai-engine-field">
+                    <div class="ai-engine-field-head">
+                      <label for="settings-ai-stt-refine-api-key" class="ai-engine-label">精修 API Key</label>
+                      <div class="ai-engine-key-meta">
+                        <span id="ai-stt-refine-key-badge" class="ai-engine-key-badge" data-i18n-skip="1">本域未保存</span>
+                        <button type="button" id="btn-ai-stt-refine-key-clear" class="ai-engine-link-danger hidden" data-i18n-skip="1">清除</button>
+                      </div>
+                    </div>
+                    <div class="ai-engine-input-row">
+                      <input type="password" id="settings-ai-stt-refine-api-key" class="ai-engine-input" autocomplete="off" spellcheck="false" data-i18n-skip="1" />
+                      <button type="button" id="btn-ai-stt-refine-key-toggle" class="ai-engine-inline-btn" data-i18n-skip="1">显示</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ai-engine-actions-row">
+                <button type="button" id="btn-ai-stt-refine-save" class="ai-engine-btn secondary" data-i18n-skip="1">仅保存</button>
+                <button type="button" id="btn-ai-stt-refine-save-test" class="ai-engine-btn primary" data-i18n-skip="1">保存并测试口语精修</button>
+              </div>
+            </div>
+            <div id="settings-ai-stt-refine-footer" class="settings-note" style="margin: 8px 4px 12px;" data-i18n-skip="1">原生听写与自定义 STT 均可使用。开启后，松手定稿时对整段语音统一精修一次（去口癖、补标点、按热词纠偏）；关闭时零额外延迟，超时或报错会自动无损回退原转写。</div>
 
             <div id="ai-stt-test-banner" class="ai-engine-test-banner hidden" role="status" data-i18n-skip="1"></div>
           </div>
@@ -2313,7 +2378,7 @@
     </form>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=65"></script>
+  <script defer src="/js/i18n.js?v=66"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=5"></script>
   <script defer src="/js/shared/text_interactions.js?v=3"></script>
   <script defer src="/js/shared/browser_alerts.js?v=6"></script>
@@ -2339,11 +2404,11 @@
   <script defer src="/js/models.js?v=10"></script>
   <script defer src="/js/subagents.js?v=8"></script>
   <script defer src="/js/swarm.js?v=17"></script>
-  <script defer src="/js/phase3.js?v=40"></script>
+  <script defer src="/js/phase3.js?v=41"></script>
   <script defer src="/js/v233.js?v=32"></script>
   <script defer src="/js/push_channels.js?v=8"></script>
   <script defer src="/js/guest_share_host.js?v=1"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=100"></script>
+  <script defer src="/js/init.js?v=101"></script>
 </body>
 </html>

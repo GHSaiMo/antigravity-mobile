@@ -3305,7 +3305,19 @@
     "下次实时语音会话生效": "Gilt ab der nächsten Sprachsitzung",
     "当前电脑网关版本较旧，不支持切换「语音音色」，请先运行 mgy update 升级网关。": "Dein Desktop-Gateway ist veraltet und unterstützt den Stimmenwechsel noch nicht. Führe `mgy update` zum Aktualisieren aus.",
     "单会话快捷入口": "Chat-Schnellzugriff",
-    "下次会话音色": "Stimme für nächste Sitzung"
+    "下次会话音色": "Stimme für nächste Sitzung",
+    "热词与术语提示（Prompt，可选）": "Fachbegriffe & Prompt (Optional)",
+    "例如：Multigravity, Antigravity, SwiftUI, SenseVoice, DeepSeek": "z. B. Multigravity, Antigravity, SwiftUI, SenseVoice, DeepSeek",
+    "LLM 口语精修（可选）": "LLM-Sprachverfeinerung (Optional)",
+    "原生听写与自定义 STT 均可使用。开启后，松手定稿时对整段语音统一精修一次（去口癖、补标点、按热词纠偏）；关闭时零额外延迟，超时或报错会自动无损回退原转写。": "Funktioniert mit nativem Diktat und eigenem STT. Aktiviert wird die gesamte Aussage beim Loslassen einmal verfeinert (Füllwörter entfernen, Zeichensetzung, Fachbegriffe korrigieren). Deaktiviert ohne Verzögerung; bei Zeitüberschreitung oder Fehler bleibt der Originaltext erhalten.",
+    "启用极速口语精修": "Schnelle Sprachverfeinerung aktivieren",
+    "精修模型通道": "Verfeinerungs-Modellkanal",
+    "复用 AI Assist 主引擎": "AI Assist-Hauptengine nutzen",
+    "独立模型（推荐 DeepSeek）": "Eigenes Modell (DeepSeek empfohlen)",
+    "当前复用引擎": "Aktive Engine",
+    "精修模型 ID": "Verfeinerungs-Modell-ID",
+    "精修 API Key": "Verfeinerungs-API-Key",
+    "保存并测试口语精修": "Speichern & Verfeinerung testen"
   },
   "rules": [
     [

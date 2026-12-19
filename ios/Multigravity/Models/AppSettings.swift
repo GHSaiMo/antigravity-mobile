@@ -155,6 +155,7 @@ public final class AppSettings {
     private let defaultOrchestratorModelKey = "antigravity.default_orchestrator_model"
     private let defaultNewSessionProviderKey = "antigravity.default_new_session_provider"
     private let enableVoiceModeKey = "antigravity.enable_voice_mode"
+    private let enableWeChatHoldToTalkKey = "antigravity.enable_wechat_hold_to_talk"
     private let suggestedReplyTapToSendKey = "antigravity.suggested_reply_tap_to_send"
     private let dictationHoldToTalkAutoSendKey = "antigravity.dictation_hold_to_talk_auto_send"
     private let wechatVoiceBarActiveKey = "antigravity.wechat_voice_bar_active"
@@ -774,6 +775,18 @@ public final class AppSettings {
         didSet {
             UserDefaults.standard.set(suggestedReplyTapToSend, forKey: suggestedReplyTapToSendKey)
         }
+    }
+
+    /// 是否开启渐进式独立语音输入按钮（微信按住说话模式，挂载于「实时语音对话」下方，默认关闭）
+    public var enableWeChatHoldToTalk: Bool {
+        didSet {
+            UserDefaults.standard.set(enableWeChatHoldToTalk, forKey: enableWeChatHoldToTalkKey)
+        }
+    }
+
+    /// 独立左侧语音输入按钮是否真正生效（严格受父开关 `enableVoiceMode` 约束）
+    public var isWeChatHoldToTalkEnabled: Bool {
+        enableVoiceMode && enableWeChatHoldToTalk
     }
 
     /// 微信同款按住说话松手后是否直接发送（默认关闭：填入输入框确认后再发）
@@ -2178,6 +2191,7 @@ public final class AppSettings {
         self.activeModel = savedModel
         
         self.enableVoiceMode = UserDefaults.standard.bool(forKey: enableVoiceModeKey)
+        self.enableWeChatHoldToTalk = UserDefaults.standard.bool(forKey: enableWeChatHoldToTalkKey)
         self.suggestedReplyTapToSend = UserDefaults.standard.bool(forKey: suggestedReplyTapToSendKey)
         self.dictationHoldToTalkAutoSend = UserDefaults.standard.bool(forKey: dictationHoldToTalkAutoSendKey)
         self.wechatVoiceBarActive = UserDefaults.standard.bool(forKey: wechatVoiceBarActiveKey)

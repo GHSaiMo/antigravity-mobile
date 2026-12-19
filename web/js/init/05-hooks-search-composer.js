@@ -583,12 +583,18 @@
     submitEnginePatchWeb(buildEngineSavePatchWeb(true), true);
   });
 
-  // --- Voice Dictation Custom STT Subpage Event Wiring ---
-  function buildDictationSavePatchWeb(withTest) {
+  // --- Voice Dictation Custom STT & LLM Refine Subpage Event Wiring ---
+  function buildDictationSavePatchWeb(withTest, testTarget = "dictation", overrides = {}) {
     const draft = aiAssistState.dictationDraft;
     const isCustom = draft.mode === "openai_stt";
+    const isCustomRefine = draft.refineMode === "custom";
     const patch = {
       dictationEngineMode: isCustom ? "openai_stt" : "builtin",
+      dictationPrompt: String(draft.prompt || "").trim(),
+      dictationRefineEnabled: typeof overrides.refineEnabled === "boolean"
+        ? overrides.refineEnabled
+        : Boolean(draft.refineEnabled),
+      dictationRefineEngineMode: isCustomRefine ? "custom" : "",
     };
     if (isCustom) {
       patch.dictationBaseUrl = String(draft.baseUrl || "").trim();
@@ -597,9 +603,19 @@
       const k = String(draft.apiKey || "").trim();
       if (k) patch.dictationApiKey = k;
     }
+    if (isCustomRefine) {
+      patch.dictationRefineBaseUrl = String(draft.refineBaseUrl || "").trim();
+      patch.dictationRefineModel = String(draft.refineModel || "").trim();
+      const rk = typeof overrides.refineApiKey === "string"
+        ? overrides.refineApiKey
+        : String(draft.refineApiKey || "").trim();
+      if (typeof overrides.refineApiKey === "string" || rk) {
+        patch.dictationRefineApiKey = rk;
+      }
+    }
     if (withTest) {
       patch.testConnection = true;
-      patch.testTarget = "dictation";
+      patch.testTarget = testTarget;
     }
     return patch;
   }
@@ -641,6 +657,78 @@
     editDictationDraftWeb();
     aiAssistState.dictationDraft.language = e.target.value || "";
     renderDictationEngineSubpage();
+  });
+
+  const handlePromptInputWeb = (e) => {
+    editDictationDraftWeb();
+    aiAssistState.dictationDraft.prompt = e.target.value || "";
+    const otherId = e.target.id === "settings-ai-stt-prompt-input"
+      ? "settings-ai-stt-refine-prompt-input"
+      : "settings-ai-stt-prompt-input";
+    const other = document.getElementById(otherId);
+    if (other && other.value !== aiAssistState.dictationDraft.prompt) {
+      other.value = aiAssistState.dictationDraft.prompt;
+    }
+  };
+  document.getElementById("settings-ai-stt-prompt-input")?.addEventListener("input", handlePromptInputWeb);
+  document.getElementById("settings-ai-stt-refine-prompt-input")?.addEventListener("input", handlePromptInputWeb);
+
+  document.getElementById("settings-ai-stt-refine-enabled")?.addEventListener("change", (e) => {
+    editDictationDraftWeb();
+    const enabled = Boolean(e.target.checked);
+    aiAssistState.dictationDraft.refineEnabled = enabled;
+    renderDictationEngineSubpage();
+    if (!enabled) {
+      submitDictationPatchWeb(buildDictationSavePatchWeb(false, "dictation_refine", { refineEnabled: false }), false);
+    }
+  });
+
+  document.getElementById("settings-ai-stt-refine-mode")?.addEventListener("change", (e) => {
+    editDictationDraftWeb();
+    const m = String(e.target.value || "").trim().toLowerCase() === "custom" ? "custom" : "";
+    aiAssistState.dictationDraft.refineMode = m;
+    if (m === "custom" && !String(aiAssistState.dictationDraft.refineBaseUrl || "").trim()) {
+      aiAssistState.dictationDraft.refineBaseUrl = "https://api.deepseek.com/v1";
+      aiAssistState.dictationDraft.refineModel = "deepseek-chat";
+    }
+    renderDictationEngineSubpage();
+  });
+
+  document.getElementById("settings-ai-stt-refine-base-url")?.addEventListener("input", (e) => {
+    editDictationDraftWeb();
+    aiAssistState.dictationDraft.refineBaseUrl = e.target.value || "";
+    renderDictationEngineSubpage();
+  });
+
+  document.getElementById("settings-ai-stt-refine-model")?.addEventListener("input", (e) => {
+    editDictationDraftWeb();
+    aiAssistState.dictationDraft.refineModel = e.target.value || "";
+    renderDictationEngineSubpage();
+  });
+
+  document.getElementById("settings-ai-stt-refine-api-key")?.addEventListener("input", (e) => {
+    editDictationDraftWeb();
+    aiAssistState.dictationDraft.refineApiKey = e.target.value || "";
+    renderDictationEngineSubpage();
+  });
+
+  document.getElementById("btn-ai-stt-refine-key-toggle")?.addEventListener("click", () => {
+    aiAssistState.dictationDraft.showRefineKey = !aiAssistState.dictationDraft.showRefineKey;
+    renderDictationEngineSubpage();
+  });
+
+  document.getElementById("btn-ai-stt-refine-key-clear")?.addEventListener("click", () => {
+    const draft = aiAssistState.dictationDraft;
+    if (!getSavedDictationRefineMaskedKeyWeb(draft.refineBaseUrl)) return;
+    submitDictationPatchWeb(buildDictationSavePatchWeb(false, "dictation_refine", { refineApiKey: "" }), false);
+  });
+
+  document.getElementById("btn-ai-stt-refine-save")?.addEventListener("click", () => {
+    submitDictationPatchWeb(buildDictationSavePatchWeb(false, "dictation_refine"), false);
+  });
+
+  document.getElementById("btn-ai-stt-refine-save-test")?.addEventListener("click", () => {
+    submitDictationPatchWeb(buildDictationSavePatchWeb(true, "dictation_refine"), true);
   });
 
   document.getElementById("settings-ai-stt-api-key")?.addEventListener("input", (e) => {

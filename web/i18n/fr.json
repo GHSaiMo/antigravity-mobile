@@ -3305,7 +3305,19 @@
     "下次实时语音会话生效": "Appliqué à la prochaine session vocale",
     "当前电脑网关版本较旧，不支持切换「语音音色」，请先运行 mgy update 升级网关。": "Votre passerelle de bureau est trop ancienne pour changer de voix. Exécutez `mgy update` pour la mettre à jour.",
     "单会话快捷入口": "Raccourci par discussion",
-    "下次会话音色": "Voix de la prochaine session"
+    "下次会话音色": "Voix de la prochaine session",
+    "热词与术语提示（Prompt，可选）": "Mots-clés et termes (Prompt, facultatif)",
+    "例如：Multigravity, Antigravity, SwiftUI, SenseVoice, DeepSeek": "Ex. : Multigravity, Antigravity, SwiftUI, SenseVoice, DeepSeek",
+    "LLM 口语精修（可选）": "Affinage vocal par LLM (facultatif)",
+    "原生听写与自定义 STT 均可使用。开启后，松手定稿时对整段语音统一精修一次（去口癖、补标点、按热词纠偏）；关闭时零额外延迟，超时或报错会自动无损回退原转写。": "Fonctionne avec la dictée native et le STT personnalisé. Activé, affine tout l'énoncé une fois au relâchement (supprime les tics de langage, ajoute la ponctuation, corrige les termes). Aucune latence si désactivé ; en cas d'erreur, revient automatiquement au texte brut.",
+    "启用极速口语精修": "Activer l'affinage vocal rapide",
+    "精修模型通道": "Canal du modèle d'affinage",
+    "复用 AI Assist 主引擎": "Réutiliser le moteur principal AI Assist",
+    "独立模型（推荐 DeepSeek）": "Modèle dédié (DeepSeek recommandé)",
+    "当前复用引擎": "Moteur réutilisé",
+    "精修模型 ID": "ID du modèle d'affinage",
+    "精修 API Key": "Clé API d'affinage",
+    "保存并测试口语精修": "Enregistrer et tester l'affinage"
   },
   "rules": [
     [

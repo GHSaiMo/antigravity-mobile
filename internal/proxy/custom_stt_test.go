@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -362,5 +363,126 @@ func TestCustomSTTPromptAndRefineFallback(t *testing.T) {
 	fallback := p.refineDictationTranscript(t.Context(), cfg, rawText, "127.0.0.1:58900", "zh-CN")
 	if fallback != rawText {
 		t.Fatalf("expected lossless fallback %q, got %q", rawText, fallback)
+	}
+}
+
+func TestDictationRefineInheritMultiProtocolAndEndOfUtteranceOnce(t *testing.T) {
+	t.Setenv("MGY_AI_ASSIST_PREFS_PATH", filepath.Join(t.TempDir(), "ai_assist_prefs.json"))
+	t.Setenv("MGY_STT_BASE_URL", "")
+	t.Setenv("MGY_STT_API_KEY", "")
+
+	// 1. Verify cleanRefinedDictationOutput strips <think>, <transcript>, and outer quotes.
+	cleaned := cleanRefinedDictationOutput("<think>check grammar</think>\n<transcript>\"帮我看一下提交记录。\"</transcript>")
+	if cleaned != "帮我看一下提交记录。" {
+		t.Fatalf("cleanRefinedDictationOutput = %q", cleaned)
+	}
+
+	// 2. Verify inherit mode works with unified AI Assist (e.g., Built-in / Gemini / Anthropic via CallLSModelResponse hook).
+	var sttCalls atomic.Int32
+	sttSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := sttCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		if n == 1 {
+			_, _ = w.Write([]byte(`{"text":"呃 那个 第一段先看看"}`))
+		} else {
+			_, _ = w.Write([]byte(`{"text":"multigravity 的构建日志"}`))
+		}
+	}))
+	defer sttSrv.Close()
+
+	var refineCalls atomic.Int32
+	var lastRefinePrompt atomic.Value
+	p := &Proxy{
+		lsModelResponseHook: func(ctx context.Context, prompt, modelEnum string) (string, error) {
+			refineCalls.Add(1)
+			lastRefinePrompt.Store(prompt)
+			return "第一段先看看 Multigravity 的构建日志。", nil
+		},
+	}
+
+	saveBody, _ := json.Marshal(map[string]interface{}{
+		"engineMode":                "builtin",
+		"dictationEngineMode":       "openai_stt",
+		"dictationBaseUrl":          sttSrv.URL + "/v1",
+		"dictationModel":            "SenseVoiceSmall",
+		"dictationPrompt":           "Multigravity",
+		"dictationRefineEnabled":    true,
+		"dictationRefineEngineMode": "",
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", bytes.NewReader(saveBody))
+	req.Host = "127.0.0.1:58900"
+	p.HandleAIAssistPrefs(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save inherit prefs HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var st AIAssistStatusResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if !st.DictationRefineAvailable {
+		t.Fatalf("expected inherit refine available with builtin AI Assist")
+	}
+
+	// 3. Multi-segment WS dictation: emits raw mid-utterance segments, then refines ONCE at end with replace=true.
+	wsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.HandleAudioDictate(w, r)
+	}))
+	defer wsSrv.Close()
+	wsURL := "ws" + strings.TrimPrefix(wsSrv.URL, "http") + "/gateway/audio/dictate?cascadeId=test-refine&mimeType=audio/pcm;rate=16000&supportsReplace=1"
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial dictate ws: %v", err)
+	}
+	defer conn.Close()
+
+	// Segment 1: 1300ms speech (>= sttMinSpeechForSegMs=1200ms) + 800ms silence (>= sttSilenceBreakMs=700ms) triggers mid-utterance flush.
+	if err := conn.WriteMessage(websocket.BinaryMessage, synthSpeechPCM16(16000, 1300, 0.25)); err != nil {
+		t.Fatalf("write speech 1: %v", err)
+	}
+	if err := conn.WriteMessage(websocket.BinaryMessage, make([]byte, 16000*2*800/1000)); err != nil {
+		t.Fatalf("write silence: %v", err)
+	}
+	// Segment 2: 400ms speech + end triggers final flush + single whole-utterance refine.
+	if err := conn.WriteMessage(websocket.BinaryMessage, synthSpeechPCM16(16000, 400, 0.25)); err != nil {
+		t.Fatalf("write speech 2: %v", err)
+	}
+	if err := conn.WriteJSON(map[string]string{"type": "end"}); err != nil {
+		t.Fatalf("write end: %v", err)
+	}
+
+	var gotReplace bool
+	var replaceText string
+	var gotComplete bool
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	for {
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			break
+		}
+		var frame map[string]interface{}
+		if json.Unmarshal(data, &frame) != nil {
+			continue
+		}
+		if frame["type"] == "complete" {
+			gotComplete = true
+			break
+		}
+		if rep, _ := frame["replace"].(bool); rep {
+			gotReplace = true
+			replaceText, _ = frame["text"].(string)
+		}
+	}
+	if !gotComplete {
+		t.Fatalf("expected complete frame")
+	}
+	if !gotReplace || replaceText != "第一段先看看 Multigravity 的构建日志。" {
+		t.Fatalf("expected final replace frame with refined text, got replace=%v text=%q", gotReplace, replaceText)
+	}
+	if gotCalls := refineCalls.Load(); gotCalls != 1 {
+		t.Fatalf("expected refine LLM called exactly once at utterance end, got %d", gotCalls)
+	}
+	if lp, _ := lastRefinePrompt.Load().(string); !strings.Contains(lp, "<transcript>") || !strings.Contains(lp, "第一段先看看") || !strings.Contains(lp, "构建日志") {
+		t.Fatalf("expected full multi-segment transcript wrapped in <transcript>, got %q", lp)
 	}
 }

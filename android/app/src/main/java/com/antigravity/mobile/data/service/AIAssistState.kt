@@ -55,7 +55,12 @@ data class AIAssistPrefsPayload(
     val dictationEngineMode: String = "",
     val dictationBaseUrl: String = "",
     val dictationModel: String = "",
-    val dictationLanguage: String = ""
+    val dictationLanguage: String = "",
+    val dictationPrompt: String = "",
+    val dictationRefineEnabled: Boolean = false,
+    val dictationRefineEngineMode: String = "",
+    val dictationRefineBaseUrl: String = "",
+    val dictationRefineModel: String = ""
 ) {
     /** Unified "实时状态翻译" toggle combining live focus status + step plan checklist. */
     val liveStatusTranslateEnabled: Boolean
@@ -70,6 +75,9 @@ data class AIAssistPrefsPayload(
 
     val isCustomDictationMode: Boolean
         get() = dictationEngineMode.trim().lowercase(Locale.ROOT) == "openai_stt"
+
+    val isCustomDictationRefineMode: Boolean
+        get() = dictationRefineEngineMode.trim().lowercase(Locale.ROOT) == "custom"
 }
 
 @Serializable
@@ -177,6 +185,11 @@ data class AIAssistStatusPayload(
     val dictationMaskedApiKey: String = "",
     val dictationDisplayName: String = "",
     val dictationPresets: List<AIAssistEndpointPreset> = emptyList(),
+    val dictationRefineAvailable: Boolean = false,
+    val dictationRefineHasCustomApiKey: Boolean = false,
+    val dictationRefineMaskedApiKey: String = "",
+    val dictationRefineDisplayName: String = "",
+    val dictationRefinePresets: List<AIAssistEndpointPreset> = emptyList(),
     val providers: List<AIAssistProviderSpec> = emptyList(),
     val testOk: Boolean? = null,
     val testMessage: String = "",
@@ -1163,6 +1176,36 @@ object AIAssistCache {
         if (status.dictationHasCustomApiKey && status.dictationMaskedApiKey.isNotBlank()) {
             val activeSlot = dictationOriginSlotKey(status.prefs.dictationBaseUrl)
             if (slot == activeSlot) return status.dictationMaskedApiKey.trim()
+        }
+        return null
+    }
+
+    fun dictationRefineOriginSlotKey(baseUrl: String): String {
+        val trimmed = baseUrl.trim()
+        if (trimmed.isEmpty()) return ""
+        return try {
+            val uri = URI(trimmed)
+            val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return ""
+            if (scheme != "http" && scheme != "https") return ""
+            val rawHost = uri.host?.lowercase(Locale.ROOT)?.trim() ?: return ""
+            if (rawHost.isEmpty()) return ""
+            val host = if (rawHost.contains(":") && !rawHost.startsWith("[")) "[$rawHost]" else rawHost
+            val port = uri.port
+            val includePort = port > 0 && !((scheme == "https" && port == 443) || (scheme == "http" && port == 80))
+            val origin = if (includePort) "$scheme://$host:$port" else "$scheme://$host"
+            "dictation_refine|$origin"
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun savedDictationRefineMaskedKey(status: AIAssistStatusPayload, baseUrl: String): String? {
+        val slot = dictationRefineOriginSlotKey(baseUrl)
+        if (slot.isEmpty()) return null
+        status.savedKeySlots[slot]?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (status.dictationRefineHasCustomApiKey && status.dictationRefineMaskedApiKey.isNotBlank()) {
+            val activeSlot = dictationRefineOriginSlotKey(status.prefs.dictationRefineBaseUrl)
+            if (slot == activeSlot) return status.dictationRefineMaskedApiKey.trim()
         }
         return null
     }

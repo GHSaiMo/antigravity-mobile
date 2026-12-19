@@ -757,6 +757,40 @@
     return "";
   }
 
+  function originSlotKeyDictationRefineWeb(baseUrl) {
+    const raw = String(baseUrl || "").trim();
+    if (!raw) return "";
+    try {
+      const u = new URL(raw);
+      const scheme = (u.protocol || "").replace(/:$/, "").toLowerCase();
+      if (scheme !== "http" && scheme !== "https") return "";
+      const rawHost = (u.hostname || "").toLowerCase();
+      if (!rawHost) return "";
+      const host = rawHost.includes(":") && !rawHost.startsWith("[") ? `[${rawHost}]` : rawHost;
+      const port = u.port || "";
+      const includePort = Boolean(port) && !((scheme === "https" && port === "443") || (scheme === "http" && port === "80"));
+      const origin = includePort ? `${scheme}://${host}:${port}` : `${scheme}://${host}`;
+      return `dictation_refine|${origin}`;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function getSavedDictationRefineMaskedKeyWeb(baseUrl) {
+    const slot = originSlotKeyDictationRefineWeb(baseUrl);
+    const slots = aiAssistState.savedKeySlots || {};
+    if (slot && typeof slots[slot] === "string" && slots[slot].trim()) {
+      return slots[slot].trim();
+    }
+    if (aiAssistState.dictationRefineHasCustomApiKey) {
+      const activeSlot = originSlotKeyDictationRefineWeb(aiAssistState.prefs.dictationRefineBaseUrl);
+      if (slot && slot === activeSlot) {
+        return aiAssistState.dictationRefineMaskedApiKey || "••••••••";
+      }
+    }
+    return "";
+  }
+
   function isKeyOptionalSTTEndpointWeb(baseUrl) {
     const raw = String(baseUrl || "").trim();
     if (!raw) return true;
@@ -822,6 +856,19 @@
         dictationLanguage: typeof data.prefs.dictationLanguage === "string"
           ? data.prefs.dictationLanguage
           : "",
+        dictationPrompt: typeof data.prefs.dictationPrompt === "string"
+          ? data.prefs.dictationPrompt
+          : "",
+        dictationRefineEnabled: Boolean(data.prefs.dictationRefineEnabled),
+        dictationRefineEngineMode: typeof data.prefs.dictationRefineEngineMode === "string"
+          ? data.prefs.dictationRefineEngineMode
+          : "",
+        dictationRefineBaseUrl: typeof data.prefs.dictationRefineBaseUrl === "string"
+          ? data.prefs.dictationRefineBaseUrl
+          : "",
+        dictationRefineModel: typeof data.prefs.dictationRefineModel === "string"
+          ? data.prefs.dictationRefineModel
+          : "",
       };
     }
     aiAssistState.engineSchemaVersion = Number(data.engineSchemaVersion) || 1;
@@ -850,6 +897,13 @@
     if (Array.isArray(data.dictationPresets)) {
       aiAssistState.dictationPresets = data.dictationPresets;
     }
+    aiAssistState.dictationRefineAvailable = Boolean(data.dictationRefineAvailable);
+    aiAssistState.dictationRefineHasCustomApiKey = Boolean(data.dictationRefineHasCustomApiKey);
+    aiAssistState.dictationRefineMaskedApiKey = typeof data.dictationRefineMaskedApiKey === "string" ? data.dictationRefineMaskedApiKey : "";
+    aiAssistState.dictationRefineDisplayName = typeof data.dictationRefineDisplayName === "string" ? data.dictationRefineDisplayName : "";
+    if (Array.isArray(data.dictationRefinePresets)) {
+      aiAssistState.dictationRefinePresets = data.dictationRefinePresets;
+    }
     if (Array.isArray(data.providers) && data.providers.length > 0) {
       aiAssistState.providers = data.providers.map(normalizeProviderWeb);
     }
@@ -870,6 +924,12 @@
       aiAssistState.dictationDraft.baseUrl = aiAssistState.prefs.dictationBaseUrl || "";
       aiAssistState.dictationDraft.model = aiAssistState.prefs.dictationModel || "";
       aiAssistState.dictationDraft.language = aiAssistState.prefs.dictationLanguage || "";
+      aiAssistState.dictationDraft.prompt = aiAssistState.prefs.dictationPrompt || "";
+      aiAssistState.dictationDraft.refineEnabled = Boolean(aiAssistState.prefs.dictationRefineEnabled);
+      const rm = String(aiAssistState.prefs.dictationRefineEngineMode || "").trim().toLowerCase();
+      aiAssistState.dictationDraft.refineMode = rm === "custom" ? "custom" : "";
+      aiAssistState.dictationDraft.refineBaseUrl = aiAssistState.prefs.dictationRefineBaseUrl || "https://api.deepseek.com/v1";
+      aiAssistState.dictationDraft.refineModel = aiAssistState.prefs.dictationRefineModel || "deepseek-chat";
     }
   }
 

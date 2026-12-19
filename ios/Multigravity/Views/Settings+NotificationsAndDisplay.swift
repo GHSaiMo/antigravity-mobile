@@ -1132,6 +1132,20 @@ struct InputInteractionSettingsView: View {
                     subtitle: "开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。",
                     isOn: voiceModeBinding
                 )
+                if settings.enableVoiceMode {
+                    settingsDisplayToggle(
+                        title: "独立语音输入按钮",
+                        subtitle: "在输入框左侧显示微信式语音切换键，切换后按住长条零延迟说话；键盘态自动隐藏框内重叠语音入口。",
+                        isOn: $settings.enableWeChatHoldToTalk
+                    )
+                    if settings.enableWeChatHoldToTalk {
+                        settingsDisplayToggle(
+                            title: "松手后直接发送",
+                            subtitle: "默认关闭：松手后将识别文字填入输入框确认后再发；开启后松手定稿将自动发送。",
+                            isOn: $settings.dictationHoldToTalkAutoSend
+                        )
+                    }
+                }
                 if settings.enableVoiceMode && settings.isPaired && !settings.isDemoMode && voiceSettingsSupported != false {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 12) {
