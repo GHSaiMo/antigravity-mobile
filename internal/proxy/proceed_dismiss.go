@@ -45,7 +45,42 @@ var (
 	dismissedAttentionLoaded   bool
 	dismissedAttentionFilePath string
 	dismissedAttentionEntries  map[string]AttentionDismissEntry
+	dismissedAttentionRevs     map[string]int64
+	dismissedAttentionRevClock int64
 )
+
+func nextAttentionRevLocked(cascadeID string) int64 {
+	if dismissedAttentionRevs == nil {
+		dismissedAttentionRevs = make(map[string]int64)
+	}
+	nowMs := time.Now().UnixMilli()
+	if nowMs <= dismissedAttentionRevClock {
+		nowMs = dismissedAttentionRevClock + 1
+	}
+	if prev := dismissedAttentionRevs[cascadeID]; nowMs <= prev {
+		nowMs = prev + 1
+	}
+	dismissedAttentionRevClock = nowMs
+	dismissedAttentionRevs[cascadeID] = nowMs
+	return nowMs
+}
+
+// AttentionRevision returns the monotonic causal revision of attention dismissal mutations for cascadeID.
+func AttentionRevision(cascadeID string) int64 {
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" {
+		return 0
+	}
+	dismissedAttentionMu.RLock()
+	rev := dismissedAttentionRevs[cascadeID]
+	if rev == 0 {
+		if entry, ok := dismissedAttentionEntries[cascadeID]; ok {
+			rev = entry.UpdatedAtMs
+		}
+	}
+	dismissedAttentionMu.RUnlock()
+	return rev
+}
 
 func getDismissedProceedFilePath() string {
 	return filepath.Join(config.GetDataDir(), "dismissed_proceed.json")
@@ -163,9 +198,11 @@ func MarkAttentionDismissed(cascadeID string, kind string, stepCount int) {
 		setPtr(&entry.ProceedAtStep)
 	}
 	if changed {
-		entry.UpdatedAtMs = time.Now().UnixMilli()
+		entry.UpdatedAtMs = nextAttentionRevLocked(cascadeID)
 		dismissedAttentionEntries[cascadeID] = entry
 		saveDismissedAttentionLocked()
+	} else {
+		_ = nextAttentionRevLocked(cascadeID)
 	}
 	dismissedAttentionMu.Unlock()
 
@@ -207,11 +244,12 @@ func ClearAttentionDismissed(cascadeID string, kind string) {
 			changed = true
 		}
 		if changed {
+			rev := nextAttentionRevLocked(cascadeID)
 			if normKind != "all" {
 				if entry.ErrorAtStep == nil && entry.InteractionAtStep == nil && entry.ProceedAtStep == nil {
 					delete(dismissedAttentionEntries, cascadeID)
 				} else {
-					entry.UpdatedAtMs = time.Now().UnixMilli()
+					entry.UpdatedAtMs = rev
 					dismissedAttentionEntries[cascadeID] = entry
 				}
 			}
@@ -562,6 +600,7 @@ func (p *Proxy) HandleDismissAttention(w http.ResponseWriter, r *http.Request) {
 	}
 	p.events.requestCheck()
 
+	rev := AttentionRevision(cascadeID)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"ok":              true,
@@ -569,5 +608,6 @@ func (p *Proxy) HandleDismissAttention(w http.ResponseWriter, r *http.Request) {
 		"kind":            kind,
 		"restored":        req.Restore,
 		"dismissedAtStep": stepCount,
+		"attentionRev":    rev,
 	})
 }

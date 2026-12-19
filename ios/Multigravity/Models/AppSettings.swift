@@ -155,6 +155,7 @@ public final class AppSettings {
     private let defaultOrchestratorModelKey = "antigravity.default_orchestrator_model"
     private let defaultNewSessionProviderKey = "antigravity.default_new_session_provider"
     private let enableVoiceModeKey = "antigravity.enable_voice_mode"
+    private let suggestedReplyTapToSendKey = "antigravity.suggested_reply_tap_to_send"
     private let voiceTroubleshootBubbleShownKey = "antigravity.voice_troubleshoot_bubble_shown"
     private let weeklyPaceCursorKey = "antigravity.weekly_pace_cursor"
     private let selectedQuotaBucketKey = "antigravity.selected_quota_bucket"
@@ -755,6 +756,13 @@ public final class AppSettings {
     public var enableVoiceMode: Bool {
         didSet {
             UserDefaults.standard.set(enableVoiceMode, forKey: enableVoiceModeKey)
+        }
+    }
+
+    /// 建议提示词胶囊是否支持轻点直接发送上屏（默认开启；关闭时轻点填框、长按 1.2 秒发送）
+    public var suggestedReplyTapToSend: Bool {
+        didSet {
+            UserDefaults.standard.set(suggestedReplyTapToSend, forKey: suggestedReplyTapToSendKey)
         }
     }
 
@@ -2146,6 +2154,11 @@ public final class AppSettings {
         self.activeModel = savedModel
         
         self.enableVoiceMode = UserDefaults.standard.bool(forKey: enableVoiceModeKey)
+        if UserDefaults.standard.object(forKey: suggestedReplyTapToSendKey) == nil {
+            self.suggestedReplyTapToSend = true
+        } else {
+            self.suggestedReplyTapToSend = UserDefaults.standard.bool(forKey: suggestedReplyTapToSendKey)
+        }
         self.hasShownVoiceTroubleshootBubble = UserDefaults.standard.bool(forKey: voiceTroubleshootBubbleShownKey)
         if UserDefaults.standard.object(forKey: weeklyPaceCursorKey) == nil {
             self.weeklyPaceCursorEnabled = true

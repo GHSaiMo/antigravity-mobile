@@ -560,11 +560,13 @@ struct ChatSuggestedReplyChipsHost: View {
     }
 
     var body: some View {
+        let tapToSend = AppSettings.shared.suggestedReplyTapToSend
         ForEach(visibleSuggestions, id: \.self) { text in
             ConstrainedMaxWidthLayout(maxWidth: maxChipWidth) {
                 SuggestedReplyChipView(
                     text: text,
                     isPredicted: viewModel.isPredictedSuggestion,
+                    tapToSend: tapToSend,
                     onTapFill: {
                         viewModel.dismissedPredictedSuggestion = text
                         viewModel.inputText = text
@@ -589,10 +591,11 @@ struct ChatSuggestedReplyChipsHost: View {
 }
 
 /// 建议回复气泡按钮：优先沿首行向右延伸（可把模型胶囊挤出可视区），占满整行后再折成多行完整展示，右上角带小叉；
-/// 短按填入输入框，长按 1.2 秒配合实时进度条防呆确认后直接发送，提前松手自动取消。
+/// 默认开启「轻点直接发送」时轻点即发；关闭时短按填入输入框，长按 1.2 秒配合实时进度条防呆确认后直接发送。
 struct SuggestedReplyChipView: View {
     let text: String
     let isPredicted: Bool
+    var tapToSend: Bool = true
     let onTapFill: () -> Void
     let onHoldSend: () -> Void
     let onDismiss: () -> Void
@@ -669,12 +672,19 @@ struct SuggestedReplyChipView: View {
         .animation(.easeOut(duration: 0.14), value: holdEngaged)
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onTapGesture {
+            if tapToSend {
+                resetHoldVisuals(animated: false)
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                onHoldSend()
+                return
+            }
             guard !didTriggerHoldSend && !holdEngaged else { return }
             resetHoldVisuals(animated: false)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             onTapFill()
         }
         .onLongPressGesture(minimumDuration: Self.totalHoldDuration, maximumDistance: 12) {
+            guard !tapToSend else { return }
             holdGraceTask?.cancel()
             holdGraceTask = nil
             didTriggerHoldSend = true
@@ -684,6 +694,7 @@ struct SuggestedReplyChipView: View {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             onHoldSend()
         } onPressingChanged: { pressing in
+            guard !tapToSend else { return }
             if pressing {
                 didTriggerHoldSend = false
                 holdEngaged = false

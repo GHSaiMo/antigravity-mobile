@@ -216,17 +216,20 @@ extension ChatViewModel {
         // Live WS frame arrived: clear any stale cache / sync banner immediately and briefly show green "已同步".
         let wasSyncPillVisible = self.isSyncingLive || self.isShowingCachedMessages || self.syncFailureWhileCached || self.isRetryingSync
         self.markLiveSyncCompleted(wasVisible: wasSyncPillVisible)
-        let incomingStepsForDismiss = payload.totalSteps ?? self.stepCount
-        let keepLocalDismissGuard = incomingStepsForDismiss == self.localAttentionDismissedStepCount
-            && Date().timeIntervalSince(self.localAttentionDismissedAt) < 2.0
+        let incomingAttentionRev = payload.attentionRev ?? 0
+        if incomingAttentionRev > self.ackedAttentionRev {
+            self.ackedAttentionRev = incomingAttentionRev
+        }
+        let staleAttentionFrame = self.attentionDismissInFlight > 0
+            || (self.ackedAttentionRev > 0 && incomingAttentionRev < self.ackedAttentionRev)
         let incomingErrorDismissed = payload.errorDismissed ?? false
-        if incomingErrorDismissed || !keepLocalDismissGuard {
+        if incomingErrorDismissed || !staleAttentionFrame {
             if self.errorDismissed != incomingErrorDismissed {
                 self.errorDismissed = incomingErrorDismissed
             }
         }
         let incomingInteractionDismissed = payload.interactionDismissed ?? false
-        if incomingInteractionDismissed || !keepLocalDismissGuard || payload.pendingInteraction == nil {
+        if incomingInteractionDismissed || !staleAttentionFrame || payload.pendingInteraction == nil {
             if self.interactionDismissed != incomingInteractionDismissed {
                 self.interactionDismissed = incomingInteractionDismissed
             }
