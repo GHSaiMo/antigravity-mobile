@@ -20,13 +20,10 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 		p.NudgeRemoteProbe()
 	}
 	// 1. Ensure historical trajectories on disk are loaded into upstream memory asynchronously
-	if port > 0 && !HasSyncedHistoricalTrajectories(port) {
+	if port > 0 && !hasSyncedHistoricalTrajectories(port, token) && p.IsActiveUpstream(port, token) {
 		prt, tok := port, token
 		safeGo("rpc.syncHistoricalTrajectories", func() {
-			if curPort, _ := p.ActiveUpstream(); curPort != prt {
-				return
-			}
-			_ = p.SyncHistoricalTrajectories(prt, tok)
+			_ = p.syncHistoricalTrajectories(prt, tok, true)
 		})
 	}
 

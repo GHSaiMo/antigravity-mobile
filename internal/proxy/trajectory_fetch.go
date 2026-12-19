@@ -416,29 +416,64 @@ func maxHistoricalSyncLimit() int {
 	return n
 }
 
+// resetHistoricalSyncStateIfActive resets global historical sync state only if (port, token)
+// still matches the active upstream, preventing a slow or stale reconnect/rescan caller from
+// wiping a newer instance's historical sync progress.
+func (p *Proxy) resetHistoricalSyncStateIfActive(port int, token string) bool {
+	if !p.IsActiveUpstream(port, token) {
+		return false
+	}
+	defaultTrajCache.loadedCascadesMu.Lock()
+	defer defaultTrajCache.loadedCascadesMu.Unlock()
+	if !p.IsActiveUpstream(port, token) {
+		return false
+	}
+	defaultTrajCache.loadedCascades = make(map[string]bool)
+	defaultTrajCache.lastSyncedPort = 0
+	defaultTrajCache.lastSyncedToken = ""
+	defaultTrajCache.syncGen++
+	return true
+}
+
 // SyncHistoricalTrajectories scans ~/.gemini/antigravity/conversations for historical session DBs
 // and eagerly preloads the most recent sessions (capped by MGY_MAX_HISTORICAL_SYNC, default 200)
 // into upstream language_server memory. Older sessions remain lazily loaded on demand via LoadTrajectory.
 func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
-	if port == 0 {
+	return p.syncHistoricalTrajectories(port, token, false)
+}
+
+func (p *Proxy) syncHistoricalTrajectories(port int, token string, requireActive bool) error {
+	if port <= 0 {
 		return fmt.Errorf("upstream port not set")
 	}
+	if requireActive && !p.IsActiveUpstream(port, token) {
+		return nil
+	}
 
-	// Single-flight coalescing per upstream port: if another goroutine is already syncing this port
-	// (e.g., updateUpstream + handleGetAllCascadeTrajectories racing on reconnect), wait for it.
+	// Single-flight coalescing per upstream (port, token): if another goroutine is already syncing
+	// this exact instance (e.g., updateUpstream + handleGetAllCascadeTrajectories racing on reconnect),
+	// wait for it. Re-check active upstream under loadedCascadesMu to close the pre-entry TOCTOU window.
 	defaultTrajCache.loadedCascadesMu.Lock()
-	if defaultTrajCache.syncingPort == port && defaultTrajCache.syncingDone != nil {
+	if requireActive && !p.IsActiveUpstream(port, token) {
+		defaultTrajCache.loadedCascadesMu.Unlock()
+		return nil
+	}
+	if defaultTrajCache.syncingPort == port && defaultTrajCache.syncingToken == token && defaultTrajCache.syncingDone != nil {
 		waitCh := defaultTrajCache.syncingDone
 		defaultTrajCache.loadedCascadesMu.Unlock()
 		<-waitCh
 		return nil
 	}
-	if port != defaultTrajCache.lastSyncedPort {
+	if port != defaultTrajCache.lastSyncedPort || defaultTrajCache.lastSyncedToken != token {
+		defaultTrajCache.syncGen++
 		defaultTrajCache.loadedCascades = make(map[string]bool)
 		defaultTrajCache.lastSyncedPort = port
+		defaultTrajCache.lastSyncedToken = token
 	}
+	gen := defaultTrajCache.syncGen
 	done := make(chan struct{})
 	defaultTrajCache.syncingPort = port
+	defaultTrajCache.syncingToken = token
 	defaultTrajCache.syncingDone = done
 	defaultTrajCache.loadedCascadesMu.Unlock()
 
@@ -446,11 +481,28 @@ func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
 		defaultTrajCache.loadedCascadesMu.Lock()
 		if defaultTrajCache.syncingDone == done {
 			defaultTrajCache.syncingPort = 0
+			defaultTrajCache.syncingToken = ""
 			defaultTrajCache.syncingDone = nil
 		}
 		defaultTrajCache.loadedCascadesMu.Unlock()
 		close(done)
 	}()
+
+	isStillCurrentLocked := func() bool {
+		if defaultTrajCache.lastSyncedPort != port || defaultTrajCache.syncGen != gen {
+			return false
+		}
+		return !requireActive || p.IsActiveUpstream(port, token)
+	}
+	isStillCurrent := func() bool {
+		if requireActive && !p.IsActiveUpstream(port, token) {
+			return false
+		}
+		defaultTrajCache.loadedCascadesMu.RLock()
+		ok := defaultTrajCache.lastSyncedPort == port && defaultTrajCache.syncGen == gen
+		defaultTrajCache.loadedCascadesMu.RUnlock()
+		return ok
+	}
 
 	limit := maxHistoricalSyncLimit()
 	if limit == 0 {
@@ -471,7 +523,7 @@ func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
 		modTime   time.Time
 	}
 	defaultTrajCache.loadedCascadesMu.Lock()
-	if defaultTrajCache.lastSyncedPort != port {
+	if !isStillCurrentLocked() {
 		defaultTrajCache.loadedCascadesMu.Unlock()
 		return nil
 	}
@@ -526,18 +578,20 @@ func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
 	}
 	if len(preSkipped) > 0 {
 		defaultTrajCache.loadedCascadesMu.Lock()
-		if defaultTrajCache.lastSyncedPort == port {
-			if defaultTrajCache.loadedCascades == nil {
-				defaultTrajCache.loadedCascades = make(map[string]bool)
-			}
-			for _, cid := range preSkipped {
-				defaultTrajCache.loadedCascades[cid] = true
-			}
+		if !isStillCurrentLocked() {
+			defaultTrajCache.loadedCascadesMu.Unlock()
+			return nil
+		}
+		if defaultTrajCache.loadedCascades == nil {
+			defaultTrajCache.loadedCascades = make(map[string]bool)
+		}
+		for _, cid := range preSkipped {
+			defaultTrajCache.loadedCascades[cid] = true
 		}
 		defaultTrajCache.loadedCascadesMu.Unlock()
 	}
 
-	if len(candidates) == 0 {
+	if len(candidates) == 0 || !isStillCurrent() {
 		return nil
 	}
 
@@ -555,13 +609,15 @@ func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
 		// Mark deferred older sessions as processed for this port so repeated calls do not keep
 		// loading older batches; opening any of them still triggers on-demand LoadTrajectory.
 		defaultTrajCache.loadedCascadesMu.Lock()
-		if defaultTrajCache.lastSyncedPort == port {
-			if defaultTrajCache.loadedCascades == nil {
-				defaultTrajCache.loadedCascades = make(map[string]bool)
-			}
-			for _, s := range skipped {
-				defaultTrajCache.loadedCascades[s.cascadeID] = true
-			}
+		if !isStillCurrentLocked() {
+			defaultTrajCache.loadedCascadesMu.Unlock()
+			return nil
+		}
+		if defaultTrajCache.loadedCascades == nil {
+			defaultTrajCache.loadedCascades = make(map[string]bool)
+		}
+		for _, s := range skipped {
+			defaultTrajCache.loadedCascades[s.cascadeID] = true
 		}
 		defaultTrajCache.loadedCascadesMu.Unlock()
 		slog.Info("[Proxy] Capping eager historical trajectory sync to newest sessions; older sessions load on demand",
@@ -582,24 +638,33 @@ func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
 	close(workCh)
 
 	// Collect successful loads via a buffered channel to batch-write under a single lock.
-	// Abort remaining eager preloads immediately if upstream encounters >= 4 consecutive errors/timeouts
-	// so an overloaded language_server is never hammered for minutes; deferred sessions load on-demand.
+	// Abort remaining eager preloads immediately if upstream switches/disconnects or encounters
+	// >= 4 consecutive errors/timeouts so a stale or overloaded language_server is never hammered.
 	successCh := make(chan string, len(candidates))
 	var consecutiveErrs atomic.Int32
+	var aborted atomic.Bool
 	var wg sync.WaitGroup
 	for i := 0; i < concurrency; i++ {
 		wg.Add(1)
 		safeGo("trajectory.syncHistoricalWorker", func() {
 			defer wg.Done()
 			for cid := range workCh {
-				if consecutiveErrs.Load() >= 4 {
-					continue
+				if aborted.Load() || consecutiveErrs.Load() >= 4 {
+					return
+				}
+				if !isStillCurrent() {
+					aborted.Store(true)
+					return
 				}
 				err := p.LoadTrajectory(cid, port, token)
 				if err == nil {
 					consecutiveErrs.Store(0)
 					successCh <- cid
 				} else {
+					if !isStillCurrent() {
+						aborted.Store(true)
+						return
+					}
 					nErr := consecutiveErrs.Add(1)
 					if nErr == 4 {
 						slog.Warn("[Proxy] Aborting remaining eager historical trajectory preload due to upstream pressure; sessions will load on demand", "port", port, "err", err)
@@ -615,7 +680,7 @@ func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
 
 	// Batch-write all successes under a single lock acquisition instead of per-item locking.
 	defaultTrajCache.loadedCascadesMu.Lock()
-	if defaultTrajCache.lastSyncedPort == port {
+	if isStillCurrentLocked() {
 		if defaultTrajCache.loadedCascades == nil {
 			defaultTrajCache.loadedCascades = make(map[string]bool)
 		}
@@ -625,7 +690,7 @@ func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
 	}
 	defaultTrajCache.loadedCascadesMu.Unlock()
 
-	if verboseRPC {
+	if verboseRPC && !aborted.Load() {
 		slog.Info("[Proxy] Finished syncing historical trajectories")
 	}
 	return nil

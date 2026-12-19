@@ -154,7 +154,10 @@ type TrajectoryCache struct {
 	loadedCascades   map[string]bool
 	loadedCascadesMu sync.RWMutex
 	lastSyncedPort   int
+	lastSyncedToken  string
+	syncGen          uint64
 	syncingPort      int
+	syncingToken     string
 	syncingDone      chan struct{}
 
 	deletedCascades   map[string]time.Time
@@ -502,6 +505,8 @@ func ResetHistoricalSyncState() {
 	defer defaultTrajCache.loadedCascadesMu.Unlock()
 	defaultTrajCache.loadedCascades = make(map[string]bool)
 	defaultTrajCache.lastSyncedPort = 0
+	defaultTrajCache.lastSyncedToken = ""
+	defaultTrajCache.syncGen++
 }
 
 // HasSyncedHistoricalTrajectories returns whether historical trajectories have already been synced for this port.
@@ -509,6 +514,14 @@ func HasSyncedHistoricalTrajectories(port int) bool {
 	defaultTrajCache.loadedCascadesMu.RLock()
 	defer defaultTrajCache.loadedCascadesMu.RUnlock()
 	return port > 0 && port == defaultTrajCache.lastSyncedPort
+}
+
+// hasSyncedHistoricalTrajectories reports whether historical trajectories have already been synced
+// for the exact (port, token) pair so same-port restarts with rotated CSRF tokens trigger a fresh sync.
+func hasSyncedHistoricalTrajectories(port int, token string) bool {
+	defaultTrajCache.loadedCascadesMu.RLock()
+	defer defaultTrajCache.loadedCascadesMu.RUnlock()
+	return port > 0 && port == defaultTrajCache.lastSyncedPort && defaultTrajCache.lastSyncedToken == token
 }
 
 func estimateUpstreamTrajectoryBytes(data *upstreamTrajectoryResp) int64 {

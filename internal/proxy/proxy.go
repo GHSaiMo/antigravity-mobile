@@ -1682,14 +1682,12 @@ func (p *Proxy) handleRescan(w http.ResponseWriter, r *http.Request) {
 		if curPort == 0 {
 			p.updateUpstream(*info)
 		} else if !sameInst {
-			ResetHistoricalSyncState()
 			prt, tok := info.Port, info.CSRFToken
-			safeGo("proxy.statusSyncHistorical", func() {
-				if curPort, _ := p.ActiveUpstream(); curPort != prt {
-					return
-				}
-				_ = p.SyncHistoricalTrajectories(prt, tok)
-			})
+			if p.resetHistoricalSyncStateIfActive(prt, tok) {
+				safeGo("proxy.statusSyncHistorical", func() {
+					_ = p.syncHistoricalTrajectories(prt, tok, true)
+				})
+			}
 		}
 	} else {
 		upstreamReason = p.upstreamFailureReason()
