@@ -404,7 +404,10 @@ extension CacheManager {
         }
         persistMediaAliasesLocked(aliases, in: dir)
         memMediaStemIndex?[canonicalStem] = canonicalFilename
-        lastMediaMtimeTouchByPath[dest.standardizedFileURL.path] = Date()
+        let now = Date()
+        let canonicalDestPath = dest.resolvingSymlinksInPath().standardizedFileURL.path
+        lastMediaMtimeTouchByPath[dest.standardizedFileURL.path] = now
+        recentlySavedMediaUntil[canonicalDestPath] = now.addingTimeInterval(Self.recentMediaSaveGraceSeconds)
         lock.unlock()
 
         scheduleRollingCachePruneIfNeeded()
@@ -438,7 +441,10 @@ extension CacheManager {
         }
         persistMediaAliasesLocked(aliases, in: dir)
         memMediaStemIndex?[canonicalStem] = canonicalFilename
-        lastMediaMtimeTouchByPath[dest.standardizedFileURL.path] = Date()
+        let now = Date()
+        let canonicalDestPath = dest.resolvingSymlinksInPath().standardizedFileURL.path
+        lastMediaMtimeTouchByPath[dest.standardizedFileURL.path] = now
+        recentlySavedMediaUntil[canonicalDestPath] = now.addingTimeInterval(Self.recentMediaSaveGraceSeconds)
         lock.unlock()
 
         scheduleRollingCachePruneIfNeeded()
@@ -460,24 +466,30 @@ extension CacheManager {
             includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
             options: [.skipsHiddenFiles]
         ) else { return }
-        let cutoff = Date().addingTimeInterval(-rollingRetentionSeconds())
-        var alive: [(url: URL, date: Date, size: Int64)] = []
+        let now = Date()
+        let cutoff = now.addingTimeInterval(-rollingRetentionSeconds())
+        lock.lock()
+        recentlySavedMediaUntil = recentlySavedMediaUntil.filter { $0.value > now }
+        let protectedPaths = Set(recentlySavedMediaUntil.keys)
+        lock.unlock()
+        var alive: [(url: URL, date: Date, size: Int64, isProtected: Bool)] = []
         var totalBytes: Int64 = 0
         for u in urls where u.lastPathComponent != Self.mediaAliasesFilename {
             let rv = try? u.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
             let d = rv?.contentModificationDate ?? .distantPast
             let sz = Int64(rv?.fileSize ?? 0)
-            if d < cutoff {
+            let isProtected = protectedPaths.contains(u.resolvingSymlinksInPath().standardizedFileURL.path)
+            if d < cutoff && !isProtected {
                 try? fm.removeItem(at: u)
             } else {
-                alive.append((u, d, sz))
+                alive.append((u, d, sz, isProtected))
                 totalBytes += sz
             }
         }
         let budget = rollingTotalBudgetBytes()
         var survivingNames = Set(alive.map { $0.url.lastPathComponent })
         if totalBytes > budget {
-            let sorted = alive.sorted { $0.date < $1.date }
+            let sorted = alive.filter { !$0.isProtected }.sorted { $0.date < $1.date }
             for item in sorted {
                 guard totalBytes > budget else { break }
                 try? fm.removeItem(at: item.url)

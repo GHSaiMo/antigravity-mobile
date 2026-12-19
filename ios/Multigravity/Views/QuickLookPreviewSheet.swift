@@ -23,6 +23,7 @@ public struct QuickLookPreviewSheet: View {
     @State private var toastErrorMessage: String? = nil
     @State private var showMarkdownSource: Bool = false
     @State private var compactSheetHeight: CGFloat = 312
+    @State private var retainedCacheURL: URL? = nil
 
     private static let compactDeliveryArchiveOrCadExtensions: Set<String> = [
         "dwg", "dxf", "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz"
@@ -97,9 +98,7 @@ public struct QuickLookPreviewSheet: View {
                 Button(action: saveToPhotosAlbum) {
                     Label("保存到相册", systemImage: "photo")
                 }
-                Button(action: {
-                    isShowingDocumentPicker = true
-                }) {
+                Button(action: openDocumentExporter) {
                     Label("存储到“文件”", systemImage: "folder")
                 }
             } label: {
@@ -117,9 +116,7 @@ public struct QuickLookPreviewSheet: View {
             .accessibilityLabel("保存到相册或文件")
         } else if isSVG(url: url) {
             Menu {
-                Button(action: {
-                    isShowingDocumentPicker = true
-                }) {
+                Button(action: openDocumentExporter) {
                     Label("存储到“文件”", systemImage: "folder")
                 }
                 Button(action: saveSVGAsImageToPhotos) {
@@ -134,15 +131,12 @@ public struct QuickLookPreviewSheet: View {
                         .font(.system(size: 16, weight: .semibold))
                 }
             } primaryAction: {
-                isShowingDocumentPicker = true
+                openDocumentExporter()
             }
             .disabled(isSavingPhoto)
             .accessibilityLabel("保存到文件或相册")
         } else if isWebM(url: url) {
-            Button(action: {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                isShowingDocumentPicker = true
-            }) {
+            Button(action: openDocumentExporter) {
                 Image(systemName: "square.and.arrow.down")
                     .font(.system(size: 16, weight: .semibold))
             }
@@ -152,9 +146,7 @@ public struct QuickLookPreviewSheet: View {
                 Button(action: saveVideoToPhotosAlbum) {
                     Label("保存到相册", systemImage: "video")
                 }
-                Button(action: {
-                    isShowingDocumentPicker = true
-                }) {
+                Button(action: openDocumentExporter) {
                     Label("存储到“文件”", systemImage: "folder")
                 }
             } label: {
@@ -171,10 +163,7 @@ public struct QuickLookPreviewSheet: View {
             .disabled(isSavingPhoto)
             .accessibilityLabel("保存视频到相册或文件")
         } else {
-            Button(action: {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                isShowingDocumentPicker = true
-            }) {
+            Button(action: openDocumentExporter) {
                 Image(systemName: "square.and.arrow.down")
                     .font(.system(size: 16, weight: .semibold))
             }
@@ -188,10 +177,7 @@ public struct QuickLookPreviewSheet: View {
                 QuickLookUnsupportedFileView(
                     url: url,
                     title: title,
-                    onSaveToFiles: {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        isShowingDocumentPicker = true
-                    },
+                    onSaveToFiles: openDocumentExporter,
                     onShare: {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         presentNativeFileShare()
@@ -230,10 +216,7 @@ public struct QuickLookPreviewSheet: View {
                             QuickLookPlainTextPreviewView(
                                 url: url,
                                 title: title,
-                                onSaveToFiles: {
-                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                    isShowingDocumentPicker = true
-                                },
+                                onSaveToFiles: openDocumentExporter,
                                 onShare: {
                                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                                     presentNativeFileShare()
@@ -289,8 +272,15 @@ public struct QuickLookPreviewSheet: View {
                 showSuccessToast(String(localized: "已保存至“文件”"))
             }
         }
-        .onChange(of: url) { _, _ in
+        .onAppear {
+            retainCacheLease(for: url)
+        }
+        .onChange(of: url) { _, newURL in
             showMarkdownSource = false
+            retainCacheLease(for: newURL)
+        }
+        .onDisappear {
+            releaseCacheLease()
         }
         .overlay(alignment: .center) {
             toastOverlay
@@ -393,8 +383,43 @@ public struct QuickLookPreviewSheet: View {
         }
     }
 
+    private func retainCacheLease(for targetURL: URL) {
+        if retainedCacheURL == targetURL { return }
+        if let previous = retainedCacheURL {
+            DocumentCacheManager.shared.releaseActiveURL(previous)
+        }
+        if targetURL.isFileURL {
+            DocumentCacheManager.shared.retainActiveURL(targetURL)
+            retainedCacheURL = targetURL
+        } else {
+            retainedCacheURL = nil
+        }
+    }
+
+    private func releaseCacheLease() {
+        if let previous = retainedCacheURL {
+            DocumentCacheManager.shared.releaseActiveURL(previous)
+            retainedCacheURL = nil
+        }
+    }
+
+    private func openDocumentExporter() {
+        if url.isFileURL && !FileManager.default.fileExists(atPath: url.path) {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            showErrorToast(String(localized: "无法读取文件：\(title)"))
+            return
+        }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        isShowingDocumentPicker = true
+    }
+
     @MainActor
     private func presentNativeFileShare() {
+        if url.isFileURL && !FileManager.default.fileExists(atPath: url.path) {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            showErrorToast(String(localized: "无法读取文件：\(title)"))
+            return
+        }
         let exportURL = preparedExportURL()
         let items: [Any] = isRasterImage(url: url)
             ? [ImageActivityItemSource(fileURL: exportURL, title: title)]
@@ -515,6 +540,14 @@ public struct QuickLookPreviewSheet: View {
             }
             
             if self.url.isFileURL {
+                guard FileManager.default.fileExists(atPath: self.url.path) else {
+                    DispatchQueue.main.async {
+                        self.isSavingPhoto = false
+                        UINotificationFeedbackGenerator().notificationOccurred(.error)
+                        self.showErrorToast(String(localized: "无法读取视频内容"))
+                    }
+                    return
+                }
                 performSave(self.url, false)
             } else {
                 Task {
@@ -643,6 +676,7 @@ public struct NativeVideoPlayerViewer: View {
     public let url: URL
     @State private var player: AVPlayer? = nil
     @State private var useWebMFallback: Bool = false
+    @State private var loadErrorMessage: String? = nil
     @State private var statusObserver: NSKeyValueObservation? = nil
     @State private var playbackEndObserver: NSObjectProtocol? = nil
     
@@ -652,12 +686,46 @@ public struct NativeVideoPlayerViewer: View {
         let isWebM = ext == "webm" || url.absoluteString.lowercased().contains(".webm")
         _useWebMFallback = State(initialValue: isWebM)
     }
+
+    static func isMissingLocalFileError(_ error: Error?, url: URL) -> Bool {
+        if url.isFileURL && !FileManager.default.fileExists(atPath: url.path) {
+            return true
+        }
+        var current = error as NSError?
+        var depth = 0
+        while let nsErr = current, depth < 6 {
+            if nsErr.domain == NSCocoaErrorDomain &&
+                (nsErr.code == NSFileReadNoSuchFileError || nsErr.code == NSFileNoSuchFileError) {
+                return true
+            }
+            if nsErr.domain == NSPOSIXErrorDomain && nsErr.code == Int(ENOENT) {
+                return true
+            }
+            if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorFileDoesNotExist {
+                return true
+            }
+            current = nsErr.userInfo[NSUnderlyingErrorKey] as? NSError
+            depth += 1
+        }
+        return false
+    }
     
     public var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             
-            if useWebMFallback {
+            if let loadErrorMessage {
+                VStack(spacing: 10) {
+                    Image(systemName: "video.slash")
+                        .font(.system(size: 32))
+                        .foregroundStyle(.secondary)
+                    Text(loadErrorMessage)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                }
+            } else if useWebMFallback {
                 WebMVideoPlayerViewer(url: url)
                     .ignoresSafeArea(edges: .bottom)
             } else if let player = player {
@@ -669,17 +737,39 @@ public struct NativeVideoPlayerViewer: View {
             }
         }
         .onAppear {
-            if !useWebMFallback {
-                setupPlayer()
-            }
+            startPlaybackOrReportMissing()
+        }
+        .onChange(of: url) { _, newURL in
+            let ext = newURL.pathExtension.lowercased()
+            useWebMFallback = ext == "webm" || newURL.absoluteString.lowercased().contains(".webm")
+            loadErrorMessage = nil
+            startPlaybackOrReportMissing()
         }
         .onDisappear {
             tearDownPlayer()
         }
     }
+
+    private func startPlaybackOrReportMissing() {
+        if url.isFileURL && !FileManager.default.fileExists(atPath: url.path) {
+            tearDownPlayer()
+            useWebMFallback = false
+            loadErrorMessage = String(localized: "无法加载视频预览")
+            return
+        }
+        loadErrorMessage = nil
+        if !useWebMFallback {
+            setupPlayer()
+        }
+    }
     
     private func setupPlayer() {
         tearDownPlayer()
+        if url.isFileURL && !FileManager.default.fileExists(atPath: url.path) {
+            useWebMFallback = false
+            loadErrorMessage = String(localized: "无法加载视频预览")
+            return
+        }
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try AVAudioSession.sharedInstance().setActive(true)
@@ -688,10 +778,18 @@ public struct NativeVideoPlayerViewer: View {
         }
         
         let item = AVPlayerItem(url: url)
+        let targetURL = url
         statusObserver = item.observe(\.status, options: [.new]) { observedItem, _ in
             if observedItem.status == .failed {
+                let itemError = observedItem.error
                 DispatchQueue.main.async {
-                    self.useWebMFallback = true
+                    if Self.isMissingLocalFileError(itemError, url: targetURL) {
+                        self.tearDownPlayer()
+                        self.useWebMFallback = false
+                        self.loadErrorMessage = String(localized: "无法加载视频预览")
+                    } else {
+                        self.useWebMFallback = true
+                    }
                 }
             }
         }
@@ -1692,6 +1790,7 @@ public struct HTMLPreviewSheet: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var isShowingDocumentPicker: Bool = false
     @State private var toastSuccessMessage: String? = nil
+    @State private var retainedCacheURL: URL? = nil
     
     public init(url: URL, title: String = "", onDismiss: @escaping () -> Void) {
         self.url = url
@@ -1736,6 +1835,29 @@ public struct HTMLPreviewSheet: View {
                 }
         }
         .presentationDragIndicator(.visible)
+        .onAppear {
+            if url.isFileURL {
+                DocumentCacheManager.shared.retainActiveURL(url)
+                retainedCacheURL = url
+            }
+        }
+        .onChange(of: url) { _, newURL in
+            if let previous = retainedCacheURL, previous != newURL {
+                DocumentCacheManager.shared.releaseActiveURL(previous)
+            }
+            if newURL.isFileURL {
+                DocumentCacheManager.shared.retainActiveURL(newURL)
+                retainedCacheURL = newURL
+            } else {
+                retainedCacheURL = nil
+            }
+        }
+        .onDisappear {
+            if let previous = retainedCacheURL {
+                DocumentCacheManager.shared.releaseActiveURL(previous)
+                retainedCacheURL = nil
+            }
+        }
         .overlay(alignment: .center) {
             if let msg = toastSuccessMessage {
                 VStack(spacing: 12) {

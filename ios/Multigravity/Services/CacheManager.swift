@@ -262,6 +262,7 @@ public final class CacheManager: @unchecked Sendable {
         memMediaAliases = nil
         memMediaStemIndex = nil
         lastMediaMtimeTouchByPath.removeAll()
+        recentlySavedMediaUntil.removeAll()
         lastRollingCachePruneAt = .distantPast
         let targetDir = directory(forNamespace: namespace)
         lock.unlock()
@@ -307,6 +308,7 @@ public final class CacheManager: @unchecked Sendable {
             memMediaAliases = nil
             memMediaStemIndex = nil
             lastMediaMtimeTouchByPath.removeAll()
+            recentlySavedMediaUntil.removeAll()
             lastRollingCachePruneAt = .distantPast
         }
         lastWrittenFileDigests = lastWrittenFileDigests.filter { !$0.key.hasPrefix(targetPrefix) }
@@ -505,10 +507,12 @@ public final class CacheManager: @unchecked Sendable {
     nonisolated(unsafe) var memMediaAliases: [String: String]?
     nonisolated(unsafe) var memMediaStemIndex: [String: String]?
     nonisolated(unsafe) var lastMediaMtimeTouchByPath: [String: Date] = [:]
+    nonisolated(unsafe) var recentlySavedMediaUntil: [String: Date] = [:]
     nonisolated(unsafe) var lastRollingCachePruneAt: Date = .distantPast
     nonisolated static let mediaAliasesFilename = "aliases.json"
     nonisolated static let mediaMtimeTouchMinInterval: TimeInterval = 3600.0
     nonisolated static let rollingCachePruneMinInterval: TimeInterval = 60.0
+    nonisolated static let recentMediaSaveGraceSeconds: TimeInterval = 300.0
     nonisolated static let maxSessionDiskBytes: Int64 = 128 * 1024 * 1024
 
     public func getPinnedConversationIDs() -> Set<String> {

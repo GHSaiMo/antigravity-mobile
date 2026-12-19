@@ -28,9 +28,25 @@ public final class DocumentCacheManager: @unchecked Sendable {
     private var storageNamespace: String = ""
     private let pruneQueue = DispatchQueue(label: "com.multigravity.documentcache.prune", qos: .utility)
     private var lastPruneDate: Date = .distantPast
-    private static let maxDiskBytes: Int64 = 256 * 1024 * 1024 // 256 MB cap per namespace
+    private var activeURLRefCounts: [String: Int] = [:]
+    private var recentlySavedUntil: [String: Date] = [:]
+    private let maxDiskBytesProvider: @Sendable () -> Int64
+    private let recentSaveGraceSeconds: TimeInterval
+    private nonisolated static let minDiskBytes: Int64 = 256 * 1024 * 1024 // 256 MiB floor per namespace
+    private nonisolated static let defaultDiskBytes: Int64 = 1024 * 1024 * 1024 // 1 GiB default aligned with mediaCacheMaxMB
     private static let maxRetentionSeconds: TimeInterval = 7 * 24 * 3600 // 7 days
     private static let minPruneIntervalSeconds: TimeInterval = 60
+    private static let defaultRecentSaveGraceSeconds: TimeInterval = 300 // 5 min grace for just-saved / reopened files
+
+    internal nonisolated static func configuredDiskBudgetBytes(userDefaults: UserDefaults = .standard) -> Int64 {
+        let mb = userDefaults.integer(forKey: "antigravity.media_cache_max_mb")
+        let effectiveMB = (mb >= 100 && mb <= 4096) ? mb : 1024
+        return max(minDiskBytes, Int64(effectiveMB) * 1024 * 1024)
+    }
+
+    private static func canonicalPath(for url: URL) -> String {
+        url.resolvingSymlinksInPath().standardizedFileURL.path
+    }
 
     private var cacheDirectory: URL {
         lock.lock()
@@ -73,6 +89,53 @@ public final class DocumentCacheManager: @unchecked Sendable {
         let docsDir = baseCaches.appendingPathComponent("antigravity_documents", isDirectory: true)
         try? fileManager.createDirectory(at: docsDir, withIntermediateDirectories: true)
         self.baseDirectory = docsDir
+        self.maxDiskBytesProvider = { Self.configuredDiskBudgetBytes() }
+        self.recentSaveGraceSeconds = Self.defaultRecentSaveGraceSeconds
+    }
+
+    internal init(
+        baseDirectory: URL,
+        maxDiskBytesProvider: (@Sendable () -> Int64)? = nil,
+        recentSaveGraceSeconds: TimeInterval = DocumentCacheManager.defaultRecentSaveGraceSeconds
+    ) {
+        try? fileManager.createDirectory(at: baseDirectory, withIntermediateDirectories: true)
+        self.baseDirectory = baseDirectory
+        self.maxDiskBytesProvider = maxDiskBytesProvider ?? { Self.configuredDiskBudgetBytes() }
+        self.recentSaveGraceSeconds = max(0, recentSaveGraceSeconds)
+    }
+
+    /// Marks a cached file URL as actively in use (e.g. open in QuickLook / video player / exporter)
+    /// so background pruning never evicts it mid-preview or mid-save.
+    public func retainActiveURL(_ url: URL) {
+        guard url.isFileURL else { return }
+        let key = Self.canonicalPath(for: url)
+        lock.lock()
+        activeURLRefCounts[key, default: 0] += 1
+        lock.unlock()
+    }
+
+    /// Releases an active preview/export lease previously acquired with `retainActiveURL(_:)`.
+    public func releaseActiveURL(_ url: URL) {
+        guard url.isFileURL else { return }
+        let key = Self.canonicalPath(for: url)
+        lock.lock()
+        if let count = activeURLRefCounts[key] {
+            if count <= 1 {
+                activeURLRefCounts.removeValue(forKey: key)
+            } else {
+                activeURLRefCounts[key] = count - 1
+            }
+        }
+        lock.unlock()
+    }
+
+    private func markRecentlySaved(_ url: URL) {
+        guard url.isFileURL, recentSaveGraceSeconds > 0 else { return }
+        let key = Self.canonicalPath(for: url)
+        let expiry = Date().addingTimeInterval(recentSaveGraceSeconds)
+        lock.lock()
+        recentlySavedUntil[key] = expiry
+        lock.unlock()
     }
     
     private static func cleanFilePath(from raw: String) -> String {
@@ -265,12 +328,17 @@ public final class DocumentCacheManager: @unchecked Sendable {
         let existing = readCacheMetadata(for: fileURL)
         let resolvedETag = normalizedNonEmpty(etag) ?? normalizedNonEmpty(existing?.etag)
         let resolvedName = normalizedNonEmpty(fileName) ?? normalizedNonEmpty(existing?.fileName)
+        let now = Date()
         let meta = CachedDocumentMetadata(
             etag: resolvedETag,
             fileName: resolvedName,
-            updatedAt: Date().timeIntervalSince1970
+            updatedAt: now.timeIntervalSince1970
         )
         writeCacheMetadata(meta, for: fileURL)
+        if fileManager.fileExists(atPath: fileURL.path) {
+            try? fileManager.setAttributes([.modificationDate: now], ofItemAtPath: fileURL.path)
+            markRecentlySaved(fileURL)
+        }
     }
     
     /// Saves a downloaded file into the cache location (along with optional ETag metadata) and returns the cached destination URL
@@ -287,15 +355,19 @@ public final class DocumentCacheManager: @unchecked Sendable {
             try? fileManager.removeItem(at: destination)
         }
         try fileManager.moveItem(at: sourceURL, to: destination)
+        let now = Date()
         try? fileManager.setAttributes(
-            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            [
+                .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+                .modificationDate: now
+            ],
             ofItemAtPath: destination.path
         )
 
         let meta = CachedDocumentMetadata(
             etag: normalizedNonEmpty(etag),
             fileName: normalizedNonEmpty(fileName),
-            updatedAt: Date().timeIntervalSince1970
+            updatedAt: now.timeIntervalSince1970
         )
         writeCacheMetadata(meta, for: destination)
 
@@ -309,7 +381,8 @@ public final class DocumentCacheManager: @unchecked Sendable {
                 try? fileManager.removeItem(at: cacheMetadataURL(for: legacyURL))
             }
         }
-        schedulePruneIfNeeded()
+        markRecentlySaved(destination)
+        schedulePruneIfNeeded(protecting: destination)
         return destination
     }
     
@@ -348,7 +421,8 @@ public final class DocumentCacheManager: @unchecked Sendable {
             }
             try? metaData.write(to: meta, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
-        schedulePruneIfNeeded()
+        markRecentlySaved(fileURL)
+        schedulePruneIfNeeded(protecting: fileURL)
         return (fileURL, response)
     }
     
@@ -406,15 +480,23 @@ public final class DocumentCacheManager: @unchecked Sendable {
         return nil
     }
     
-    /// Prunes expired (> 7d) or over-budget (> 256 MB) document cache entries in the current namespace.
+    /// Prunes expired (> 7d) or over-budget document cache entries in the current namespace
+    /// while preserving any actively previewed/exported or recently saved files.
     public func pruneDiskCache() {
         let dir = cacheDirectory
         pruneQueue.async { [weak self] in
-            self?.performPrune(in: dir)
+            self?.performPrune(in: dir, excluding: nil)
         }
     }
 
-    private func schedulePruneIfNeeded() {
+    internal func pruneDiskCacheSynchronously(protecting protectedURL: URL? = nil) {
+        let dir = cacheDirectory
+        pruneQueue.sync {
+            performPrune(in: dir, excluding: protectedURL)
+        }
+    }
+
+    private func schedulePruneIfNeeded(protecting protectedURL: URL? = nil) {
         let now = Date()
         lock.lock()
         let shouldRun = now.timeIntervalSince(lastPruneDate) >= Self.minPruneIntervalSeconds
@@ -425,18 +507,38 @@ public final class DocumentCacheManager: @unchecked Sendable {
         lock.unlock()
         guard shouldRun else { return }
         pruneQueue.async { [weak self] in
-            self?.performPrune(in: dir)
+            self?.performPrune(in: dir, excluding: protectedURL)
         }
     }
 
-    private func performPrune(in dir: URL) {
+    private func snapshotProtectedPaths(excluding explicitURL: URL?, now: Date) -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        recentlySavedUntil = recentlySavedUntil.filter { $0.value > now }
+        var protected = Set<String>()
+        for (path, count) in activeURLRefCounts where count > 0 {
+            protected.insert(path)
+        }
+        for path in recentlySavedUntil.keys {
+            protected.insert(path)
+        }
+        if let explicitURL, explicitURL.isFileURL {
+            protected.insert(Self.canonicalPath(for: explicitURL))
+        }
+        return protected
+    }
+
+    private func performPrune(in dir: URL, excluding explicitURL: URL?) {
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
         guard let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else {
             return
         }
-        let cutoff = Date().addingTimeInterval(-Self.maxRetentionSeconds)
-        var entries: [(url: URL, size: Int64, mtime: Date)] = []
+        let now = Date()
+        let cutoff = now.addingTimeInterval(-Self.maxRetentionSeconds)
+        let protectedPaths = snapshotProtectedPaths(excluding: explicitURL, now: now)
+        let maxBytes = max(1, maxDiskBytesProvider())
+        var evictableEntries: [(url: URL, size: Int64, mtime: Date)] = []
         var totalBytes: Int64 = 0
         for url in urls {
             let name = url.lastPathComponent
@@ -445,19 +547,22 @@ public final class DocumentCacheManager: @unchecked Sendable {
             guard let vals = try? url.resourceValues(forKeys: Set(keys)), vals.isRegularFile == true else { continue }
             let size = Int64(vals.fileSize ?? 0)
             let mtime = vals.contentModificationDate ?? .distantPast
-            if mtime < cutoff {
+            let isProtected = protectedPaths.contains(Self.canonicalPath(for: url))
+            if mtime < cutoff && !isProtected {
                 try? fm.removeItem(at: url)
                 try? fm.removeItem(at: metadataURL(for: url))
                 try? fm.removeItem(at: cacheMetadataURL(for: url))
                 continue
             }
             totalBytes += size
-            entries.append((url: url, size: size, mtime: mtime))
+            if !isProtected {
+                evictableEntries.append((url: url, size: size, mtime: mtime))
+            }
         }
-        guard totalBytes > Self.maxDiskBytes else { return }
-        entries.sort { $0.mtime < $1.mtime }
-        for entry in entries {
-            guard totalBytes > Self.maxDiskBytes else { break }
+        guard totalBytes > maxBytes else { return }
+        evictableEntries.sort { $0.mtime < $1.mtime }
+        for entry in evictableEntries {
+            guard totalBytes > maxBytes else { break }
             try? fm.removeItem(at: entry.url)
             try? fm.removeItem(at: metadataURL(for: entry.url))
             try? fm.removeItem(at: cacheMetadataURL(for: entry.url))
@@ -467,6 +572,9 @@ public final class DocumentCacheManager: @unchecked Sendable {
 
     /// Clears all cached documents from disk
     public func clearCache() {
+        lock.lock()
+        recentlySavedUntil.removeAll()
+        lock.unlock()
         try? fileManager.removeItem(at: cacheDirectory)
         try? fileManager.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
         WeChatArchiveCacheManager.shared.clearCache()
