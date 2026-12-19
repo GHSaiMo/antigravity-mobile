@@ -3419,5 +3419,12 @@
   "单会话快捷入口": "Atalho por conversa",
   "下次会话音色": "Voz da próxima sessão",
   "息屏通话中": "Ativo com a tela desligada",
-  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Mantém os controles de mudo e encerrar na tela de bloqueio e nas notificações durante chamadas de Voz ao Vivo"
+  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Mantém os controles de mudo e encerrar na tela de bloqueio e nas notificações durante chamadas de Voz ao Vivo",
+  "外放音频模式": "Modo de áudio do alto-falante",
+  "通话模式": "Modo chamada",
+  "媒体高音质": "Áudio de mídia",
+  "支持随时插话打断；部分机型外放接近电话音质": "Permite interromper falando; o alto-falante pode soar como ligação em alguns aparelhos",
+  "外放更清晰，播报时自动防回声（轻点波形可打断）": "Alto-falante mais nítido com controle de eco (toque na onda para interromper)",
+  "支持随时插话打断，兼容所有设备": "Interrupção full-duplex, compatível com todos os dispositivos",
+  "扬声器更清晰，播报时自动防回声；蓝牙耳机自动回退": "Som mais claro no alto-falante com bloqueio de eco; fones Bluetooth voltam ao modo chamada"
 }

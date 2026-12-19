@@ -3419,5 +3419,12 @@
   "单会话快捷入口": "Lối tắt theo cuộc trò chuyện",
   "下次会话音色": "Giọng cho phiên tiếp theo",
   "息屏通话中": "Đang gọi khi tắt màn hình",
-  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Giữ nút tắt tiếng và kết thúc cuộc gọi trên màn hình khóa và thanh thông báo trong khi gọi thoại trực tiếp"
+  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Giữ nút tắt tiếng và kết thúc cuộc gọi trên màn hình khóa và thanh thông báo trong khi gọi thoại trực tiếp",
+  "外放音频模式": "Chế độ âm thanh loa ngoài",
+  "通话模式": "Chế độ cuộc gọi",
+  "媒体高音质": "Âm thanh đa phương tiện",
+  "支持随时插话打断；部分机型外放接近电话音质": "Hỗ trợ ngắt lời rảnh tay; loa ngoài trên một số máy có thể nghe như cuộc gọi điện thoại",
+  "外放更清晰，播报时自动防回声（轻点波形可打断）": "Loa ngoài rõ hơn kèm chống vọng khi phát (chạm sóng âm để ngắt lời)",
+  "支持随时插话打断，兼容所有设备": "Ngắt lời song công toàn phần, tương thích mọi thiết bị",
+  "扬声器更清晰，播报时自动防回声；蓝牙耳机自动回退": "Loa ngoài trong hơn kèm chặn vọng; tai nghe Bluetooth tự động quay lại chế độ cuộc gọi"
 }

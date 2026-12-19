@@ -3419,5 +3419,12 @@
   "单会话快捷入口": "Per-Chat Shortcut",
   "下次会话音色": "Voice for Next Session",
   "息屏通话中": "Active with screen off",
-  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Keep Mute and End Call controls on the lock screen and notification shade during Live Voice calls"
+  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Keep Mute and End Call controls on the lock screen and notification shade during Live Voice calls",
+  "外放音频模式": "Speaker Audio Mode",
+  "通话模式": "Call Mode",
+  "媒体高音质": "Media Audio",
+  "支持随时插话打断；部分机型外放接近电话音质": "Supports hands-free interruption; speaker may sound like a phone call on some devices",
+  "外放更清晰，播报时自动防回声（轻点波形可打断）": "Clearer speaker playback with echo control (tap waveform to interrupt)",
+  "支持随时插话打断，兼容所有设备": "Full-duplex interruption, compatible with all devices",
+  "扬声器更清晰，播报时自动防回声；蓝牙耳机自动回退": "Clearer speaker playback with echo gating; Bluetooth headsets auto-fallback"
 }

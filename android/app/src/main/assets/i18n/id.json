@@ -3419,5 +3419,12 @@
   "单会话快捷入口": "Pintasan Per Obrolan",
   "下次会话音色": "Suara Sesi Berikutnya",
   "息屏通话中": "Aktif saat layar mati",
-  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Menampilkan kontrol bisukan dan akhiri panggilan di layar kunci selama panggilan Suara Langsung"
+  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Menampilkan kontrol bisukan dan akhiri panggilan di layar kunci selama panggilan Suara Langsung",
+  "外放音频模式": "Mode Audio Speaker",
+  "通话模式": "Mode Panggilan",
+  "媒体高音质": "Audio Media",
+  "支持随时插话打断；部分机型外放接近电话音质": "Mendukung potong bicara bebas genggam; speaker pada sebagian perangkat terdengar seperti panggilan telepon",
+  "外放更清晰，播报时自动防回声（轻点波形可打断）": "Suara speaker lebih jernih dengan kontrol gema (ketuk gelombang untuk memotong)",
+  "支持随时插话打断，兼容所有设备": "Interupsi dua arah penuh, kompatibel dengan semua perangkat",
+  "扬声器更清晰，播报时自动防回声；蓝牙耳机自动回退": "Speaker lebih jernih dengan penahan gema; headset Bluetooth otomatis kembali ke mode panggilan"
 }

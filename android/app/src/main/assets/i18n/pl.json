@@ -3419,5 +3419,12 @@
   "单会话快捷入口": "Skrót dla czatu",
   "下次会话音色": "Głos na następną sesję",
   "息屏通话中": "Aktywne przy wygaszonym ekranie",
-  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Wyświetla przyciski wyciszenia i zakończenia połączenia na ekranie blokady podczas rozmów głosowych"
+  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Wyświetla przyciski wyciszenia i zakończenia połączenia na ekranie blokady podczas rozmów głosowych",
+  "外放音频模式": "Tryb dźwięku głośnika",
+  "通话模式": "Tryb rozmowy",
+  "媒体高音质": "Dźwięk multimediów",
+  "支持随时插话打断；部分机型外放接近电话音质": "Pozwala przerywać głosem w każdej chwili; na części telefonów głośnik brzmi jak połączenie",
+  "外放更清晰，播报时自动防回声（轻点波形可打断）": "Czystszy dźwięk głośnika z kontrolą echa (stuknij falę, aby przerwać)",
+  "支持随时插话打断，兼容所有设备": "Pełny dupleks przerywania, zgodny ze wszystkimi urządzeniami",
+  "扬声器更清晰，播报时自动防回声；蓝牙耳机自动回退": "Wyraźniejszy głośnik z bramką echa; zestawy Bluetooth automatycznie wracają do trybu rozmowy"
 }

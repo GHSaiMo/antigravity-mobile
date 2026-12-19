@@ -107,6 +107,7 @@ fun VoiceCallCard(
     val isSpeakerMuted by voiceCall.isSpeakerMuted.collectAsState()
     val playbackSpeed by voiceCall.playbackSpeed.collectAsState()
     val isAgentSpeaking by voiceCall.isAgentSpeaking.collectAsState()
+    val isMediaEchoGateActive by voiceCall.isMediaEchoGateActive.collectAsState()
     val soundLevels by voiceCall.soundLevels.collectAsState()
     val liveTranscriptText by voiceCall.liveTranscriptText.collectAsState()
     val liveTranscriptRole by voiceCall.liveTranscriptRole.collectAsState()
@@ -230,11 +231,23 @@ fun VoiceCallCard(
                 )
             }
 
-            // Wide dual-color dynamic waveform
+            // Wide dual-color dynamic waveform (tap while AI speaks in media speaker mode to interrupt)
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .height(26.dp),
+                    .height(26.dp)
+                    .then(
+                        if (isMediaEchoGateActive && isAgentSpeaking) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    haptic.light()
+                                    voiceCall.interruptAgentPlayback()
+                                }
+                        } else {
+                            Modifier
+                        }
+                    ),
                 horizontalArrangement = Arrangement.spacedBy(2.5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

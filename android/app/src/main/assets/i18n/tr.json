@@ -3419,5 +3419,12 @@
   "单会话快捷入口": "Sohbet Kısayolu",
   "下次会话音色": "Sonraki Oturum Sesi",
   "息屏通话中": "Ekran kapalıyken aktif",
-  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Canlı Ses görüşmeleri sırasında kilit ekranında ve bildirim çubuğunda Sessize Al ve Bitir kontrollerini gösterir"
+  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Canlı Ses görüşmeleri sırasında kilit ekranında ve bildirim çubuğunda Sessize Al ve Bitir kontrollerini gösterir",
+  "外放音频模式": "Hoparlör Ses Modu",
+  "通话模式": "Arama Modu",
+  "媒体高音质": "Medya Sesi",
+  "支持随时插话打断；部分机型外放接近电话音质": "Konuşarak istediğiniz an araya girin; bazı cihazlarda hoparlör telefon araması gibi duyulabilir",
+  "外放更清晰，播报时自动防回声（轻点波形可打断）": "Yankı kontrolüyle daha net hoparlör sesi (kesmek için dalga formuna dokunun)",
+  "支持随时插话打断，兼容所有设备": "Tam çift yönlü kesme desteği, tüm cihazlarla uyumlu",
+  "扬声器更清晰，播报时自动防回声；蓝牙耳机自动回退": "Yankı önlemeli daha net hoparlör; Bluetooth kulaklıklar otomatik olarak arama moduna döner"
 }

@@ -119,6 +119,8 @@ import com.antigravity.mobile.data.service.updatePermissionPreset
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.theme.modelProviderAccent
 import com.antigravity.mobile.ui.util.L10n
+import com.antigravity.mobile.ui.util.VoiceCallManager
+import com.antigravity.mobile.ui.util.VoiceSpeakerAudioMode
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.CancellationException
@@ -468,6 +470,7 @@ internal fun InputInteractionSubpageContent(prefs: PreferencesManager) {
     val enableVoiceMode by prefs.enableVoiceModeFlow.collectAsState()
     val voiceName by prefs.voiceNameFlow.collectAsState()
     val availableVoices by prefs.availableVoicesFlow.collectAsState()
+    val voiceSpeakerAudioMode by prefs.voiceSpeakerAudioModeFlow.collectAsState()
     val isDemoMode by prefs.isDemoModeFlow.collectAsState()
     val isPaired = prefs.isPaired()
     val managedQueueMergeEnabled by prefs.managedQueueMergeEnabledFlow.collectAsState()
@@ -480,6 +483,7 @@ internal fun InputInteractionSubpageContent(prefs: PreferencesManager) {
     var voiceSettingsSupported by remember { mutableStateOf<Boolean?>(null) }
     var isSyncingVoiceName by remember { mutableStateOf(false) }
     var showVoiceMenu by remember { mutableStateOf(false) }
+    var showSpeakerAudioModeMenu by remember { mutableStateOf(false) }
     val queueScope = rememberCoroutineScope()
 
     LaunchedEffect(isPaired, isDemoMode) {
@@ -681,6 +685,137 @@ internal fun InputInteractionSubpageContent(prefs: PreferencesManager) {
                                                 isSyncingVoiceName = false
                                             }
                                         }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                if (enableVoiceMode) {
+                    val activeSpeakerMode = VoiceSpeakerAudioMode.fromPref(voiceSpeakerAudioMode)
+                    val speakerModeLabel = if (activeSpeakerMode == VoiceSpeakerAudioMode.MEDIA) {
+                        "媒体高音质".loc
+                    } else {
+                        "通话模式".loc
+                    }
+                    val speakerModeSubtitle = if (activeSpeakerMode == VoiceSpeakerAudioMode.MEDIA) {
+                        "外放更清晰，播报时自动防回声（轻点波形可打断）".loc
+                    } else {
+                        "支持随时插话打断；部分机型外放接近电话音质".loc
+                    }
+                    HorizontalDivider(
+                        color = colors.separator.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    haptic.light()
+                                    showSpeakerAudioModeMenu = true
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "外放音频模式".loc,
+                                    color = colors.textPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = speakerModeSubtitle,
+                                    color = colors.textSecondary,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 17.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = speakerModeLabel,
+                                    color = colors.accentIndigo,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Icon(
+                                    Icons.Default.UnfoldMore,
+                                    contentDescription = null,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = showSpeakerAudioModeMenu,
+                            onDismissRequest = { showSpeakerAudioModeMenu = false }
+                        ) {
+                            val speakerOptions = listOf(
+                                Triple(
+                                    VoiceSpeakerAudioMode.CALL,
+                                    "通话模式".loc,
+                                    "支持随时插话打断，兼容所有设备".loc
+                                ),
+                                Triple(
+                                    VoiceSpeakerAudioMode.MEDIA,
+                                    "媒体高音质".loc,
+                                    "扬声器更清晰，播报时自动防回声；蓝牙耳机自动回退".loc
+                                )
+                            )
+                            speakerOptions.forEach { (option, title, desc) ->
+                                val selected = option == activeSpeakerMode
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f, fill = false),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = title,
+                                                    color = if (selected) colors.accentIndigo else colors.textPrimary,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                                )
+                                                Text(
+                                                    text = desc,
+                                                    color = colors.textSecondary,
+                                                    fontSize = 11.5.sp,
+                                                    lineHeight = 15.sp
+                                                )
+                                            }
+                                            if (selected) {
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = colors.accentIndigo,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onClick = {
+                                        showSpeakerAudioModeMenu = false
+                                        if (selected) return@DropdownMenuItem
+                                        haptic.light()
+                                        prefs.voiceSpeakerAudioMode = option.prefValue
+                                        VoiceCallManager.getInstance(context.applicationContext).onSpeakerAudioModeChanged()
                                     }
                                 )
                             }

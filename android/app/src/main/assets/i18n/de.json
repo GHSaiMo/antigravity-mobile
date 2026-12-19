@@ -3419,5 +3419,12 @@
   "单会话快捷入口": "Chat-Schnellzugriff",
   "下次会话音色": "Stimme für nächste Sitzung",
   "息屏通话中": "Aktiv bei ausgeschaltetem Bildschirm",
-  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Zeigt Stummschalten und Auflegen während Live-Voice-Anrufen auf dem Sperrbildschirm und in den Benachrichtigungen"
+  "实时语音通话期间在锁屏与通知栏保持静音与挂断控制": "Zeigt Stummschalten und Auflegen während Live-Voice-Anrufen auf dem Sperrbildschirm und in den Benachrichtigungen",
+  "外放音频模式": "Lautsprecher-Audiomodus",
+  "通话模式": "Anrufmodus",
+  "媒体高音质": "Medienaudio",
+  "支持随时插话打断；部分机型外放接近电话音质": "Freihändiges Unterbrechen möglich; Lautsprecher klingt bei manchen Geräten wie ein Telefonat",
+  "外放更清晰，播报时自动防回声（轻点波形可打断）": "Klarere Lautsprecherwiedergabe mit Echoschutz (Wellenform zum Unterbrechen tippen)",
+  "支持随时插话打断，兼容所有设备": "Vollduplex-Unterbrechung, kompatibel mit allen Geräten",
+  "扬声器更清晰，播报时自动防回声；蓝牙耳机自动回退": "Klarer Lautsprecherklang mit Echo-Gating; Bluetooth-Headsets wechseln automatisch zurück"
 }

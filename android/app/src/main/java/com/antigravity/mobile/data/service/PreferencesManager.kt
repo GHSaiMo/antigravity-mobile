@@ -328,6 +328,11 @@ class PreferencesManager internal constructor(
     )
     val voiceNameFlow: StateFlow<String> = _voiceNameFlow.asStateFlow()
 
+    internal val _voiceSpeakerAudioModeFlow = MutableStateFlow(
+        normalizeVoiceSpeakerAudioMode(prefs.getString(KEY_VOICE_SPEAKER_AUDIO_MODE, VOICE_SPEAKER_MODE_CALL))
+    )
+    val voiceSpeakerAudioModeFlow: StateFlow<String> = _voiceSpeakerAudioModeFlow.asStateFlow()
+
     internal val _availableVoicesFlow = MutableStateFlow(DEFAULT_AVAILABLE_VOICES)
     val availableVoicesFlow: StateFlow<List<String>> = _availableVoicesFlow.asStateFlow()
 
@@ -1091,6 +1096,14 @@ class PreferencesManager internal constructor(
             _voiceNameFlow.value = clean
         }
 
+    var voiceSpeakerAudioMode: String
+        get() = normalizeVoiceSpeakerAudioMode(prefs.getString(KEY_VOICE_SPEAKER_AUDIO_MODE, VOICE_SPEAKER_MODE_CALL))
+        set(value) {
+            val clean = normalizeVoiceSpeakerAudioMode(value)
+            prefs.edit().putString(KEY_VOICE_SPEAKER_AUDIO_MODE, clean).apply()
+            _voiceSpeakerAudioModeFlow.value = clean
+        }
+
     fun updateAvailableVoices(voices: List<String>) {
         val cleaned = voices.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (cleaned.isNotEmpty()) {
@@ -1668,6 +1681,11 @@ class PreferencesManager internal constructor(
         internal const val KEY_ENABLE_VOICE_MODE = "enable_voice_mode"
         internal const val KEY_VOICE_NAME = "antigravity_voice_name"
         const val DEFAULT_VOICE_NAME = "Fola"
+        internal const val KEY_VOICE_SPEAKER_AUDIO_MODE = "voice_speaker_audio_mode"
+        const val VOICE_SPEAKER_MODE_CALL = "call"
+        const val VOICE_SPEAKER_MODE_MEDIA = "media"
+        fun normalizeVoiceSpeakerAudioMode(raw: String?): String =
+            if (raw.equals(VOICE_SPEAKER_MODE_MEDIA, ignoreCase = true)) VOICE_SPEAKER_MODE_MEDIA else VOICE_SPEAKER_MODE_CALL
         val DEFAULT_AVAILABLE_VOICES = listOf("Arlo", "Cleo", "Finn", "Fola", "Gero", "Lora", "Neno", "Olin", "Tari")
         internal const val KEY_VOICE_TROUBLESHOOT_BUBBLE_SHOWN = "voice_troubleshoot_bubble_shown"
         internal const val KEY_WEEKLY_PACE_CURSOR = "weekly_pace_cursor"

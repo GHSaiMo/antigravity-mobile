@@ -18,6 +18,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.CloudflareOptimizedDns
@@ -72,6 +73,27 @@ enum class VoiceAudioMode {
     BACKGROUND_STANDBY,
     BACKGROUND_SPEAKING
 }
+
+enum class VoiceSpeakerAudioMode(val prefValue: String) {
+    CALL(PreferencesManager.VOICE_SPEAKER_MODE_CALL),
+    MEDIA(PreferencesManager.VOICE_SPEAKER_MODE_MEDIA);
+
+    companion object {
+        fun fromPref(raw: String?): VoiceSpeakerAudioMode =
+            if (raw.equals(MEDIA.prefValue, ignoreCase = true)) MEDIA else CALL
+    }
+}
+
+internal enum class TrackAudioProfile {
+    VOICE_CALL,
+    MEDIA_SPEAKER,
+    ASSISTANT_DUCK
+}
+
+internal data class EffectiveVoiceAudioProfile(
+    val useMediaPlayback: Boolean,
+    val enableEchoGate: Boolean
+)
 
 data class VoiceTaskReport(
     val eventType: String = "",
@@ -740,6 +762,84 @@ class VoiceCallManager(private val context: Context) {
         private const val MIN_JITTER_BYTES = 7200 // ~150ms @ 24kHz 16-bit mono
         private const val MAX_JITTER_BYTES = 512 * 1024 // 512 KiB (~10.6s @ 24kHz 16-bit mono) hard cap
         private const val JITTER_TIMEOUT_MS = 120L // 120ms max initial wait
+        internal const val ECHO_GATE_TAIL_MS = 280L
+        internal const val MANUAL_BARGE_IN_SETTLE_MS = 80L
+        internal const val MANUAL_BARGE_IN_DROP_MS = 1600L
+        internal const val PLAYBACK_HEAD_SAFETY_CAP_MS = 450L
+
+        internal fun isWirelessVoiceHeadsetDeviceType(type: Int): Boolean = when (type) {
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_HEARING_AID -> true
+            else -> false
+        }
+
+        internal fun isWiredHeadsetOrHeadphonesDeviceType(type: Int): Boolean = when (type) {
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET -> true
+            else -> false
+        }
+
+        /**
+         * 根据用户「外放音频模式」偏好与当前输出设备解析实际音频策略：
+         * - 默认 CALL：沿用 MODE_IN_COMMUNICATION + 硬件 AEC 全双工通话；
+         * - MEDIA + 有线/USB 耳机：高音质媒体输出且耳机物理隔离，无需回声门控（保留全双工）；
+         * - MEDIA + 蓝牙通话耳机（SCO/BLE/助听器）：自动回退通话模式，保障蓝牙耳机麦克风可用；
+         * - MEDIA + 机身扬声器（或纯 A2DP 外放）：启用 MODE_NORMAL + USAGE_MEDIA 高音质外放，
+         *   并开启基于硬件播放进度的回声门控防止 AI 自激打断。
+         */
+        internal fun resolveEffectiveAudioProfile(
+            preferredMode: VoiceSpeakerAudioMode,
+            outputDeviceTypes: List<Int>
+        ): EffectiveVoiceAudioProfile {
+            if (preferredMode != VoiceSpeakerAudioMode.MEDIA) {
+                return EffectiveVoiceAudioProfile(useMediaPlayback = false, enableEchoGate = false)
+            }
+            if (outputDeviceTypes.any { isWiredHeadsetOrHeadphonesDeviceType(it) }) {
+                return EffectiveVoiceAudioProfile(useMediaPlayback = true, enableEchoGate = false)
+            }
+            if (outputDeviceTypes.any { isWirelessVoiceHeadsetDeviceType(it) }) {
+                return EffectiveVoiceAudioProfile(useMediaPlayback = false, enableEchoGate = false)
+            }
+            return EffectiveVoiceAudioProfile(useMediaPlayback = true, enableEchoGate = true)
+        }
+
+        /**
+         * 判断当前外放扬声器是否正处于出声状态（含硬件 AudioTrack 缓冲排空，加时间安全上界防异常 ROM 卡死）。
+         */
+        internal fun isSpeakerActivelyPlaying(
+            isAgentSpeaking: Boolean,
+            isFallbackNarrating: Boolean,
+            hasJitterBuffered: Boolean,
+            unplayedTrackFrames: Long,
+            nowMs: Long,
+            estimatedPlaybackEndAtMs: Long,
+            safetyCapMs: Long = PLAYBACK_HEAD_SAFETY_CAP_MS
+        ): Boolean {
+            val trackLikelyPlaying = unplayedTrackFrames > 0L &&
+                estimatedPlaybackEndAtMs > 0L &&
+                nowMs <= estimatedPlaybackEndAtMs + safetyCapMs
+            return isAgentSpeaking || isFallbackNarrating || hasJitterBuffered || trackLikelyPlaying
+        }
+
+        /**
+         * 媒体外放模式下的确定性回声门控：
+         * 扬声器播报期间与播完后约 280ms 房间余音窗内静音上行帧；
+         * 外放已静音或未启用门控时直接放行。
+         */
+        internal fun shouldGateMicForSpeakerEcho(
+            enableEchoGate: Boolean,
+            isSpeakerMuted: Boolean,
+            speakerActiveNow: Boolean,
+            nowMs: Long,
+            lastSpeakerActiveAtMs: Long,
+            tailHangoverMs: Long = ECHO_GATE_TAIL_MS
+        ): Boolean {
+            if (!enableEchoGate || isSpeakerMuted) return false
+            if (speakerActiveNow) return true
+            return lastSpeakerActiveAtMs > 0L && (nowMs - lastSpeakerActiveAtMs) in 0L until tailHangoverMs
+        }
 
         /**
          * 判断音频设备类型是否为真正支持语音通话路由的外部耳机/听筒设备。
@@ -871,6 +971,9 @@ class VoiceCallManager(private val context: Context) {
     private val _isAgentSpeaking = MutableStateFlow(false)
     val isAgentSpeaking: StateFlow<Boolean> = _isAgentSpeaking.asStateFlow()
 
+    private val _isMediaEchoGateActive = MutableStateFlow(false)
+    val isMediaEchoGateActive: StateFlow<Boolean> = _isMediaEchoGateActive.asStateFlow()
+
     private val _soundLevels = MutableStateFlow(List(18) { 0.12f })
     val soundLevels: StateFlow<List<Float>> = _soundLevels.asStateFlow()
 
@@ -919,6 +1022,7 @@ class VoiceCallManager(private val context: Context) {
 
     private var managedAudioRecord: ManagedAudioRecord? = null
     private var audioRecord: AudioRecord? = null
+    @Volatile
     private var audioTrack: AudioTrack? = null
     private var echoCanceler: AcousticEchoCanceler? = null
     private var noiseSuppressor: NoiseSuppressor? = null
@@ -935,10 +1039,23 @@ class VoiceCallManager(private val context: Context) {
     @Volatile
     private var audioMode = VoiceAudioMode.FOREGROUND_CALL
     @Volatile
+    private var activeAudioProfile = EffectiveVoiceAudioProfile(useMediaPlayback = false, enableEchoGate = false)
+    @Volatile
     private var autoMutedForBackground = false
     @Volatile
     private var preBackgroundMicMuted = false
-    private var audioTrackUsesAssistant = false
+    @Volatile
+    private var audioTrackProfile = TrackAudioProfile.VOICE_CALL
+    @Volatile
+    private var audioRecordUsesMediaProfile = false
+    @Volatile
+    private var trackWrittenFrames: Long = 0L
+    @Volatile
+    private var estimatedPlaybackEndAtMs: Long = 0L
+    @Volatile
+    private var lastSpeakerActiveAtMs: Long = 0L
+    @Volatile
+    private var manualBargeInUntilMs: Long = 0L
     private var audioFocusRequest: AudioFocusRequest? = null
     private var duckAudioFocusRequest: AudioFocusRequest? = null
     private var duckReleaseJob: Job? = null
@@ -951,6 +1068,13 @@ class VoiceCallManager(private val context: Context) {
     private val voiceAudioAttributes: AudioAttributes by lazy {
         AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
+
+    private val mediaAudioAttributes: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
     }
@@ -992,6 +1116,8 @@ class VoiceCallManager(private val context: Context) {
     // Jitter Buffer for smooth audio playback against network jitter
     private val jitterBuffer = mutableListOf<ByteArray>()
     private var jitterBufferedBytes = 0
+    @Volatile
+    private var jitterHasPendingBytes = false
     private var isJitterBuffering = true
     private var jitterFlushJob: Job? = null
     private val jitterLock = Any()
@@ -1034,6 +1160,12 @@ class VoiceCallManager(private val context: Context) {
         isAppBackgrounded = false
         isScreenOffCall = false
         audioMode = VoiceAudioMode.FOREGROUND_CALL
+        activeAudioProfile = EffectiveVoiceAudioProfile(useMediaPlayback = false, enableEchoGate = false)
+        _isMediaEchoGateActive.value = false
+        trackWrittenFrames = 0L
+        estimatedPlaybackEndAtMs = 0L
+        lastSpeakerActiveAtMs = 0L
+        manualBargeInUntilMs = 0L
         autoMutedForBackground = false
         preBackgroundMicMuted = false
         duckReleaseJob?.cancel()
@@ -1045,6 +1177,7 @@ class VoiceCallManager(private val context: Context) {
             jitterFlushJob = null
             jitterBuffer.clear()
             jitterBufferedBytes = 0
+            jitterHasPendingBytes = false
             isJitterBuffering = true
         }
 
@@ -1096,6 +1229,12 @@ class VoiceCallManager(private val context: Context) {
         isAppBackgrounded = false
         isScreenOffCall = false
         audioMode = VoiceAudioMode.FOREGROUND_CALL
+        activeAudioProfile = EffectiveVoiceAudioProfile(useMediaPlayback = false, enableEchoGate = false)
+        _isMediaEchoGateActive.value = false
+        trackWrittenFrames = 0L
+        estimatedPlaybackEndAtMs = 0L
+        lastSpeakerActiveAtMs = 0L
+        manualBargeInUntilMs = 0L
         autoMutedForBackground = false
         preBackgroundMicMuted = false
 
@@ -1144,6 +1283,7 @@ class VoiceCallManager(private val context: Context) {
             jitterFlushJob = null
             jitterBuffer.clear()
             jitterBufferedBytes = 0
+            jitterHasPendingBytes = false
             isJitterBuffering = true
         }
         _callState.value = VoiceCallState.IDLE
@@ -1197,6 +1337,31 @@ class VoiceCallManager(private val context: Context) {
         }
         if (next) {
             fallbackNarrationPlayer?.stop()
+        }
+    }
+
+    /**
+     * 媒体外放模式下用户轻点波形主动打断 AI 播报：
+     * 立即清空本地播放队列与抖动缓冲，并在短窗内忽略该轮残余尾帧，
+     * 约 80ms 硬件消声后立刻开放麦克风供用户接话触发服务端打断。
+     */
+    fun interruptAgentPlayback() {
+        if (!_isInCall.value || !audioPipelineActive) return
+        fallbackNarrationPlayer?.stop()
+        clearPlaybackQueue(fromServerInterrupt = false)
+        val nowMs = SystemClock.elapsedRealtime()
+        manualBargeInUntilMs = nowMs + MANUAL_BARGE_IN_DROP_MS
+        lastSpeakerActiveAtMs = (nowMs - (ECHO_GATE_TAIL_MS - MANUAL_BARGE_IN_SETTLE_MS)).coerceAtLeast(1L)
+        syncForegroundServiceNotification()
+    }
+
+    /**
+     * 用户在设置中切换「外放音频模式」后通知运行中的通话实时平滑切换音频链路。
+     */
+    fun onSpeakerAudioModeChanged() {
+        if (!_isInCall.value || !audioPipelineActive || isAppBackgrounded) return
+        ioScope.launch {
+            restoreActiveAudioState()
         }
     }
 
@@ -1262,17 +1427,27 @@ class VoiceCallManager(private val context: Context) {
             }
         } else {
             // Returning from screen-off active call or transient pause: keep live track/record intact
-            // unless the OS reclaimed audio focus or stopped hardware capture/playback.
+            // unless the OS reclaimed audio focus, audio device routing changed, or hardware capture/playback stopped.
             ioScope.launch {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                val desiredProfile = resolveCurrentAudioProfile(audioManager)
+                val desiredTrackProfile = if (desiredProfile.useMediaPlayback) {
+                    TrackAudioProfile.MEDIA_SPEAKER
+                } else {
+                    TrackAudioProfile.VOICE_CALL
+                }
                 val trackHealthy = synchronized(audioTrackLock) {
                     val t = audioTrack
-                    t != null && t.state == AudioTrack.STATE_INITIALIZED && !audioTrackUsesAssistant
+                    t != null && t.state == AudioTrack.STATE_INITIALIZED && audioTrackProfile == desiredTrackProfile
                 }
                 val recordHealthy = synchronized(audioRecordLock) {
                     val r = audioRecord
-                    r != null && r.state == AudioRecord.STATE_INITIALIZED && r.recordingState == AudioRecord.RECORDSTATE_RECORDING
+                    r != null &&
+                        r.state == AudioRecord.STATE_INITIALIZED &&
+                        r.recordingState == AudioRecord.RECORDSTATE_RECORDING &&
+                        audioRecordUsesMediaProfile == desiredProfile.useMediaPlayback
                 }
-                if (!hasAudioFocus || !trackHealthy || !recordHealthy) {
+                if (!hasAudioFocus || desiredProfile != activeAudioProfile || !trackHealthy || !recordHealthy) {
                     restoreActiveAudioState()
                 }
             }
@@ -1312,15 +1487,26 @@ class VoiceCallManager(private val context: Context) {
         }
     }
 
-    private fun requestVoiceAudioFocus(audioManager: AudioManager) {
+    private fun resolveCurrentAudioProfile(audioManager: AudioManager?): EffectiveVoiceAudioProfile {
+        val preferredMode = VoiceSpeakerAudioMode.fromPref(prefs.voiceSpeakerAudioMode)
+        val outputTypes = try {
+            audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.map { it.type }.orEmpty()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return resolveEffectiveAudioProfile(preferredMode, outputTypes)
+    }
+
+    private fun requestVoiceAudioFocus(audioManager: AudioManager, useMediaAttributes: Boolean = false) {
         try {
             audioFocusRequest?.let { existing ->
                 try {
                     audioManager.abandonAudioFocusRequest(existing)
                 } catch (_: Exception) {}
             }
+            val attrs = if (useMediaAttributes) mediaAudioAttributes else voiceAudioAttributes
             val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                .setAudioAttributes(voiceAudioAttributes)
+                .setAudioAttributes(attrs)
                 .setAcceptsDelayedFocusGain(false)
                 .setWillPauseWhenDucked(false)
                 .setOnAudioFocusChangeListener(audioFocusChangeListener, mainHandler)
@@ -1405,7 +1591,7 @@ class VoiceCallManager(private val context: Context) {
             if (fallbackNarrationPlayer?.isPlaying?.value == true) return@launch
             audioMode = VoiceAudioMode.BACKGROUND_STANDBY
             synchronized(audioTrackLock) {
-                if (audioTrackUsesAssistant) {
+                if (audioTrackProfile == TrackAudioProfile.ASSISTANT_DUCK) {
                     releaseAudioTrackLocked()
                 }
             }
@@ -1449,6 +1635,38 @@ class VoiceCallManager(private val context: Context) {
         }
     }
 
+    private fun applyActiveAudioRouting(
+        audioManager: AudioManager,
+        profile: EffectiveVoiceAudioProfile,
+        track: AudioTrack?
+    ) {
+        if (profile.useMediaPlayback) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    audioManager.clearCommunicationDevice()
+                } else {
+                    @Suppress("DEPRECATION")
+                    audioManager.isSpeakerphoneOn = false
+                }
+            } catch (_: Exception) {}
+            try {
+                audioManager.mode = AudioManager.MODE_NORMAL
+            } catch (e: Exception) {
+                Log.w("VoiceCallManager", "Failed to switch to MODE_NORMAL for media playback: ${e.message}")
+            }
+            try {
+                track?.preferredDevice = null
+            } catch (_: Exception) {}
+        } else {
+            try {
+                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            } catch (e: Exception) {
+                Log.w("VoiceCallManager", "Failed to restore MODE_IN_COMMUNICATION: ${e.message}")
+            }
+            applyPreferredAudioRoute(audioManager, track)
+        }
+    }
+
     private fun registerAudioDeviceObserver(audioManager: AudioManager) {
         audioDeviceCallback?.let { prev ->
             try {
@@ -1459,8 +1677,13 @@ class VoiceCallManager(private val context: Context) {
             override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
                 if (!audioPipelineActive || !_isInCall.value || !hasAudioFocus || isAppBackgrounded) return
                 if (addedDevices.any { it.isSink }) {
-                    synchronized(audioTrackLock) {
-                        applyPreferredAudioRoute(audioManager, audioTrack)
+                    val desired = resolveCurrentAudioProfile(audioManager)
+                    if (desired != activeAudioProfile) {
+                        ioScope.launch { restoreActiveAudioState() }
+                    } else if (!activeAudioProfile.useMediaPlayback) {
+                        synchronized(audioTrackLock) {
+                            applyPreferredAudioRoute(audioManager, audioTrack)
+                        }
                     }
                 }
             }
@@ -1468,8 +1691,13 @@ class VoiceCallManager(private val context: Context) {
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
                 if (!audioPipelineActive || !_isInCall.value || !hasAudioFocus || isAppBackgrounded) return
                 if (removedDevices.any { it.isSink }) {
-                    synchronized(audioTrackLock) {
-                        applyPreferredAudioRoute(audioManager, audioTrack)
+                    val desired = resolveCurrentAudioProfile(audioManager)
+                    if (desired != activeAudioProfile) {
+                        ioScope.launch { restoreActiveAudioState() }
+                    } else if (!activeAudioProfile.useMediaPlayback) {
+                        synchronized(audioTrackLock) {
+                            applyPreferredAudioRoute(audioManager, audioTrack)
+                        }
                     }
                 }
             }
@@ -1483,7 +1711,7 @@ class VoiceCallManager(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    private fun createAndStartAudioRecordLocked(): AudioRecord? {
+    private fun createAndStartAudioRecordLocked(useMediaProfile: Boolean = activeAudioProfile.useMediaPlayback): AudioRecord? {
         releaseAudioRecordLocked()
         val minInBuf = AudioRecord.getMinBufferSize(
             MIC_SAMPLE_RATE,
@@ -1491,19 +1719,41 @@ class VoiceCallManager(private val context: Context) {
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(CHUNK_BYTES * 4)
 
-        val record = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-            MIC_SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            minInBuf
-        )
-        if (record.state != AudioRecord.STATE_INITIALIZED) {
-            record.release()
+        val candidateSources = if (useMediaProfile) {
+            // Avoid AudioSource.VOICE_COMMUNICATION in media speaker mode: Samsung / Qualcomm HALs
+            // often force narrowband telephony speaker EQ whenever VOICE_COMMUNICATION capture is open.
+            listOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
+        } else {
+            listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+        }
+
+        var record: AudioRecord? = null
+        for (source in candidateSources) {
+            val candidate = try {
+                AudioRecord(
+                    source,
+                    MIC_SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minInBuf
+                )
+            } catch (_: Exception) {
+                null
+            }
+            if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
+                record = candidate
+                break
+            } else {
+                try {
+                    candidate?.release()
+                } catch (_: Exception) {}
+            }
+        }
+        if (record == null) {
             return null
         }
 
-        val aec = if (AcousticEchoCanceler.isAvailable()) {
+        val aec = if (!useMediaProfile && AcousticEchoCanceler.isAvailable()) {
             AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true }
         } else null
         val ns = if (NoiseSuppressor.isAvailable()) {
@@ -1514,6 +1764,7 @@ class VoiceCallManager(private val context: Context) {
         echoCanceler = aec
         noiseSuppressor = ns
         audioRecord = record
+        audioRecordUsesMediaProfile = useMediaProfile
         managedAudioRecord = ManagedAudioRecord(record, aec, ns)
         return record
     }
@@ -1555,17 +1806,26 @@ class VoiceCallManager(private val context: Context) {
 
     private fun createAndStartAudioTrackLocked(
         audioManager: AudioManager?,
-        useAssistantAttrs: Boolean = false
+        profile: TrackAudioProfile = TrackAudioProfile.VOICE_CALL
     ): AudioTrack {
         releaseAudioTrackLocked()
+        val headroomBytes = if (profile == TrackAudioProfile.MEDIA_SPEAKER) {
+            PLAYBACK_SAMPLE_RATE * 2 / 4 // ~250ms headroom in low-latency media mode for crisp echo-gate drain
+        } else {
+            PLAYBACK_SAMPLE_RATE * 2 / 2 // 500ms headroom for jitter tolerance
+        }
         val minOutBuf = AudioTrack.getMinBufferSize(
             PLAYBACK_SAMPLE_RATE,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(PLAYBACK_SAMPLE_RATE * 2 / 2) // 500ms headroom for jitter tolerance
+        ).coerceAtLeast(headroomBytes)
 
-        val attrs = if (useAssistantAttrs) assistantAudioAttributes else voiceAudioAttributes
-        val track = AudioTrack.Builder()
+        val attrs = when (profile) {
+            TrackAudioProfile.ASSISTANT_DUCK -> assistantAudioAttributes
+            TrackAudioProfile.MEDIA_SPEAKER -> mediaAudioAttributes
+            TrackAudioProfile.VOICE_CALL -> voiceAudioAttributes
+        }
+        val builder = AudioTrack.Builder()
             .setAudioAttributes(attrs)
             .setAudioFormat(
                 AudioFormat.Builder()
@@ -1576,15 +1836,30 @@ class VoiceCallManager(private val context: Context) {
             )
             .setBufferSizeInBytes(minOutBuf)
             .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
+        if (profile == TrackAudioProfile.MEDIA_SPEAKER) {
+            builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+        }
+        val track = builder.build()
 
-        if (!useAssistantAttrs && audioManager != null) {
-            applyPreferredAudioRoute(audioManager, track)
+        when (profile) {
+            TrackAudioProfile.VOICE_CALL -> {
+                if (audioManager != null) {
+                    applyPreferredAudioRoute(audioManager, track)
+                }
+            }
+            TrackAudioProfile.MEDIA_SPEAKER -> {
+                try {
+                    track.preferredDevice = null
+                } catch (_: Exception) {}
+            }
+            TrackAudioProfile.ASSISTANT_DUCK -> Unit
         }
         track.setVolume(if (_isSpeakerMuted.value) 0f else 1f)
         track.play()
         audioTrack = track
-        audioTrackUsesAssistant = useAssistantAttrs
+        audioTrackProfile = profile
+        trackWrittenFrames = 0L
+        estimatedPlaybackEndAtMs = 0L
         return track
     }
 
@@ -1595,7 +1870,9 @@ class VoiceCallManager(private val context: Context) {
             audioTrack?.release()
         } catch (_: Exception) {}
         audioTrack = null
-        audioTrackUsesAssistant = false
+        audioTrackProfile = TrackAudioProfile.VOICE_CALL
+        trackWrittenFrames = 0L
+        estimatedPlaybackEndAtMs = 0L
     }
 
     private fun recreateAudioRecord() {
@@ -1603,7 +1880,7 @@ class VoiceCallManager(private val context: Context) {
         synchronized(audioRecordLock) {
             if (!audioPipelineActive || !_isInCall.value) return
             try {
-                createAndStartAudioRecordLocked()
+                createAndStartAudioRecordLocked(useMediaProfile = activeAudioProfile.useMediaPlayback)
             } catch (e: Exception) {
                 Log.w("VoiceCallManager", "AudioRecord recovery failed: ${e.message}")
             }
@@ -1613,26 +1890,30 @@ class VoiceCallManager(private val context: Context) {
     private fun restoreActiveAudioState() {
         if (!audioPipelineActive || !_isInCall.value || isAppBackgrounded) return
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val desiredProfile = resolveCurrentAudioProfile(audioManager)
+        val desiredTrackProfile = if (desiredProfile.useMediaPlayback) {
+            TrackAudioProfile.MEDIA_SPEAKER
+        } else {
+            TrackAudioProfile.VOICE_CALL
+        }
+        activeAudioProfile = desiredProfile
+        _isMediaEchoGateActive.value = desiredProfile.enableEchoGate
         audioMode = VoiceAudioMode.FOREGROUND_CALL
         abandonDuckAudioFocus(audioManager)
-        requestVoiceAudioFocus(audioManager)
-        try {
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        } catch (e: Exception) {
-            Log.w("VoiceCallManager", "Failed to restore MODE_IN_COMMUNICATION: ${e.message}")
-        }
+        requestVoiceAudioFocus(audioManager, useMediaAttributes = desiredProfile.useMediaPlayback)
+        applyActiveAudioRouting(audioManager, desiredProfile, null)
         synchronized(audioTrackLock) {
             if (!audioPipelineActive || !_isInCall.value || isAppBackgrounded) return@synchronized
             val track = audioTrack
-            if (track == null || track.state != AudioTrack.STATE_INITIALIZED || audioTrackUsesAssistant) {
+            if (track == null || track.state != AudioTrack.STATE_INITIALIZED || audioTrackProfile != desiredTrackProfile) {
                 try {
-                    createAndStartAudioTrackLocked(audioManager, useAssistantAttrs = false)
+                    createAndStartAudioTrackLocked(audioManager, profile = desiredTrackProfile)
                 } catch (e: Exception) {
                     Log.w("VoiceCallManager", "AudioTrack restore failed: ${e.message}")
                 }
             } else {
                 try {
-                    applyPreferredAudioRoute(audioManager, track)
+                    applyActiveAudioRouting(audioManager, desiredProfile, track)
                     track.setVolume(if (_isSpeakerMuted.value) 0f else 1f)
                     if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
                         track.play()
@@ -1640,7 +1921,7 @@ class VoiceCallManager(private val context: Context) {
                 } catch (e: Exception) {
                     Log.w("VoiceCallManager", "AudioTrack resume failed, recreating: ${e.message}")
                     try {
-                        createAndStartAudioTrackLocked(audioManager, useAssistantAttrs = false)
+                        createAndStartAudioTrackLocked(audioManager, profile = desiredTrackProfile)
                     } catch (_: Exception) {}
                 }
             }
@@ -1649,7 +1930,8 @@ class VoiceCallManager(private val context: Context) {
             val rec = audioRecord
             rec == null ||
                 rec.state != AudioRecord.STATE_INITIALIZED ||
-                rec.recordingState != AudioRecord.RECORDSTATE_RECORDING
+                rec.recordingState != AudioRecord.RECORDSTATE_RECORDING ||
+                audioRecordUsesMediaProfile != desiredProfile.useMediaPlayback
         }
         if (needRecordRecovery && !isAppBackgrounded) {
             recreateAudioRecord()
@@ -1661,14 +1943,21 @@ class VoiceCallManager(private val context: Context) {
         return try {
             audioPipelineActive = true
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            val desiredProfile = resolveCurrentAudioProfile(audioManager)
+            val desiredTrackProfile = if (desiredProfile.useMediaPlayback) {
+                TrackAudioProfile.MEDIA_SPEAKER
+            } else {
+                TrackAudioProfile.VOICE_CALL
+            }
+            activeAudioProfile = desiredProfile
+            _isMediaEchoGateActive.value = desiredProfile.enableEchoGate
             if (audioManager != null) {
-                requestVoiceAudioFocus(audioManager)
-                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-                applyPreferredAudioRoute(audioManager, null)
+                requestVoiceAudioFocus(audioManager, useMediaAttributes = desiredProfile.useMediaPlayback)
+                applyActiveAudioRouting(audioManager, desiredProfile, null)
             }
 
             val record = synchronized(audioRecordLock) {
-                createAndStartAudioRecordLocked()
+                createAndStartAudioRecordLocked(useMediaProfile = desiredProfile.useMediaPlayback)
             }
             if (record == null) {
                 teardownAudioPipeline()
@@ -1676,7 +1965,7 @@ class VoiceCallManager(private val context: Context) {
             }
 
             synchronized(audioTrackLock) {
-                createAndStartAudioTrackLocked(audioManager)
+                createAndStartAudioTrackLocked(audioManager, profile = desiredTrackProfile)
             }
 
             if (audioManager != null) {
@@ -1780,13 +2069,52 @@ class VoiceCallManager(private val context: Context) {
                 consecutiveErrors = 0
 
                 val muted = _isMicMuted.value
+                val nowMs = SystemClock.elapsedRealtime()
+                val echoGateEnabled = activeAudioProfile.enableEchoGate && !isAppBackgrounded
+                val unplayedFrames = if (echoGateEnabled) {
+                    runCatching {
+                        val t = audioTrack
+                        if (t != null && t.state == AudioTrack.STATE_INITIALIZED) {
+                            val head = t.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                            (trackWrittenFrames - head).coerceAtLeast(0L)
+                        } else {
+                            0L
+                        }
+                    }.getOrDefault(0L)
+                } else {
+                    0L
+                }
+                val speakerActiveNow = if (echoGateEnabled) {
+                    isSpeakerActivelyPlaying(
+                        isAgentSpeaking = _isAgentSpeaking.value,
+                        isFallbackNarrating = fallbackNarrationPlayer?.isPlaying?.value == true,
+                        hasJitterBuffered = jitterHasPendingBytes,
+                        unplayedTrackFrames = unplayedFrames,
+                        nowMs = nowMs,
+                        estimatedPlaybackEndAtMs = estimatedPlaybackEndAtMs
+                    )
+                } else {
+                    false
+                }
+                if (speakerActiveNow) {
+                    lastSpeakerActiveAtMs = nowMs
+                }
+                val echoGated = shouldGateMicForSpeakerEcho(
+                    enableEchoGate = echoGateEnabled,
+                    isSpeakerMuted = _isSpeakerMuted.value,
+                    speakerActiveNow = speakerActiveNow,
+                    nowMs = nowMs,
+                    lastSpeakerActiveAtMs = lastSpeakerActiveAtMs
+                )
+                val suppressUplink = muted || echoGated
+
                 if (!_isAgentSpeaking.value) {
-                    val level = if (muted) 0.10f else computePcm16Rms(frameBuf).coerceIn(0.12f, 1.0f)
+                    val level = if (suppressUplink) 0.10f else computePcm16Rms(frameBuf).coerceIn(0.12f, 1.0f)
                     pushSoundLevel(level)
                 }
 
                 if (isSocketReady) {
-                    val payload = if (muted) silenceBuf else frameBuf
+                    val payload = if (suppressUplink) silenceBuf else frameBuf
                     val protoFrame = encodeMicAudioFrame(payload)
                     webSocket?.send(protoFrame.toByteString())
                 }
@@ -1941,6 +2269,13 @@ class VoiceCallManager(private val context: Context) {
 
     private fun enqueuePcm24k(pcmBytes: ByteArray) {
         if (pcmBytes.isEmpty()) return
+        val nowMs = SystemClock.elapsedRealtime()
+        if (manualBargeInUntilMs > 0L) {
+            if (nowMs < manualBargeInUntilMs) {
+                return
+            }
+            manualBargeInUntilMs = 0L
+        }
         val gen = callGeneration
         if (fallbackNarrationPlayer?.isPlaying?.value == true) {
             scope.launch { fallbackNarrationPlayer?.stop() }
@@ -1948,6 +2283,7 @@ class VoiceCallManager(private val context: Context) {
         val level = computePcm16Rms(pcmBytes, gain = 4.5f).coerceIn(0.16f, 1.0f)
         val wasSpeaking = _isAgentSpeaking.value
         _isAgentSpeaking.value = true
+        lastSpeakerActiveAtMs = nowMs
         if (!wasSpeaking) {
             syncForegroundServiceNotification()
         }
@@ -1964,6 +2300,7 @@ class VoiceCallManager(private val context: Context) {
                     }
                     jitterBuffer.add(pcmBytes)
                     jitterBufferedBytes += pcmBytes.size
+                    jitterHasPendingBytes = jitterBufferedBytes > 0
                 }
 
                 if (jitterBufferedBytes >= MIN_JITTER_BYTES) {
@@ -2011,8 +2348,10 @@ class VoiceCallManager(private val context: Context) {
                     val copy = jitterBuffer.toList()
                     jitterBuffer.clear()
                     jitterBufferedBytes = 0
+                    jitterHasPendingBytes = false
                     copy
                 } else {
+                    jitterHasPendingBytes = false
                     emptyList()
                 }
             }
@@ -2025,10 +2364,29 @@ class VoiceCallManager(private val context: Context) {
         }
     }
 
+    private fun recordTrackWriteTiming(track: AudioTrack, writtenBytes: Int) {
+        if (writtenBytes <= 0) return
+        val writtenFrames = (writtenBytes / 2).toLong()
+        val headNow = runCatching { track.playbackHeadPosition.toLong() and 0xFFFFFFFFL }.getOrDefault(0L)
+        if (trackWrittenFrames < headNow) {
+            trackWrittenFrames = headNow
+        }
+        trackWrittenFrames += writtenFrames
+        val nowMs = SystemClock.elapsedRealtime()
+        val chunkDurationMs = (writtenFrames * 1000L) / PLAYBACK_SAMPLE_RATE
+        estimatedPlaybackEndAtMs = maxOf(estimatedPlaybackEndAtMs, nowMs) + chunkDurationMs
+        lastSpeakerActiveAtMs = nowMs
+    }
+
     private fun writePcmToTrackLocked(pcmBytes: ByteArray) {
         if (!audioPipelineActive || !_isInCall.value || pcmBytes.isEmpty()) return
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val wantAssistant = isAppBackgrounded
+        val desiredProfile = when {
+            wantAssistant -> TrackAudioProfile.ASSISTANT_DUCK
+            activeAudioProfile.useMediaPlayback -> TrackAudioProfile.MEDIA_SPEAKER
+            else -> TrackAudioProfile.VOICE_CALL
+        }
         if (wantAssistant) {
             if (audioMode != VoiceAudioMode.BACKGROUND_SPEAKING) {
                 audioMode = VoiceAudioMode.BACKGROUND_SPEAKING
@@ -2040,9 +2398,9 @@ class VoiceCallManager(private val context: Context) {
             scheduleDuckRelease(callGeneration)
         }
         var track = audioTrack
-        if (track == null || track.state != AudioTrack.STATE_INITIALIZED || audioTrackUsesAssistant != wantAssistant) {
+        if (track == null || track.state != AudioTrack.STATE_INITIALIZED || audioTrackProfile != desiredProfile) {
             track = try {
-                createAndStartAudioTrackLocked(audioManager, useAssistantAttrs = wantAssistant)
+                createAndStartAudioTrackLocked(audioManager, profile = desiredProfile)
             } catch (e: Exception) {
                 Log.w("VoiceCallManager", "AudioTrack lazy init failed: ${e.message}")
                 return
@@ -2055,31 +2413,42 @@ class VoiceCallManager(private val context: Context) {
             val written = track.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
             if (written == AudioTrack.ERROR_DEAD_OBJECT || written == AudioTrack.ERROR_INVALID_OPERATION) {
                 Log.w("VoiceCallManager", "AudioTrack write error ($written), recreating playback track")
-                val recovered = createAndStartAudioTrackLocked(audioManager, useAssistantAttrs = wantAssistant)
-                recovered.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
+                val recovered = createAndStartAudioTrackLocked(audioManager, profile = desiredProfile)
+                val recoveredWritten = recovered.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
+                recordTrackWriteTiming(recovered, recoveredWritten)
+            } else {
+                recordTrackWriteTiming(track, written)
             }
         } catch (e: Exception) {
             Log.w("VoiceCallManager", "AudioTrack write exception: ${e.message}")
             try {
-                val recovered = createAndStartAudioTrackLocked(audioManager, useAssistantAttrs = wantAssistant)
-                recovered.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
+                val recovered = createAndStartAudioTrackLocked(audioManager, profile = desiredProfile)
+                val recoveredWritten = recovered.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
+                recordTrackWriteTiming(recovered, recoveredWritten)
             } catch (_: Exception) {}
         }
     }
 
-    private fun clearPlaybackQueue() {
+    private fun clearPlaybackQueue(fromServerInterrupt: Boolean = true) {
+        if (fromServerInterrupt) {
+            manualBargeInUntilMs = 0L
+        }
         synchronized(audioTrackLock) {
             synchronized(jitterLock) {
                 jitterFlushJob?.cancel()
                 jitterFlushJob = null
                 jitterBuffer.clear()
                 jitterBufferedBytes = 0
+                jitterHasPendingBytes = false
                 isJitterBuffering = true
             }
             try {
                 audioTrack?.pause()
                 audioTrack?.flush()
                 audioTrack?.play()
+                val postFlushHead = (audioTrack?.playbackHeadPosition?.toLong() ?: 0L) and 0xFFFFFFFFL
+                trackWrittenFrames = postFlushHead
+                estimatedPlaybackEndAtMs = 0L
             } catch (_: Exception) {}
         }
         _isAgentSpeaking.value = false
@@ -2298,9 +2667,10 @@ class VoiceCallManager(private val context: Context) {
                             updateLiveTranscript(it, VoiceTranscriptRole.AI)
                         }
                         8 -> extractFirstStringField(slice)?.let {
+                            manualBargeInUntilMs = 0L
                             updateLiveTranscript(it, VoiceTranscriptRole.USER)
                         }
-                        9 -> clearPlaybackQueue()
+                        9 -> clearPlaybackQueue(fromServerInterrupt = true)
                         11 -> extractFirstStringField(slice)?.let {
                             Log.d("VoiceCallManager", "AskQuestion progress: $it")
                         }
