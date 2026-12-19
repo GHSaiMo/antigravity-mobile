@@ -42,9 +42,11 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 		machineProvider(engineDeepL, lang),
 		machineProvider(engineDeepLX, lang),
 		machineProvider(engineLibre, lang),
+		machineProvider(engineOpenAIMT, lang),
 		{
 			ID:             AIAssistEngineOpenAI,
 			Name:           i18n.T20For(lang, "OpenAI 兼容接口", "OpenAI 相容介面", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API", "API tương thích OpenAI", "OpenAI 호환 API", "API compatível com OpenAI", "OpenAI-совместимый API", "API compatible con OpenAI", "OpenAI-kompatible API", "API compatible OpenAI", "API Kompatibel OpenAI", "API ที่เข้ากันได้กับ OpenAI", "API compatibile con OpenAI", "API zgodne z OpenAI", "واجهة API متوافقة مع OpenAI", "API, сумісний з OpenAI", "API תואם OpenAI", "API Serasi OpenAI"),
+			Category:       providerCategoryLLM,
 			DefaultBaseURL: "https://api.openai.com/v1",
 			DefaultModel:   "gpt-6-luna",
 			KeyPlaceholder: "sk-...",
@@ -73,6 +75,7 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 		{
 			ID:             AIAssistEngineGemini,
 			Name:           i18n.T20For(lang, "Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "API Google Gemini", "Google Gemini API", "Google Gemini API", "API Google Gemini", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "API Google Gemini"),
+			Category:       providerCategoryLLM,
 			DefaultBaseURL: "https://generativelanguage.googleapis.com",
 			DefaultModel:   "gemini-flash-lite-latest",
 			KeyPlaceholder: "AIzaSy...",
@@ -87,6 +90,7 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 		{
 			ID:             AIAssistEngineAnthropic,
 			Name:           "Anthropic Claude API",
+			Category:       providerCategoryLLM,
 			DefaultBaseURL: "https://api.anthropic.com",
 			DefaultModel:   "claude-haiku-5-5",
 			KeyPlaceholder: "sk-ant-...",
@@ -100,6 +104,7 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 		{
 			ID:                 AIAssistEngineBuiltin,
 			Name:               i18n.T20For(lang, "Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵", "Antigravity Dahili", "Antigravity tích hợp", "Antigravity 기본 내장", "Antigravity Integrado", "Встроенный Antigravity", "Antigravity integrado", "Antigravity (integriert)", "Antigravity intégré", "Antigravity Bawaan", "Antigravity ในตัว", "Antigravity integrato", "Antigravity (wbudowany)", "Antigravity المدمج", "Вбудований Antigravity", "Antigravity מובנה", "Antigravity Terbina Dalam"),
+			Category:           providerCategoryLLM,
 			DefaultModel:       "gemini-3.5-flash-lite",
 			SupportsModelFetch: false,
 			RequiresAPIKey:     false,
@@ -202,7 +207,7 @@ func enrichAIAssistProviderSpecsWithSaved(
 
 	for idx := range out {
 		spec := out[idx]
-		if !isCustomAIAssistMode(spec.ID) {
+		if !isCustomAIAssistMode(spec.ID) && !isOpenAIMTMode(spec.ID) {
 			continue
 		}
 		presets := make([]AIAssistEndpointPreset, len(spec.EndpointPresets))
@@ -277,7 +282,7 @@ func enrichAIAssistProviderSpecsWithSaved(
 		}
 
 		if len(customPresets) > 0 {
-			if len(presets) == 0 {
+			if len(presets) == 0 && strings.TrimSpace(spec.DefaultBaseURL) != "" {
 				officialURL := spec.DefaultBaseURL
 				officialModel := spec.DefaultModel
 				if saved, ok := slotProfiles[defaultSlot]; ok {
@@ -489,7 +494,7 @@ func fetchRemoteAIAssistModelsWithClient(ctx context.Context, client *http.Clien
 		}
 		return sortRemoteModels(out), nil
 
-	case AIAssistEngineOpenAI:
+	case AIAssistEngineOpenAI, engineOpenAIMT:
 		endpoint := resolveOpenAIModelsListURL(baseURL)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
@@ -534,7 +539,17 @@ func fetchRemoteAIAssistModelsWithClient(ctx context.Context, client *http.Clien
 			}
 			out = append(out, AIAssistRemoteModelItem{ID: id, Name: m.Name})
 		}
-		return sortRemoteModels(out), nil
+		sorted := sortRemoteModels(out)
+		if mode == engineOpenAIMT {
+			sort.SliceStable(sorted, func(i, j int) bool {
+				mi, mj := isTranslationOnlyModelID(sorted[i].ID), isTranslationOnlyModelID(sorted[j].ID)
+				if mi != mj {
+					return mi
+				}
+				return false
+			})
+		}
+		return sorted, nil
 
 	case AIAssistEngineAnthropic:
 		endpoint := resolveAnthropicModelsListURL(baseURL)
@@ -596,13 +611,19 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 
 	prefs := p.AIAssistPrefs()
 	rawReqMode := strings.TrimSpace(req.EngineMode)
-	if isMachineMode(normalizeTranslateEngineMode(rawReqMode)) {
+	normTrMode := normalizeTranslateEngineMode(rawReqMode)
+	if isMachineMode(normTrMode) && !machineUsesModel(normTrMode) {
 		writeJSONError(w, "Machine translation providers do not use models.", http.StatusBadRequest)
 		return
 	}
-	mode := normalizeAIAssistEngineMode(rawReqMode)
-	if rawReqMode == "" && strings.TrimSpace(prefs.EngineMode) != "" {
-		mode = normalizeAIAssistEngineMode(prefs.EngineMode)
+	var mode string
+	if isOpenAIMTMode(normTrMode) {
+		mode = engineOpenAIMT
+	} else {
+		mode = normalizeAIAssistEngineMode(rawReqMode)
+		if rawReqMode == "" && strings.TrimSpace(prefs.EngineMode) != "" {
+			mode = normalizeAIAssistEngineMode(prefs.EngineMode)
+		}
 	}
 	if mode == AIAssistEngineBuiltin {
 		writeJSONOK(w, AIAssistModelsResponse{
@@ -615,12 +636,23 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 
 	baseURL := strings.TrimSpace(req.CustomBaseURL)
 	if baseURL == "" {
-		// Only inherit saved CustomBaseURL when querying the same provider; otherwise use provider default.
-		if normalizeAIAssistEngineMode(prefs.EngineMode) == mode && strings.TrimSpace(prefs.CustomBaseURL) != "" {
+		if mode == engineOpenAIMT {
+			if normalizeTranslateEngineMode(prefs.TranslateEngineMode) == engineOpenAIMT {
+				baseURL = strings.TrimSpace(prefs.TranslateCustomBaseURL)
+			}
+		} else if normalizeAIAssistEngineMode(prefs.EngineMode) == mode && strings.TrimSpace(prefs.CustomBaseURL) != "" {
+			// Only inherit saved CustomBaseURL when querying the same provider; otherwise use provider default.
 			baseURL = strings.TrimSpace(prefs.CustomBaseURL)
 		} else {
 			baseURL = defaultBaseURLForAIAssistMode(mode)
 		}
+	}
+	if mode == engineOpenAIMT && baseURL == "" {
+		writeJSONOK(w, AIAssistModelsResponse{
+			Models: []AIAssistRemoteModelItem{},
+			Error:  "OpenAI-Compatible MT requires a Base URL.",
+		})
+		return
 	}
 	if err := p.validateAIAssistBaseURL(baseURL, r.Host, uiLang); err != nil {
 		writeJSONOK(w, AIAssistModelsResponse{
@@ -636,7 +668,7 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 		apiKey = p.aiAssistPrefs.GetKeyForSlot(mode, baseURL)
 	}
 
-	if apiKey == "" && !(mode == AIAssistEngineOpenAI && isLocalhostEndpointURL(baseURL)) {
+	if apiKey == "" && mode != engineOpenAIMT && !(mode == AIAssistEngineOpenAI && isLocalhostEndpointURL(baseURL)) {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},
 			Error:  i18n.T20For(uiLang, "该域名尚未保存 API Key，请先输入 API Key", "此網域尚未儲存 API Key，請先輸入 API Key", "No saved API key for this host. Please enter an API key first", "このホストには保存済み API Key がありません。先に API Key を入力してください", "Bu ana bilgisayar için kayıtlı API Key yok. Lütfen önce bir API Key girin", "Chưa có API Key được lưu cho máy chủ này. Vui lòng nhập API Key trước", "이 호스트에 저장된 API 키가 없습니다. 먼저 API 키를 입력하세요", "Nenhuma chave de API salva para este host. Digite uma chave de API primeiro", "Для этого хоста нет сохранённого API-ключа. Сначала введите API-ключ", "No hay ninguna clave de API guardada para este host. Ingresa una clave de API primero", "Für diesen Host ist kein API-Schlüssel gespeichert. Bitte gib zuerst einen API-Schlüssel ein", "Aucune clé API enregistrée pour cet hôte. Veuillez d'abord saisir une clé API", "Belum ada API Key tersimpan untuk host ini. Masukkan API Key terlebih dahulu", "ยังไม่มี API Key ที่บันทึกไว้สำหรับโฮสต์นี้ โปรดกรอก API Key ก่อน", "Nessuna chiave API salvata per questo host. Inserisci prima una chiave API", "Brak zapisanego klucza API dla tego hosta. Najpierw wpisz klucz API", "لا يوجد API Key محفوظ لهذا المضيف. يرجى إدخال API Key أولاً", "Для цього хоста немає збереженого API Key. Спочатку введіть API Key", "אין מפתח API שמור עבור מארח זה. יש להזין מפתח API תחילה", "Tiada kunci API disimpan untuk hos ini. Sila masukkan kunci API terlebih dahulu"),

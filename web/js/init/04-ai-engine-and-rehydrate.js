@@ -173,23 +173,53 @@
     const selectEl = document.getElementById("settings-ai-engine-mode");
     if (selectEl) {
       selectEl.disabled = unavailable;
+      const categoryLabels = {
+        machine_free: p4AI("免费机翻", "免費機翻", "Free Machine Translation", "無料機械翻訳", "Ücretsiz Makine Çevirisi", "Dịch máy miễn phí", "무료 기계 번역", "Tradução Automática Gratuita", "Бесплатный машинный перевод", "Traducción automática gratuita", "Kostenlose maschinelle Übersetzung", "Traduction automatique gratuite", "Terjemahan Mesin Gratis", "แปลภาษาด้วยเครื่องฟรี", "Traduzione automatica gratuita", "Darmowe tłumaczenie maszynowe", "ترجمة آلية مجانية", "Безкоштовний машинний переклад", "תרגום מכונה חינמי", "Terjemahan Mesin Percuma"),
+        machine_api: p4AI("机器翻译 API", "機器翻譯 API", "Machine Translation API", "機械翻訳 API", "Makine Çevirisi API", "API dịch máy", "기계 번역 API", "API de Tradução Automática", "API машинного перевода", "API de traducción automática", "Maschinelle Übersetzungs-API", "API de traduction automatique", "API Terjemahan Mesin", "API แปลภาษาด้วยเครื่อง", "API di traduzione automatica", "API tłumaczenia maszynowego", "واجهة برمجة الترجمة الآلية", "API машинного перекладу", "API לתרגום מכונה", "API Terjemahan Mesin"),
+        dedicated_mt: p4AI("专用翻译模型", "專用翻譯模型", "Dedicated Translation Models", "専用翻訳モデル", "Özel Çeviri Modelleri", "Mô hình dịch chuyên dụng", "전용 번역 모델", "Modelos Dedicados de Tradução", "Специализированные модели перевода", "Modelos dedicados de traducción", "Dedizierte Übersetzungsmodelle", "Modèles de traduction dédiés", "Model Terjemahan Khusus", "โมเดลแปลภาษาเฉพาะทาง", "Modelli di traduzione dedicati", "Dedykowane modele tłumaczenia", "نماذج ترجمة مخصصة", "Спеціалізовані моделі перекладу", "מודלי תרגום ייעודיים", "Model Terjemahan Khusus"),
+        llm: p4AI("通用大模型", "通用大模型", "General LLMs", "汎用 LLM", "Genel Büyük Dil Modelleri", "Mô hình ngôn ngữ lớn", "범용 LLM", "LLMs Gerais", "Универсальные LLM", "LLM generales", "Allgemeine LLMs", "LLM généraux", "LLM Umum", "LLM ทั่วไป", "LLM generici", "Ogólne modele LLM", "نماذج لغوية عامة", "Універсальні LLM", "מודלי שפה כלליים", "LLM Umum"),
+      };
       const labeled = [];
       if (isTr) {
-        labeled.push({ id: "inherit", label: getFollowAssistOptionLabelWeb() });
+        labeled.push({ id: "inherit", label: getFollowAssistOptionLabelWeb(), group: "" });
       }
       for (const x of providers) {
-        const tag = x.translationOnly ? (x.acceptsApiKey ? t("机器翻译") : t("免费免密钥")) : "";
-        labeled.push({ id: x.id, label: localizeAIAssistProviderNameWeb(x) + (tag ? ` · ${tag}` : "") });
+        const cat = x.category || (x.id === "openai_mt" ? "dedicated_mt" : (x.translationOnly ? (x.acceptsApiKey ? "machine_api" : "machine_free") : "llm"));
+        const tag = x.translationOnly
+          ? (cat === "dedicated_mt"
+            ? p4AI("专用翻译", "專用翻譯", "Dedicated MT", "専用翻訳", "Özel Çeviri", "Dịch chuyên dụng", "전용 번역", "MT dedicado", "Спец. перевод", "MT dedicado", "Dediziertes MT", "MT dédié", "MT khusus", "แปลเฉพาะทาง", "MT dedicato", "Dedykowane MT", "ترجمة مخصصة", "Спец. переклад", "MT ייעודי", "MT khusus")
+            : (x.acceptsApiKey ? t("机器翻译") : t("免费免密钥")))
+          : "";
+        labeled.push({ id: x.id, label: localizeAIAssistProviderNameWeb(x) + (tag ? ` · ${tag}` : ""), group: isTr ? cat : "" });
       }
-      const sig = `${isTr ? "tr" : "as"}|${labeled.map((x) => `${x.id}:${x.label}`).join("|")}`;
+      const sig = `${isTr ? "tr" : "as"}|${labeled.map((x) => `${x.group}:${x.id}:${x.label}`).join("|")}`;
       if (selectEl.dataset.providersSig !== sig) {
         selectEl.dataset.providersSig = sig;
         selectEl.textContent = "";
+        const groupOrder = ["machine_free", "machine_api", "dedicated_mt", "llm"];
+        const groupNodes = new Map();
         for (const item of labeled) {
           const opt = document.createElement("option");
           opt.value = item.id;
           opt.textContent = item.label;
-          selectEl.appendChild(opt);
+          if (item.group) {
+            let grp = groupNodes.get(item.group);
+            if (!grp) {
+              grp = document.createElement("optgroup");
+              grp.label = categoryLabels[item.group] || item.group;
+              groupNodes.set(item.group, grp);
+            }
+            grp.appendChild(opt);
+          } else {
+            selectEl.appendChild(opt);
+          }
+        }
+        for (const catKey of groupOrder) {
+          const grp = groupNodes.get(catKey);
+          if (grp) selectEl.appendChild(grp);
+        }
+        for (const [catKey, grp] of groupNodes.entries()) {
+          if (!groupOrder.includes(catKey)) selectEl.appendChild(grp);
         }
       }
       if (selectEl.value !== draft.mode) {
@@ -393,10 +423,70 @@
     document.getElementById("ai-engine-key-field")?.classList.toggle("hidden", !spec?.acceptsApiKey);
     document.getElementById("ai-engine-url-field")?.classList.toggle("hidden", !spec?.usesBaseUrl);
     document.getElementById("ai-engine-model-field")?.classList.toggle("hidden", !spec?.usesModel);
+    const isOpenAIMT = Boolean(isTr && spec?.id === "openai_mt");
+    const protoField = document.getElementById("ai-engine-protocol-field");
+    if (protoField) {
+      protoField.classList.toggle("hidden", !isOpenAIMT);
+      if (isOpenAIMT) {
+        const protoLabel = document.getElementById("ai-engine-protocol-label");
+        if (protoLabel) {
+          protoLabel.textContent = p4AI("翻译协议", "翻譯協定", "Translation Protocol", "翻訳プロトコル", "Çeviri Protokolü", "Giao thức dịch", "번역 프로토콜", "Protocolo de Tradução", "Протокол перевода", "Protocolo de traducción", "Übersetzungsprotokoll", "Protocole de traduction", "Protokol Terjemahan", "โปรโตคอลการแปล", "Protocollo di traduzione", "Protokół tłumaczenia", "بروتوكول الترجمة", "Протокол перекладу", "פרוטוקול תרגום", "Protokol Terjemahan");
+        }
+        const protoSel = document.getElementById("settings-ai-protocol-select");
+        if (protoSel) {
+          const protoOptions = [
+            { value: "", label: p4AI("自动（按模型智能匹配）", "自動（依模型智慧匹配）", "Auto (match by model)", "自動（モデルに応じて判定）", "Otomatik (modele göre)", "Tự động (theo mô hình)", "자동 (모델별 자동 선택)", "Automático (por modelo)", "Авто (по модели)", "Automático (según modelo)", "Automatisch (je nach Modell)", "Automatique (selon le modèle)", "Otomatis (sesuai model)", "อัตโนมัติ (ตามโมเดล)", "Automatico (per modello)", "Automatycznie (wg modelu)", "تلقائي (حسب النموذج)", "Авто (за моделлю)", "אוטומטי (לפי מודל)", "Automatik (ikut model)") },
+            { value: "minimal_prompt", label: p4AI("极简指令（支持多语种）", "極簡指令（支援多語種）", "Minimal Prompt (multilingual)", "最小限プロンプト（多言語対応）", "Minimal İstem (çok dilli)", "Lệnh tối giản (đa ngôn ngữ)", "최소 프롬프트 (다국어 지원)", "Prompt Mínimo (multilíngue)", "Минимальный промпт (мультиязычный)", "Prompt mínimo (multilingüe)", "Minimal-Prompt (mehrsprachig)", "Prompt minimal (multilingue)", "Prompt Minimal (multibahasa)", "พรอมต์แบบย่อ (รองรับหลายภาษา)", "Prompt minimo (multilingue)", "Minimalny prompt (wielojęzyczny)", "توجيه مختصر (متعدد اللغات)", "Мінімальний промпт (багатомовний)", "הנחיה מינימלית (רב-לשוני)", "Prom Minimum (pelbagai bahasa)") },
+            { value: "direct_mt", label: p4AI("纯裸原文（固定语向代理）", "純裸原文（固定語向代理）", "Direct Bare Text (fixed-direction gateway)", "原文のみ直送り（固定言語ゲートウェイ）", "Doğrudan Ham Metin (sabit yönlü ağ geçidi)", "Văn bản gốc trực tiếp (cổng cố định hướng dịch)", "원문 직접 전송 (고정 언어 게이트웨이)", "Texto Puro Direto (gateway de direção fixa)", "Чистый текст (шлюз с фиксированным направлением)", "Texto puro directo (pasarela de dirección fija)", "Reiner Klartext (Gateway mit fester Sprachrichtung)", "Texte brut direct (passerelle à direction fixe)", "Teks Mentah Langsung (gateway arah tetap)", "ส่งข้อความต้นฉบับตรงๆ (เกตเวย์กำหนดภาษาตายตัว)", "Testo grezzo diretto (gateway a direzione fissa)", "Czysty tekst (bramka stałego kierunku)", "نص خام مباشر (بوابة اتجاه ثابت)", "Чистий текст (шлюз із фіксованим напрямком)", "טקסט גולמי ישיר (שער כיוון קבוע)", "Teks Mentah Terus (get laluan arah tetap)") },
+          ];
+          const pSig = protoOptions.map((o) => `${o.value}:${o.label}`).join("|");
+          if (protoSel.dataset.protoSig !== pSig) {
+            protoSel.dataset.protoSig = pSig;
+            protoSel.textContent = "";
+            for (const o of protoOptions) {
+              const opt = document.createElement("option");
+              opt.value = o.value;
+              opt.textContent = o.label;
+              protoSel.appendChild(opt);
+            }
+          }
+          const curProto = draft.protocol === "minimal_prompt" || draft.protocol === "direct_mt" ? draft.protocol : "";
+          if (protoSel.value !== curProto) protoSel.value = curProto;
+          protoSel.disabled = draft.busy;
+        }
+        const protoHint = document.getElementById("ai-engine-protocol-hint");
+        if (protoHint) {
+          protoHint.textContent = p4AI(
+            "「自动」对 hy-mt2-* 中英互译使用纯裸原文，其他模型与语种使用极简指令；均在本地保护代码块与占位符。",
+            "「自動」對 hy-mt2-* 中英互譯使用純裸原文，其他模型與語種使用極簡指令；均會先在本機保護程式碼區塊與佔位符。",
+            "Auto uses bare text for hy-mt2-* zh/en pairs and a single-line prompt for other models/languages; code and placeholders are always protected locally.",
+            "「自動」は hy-mt2-* の中英翻訳に原文直送り、その他のモデル・言語に最小限プロンプトを使用します（コード・プレースホルダーは常にローカル保護）。",
+            "Otomatik, hy-mt2-* zh/en çiftlerinde ham metin, diğer model ve dillerde tek satırlık istem kullanır; kodlar ve yer tutucular daima yerelde korunur.",
+            "Tự động dùng văn bản gốc cho hy-mt2-* Anh/Trung và lệnh ngắn cho các mô hình/ngôn ngữ khác; mã và trình giữ chỗ luôn được bảo vệ cục bộ.",
+            "자동은 hy-mt2-* 중·영 번역에 원문 전송을, 다른 모델·언어에는 최소 프롬프트를 사용하며 코드와 자리표시자는 항상 로컬에서 보호됩니다.",
+            "Automático usa texto puro para hy-mt2-* zh/en e prompt mínimo nos demais modelos e idiomas; código e marcadores são sempre protegidos localmente.",
+            "«Авто» отправляет чистый текст для hy-mt2-* (zh/en) и короткий промпт для остальных моделей и языков; код и плейсхолдеры всегда защищены локально.",
+            "Automático usa texto puro para hy-mt2-* zh/en y prompt mínimo para otros modelos e idiomas; el código y los marcadores siempre se protegen localmente.",
+            "Automatisch nutzt Klartext für hy-mt2-* (zh/en) und einen Minimal-Prompt für andere Modelle/Sprachen; Code und Platzhalter werden stets lokal geschützt.",
+            "Automatique utilise le texte brut pour hy-mt2-* (zh/en) et un prompt minimal pour les autres modèles et langues ; code et espaces réservés sont toujours protégés localement.",
+            "Otomatis memakai teks mentah untuk hy-mt2-* zh/en dan prompt minimal untuk model/bahasa lain; kode dan placeholder selalu dilindungi secara lokal.",
+            "อัตโนมัติจะส่งข้อความตรงสำหรับ hy-mt2-* จีน/อังกฤษ และใช้พรอมต์สั้นสำหรับโมเดล/ภาษาอื่น โดยปกป้องโค้ดและตัวแทนข้อความในเครื่องเสมอ",
+            "Automatico usa testo grezzo per hy-mt2-* zh/en e prompt minimo per altri modelli e lingue; codice e segnaposto sono sempre protetti localmente.",
+            "Tryb auto wysyła czysty tekst dla hy-mt2-* (zh/en) i minimalny prompt dla innych modeli i języków; kod i znaczniki są zawsze chronione lokalnie.",
+            "الوضع التلقائي يرسل نصاً خاماً لـ hy-mt2-* (الصينية/الإنجليزية) وتوجيهاً مختصراً للبقية، مع حماية الشيفرة والعناصر النائبة محلياً دائماً.",
+            "«Авто» надсилає чистий текст для hy-mt2-* (zh/en) і короткий промпт для решти моделей та мов; код і заповнювачі завжди захищені локально.",
+            "מצב אוטומטי שולח טקסט גולמי ל-hy-mt2-* (סינית/אנגלית) והנחיה מינימלית לשאר המודלים והשפות; קוד וממלאי מקום תמיד מוגנים מקומית.",
+            "Automatik menggunakan teks mentah untuk hy-mt2-* zh/en dan prom minimum untuk model/bahasa lain; kod dan pemegang tempat sentiasa dilindungi setempat."
+          );
+        }
+      }
+    }
     const keyLabel = document.getElementById("ai-engine-key-label");
     const urlLabel = document.getElementById("ai-engine-url-label");
+    const modelLabel = document.getElementById("ai-engine-model-label");
     if (keyLabel) keyLabel.textContent = spec?.translationOnly ? `API Key · ${spec.requiresApiKey ? t("必填") : t("选填")}` : "API Key";
-    if (urlLabel) urlLabel.textContent = spec?.id === "deeplx" ? `Base URL · ${t("必填")}` : "Base URL";
+    if (urlLabel) urlLabel.textContent = spec?.translationOnly && spec?.usesBaseUrl && !spec?.defaultBaseUrl ? `Base URL · ${t("必填")}` : "Base URL";
+    if (modelLabel) modelLabel.textContent = isOpenAIMT ? `Model ID · ${t("必填")}` : t("轻量模型 ID");
 
     // Endpoint presets
     const presetsWrap = document.getElementById("ai-engine-presets-wrap");
@@ -417,6 +507,9 @@
           draft.baseUrl = (slotSaved && slotSaved.baseUrl) ? slotSaved.baseUrl : (preset.baseUrl || "");
           const restoredModel = (slotSaved && slotSaved.model) ? slotSaved.model : (preset.defaultModel || "");
           if (restoredModel) draft.model = restoredModel;
+          if (draft.mode === "openai_mt" && slotSaved && typeof slotSaved.protocol === "string") {
+            draft.protocol = slotSaved.protocol;
+          }
           draft.apiKey = "";
           invalidateRemoteModelsWeb();
           const urlInput = document.getElementById("settings-ai-base-url");
@@ -606,11 +699,12 @@
     if (!spec && !(draft.target === "translate" && draft.mode === "inherit")) return;
     if (spec?.translationOnly) {
       const missingUrl = spec.usesBaseUrl && !spec.defaultBaseUrl && !patchObj.translateCustomBaseUrl;
+      const missingModel = spec.usesModel && !spec.defaultModel && !patchObj.translateCustomModel;
       const missingKey = spec.requiresApiKey && patchObj.translateCustomApiKey === undefined &&
         !getSavedMaskedKeyForSlotWeb(draft.mode, draft.baseUrl, draft.target, false);
-      if (missingUrl || missingKey) {
+      if (missingUrl || missingModel || missingKey) {
         draft.feedbackOk = false;
-        draft.feedbackMsg = `${spec.name} · ${missingUrl ? "Base URL" : "API Key"} · ${t("必填")}`;
+        draft.feedbackMsg = `${spec.name} · ${missingUrl ? "Base URL" : (missingModel ? "Model ID" : "API Key")} · ${t("必填")}`;
         renderAIAssistEngineSubpage();
         return;
       }
@@ -657,10 +751,12 @@
           draft.mode = String(aiAssistState.prefs.translateEngineMode || "").trim().toLowerCase() || "inherit";
           draft.baseUrl = aiAssistState.prefs.translateCustomBaseUrl || "";
           draft.model = aiAssistState.prefs.translateCustomModel || "";
+          draft.protocol = String(aiAssistState.prefs.translationProtocol || "").trim();
         } else {
           draft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "openai";
           draft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
           draft.model = aiAssistState.prefs.customModel || "";
+          draft.protocol = "";
         }
       }
       renderAIAssistEngineSubpage();
@@ -673,10 +769,12 @@
         draft.mode = String(aiAssistState.prefs.translateEngineMode || "").trim().toLowerCase() || "inherit";
         draft.baseUrl = aiAssistState.prefs.translateCustomBaseUrl || "";
         draft.model = aiAssistState.prefs.translateCustomModel || "";
+        draft.protocol = String(aiAssistState.prefs.translationProtocol || "").trim();
       } else {
         draft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "openai";
         draft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
         draft.model = aiAssistState.prefs.customModel || "";
+        draft.protocol = "";
       }
       const keyInput = document.getElementById("settings-ai-api-key");
       if (keyInput) keyInput.value = "";
@@ -1204,10 +1302,12 @@
         aiAssistState.engineDraft.mode = String(aiAssistState.prefs.translateEngineMode || "").trim().toLowerCase() || "inherit";
         aiAssistState.engineDraft.baseUrl = aiAssistState.prefs.translateCustomBaseUrl || "";
         aiAssistState.engineDraft.model = aiAssistState.prefs.translateCustomModel || "";
+        aiAssistState.engineDraft.protocol = String(aiAssistState.prefs.translationProtocol || "").trim();
       } else {
         aiAssistState.engineDraft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "openai";
         aiAssistState.engineDraft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
         aiAssistState.engineDraft.model = aiAssistState.prefs.customModel || "";
+        aiAssistState.engineDraft.protocol = "";
       }
       aiAssistState.remoteModelsError = "";
       renderAIAssistEngineSubpage();

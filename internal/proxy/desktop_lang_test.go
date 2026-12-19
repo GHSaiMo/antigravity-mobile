@@ -649,7 +649,7 @@ func TestDesktopAIAssistScriptContracts(t *testing.T) {
 		`["he", "עברית (he)"]`,
 		`["ms", "Bahasa Melayu (ms)"]`,
 		"mgy-ai-builtin-notice",
-		`"X-MGY-AI-Assist-Capabilities": "translation-providers-v1"`,
+		`"X-MGY-AI-Assist-Capabilities": "translation-providers-v1,translation-providers-v2"`,
 		`testTarget: "translate"`,
 		`spec.translationOnly !== true`,
 		`spec.usesBaseUrl`,

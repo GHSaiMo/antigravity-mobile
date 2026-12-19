@@ -162,7 +162,7 @@ func (req machineRequest) send(ctx context.Context, endpoint string, payload any
 	switch req.mode {
 	case engineDeepL:
 		request.Header.Set("Authorization", "DeepL-Auth-Key "+req.key)
-	case engineDeepLX:
+	case engineDeepLX, engineOpenAIMT:
 		if req.key != "" {
 			request.Header.Set("Authorization", "Bearer "+req.key)
 		}
@@ -182,6 +182,9 @@ func (req machineRequest) send(ctx context.Context, endpoint string, payload any
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if req.mode == engineOpenAIMT {
+			return fmt.Errorf("%s", redactCustomAIAssistError(err, req.key))
+		}
 		return errors.New("translation request failed")
 	}
 	defer resp.Body.Close()
@@ -190,6 +193,10 @@ func (req machineRequest) send(ctx context.Context, endpoint string, payload any
 		state.coolDown(now.Add(machineRetryDelay(resp.Header.Get("Retry-After"), now)))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if req.mode == engineOpenAIMT {
+			errRaw, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+			return fmt.Errorf("OpenAI API HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(errRaw, req.key))
+		}
 		return machineStatus(resp.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
@@ -359,6 +366,8 @@ func (req machineRequest) batch(ctx context.Context, texts []string) ([]string, 
 		return response.TranslatedText, nil
 	case engineDeepLX:
 		return req.deepLX(ctx, texts)
+	case engineOpenAIMT:
+		return req.openAIMTBatch(ctx, texts)
 	}
 	return out, nil
 }
@@ -447,6 +456,103 @@ func (req machineRequest) deepLXBatch(ctx context.Context, texts []string) ([]st
 	return out, firstErr
 }
 
+func buildOpenAIMTUserContent(text, targetLang, targetLangName, protocol string) string {
+	if protocol == translationProtocolDirectMT {
+		return text
+	}
+	langSpec := strings.TrimSpace(targetLangName)
+	if langSpec == "" {
+		langSpec = targetLang
+	} else if targetLang != "" && !strings.EqualFold(langSpec, targetLang) {
+		langSpec = fmt.Sprintf("%s (%s)", langSpec, targetLang)
+	}
+	if strings.Contains(text, "{") && machinePlainID.MatchString(text) {
+		return fmt.Sprintf("Translate the following text into %s. Keep placeholder tokens like {0} verbatim. Output ONLY the translation:\n\n%s", langSpec, text)
+	}
+	return fmt.Sprintf("Translate the following text into %s. Output ONLY the translation:\n\n%s", langSpec, text)
+}
+
+func (req machineRequest) openAIMTBatch(ctx context.Context, texts []string) ([]string, error) {
+	endpoint := resolveOpenAIChatCompletionsURL(req.base)
+	proto := req.effectiveOpenAIMTProtocol(req.target)
+	_, langName := normalizeTitleTargetLang(req.target, req.langName)
+	isReasoning := isOpenAIReasoningFamily(req.model)
+	fbKey := thinkingFallbackCacheKey(engineOpenAIMT, req.base, req.model)
+
+	out := make([]string, len(texts))
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var group sync.WaitGroup
+	var next atomic.Int32
+	var firstErr error
+	var once sync.Once
+	for range min(3, len(texts)) {
+		group.Go(func() {
+			for ctx.Err() == nil {
+				idx := int(next.Add(1)) - 1
+				if idx >= len(texts) {
+					return
+				}
+				src := texts[idx]
+				userContent := buildOpenAIMTUserContent(src, req.target, langName, proto)
+				maxTokens := desiredAIAssistMaxTokens(src, isReasoning)
+
+				var parsed struct {
+					Choices []struct {
+						Message struct {
+							Content json.RawMessage `json:"content"`
+						} `json:"message"`
+					} `json:"choices"`
+				}
+				var callErr error
+				for attempt := 0; attempt < 2; attempt++ {
+					fbLevel := getThinkingFallbackLevel(fbKey)
+					payload := map[string]any{
+						"model": req.model,
+						"messages": []map[string]string{
+							{"role": "user", "content": userContent},
+						},
+					}
+					if isReasoning {
+						payload["max_completion_tokens"] = maxTokens
+					} else {
+						payload["temperature"] = 0.2
+						payload["max_tokens"] = maxTokens
+					}
+					attachedThinking := applyOpenAIThinkingDisable(payload, req.base, req.model, fbLevel)
+					parsed.Choices = nil
+					callErr = req.send(ctx, endpoint, payload, &parsed)
+					if callErr != nil && attachedThinking && attempt == 0 &&
+						(strings.Contains(callErr.Error(), "HTTP 400:") || strings.Contains(callErr.Error(), "HTTP 422:")) {
+						nextLevel := 2
+						if isOpenAIMinimalEffortModel(req.model) && fbLevel == 0 {
+							nextLevel = 1
+						}
+						if nextLevel > getThinkingFallbackLevel(fbKey) {
+							customThinkingParamFallback.Store(fbKey, nextLevel)
+						}
+						continue
+					}
+					break
+				}
+				if callErr != nil {
+					once.Do(func() { firstErr = callErr; cancel() })
+					return
+				}
+				if len(parsed.Choices) == 0 {
+					continue
+				}
+				reply := stripOuterMarkdownFence(extractOpenAIMessageText(parsed.Choices[0].Message.Content))
+				reply = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(reply)
+				out[idx] = strings.TrimSpace(reply)
+			}
+		})
+	}
+	group.Wait()
+	return out, firstErr
+}
+
 func (p *Proxy) translateMachine(ctx context.Context, snap translationSnapshot, lang string, texts []string) ([]string, error) {
 	out := make([]string, len(texts))
 	target, err := machineLanguage(snap.mode, lang)
@@ -459,6 +565,12 @@ func (p *Proxy) translateMachine(ctx context.Context, snap translationSnapshot, 
 	}
 	if snap.mode == engineDeepL && snap.key == "" {
 		return out, errors.New("DeepL requires an API key")
+	}
+	if snap.mode == engineOpenAIMT && snap.base == "" {
+		return out, errors.New("OpenAI-Compatible MT requires a Base URL")
+	}
+	if snap.mode == engineOpenAIMT && strings.TrimSpace(snap.model) == "" {
+		return out, errors.New("OpenAI-Compatible MT requires a Model ID")
 	}
 	if err := p.validateAIAssistBaseURL(snap.base, "", "en"); err != nil {
 		return out, err
@@ -475,6 +587,8 @@ func (p *Proxy) translateMachine(ctx context.Context, snap translationSnapshot, 
 	maxUnits := 10000
 	if snap.mode == engineDeepLX {
 		maxUnits = 1500
+	} else if snap.mode == engineOpenAIMT {
+		maxUnits = 4000
 	}
 	type machineLinePlan struct {
 		line   machineLine

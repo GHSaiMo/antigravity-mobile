@@ -251,6 +251,13 @@ func (s *translationLogStore) clear() error {
 }
 
 func inferProviderLabel(mode, baseURL string) string {
+	if isOpenAIMTMode(mode) {
+		u, err := url.Parse(strings.TrimSpace(baseURL))
+		if err == nil && u.Host != "" {
+			return u.Host
+		}
+		return "OpenAI-MT"
+	}
 	if name := machineNames[mode]; name != "" {
 		return name
 	}
@@ -281,7 +288,7 @@ func (snap translationSnapshot) logMeta(usedModel AIAssistModelInfo) (engineMode
 		model = strings.TrimSpace(usedModel.Name)
 	} else if strings.TrimSpace(usedModel.ID) != "" {
 		model = strings.TrimSpace(usedModel.ID)
-	} else if engineMode != AIAssistEngineBuiltin && !isMachineMode(engineMode) {
+	} else if engineMode != AIAssistEngineBuiltin && (!isMachineMode(engineMode) || machineUsesModel(engineMode)) {
 		model = strings.TrimSpace(snap.model)
 	}
 	return engineMode, provider, model

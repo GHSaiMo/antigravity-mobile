@@ -49,6 +49,7 @@ data class AIAssistPrefsPayload(
     val translateEngineMode: String = "",
     val translateCustomBaseUrl: String = "",
     val translateCustomModel: String = "",
+    val translationProtocol: String = "",
     val nextPromptEngineMode: String = "",
     val nextPromptCustomBaseUrl: String = "",
     val nextPromptCustomModel: String = "",
@@ -99,6 +100,7 @@ data class AIAssistProviderSpec(
     val endpointPresets: List<AIAssistEndpointPreset> = emptyList(),
     val supportsModelFetch: Boolean = false,
     val requiresApiKey: Boolean = true,
+    val category: String = "",
     val translationOnly: Boolean? = null,
     val usesModel: Boolean? = null,
     val usesBaseUrl: Boolean? = null,
@@ -114,8 +116,20 @@ data class AIAssistProviderSpec(
     val isFreeMachine: Boolean
         get() = normalizedId == "bing_translate" || normalizedId == "google_translate"
 
+    val effectiveCategory: String
+        get() {
+            val c = category.trim().lowercase(Locale.ROOT)
+            if (c.isNotEmpty()) return c
+            return when (normalizedId) {
+                "bing_translate", "google_translate" -> "machine_free"
+                "deepl", "deeplx", "libretranslate" -> "machine_api"
+                "openai_mt" -> "dedicated_mt"
+                else -> if (isTranslationOnly) "machine_api" else "llm"
+            }
+        }
+
     val effectiveUsesModel: Boolean
-        get() = usesModel ?: (normalizedId != "builtin" && normalizedId != "inherit" && !isTranslationOnly)
+        get() = usesModel ?: (normalizedId != "builtin" && normalizedId != "inherit" && (!isTranslationOnly || normalizedId == "openai_mt"))
 
     val effectiveUsesBaseUrl: Boolean
         get() = usesBaseUrl ?: (normalizedId != "builtin" && normalizedId != "inherit" && !isFreeMachine)
@@ -143,10 +157,11 @@ data class AIAssistModelsResponse(
 @Serializable
 data class AIAssistEngineProfile(
     val baseUrl: String = "",
-    val model: String = ""
+    val model: String = "",
+    val protocol: String = ""
 ) {
     val hasAnyValue: Boolean
-        get() = baseUrl.isNotBlank() || model.isNotBlank()
+        get() = baseUrl.isNotBlank() || model.isNotBlank() || protocol.isNotBlank()
 }
 
 @Serializable
@@ -867,7 +882,8 @@ object AIAssistCache {
         "google_translate",
         "deepl",
         "deeplx",
-        "libretranslate"
+        "libretranslate",
+        "openai_mt"
     )
 
     @JvmOverloads
@@ -885,19 +901,25 @@ object AIAssistCache {
         if (rawMode.isEmpty()) return null
         val spec = status.providers.firstOrNull { it.id.trim().lowercase(Locale.ROOT) == rawMode }
         if (spec != null && spec.isTranslationOnly) {
-            return spec.name.trim().ifEmpty { status.effectiveTranslateModelName.ifBlank { spec.id } }
+            val baseName = localizedProviderName(spec).ifBlank { status.effectiveTranslateModelName.ifBlank { spec.id } }
+            val mdl = status.prefs.translateCustomModel.trim()
+            return if (spec.effectiveUsesModel && mdl.isNotEmpty()) "$baseName · $mdl" else baseName
         }
         if (rawMode in MACHINE_PROVIDER_IDS) {
-            return status.effectiveTranslateModelName.ifBlank {
-                when (rawMode) {
-                    "bing_translate" -> "Bing Translate"
-                    "google_translate" -> "Google Translate"
-                    "deepl" -> "DeepL"
-                    "deeplx" -> "DeepLX"
-                    "libretranslate" -> "LibreTranslate"
-                    else -> rawMode
-                }
+            val fallbackName = when (rawMode) {
+                "bing_translate" -> "Bing Translate"
+                "google_translate" -> "Google Translate"
+                "deepl" -> "DeepL"
+                "deeplx" -> "DeepLX"
+                "libretranslate" -> "LibreTranslate"
+                "openai_mt" -> localizedProviderName(AIAssistProviderSpec(id = "openai_mt"))
+                else -> rawMode
             }
+            if (rawMode == "openai_mt") {
+                val mdl = status.prefs.translateCustomModel.trim()
+                if (mdl.isNotEmpty()) return "$fallbackName · $mdl"
+            }
+            return status.effectiveTranslateModelName.ifBlank { fallbackName }
         }
         return null
     }
@@ -954,6 +976,28 @@ object AIAssistCache {
                 L10n.AppLang.ZH -> "OpenAI 兼容接口"
             }
             "anthropic" -> "Anthropic Claude API"
+            "openai_mt" -> when (L10n.currentLang) {
+                L10n.AppLang.EN -> "OpenAI-Compatible MT"
+                L10n.AppLang.JA -> "OpenAI 互換翻訳モデル"
+                L10n.AppLang.TR -> "OpenAI Uyumlu Çeviri Modeli"
+                L10n.AppLang.VI -> "Mô hình dịch tương thích OpenAI"
+                L10n.AppLang.KO -> "OpenAI 호환 번역 모델"
+                L10n.AppLang.PT_BR -> "Modelo de Tradução OpenAI"
+                L10n.AppLang.RU -> "OpenAI-совместимый переводчик"
+                L10n.AppLang.ES -> "Modelo de traducción OpenAI"
+                L10n.AppLang.DE -> "OpenAI-kompatibles Übersetzungsmodell"
+                L10n.AppLang.FR -> "Modèle de traduction OpenAI"
+                L10n.AppLang.ID -> "Model Terjemahan OpenAI"
+                L10n.AppLang.TH -> "โมเดลแปลภาษาที่รองรับ OpenAI"
+                L10n.AppLang.IT -> "Modello di traduzione OpenAI"
+                L10n.AppLang.PL -> "Model tłumaczenia OpenAI"
+                L10n.AppLang.AR -> "نموذج ترجمة متوافق مع OpenAI"
+                L10n.AppLang.UK -> "OpenAI-сумісний перекладач"
+                L10n.AppLang.HE -> "מודל תרגום תואם OpenAI"
+                L10n.AppLang.MS -> "Model Terjemahan Serasi OpenAI"
+                L10n.AppLang.ZH_HANT -> "OpenAI 相容翻譯模型"
+                L10n.AppLang.ZH -> "OpenAI 兼容翻译模型"
+            }
             else -> spec.name.ifBlank { spec.id }
         }
     }
@@ -1112,8 +1156,9 @@ object AIAssistCache {
             if (activeTrMode == m) {
                 val u = status.prefs.translateCustomBaseUrl.trim()
                 val mod = status.prefs.translateCustomModel.trim()
-                if (u.isNotEmpty() || mod.isNotEmpty()) {
-                    return AIAssistEngineProfile(baseUrl = u, model = mod)
+                val proto = if (m == "openai_mt") status.prefs.translationProtocol.trim().lowercase(Locale.ROOT) else ""
+                if (u.isNotEmpty() || mod.isNotEmpty() || proto.isNotEmpty()) {
+                    return AIAssistEngineProfile(baseUrl = u, model = mod, protocol = proto)
                 }
             }
             status.translateProviderProfiles[m]?.takeIf { it.hasAnyValue }?.let { return it }

@@ -236,7 +236,10 @@
   function activeMachineName() {
     if (!state.translateAvailable) return "";
     const spec = state.providers.find((provider) => provider.id === state.prefs.translateEngineMode);
-    return spec?.translationOnly ? spec.name || state.translateModelName || spec.id : "";
+    if (!spec?.translationOnly) return "";
+    const baseName = spec.name || state.translateModelName || spec.id;
+    const mdl = String(state.prefs.translateCustomModel || "").trim();
+    return spec.usesModel && mdl ? `${baseName} · ${mdl}` : baseName;
   }
 
   function footerEngines() {

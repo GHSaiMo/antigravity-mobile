@@ -491,10 +491,13 @@
     if (id === "anthropic") {
       return "Anthropic Claude API";
     }
+    if (id === "openai_mt") {
+      return p4AI("OpenAI 兼容翻译模型", "OpenAI 相容翻譯模型", "OpenAI-Compatible MT", "OpenAI 互換翻訳モデル", "OpenAI Uyumlu Çeviri Modeli", "Mô hình dịch tương thích OpenAI", "OpenAI 호환 번역 모델", "Modelo de Tradução OpenAI", "OpenAI-совместимый переводчик", "Modelo de traducción OpenAI", "OpenAI-kompatibles Übersetzungsmodell", "Modèle de traduction OpenAI", "Model Terjemahan OpenAI", "โมเดลแปลภาษาที่รองรับ OpenAI", "Modello di traduzione OpenAI", "Model tłumaczenia OpenAI", "نموذج ترجمة متوافق مع OpenAI", "OpenAI-сумісний перекладач", "מודל תרגום תואם OpenAI", "Model Terjemahan Serasi OpenAI");
+    }
     return spec?.name || id;
   }
 
-  const aiAssistHeaders = { "X-MGY-AI-Assist-Capabilities": "translation-providers-v1" };
+  const aiAssistHeaders = { "X-MGY-AI-Assist-Capabilities": "translation-providers-v1,translation-providers-v2" };
 
   function getAIAssistProvidersWeb(target = "assist") {
     return allAIAssistProvidersWeb().filter((spec) => target === "translate" || !spec.translationOnly);
@@ -507,7 +510,10 @@
   function activeMachineNameWeb() {
     if (!aiAssistState.translateAvailable) return "";
     const spec = aiAssistState.providers.find((item) => item.id === aiAssistState.prefs.translateEngineMode);
-    return spec?.translationOnly ? spec.name || aiAssistState.translateModelName || spec.id : "";
+    if (!spec?.translationOnly) return "";
+    const baseName = localizeAIAssistProviderNameWeb(spec) || aiAssistState.translateModelName || spec.id;
+    const mdl = String(aiAssistState.prefs.translateCustomModel || "").trim();
+    return spec.usesModel && mdl ? `${baseName} · ${mdl}` : baseName;
   }
 
   function allAIAssistProvidersWeb() {
@@ -564,12 +570,21 @@
 
   function normalizeProviderWeb(spec) {
     const custom = spec.id !== "builtin";
+    const id = String(spec.id || "").trim().toLowerCase();
+    const translationOnly = spec.translationOnly === true;
+    const acceptsApiKey = spec.acceptsApiKey ?? custom;
+    const category = spec.category || (
+      id === "openai_mt"
+        ? "dedicated_mt"
+        : (translationOnly ? (acceptsApiKey ? "machine_api" : "machine_free") : "llm")
+    );
     return {
       ...spec,
-      translationOnly: spec.translationOnly === true,
+      category,
+      translationOnly,
       usesModel: spec.usesModel ?? custom,
       usesBaseUrl: spec.usesBaseUrl ?? custom,
-      acceptsApiKey: spec.acceptsApiKey ?? custom,
+      acceptsApiKey,
     };
   }
 
@@ -651,22 +666,23 @@
       if (m === savedTrMode) {
         const u = String(aiAssistState.prefs.translateCustomBaseUrl || "").trim();
         const mod = String(aiAssistState.prefs.translateCustomModel || "").trim();
-        if (u || mod) return { baseUrl: u, model: mod };
+        const proto = m === "openai_mt" ? String(aiAssistState.prefs.translationProtocol || "").trim() : "";
+        if (u || mod || proto) return { baseUrl: u, model: mod, protocol: proto };
       }
       const trProf = aiAssistState.translateProviderProfiles && aiAssistState.translateProviderProfiles[m];
-      if (trProf && (String(trProf.baseUrl || "").trim() || String(trProf.model || "").trim())) {
-        return { baseUrl: String(trProf.baseUrl || "").trim(), model: String(trProf.model || "").trim() };
+      if (trProf && (String(trProf.baseUrl || "").trim() || String(trProf.model || "").trim() || String(trProf.protocol || "").trim())) {
+        return { baseUrl: String(trProf.baseUrl || "").trim(), model: String(trProf.model || "").trim(), protocol: String(trProf.protocol || "").trim() };
       }
     }
     const savedMode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "openai";
     if (m === savedMode) {
       const u = String(aiAssistState.prefs.customBaseUrl || "").trim();
       const mod = String(aiAssistState.prefs.customModel || "").trim();
-      if (u || mod) return { baseUrl: u, model: mod };
+      if (u || mod) return { baseUrl: u, model: mod, protocol: "" };
     }
     const prof = aiAssistState.providerProfiles && aiAssistState.providerProfiles[m];
     if (prof && (String(prof.baseUrl || "").trim() || String(prof.model || "").trim())) {
-      return { baseUrl: String(prof.baseUrl || "").trim(), model: String(prof.model || "").trim() };
+      return { baseUrl: String(prof.baseUrl || "").trim(), model: String(prof.model || "").trim(), protocol: "" };
     }
     return null;
   }
@@ -681,8 +697,8 @@
       return channelProf;
     }
     const prof = aiAssistState.slotProfiles && aiAssistState.slotProfiles[slot];
-    if (prof && (String(prof.baseUrl || "").trim() || String(prof.model || "").trim())) {
-      return { baseUrl: String(prof.baseUrl || "").trim(), model: String(prof.model || "").trim() };
+    if (prof && (String(prof.baseUrl || "").trim() || String(prof.model || "").trim() || String(prof.protocol || "").trim())) {
+      return { baseUrl: String(prof.baseUrl || "").trim(), model: String(prof.model || "").trim(), protocol: String(prof.protocol || "").trim() };
     }
     return null;
   }
@@ -912,10 +928,12 @@
         aiAssistState.engineDraft.mode = String(aiAssistState.prefs.translateEngineMode || "").trim().toLowerCase() || "inherit";
         aiAssistState.engineDraft.baseUrl = aiAssistState.prefs.translateCustomBaseUrl || "";
         aiAssistState.engineDraft.model = aiAssistState.prefs.translateCustomModel || "";
+        aiAssistState.engineDraft.protocol = String(aiAssistState.prefs.translationProtocol || "").trim();
       } else {
         aiAssistState.engineDraft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "openai";
         aiAssistState.engineDraft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
         aiAssistState.engineDraft.model = aiAssistState.prefs.customModel || "";
+        aiAssistState.engineDraft.protocol = "";
       }
     }
     if (aiAssistState.dictationDraft && !aiAssistState.dictationDraft.dirty && !aiAssistState.dictationDraft.busy) {

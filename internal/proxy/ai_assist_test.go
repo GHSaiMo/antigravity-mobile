@@ -3932,6 +3932,9 @@ func TestTranslationLeakedPromptAndDirectMT(t *testing.T) {
 		"You are a precise UI translator. Keep placeholder token intact.",
 		"让我们先检查 @ @ XBT0@@ 中的网关缓存驱逐逻辑。",
 		"检查[[[MGY_0]]文件并继续执行。",
+		"检查 [MGY_0]] 文件并继续执行。",
+		"检查 [[MGY 0]] 文件并继续执行。",
+		"检查 [[MG_0]] 文件并继续执行。",
 	}
 	for _, bad := range badOutputs {
 		if isTranslationAcceptable(src, bad, "zh-Hans") {
@@ -3942,10 +3945,27 @@ func TestTranslationLeakedPromptAndDirectMT(t *testing.T) {
 		}
 	}
 
-	// Valid translation with intact [[MGY_0]] placeholders MUST still pass.
+	// Corrupted bracket wrapping even when source legitimately contains [[MGY_0]] MUST be rejected.
 	origPH := "Check the [[MGY_0]] file and run [[MGY_1]]."
+	if isStepDetailTranslationAcceptable(origPH, "检查 [[[MGY_0]] 文件并运行 [[MGY_1]]。", "zh-Hans") {
+		t.Fatal("expected extra-bracket corrupted [[[MGY_0]] to be rejected even when source has [[MGY_0]]")
+	}
 	if !isStepDetailTranslationAcceptable(origPH, "检查 [[MGY_0]] 文件并运行 [[MGY_1]]。", "zh-Hans") {
 		t.Fatal("expected intact [[MGY_*]] translation to pass")
+	}
+
+	// Ordinary technical prose about prompts/identifiers/placeholders MUST NOT be false-positived.
+	legitCases := [][2]string{
+		{"Update the prompt so it outputs only the translation without extra explanation.", "更新提示词以只输出译文，无需额外解释。"},
+		{"Ensure the formatter preserves code identifiers and placeholder tokens.", "确保格式化器保留代码标识符和占位符令牌。"},
+	}
+	for _, tc := range legitCases {
+		if !isTranslationAcceptable(tc[0], tc[1], "zh-Hans") {
+			t.Errorf("expected normal technical translation to pass isTranslationAcceptable: %q -> %q", tc[0], tc[1])
+		}
+		if !isStepDetailTranslationAcceptable(tc[0], tc[1], "zh-Hans") {
+			t.Errorf("expected normal technical translation to pass isStepDetailTranslationAcceptable: %q -> %q", tc[0], tc[1])
+		}
 	}
 
 	// 2. hy-mt2-dev MUST send bare source text (no JSON/Rules prompt wrapper).

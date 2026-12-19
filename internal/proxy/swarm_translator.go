@@ -647,81 +647,54 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 		var lastCallErr error
 		usedFallback := false
 		rateLimited := false
-		useDirectMT := !snap.IsMachine() && p.prefersDirectMTTranslation(targetLang)
+		useMachine := snap.UsesMachineRoute(targetLang)
 
-		if useDirectMT {
-			for i, item := range toTranslate {
-				if !snap.current(p) {
-					return
-				}
-				ctx, cancel := context.WithTimeout(context.Background(), liveTextSingleTimeout)
-				rawResp, mdlSpec, err := p.CallTranslationModelResponse(ctx, redactSensitiveForAI(item), nil)
+		for start := 0; start < len(toTranslate); start += swarmTranslateChunkSize {
+			if !snap.current(p) {
+				return
+			}
+			end := start + swarmTranslateChunkSize
+			if end > len(toTranslate) {
+				end = len(toTranslate)
+			}
+			chunkItems := toTranslate[start:end]
+			chunkIdx := make([]int, len(chunkItems))
+			for j := range chunkItems {
+				chunkIdx[j] = start + j
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), swarmTranslateBatchTimeout)
+			if useMachine {
+				rows, err := p.translateMachine(ctx, snap.machineRouteSnapshot(targetLang), targetLang, chunkItems)
 				cancel()
-				llmCalls++
-				totalUsage.Add(mdlSpec.Usage)
-				if mdlSpec.ID != "" {
-					usedModel = mdlSpec
+				for idx, row := range rows {
+					row = finalizeMachineOutput(row, swarmTextMaxOutputRunes, !strings.Contains(chunkItems[idx], "\n"))
+					if isTranslationAcceptable(chunkItems[idx], row, targetLang) {
+						accepted[start+idx] = row
+					}
 				}
 				if err != nil {
 					lastCallErr = err
-					if errors.Is(err, ErrAIAssistRateLimited) {
-						rateLimited = true
-						break
-					}
-					continue
+					break
 				}
-				if cleaned := cleanLiveTranslatedOutput(rawResp, swarmTextMaxOutputRunes); isTranslationAcceptable(item, cleaned, targetLang) {
-					accepted[i] = cleaned
-				}
+				continue
 			}
-		} else {
-			for start := 0; start < len(toTranslate); start += swarmTranslateChunkSize {
-				if !snap.current(p) {
-					return
-				}
-				end := start + swarmTranslateChunkSize
-				if end > len(toTranslate) {
-					end = len(toTranslate)
-				}
-				chunkItems := toTranslate[start:end]
-				chunkIdx := make([]int, len(chunkItems))
-				for j := range chunkItems {
-					chunkIdx[j] = start + j
-				}
-				ctx, cancel := context.WithTimeout(context.Background(), swarmTranslateBatchTimeout)
-				if snap.IsMachine() {
-					rows, err := p.translateMachine(ctx, snap, targetLang, chunkItems)
-					cancel()
-					for idx, row := range rows {
-						row = finalizeMachineOutput(row, swarmTextMaxOutputRunes, !strings.Contains(chunkItems[idx], "\n"))
-						if isTranslationAcceptable(chunkItems[idx], row, targetLang) {
-							accepted[start+idx] = row
-						}
-					}
-					if err != nil {
-						lastCallErr = err
-						break
-					}
-					continue
-				}
-				prompt := buildSwarmBatchTranslatePrompt(chunkItems, targetLang, targetLangName)
-				rawResp, mdlSpec, err := p.CallTranslationModelResponse(ctx, prompt, nil)
-				cancel()
-				llmCalls++
-				totalUsage.Add(mdlSpec.Usage)
-				if mdlSpec.ID != "" {
-					usedModel = mdlSpec
-				}
-				if err != nil {
-					lastCallErr = err
-					if errors.Is(err, ErrAIAssistRateLimited) {
-						rateLimited = true
-						break
-					}
-					continue
-				}
-				extractBatch(rawResp, chunkIdx)
+			prompt := buildSwarmBatchTranslatePrompt(chunkItems, targetLang, targetLangName)
+			rawResp, mdlSpec, err := p.CallTranslationModelResponse(ctx, prompt, nil)
+			cancel()
+			llmCalls++
+			totalUsage.Add(mdlSpec.Usage)
+			if mdlSpec.ID != "" {
+				usedModel = mdlSpec
 			}
+			if err != nil {
+				lastCallErr = err
+				if errors.Is(err, ErrAIAssistRateLimited) {
+					rateLimited = true
+					break
+				}
+				continue
+			}
+			extractBatch(rawResp, chunkIdx)
 		}
 
 		var missingIdx []int
@@ -730,7 +703,7 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 				missingIdx = append(missingIdx, i)
 			}
 		}
-		if !snap.IsMachine() && !useDirectMT && snap.current(p) && !rateLimited && len(missingIdx) > 0 && len(missingIdx) <= swarmTranslateChunkSize {
+		if !useMachine && snap.current(p) && !rateLimited && len(missingIdx) > 0 && len(missingIdx) <= swarmTranslateChunkSize {
 			fbCtx, fbCancel := context.WithTimeout(context.Background(), swarmTranslateBatchTimeout)
 			if fbModel := p.ResolveTranslationFallbackModel(fbCtx, usedModel.Enum); fbModel != nil {
 				subItems := make([]string, len(missingIdx))

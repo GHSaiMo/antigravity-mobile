@@ -76,7 +76,7 @@ public final class AIAssistManager {
     static let stepDetailFailBackoffSeconds: TimeInterval = 300.0
 
     static let capabilitiesHeaderName = "X-MGY-AI-Assist-Capabilities"
-    static let capabilitiesHeaderValue = "translation-providers-v1"
+    static let capabilitiesHeaderValue = "translation-providers-v1,translation-providers-v2"
 
     private init() {}
 
@@ -106,14 +106,27 @@ public final class AIAssistManager {
         guard isTranslationAvailable, !prefs.translateFollowsPrimary else { return nil }
         let rawMode = (prefs.translateEngineMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !rawMode.isEmpty else { return nil }
-        if let spec = providers.first(where: { $0.id.lowercased() == rawMode }), spec.isTranslationOnly {
-            let trimmed = spec.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { return trimmed }
-            if !translateModelName.isEmpty { return translateModelName }
-            return spec.id
-        }
         let mode = AIAssistEngineMode.from(rawMode)
+        let customModel = (prefs.translateCustomModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let spec = providers.first(where: { $0.id.lowercased() == rawMode }), spec.isTranslationOnly {
+            let baseName: String = {
+                if mode == .openaiMT {
+                    return mode.displayTitle
+                }
+                let trimmed = spec.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return trimmed }
+                if !translateModelName.isEmpty { return translateModelName }
+                return spec.id
+            }()
+            if spec.effectiveUsesModel && !customModel.isEmpty {
+                return "\(baseName) · \(customModel)"
+            }
+            return baseName
+        }
         if mode.isTranslationOnly {
+            if mode == .openaiMT && !customModel.isEmpty {
+                return "\(mode.displayTitle) · \(customModel)"
+            }
             return translateModelName.isEmpty ? mode.displayTitle : translateModelName
         }
         return nil
@@ -205,8 +218,9 @@ public final class AIAssistManager {
             if !prefs.translateFollowsPrimary && prefs.resolvedTranslateEngineMode == mode {
                 let u = (prefs.translateCustomBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 let m = (prefs.translateCustomModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                if !u.isEmpty || !m.isEmpty {
-                    return AIAssistEngineProfile(baseUrl: u.isEmpty ? nil : u, model: m.isEmpty ? nil : m)
+                let p = mode == .openaiMT ? (prefs.translationProtocol ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() : ""
+                if !u.isEmpty || !m.isEmpty || !p.isEmpty {
+                    return AIAssistEngineProfile(baseUrl: u.isEmpty ? nil : u, model: m.isEmpty ? nil : m, protocolMode: p.isEmpty ? nil : p)
                 }
             }
             if let prof = translateProviderProfiles[mode.rawValue], prof.hasAnyValue {
@@ -396,14 +410,23 @@ public final class AIAssistManager {
     /// Minimal compatibility fallback when paired with an older gateway that does not yet dispatch `providers`.
     static func fallbackProviderSpec(for mode: AIAssistEngineMode) -> AIAssistProviderSpec {
         let isCustomLLM = mode != .builtin && !mode.isTranslationOnly
+        let usesModel = isCustomLLM || mode == .openaiMT
         let usesBaseUrl = isCustomLLM || (mode.isTranslationOnly && !mode.isFreeMachine)
         let acceptsApiKey = usesBaseUrl
         let requiresApiKey = isCustomLLM || mode == .deepl
+        let category: String = {
+            switch mode {
+            case .bingTranslate, .googleTranslate: return "machine_free"
+            case .deepl, .deeplx, .libretranslate: return "machine_api"
+            case .openaiMT: return "dedicated_mt"
+            case .openai, .gemini, .anthropic, .builtin: return "llm"
+            }
+        }()
         let keyPlaceholder: String = {
             switch mode {
             case .gemini: return "AIzaSy..."
             case .anthropic: return "sk-ant-..."
-            case .openai: return "sk-..."
+            case .openai, .openaiMT: return "sk-..."
             case .deepl: return "xxxx-xxxx:fx"
             case .deeplx, .libretranslate: return "token / key"
             case .builtin, .bingTranslate, .googleTranslate: return ""
@@ -417,10 +440,11 @@ public final class AIAssistManager {
             keyPlaceholder: keyPlaceholder,
             recommendedModels: isCustomLLM ? [mode.defaultModelPlaceholder] : [],
             endpointPresets: nil,
-            supportsModelFetch: isCustomLLM,
+            supportsModelFetch: usesModel,
             requiresApiKey: requiresApiKey,
+            category: category,
             translationOnly: mode.isTranslationOnly,
-            usesModel: isCustomLLM,
+            usesModel: usesModel,
             usesBaseUrl: usesBaseUrl,
             acceptsApiKey: acceptsApiKey
         )
@@ -732,7 +756,7 @@ public final class AIAssistManager {
         apiKeyInput: String
     ) async -> Bool {
         let spec = providerSpec(for: mode)
-        guard mode != .builtin, spec?.effectiveUsesModel ?? !mode.isTranslationOnly, spec?.supportsModelFetch ?? false else {
+        guard mode != .builtin, spec?.effectiveUsesModel ?? (!mode.isTranslationOnly || mode == .openaiMT), spec?.supportsModelFetch ?? false else {
             return false
         }
         remoteModelsFetchTask?.cancel()

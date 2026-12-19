@@ -35,8 +35,10 @@ const (
 	//   - TranslateEngineMode / TranslateCustom*   = optional Smart Translation override ("" = follow primary)
 	CurrentAIAssistEngineSchemaVersion = 2
 
-	assistCapabilities    = "X-MGY-AI-Assist-Capabilities"
-	translationCapability = "translation-providers-v1"
+	assistCapabilities           = "X-MGY-AI-Assist-Capabilities"
+	translationCapability        = "translation-providers-v1"
+	dedicatedMTCapability        = "translation-providers-v2"
+	advertisedAssistCapabilities = translationCapability + "," + dedicatedMTCapability
 )
 
 // AIAssistPrefs holds gateway-persisted, cross-device AI Assist preferences.
@@ -148,6 +150,7 @@ type AIAssistEndpointPreset struct {
 type AIAssistProviderSpec struct {
 	ID                 string                   `json:"id"`
 	Name               string                   `json:"name"`
+	Category           string                   `json:"category,omitempty"`
 	DefaultBaseURL     string                   `json:"defaultBaseUrl,omitempty"`
 	DefaultModel       string                   `json:"defaultModel,omitempty"`
 	KeyPlaceholder     string                   `json:"keyPlaceholder,omitempty"`
@@ -166,8 +169,9 @@ type AIAssistProviderSpec struct {
 // for a provider or (provider, origin) slot so switching engines never overwrites
 // previously configured records.
 type AIAssistEngineProfile struct {
-	BaseURL string `json:"baseUrl,omitempty"`
-	Model   string `json:"model,omitempty"`
+	BaseURL  string `json:"baseUrl,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Protocol string `json:"protocol,omitempty"`
 }
 
 // AIAssistStatusResponse is returned by GET and POST /gateway/ai-assist/prefs.
@@ -314,6 +318,8 @@ func normalizeTranslateEngineMode(raw string) string {
 		return engineDeepLX
 	case engineLibre:
 		return engineLibre
+	case engineOpenAIMT, "openai-mt":
+		return engineOpenAIMT
 	default:
 		return ""
 	}
@@ -475,10 +481,14 @@ func sanitizeAIAssistEngineProfile(raw AIAssistEngineProfile) (AIAssistEnginePro
 	if len(m) > 128 {
 		m = ""
 	}
-	if u == "" && m == "" {
+	proto, ok := normalizeTranslationProtocol(raw.Protocol)
+	if !ok {
+		proto = ""
+	}
+	if u == "" && m == "" && proto == "" {
 		return AIAssistEngineProfile{}, false
 	}
-	return AIAssistEngineProfile{BaseURL: u, Model: m}, true
+	return AIAssistEngineProfile{BaseURL: u, Model: m, Protocol: proto}, true
 }
 
 func cloneProfileMap(src map[string]AIAssistEngineProfile) map[string]AIAssistEngineProfile {
@@ -498,10 +508,14 @@ func cloneProfileMap(src map[string]AIAssistEngineProfile) map[string]AIAssistEn
 }
 
 func setProfileEntry(dst map[string]AIAssistEngineProfile, key, baseURL, model string) {
+	setProfileEntryWithProtocol(dst, key, baseURL, model, "")
+}
+
+func setProfileEntryWithProtocol(dst map[string]AIAssistEngineProfile, key, baseURL, model, protocol string) {
 	if dst == nil || strings.TrimSpace(key) == "" {
 		return
 	}
-	if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: baseURL, Model: model}); ok {
+	if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: baseURL, Model: model, Protocol: protocol}); ok {
 		dst[key] = clean
 	} else {
 		delete(dst, key)
@@ -701,7 +715,12 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	for rawMode, prof := range disk.MachineProfiles {
 		mode := normalizeTranslateEngineMode(rawMode)
 		if isMachineMode(mode) && !isFreeMachine(mode) {
-			if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: prof.BaseURL}); ok {
+			candidate := AIAssistEngineProfile{BaseURL: prof.BaseURL}
+			if machineUsesModel(mode) {
+				candidate.Model = prof.Model
+				candidate.Protocol = prof.Protocol
+			}
+			if clean, ok := sanitizeAIAssistEngineProfile(candidate); ok {
 				s.machineProfiles[mode] = clean
 			}
 		}
@@ -813,8 +832,14 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	}
 	if trMode := normalizeTranslateEngineMode(s.prefs.TranslateEngineMode); hasTranslateProfile(trMode) {
 		if isMachineMode(trMode) {
-			s.prefs.TranslateCustomModel = ""
-			if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: s.prefs.TranslateCustomBaseURL}); ok {
+			candidate := AIAssistEngineProfile{BaseURL: s.prefs.TranslateCustomBaseURL}
+			if machineUsesModel(trMode) {
+				candidate.Model = s.prefs.TranslateCustomModel
+				candidate.Protocol = s.prefs.TranslationProtocol
+			} else {
+				s.prefs.TranslateCustomModel = ""
+			}
+			if clean, ok := sanitizeAIAssistEngineProfile(candidate); ok {
 				if _, exists := s.machineProfiles[trMode]; !exists {
 					s.machineProfiles[trMode] = clean
 				}
@@ -998,27 +1023,27 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 		}
 	}
 
-	if patch.TranslationProtocol != nil {
-		switch strings.ToLower(strings.TrimSpace(*patch.TranslationProtocol)) {
-		case "", "auto":
-			dst.TranslationProtocol = ""
-		case "direct_mt", "chat_json":
-			dst.TranslationProtocol = strings.ToLower(strings.TrimSpace(*patch.TranslationProtocol))
-		}
-	}
-
-	translatePatchTouched := patch.TranslateEngineMode != nil || patch.TranslateCustomBaseURL != nil || patch.TranslateCustomModel != nil || patch.TranslateCustomAPIKey != nil
+	translatePatchTouched := patch.TranslateEngineMode != nil || patch.TranslateCustomBaseURL != nil || patch.TranslateCustomModel != nil || patch.TranslateCustomAPIKey != nil || patch.TranslationProtocol != nil
 	if translatePatchTouched {
 		prevTrMode := normalizeTranslateEngineMode(dst.TranslateEngineMode)
 		prevTrBaseURL := strings.TrimSpace(dst.TranslateCustomBaseURL)
 		if profiles != nil && hasTranslateProfile(prevTrMode) {
 			if isMachineMode(prevTrMode) {
-				if prevClean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: dst.TranslateCustomBaseURL}); ok {
-					if _, exists := profiles.machine[prevTrMode]; !exists {
+				prevCand := AIAssistEngineProfile{BaseURL: dst.TranslateCustomBaseURL}
+				if machineUsesModel(prevTrMode) {
+					prevCand.Model = dst.TranslateCustomModel
+					prevCand.Protocol = dst.TranslationProtocol
+				}
+				if prevClean, ok := sanitizeAIAssistEngineProfile(prevCand); ok {
+					if machineUsesModel(prevTrMode) {
+						profiles.machine[prevTrMode] = prevClean
+					} else if _, exists := profiles.machine[prevTrMode]; !exists {
 						profiles.machine[prevTrMode] = prevClean
 					}
 					if prevSlot := normalizeAIAssistOriginKey(prevTrMode, prevClean.BaseURL); prevSlot != "" {
-						if _, exists := profiles.slot[prevSlot]; !exists {
+						if machineUsesModel(prevTrMode) {
+							profiles.slot[prevSlot] = prevClean
+						} else if _, exists := profiles.slot[prevSlot]; !exists {
 							profiles.slot[prevSlot] = prevClean
 						}
 					}
@@ -1040,15 +1065,37 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 		}
 
 		newTrMode := normalizeTranslateEngineMode(dst.TranslateEngineMode)
+		if patch.TranslationProtocol != nil {
+			if normProto, ok := normalizeTranslationProtocol(*patch.TranslationProtocol); ok {
+				dst.TranslationProtocol = normProto
+			}
+		} else if patch.TranslateEngineMode != nil && newTrMode != prevTrMode {
+			// Reset protocol when switching engines unless restored from the target dedicated-MT profile below.
+			dst.TranslationProtocol = ""
+		}
+
 		if isFreeMachine(newTrMode) {
 			dst.TranslateCustomBaseURL = ""
 			dst.TranslateCustomModel = ""
+			if patch.TranslationProtocol == nil {
+				dst.TranslationProtocol = ""
+			}
 		} else if isMachineMode(newTrMode) {
-			if patch.TranslateEngineMode != nil && newTrMode != prevTrMode && patch.TranslateCustomBaseURL == nil {
+			if patch.TranslateEngineMode != nil && newTrMode != prevTrMode {
+				var restored AIAssistEngineProfile
 				if profiles != nil {
-					dst.TranslateCustomBaseURL = profiles.machine[newTrMode].BaseURL
-				} else {
-					dst.TranslateCustomBaseURL = ""
+					restored = profiles.machine[newTrMode]
+				}
+				if patch.TranslateCustomBaseURL == nil {
+					dst.TranslateCustomBaseURL = restored.BaseURL
+				}
+				if machineUsesModel(newTrMode) {
+					if patch.TranslateCustomModel == nil {
+						dst.TranslateCustomModel = restored.Model
+					}
+					if patch.TranslationProtocol == nil {
+						dst.TranslationProtocol = restored.Protocol
+					}
 				}
 			}
 			if patch.TranslateCustomBaseURL != nil {
@@ -1057,7 +1104,16 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 					dst.TranslateCustomBaseURL = u
 				}
 			}
-			dst.TranslateCustomModel = ""
+			if machineUsesModel(newTrMode) {
+				if patch.TranslateCustomModel != nil {
+					m := strings.TrimSpace(*patch.TranslateCustomModel)
+					if len(m) <= 128 {
+						dst.TranslateCustomModel = m
+					}
+				}
+			} else {
+				dst.TranslateCustomModel = ""
+			}
 			if newTrMode == engineDeepL && strings.TrimSpace(dst.TranslateCustomBaseURL) == "" {
 				if patch.TranslateCustomAPIKey != nil && strings.TrimSpace(*patch.TranslateCustomAPIKey) != "" {
 					dst.TranslateCustomBaseURL = machineBaseURL(engineDeepL, "", strings.TrimSpace(*patch.TranslateCustomAPIKey))
@@ -1084,9 +1140,15 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 				}
 			}
 			if profiles != nil {
-				setProfileEntry(profiles.machine, newTrMode, dst.TranslateCustomBaseURL, "")
+				profModel := ""
+				profProto := ""
+				if machineUsesModel(newTrMode) {
+					profModel = dst.TranslateCustomModel
+					profProto = dst.TranslationProtocol
+				}
+				setProfileEntryWithProtocol(profiles.machine, newTrMode, dst.TranslateCustomBaseURL, profModel, profProto)
 				if slot := normalizeAIAssistOriginKey(newTrMode, dst.TranslateCustomBaseURL); slot != "" {
-					if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: dst.TranslateCustomBaseURL}); ok {
+					if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: dst.TranslateCustomBaseURL, Model: profModel, Protocol: profProto}); ok {
 						profiles.slot[slot] = clean
 					}
 				}
@@ -1312,15 +1374,33 @@ func (s *aiAssistPrefsStore) GetKeyForSlot(mode, baseURL string) string {
 
 var errLegacyMachineConflict = errors.New("Active Smart Translation engine requires a newer client.")
 
+type legacyMachineGuard int
+
+const (
+	legacyMachineGuardNone legacyMachineGuard = iota
+	legacyMachineGuardOpenAIMTOnly
+	legacyMachineGuardAllMachine
+)
+
 func (s *aiAssistPrefsStore) Update(patch AIAssistPrefsPatch) (AIAssistPrefs, error) {
-	return s.UpdateGuarded(patch, false)
+	return s.UpdateGuardedLevel(patch, legacyMachineGuardNone)
 }
 
 func (s *aiAssistPrefsStore) UpdateGuarded(patch AIAssistPrefsPatch, rejectIfMachine bool) (AIAssistPrefs, error) {
+	level := legacyMachineGuardNone
+	if rejectIfMachine {
+		level = legacyMachineGuardAllMachine
+	}
+	return s.UpdateGuardedLevel(patch, level)
+}
+
+func (s *aiAssistPrefsStore) UpdateGuardedLevel(patch AIAssistPrefsPatch, guard legacyMachineGuard) (AIAssistPrefs, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
-	if rejectIfMachine && isMachineMode(normalizeTranslateEngineMode(s.prefs.TranslateEngineMode)) {
+	activeTr := normalizeTranslateEngineMode(s.prefs.TranslateEngineMode)
+	if (guard == legacyMachineGuardAllMachine && isMachineMode(activeTr)) ||
+		(guard == legacyMachineGuardOpenAIMTOnly && isOpenAIMTMode(activeTr)) {
 		return cloneAIAssistPrefs(s.prefs), errLegacyMachineConflict
 	}
 	wasEnabled := s.prefs.TitleTranslateEnabled
@@ -1382,7 +1462,7 @@ func (p *Proxy) aiAssistProfiles() (providerProfiles, translateProviderProfiles,
 }
 
 func setAssistCapabilities(w http.ResponseWriter) {
-	w.Header().Set(assistCapabilities, translationCapability)
+	w.Header().Set(assistCapabilities, advertisedAssistCapabilities)
 	w.Header().Add("Vary", assistCapabilities)
 	w.Header().Set("Cache-Control", "no-store")
 }
@@ -1406,6 +1486,11 @@ func isMachineOriginSlot(slot string) bool {
 	return ok && isMachineMode(mode)
 }
 
+func isOpenAIMTOriginSlot(slot string) bool {
+	mode, _, ok := strings.Cut(slot, "|")
+	return ok && isOpenAIMTMode(mode)
+}
+
 func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 	prefs, apiKey, maskedSlots := p.aiAssistPrefsWithSecret()
 	providerProfiles, translateProviderProfiles, slotProfiles := p.aiAssistProfiles()
@@ -1413,7 +1498,8 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 	if p != nil {
 		machineProfiles = p.aiAssistPrefs.GetMachineProfiles()
 	}
-	modern := hasAssistCapability(r, translationCapability)
+	hasV1 := hasAssistCapability(r, translationCapability)
+	hasV2 := hasAssistCapability(r, dedicatedMTCapability)
 	uiLang := resolveRequestUILang(r)
 	model := p.ResolveAIAssistModel(r.Context())
 	var resolvedLang, resolvedLangName string
@@ -1441,43 +1527,60 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 	}
 	trAvail := p.IsTranslationAvailable()
 
-	if modern && len(machineProfiles) > 0 {
+	if (hasV1 || hasV2) && len(machineProfiles) > 0 {
 		merged := cloneProfileMap(translateProviderProfiles)
 		if merged == nil {
 			merged = make(map[string]AIAssistEngineProfile, len(machineProfiles))
 		}
 		for mode, prof := range machineProfiles {
+			if isOpenAIMTMode(mode) && !hasV2 {
+				continue
+			}
+			if !isOpenAIMTMode(mode) && !hasV1 {
+				continue
+			}
 			merged[mode] = prof
 		}
 		translateProviderProfiles = merged
 	}
-	if !modern {
+	if !hasV1 || !hasV2 {
 		for slot := range maskedSlots {
-			if isMachineOriginSlot(slot) {
+			if (!hasV1 && isMachineOriginSlot(slot)) || (!hasV2 && isOpenAIMTOriginSlot(slot)) {
 				delete(maskedSlots, slot)
 			}
 		}
 		for slot := range slotProfiles {
-			if isMachineOriginSlot(slot) {
+			if (!hasV1 && isMachineOriginSlot(slot)) || (!hasV2 && isOpenAIMTOriginSlot(slot)) {
 				delete(slotProfiles, slot)
 			}
 		}
-		if isMachineMode(trMode) {
+		if (!hasV1 && isMachineMode(trMode)) || (!hasV2 && isOpenAIMTMode(trMode)) {
 			prefs.TranslateCustomBaseURL = ""
 			prefs.TranslateCustomModel = ""
-			trModel = AIAssistModelInfo{Name: machineNames[trMode]}
+			trName := machineNames[trMode]
+			if isOpenAIMTMode(trMode) {
+				trName = openAIMTLocalizedName(uiLang)
+				if strings.TrimSpace(trModel.ID) != "" {
+					trName = fmt.Sprintf("%s · %s", trName, strings.TrimSpace(trModel.ID))
+				}
+			}
+			trModel = AIAssistModelInfo{Name: trName}
 			trCustomActive = true
 			trApiKey = ""
 		}
 	}
 
 	rawProviders := buildAIAssistProviderSpecsForLang(uiLang)
-	if !modern {
+	if !hasV1 || !hasV2 {
 		filtered := make([]AIAssistProviderSpec, 0, len(rawProviders))
 		for _, spec := range rawProviders {
-			if !isMachineMode(spec.ID) {
-				filtered = append(filtered, spec)
+			if !hasV1 && isMachineMode(spec.ID) {
+				continue
 			}
+			if !hasV2 && isOpenAIMTMode(spec.ID) {
+				continue
+			}
+			filtered = append(filtered, spec)
 		}
 		rawProviders = filtered
 	}
@@ -1569,7 +1672,8 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 	setAssistCapabilities(w)
 	uiLang := resolveRequestUILang(r)
-	modern := hasAssistCapability(r, translationCapability)
+	hasV1 := hasAssistCapability(r, translationCapability)
+	hasV2 := hasAssistCapability(r, dedicatedMTCapability)
 	switch r.Method {
 	case http.MethodGet:
 		writeJSONOK(w, p.buildAIAssistStatus(r))
@@ -1582,6 +1686,33 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		if patch.EngineMode != nil && isMachineMode(normalizeTranslateEngineMode(*patch.EngineMode)) {
 			writeJSONError(w, "Machine translation engines are only supported for Smart Translation.", http.StatusBadRequest)
 			return
+		}
+		if patch.TranslationProtocol != nil {
+			if _, ok := normalizeTranslationProtocol(*patch.TranslationProtocol); !ok {
+				writeJSONError(w, i18n.T20For(uiLang,
+					"无效的翻译协议类型（支持 auto、minimal_prompt、direct_mt、chat_json）",
+					"無效的翻譯協定類型（支援 auto、minimal_prompt、direct_mt、chat_json）",
+					"Invalid translationProtocol (supported: auto, minimal_prompt, direct_mt, chat_json)",
+					"無効な翻訳プロトコルです（対応: auto, minimal_prompt, direct_mt, chat_json）",
+					"Geçersiz çeviri protokolü (desteklenen: auto, minimal_prompt, direct_mt, chat_json)",
+					"Giao thức dịch không hợp lệ (hỗ trợ: auto, minimal_prompt, direct_mt, chat_json)",
+					"잘못된 번역 프로토콜입니다 (지원: auto, minimal_prompt, direct_mt, chat_json)",
+					"Protocolo de tradução inválido (suportados: auto, minimal_prompt, direct_mt, chat_json)",
+					"Недопустимый протокол перевода (поддерживаются: auto, minimal_prompt, direct_mt, chat_json)",
+					"Protocolo de traducción no válido (admitidos: auto, minimal_prompt, direct_mt, chat_json)",
+					"Ungültiges Übersetzungsprotokoll (unterstützt: auto, minimal_prompt, direct_mt, chat_json)",
+					"Protocole de traduction invalide (pris en charge : auto, minimal_prompt, direct_mt, chat_json)",
+					"Protokol terjemahan tidak valid (didukung: auto, minimal_prompt, direct_mt, chat_json)",
+					"โปรโตคอลการแปลไม่ถูกต้อง (รองรับ: auto, minimal_prompt, direct_mt, chat_json)",
+					"Protocollo di traduzione non valido (supportati: auto, minimal_prompt, direct_mt, chat_json)",
+					"Nieprawidłowy protokół tłumaczenia (obsługiwane: auto, minimal_prompt, direct_mt, chat_json)",
+					"بروتوكول ترجمة غير صالح (المدعومة: auto, minimal_prompt, direct_mt, chat_json)",
+					"Недійсний протокол перекладу (підтримуються: auto, minimal_prompt, direct_mt, chat_json)",
+					"פרוטוקול תרגום לא תקין (נתמכים: auto, minimal_prompt, direct_mt, chat_json)",
+					"Protokol terjemahan tidak sah (disokong: auto, minimal_prompt, direct_mt, chat_json)",
+				), http.StatusBadRequest)
+				return
+			}
 		}
 		// Reject oversized fields explicitly instead of silently dropping them.
 		if (patch.CustomBaseURL != nil && len(strings.TrimSpace(*patch.CustomBaseURL)) > 512) ||
@@ -1616,9 +1747,18 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		prevTrMode := normalizeTranslateEngineMode(prev.TranslateEngineMode)
 		isTranslateTestReq := patch.TestConnection != nil && *patch.TestConnection &&
 			patch.TestTarget != nil && strings.EqualFold(strings.TrimSpace(*patch.TestTarget), "translate")
-		legacyTranslateWrite := !modern && (patch.TranslateEngineMode != nil || patch.TranslateCustomBaseURL != nil ||
-			patch.TranslateCustomModel != nil || patch.TranslateCustomAPIKey != nil || isTranslateTestReq)
-		if legacyTranslateWrite && isMachineMode(prevTrMode) {
+		isTranslateWrite := patch.TranslateEngineMode != nil || patch.TranslateCustomBaseURL != nil ||
+			patch.TranslateCustomModel != nil || patch.TranslateCustomAPIKey != nil || isTranslateTestReq
+		legacyGuard := legacyMachineGuardNone
+		if isTranslateWrite {
+			if !hasV1 {
+				legacyGuard = legacyMachineGuardAllMachine
+			} else if !hasV2 {
+				legacyGuard = legacyMachineGuardOpenAIMTOnly
+			}
+		}
+		if (legacyGuard == legacyMachineGuardAllMachine && isMachineMode(prevTrMode)) ||
+			(legacyGuard == legacyMachineGuardOpenAIMTOnly && isOpenAIMTMode(prevTrMode)) {
 			writeJSONError(w, errLegacyMachineConflict.Error(), http.StatusConflict)
 			return
 		}
@@ -1662,8 +1802,32 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		targetTrModel := strings.TrimSpace(prev.TranslateCustomModel)
+		if isFreeMachine(targetTrMode) || (isMachineMode(targetTrMode) && !machineUsesModel(targetTrMode)) {
+			targetTrModel = ""
+		} else if patch.TranslateCustomModel != nil {
+			targetTrModel = strings.TrimSpace(*patch.TranslateCustomModel)
+		} else if patch.TranslateEngineMode != nil && targetTrMode != prevTrMode {
+			if isMachineMode(targetTrMode) {
+				targetTrModel = strings.TrimSpace(prevMachineProfiles[targetTrMode].Model)
+			} else if isCustomAIAssistMode(targetTrMode) {
+				if prof, ok := prevTrProviderProfiles[targetTrMode]; ok {
+					targetTrModel = strings.TrimSpace(prof.Model)
+				} else {
+					targetTrModel = strings.TrimSpace(prevProviderProfiles[targetTrMode].Model)
+				}
+			}
+		}
 		if targetTrMode == engineDeepLX && targetTrBaseURL == "" {
 			writeJSONError(w, "DeepLX requires a Base URL.", http.StatusBadRequest)
+			return
+		}
+		if targetTrMode == engineOpenAIMT && targetTrBaseURL == "" {
+			writeJSONError(w, "OpenAI-Compatible MT requires a Base URL.", http.StatusBadRequest)
+			return
+		}
+		if targetTrMode == engineOpenAIMT && targetTrModel == "" {
+			writeJSONError(w, "OpenAI-Compatible MT requires a Model ID.", http.StatusBadRequest)
 			return
 		}
 		if targetTrMode != "" && targetTrMode != AIAssistEngineBuiltin && !isFreeMachine(targetTrMode) && targetTrBaseURL != "" {
@@ -1729,7 +1893,7 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		updated, err := p.aiAssistPrefs.UpdateGuarded(patch, legacyTranslateWrite)
+		updated, err := p.aiAssistPrefs.UpdateGuardedLevel(patch, legacyGuard)
 		if err != nil {
 			if errors.Is(err, errLegacyMachineConflict) {
 				writeJSONError(w, err.Error(), http.StatusConflict)

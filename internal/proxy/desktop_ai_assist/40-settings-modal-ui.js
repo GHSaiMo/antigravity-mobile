@@ -96,6 +96,16 @@
     noProvider: pick20D("没有可用的主引擎服务商", "沒有可用的主引擎服務商", "No primary engine provider available", "利用可能なメインエンジンのプロバイダーがありません", "Kullanılabilir ana motor sağlayıcısı yok", "Không có nhà cung cấp động cơ chính", "사용 가능한 기본 엔진 제공자가 없습니다", "Nenhum provedor de mecanismo principal disponível", "Нет доступных провайдеров основного движка", "No hay proveedores del motor principal disponibles", "Kein Anbieter für die Haupt-Engine verfügbar", "Aucun fournisseur disponible pour le moteur principal", "Tidak ada penyedia mesin utama yang tersedia", "ไม่มีผู้ให้บริการเอนจินหลักที่ใช้ได้", "Nessun fornitore disponibile per il motore principale", "Brak dostępnych dostawców głównego silnika", "لا يتوفر مزوّد للمحرك الرئيسي", "Немає доступних постачальників основного рушія", "אין ספק זמין למנוע הראשי", "Tiada pembekal enjin utama tersedia"),
     mtLabel: pick20D("机器翻译", "機器翻譯", "Machine translation", "機械翻訳", "Makine çevirisi", "Dịch máy", "기계 번역", "Tradução automática", "Машинный перевод", "Traducción automática", "Maschinelle Übersetzung", "Traduction automatique", "Terjemahan mesin", "การแปลด้วยเครื่อง", "Traduzione automatica", "Tłumaczenie maszynowe", "ترجمة آلية", "Машинний переклад", "תרגום מכונה", "Terjemahan mesin"),
     mtFree: pick20D("免费免密钥", "免費免金鑰", "Free, no key", "無料・キー不要", "Ücretsiz, anahtarsız", "Miễn phí, không cần khóa", "무료, 키 불필요", "Grátis, sem chave", "Бесплатно, без ключа", "Gratis, sin clave", "Kostenlos, ohne Schlüssel", "Gratuit, sans clé", "Gratis, tanpa kunci", "ฟรี ไม่ต้องใช้คีย์", "Gratis, senza chiave", "Bezpłatnie, bez klucza", "مجاني بلا مفتاح", "Безкоштовно, без ключа", "חינם, ללא מפתח", "Percuma, tanpa kunci"),
+    mtDedicated: pick20D("专用翻译", "專用翻譯", "Dedicated MT", "専用翻訳", "Özel Çeviri", "Dịch chuyên dụng", "전용 번역", "MT dedicado", "Спец. перевод", "MT dedicado", "Dediziertes MT", "MT dédié", "MT khusus", "แปลเฉพาะทาง", "MT dedicato", "Dedykowane MT", "ترجمة مخصصة", "Спец. переклад", "MT ייעודי", "MT khusus"),
+    catMachineFree: pick20D("免费机翻", "免費機翻", "Free Machine Translation", "無料機械翻訳", "Ücretsiz Makine Çevirisi", "Dịch máy miễn phí", "무료 기계 번역", "Tradução Automática Gratuita", "Бесплатный машинный перевод", "Traducción automática gratuita", "Kostenlose maschinelle Übersetzung", "Traduction automatique gratuite", "Terjemahan Mesin Gratis", "แปลภาษาด้วยเครื่องฟรี", "Traduzione automatica gratuita", "Darmowe tłumaczenie maszynowe", "ترجمة آلية مجانية", "Безкоштовний машинний переклад", "תרגום מכונה חינמי", "Terjemahan Mesin Percuma"),
+    catMachineApi: pick20D("机器翻译 API", "機器翻譯 API", "Machine Translation API", "機械翻訳 API", "Makine Çevirisi API", "API dịch máy", "기계 번역 API", "API de Tradução Automática", "API машинного перевода", "API de traducción automática", "Maschinelle Übersetzungs-API", "API de traduction automatique", "API Terjemahan Mesin", "API แปลภาษาด้วยเครื่อง", "API di traduzione automatica", "API tłumaczenia maszynowego", "واجهة برمجة الترجمة الآلية", "API машинного перекладу", "API לתרגום מכונה", "API Terjemahan Mesin"),
+    catDedicatedMt: pick20D("专用翻译模型", "專用翻譯模型", "Dedicated Translation Models", "専用翻訳モデル", "Özel Çeviri Modelleri", "Mô hình dịch chuyên dụng", "전용 번역 모델", "Modelos Dedicados de Tradução", "Специализированные модели перевода", "Modelos dedicados de traducción", "Dedizierte Übersetzungsmodelle", "Modèles de traduction dédiés", "Model Terjemahan Khusus", "โมเดลแปลภาษาเฉพาะทาง", "Modelli di traduzione dedicati", "Dedykowane modele tłumaczenia", "نماذج ترجمة مخصصة", "Спеціалізовані моделі перекладу", "מודלי תרגום ייעודיים", "Model Terjemahan Khusus"),
+    catLlm: pick20D("通用大模型", "通用大模型", "General LLMs", "汎用 LLM", "Genel Büyük Dil Modelleri", "Mô hình ngôn ngữ lớn", "범용 LLM", "LLMs Gerais", "Универсальные LLM", "LLM generales", "Allgemeine LLMs", "LLM généraux", "LLM Umum", "LLM ทั่วไป", "LLM generici", "Ogólne modele LLM", "نماذج لغوية عامة", "Універсальні LLM", "מודלי שפה כלליים", "LLM Umum"),
+    protoLabel: pick20D("翻译协议", "翻譯協定", "Translation Protocol", "翻訳プロトコル", "Çeviri Protokolü", "Giao thức dịch", "번역 프로토콜", "Protocolo de Tradução", "Протокол перевода", "Protocolo de traducción", "Übersetzungsprotokoll", "Protocole de traduction", "Protokol Terjemahan", "โปรโตคอลการแปล", "Protocollo di traduzione", "Protokół tłumaczenia", "بروتوكول الترجمة", "Протокол перекладу", "פרוטוקול תרגום", "Protokol Terjemahan"),
+    protoAuto: pick20D("自动（按模型智能匹配）", "自動（依模型智慧匹配）", "Auto (match by model)", "自動（モデルに応じて判定）", "Otomatik (modele göre)", "Tự động (theo mô hình)", "자동 (모델별 자동 선택)", "Automático (por modelo)", "Авто (по модели)", "Automático (según modelo)", "Automatisch (je nach Modell)", "Automatique (selon le modèle)", "Otomatis (sesuai model)", "อัตโนมัติ (ตามโมเดล)", "Automatico (per modello)", "Automatycznie (wg modelu)", "تلقائي (حسب النموذج)", "Авто (за моделлю)", "אוטומטי (לפי מודל)", "Automatik (ikut model)"),
+    protoMinimal: pick20D("极简指令（支持多语种）", "極簡指令（支援多語種）", "Minimal Prompt (multilingual)", "最小限プロンプト（多言語対応）", "Minimal İstem (çok dilli)", "Lệnh tối giản (đa ngôn ngữ)", "최소 프롬프트 (다국어 지원)", "Prompt Mínimo (multilíngue)", "Минимальный промпт (мультиязычный)", "Prompt mínimo (multilingüe)", "Minimal-Prompt (mehrsprachig)", "Prompt minimal (multilingue)", "Prompt Minimal (multibahasa)", "พรอมต์แบบย่อ (รองรับหลายภาษา)", "Prompt minimo (multilingue)", "Minimalny prompt (wielojęzyczny)", "توجيه مختصر (متعدد اللغات)", "Мінімальний промпт (багатомовний)", "הנחיה מינימלית (רב-לשוני)", "Prom Minimum (pelbagai bahasa)"),
+    protoDirect: pick20D("纯裸原文（固定语向代理）", "純裸原文（固定語向代理）", "Direct Bare Text (fixed-direction gateway)", "原文のみ直送り（固定言語ゲートウェイ）", "Doğrudan Ham Metin (sabit yönlü ağ geçidi)", "Văn bản gốc trực tiếp (cổng cố định hướng dịch)", "원문 직접 전송 (고정 언어 게이트웨이)", "Texto Puro Direto (gateway de direção fixa)", "Чистый текст (шлюз с фиксированным направлением)", "Texto puro directo (pasarela de dirección fija)", "Reiner Klartext (Gateway mit fester Sprachrichtung)", "Texte brut direct (passerelle à direction fixe)", "Teks Mentah Langsung (gateway arah tetap)", "ส่งข้อความต้นฉบับตรงๆ (เกตเวย์กำหนดภาษาตายตัว)", "Testo grezzo diretto (gateway a direzione fissa)", "Czysty tekst (bramka stałego kierunku)", "نص خام مباشر (بوابة اتجاه ثابت)", "Чистий текст (шлюз із фіксованим напрямком)", "טקסט גולמי ישיר (שער כיוון קבוע)", "Teks Mentah Terus (get laluan arah tetap)"),
+    protoHint: pick20D("「自动」对 hy-mt2-* 中英互译使用纯裸原文，其他模型与语种使用极简指令；均在本地保护代码块与占位符。", "「自動」對 hy-mt2-* 中英互譯使用純裸原文，其他模型與語種使用極簡指令；均會先在本機保護程式碼區塊與佔位符。", "Auto uses bare text for hy-mt2-* zh/en pairs and a single-line prompt for other models/languages; code and placeholders are always protected locally.", "「自動」は hy-mt2-* の中英翻訳に原文直送り、その他のモデル・言語に最小限プロンプトを使用します（コード・プレースホルダーは常にローカル保護）。", "Otomatik, hy-mt2-* zh/en çiftlerinde ham metin, diğer model ve dillerde tek satırlık istem kullanır; kodlar ve yer tutucular daima yerelde korunur.", "Tự động dùng văn bản gốc cho hy-mt2-* Anh/Trung và lệnh ngắn cho các mô hình/ngôn ngữ khác; mã và trình giữ chỗ luôn được bảo vệ cục bộ.", "자동은 hy-mt2-* 중·영 번역에 원문 전송을, 다른 모델·언어에는 최소 프롬프트를 사용하며 코드와 자리표시자는 항상 로컬에서 보호됩니다.", "Automático usa texto puro para hy-mt2-* zh/en e prompt mínimo nos demais modelos e idiomas; código e marcadores são sempre protegidos localmente.", "«Авто» отправляет чистый текст для hy-mt2-* (zh/en) и короткий промпт для остальных моделей и языков; код и плейсхолдеры всегда защищены локально.", "Automático usa texto puro para hy-mt2-* zh/en y prompt mínimo para otros modelos e idiomas; el código y los marcadores siempre se protegen localmente.", "Automatisch nutzt Klartext für hy-mt2-* (zh/en) und einen Minimal-Prompt für andere Modelle/Sprachen; Code und Platzhalter werden stets lokal geschützt.", "Automatique utilise le texte brut pour hy-mt2-* (zh/en) et un prompt minimal pour les autres modèles et langues ; code et espaces réservés sont toujours protégés localement.", "Otomatis memakai teks mentah untuk hy-mt2-* zh/en dan prompt minimal untuk model/bahasa lain; kode dan placeholder selalu dilindungi secara lokal.", "อัตโนมัติจะส่งข้อความตรงสำหรับ hy-mt2-* จีน/อังกฤษ และใช้พรอมต์สั้นสำหรับโมเดล/ภาษาอื่น โดยปกป้องโค้ดและตัวแทนข้อความในเครื่องเสมอ", "Automatico usa testo grezzo per hy-mt2-* zh/en e prompt minimo per altri modelli e lingue; codice e segnaposto sono sempre protetti localmente.", "Tryb auto wysyła czysty tekst dla hy-mt2-* (zh/en) i minimalny prompt dla innych modeli i języków; kod i znaczniki są zawsze chronione lokalnie.", "الوضع التلقائي يرسل نصاً خاماً لـ hy-mt2-* (الصينية/الإنجليزية) وتوجيهاً مختصراً للبقية، مع حماية الشيفرة والعناصر النائبة محلياً دائماً.", "«Авто» надсилає чистий текст для hy-mt2-* (zh/en) і короткий промпт для решти моделей та мов; код і заповнювачі завжди захищені локально.", "מצב אוטומטי שולח טקסט גולמי ל-hy-mt2-* (סינית/אנגלית) והנחיה מינימלית לשאר המודלים והשפות; קוד וממלאי מקום תמיד מוגנים מקומית.", "Automatik menggunakan teks mentah untuk hy-mt2-* zh/en dan prom minimum untuk model/bahasa lain; kod dan pemegang tempat sentiasa dilindungi setempat."),
     mtOptional: pick20D("选填", "選填", "Optional", "任意", "İsteğe bağlı", "Tùy chọn", "선택 사항", "Opcional", "Необязательно", "Opcional", "Optional", "Facultatif", "Opsional", "ไม่บังคับ", "Facoltativo", "Opcjonalne", "اختياري", "Необов’язково", "אופציונלי", "Pilihan"),
     required: pick20D("必填", "必填", "Required", "必須", "Zorunlu", "Bắt buộc", "필수", "Obrigatório", "Обязательно", "Obligatorio", "Erforderlich", "Obligatoire", "Wajib", "จำเป็น", "Obbligatorio", "Wymagane", "مطلوب", "Обов’язково", "חובה", "Wajib"),
     saveTest: pick20D("保存并测试", "儲存並測試", "Save & Test", "保存してテスト", "Kaydet ve test et", "Lưu và kiểm tra", "저장 및 테스트", "Salvar e testar", "Сохранить и проверить", "Guardar y probar", "Speichern und testen", "Enregistrer et tester", "Simpan dan uji", "บันทึกและทดสอบ", "Salva e prova", "Zapisz i przetestuj", "حفظ واختبار", "Зберегти й перевірити", "שמירה ובדיקה", "Simpan dan uji"),
@@ -737,28 +747,65 @@
     ];
     const providers = baseProviders.filter((spec) => isTr || spec.translationOnly !== true).map((spec) => {
       const custom = spec.id !== "builtin";
+      const translationOnly = spec.translationOnly === true;
+      const acceptsApiKey = spec.acceptsApiKey ?? custom;
+      const category = spec.category || (
+        spec.id === "openai_mt"
+          ? "dedicated_mt"
+          : (translationOnly ? (acceptsApiKey ? "machine_api" : "machine_free") : "llm")
+      );
       return {
         ...spec,
-        translationOnly: spec.translationOnly === true,
+        category,
+        translationOnly,
         usesModel: spec.usesModel ?? custom,
         usesBaseUrl: spec.usesBaseUrl ?? custom,
-        acceptsApiKey: spec.acceptsApiKey ?? custom
+        acceptsApiKey
       };
     });
-    if (isTr) providers.unshift({ id: "inherit", name: L2.optFollowAssist });
+    if (isTr) providers.unshift({ id: "inherit", name: L2.optFollowAssist, category: "" });
 
     let curMode = isTr
       ? (state.prefs.translateEngineMode || "inherit").toLowerCase()
       : (state.prefs.engineMode || "openai").toLowerCase();
     const provSel = document.createElement("select");
     provSel.className = "mgy-ai-select";
+    const catLabels = {
+      machine_free: L2.catMachineFree || L2.mtFree || "Free MT",
+      machine_api: L2.catMachineApi || L2.mtLabel || "MT API",
+      dedicated_mt: L2.catDedicatedMt || "Dedicated MT",
+      llm: L2.catLlm || "General LLMs"
+    };
+    const groupOrder = ["machine_free", "machine_api", "dedicated_mt", "llm"];
+    const groupEls = new Map();
     providers.forEach((p) => {
       const o = document.createElement("option");
       o.value = p.id;
-      const tag = p.translationOnly ? (p.acceptsApiKey ? L2.mtLabel : L2.mtFree) : "";
+      const tag = p.translationOnly
+        ? (p.category === "dedicated_mt" ? (L2.mtDedicated || "MT") : (p.acceptsApiKey ? L2.mtLabel : L2.mtFree))
+        : "";
       o.textContent = (p.name || p.id) + (tag ? " · " + tag : "");
-      provSel.appendChild(o);
+      if (isTr && p.category) {
+        let grp = groupEls.get(p.category);
+        if (!grp) {
+          grp = document.createElement("optgroup");
+          grp.label = catLabels[p.category] || p.category;
+          groupEls.set(p.category, grp);
+        }
+        grp.appendChild(o);
+      } else {
+        provSel.appendChild(o);
+      }
     });
+    if (isTr) {
+      groupOrder.forEach((k) => {
+        const grp = groupEls.get(k);
+        if (grp) provSel.appendChild(grp);
+      });
+      groupEls.forEach((grp, k) => {
+        if (!groupOrder.includes(k)) provSel.appendChild(grp);
+      });
+    }
     provSel.value = providers.some((p) => p.id === curMode) ? curMode : providers[0]?.id || "";
     provSel.disabled = !providers.length;
 
@@ -794,6 +841,21 @@
     const modelInput = document.createElement("input");
     modelInput.className = "mgy-ai-input";
     modelInput.value = isTr ? (state.prefs.translateCustomModel || "") : (state.prefs.customModel || "");
+    const protoSel = document.createElement("select");
+    protoSel.className = "mgy-ai-select";
+    [
+      { value: "", label: L2.protoAuto || "Auto" },
+      { value: "minimal_prompt", label: L2.protoMinimal || "Minimal Prompt" },
+      { value: "direct_mt", label: L2.protoDirect || "Direct Bare Text" }
+    ].forEach((optItem) => {
+      const o = document.createElement("option");
+      o.value = optItem.value;
+      o.textContent = optItem.label;
+      protoSel.appendChild(o);
+    });
+    const initProto = String(state.prefs.translationProtocol || "").trim().toLowerCase();
+    protoSel.value = (initProto === "minimal_prompt" || initProto === "direct_mt") ? initProto : "";
+    protoSel.addEventListener("change", editDraft);
     const recChipsWrap = document.createElement("div");
     recChipsWrap.className = "mgy-ai-chips";
     recChipsWrap.style.cssText = "display:none;margin-top:8px;";
@@ -850,15 +912,16 @@
         if (activeTr === m) {
           const u = String(state.prefs.translateCustomBaseUrl || "").trim();
           const mod = String(state.prefs.translateCustomModel || "").trim();
-          if (u || mod) return { baseUrl: u, model: mod };
+          const proto = m === "openai_mt" ? String(state.prefs.translationProtocol || "").trim() : "";
+          if (u || mod || proto) return { baseUrl: u, model: mod, protocol: proto };
         }
         const tpp = state.translateProviderProfiles && state.translateProviderProfiles[m];
-        if (tpp && (String(tpp.baseUrl || "").trim() || String(tpp.model || "").trim())) {
-          return { baseUrl: String(tpp.baseUrl || "").trim(), model: String(tpp.model || "").trim() };
+        if (tpp && (String(tpp.baseUrl || "").trim() || String(tpp.model || "").trim() || String(tpp.protocol || "").trim())) {
+          return { baseUrl: String(tpp.baseUrl || "").trim(), model: String(tpp.model || "").trim(), protocol: String(tpp.protocol || "").trim() };
         }
         const pp = state.providerProfiles && state.providerProfiles[m];
         if (pp && (String(pp.baseUrl || "").trim() || String(pp.model || "").trim())) {
-          return { baseUrl: String(pp.baseUrl || "").trim(), model: String(pp.model || "").trim() };
+          return { baseUrl: String(pp.baseUrl || "").trim(), model: String(pp.model || "").trim(), protocol: "" };
         }
         return null;
       }
@@ -866,11 +929,11 @@
       if (activeMode === m) {
         const u = String(state.prefs.customBaseUrl || "").trim();
         const mod = String(state.prefs.customModel || "").trim();
-        if (u || mod) return { baseUrl: u, model: mod };
+        if (u || mod) return { baseUrl: u, model: mod, protocol: "" };
       }
       const pp = state.providerProfiles && state.providerProfiles[m];
       if (pp && (String(pp.baseUrl || "").trim() || String(pp.model || "").trim())) {
-        return { baseUrl: String(pp.baseUrl || "").trim(), model: String(pp.model || "").trim() };
+        return { baseUrl: String(pp.baseUrl || "").trim(), model: String(pp.model || "").trim(), protocol: "" };
       }
       return null;
     }
@@ -883,8 +946,8 @@
         return channelProf;
       }
       const sp = state.slotProfiles && state.slotProfiles[slot];
-      if (sp && (String(sp.baseUrl || "").trim() || String(sp.model || "").trim())) {
-        return { baseUrl: String(sp.baseUrl || "").trim(), model: String(sp.model || "").trim() };
+      if (sp && (String(sp.baseUrl || "").trim() || String(sp.model || "").trim() || String(sp.protocol || "").trim())) {
+        return { baseUrl: String(sp.baseUrl || "").trim(), model: String(sp.model || "").trim(), protocol: String(sp.protocol || "").trim() };
       }
       return null;
     }
@@ -971,17 +1034,22 @@
       builtinNoticeBox.textContent = [notice, spec.id === "deepl" ? L2.mtDeepL : ""].filter(Boolean).join(" ");
       builtinNoticeBox.style.display = builtinNoticeBox.textContent ? "block" : "none";
       const isNonCustom = !spec || spec.id === "builtin" || spec.id === "inherit";
+      const isOpenAIMT = !!(isTr && spec.id === "openai_mt");
       customWrap.style.display = spec.usesModel || spec.usesBaseUrl || spec.acceptsApiKey ? "flex" : "none";
       baseGroup.style.display = spec.usesBaseUrl ? "block" : "none";
       keyGroup.style.display = spec.acceptsApiKey ? "block" : "none";
       modelGroup.style.display = spec.usesModel ? "block" : "none";
+      protoGroup.style.display = isOpenAIMT ? "block" : "none";
       fetchBtn.style.display = spec.usesModel && spec.supportsModelFetch !== false ? "" : "none";
-      baseGroup.firstElementChild.textContent = L.baseUrl + (spec.id === "deeplx" ? " · " + L2.required : "");
+      baseGroup.firstElementChild.textContent = L.baseUrl + (spec.translationOnly && spec.usesBaseUrl && !spec.defaultBaseUrl ? " · " + L2.required : "");
       keyGroup.firstElementChild.textContent = L.apiKey + (spec.translationOnly ? " · " + (spec.requiresApiKey ? L2.required : L2.mtOptional) : "");
+      modelHdr.firstElementChild.textContent = L.modelId + (isOpenAIMT ? " · " + L2.required : "");
       if (fromProviderChange) {
         const saved = savedProfileFor(spec.id);
         baseInput.value = spec.usesBaseUrl ? saved?.baseUrl || (spec.id === "deepl" ? "" : spec.defaultBaseUrl || "") : "";
         modelInput.value = spec.usesModel ? saved?.model || spec.defaultModel || "" : "";
+        const sp = isOpenAIMT ? String(saved?.protocol || "").trim().toLowerCase() : "";
+        protoSel.value = (sp === "minimal_prompt" || sp === "direct_mt") ? sp : "";
         keyInput.value = "";
         pendingClearKey = null;
         remoteModelsWrap.textContent = "";
@@ -1014,6 +1082,10 @@
             const restoredModel = (slotSaved && slotSaved.model) ? slotSaved.model : (ep.defaultModel || "");
             if (restoredModel) {
               modelInput.value = restoredModel;
+            }
+            if (spec.id === "openai_mt" && slotSaved && typeof slotSaved.protocol === "string") {
+              const sp = slotSaved.protocol.trim().toLowerCase();
+              protoSel.value = (sp === "minimal_prompt" || sp === "direct_mt") ? sp : "";
             }
             keyInput.value = "";
             editBaseUrl();
@@ -1168,10 +1240,21 @@
     modelGroup.appendChild(recChipsWrap);
     modelGroup.appendChild(remoteModelsWrap);
 
+    const protoGroup = document.createElement("div");
+    protoGroup.style.display = "none";
+    protoGroup.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;">${escHtml(L2.protoLabel || "Translation Protocol")}</div>`;
+    protoGroup.appendChild(protoSel);
+    const protoHintEl = document.createElement("div");
+    protoHintEl.className = "mgy-ai-sub";
+    protoHintEl.style.cssText = "margin-top:4px;font-size:11px;opacity:0.74;line-height:1.4;";
+    protoHintEl.textContent = L2.protoHint || "";
+    protoGroup.appendChild(protoHintEl);
+
     customWrap.appendChild(presetsWrap);
     customWrap.appendChild(baseGroup);
     customWrap.appendChild(keyGroup);
     customWrap.appendChild(modelGroup);
+    customWrap.appendChild(protoGroup);
     card2.appendChild(customWrap);
 
     provSel.addEventListener("change", () => {
@@ -1212,12 +1295,17 @@
         if (spec.translationOnly && spec.usesBaseUrl && !spec.defaultBaseUrl && !base) {
           throw new Error(`${spec.name} · Base URL · ${L2.required}`);
         }
+        const trimmedModel = modelInput.value.trim();
+        if (spec.translationOnly && spec.usesModel && !spec.defaultModel && !trimmedModel) {
+          throw new Error(`${spec.name} · Model ID · ${L2.required}`);
+        }
         if (spec.translationOnly && spec.requiresApiKey && !key && (clear ? test : !currentSavedMaskedKey(spec, false))) {
           throw new Error(`${spec.name} · API Key · ${L2.required}`);
         }
         const patch = { translateEngineMode: mode === "inherit" ? "" : mode };
         if (spec.usesBaseUrl) patch.translateCustomBaseUrl = base;
-        if (spec.usesModel) patch.translateCustomModel = modelInput.value.trim();
+        if (spec.usesModel) patch.translateCustomModel = trimmedModel;
+        if (mode === "openai_mt") patch.translationProtocol = protoSel.value || "auto";
         if (spec.acceptsApiKey && (key || clear)) {
           patch.translateCustomApiKey = key;
           if (mode === "deepl" && !base && clear) {

@@ -720,6 +720,15 @@ func (p *Proxy) activeCustomTranslationConfig() (mode, apiKey, baseURL, modelID,
 	secret := p.aiAssistPrefs.GetKeyForSlot(trMode, prefs.TranslateCustomBaseURL)
 	if isMachineMode(trMode) {
 		baseURL := machineBaseURL(trMode, prefs.TranslateCustomBaseURL, secret)
+		if isOpenAIMTMode(trMode) {
+			modelID := strings.TrimSpace(prefs.TranslateCustomModel)
+			active := baseURL != "" && modelID != ""
+			displayName := machineNames[trMode]
+			if modelID != "" {
+				displayName = fmt.Sprintf("%s · %s", displayName, modelID)
+			}
+			return trMode, secret, baseURL, modelID, displayName, active
+		}
 		active := (trMode != engineDeepL || secret != "") && (trMode != engineDeepLX || baseURL != "")
 		return trMode, secret, baseURL, "", machineNames[trMode], active
 	}
@@ -728,32 +737,17 @@ func (p *Proxy) activeCustomTranslationConfig() (mode, apiKey, baseURL, modelID,
 
 // prefersDirectMTTranslation reports whether the effective translation backend should use
 // bare-text direct machine translation instead of JSON/rule chat prompts.
-// Explicit `AIAssistPrefs.TranslationProtocol` ("direct_mt" / "chat_json") always takes
-// precedence over built-in model-name heuristics, supporting custom NMT aliases and any target language.
+// Explicit `AIAssistPrefs.TranslationProtocol` ("direct_mt" / "minimal_prompt" / "chat_json")
+// always takes precedence over built-in model-name heuristics.
 func (p *Proxy) prefersDirectMTTranslation(targetLang string) bool {
 	if p == nil {
 		return false
 	}
-	mode, _, _, modelID, _, active := p.activeCustomTranslationConfig()
-	if !active || mode != AIAssistEngineOpenAI {
+	mode, _, _, _, _, active := p.activeCustomTranslationConfig()
+	if !active || (mode != AIAssistEngineOpenAI && mode != engineOpenAIMT) {
 		return false
 	}
-	prefs := p.AIAssistPrefs()
-	switch strings.ToLower(strings.TrimSpace(prefs.TranslationProtocol)) {
-	case "direct_mt":
-		return true
-	case "chat_json":
-		return false
-	}
-	m := strings.ToLower(strings.TrimSpace(modelID))
-	if m != "hy-mt2-dev" && m != "hy-mt2-general" {
-		return false
-	}
-	base := strings.ToLower(strings.TrimSpace(targetLang))
-	if idx := strings.IndexByte(base, '-'); idx > 0 {
-		base = base[:idx]
-	}
-	return base == "zh" || base == "en"
+	return p.translationSnapshot().effectiveOpenAIMTProtocol(targetLang) == translationProtocolDirectMT
 }
 
 // activeCustomNextPromptConfig delegates directly to the primary AI Assist engine.
@@ -885,6 +879,14 @@ func (p *Proxy) ResolveTranslationModel(ctx context.Context) AIAssistModelInfo {
 		return p.resolveBuiltinAIAssistModel(ctx)
 	}
 	if isMachineMode(trMode) {
+		if isOpenAIMTMode(trMode) {
+			modelID := strings.TrimSpace(prefs.TranslateCustomModel)
+			name := machineNames[trMode]
+			if modelID != "" {
+				name = fmt.Sprintf("%s · %s", name, modelID)
+			}
+			return AIAssistModelInfo{ID: modelID, Enum: "CUSTOM_API_OPENAI_MT", Name: name}
+		}
 		return AIAssistModelInfo{Name: machineNames[trMode]}
 	}
 	if mode, _, _, modelID, displayName, active := p.activeCustomTranslationConfig(); active {
@@ -1085,42 +1087,66 @@ func (p *Proxy) TestTranslationConnectionForLang(ctx context.Context, reqHost st
 	if p == nil {
 		return "", preferredAIAssistModels[0], fmt.Errorf("proxy is nil")
 	}
+	snap := p.translationSnapshot()
+	fallbackTarget := "zh-Hans"
+	if trimmedLang := strings.TrimSpace(lang); trimmedLang != "" && !isEnglishLangTag(trimmedLang) {
+		if normLang, _ := normalizeTitleTargetLang(trimmedLang, ""); normLang != "" && !isEnglishLangTag(normLang) {
+			checkMode := snap.mode
+			if !isMachineMode(checkMode) {
+				checkMode = engineOpenAIMT
+			}
+			if _, mErr := machineLanguage(checkMode, normLang); mErr == nil {
+				fallbackTarget = normLang
+			}
+		}
+	}
+	target, _, ok := resolveLiveTranslateTargetLang(AIAssistPrefs{TitleTranslateLang: snap.lang}, fallbackTarget)
+	if !ok {
+		target = fallbackTarget
+	}
+	if snap.UsesMachineRoute(target) {
+		routed := snap.machineRouteSnapshot(target)
+		info := AIAssistModelInfo{ID: routed.model, Name: machineNames[routed.mode]}
+		if isOpenAIMTMode(routed.mode) {
+			name := openAIMTLocalizedName(lang)
+			if strings.TrimSpace(routed.model) != "" {
+				name = fmt.Sprintf("%s · %s", name, strings.TrimSpace(routed.model))
+			}
+			info.Name = name
+		}
+		base := machineBaseURL(routed.mode, routed.base, routed.key)
+		if routed.mode == engineDeepLX && base == "" {
+			return "", info, fmt.Errorf("DeepLX requires a Base URL")
+		}
+		if routed.mode == engineDeepL && routed.key == "" {
+			return "", info, fmt.Errorf("DeepL requires an API key")
+		}
+		if routed.mode == engineOpenAIMT && base == "" {
+			return "", info, fmt.Errorf("OpenAI-Compatible MT requires a Base URL")
+		}
+		if routed.mode == engineOpenAIMT && strings.TrimSpace(routed.model) == "" {
+			return "", info, fmt.Errorf("OpenAI-Compatible MT requires a Model ID")
+		}
+		if err := p.validateAIAssistBaseURL(base, reqHost, lang); err != nil {
+			return "", info, err
+		}
+		if !snap.IsMachine() {
+			if _, _, _, _, displayName, active := p.activeCustomTranslationConfig(); !active {
+				return "", AIAssistModelInfo{Name: displayName}, fmt.Errorf("%s", i18n.T20For(lang, "该域名尚未保存 API Key，请先填写有效的 API Key", "此網域尚未儲存 API Key，請先填寫有效的 API Key", "No saved API key for this host. Please enter a valid API key", "このホストの API Key が未保存です。有効な API Key を入力してください", "Bu alan adı için kayıtlı API anahtarı yok. Lütfen geçerli bir API anahtarı girin", "Chưa lưu API Key cho máy chủ này. Vui lòng nhập API Key hợp lệ", "이 호스트에 저장된 API 키가 없습니다. 유효한 API 키를 입력하세요", "Nenhuma chave de API salva para este host. Informe uma chave de API válida", "Для этого хоста нет сохранённого API-ключа. Введите действительный API-ключ", "No hay ninguna clave de API guardada para este host. Ingresa una clave de API válida", "Für diesen Host ist kein API-Schlüssel gespeichert. Bitte gib einen gültigen API-Schlüssel ein", "Aucune clé API enregistrée pour cet hôte. Veuillez saisir une clé API valide", "Belum ada API Key tersimpan untuk host ini. Masukkan API Key yang valid", "ยังไม่มี API Key ที่บันทึกไว้สำหรับโฮสต์นี้ กรุณากรอก API Key ที่ถูกต้อง", "Nessuna chiave API salvata per questo host. Inserisci una chiave API valida", "Brak zapisanego klucza API dla tego hosta. Podaj prawidłowy klucz API", "لا يوجد API Key محفوظ لهذا المضيف. يرجى إدخال API Key صالح", "Для цього хоста немає збереженого API Key. Введіть дійсний API Key", "אין מפתח API שמור עבור מארח זה. יש להזין מפתח API תקין", "Tiada kunci API disimpan untuk hos ini. Sila masukkan kunci API yang sah"))
+			}
+		}
+		results, err := p.translateMachine(withAIAssistBypassRateLimit(ctx), routed, target, []string{"Hello world"})
+		if err == nil && results[0] == "" {
+			err = fmt.Errorf("No translation returned")
+		}
+		return results[0], info, err
+	}
 	trMode := normalizeTranslateEngineMode(p.AIAssistPrefs().TranslateEngineMode)
 	if trMode == "" {
 		return p.TestAIAssistConnectionForLang(ctx, reqHost, lang)
 	}
 	if trMode == AIAssistEngineBuiltin {
 		return p.callBuiltinLSModelResponse(withAIAssistBypassRateLimit(ctx), "Reply with the single word OK.", nil)
-	}
-	if snap := p.translationSnapshot(); snap.IsMachine() {
-		info := AIAssistModelInfo{Name: machineNames[snap.mode]}
-		base := machineBaseURL(snap.mode, snap.base, snap.key)
-		if snap.mode == engineDeepLX && base == "" {
-			return "", info, fmt.Errorf("DeepLX requires a Base URL")
-		}
-		if snap.mode == engineDeepL && snap.key == "" {
-			return "", info, fmt.Errorf("DeepL requires an API key")
-		}
-		if err := p.validateAIAssistBaseURL(base, reqHost, lang); err != nil {
-			return "", info, err
-		}
-		fallbackTarget := "zh-Hans"
-		if trimmedLang := strings.TrimSpace(lang); trimmedLang != "" && !isEnglishLangTag(trimmedLang) {
-			if normLang, _ := normalizeTitleTargetLang(trimmedLang, ""); normLang != "" && !isEnglishLangTag(normLang) {
-				if _, mErr := machineLanguage(snap.mode, normLang); mErr == nil {
-					fallbackTarget = normLang
-				}
-			}
-		}
-		target, _, ok := resolveLiveTranslateTargetLang(AIAssistPrefs{TitleTranslateLang: snap.lang}, fallbackTarget)
-		if !ok {
-			target = fallbackTarget
-		}
-		results, err := p.translateMachine(withAIAssistBypassRateLimit(ctx), snap, target, []string{"Hello world"})
-		if err == nil && results[0] == "" {
-			err = fmt.Errorf("No translation returned")
-		}
-		return results[0], info, err
 	}
 	if mode, _, baseURL, _, displayName, active := p.activeCustomTranslationConfig(); mode != "" && mode != AIAssistEngineBuiltin {
 		if err := p.validateAIAssistBaseURL(baseURL, reqHost, lang); err != nil {

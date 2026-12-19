@@ -784,9 +784,9 @@ func isStepDetailTranslationAcceptable(orig, translated, targetLang string) bool
 		}
 		origNoPH := strings.TrimSpace(reNonProsePlaceholder.ReplaceAllString(orig, " "))
 		trNoPH := strings.TrimSpace(reNonProsePlaceholder.ReplaceAllString(tr, " "))
-		return isTranslationAcceptable(origNoPH, trNoPH, targetLang)
+		return isTranslationAcceptableCore(origNoPH, trNoPH, targetLang)
 	}
-	return isTranslationAcceptable(orig, tr, targetLang)
+	return isTranslationAcceptableCore(strings.TrimSpace(orig), tr, targetLang)
 }
 
 // finalizeStepDetailMachineOutput cleans control characters, caps runaway expansions, and validates
@@ -794,6 +794,9 @@ func isStepDetailTranslationAcceptable(orig, translated, targetLang string) bool
 func finalizeStepDetailMachineOutput(orig, raw, targetLang string) (string, bool) {
 	tr := strings.TrimSpace(reControlChars.ReplaceAllString(raw, " "))
 	if tr == "" {
+		return "", false
+	}
+	if looksLikeCorruptedOrLeakedTranslation(orig, tr) {
 		return "", false
 	}
 	origRunes := utf8.RuneCountInString(orig)
@@ -811,14 +814,24 @@ func finalizeStepDetailMachineOutput(orig, raw, targetLang string) (string, bool
 		if len(origPH) != len(trPH) {
 			return "", false
 		}
+		counts := make(map[string]int, len(origPH))
+		for _, tok := range origPH {
+			counts[tok]++
+		}
+		for _, tok := range trPH {
+			counts[tok]--
+			if counts[tok] < 0 {
+				return "", false
+			}
+		}
 		origNoPH := strings.TrimSpace(reNonProsePlaceholder.ReplaceAllString(orig, " "))
 		trNoPH := strings.TrimSpace(reNonProsePlaceholder.ReplaceAllString(tr, " "))
-		if !isTranslationAcceptable(origNoPH, trNoPH, targetLang) {
+		if !isTranslationAcceptableCore(origNoPH, trNoPH, targetLang) {
 			return "", false
 		}
 		return tr, true
 	}
-	if !isTranslationAcceptable(orig, tr, targetLang) {
+	if !isTranslationAcceptableCore(strings.TrimSpace(orig), tr, targetLang) {
 		return "", false
 	}
 	return tr, true
@@ -1284,193 +1297,150 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 		accepted := make(map[int]string, len(pending))
 		properNounEchoIdx := make(map[int]bool)
 		attemptedIdx := make(map[int]bool, len(pending))
-		useDirectMT := !snap.IsMachine() && p.prefersDirectMTTranslation(targetLang)
+		useMachine := snap.UsesMachineRoute(targetLang)
 
-		if useDirectMT {
-			for i, singleText := range texts {
+		// Pack up to 12 items (<= 4500 runes) per LLM call instead of 4 items, slashing prompt-header overhead 3x.
+		for start := 0; start < len(texts); {
+			if !snap.current(p) {
+				return
+			}
+			if start > 0 && reqCtx.Err() != nil {
+				// Client already disconnected before subsequent chunks: stop launching extra calls.
+				canceledNoBackoff = true
+				lastErr = context.Canceled
+				break
+			}
+			end := start
+			chunkRunes := 0
+			for end < len(texts) && (end-start) < maxChunkItems {
+				rLen := utf8.RuneCountInString(texts[end])
+				if end > start && chunkRunes+rLen > maxChunkRunes {
+					break
+				}
+				chunkRunes += rLen
+				end++
+			}
+			for idx := start; idx < end; idx++ {
+				attemptedIdx[idx] = true
+			}
+			chunkTexts := texts[start:end]
+			if useMachine {
+				machineCtx, cancel := context.WithTimeout(reqCtx, stepDetailTranslateTimeout)
+				rows, err := p.translateMachine(machineCtx, snap.machineRouteSnapshot(targetLang), targetLang, chunkTexts)
+				cancel()
 				if !snap.current(p) {
 					return
 				}
-				if i > 0 && reqCtx.Err() != nil {
-					canceledNoBackoff = true
-					lastErr = context.Canceled
-					break
-				}
-				attemptedIdx[i] = true
-				singleCtx, singleCancel := context.WithTimeout(context.Background(), stepDetailTranslateTimeout)
-				sResp, sModel, sErr := p.CallTranslationModelResponse(singleCtx, redactSensitiveForAI(singleText), nil)
-				singleCancel()
-				llmCalls++
-				totalUsage.Add(sModel.Usage)
-				if sModel.ID != "" {
-					usedModel = sModel
-				}
-				if sErr != nil {
-					lastErr = sErr
-					if errors.Is(sErr, context.Canceled) {
-						canceledNoBackoff = true
-						break
-					}
-					if errors.Is(sErr, ErrAIAssistRateLimited) {
-						rateLimited = true
-						break
-					}
-					continue
-				}
-				tr := strings.TrimSpace(stripOuterMarkdownFence(sResp))
-				if isStepDetailTranslationAcceptable(singleText, tr, targetLang) {
-					accepted[i] = tr
-				} else if isLikelyProperNounIdentityEcho(singleText, tr) {
-					properNounEchoIdx[i] = true
-				}
-			}
-			if len(accepted) == 0 && lastErr == nil {
-				lastErr = fmt.Errorf("empty/unacceptable direct MT translation output")
-			}
-		} else {
-			// Pack up to 12 items (<= 4500 runes) per LLM call instead of 4 items, slashing prompt-header overhead 3x.
-			for start := 0; start < len(texts); {
-				if !snap.current(p) {
-					return
-				}
-				if start > 0 && reqCtx.Err() != nil {
-					// Client already disconnected before subsequent chunks: stop launching extra calls.
-					canceledNoBackoff = true
-					lastErr = context.Canceled
-					break
-				}
-				end := start
-				chunkRunes := 0
-				for end < len(texts) && (end-start) < maxChunkItems {
-					rLen := utf8.RuneCountInString(texts[end])
-					if end > start && chunkRunes+rLen > maxChunkRunes {
-						break
-					}
-					chunkRunes += rLen
-					end++
-				}
-				for idx := start; idx < end; idx++ {
-					attemptedIdx[idx] = true
-				}
-				chunkTexts := texts[start:end]
-				if snap.IsMachine() {
-					machineCtx, cancel := context.WithTimeout(reqCtx, stepDetailTranslateTimeout)
-					rows, err := p.translateMachine(machineCtx, snap, targetLang, chunkTexts)
-					cancel()
-					if !snap.current(p) {
+				if reqCtx.Err() != nil {
+					if len(accepted) == 0 {
 						return
 					}
-					if reqCtx.Err() != nil {
-						if len(accepted) == 0 {
+					canceledNoBackoff = true
+					lastErr = context.Canceled
+					break
+				}
+				for idx, row := range rows {
+					if cleaned, ok := finalizeStepDetailMachineOutput(chunkTexts[idx], row, targetLang); ok {
+						accepted[start+idx] = cleaned
+					}
+				}
+				if err != nil {
+					lastErr = err
+					break
+				}
+				start = end
+				continue
+			}
+			chunkPrompt := buildStepDetailBatchPrompt(chunkTexts, targetLang, targetLangName)
+
+			primaryCtx, primaryCancel := context.WithTimeout(context.Background(), stepDetailTranslateTimeout)
+			rawResp, chunkModel, primaryErr := p.CallTranslationModelResponse(primaryCtx, chunkPrompt, nil)
+			primaryCancel()
+			usedModel = chunkModel
+			llmCalls++
+			totalUsage.Add(chunkModel.Usage)
+
+			if primaryErr == nil {
+				parsedMap := parseStepDetailBatchResponse(rawResp, len(chunkTexts))
+				chunkAccepted := 0
+				for relIdx, tr := range parsedMap {
+					absIdx := start + relIdx
+					if absIdx >= start && absIdx < end {
+						if isStepDetailTranslationAcceptable(pending[absIdx].text, tr, targetLang) {
+							accepted[absIdx] = strings.TrimSpace(tr)
+							chunkAccepted++
+						} else if isLikelyProperNounIdentityEcho(pending[absIdx].text, tr) {
+							properNounEchoIdx[absIdx] = true
+						}
+					}
+				}
+				// ONLY fall back to single-item direct prompts when the entire batch JSON failed
+				// to parse (e.g. compact local MT model emitted broken quotes), capped at 4 items.
+				// Never explode into 1-by-1 retries for items the model already returned in valid JSON.
+				if len(parsedMap) == 0 && len(chunkTexts) > 1 {
+					recovered := 0
+					for relIdx, singleText := range chunkTexts {
+						if !snap.current(p) {
 							return
 						}
-						canceledNoBackoff = true
-						lastErr = context.Canceled
-						break
-					}
-					for idx, row := range rows {
-						if cleaned, ok := finalizeStepDetailMachineOutput(chunkTexts[idx], row, targetLang); ok {
-							accepted[start+idx] = cleaned
+						if recovered >= maxSingleRecoveryItems {
+							break
 						}
-					}
-					if err != nil {
-						lastErr = err
-						break
-					}
-					start = end
-					continue
-				}
-				chunkPrompt := buildStepDetailBatchPrompt(chunkTexts, targetLang, targetLangName)
-
-				primaryCtx, primaryCancel := context.WithTimeout(context.Background(), stepDetailTranslateTimeout)
-				rawResp, chunkModel, primaryErr := p.CallTranslationModelResponse(primaryCtx, chunkPrompt, nil)
-				primaryCancel()
-				usedModel = chunkModel
-				llmCalls++
-				totalUsage.Add(chunkModel.Usage)
-
-				if primaryErr == nil {
-					parsedMap := parseStepDetailBatchResponse(rawResp, len(chunkTexts))
-					chunkAccepted := 0
-					for relIdx, tr := range parsedMap {
 						absIdx := start + relIdx
-						if absIdx >= start && absIdx < end {
-							if isStepDetailTranslationAcceptable(pending[absIdx].text, tr, targetLang) {
+						if _, already := accepted[absIdx]; already {
+							continue
+						}
+						if reqCtx.Err() != nil {
+							canceledNoBackoff = true
+							break
+						}
+						recovered++
+						singleCtx, singleCancel := context.WithTimeout(context.Background(), stepDetailTranslateTimeout)
+						sResp, sModel, sErr := p.CallTranslationModelResponse(singleCtx, buildSingleItemDirectPrompt(singleText, targetLang, targetLangName), nil)
+						singleCancel()
+						llmCalls++
+						totalUsage.Add(sModel.Usage)
+						if sErr != nil {
+							if errors.Is(sErr, ErrAIAssistRateLimited) {
+								rateLimited = true
+								lastErr = sErr
+								break
+							}
+							continue
+						}
+						usedModel = sModel
+						for _, tr := range parseStepDetailBatchResponse(sResp, 1) {
+							if isStepDetailTranslationAcceptable(singleText, tr, targetLang) {
 								accepted[absIdx] = strings.TrimSpace(tr)
 								chunkAccepted++
-							} else if isLikelyProperNounIdentityEcho(pending[absIdx].text, tr) {
+							} else if isLikelyProperNounIdentityEcho(singleText, tr) {
 								properNounEchoIdx[absIdx] = true
 							}
 						}
 					}
-					// ONLY fall back to single-item direct prompts when the entire batch JSON failed
-					// to parse (e.g. compact local MT model emitted broken quotes), capped at 4 items.
-					// Never explode into 1-by-1 retries for items the model already returned in valid JSON.
-					if len(parsedMap) == 0 && len(chunkTexts) > 1 {
-						recovered := 0
-						for relIdx, singleText := range chunkTexts {
-							if !snap.current(p) {
-								return
-							}
-							if recovered >= maxSingleRecoveryItems {
-								break
-							}
-							absIdx := start + relIdx
-							if _, already := accepted[absIdx]; already {
-								continue
-							}
-							if reqCtx.Err() != nil {
-								canceledNoBackoff = true
-								break
-							}
-							recovered++
-							singleCtx, singleCancel := context.WithTimeout(context.Background(), stepDetailTranslateTimeout)
-							sResp, sModel, sErr := p.CallTranslationModelResponse(singleCtx, buildSingleItemDirectPrompt(singleText, targetLang, targetLangName), nil)
-							singleCancel()
-							llmCalls++
-							totalUsage.Add(sModel.Usage)
-							if sErr != nil {
-								if errors.Is(sErr, ErrAIAssistRateLimited) {
-									rateLimited = true
-									lastErr = sErr
-									break
-								}
-								continue
-							}
-							usedModel = sModel
-							for _, tr := range parseStepDetailBatchResponse(sResp, 1) {
-								if isStepDetailTranslationAcceptable(singleText, tr, targetLang) {
-									accepted[absIdx] = strings.TrimSpace(tr)
-									chunkAccepted++
-								} else if isLikelyProperNounIdentityEcho(singleText, tr) {
-									properNounEchoIdx[absIdx] = true
-								}
-							}
-						}
-						if rateLimited {
-							break
-						}
-					}
-					if chunkAccepted == 0 {
-						lastErr = fmt.Errorf("empty/unparseable batch translation output")
-					}
-				} else {
-					lastErr = primaryErr
-					if errors.Is(primaryErr, context.Canceled) {
-						canceledNoBackoff = true
-						break
-					}
-					if errors.Is(primaryErr, ErrAIAssistRateLimited) {
-						rateLimited = true
+					if rateLimited {
 						break
 					}
 				}
-				start = end
+				if chunkAccepted == 0 {
+					lastErr = fmt.Errorf("empty/unparseable batch translation output")
+				}
+			} else {
+				lastErr = primaryErr
+				if errors.Is(primaryErr, context.Canceled) {
+					canceledNoBackoff = true
+					break
+				}
+				if errors.Is(primaryErr, ErrAIAssistRateLimited) {
+					rateLimited = true
+					break
+				}
 			}
+			start = end
 		}
 
 		// Partial or full fallback retry ONLY for genuine missing/rejected non-proper-noun items.
-		if !snap.IsMachine() && !useDirectMT && snap.current(p) && !rateLimited && !canceledNoBackoff && len(accepted) < len(pending) {
+		if !useMachine && snap.current(p) && !rateLimited && !canceledNoBackoff && len(accepted) < len(pending) {
 			missingIdx := make([]int, 0, len(pending)-len(accepted))
 			missingTexts := make([]string, 0, len(pending)-len(accepted))
 			for i, slot := range pending {

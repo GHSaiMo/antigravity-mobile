@@ -9,33 +9,154 @@ import (
 )
 
 const (
-	engineBing   = "bing_translate"
-	engineGoogle = "google_translate"
-	engineDeepL  = "deepl"
-	engineDeepLX = "deeplx"
-	engineLibre  = "libretranslate"
+	engineBing     = "bing_translate"
+	engineGoogle   = "google_translate"
+	engineDeepL    = "deepl"
+	engineDeepLX   = "deeplx"
+	engineLibre    = "libretranslate"
+	engineOpenAIMT = "openai_mt"
+
+	translationProtocolAuto          = ""
+	translationProtocolMinimalPrompt = "minimal_prompt"
+	translationProtocolDirectMT      = "direct_mt"
+	translationProtocolChatJSON      = "chat_json"
+
+	providerCategoryMachineFree = "machine_free"
+	providerCategoryMachineAPI  = "machine_api"
+	providerCategoryDedicatedMT = "dedicated_mt"
+	providerCategoryLLM         = "llm"
 )
 
 var machineNames = map[string]string{
-	engineBing:   "Bing Translate",
-	engineGoogle: "Google Translate",
-	engineDeepL:  "DeepL",
-	engineDeepLX: "DeepLX",
-	engineLibre:  "LibreTranslate",
+	engineBing:     "Bing Translate",
+	engineGoogle:   "Google Translate",
+	engineDeepL:    "DeepL",
+	engineDeepLX:   "DeepLX",
+	engineLibre:    "LibreTranslate",
+	engineOpenAIMT: "OpenAI-Compatible MT",
 }
 
 var errMachineLLM = errors.New("machine translation cannot run language model requests")
 
-func isMachineMode(mode string) bool { return machineNames[mode] != "" }
-func isFreeMachine(mode string) bool { return mode == engineBing || mode == engineGoogle }
+func isMachineMode(mode string) bool    { return machineNames[mode] != "" }
+func isFreeMachine(mode string) bool    { return mode == engineBing || mode == engineGoogle }
+func isOpenAIMTMode(mode string) bool   { return mode == engineOpenAIMT }
+func machineUsesModel(mode string) bool { return mode == engineOpenAIMT }
 func hasTranslateProfile(mode string) bool {
 	return isCustomAIAssistMode(mode) || (isMachineMode(mode) && !isFreeMachine(mode))
 }
 
+func normalizeTranslationProtocol(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "auto":
+		return translationProtocolAuto, true
+	case translationProtocolMinimalPrompt:
+		return translationProtocolMinimalPrompt, true
+	case translationProtocolDirectMT:
+		return translationProtocolDirectMT, true
+	case translationProtocolChatJSON:
+		return translationProtocolChatJSON, true
+	default:
+		return "", false
+	}
+}
+
+func isBuiltInDirectMTModelID(modelID string) bool {
+	m := strings.ToLower(strings.TrimSpace(modelID))
+	if idx := strings.LastIndexByte(m, '/'); idx >= 0 && idx+1 < len(m) {
+		m = m[idx+1:]
+	}
+	return m == "hy-mt2-dev" || m == "hy-mt2-general"
+}
+
+func isZhOrEnTargetLang(targetLang string) bool {
+	base := strings.ToLower(strings.TrimSpace(targetLang))
+	if idx := strings.IndexByte(base, '-'); idx > 0 {
+		base = base[:idx]
+	}
+	return base == "zh" || base == "en"
+}
+
+func openAIMTLocalizedName(lang string) string {
+	return i18n.T20For(lang,
+		"OpenAI 兼容翻译模型",
+		"OpenAI 相容翻譯模型",
+		"OpenAI-Compatible MT",
+		"OpenAI 互換翻訳モデル",
+		"OpenAI Uyumlu Çeviri Modeli",
+		"Mô hình dịch tương thích OpenAI",
+		"OpenAI 호환 번역 모델",
+		"Modelo de Tradução OpenAI",
+		"OpenAI-совместимый переводчик",
+		"Modelo de traducción OpenAI",
+		"OpenAI-kompatibles Übersetzungsmodell",
+		"Modèle de traduction OpenAI",
+		"Model Terjemahan OpenAI",
+		"โมเดลแปลภาษาที่รองรับ OpenAI",
+		"Modello di traduzione OpenAI",
+		"Model tłumaczenia OpenAI",
+		"نموذج ترجمة متوافق مع OpenAI",
+		"OpenAI-сумісний перекладач",
+		"מודל תרגום תואם OpenAI",
+		"Model Terjemahan Serasi OpenAI",
+	)
+}
+
+func machineProviderCategory(mode string) string {
+	switch mode {
+	case engineBing, engineGoogle:
+		return providerCategoryMachineFree
+	case engineOpenAIMT:
+		return providerCategoryDedicatedMT
+	case engineDeepL, engineDeepLX, engineLibre:
+		return providerCategoryMachineAPI
+	default:
+		return providerCategoryLLM
+	}
+}
+
 func machineProvider(mode, lang string) AIAssistProviderSpec {
+	if mode == engineOpenAIMT {
+		return AIAssistProviderSpec{
+			ID:                 mode,
+			Name:               openAIMTLocalizedName(lang),
+			Category:           providerCategoryDedicatedMT,
+			KeyPlaceholder:     "sk-...",
+			RecommendedModels:  []string{"hy-mt2-dev", "HY-MT1.5-7B", "qwen-mt-turbo", "translategemma:4b"},
+			SupportsModelFetch: true,
+			RequiresAPIKey:     false,
+			TranslationOnly:    new(true),
+			UsesModel:          new(true),
+			UsesBaseURL:        new(true),
+			AcceptsAPIKey:      new(true),
+			Notice: i18n.T20For(lang,
+				"说明：专用翻译模型通道面向套用 OpenAI 协议的纯翻译/NMT 端点（如 HY-MT、Qwen-MT、TranslateGemma 或自建翻译代理），不用于下轮建议等通用推理；代码块、行内代码、URL 与占位符会在本地保护后再发送。",
+				"說明：專用翻譯模型通道面向套用 OpenAI 協定的純翻譯／NMT 端點（如 HY-MT、Qwen-MT、TranslateGemma 或自建翻譯代理），不用於下輪建議等通用推論；程式碼區塊、行內程式碼、URL 與佔位符會先在本機保護再傳送。",
+				"Note: Dedicated MT routes to OpenAI-compatible machine-translation models (such as HY-MT, Qwen-MT, TranslateGemma, or custom NMT gateways) and is never used for Next-Prompt reasoning. Code blocks, inline code, URLs, and placeholders are protected locally before sending.",
+				"注意：専用翻訳モデルチャネルは OpenAI 互換の機械翻訳エンドポイント（HY-MT、Qwen-MT、TranslateGemma、独自翻訳ゲートウェイなど）向けであり、次手提案などの汎用推論には使用されません。コードブロック・URL・プレースホルダーは送信前にローカルで保護されます。",
+				"Not: Özel çeviri modeli kanalı OpenAI uyumlu makine çevirisi modellerine (HY-MT, Qwen-MT, TranslateGemma veya özel NMT ağ geçitleri) yönlendirilir ve sonraki komut önerileri için kullanılmaz. Kod blokları, URL'ler ve yer tutucular gönderilmeden önce yerelde korunur.",
+				"Lưu ý: Kênh mô hình dịch chuyên dụng dùng cho các điểm cuối dịch máy tương thích OpenAI (như HY-MT, Qwen-MT, TranslateGemma hoặc cổng NMT tự dựng) và không dùng cho gợi ý lệnh tiếp theo. Khối mã, URL và trình giữ chỗ được bảo vệ cục bộ trước khi gửi.",
+				"안내: 전용 번역 모델 채널은 OpenAI 호환 기계 번역 모델(HY-MT, Qwen-MT, TranslateGemma, 자체 번역 게이트웨이 등) 전용이며 다음 프롬프트 추론에는 사용되지 않습니다. 코드 블록, URL 및 자리표시자는 전송 전 로컬에서 보호됩니다.",
+				"Nota: O canal de tradução dedicada usa modelos de tradução automática compatíveis com OpenAI (como HY-MT, Qwen-MT, TranslateGemma ou gateways NMT próprios) e não é usado para sugestões de próximo prompt. Blocos de código, URLs e marcadores são protegidos localmente antes do envio.",
+				"Примечание: канал специализированного переводчика предназначен для OpenAI-совместимых моделей машинного перевода (HY-MT, Qwen-MT, TranslateGemma и др.) и не используется для подсказок следующего запроса. Блоки кода, URL и плейсхолдеры защищаются локально перед отправкой.",
+				"Nota: El canal de traducción dedicada usa modelos de traducción automática compatibles con OpenAI (como HY-MT, Qwen-MT, TranslateGemma o pasarelas NMT propias) y no se usa para sugerencias del siguiente prompt. Bloques de código, URL y marcadores se protegen localmente antes del envío.",
+				"Hinweis: Der dedizierte Übersetzungskanal richtet sich an OpenAI-kompatible Übersetzungsmodelle (wie HY-MT, Qwen-MT, TranslateGemma oder eigene NMT-Gateways) und wird nicht für Next-Prompt-Vorschläge genutzt. Codeblöcke, URLs und Platzhalter werden vor dem Senden lokal geschützt.",
+				"Remarque : le canal de traduction dédiée cible les modèles de traduction compatibles OpenAI (HY-MT, Qwen-MT, TranslateGemma ou passerelles NMT personnalisées) et n'est pas utilisé pour les suggestions de prompt. Les blocs de code, URL et espaces réservés sont protégés localement avant l'envoi.",
+				"Catatan: Saluran model terjemahan khusus ditujukan bagi endpoint terjemahan mesin yang kompatibel dengan OpenAI (seperti HY-MT, Qwen-MT, TranslateGemma, atau gateway NMT khusus) dan tidak digunakan untuk saran prompt berikutnya. Blok kode, URL, dan placeholder dilindungi secara lokal sebelum dikirim.",
+				"หมายเหตุ: ช่องทางโมเดลแปลเฉพาะทางใช้สำหรับโมเดลแปลภาษาที่รองรับโปรโตคอล OpenAI (เช่น HY-MT, Qwen-MT, TranslateGemma หรือเกตเวย์ NMT แบบกำหนดเอง) และจะไม่ถูกใช้สำหรับการแนะนำพรอมต์ถัดไป โค้ด URL และตัวแทนข้อความจะถูกปกป้องในเครื่องก่อนส่ง",
+				"Nota: Il canale di traduzione dedicata usa modelli di traduzione automatica compatibili con OpenAI (come HY-MT, Qwen-MT, TranslateGemma o gateway NMT dedicati) e non viene usato per i suggerimenti del prompt successivo. Blocchi di codice, URL e segnaposto vengono protetti localmente prima dell'invio.",
+				"Uwaga: Dedykowany kanał tłumaczenia obsługuje modele tłumaczenia maszynowego zgodne z OpenAI (np. HY-MT, Qwen-MT, TranslateGemma lub własne bramki NMT) i nie służy do sugestii kolejnego promptu. Bloki kodu, adresy URL i znaczniki zastępcze są chronione lokalnie przed wysłaniem.",
+				"ملاحظة: قناة نماذج الترجمة المخصصة موجّهة لنماذج الترجمة الآلية المتوافقة مع OpenAI (مثل HY-MT وQwen-MT وTranslateGemma أو بوابات NMT الخاصة) ولا تُستخدم لاقتراحات الموجه التالي. تُحمى مقاطع الشيفرة والروابط والعناصر النائبة محلياً قبل الإرسال.",
+				"Примітка: канал спеціалізованого перекладача призначений для OpenAI-сумісних моделей машинного перекладу (HY-MT, Qwen-MT, TranslateGemma тощо) і не використовується для підказок наступного запиту. Блоки коду, URL і заповнювачі захищаються локально перед надсиланням.",
+				"הערה: ערוץ מודל התרגום הייעודי מיועד למודלי תרגום מכונה תואמי OpenAI (כגון HY-MT, Qwen-MT, TranslateGemma או שערי NMT מותאמים) ואינו משמש להצעות המשך. קטעי קוד, כתובות URL וממלאי מקום מוגנים מקומית לפני השליחה.",
+				"Nota: Saluran model terjemahan khusus menyasarkan model terjemahan mesin serasi OpenAI (seperti HY-MT, Qwen-MT, TranslateGemma atau get laluan NMT tersuai) dan tidak digunakan untuk cadangan prom seterusnya. Blok kod, URL dan pemegang tempat dilindungi secara setempat sebelum dihantar.",
+			),
+		}
+	}
 	spec := AIAssistProviderSpec{
 		ID:              mode,
 		Name:            machineNames[mode],
+		Category:        machineProviderCategory(mode),
 		TranslationOnly: new(true),
 		UsesModel:       new(false),
 		UsesBaseURL:     new(!isFreeMachine(mode)),
@@ -100,9 +221,9 @@ func machineBaseURL(mode, base, key string) string {
 }
 
 type translationSnapshot struct {
-	mode, base, key, model, lang, langName string
-	titleEnabled                           bool
-	version                                uint64
+	mode, base, key, model, protocol, lang, langName string
+	titleEnabled                                     bool
+	version                                          uint64
 }
 
 func (p *Proxy) translationSnapshot() translationSnapshot {
@@ -126,8 +247,9 @@ func (p *Proxy) translationSnapshot() translationSnapshot {
 		model = store.prefs.TranslateCustomModel
 		key = store.activeTranslateKeyLocked()
 	}
+	protocol, _ := normalizeTranslationProtocol(store.prefs.TranslationProtocol)
 	return translationSnapshot{
-		mode: mode, base: base, key: key, model: model,
+		mode: mode, base: base, key: key, model: model, protocol: protocol,
 		lang: store.prefs.TitleTranslateLang, langName: store.prefs.TitleTranslateLangName,
 		titleEnabled: store.prefs.TitleTranslateEnabled, version: store.translateVersion.Load(),
 	}
@@ -138,11 +260,77 @@ func (snap translationSnapshot) current(p *Proxy) bool {
 }
 func (snap translationSnapshot) IsMachine() bool { return isMachineMode(snap.mode) }
 
+// effectiveOpenAIMTProtocol returns the wire protocol ("direct_mt" or "minimal_prompt")
+// when this snapshot should execute via the dedicated OpenAI-compatible MT pipeline,
+// or "" when it should remain on the standard chat/JSON LLM pipeline.
+func (snap translationSnapshot) effectiveOpenAIMTProtocol(targetLang string) string {
+	switch snap.mode {
+	case engineOpenAIMT:
+		switch snap.protocol {
+		case translationProtocolDirectMT:
+			return translationProtocolDirectMT
+		case translationProtocolMinimalPrompt:
+			return translationProtocolMinimalPrompt
+		default:
+			if isBuiltInDirectMTModelID(snap.model) && isZhOrEnTargetLang(targetLang) {
+				return translationProtocolDirectMT
+			}
+			return translationProtocolMinimalPrompt
+		}
+	case AIAssistEngineOpenAI:
+		switch snap.protocol {
+		case translationProtocolChatJSON:
+			return ""
+		case translationProtocolDirectMT:
+			return translationProtocolDirectMT
+		case translationProtocolMinimalPrompt:
+			return translationProtocolMinimalPrompt
+		default:
+			if isBuiltInDirectMTModelID(snap.model) && isZhOrEnTargetLang(targetLang) {
+				return translationProtocolDirectMT
+			}
+			return ""
+		}
+	default:
+		return ""
+	}
+}
+
+// UsesMachineRoute reports whether this translation snapshot should execute through the
+// unified machine-translation pipeline (native MT providers, dedicated openai_mt channel,
+// or backwards-compatible direct_mt/minimal_prompt protocol overrides on OpenAI endpoints).
+func (snap translationSnapshot) UsesMachineRoute(targetLang string) bool {
+	return snap.IsMachine() || snap.effectiveOpenAIMTProtocol(targetLang) != ""
+}
+
+// machineRouteSnapshot returns a snapshot ready for p.translateMachine, preserving the
+// resolved base URL, model, key, and OpenAI MT wire protocol for legacy OpenAI compat overrides.
+func (snap translationSnapshot) machineRouteSnapshot(targetLang string) translationSnapshot {
+	if snap.IsMachine() {
+		return snap
+	}
+	if proto := snap.effectiveOpenAIMTProtocol(targetLang); proto != "" {
+		routed := snap
+		routed.mode = engineOpenAIMT
+		routed.protocol = proto
+		if strings.TrimSpace(routed.base) == "" {
+			routed.base = defaultBaseURLForAIAssistMode(AIAssistEngineOpenAI)
+		}
+		if strings.TrimSpace(routed.model) == "" {
+			routed.model = "gpt-6-luna"
+		}
+		return routed
+	}
+	return snap
+}
+
 func machineLanguage(mode, lang string) (string, error) {
 	if isMachineMode(mode) {
 		switch lang {
 		case "zh-Hans", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms":
 			switch mode {
+			case engineOpenAIMT:
+				return lang, nil
 			case engineBing:
 				if lang == "pt-BR" {
 					return "pt", nil

@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -443,6 +444,21 @@ func TestMachineHTTP(t *testing.T) {
 						t.Error(string(raw), req.URL)
 					}
 					return 200, `{"data":["打开 {0}","坏项"]}`
+				case engineOpenAIMT:
+					var payload struct {
+						Model    string `json:"model"`
+						Messages []struct {
+							Role    string `json:"role"`
+							Content string `json:"content"`
+						} `json:"messages"`
+					}
+					if json.Unmarshal(raw, &payload) != nil || payload.Model != "hy-mt2-dev" || auth != "Bearer token" || req.URL.Path != "/v1/chat/completions" || len(payload.Messages) != 1 || payload.Messages[0].Role != "user" {
+						t.Error(string(raw), req.URL)
+					}
+					if strings.Contains(payload.Messages[0].Content, "Open {0}") {
+						return 200, `{"choices":[{"message":{"content":"打开 {0}"}}]}`
+					}
+					return 200, `{"choices":[{"message":{"content":"坏项"}}]}`
 				default:
 					if !strings.Contains(string(raw), `"q":["Open {0}","Email {0}"]`) || !strings.Contains(string(raw), `"api_key":"token"`) || req.URL.Path != "/translate" {
 						t.Error(string(raw), req.URL)
@@ -451,6 +467,9 @@ func TestMachineHTTP(t *testing.T) {
 				}
 			})
 			snap := translationSnapshot{mode: mode, base: "https://test.invalid", key: "token"}
+			if mode == engineOpenAIMT {
+				snap.model = "hy-mt2-dev"
+			}
 			for range 2 {
 				got, err := p.translateMachine(t.Context(), snap, "zh-Hans", []string{"Open `private`", "Email test@example.com"})
 				if err != nil || !slices.Equal(got, []string{"打开 `private`", ""}) {
@@ -661,7 +680,7 @@ func machinePrefs(t *testing.T, p *Proxy, method, body string, modern bool, stat
 	}
 	rec := httptest.NewRecorder()
 	p.HandleAIAssistPrefs(rec, req)
-	if rec.Code != status || rec.Header().Get(assistCapabilities) != translationCapability || rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Header().Get("Vary"), assistCapabilities) {
+	if rec.Code != status || rec.Header().Get(assistCapabilities) != advertisedAssistCapabilities || rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Header().Get("Vary"), assistCapabilities) {
 		t.Fatalf("%d %v %s", rec.Code, rec.Header(), rec.Body.String())
 	}
 	var result AIAssistStatusResponse
@@ -730,9 +749,12 @@ func TestMachinePrefs(t *testing.T) {
 		t.Fatal("toggle blocked")
 	}
 	for mode := range machineNames {
+		if machineUsesModel(mode) {
+			continue
+		}
 		rec := httptest.NewRecorder()
 		p.HandleAIAssistModels(rec, httptest.NewRequest("POST", "/", strings.NewReader(`{"engineMode":"`+mode+`","customBaseUrl":"http://169.254.169.254"}`)))
-		if rec.Code != 400 || rec.Header().Get(assistCapabilities) != translationCapability || !strings.Contains(rec.Body.String(), "models") {
+		if rec.Code != 400 || rec.Header().Get(assistCapabilities) != advertisedAssistCapabilities || !strings.Contains(rec.Body.String(), "models") {
 			t.Fatal(rec.Code, rec.Body.String())
 		}
 	}
@@ -1468,5 +1490,221 @@ func TestAIAssistV1MigrationRejectsMachineNextPromptMode(t *testing.T) {
 	prefs := store.Get()
 	if isMachineMode(prefs.EngineMode) {
 		t.Fatalf("v1 migration promoted machine mode into primary EngineMode: %+v", prefs)
+	}
+}
+
+func TestOpenAIMTChannelEndToEndAndCapabilities(t *testing.T) {
+	var seenMsgs [][]struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
+	var seenMu sync.Mutex
+
+	p := machineProxy(t, func(req *http.Request) (int, string) {
+		switch req.URL.Path {
+		case "/v1/models":
+			return 200, `{"data":[{"id":"gpt-6-luna"},{"id":"hy-mt2-dev"},{"id":"HY-MT1.5-7B"}]}`
+		case "/v1/chat/completions":
+			var body struct {
+				Model    string `json:"model"`
+				Messages []struct {
+					Role    string `json:"role"`
+					Content string `json:"content"`
+				} `json:"messages"`
+			}
+			if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+				t.Errorf("decode openai_mt body: %v", err)
+				return 400, `{"error":{"message":"bad json"}}`
+			}
+			seenMu.Lock()
+			seenMsgs = append(seenMsgs, body.Messages)
+			seenMu.Unlock()
+			if len(body.Messages) != 1 || body.Messages[0].Role != "user" {
+				t.Errorf("expected single user message without system split, got %+v", body.Messages)
+			}
+			c := body.Messages[0].Content
+			var out string
+			switch {
+			case strings.Contains(c, "Japanese (ja)"):
+				out = "ゲートウェイキャッシュを確認しています"
+			case strings.Contains(c, "Hello world"):
+				out = "你好世界"
+			case strings.Contains(c, "Here is the plan:"):
+				out = "以下是计划："
+			case strings.Contains(c, "Run {0} and inspect {1}"):
+				out = "运行 {0} 并检查 {1}"
+			case strings.Contains(c, "Run {0}"):
+				out = "运行 {0}"
+			case strings.Contains(c, "First swarm line"):
+				out = "第一行集群状态"
+			case strings.Contains(c, "Second swarm line"):
+				out = "第二行集群状态"
+			default:
+				out = "译文：" + c
+			}
+			resp, _ := json.Marshal(map[string]any{
+				"choices": []map[string]any{{"message": map[string]any{"content": out}}},
+			})
+			return 200, string(resp)
+		default:
+			return 404, `{"error":{"message":"not found"}}`
+		}
+	})
+
+	callPrefs := func(method, body, caps string, wantCode int) AIAssistStatusResponse {
+		t.Helper()
+		req := httptest.NewRequest(method, "/gateway/ai-assist/prefs", strings.NewReader(body))
+		if caps != "" {
+			req.Header.Set(assistCapabilities, caps)
+		}
+		rec := httptest.NewRecorder()
+		p.HandleAIAssistPrefs(rec, req)
+		if rec.Code != wantCode {
+			t.Fatalf("%s %s (caps=%q): want=%d got=%d body=%s", method, body, caps, wantCode, rec.Code, rec.Body.String())
+		}
+		var st AIAssistStatusResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &st)
+		return st
+	}
+
+	// 1. Validation: primary engine rejects openai_mt; openai_mt requires Base URL & Model ID; invalid protocol returns 400.
+	callPrefs("POST", `{"engineMode":"openai_mt"}`, advertisedAssistCapabilities, 400)
+	callPrefs("POST", `{"translateEngineMode":"openai_mt","translateCustomModel":"hy-mt2-dev"}`, advertisedAssistCapabilities, 400)
+	callPrefs("POST", `{"translateEngineMode":"openai_mt","translateCustomBaseUrl":"https://nmt.invalid/v1"}`, advertisedAssistCapabilities, 400)
+	callPrefs("POST", `{"translationProtocol":"bogus_proto"}`, advertisedAssistCapabilities, 400)
+
+	// 2. Configure openai_mt WITHOUT API key (optional key for local/self-hosted gateways) + testConnection.
+	st := callPrefs("POST", `{
+		"translateEngineMode":"openai_mt",
+		"translateCustomBaseUrl":"https://nmt.invalid/v1",
+		"translateCustomModel":"hy-mt2-dev",
+		"translationProtocol":"direct_mt",
+		"titleTranslateEnabled":true,
+		"chapterTitleTranslateEnabled":true,
+		"stepPlanTranslateEnabled":true,
+		"focusTranslateEnabled":true,
+		"stepDetailTranslateEnabled":true,
+		"swarmTranslateEnabled":true,
+		"titleTranslateLang":"zh-Hans",
+		"testConnection":true,
+		"testTarget":"translate"
+	}`, advertisedAssistCapabilities, 200)
+	if !st.TranslateAvailable || !st.TranslateUsingCustomEngine || st.TranslateHasCustomAPIKey {
+		t.Fatalf("unexpected openai_mt status: %+v", st)
+	}
+	if st.TestOK == nil || !*st.TestOK || !strings.Contains(st.TestMessage, "你好世界") {
+		t.Fatalf("expected openai_mt testConnection to translate 'Hello world', got ok=%v msg=%q", st.TestOK, st.TestMessage)
+	}
+	foundMT := false
+	for _, spec := range st.Providers {
+		if spec.ID == engineOpenAIMT {
+			foundMT = true
+			if spec.Category != providerCategoryDedicatedMT || spec.TranslationOnly == nil || !*spec.TranslationOnly || spec.UsesModel == nil || !*spec.UsesModel || !spec.SupportsModelFetch {
+				t.Fatalf("unexpected openai_mt provider spec: %+v", spec)
+			}
+		}
+	}
+	if !foundMT {
+		t.Fatal("expected openai_mt provider in v2 capability status")
+	}
+
+	// 3. Remote /models fetch works on openai_mt even without API key and prioritizes MT models.
+	modRec := httptest.NewRecorder()
+	p.HandleAIAssistModels(modRec, httptest.NewRequest("POST", "/gateway/ai-assist/models", strings.NewReader(`{"engineMode":"openai_mt","customBaseUrl":"https://nmt.invalid/v1"}`)))
+	if modRec.Code != 200 {
+		t.Fatalf("models fetch status=%d body=%s", modRec.Code, modRec.Body.String())
+	}
+	var modResp AIAssistModelsResponse
+	if err := json.Unmarshal(modRec.Body.Bytes(), &modResp); err != nil || len(modResp.Models) != 3 {
+		t.Fatalf("unexpected models response: %+v err=%v", modResp, err)
+	}
+	if !isTranslationOnlyModelID(modResp.Models[0].ID) {
+		t.Fatalf("expected MT model ranked first for openai_mt, got %+v", modResp.Models)
+	}
+
+	// 4. Capability negotiation: v1-only client hides openai_mt and gets 409 on translate write.
+	v1Get := callPrefs("GET", "", translationCapability, 200)
+	for _, spec := range v1Get.Providers {
+		if spec.ID == engineOpenAIMT {
+			t.Fatal("v1-only client should not receive openai_mt provider")
+		}
+	}
+	callPrefs("PATCH", `{"translateEngineMode":"openai"}`, translationCapability, 409)
+
+	// 5. All 6 translation pipelines execute via openai_mt with local code/placeholder protection and NO system-prompt split on ":\n\n".
+	ctx := t.Context()
+	writtenTitles := map[string]string{}
+	p.titleWriteHook = func(_ context.Context, id, title string) error {
+		writtenTitles[id] = title
+		return nil
+	}
+	if tr, fail, err := p.translateAndApplyCandidates(ctx, []titleCandidate{{CascadeID: "mt-title", SourceTitle: "Run `go test`"}}, "zh-Hans", "Simplified Chinese"); err != nil || tr != 1 || fail != 0 || writtenTitles["mt-title"] != "运行 `go test`" {
+		t.Fatalf("title pipeline failed: tr=%d fail=%d err=%v written=%v", tr, fail, err, writtenTitles)
+	}
+	for _, done := range p.scheduleStepPlanTranslationBatch("mt-plan", []string{"Run `go test`"}, "zh-Hans", "Simplified Chinese") {
+		<-done
+	}
+	if got, ok := p.lookupLiveTextTranslation(liveTextKindStep, "zh-Hans", "Run `go test`"); !ok || got != "运行 `go test`" {
+		t.Fatalf("step_plan pipeline failed: ok=%v got=%q", ok, got)
+	}
+	details := TrajectoryDetails{CascadeID: "mt-focus", ActiveFocus: "Run `go test`", Status: "CASCADE_RUN_STATUS_RUNNING"}
+	p.EnsureLiveTextTranslatedForLiveActivity(ctx, &details, "zh-Hans")
+	if details.ActiveFocus != "运行 `go test`" {
+		t.Fatalf("focus pipeline failed: %q", details.ActiveFocus)
+	}
+	chapters := p.TranslateChapterTitles(ctx, []CascadeChapterTitle{{Title: "Run `go test`"}}, "zh-Hans")
+	if len(chapters) != 1 || chapters[0].Title != "运行 `go test`" {
+		t.Fatalf("chapter pipeline failed: %+v", chapters)
+	}
+	swarm := SwarmSnapshot{Title: "Run `go test`", View: &SwarmView{RunningSummary: "First swarm line\nSecond swarm line"}}
+	p.ApplySwarmSnapshotTranslation(ctx, &swarm, "zh-Hans", 2*time.Second)
+	if swarm.Title != "运行 `go test`" || swarm.View.RunningSummary != "第一行集群状态\n第二行集群状态" {
+		t.Fatalf("swarm pipeline corrupted multiline or inline code: title=%q summary=%q", swarm.Title, swarm.View.RunningSummary)
+	}
+	// Step detail with ":\n\n" + inline code + [[MGY_0]] MUST NOT split into system prompt and MUST preserve placeholders!
+	sdBody := `{"targetLang":"zh-Hans","items":[{"id":"s1","kind":"thought","text":"Here is the plan:\n\nRun ` + "`cache.go`" + ` and inspect [[MGY_0]]"}]}`
+	sdRec := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(sdRec, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(sdBody)))
+	if sdRec.Code != 200 {
+		t.Fatalf("step_detail status=%d body=%s", sdRec.Code, sdRec.Body.String())
+	}
+	var sdResp AIAssistTranslateResponse
+	if err := json.Unmarshal(sdRec.Body.Bytes(), &sdResp); err != nil {
+		t.Fatal(err)
+	}
+	wantSD := "以下是计划：\n\n运行 `cache.go` 并检查 [[MGY_0]]"
+	if sdResp.Translations["s1"] != wantSD {
+		t.Fatalf("step_detail mismatch: want=%q got=%q", wantSD, sdResp.Translations["s1"])
+	}
+
+	// 6. Auto protocol on multi-language target ("ja") sends minimal_prompt containing target language!
+	seenMu.Lock()
+	seenMsgs = nil
+	seenMu.Unlock()
+	callPrefs("PATCH", `{"translateCustomModel":"HY-MT1.5-7B","translationProtocol":"auto"}`, advertisedAssistCapabilities, 200)
+	jaBody := `{"targetLang":"ja","items":[{"id":"j1","kind":"thought","text":"Checking gateway cache"}]}`
+	jaRec := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(jaRec, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(jaBody)))
+	if jaRec.Code != 200 {
+		t.Fatalf("ja status=%d body=%s", jaRec.Code, jaRec.Body.String())
+	}
+	seenMu.Lock()
+	if len(seenMsgs) != 1 || len(seenMsgs[0]) != 1 || !strings.Contains(seenMsgs[0][0].Content, "Japanese (ja)") {
+		t.Fatalf("expected minimal_prompt with target language for ja, got %+v", seenMsgs)
+	}
+	seenMu.Unlock()
+
+	// 7. Switching away from openai_mt to openai resets TranslationProtocol (no ghost hijack), and switching back restores it!
+	callPrefs("PATCH", `{"translationProtocol":"direct_mt"}`, advertisedAssistCapabilities, 200)
+	sw := callPrefs("PATCH", `{"translateEngineMode":"openai","translateCustomBaseUrl":"https://llm.invalid/v1","translateCustomModel":"gpt-6-luna"}`, advertisedAssistCapabilities, 200)
+	if sw.Prefs.TranslationProtocol != "" {
+		t.Fatalf("expected TranslationProtocol reset when switching away from openai_mt, got %q", sw.Prefs.TranslationProtocol)
+	}
+	if p.prefersDirectMTTranslation("zh-Hans") {
+		t.Fatal("stale direct_mt leaked into standard openai LLM after provider switch")
+	}
+	back := callPrefs("PATCH", `{"translateEngineMode":"openai_mt"}`, advertisedAssistCapabilities, 200)
+	if back.Prefs.TranslateCustomBaseURL != "https://nmt.invalid/v1" || back.Prefs.TranslateCustomModel != "HY-MT1.5-7B" || back.Prefs.TranslationProtocol != "direct_mt" {
+		t.Fatalf("expected openai_mt profile (baseUrl+model+protocol) restored on round-trip switch, got %+v", back.Prefs)
 	}
 }

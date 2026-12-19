@@ -213,10 +213,12 @@ internal fun AIAssistEngineSubpageContent(
     }
     val savedBaseUrl = if (isTranslationTarget) status.prefs.translateCustomBaseUrl else status.prefs.customBaseUrl
     val savedModel = if (isTranslationTarget) status.prefs.translateCustomModel else status.prefs.customModel
+    val savedProtocol = if (isTranslationTarget) status.prefs.translationProtocol.trim().lowercase(java.util.Locale.ROOT) else ""
 
     var draftMode by remember(isTranslationTarget) { mutableStateOf(savedMode) }
     var draftBaseUrl by remember(isTranslationTarget) { mutableStateOf(savedBaseUrl) }
     var draftModel by remember(isTranslationTarget) { mutableStateOf(savedModel) }
+    var draftProtocol by remember(isTranslationTarget) { mutableStateOf(savedProtocol) }
     var draftApiKey by remember(isTranslationTarget) { mutableStateOf("") }
     var dirty by remember(isTranslationTarget) { mutableStateOf(false) }
     var showKeyPlaintext by remember { mutableStateOf(false) }
@@ -241,11 +243,12 @@ internal fun AIAssistEngineSubpageContent(
         }
     }
 
-    LaunchedEffect(savedMode, savedBaseUrl, savedModel, isTranslationTarget) {
+    LaunchedEffect(savedMode, savedBaseUrl, savedModel, savedProtocol, isTranslationTarget) {
         if (!dirty) {
             draftMode = savedMode
             draftBaseUrl = savedBaseUrl
             draftModel = savedModel
+            draftProtocol = savedProtocol
         }
     }
 
@@ -292,6 +295,7 @@ internal fun AIAssistEngineSubpageContent(
         if (newMode == "builtin" || newMode == "inherit") {
             draftBaseUrl = ""
             draftModel = ""
+            draftProtocol = ""
         } else {
             val spec = providers.firstOrNull { it.id == newMode }
             val saved = com.antigravity.mobile.data.service.AIAssistCache.savedProfile(status, newMode, isTranslationTarget)
@@ -303,6 +307,11 @@ internal fun AIAssistEngineSubpageContent(
             }
             draftModel = if (spec?.effectiveUsesModel == true) {
                 saved?.model?.trim()?.ifEmpty { null } ?: spec.defaultModel
+            } else {
+                ""
+            }
+            draftProtocol = if (newMode == "openai_mt") {
+                saved?.protocol?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
             } else {
                 ""
             }
@@ -331,6 +340,9 @@ internal fun AIAssistEngineSubpageContent(
                 put("translateEngineMode", if (draftMode == "inherit") "" else draftMode)
                 if (usesBaseUrl) put("translateCustomBaseUrl", effectiveUrl)
                 if (usesModel) put("translateCustomModel", draftModel.trim())
+                if (draftMode == "openai_mt") {
+                    put("translationProtocol", draftProtocol.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "auto" })
+                }
                 if (acceptsApiKey) {
                     if (overrideApiKey != null) {
                         put("translateCustomApiKey", overrideApiKey)
@@ -369,6 +381,7 @@ internal fun AIAssistEngineSubpageContent(
         if (!isPaired || isBusy) return
         if (isTranslationTarget && currentProvider.isTranslationOnly && !isClearingKey) {
             val missingUrl = usesBaseUrl && currentProvider.defaultBaseUrl.isBlank() && draftBaseUrl.trim().isEmpty()
+            val missingModel = usesModel && currentProvider.defaultModel.isBlank() && draftModel.trim().isEmpty()
             val hasKeyInput = draftApiKey.trim().isNotEmpty()
             val missingKey = requiresApiKey && !hasKeyInput &&
                 com.antigravity.mobile.data.service.AIAssistCache.savedMaskedKey(
@@ -378,11 +391,15 @@ internal fun AIAssistEngineSubpageContent(
                     isTranslationTarget,
                     useActiveFallback = false
                 ) == null
-            if (missingUrl || missingKey) {
+            if (missingUrl || missingModel || missingKey) {
                 feedbackOk = false
                 feedbackLatencyMs = 0L
-                val providerLabel = currentProvider.name.ifBlank { currentProvider.id }
-                val fieldLabel = if (missingUrl) "Base URL" else "API Key"
+                val providerLabel = com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(currentProvider)
+                val fieldLabel = when {
+                    missingUrl -> "Base URL"
+                    missingModel -> "Model ID"
+                    else -> "API Key"
+                }
                 feedbackMsg = "$providerLabel · $fieldLabel · ${"必填".loc}"
                 return
             }
@@ -433,6 +450,7 @@ internal fun AIAssistEngineSubpageContent(
                 }
                 draftBaseUrl = if (isTranslationTarget) updated.prefs.translateCustomBaseUrl else updated.prefs.customBaseUrl
                 draftModel = if (isTranslationTarget) updated.prefs.translateCustomModel else updated.prefs.customModel
+                draftProtocol = if (isTranslationTarget) updated.prefs.translationProtocol.trim().lowercase(java.util.Locale.ROOT) else ""
                 if (isTest && updated.testOk != null) {
                     feedbackOk = updated.testOk
                     feedbackLatencyMs = updated.testLatencyMs
@@ -541,9 +559,18 @@ internal fun AIAssistEngineSubpageContent(
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
-                providers.forEachIndexed { idx, spec ->
+                val categoryTitles = mapOf(
+                    "machine_free" to t20("免费机翻", "免費機翻", "Free Machine Translation", "無料機械翻訳", "Ücretsiz Makine Çevirisi", "Dịch máy miễn phí", "무료 기계 번역", "Tradução Automática Gratuita", "Бесплатный машинный перевод", "Traducción automática gratuita", "Kostenlose maschinelle Übersetzung", "Traduction automatique gratuite", "Terjemahan Mesin Gratis", "แปลภาษาด้วยเครื่องฟรี", "Traduzione automatica gratuita", "Darmowe tłumaczenie maszynowe", "ترجمة آلية مجانية", "Безкоштовний машинний переклад", "תרגום מכונה חינמי", "Terjemahan Mesin Percuma"),
+                    "machine_api" to t20("机器翻译 API", "機器翻譯 API", "Machine Translation API", "機械翻訳 API", "Makine Çevirisi API", "API dịch máy", "기계 번역 API", "API de Tradução Automática", "API машинного перевода", "API de traducción automática", "Maschinelle Übersetzungs-API", "API de traduction automatique", "API Terjemahan Mesin", "API แปลภาษาด้วยเครื่อง", "API di traduzione automatica", "API tłumaczenia maszynowego", "واجهة برمجة الترجمة الآلية", "API машинного перекладу", "API לתרגום מכונה", "API Terjemahan Mesin"),
+                    "dedicated_mt" to t20("专用翻译模型", "專用翻譯模型", "Dedicated Translation Models", "専用翻訳モデル", "Özel Çeviri Modelleri", "Mô hình dịch chuyên dụng", "전용 번역 모델", "Modelos Dedicados de Tradução", "Специализированные модели перевода", "Modelos dedicados de traducción", "Dedizierte Übersetzungsmodelle", "Modèles de traduction dédiés", "Model Terjemahan Khusus", "โมเดลแปลภาษาเฉพาะทาง", "Modelli di traduzione dedicati", "Dedykowane modele tłumaczenia", "نماذج ترجمة مخصصة", "Спеціалізовані моделі перекладу", "מודלי תרגום ייעודיים", "Model Terjemahan Khusus"),
+                    "llm" to t20("通用大模型", "通用大模型", "General LLMs", "汎用 LLM", "Genel Büyük Dil Modelleri", "Mô hình ngôn ngữ lớn", "범용 LLM", "LLMs Gerais", "Универсальные LLM", "LLM generales", "Allgemeine LLMs", "LLM généraux", "LLM Umum", "LLM ทั่วไป", "LLM generici", "Ogólne modele LLM", "نماذج لغوية عامة", "Універсальні LLM", "מודלי שפה כלליים", "LLM Umum")
+                )
+                val dedicatedMtTag = t20("专用翻译", "專用翻譯", "Dedicated MT", "専用翻訳", "Özel Çeviri", "Dịch chuyên dụng", "전용 번역", "MT dedicado", "Спец. перевод", "MT dedicado", "Dediziertes MT", "MT dédié", "MT khusus", "แปลเฉพาะทาง", "MT dedicato", "Dedykowane MT", "ترجمة مخصصة", "Спец. переклад", "MT ייעודי", "MT khusus")
+
+                @Composable
+                fun ProviderRow(spec: com.antigravity.mobile.data.service.AIAssistProviderSpec, showTopDivider: Boolean) {
                     val selected = draftMode == spec.id
-                    if (idx > 0) {
+                    if (showTopDivider) {
                         HorizontalDivider(
                             color = colors.separator.copy(alpha = 0.35f),
                             thickness = 0.5.dp,
@@ -560,7 +587,11 @@ internal fun AIAssistEngineSubpageContent(
                     ) {
                         val baseProviderName = com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(spec)
                         val providerLabel = if (spec.isTranslationOnly) {
-                            val tag = if (spec.effectiveAcceptsApiKey) "机器翻译".loc else "免费免密钥".loc
+                            val tag = when {
+                                spec.effectiveCategory == "dedicated_mt" -> dedicatedMtTag
+                                spec.effectiveAcceptsApiKey -> "机器翻译".loc
+                                else -> "免费免密钥".loc
+                            }
                             "$baseProviderName · $tag"
                         } else {
                             baseProviderName
@@ -582,6 +613,53 @@ internal fun AIAssistEngineSubpageContent(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
+                    }
+                }
+
+                if (isTranslationTarget) {
+                    val inheritSpec = providers.firstOrNull { it.id == "inherit" }
+                    var hasRenderedRow = false
+                    if (inheritSpec != null) {
+                        ProviderRow(inheritSpec, showTopDivider = false)
+                        hasRenderedRow = true
+                    }
+                    val categoryOrder = listOf("machine_free", "machine_api", "dedicated_mt", "llm")
+                    val grouped = providers.filter { it.id != "inherit" }.groupBy { it.effectiveCategory }
+                    val orderedKeys = categoryOrder.filter { grouped.containsKey(it) } +
+                        grouped.keys.filter { it !in categoryOrder }
+                    orderedKeys.forEach { catKey ->
+                        val itemsInGroup = grouped[catKey].orEmpty()
+                        if (itemsInGroup.isNotEmpty()) {
+                            if (hasRenderedRow) {
+                                HorizontalDivider(
+                                    color = colors.separator.copy(alpha = 0.45f),
+                                    thickness = 0.5.dp
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(colors.background.copy(alpha = 0.55f))
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = categoryTitles[catKey] ?: catKey,
+                                    color = colors.textMuted,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            itemsInGroup.forEachIndexed { idx, spec ->
+                                ProviderRow(spec, showTopDivider = idx > 0)
+                            }
+                            hasRenderedRow = true
+                        }
+                    }
+                } else {
+                    providers.forEachIndexed { idx, spec ->
+                        ProviderRow(spec, showTopDivider = idx > 0)
                     }
                 }
                 HorizontalDivider(
@@ -907,6 +985,9 @@ internal fun AIAssistEngineSubpageContent(
                                         if (restoredModel != null) {
                                             draftModel = restoredModel
                                         }
+                                        if (draftMode == "openai_mt" && !slotSaved?.protocol.isNullOrBlank()) {
+                                            draftProtocol = slotSaved!!.protocol.trim().lowercase(java.util.Locale.ROOT)
+                                        }
                                         draftApiKey = ""
                                         invalidateRemoteModelsAndFeedback()
                                     }
@@ -1142,7 +1223,7 @@ internal fun AIAssistEngineSubpageContent(
                     if (usesBaseUrl) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = if (draftMode == "deeplx") "Base URL · ${"必填".loc}" else "Base URL",
+                            text = if (currentProvider.isTranslationOnly && currentProvider.defaultBaseUrl.isBlank()) "Base URL · ${"必填".loc}" else "Base URL",
                             color = colors.textPrimary,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium
@@ -1199,7 +1280,11 @@ internal fun AIAssistEngineSubpageContent(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = t20("轻量模型 ID", "輕量模型 ID", "Lightweight Model ID", "軽量モデル ID", "Hafif Model ID", "ID mô hình nhẹ", "경량 모델 ID", "ID do Modelo Leve", "ID лёгкой модели", "ID de modelo ligero", "Leichtgewichts-Modell-ID", "ID du modèle léger", "ID Model Ringan", "ID โมเดลขนาดเล็ก", "ID modello leggero", "ID lekkiego modelu", "معرّف النموذج الخفيف", "ID легкої моделі", "מזהה מודל קל", "ID Model Ringan"),
+                                text = if (isTranslationTarget && draftMode == "openai_mt") {
+                                    "Model ID · ${"必填".loc}"
+                                } else {
+                                    t20("轻量模型 ID", "輕量模型 ID", "Lightweight Model ID", "軽量モデル ID", "Hafif Model ID", "ID mô hình nhẹ", "경량 모델 ID", "ID do Modelo Leve", "ID лёгкой модели", "ID de modelo ligero", "Leichtgewichts-Modell-ID", "ID du modèle léger", "ID Model Ringan", "ID โมเดลขนาดเล็ก", "ID modello leggero", "ID lekkiego modelu", "معرّف النموذج الخفيف", "ID легкої моделі", "מזהה מודל קל", "ID Model Ringan")
+                                },
                                 color = colors.textPrimary,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Medium,
@@ -1356,6 +1441,105 @@ internal fun AIAssistEngineSubpageContent(
                             }
                         }
                     }
+                    }
+
+                    // Progressive Translation Protocol field (shown ONLY for openai_mt)
+                    if (isTranslationTarget && draftMode == "openai_mt") {
+                        val effectiveProto = when (draftProtocol.trim().lowercase(java.util.Locale.ROOT)) {
+                            "minimal_prompt" -> "minimal_prompt"
+                            "direct_mt" -> "direct_mt"
+                            else -> ""
+                        }
+                        val protoOptions = listOf(
+                            "" to t20("自动（按模型智能匹配）", "自動（依模型智慧匹配）", "Auto (match by model)", "自動（モデルに応じて判定）", "Otomatik (modele göre)", "Tự động (theo mô hình)", "자동 (모델별 자동 선택)", "Automático (por modelo)", "Авто (по модели)", "Automático (según modelo)", "Automatisch (je nach Modell)", "Automatique (selon le modèle)", "Otomatis (sesuai model)", "อัตโนมัติ (ตามโมเดล)", "Automatico (per modello)", "Automatycznie (wg modelu)", "تلقائي (حسب النموذج)", "Авто (за моделлю)", "אוטומטי (לפי מודל)", "Automatik (ikut model)"),
+                            "minimal_prompt" to t20("极简指令（支持多语种）", "極簡指令（支援多語種）", "Minimal Prompt (multilingual)", "最小限プロンプト（多言語対応）", "Minimal İstem (çok dilli)", "Lệnh tối giản (đa ngôn ngữ)", "최소 프롬프트 (다국어 지원)", "Prompt Mínimo (multilíngue)", "Минимальный промпт (мультиязычный)", "Prompt mínimo (multilingüe)", "Minimal-Prompt (mehrsprachig)", "Prompt minimal (multilingue)", "Prompt Minimal (multibahasa)", "พรอมต์แบบย่อ (รองรับหลายภาษา)", "Prompt minimo (multilingue)", "Minimalny prompt (wielojęzyczny)", "توجيه مختصر (متعدد اللغات)", "Мінімальний промпт (багатомовний)", "הנחיה מינימלית (רב-לשוני)", "Prom Minimum (pelbagai bahasa)"),
+                            "direct_mt" to t20("纯裸原文（固定语向代理）", "純裸原文（固定語向代理）", "Direct Bare Text (fixed-direction gateway)", "原文のみ直送り（固定言語ゲートウェイ）", "Doğrudan Ham Metin (sabit yönlü ağ geçidi)", "Văn bản gốc trực tiếp (cổng cố định hướng dịch)", "원문 직접 전송 (고정 언어 게이트웨이)", "Texto Puro Direto (gateway de direção fixa)", "Чистый текст (шлюз с фиксированным направлением)", "Texto puro directo (pasarela de dirección fija)", "Reiner Klartext (Gateway mit fester Sprachrichtung)", "Texte brut direct (passerelle à direction fixe)", "Teks Mentah Langsung (gateway arah tetap)", "ส่งข้อความต้นฉบับตรงๆ (เกตเวย์กำหนดภาษาตายตัว)", "Testo grezzo diretto (gateway a direzione fissa)", "Czysty tekst (bramka stałego kierunku)", "نص خام مباشر (بوابة اتجاه ثابت)", "Чистий текст (шлюз із фіксованим напрямком)", "טקסט גולמי ישיר (שער כיוון קבוע)", "Teks Mentah Terus (get laluan arah tetap)")
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = t20("翻译协议", "翻譯協定", "Translation Protocol", "翻訳プロトコル", "Çeviri Protokolü", "Giao thức dịch", "번역 프로토콜", "Protocolo de Tradução", "Протокол перевода", "Protocolo de traducción", "Übersetzungsprotokoll", "Protocole de traduction", "Protokol Terjemahan", "โปรโตคอลการแปล", "Protocollo di traduzione", "Protokół tłumaczenia", "بروتوكول الترجمة", "Протокол перекладу", "פרוטוקול תרגום", "Protokol Terjemahan"),
+                                color = colors.textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(colors.background)
+                                    .border(0.5.dp, colors.border, RoundedCornerShape(9.dp))
+                            ) {
+                                protoOptions.forEachIndexed { idx, (value, label) ->
+                                    val isSelectedProto = effectiveProto == value
+                                    if (idx > 0) {
+                                        HorizontalDivider(
+                                            color = colors.separator.copy(alpha = 0.35f),
+                                            thickness = 0.5.dp,
+                                            modifier = Modifier.padding(start = 12.dp)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(enabled = !isBusy) {
+                                                haptic.light()
+                                                dirty = true
+                                                draftProtocol = value
+                                                feedbackMsg = null
+                                                feedbackOk = null
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (isSelectedProto) colors.accentIndigo else colors.textPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (isSelectedProto) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                        )
+                                        if (isSelectedProto) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = colors.accentIndigo,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                text = t20(
+                                    "「自动」对 hy-mt2-* 中英互译使用纯裸原文，其他模型与语种使用极简指令；均在本地保护代码块与占位符。",
+                                    "「自動」對 hy-mt2-* 中英互譯使用純裸原文，其他模型與語種使用極簡指令；均會先在本機保護程式碼區塊與佔位符。",
+                                    "Auto uses bare text for hy-mt2-* zh/en pairs and a single-line prompt for other models/languages; code and placeholders are always protected locally.",
+                                    "「自動」は hy-mt2-* の中英翻訳に原文直送り、その他のモデル・言語に最小限プロンプトを使用します（コード・プレースホルダーは常にローカル保護）。",
+                                    "Otomatik, hy-mt2-* zh/en çiftlerinde ham metin, diğer model ve dillerde tek satırlık istem kullanır; kodlar ve yer tutucular daima yerelde korunur.",
+                                    "Tự động dùng văn bản gốc cho hy-mt2-* Anh/Trung và lệnh ngắn cho các mô hình/ngôn ngữ khác; mã và trình giữ chỗ luôn được bảo vệ cục bộ.",
+                                    "자동은 hy-mt2-* 중·영 번역에 원문 전송을, 다른 모델·언어에는 최소 프롬프트를 사용하며 코드와 자리표시자는 항상 로컬에서 보호됩니다.",
+                                    "Automático usa texto puro para hy-mt2-* zh/en e prompt mínimo nos demais modelos e idiomas; código e marcadores são sempre protegidos localmente.",
+                                    "«Авто» отправляет чистый текст для hy-mt2-* (zh/en) и короткий промпт для остальных моделей и языков; код и плейсхолдеры всегда защищены локально.",
+                                    "Automático usa texto puro para hy-mt2-* zh/en y prompt mínimo para otros modelos e idiomas; el código y los marcadores siempre se protegen localmente.",
+                                    "Automatisch nutzt Klartext für hy-mt2-* (zh/en) und einen Minimal-Prompt für andere Modelle/Sprachen; Code und Platzhalter werden stets lokal geschützt.",
+                                    "Automatique utilise le texte brut pour hy-mt2-* (zh/en) et un prompt minimal pour les autres modèles et langues ; code et espaces réservés sont toujours protégés localement.",
+                                    "Otomatis memakai teks mentah untuk hy-mt2-* zh/en dan prompt minimal untuk model/bahasa lain; kode dan placeholder selalu dilindungi secara lokal.",
+                                    "อัตโนมัติจะส่งข้อความตรงสำหรับ hy-mt2-* จีน/อังกฤษ และใช้พรอมต์สั้นสำหรับโมเดล/ภาษาอื่น โดยปกป้องโค้ดและตัวแทนข้อความในเครื่องเสมอ",
+                                    "Automatico usa testo grezzo per hy-mt2-* zh/en e prompt minimo per altri modelli e lingue; codice e segnaposto sono sempre protetti localmente.",
+                                    "Tryb auto wysyła czysty tekst dla hy-mt2-* (zh/en) i minimalny prompt dla innych modeli i języków; kod i znaczniki są zawsze chronione lokalnie.",
+                                    "الوضع التلقائي يرسل نصاً خاماً لـ hy-mt2-* (الصينية/الإنجليزية) وتوجيهاً مختصراً للبقية، مع حماية الشيفرة والعناصر النائبة محلياً دائماً.",
+                                    "«Авто» надсилає чистий текст для hy-mt2-* (zh/en) і короткий промпт для решти моделей та мов; код і заповнювачі завжди захищені локально.",
+                                    "מצב אוטומטי שולח טקסט גולמי ל-hy-mt2-* (סינית/אנגלית) והנחיה מינימלית לשאר המודלים והשפות; קוד וממלאי מקום תמיד מוגנים מקומית.",
+                                    "Automatik menggunakan teks mentah untuk hy-mt2-* zh/en dan prom minimum untuk model/bahasa lain; kod dan pemegang tempat sentiasa dilindungi setempat."
+                                ),
+                                color = colors.textMuted,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
                     }
                 }
             }

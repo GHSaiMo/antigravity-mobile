@@ -8,7 +8,7 @@ const read = (file) => readBundledAsset(new URL(file, import.meta.url));
 const web = read("js/init.js");
 const desktop = read("../internal/proxy/desktop_ai_assist.js");
 const header = "X-MGY-AI-Assist-Capabilities";
-const capability = "translation-providers-v1";
+const capability = "translation-providers-v1,translation-providers-v2";
 
 function section(script, from, until) {
   const start = script.indexOf(from);
@@ -53,27 +53,42 @@ test("all Web and Desktop prefs/models fetches negotiate translation providers a
 });
 
 const providers = [
-  { id: "bing_translate", name: "Bing Translate" },
-  { id: "google_translate", name: "Google Translate" },
-  { id: "deepl", name: "DeepL", defaultBaseUrl: "https://api.deepl.com" },
-  { id: "deeplx", name: "DeepLX" },
-  { id: "libretranslate", name: "LibreTranslate", defaultBaseUrl: "https://libretranslate.com" },
+  { id: "bing_translate", name: "Bing Translate", category: "machine_free" },
+  { id: "google_translate", name: "Google Translate", category: "machine_free" },
+  { id: "deepl", name: "DeepL", defaultBaseUrl: "https://api.deepl.com", category: "machine_api" },
+  { id: "deeplx", name: "DeepLX", category: "machine_api" },
+  { id: "libretranslate", name: "LibreTranslate", defaultBaseUrl: "https://libretranslate.com", category: "machine_api" },
 ].map((spec, index) => ({
   ...spec, translationOnly: true, usesBaseUrl: index >= 2, acceptsApiKey: index >= 2,
   usesModel: false, requiresApiKey: index === 2, supportsModelFetch: true,
   recommendedModels: ["ignored"], notice: index < 2 ? "<b>rate limit</b>" : "",
-})).concat([{ id: "openai", supportsModelFetch: true }, { id: "builtin", notice: "quota" }]);
+})).concat([
+  {
+    id: "openai_mt", name: "OpenAI-Compatible MT Model", category: "dedicated_mt",
+    translationOnly: true, usesBaseUrl: true, usesModel: true, acceptsApiKey: true,
+    requiresApiKey: false, supportsModelFetch: true, recommendedModels: [],
+    notice: "Dedicated MT notice",
+  },
+  { id: "openai", category: "llm", supportsModelFetch: true },
+  { id: "builtin", category: "llm", notice: "quota" },
+]);
 
 function fixture() {
   return {
     providers, engineSchemaVersion: 2, available: false, translateAvailable: true,
     prefs: { engineMode: "openai", translateEngineMode: "bing_translate", titleTranslateEnabled: true },
-    translateProviderProfiles: { deeplx: { baseUrl: "https://mt.example/path" } },
+    translateProviderProfiles: {
+      deeplx: { baseUrl: "https://mt.example/path" },
+      openai_mt: { baseUrl: "http://127.0.0.1:8000/v1", model: "hy-mt2-7b", protocol: "direct_mt" },
+    },
     savedKeySlots: { "deepl|https://api-free.deepl.com": "***free", "deeplx|https://mt.example": "***local" },
   };
 }
 
 class Element {
+  constructor(tag = "div") {
+    this.tagName = String(tag || "div").toUpperCase();
+  }
   children = [];
   dataset = {};
   style = {};
@@ -119,7 +134,7 @@ function webUI(target = "translate", initial = fixture()) {
   const state = { prefs: {}, engineDraft: draft, dictationDraft, remoteModels: [] };
   const requests = [];
   const context = {
-    document: { getElementById: get, createElement: () => new Element() },
+    document: { getElementById: get, createElement: (tag) => new Element(tag) },
     window: {}, hydrateOpenStepDetailsWeb() {},
     syncAIAssistUI: () => context.renderAIAssistEngineSubpage(),
     URL, AbortController, aiAssistState: state, p4AI: (text) => text, t: (text) => text,
@@ -210,8 +225,16 @@ function desktopUI(target = "translate", initial = fixture()) {
   const footer = new Map(["dot", "btn", "tag", "status"].map((name) => [`mgy-desktop-ai-${name}`, new Element()]));
   const context = {
     state, URL, performance, window: {}, IS_EN: false, QL: {}, L: { modalTitle: "AI Assist" },
-    L2: { required: "Required", mtDeepL: ":fx", noProvider: "Unavailable", secAssistEngine: "Primary", secTranslateEngine: "Translation" },
-    document: { createElement: () => new Element(), getElementById: (id) => footer.get(id) },
+    L2: {
+      required: "Required", mtDeepL: ":fx", noProvider: "Unavailable",
+      secAssistEngine: "Primary", secTranslateEngine: "Translation",
+      catMachineFree: "Free Machine Translation", catMachineApi: "Machine Translation API",
+      catDedicatedMt: "Dedicated Translation Model", catLlm: "General-Purpose LLM",
+      protoLabel: "Translation Protocol", protoAuto: "Auto", protoMinimal: "Minimal Prompt",
+      protoDirect: "Bare Text (direct_mt)", protoHintAuto: "hint-auto",
+      protoHintMinimal: "hint-minimal", protoHintDirect: "hint-direct",
+    },
+    document: { createElement: (tag) => new Element(tag), getElementById: (id) => footer.get(id) },
     scheduleDomScan() {}, effectiveTargetLang: () => "zh", restoreDisabledTranslations() {},
     syncTranslationObserver() {}, isDomTranslationActive: () => false,
     fetch: async (url, options) => {
@@ -229,10 +252,11 @@ function desktopUI(target = "translate", initial = fixture()) {
     context.renderEngineCardInto(card, current);
     const [, row, follow, notice, form, actions, feedback] = card.children;
     const select = row.lastElementChild;
-    const [, base, key, model] = form.children;
+    const [, base, key, model, proto] = form.children;
     return {
-      context, state, select, follow, notice, base, key, model, actions, feedback, requests, footer, render,
+      context, state, select, follow, notice, base, key, model, proto, actions, feedback, requests, footer, render,
       baseInput: base.lastElementChild, keyInput: key.children[1], modelInput: model.children[1],
+      protoSelect: proto ? proto.children[1] : null,
       change: (mode) => select.emit("change", mode),
       clear: () => key.lastElementChild.lastElementChild.emit("click"),
       submit: (test) => (test ? actions.lastElementChild : actions.firstElementChild).emit("click"),
@@ -546,5 +570,70 @@ for (const create of [webUI, desktopUI]) {
       await panel.submit(false);
     }
     assert.deepEqual(panel.requests, [{ translateEngineMode: "deepl", translateCustomBaseUrl: proxyUrl, translateCustomApiKey: "" }]);
+  });
+
+  test(`${create.name}: translation providers are grouped into 4 categories and openai_mt shows progressive protocol with Base URL & Model ID validation`, async () => {
+    const panel = create("translate", fixture());
+    // Inherit option + 4 categorized optgroups
+    const groups = panel.select.children.filter((el) => el.tagName === "OPTGROUP");
+    assert.equal(groups.length, 4);
+    assert.deepEqual(
+      groups.map((g) => g.children.map((o) => o.value)),
+      [
+        ["bing_translate", "google_translate"],
+        ["deepl", "deeplx", "libretranslate"],
+        ["openai_mt"],
+        ["openai", "builtin"],
+      ],
+    );
+    const isProtoHidden = () => (panel.get ? panel.get("ai-engine-protocol-field").hidden : panel.proto.style.display === "none");
+    // Hidden by default on bing_translate and openai
+    assert.equal(isProtoHidden(), true);
+    panel.change("openai");
+    assert.equal(isProtoHidden(), true);
+    // Switching to openai_mt restores profile (baseUrl, model, protocol) and reveals progressive protocol field
+    panel.change("openai_mt");
+    assert.equal(isProtoHidden(), false);
+    assert.equal(panel.baseInput.value, "http://127.0.0.1:8000/v1");
+    assert.equal(panel.modelInput.value, "hy-mt2-7b");
+    const protoSel = panel.get ? panel.get("settings-ai-protocol-select") : panel.protoSelect;
+    assert.equal(protoSel.value, "direct_mt");
+    // Model fetch IS allowed for openai_mt without API key
+    if (panel.get) {
+      assert.equal(panel.get("btn-ai-fetch-models").hidden, false);
+      await panel.context.fetchRemoteModelsWeb();
+    } else {
+      assert.equal(panel.model.style.display, "block");
+      await panel.model.firstElementChild.lastElementChild.emit("click");
+    }
+    assert.equal(panel.requests.pop(), "models");
+    // Missing Model ID blocks save
+    panel.modelInput.emit("input", "");
+    await panel.submit(false);
+    assert.equal(panel.requests.length, 0);
+    assert.match(panel.feedback.textContent, /Model ID.*(必填|Required)/);
+    // Missing Base URL blocks save
+    panel.modelInput.emit("input", "hy-mt2-7b");
+    panel.baseInput.emit("input", "");
+    await panel.submit(false);
+    assert.equal(panel.requests.length, 0);
+    assert.match(panel.feedback.textContent, /Base URL.*(必填|Required)/);
+    // Valid Base URL + Model ID + protocol without API key succeeds and sends translationProtocol
+    panel.baseInput.emit("input", "http://127.0.0.1:8000/v1");
+    protoSel.emit("change", "minimal_prompt");
+    await panel.submit(true);
+    assert.deepEqual(panel.requests[0], {
+      translateEngineMode: "openai_mt",
+      translateCustomBaseUrl: "http://127.0.0.1:8000/v1",
+      translateCustomModel: "hy-mt2-7b",
+      translationProtocol: "minimal_prompt",
+      testConnection: true,
+      testTarget: "translate",
+    });
+    // Switching back to openai hides protocol field and omits translationProtocol from patch
+    panel.change("openai");
+    assert.equal(isProtoHidden(), true);
+    await panel.submit(false);
+    assert.equal("translationProtocol" in panel.requests[1], false);
   });
 }

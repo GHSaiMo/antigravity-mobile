@@ -465,7 +465,7 @@
     } catch (_) {}
   }
 
-  const aiAssistHeaders = { "X-MGY-AI-Assist-Capabilities": "translation-providers-v1" };
+  const aiAssistHeaders = { "X-MGY-AI-Assist-Capabilities": "translation-providers-v1,translation-providers-v2" };
 
   function applyStatusPayload(data) {
     if (!data || typeof data !== "object") return;
@@ -473,7 +473,7 @@
     state.engineSchemaVersion = Number(data.engineSchemaVersion || 1);
     if (data.prefs && typeof data.prefs === "object") {
       state.prefs = Object.assign({}, state.prefs, {
-        translateEngineMode: "", translateCustomBaseUrl: "", translateCustomModel: "",
+        translateEngineMode: "", translateCustomBaseUrl: "", translateCustomModel: "", translationProtocol: "",
         dictationEngineMode: "", dictationBaseUrl: "", dictationModel: "", dictationLanguage: ""
       }, data.prefs);
     }

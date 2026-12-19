@@ -545,15 +545,16 @@ func looksLikeEnglishPhrase(s string) bool {
 }
 
 var (
+	// External/self-hosted NMT wrappers occasionally emit leaked internal placeholders such as "@ @ XBT0@@".
 	reLeakedXBTPlaceholder = regexp.MustCompile(`(?i)@\s*@\s*XBT\s*\d+\s*@`)
 	reValidMGYPlaceholder  = regexp.MustCompile(`\[\[MGY_\d+\]\]`)
 	reExtraBracketMGYToken = regexp.MustCompile(`(?i)(?:\[{3}\s*MG|MG(?:Y_?\d*)?\s*\]{3})`)
-	reCorruptedMGYToken    = regexp.MustCompile(`(?i)\[\s*\[\s*\[?\s*MG(?:Y_?\d*)?\s*\]`)
+	reCorruptedMGYToken    = regexp.MustCompile(`(?i)(?:\[\s*\[\s*\[?\s*MG(?:Y(?:[_\s]+\d*)?|_\d*)?\s*\]|\[\s*MGY(?:[_\s]+\d+|_\d*)\s*\]\s*\])`)
 )
 
 // looksLikeCorruptedOrLeakedTranslation rejects model outputs that accidentally translated
 // or echoed translation instructions (e.g. when a dedicated MT/NMT backend receives a chat
-// prompt) or leaked broken placeholder tokens such as "@ @ XBT0@@" or "[[[MG]]".
+// prompt) or leaked broken placeholder tokens such as "@ @ XBT0@@", "[[[MG]]", "[MGY_0]]", or "[[MGY 0]]".
 func looksLikeCorruptedOrLeakedTranslation(source, translated string) bool {
 	trLower := strings.ToLower(strings.TrimSpace(translated))
 	if trLower == "" {
@@ -577,42 +578,56 @@ func looksLikeCorruptedOrLeakedTranslation(source, translated string) bool {
 		return true
 	}
 
+	// Only match high-specificity prompt-wrapper phrases so ordinary technical prose
+	// discussing prompts, code identifiers, or placeholders is never false-positived.
 	for _, marker := range []string{
 		"将 json 数组中的每个",
 		"将json数组中的每个",
 		"将以下技术文本翻译",
 		"将以下文本翻译为",
+		"将以下文本翻译成",
 		"将以下部分翻译成",
 		"将以下片段翻译成",
-		"保留代码标识符",
-		"保持代码标识符",
-		"保留任何占位符",
-		"占位符令牌",
 		"你是一个精确的 ui 翻译",
 		"你是一个精准的 ui 翻译",
-		"无需额外解释",
-		"不要额外解释",
-		"只输出译文",
+		"保留任何占位符，如",
+		"保留任何占位符,如",
 		"translate each item in the json array",
 		"translate each technical reasoning",
 		"translate the following technical text",
+		"translate the following text into",
 		"translate the following segment",
-		"preserve code identifiers",
 		"preserve any placeholder tokens",
-		"placeholder token",
+		"without translating, modifying, or dropping",
 		"output only a valid json",
 		"you are a precise ui translator",
-		"no extra explanation",
 	} {
 		if strings.Contains(trLower, marker) && !strings.Contains(srcLower, marker) {
 			return true
+		}
+	}
+	hasRuleHeader := strings.Contains(trLower, "规则:") || strings.Contains(trLower, "规则：") || strings.Contains(trLower, "rules:")
+	srcHasRuleHeader := strings.Contains(srcLower, "规则:") || strings.Contains(srcLower, "规则：") || strings.Contains(srcLower, "rules:")
+	if hasRuleHeader && !srcHasRuleHeader {
+		for _, ruleEcho := range []string{
+			"保留代码标识符",
+			"保持代码标识符",
+			"保留任何占位符",
+			"只输出译文",
+			"keep code identifiers",
+			"preserve code identifiers",
+			"output only the translation",
+		} {
+			if strings.Contains(trLower, ruleEcho) && !strings.Contains(srcLower, ruleEcho) {
+				return true
+			}
 		}
 	}
 	return false
 }
 
 // isTranslationAcceptable verifies that a model translation actually produced text in targetLang
-// rather than echoing or truncating the untranslated source text.
+// rather than echoing, leaking instructions, or truncating the untranslated source text.
 func isTranslationAcceptable(source, translated, targetLang string) bool {
 	src := strings.TrimSpace(source)
 	tr := strings.TrimSpace(translated)
@@ -620,6 +635,13 @@ func isTranslationAcceptable(source, translated, targetLang string) bool {
 		return false
 	}
 	if looksLikeCorruptedOrLeakedTranslation(src, tr) {
+		return false
+	}
+	return isTranslationAcceptableCore(src, tr, targetLang)
+}
+
+func isTranslationAcceptableCore(src, tr, targetLang string) bool {
+	if tr == "" {
 		return false
 	}
 	if isTruncatedEcho(src, tr) {
@@ -1407,12 +1429,13 @@ func (p *Proxy) translateAndApplyCandidatesWithSnapshot(ctx context.Context, can
 	var retryIndices []int
 	batchParseFailed := false
 
-	if snap.IsMachine() {
+	useMachine := snap.UsesMachineRoute(targetLang)
+	if useMachine {
 		texts := make([]string, len(candidates))
 		for idx, candidate := range candidates {
 			texts[idx] = candidate.SourceTitle
 		}
-		rows, err := p.translateMachine(ctx, snap, targetLang, texts)
+		rows, err := p.translateMachine(ctx, snap.machineRouteSnapshot(targetLang), targetLang, texts)
 		firstErr = err
 		for idx, row := range rows {
 			cleaned := finalizeMachineOutput(row, maxTranslatedTitleRunes, true)
@@ -1476,7 +1499,7 @@ func (p *Proxy) translateAndApplyCandidatesWithSnapshot(ctx context.Context, can
 	// Retry any missing, malformed, or untranslated-echo items using a stronger fallback model.
 	// On custom APIs (fbModel == nil), NEVER explode into 1-by-1 retries for items the same model
 	// already returned cleanly in valid JSON; only recover up to 3 items when batch JSON itself failed.
-	if len(retryIndices) > 0 && !snap.IsMachine() && snap.current(p) {
+	if len(retryIndices) > 0 && !useMachine && snap.current(p) {
 		fbModel := p.ResolveTranslationFallbackModel(ctx, primaryModel.Enum)
 		if fbModel != nil || (batchParseFailed && len(candidates) > 1) {
 			fbName := primaryModel.ID

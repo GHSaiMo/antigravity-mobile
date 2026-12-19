@@ -12,13 +12,14 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
     case deepl = "deepl"
     case deeplx = "deeplx"
     case libretranslate = "libretranslate"
+    case openaiMT = "openai_mt"
 
     /// Primary AI Assist engines (excludes translation-only machine engines).
     public static let primaryCases: [AIAssistEngineMode] = [.openai, .gemini, .anthropic, .builtin]
 
     public var isTranslationOnly: Bool {
         switch self {
-        case .bingTranslate, .googleTranslate, .deepl, .deeplx, .libretranslate:
+        case .bingTranslate, .googleTranslate, .deepl, .deeplx, .libretranslate, .openaiMT:
             return true
         case .openai, .gemini, .anthropic, .builtin:
             return false
@@ -49,6 +50,8 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
             return .deeplx
         case "libretranslate":
             return .libretranslate
+        case "openai_mt", "openai-mt":
+            return .openaiMT
         default:
             return .openai
         }
@@ -74,12 +77,14 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
             return "DeepLX"
         case .libretranslate:
             return "LibreTranslate"
+        case .openaiMT:
+            return String(localized: "OpenAI 兼容翻译模型")
         }
     }
 
     public var defaultBaseURLPlaceholder: String {
         switch self {
-        case .builtin, .bingTranslate, .googleTranslate, .deeplx:
+        case .builtin, .bingTranslate, .googleTranslate, .deeplx, .openaiMT:
             return ""
         case .gemini:
             return "https://generativelanguage.googleapis.com"
@@ -104,7 +109,7 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
             return "gpt-6-luna"
         case .anthropic:
             return "claude-haiku-5-5"
-        case .bingTranslate, .googleTranslate, .deepl, .deeplx, .libretranslate:
+        case .bingTranslate, .googleTranslate, .deepl, .deeplx, .libretranslate, .openaiMT:
             return ""
         }
     }
@@ -135,6 +140,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     public var translateEngineMode: String?
     public var translateCustomBaseUrl: String?
     public var translateCustomModel: String?
+    public var translationProtocol: String?
     public var nextPromptEngineMode: String?
     public var nextPromptCustomBaseUrl: String?
     public var nextPromptCustomModel: String?
@@ -168,6 +174,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         translateEngineMode: nil,
         translateCustomBaseUrl: nil,
         translateCustomModel: nil,
+        translationProtocol: nil,
         nextPromptEngineMode: nil,
         nextPromptCustomBaseUrl: nil,
         nextPromptCustomModel: nil,
@@ -202,6 +209,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         translateEngineMode: String? = nil,
         translateCustomBaseUrl: String? = nil,
         translateCustomModel: String? = nil,
+        translationProtocol: String? = nil,
         nextPromptEngineMode: String? = nil,
         nextPromptCustomBaseUrl: String? = nil,
         nextPromptCustomModel: String? = nil,
@@ -234,6 +242,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.translateEngineMode = translateEngineMode
         self.translateCustomBaseUrl = translateCustomBaseUrl
         self.translateCustomModel = translateCustomModel
+        self.translationProtocol = translationProtocol
         self.nextPromptEngineMode = nextPromptEngineMode
         self.nextPromptCustomBaseUrl = nextPromptCustomBaseUrl
         self.nextPromptCustomModel = nextPromptCustomModel
@@ -255,7 +264,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         case nextPromptEnabled, postCompactRehydrateEnabled
         case postCompactRehydrateScope, postCompactRehydratePaths
         case engineMode, customBaseUrl, customModel
-        case translateEngineMode, translateCustomBaseUrl, translateCustomModel
+        case translateEngineMode, translateCustomBaseUrl, translateCustomModel, translationProtocol
         case nextPromptEngineMode, nextPromptCustomBaseUrl, nextPromptCustomModel
         case dictationEngineMode, dictationBaseUrl, dictationModel, dictationLanguage
         case dictationPrompt, dictationRefineEnabled, dictationRefineEngineMode, dictationRefineBaseUrl, dictationRefineModel
@@ -282,6 +291,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.translateEngineMode = try c.decodeIfPresent(String.self, forKey: .translateEngineMode)
         self.translateCustomBaseUrl = try c.decodeIfPresent(String.self, forKey: .translateCustomBaseUrl)
         self.translateCustomModel = try c.decodeIfPresent(String.self, forKey: .translateCustomModel)
+        self.translationProtocol = try c.decodeIfPresent(String.self, forKey: .translationProtocol)
         self.nextPromptEngineMode = try c.decodeIfPresent(String.self, forKey: .nextPromptEngineMode)
         self.nextPromptCustomBaseUrl = try c.decodeIfPresent(String.self, forKey: .nextPromptCustomBaseUrl)
         self.nextPromptCustomModel = try c.decodeIfPresent(String.self, forKey: .nextPromptCustomModel)
@@ -356,6 +366,7 @@ public struct AIAssistProviderSpec: Codable, Equatable, Identifiable, Sendable {
     public let endpointPresets: [AIAssistEndpointPreset]?
     public let supportsModelFetch: Bool?
     public let requiresApiKey: Bool?
+    public let category: String?
     public let translationOnly: Bool?
     public let usesModel: Bool?
     public let usesBaseUrl: Bool?
@@ -372,6 +383,7 @@ public struct AIAssistProviderSpec: Codable, Equatable, Identifiable, Sendable {
         endpointPresets: [AIAssistEndpointPreset]?,
         supportsModelFetch: Bool?,
         requiresApiKey: Bool?,
+        category: String? = nil,
         translationOnly: Bool? = nil,
         usesModel: Bool? = nil,
         usesBaseUrl: Bool? = nil,
@@ -387,6 +399,7 @@ public struct AIAssistProviderSpec: Codable, Equatable, Identifiable, Sendable {
         self.endpointPresets = endpointPresets
         self.supportsModelFetch = supportsModelFetch
         self.requiresApiKey = requiresApiKey
+        self.category = category
         self.translationOnly = translationOnly
         self.usesModel = usesModel
         self.usesBaseUrl = usesBaseUrl
@@ -403,9 +416,24 @@ public struct AIAssistProviderSpec: Codable, Equatable, Identifiable, Sendable {
         return AIAssistEngineMode.from(normalizedID).isTranslationOnly
     }
 
+    public var effectiveCategory: String {
+        let c = (category ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !c.isEmpty { return c }
+        switch normalizedID {
+        case "bing_translate", "google_translate":
+            return "machine_free"
+        case "deepl", "deeplx", "libretranslate":
+            return "machine_api"
+        case "openai_mt", "openai-mt":
+            return "dedicated_mt"
+        default:
+            return isTranslationOnly ? "machine_api" : "llm"
+        }
+    }
+
     public var effectiveUsesModel: Bool {
         if let usesModel { return usesModel }
-        return normalizedID != "builtin" && !isTranslationOnly
+        return normalizedID != "builtin" && (!isTranslationOnly || normalizedID == "openai_mt" || normalizedID == "openai-mt")
     }
 
     public var effectiveUsesBaseUrl: Bool {
@@ -420,7 +448,7 @@ public struct AIAssistProviderSpec: Codable, Equatable, Identifiable, Sendable {
 
     public var effectiveRequiresApiKey: Bool {
         if let requiresApiKey { return requiresApiKey }
-        return effectiveAcceptsApiKey && normalizedID != "deeplx" && normalizedID != "libretranslate"
+        return effectiveAcceptsApiKey && normalizedID != "deeplx" && normalizedID != "libretranslate" && normalizedID != "openai_mt" && normalizedID != "openai-mt"
     }
 }
 
@@ -437,16 +465,25 @@ public struct AIAssistRemoteModelItem: Codable, Equatable, Identifiable, Sendabl
 public struct AIAssistEngineProfile: Codable, Equatable, Sendable {
     public let baseUrl: String?
     public let model: String?
+    public let protocolMode: String?
 
-    public init(baseUrl: String? = nil, model: String? = nil) {
+    enum CodingKeys: String, CodingKey {
+        case baseUrl
+        case model
+        case protocolMode = "protocol"
+    }
+
+    public init(baseUrl: String? = nil, model: String? = nil, protocolMode: String? = nil) {
         self.baseUrl = baseUrl
         self.model = model
+        self.protocolMode = protocolMode
     }
 
     public var hasAnyValue: Bool {
         let u = (baseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let m = (model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return !u.isEmpty || !m.isEmpty
+        let p = (protocolMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return !u.isEmpty || !m.isEmpty || !p.isEmpty
     }
 }
 

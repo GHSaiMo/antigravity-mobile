@@ -44,7 +44,8 @@ class AIAssistMachineTranslationTest {
             translationOnly = true,
             usesModel = false,
             usesBaseUrl = true,
-            acceptsApiKey = true
+            acceptsApiKey = true,
+            category = "machine_api"
         ),
         AIAssistProviderSpec(
             id = "deeplx",
@@ -56,7 +57,8 @@ class AIAssistMachineTranslationTest {
             translationOnly = true,
             usesModel = false,
             usesBaseUrl = true,
-            acceptsApiKey = true
+            acceptsApiKey = true,
+            category = "machine_api"
         ),
         AIAssistProviderSpec(
             id = "libretranslate",
@@ -67,6 +69,21 @@ class AIAssistMachineTranslationTest {
             requiresApiKey = false,
             translationOnly = true,
             usesModel = false,
+            usesBaseUrl = true,
+            acceptsApiKey = true,
+            category = "machine_api"
+        ),
+        AIAssistProviderSpec(
+            id = "openai_mt",
+            name = "OpenAI-Compatible MT",
+            defaultBaseUrl = "",
+            defaultModel = "",
+            keyPlaceholder = "sk-... (optional)",
+            supportsModelFetch = true,
+            requiresApiKey = false,
+            category = "dedicated_mt",
+            translationOnly = true,
+            usesModel = true,
             usesBaseUrl = true,
             acceptsApiKey = true
         ),
@@ -93,9 +110,11 @@ class AIAssistMachineTranslationTest {
         val translateList = AIAssistCache.availableProviders(status, isTranslationTarget = true)
 
         assertEquals(listOf("openai", "builtin"), assistList.map { it.id })
-        assertEquals(7, translateList.size)
+        assertEquals(8, translateList.size)
         assertTrue(translateList.any { it.id == "bing_translate" })
         assertTrue(translateList.any { it.id == "deepl" })
+        assertTrue(translateList.any { it.id == "openai_mt" })
+        assertFalse(assistList.any { it.id == "openai_mt" })
     }
 
     @Test
@@ -228,5 +247,34 @@ class AIAssistMachineTranslationTest {
             translateUsingCustomEngine = false
         )
         assertNull(AIAssistCache.activeMachineProviderName(unavailableDeepL))
+
+        val activeOpenAIMT = AIAssistStatusPayload(
+            providers = sampleProviders(),
+            prefs = AIAssistPrefsPayload(
+                translateEngineMode = "openai_mt",
+                translateCustomBaseUrl = "http://127.0.0.1:8000/v1",
+                translateCustomModel = "hy-mt2-7b",
+                translationProtocol = "direct_mt"
+            ),
+            translateAvailable = true,
+            translateUsingCustomEngine = false,
+            translateModelName = "hy-mt2-7b"
+        )
+        val activeLabel = AIAssistCache.activeMachineProviderName(activeOpenAIMT)
+        assertTrue(activeLabel != null && activeLabel.contains("hy-mt2-7b"))
+        val profile = AIAssistCache.savedProfile(activeOpenAIMT, "openai_mt", isTranslationTarget = true)
+        assertEquals("http://127.0.0.1:8000/v1", profile?.baseUrl)
+        assertEquals("hy-mt2-7b", profile?.model)
+        assertEquals("direct_mt", profile?.protocol)
+
+        val decodedOpenAIMT = json.decodeFromString<AIAssistProviderSpec>(
+            """{"id":"openai_mt","name":"OpenAI MT","category":"dedicated_mt","translationOnly":true,"usesModel":true,"usesBaseUrl":true,"acceptsApiKey":true,"requiresApiKey":false,"supportsModelFetch":true}"""
+        )
+        assertEquals("dedicated_mt", decodedOpenAIMT.effectiveCategory)
+        assertTrue(decodedOpenAIMT.isTranslationOnly)
+        assertTrue(decodedOpenAIMT.effectiveUsesModel)
+        assertTrue(decodedOpenAIMT.effectiveUsesBaseUrl)
+        assertTrue(decodedOpenAIMT.effectiveAcceptsApiKey)
+        assertFalse(decodedOpenAIMT.effectiveRequiresApiKey)
     }
 }

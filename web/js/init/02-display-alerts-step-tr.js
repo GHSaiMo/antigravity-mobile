@@ -776,6 +776,7 @@
       mode: "openai",
       baseUrl: "",
       model: "",
+      protocol: "",
       apiKey: "",
       dirty: false,
       showKey: false,

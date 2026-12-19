@@ -14,6 +14,7 @@ struct AIAssistEngineSettingsView: View {
     @State private var draftApiKey: String = ""
     @State private var draftBaseURL: String = ""
     @State private var draftModel: String = ""
+    @State private var draftProtocol: String = ""
     @State private var revealApiKey: Bool = false
     @State private var showRemoteModelSheet: Bool = false
 
@@ -30,7 +31,7 @@ struct AIAssistEngineSettingsView: View {
     }
 
     private var effectiveUsesModel: Bool {
-        activeProviderSpec?.effectiveUsesModel ?? !selectedEngineMode.isTranslationOnly
+        activeProviderSpec?.effectiveUsesModel ?? (!selectedEngineMode.isTranslationOnly || selectedEngineMode == .openaiMT)
     }
 
     private var effectiveAcceptsApiKey: Bool {
@@ -38,7 +39,7 @@ struct AIAssistEngineSettingsView: View {
     }
 
     private var effectiveRequiresApiKey: Bool {
-        activeProviderSpec?.effectiveRequiresApiKey ?? (effectiveAcceptsApiKey && selectedEngineMode != .deeplx && selectedEngineMode != .libretranslate)
+        activeProviderSpec?.effectiveRequiresApiKey ?? (effectiveAcceptsApiKey && selectedEngineMode != .deeplx && selectedEngineMode != .libretranslate && selectedEngineMode != .openaiMT)
     }
 
     private var isTranslationOnlySpec: Bool {
@@ -81,17 +82,54 @@ struct AIAssistEngineSettingsView: View {
             return AIAssistEngineMode.openai.displayTitle
         case "anthropic", "claude":
             return AIAssistEngineMode.anthropic.displayTitle
+        case "openai_mt", "openai-mt":
+            return AIAssistEngineMode.openaiMT.displayTitle
         default:
             return spec.name.isEmpty ? spec.id : spec.name
         }
     }
 
+    private func categoryDisplayTitle(for category: String) -> String {
+        switch category {
+        case "machine_free":
+            return String(localized: "免费机翻")
+        case "machine_api":
+            return String(localized: "机器翻译 API")
+        case "dedicated_mt":
+            return String(localized: "专用翻译模型")
+        case "llm":
+            return String(localized: "通用大模型")
+        default:
+            return category
+        }
+    }
+
+    private var categorizedTranslationProviders: [(category: String, specs: [AIAssistProviderSpec])] {
+        let all = manager.availableProviders(for: .translation)
+        let order = ["machine_free", "machine_api", "dedicated_mt", "llm"]
+        let grouped = Dictionary(grouping: all, by: { $0.effectiveCategory })
+        let known = order.compactMap { cat -> (String, [AIAssistProviderSpec])? in
+            guard let list = grouped[cat], !list.isEmpty else { return nil }
+            return (cat, list)
+        }
+        let extra = grouped.keys.filter { !order.contains($0) }.sorted().compactMap { cat -> (String, [AIAssistProviderSpec])? in
+            guard let list = grouped[cat], !list.isEmpty else { return nil }
+            return (cat, list)
+        }
+        return known + extra
+    }
+
     private func providerMenuTitle(for spec: AIAssistProviderSpec) -> String {
         let base = localizedProviderTitle(for: spec)
         guard spec.isTranslationOnly else { return base }
-        let tag = spec.effectiveAcceptsApiKey
-            ? String(localized: "机器翻译")
-            : String(localized: "免费免密钥")
+        let tag: String
+        if spec.effectiveCategory == "dedicated_mt" {
+            tag = String(localized: "专用翻译")
+        } else if spec.effectiveAcceptsApiKey {
+            tag = String(localized: "机器翻译")
+        } else {
+            tag = String(localized: "免费免密钥")
+        }
         return "\(base) · \(tag)"
     }
 
@@ -150,17 +188,35 @@ struct AIAssistEngineSettingsView: View {
                                     Text(inheritTitle)
                                 }
                             }
-                        }
-                        ForEach(manager.availableProviders(for: target)) { spec in
-                            let mode = AIAssistEngineMode.from(spec.id)
-                            let title = providerMenuTitle(for: spec)
-                            Button {
-                                selectEngineMode(mode)
-                            } label: {
-                                if !followPrimaryChannel && selectedEngineMode == mode {
-                                    Label(title, systemImage: "checkmark")
-                                } else {
-                                    Text(title)
+                            ForEach(categorizedTranslationProviders, id: \.category) { group in
+                                Section(categoryDisplayTitle(for: group.category)) {
+                                    ForEach(group.specs) { spec in
+                                        let mode = AIAssistEngineMode.from(spec.id)
+                                        let title = providerMenuTitle(for: spec)
+                                        Button {
+                                            selectEngineMode(mode)
+                                        } label: {
+                                            if !followPrimaryChannel && selectedEngineMode == mode {
+                                                Label(title, systemImage: "checkmark")
+                                            } else {
+                                                Text(title)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            ForEach(manager.availableProviders(for: target)) { spec in
+                                let mode = AIAssistEngineMode.from(spec.id)
+                                let title = providerMenuTitle(for: spec)
+                                Button {
+                                    selectEngineMode(mode)
+                                } label: {
+                                    if !followPrimaryChannel && selectedEngineMode == mode {
+                                        Label(title, systemImage: "checkmark")
+                                    } else {
+                                        Text(title)
+                                    }
                                 }
                             }
                         }
@@ -326,6 +382,12 @@ struct AIAssistEngineSettingsView: View {
                                         let savedModel = (slotSaved?.model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                                         draftBaseURL = savedURL.isEmpty ? preset.baseUrl : savedURL
                                         draftModel = savedModel.isEmpty ? preset.defaultModel : savedModel
+                                        if selectedEngineMode == .openaiMT {
+                                            let savedProto = (slotSaved?.protocolMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                            if !savedProto.isEmpty {
+                                                draftProtocol = savedProto
+                                            }
+                                        }
                                         draftApiKey = ""
                                         manager.clearTestFeedback()
                                         manager.clearRemoteModels()
@@ -379,6 +441,7 @@ struct AIAssistEngineSettingsView: View {
                                                         baseURL: draftBaseURL,
                                                         model: draftModel,
                                                         newApiKey: "",
+                                                        translationProtocol: selectedEngineMode == .openaiMT ? draftProtocol : nil,
                                                         testConnection: false
                                                     )
                                                 }
@@ -458,7 +521,11 @@ struct AIAssistEngineSettingsView: View {
                         if effectiveUsesModel {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 6) {
-                                    Text(String(localized: "模型 ID"))
+                                    Text(
+                                        isTranslationTarget && selectedEngineMode == .openaiMT
+                                            ? "Model ID · \(String(localized: "必填"))"
+                                            : String(localized: "模型 ID")
+                                    )
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                         .fixedSize()
@@ -547,6 +614,27 @@ struct AIAssistEngineSettingsView: View {
                                         }
                                     }
                                 }
+                            }
+                            .padding(.vertical, 2)
+                        }
+
+                        if isTranslationTarget && selectedEngineMode == .openaiMT {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Picker(String(localized: "翻译协议"), selection: $draftProtocol) {
+                                    Text(String(localized: "自动（按模型智能匹配）")).tag("")
+                                    Text(String(localized: "极简指令（支持多语种）")).tag("minimal_prompt")
+                                    Text(String(localized: "纯裸原文（固定语向代理）")).tag("direct_mt")
+                                }
+                                .pickerStyle(.menu)
+                                .tint(.indigo)
+                                .onChange(of: draftProtocol) { _, _ in
+                                    manager.clearTestFeedback()
+                                }
+
+                                Text(String(localized: "「自动」对 hy-mt2-* 中英互译使用纯裸原文，其他模型与语种使用极简指令；均在本地保护代码块与占位符。"))
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(.vertical, 2)
                         }
@@ -649,7 +737,7 @@ struct AIAssistEngineSettingsView: View {
     }
 
     private var baseURLFieldTitle: String {
-        if selectedEngineMode == .deeplx {
+        if isTranslationOnlySpec && effectiveUsesBaseURL && (activeProviderSpec?.defaultBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Base URL · \(String(localized: "必填"))"
         }
         if selectedEngineMode == .deepl {
@@ -680,7 +768,7 @@ struct AIAssistEngineSettingsView: View {
         switch selectedEngineMode {
         case .gemini:
             return "AIzaSy..."
-        case .openai:
+        case .openai, .openaiMT:
             return "sk-..."
         case .anthropic:
             return "sk-ant-..."
@@ -722,6 +810,7 @@ struct AIAssistEngineSettingsView: View {
         manager.clearTestFeedback()
         manager.clearRemoteModels()
         draftApiKey = ""
+        draftProtocol = ""
     }
 
     private func selectEngineMode(_ newMode: AIAssistEngineMode) {
@@ -736,14 +825,16 @@ struct AIAssistEngineSettingsView: View {
         if newMode == .builtin {
             draftBaseURL = ""
             draftModel = ""
+            draftProtocol = ""
             return
         }
         let newSpec = manager.providerSpec(for: newMode)
         let saved = manager.savedProfile(for: newMode, target: target)
         let savedURL = (saved?.baseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let savedModel = (saved?.model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let savedProto = (saved?.protocolMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let usesBaseURL = newSpec?.effectiveUsesBaseUrl ?? !newMode.isFreeMachine
-        let usesModel = newSpec?.effectiveUsesModel ?? !newMode.isTranslationOnly
+        let usesModel = newSpec?.effectiveUsesModel ?? (!newMode.isTranslationOnly || newMode == .openaiMT)
         if usesBaseURL {
             if !savedURL.isEmpty {
                 draftBaseURL = savedURL
@@ -758,6 +849,7 @@ struct AIAssistEngineSettingsView: View {
         draftModel = usesModel
             ? (savedModel.isEmpty ? (newSpec?.defaultModel ?? newMode.defaultModelPlaceholder) : savedModel)
             : ""
+        draftProtocol = newMode == .openaiMT && (savedProto == "minimal_prompt" || savedProto == "direct_mt") ? savedProto : ""
     }
 
     private func syncDraftFieldsFromManager() {
@@ -767,9 +859,11 @@ struct AIAssistEngineSettingsView: View {
             let spec = manager.providerSpec(for: selectedEngineMode)
             let saved = manager.savedProfile(for: selectedEngineMode, target: .translation)
             let usesBaseURL = spec?.effectiveUsesBaseUrl ?? !selectedEngineMode.isFreeMachine
-            let usesModel = spec?.effectiveUsesModel ?? !selectedEngineMode.isTranslationOnly
+            let usesModel = spec?.effectiveUsesModel ?? (!selectedEngineMode.isTranslationOnly || selectedEngineMode == .openaiMT)
             draftBaseURL = usesBaseURL ? (saved?.baseUrl ?? manager.prefs.translateCustomBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
             draftModel = usesModel ? (saved?.model ?? manager.prefs.translateCustomModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            let rawProto = (saved?.protocolMode ?? manager.prefs.translationProtocol ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            draftProtocol = (!followPrimaryChannel && selectedEngineMode == .openaiMT && (rawProto == "minimal_prompt" || rawProto == "direct_mt")) ? rawProto : ""
             if !followPrimaryChannel && selectedEngineMode != .builtin {
                 if usesBaseURL && draftBaseURL.isEmpty && selectedEngineMode != .deepl {
                     draftBaseURL = spec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder
@@ -785,6 +879,7 @@ struct AIAssistEngineSettingsView: View {
             let saved = manager.savedProfile(for: selectedEngineMode, target: .assist)
             draftBaseURL = (saved?.baseUrl ?? manager.prefs.customBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             draftModel = (saved?.model ?? manager.prefs.customModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            draftProtocol = ""
             if selectedEngineMode != .builtin {
                 if draftBaseURL.isEmpty {
                     draftBaseURL = spec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder
@@ -807,6 +902,7 @@ struct AIAssistEngineSettingsView: View {
                 baseURL: draftBaseURL,
                 model: draftModel,
                 newApiKey: keyParam,
+                translationProtocol: (isTranslationTarget && selectedEngineMode == .openaiMT) ? draftProtocol : nil,
                 testConnection: testAfterSave
             )
             if saved && !trimmedNewKey.isEmpty {

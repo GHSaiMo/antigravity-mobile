@@ -466,18 +466,22 @@
     if (newMode === "builtin" || newMode === "inherit") {
       draft.baseUrl = "";
       draft.model = "";
+      draft.protocol = "";
     } else {
       const spec = engineSpecWeb(draft);
       const saved = getSavedProfileWeb(newMode, draft.target);
       draft.baseUrl = spec?.usesBaseUrl ? saved?.baseUrl || (newMode === "deepl" ? "" : spec.defaultBaseUrl || "") : "";
       draft.model = spec?.usesModel ? saved?.model || spec.defaultModel || "" : "";
+      draft.protocol = newMode === "openai_mt" ? (saved?.protocol || "") : "";
     }
     const keyInput = document.getElementById("settings-ai-api-key");
     const urlInput = document.getElementById("settings-ai-base-url");
     const modelInput = document.getElementById("settings-ai-model-input");
+    const protoSelect = document.getElementById("settings-ai-protocol-select");
     if (keyInput) keyInput.value = "";
     if (urlInput) urlInput.value = draft.baseUrl;
     if (modelInput) modelInput.value = draft.model;
+    if (protoSelect) protoSelect.value = draft.protocol;
     renderAIAssistEngineSubpage();
   });
 
@@ -531,6 +535,12 @@
     renderAIAssistEngineSubpage();
   });
 
+  document.getElementById("settings-ai-protocol-select")?.addEventListener("change", (e) => {
+    editEngineDraftWeb();
+    aiAssistState.engineDraft.protocol = String(e.target.value || "").trim().toLowerCase();
+    renderAIAssistEngineSubpage();
+  });
+
   document.getElementById("btn-ai-fetch-models")?.addEventListener("click", () => {
     const draft = aiAssistState.engineDraft;
     if (!engineSpecWeb(draft)?.usesModel) return;
@@ -555,6 +565,7 @@
       const patch = { translateEngineMode: draft.mode === "inherit" ? "" : draft.mode };
       if (spec?.usesBaseUrl) patch.translateCustomBaseUrl = draft.baseUrl.trim();
       if (spec?.usesModel) patch.translateCustomModel = draft.model.trim();
+      if (spec?.id === "openai_mt") patch.translationProtocol = draft.protocol || "auto";
       if (spec?.acceptsApiKey && k) patch.translateCustomApiKey = k;
       if (withTest) {
         patch.testConnection = true;
