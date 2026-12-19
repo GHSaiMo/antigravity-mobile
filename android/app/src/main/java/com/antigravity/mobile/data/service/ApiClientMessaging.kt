@@ -837,11 +837,12 @@ internal suspend fun ApiClient.fetchFileContentImpl(
     cascadeId: String?
 ) : Result<FileContentResponse> = withContext(Dispatchers.IO) {
     val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
-    val unescapedUri = try { URLDecoder.decode(uri, "UTF-8") } catch (_: Exception) { uri }
+    val unescapedUri = try { URLDecoder.decode(uri.replace("+", "%2B"), "UTF-8") } catch (_: Exception) { uri }
     val encodedUri = URLEncoder.encode(unescapedUri, "UTF-8")
     val cidParam = cascadeId?.let { "&cascade_id=${URLEncoder.encode(it, "UTF-8")}" } ?: ""
     val url = "$baseUrl/api/v1/files/content?uri=$encodedUri$cidParam"
-    val fileLabel = unescapedUri.substringBefore('#').substringBefore('?').substringAfterLast('/').ifBlank { unescapedUri }.take(80)
+    val strippedLabelUri = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(unescapedUri)
+    val fileLabel = strippedLabelUri.substringAfterLast('/').substringAfterLast('\\').ifBlank { strippedLabelUri }.take(80)
     val startedMs = android.os.SystemClock.elapsedRealtime()
 
     try {
@@ -849,13 +850,13 @@ internal suspend fun ApiClient.fetchFileContentImpl(
         client.newCall(req).await().use { response ->
             val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedMs
             if (!response.isSuccessful) {
-                val errText = formatHttpError(response, "获取文件失败".loc)
+                val httpErr = buildHttpFailureException(response, "获取文件失败".loc)
                 DiagnosticLogStore.record(
                     "File",
-                    "fetchFileContent HTTP ${response.code} file=$fileLabel ms=$elapsedMs: $errText",
+                    "fetchFileContent HTTP ${response.code} file=$fileLabel ms=$elapsedMs: ${httpErr.message.orEmpty()}",
                     level = "ERROR"
                 )
-                return@withContext Result.failure(RuntimeException(errText))
+                return@withContext Result.failure(httpErr)
             }
             val bodyStr = response.body?.string() ?: "{}"
             if (elapsedMs >= 2000L) {

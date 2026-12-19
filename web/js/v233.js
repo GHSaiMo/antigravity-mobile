@@ -52,7 +52,11 @@
   }
 
   function fileExt(nameOrUrl) {
-    const clean = String(nameOrUrl || "").split("?")[0].split("#")[0].toLowerCase();
+    const raw = String(nameOrUrl || "");
+    const stripped = typeof window !== "undefined" && typeof window.stripTrailingLocalLocationSuffix === "function"
+      ? window.stripTrailingLocalLocationSuffix(raw)
+      : raw.split("?")[0].split("#")[0];
+    const clean = stripped.toLowerCase();
     const dot = clean.lastIndexOf(".");
     return dot >= 0 ? clean.slice(dot + 1) : "";
   }

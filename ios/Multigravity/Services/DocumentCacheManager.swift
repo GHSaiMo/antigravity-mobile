@@ -82,9 +82,7 @@ public final class DocumentCacheManager: @unchecked Sendable {
            !paramUri.isEmpty {
             candidate = paramUri
         }
-        candidate = candidate.split(separator: "#", maxSplits: 1).first.map(String.init) ?? candidate
-        candidate = candidate.split(separator: "?", maxSplits: 1).first.map(String.init) ?? candidate
-        return candidate
+        return LocalFileLinkRouter.stripTrailingLocalLocationSuffix(candidate)
     }
 
     /// Extracts a clean alphanumeric file extension (`[A-Za-z0-9]{1,16}`), ignoring trailing punctuation
@@ -131,6 +129,7 @@ public final class DocumentCacheManager: @unchecked Sendable {
             .replacingOccurrences(of: ":", with: "_")
             .replacingOccurrences(of: "?", with: "_")
             .replacingOccurrences(of: "&", with: "_")
+            .replacingOccurrences(of: "#", with: "_")
             .replacingOccurrences(of: "\0", with: "")
             .replacingOccurrences(of: "\r", with: "_")
             .replacingOccurrences(of: "\n", with: "_")

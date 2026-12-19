@@ -189,7 +189,7 @@ class DocumentCacheManager(private val context: Context) {
     }
 
     companion object {
-        private val unsafeFileCharsRegex = Regex("""[/\\:?*"<>|&\u0000-\u001f]""")
+        private val unsafeFileCharsRegex = Regex("""[/\\:?*"<>|&#\u0000-\u001f]""")
 
         internal fun etagSidecarFile(file: File): File = File(file.parentFile, "${file.name}.etag")
 
@@ -242,7 +242,7 @@ class DocumentCacheManager(private val context: Context) {
                     }
                 }
             }
-            candidate = candidate.substringBefore('#').substringBefore('?').trim()
+            candidate = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(candidate)
             if (candidate.startsWith("MEDIA:", ignoreCase = true)) {
                 candidate = candidate.substring(6).trim()
             }

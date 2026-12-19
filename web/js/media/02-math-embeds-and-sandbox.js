@@ -198,6 +198,82 @@ function processMathSymbols(text) {
 
 // --- Media & Image Handling ---
 
+function hasRealFileExtension(segment) {
+  const s = String(segment || "");
+  const dotIdx = s.lastIndexOf(".");
+  if (dotIdx <= 0 || dotIdx >= s.length - 1) return false;
+  const ext = s.slice(dotIdx + 1);
+  return /^[a-zA-Z0-9]{1,16}$/.test(ext) && /[a-zA-Z]/.test(ext);
+}
+
+/**
+ * Strips genuine trailing URI location fragments (#L10-L20, #section after .ext) and
+ * trailing query strings (?v=1) inside the final path segment, while preserving literal '#'
+ * characters that belong to directory or file names (e.g. "1#厂房/祁东经典科技1#厂房-基础.dwg").
+ */
+function stripTrailingLocalLocationSuffix(raw) {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  for (let pass = 0; pass < 2; pass++) {
+    const lastSlash = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"));
+    const lastHash = s.lastIndexOf("#");
+    const lastEncHash = s.toLowerCase().lastIndexOf("%23");
+    let markerIdx = -1;
+    let markerLen = 0;
+    if (lastHash > lastSlash && lastHash >= lastEncHash) {
+      markerIdx = lastHash;
+      markerLen = 1;
+    } else if (lastEncHash > lastSlash) {
+      markerIdx = lastEncHash;
+      markerLen = 3;
+    } else {
+      break;
+    }
+    const segBefore = s.slice(lastSlash + 1, markerIdx);
+    const segBeforeNoQuery = segBefore.split("?")[0];
+    const frag = s.slice(markerIdx + markerLen);
+    const isExplicitLineAnchor = segBeforeNoQuery.length > 0 && /^L?\d+(?:[:-]L?\d+)?$/i.test(frag);
+    const isPostExtensionAnchor = hasRealFileExtension(segBeforeNoQuery) && !hasRealFileExtension(frag);
+    if (isExplicitLineAnchor || isPostExtensionAnchor) {
+      s = s.slice(0, markerIdx);
+    } else {
+      break;
+    }
+  }
+  const lastSlashQ = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"));
+  const qIdx = s.indexOf("?", lastSlashQ + 1);
+  if (qIdx > lastSlashQ) {
+    s = s.slice(0, qIdx);
+  }
+  return s;
+}
+window.stripTrailingLocalLocationSuffix = stripTrailingLocalLocationSuffix;
+
+function extractLocalFileExtension(rawUrl) {
+  let target = String(rawUrl || "").trim();
+  if (!target) return "";
+  if (target.toLowerCase().includes("/api/v1/files/raw") && target.includes("uri=")) {
+    try {
+      const parsed = new URL(target, "https://mgy.invalid");
+      const p = parsed.searchParams.get("uri");
+      if (p) target = p;
+    } catch (_) {}
+  }
+  try {
+    const decoded = decodeURIComponent(target);
+    if (decoded) target = decoded;
+  } catch (_) {}
+  target = stripTrailingLocalLocationSuffix(target).replace(/:l?\d+(?:[:-]l?\d+)?$/i, "").trim();
+  if (!target || target.endsWith("/") || target.endsWith("\\")) return "";
+  const lastSlash = Math.max(target.lastIndexOf("/"), target.lastIndexOf("\\"));
+  const base = lastSlash >= 0 ? target.slice(lastSlash + 1) : target;
+  const dotIdx = base.lastIndexOf(".");
+  if (dotIdx <= 0 || dotIdx >= base.length - 1) return "";
+  const ext = base.slice(dotIdx + 1).toLowerCase();
+  return /^[a-z0-9]{1,16}$/.test(ext) ? ext : "";
+}
+window.extractLocalFileExtension = extractLocalFileExtension;
+
 /**
  * Strips leading "file://" while normalizing RFC 8089 Windows drive URIs
  * ("file:///D:/a.png" -> "D:/a.png") instead of leaving a leading slash ("/D:/a.png").
@@ -257,6 +333,7 @@ function resolveMediaRawUrl(rawPath, cascadeId) {
     return clean;
   }
   clean = stripFileSchemeForGateway(clean);
+  clean = stripTrailingLocalLocationSuffix(clean);
   
   // C-1: Same-origin requests automatically transmit the HttpOnly session cookie (agy_dt).
   // Long-lived tokens are never appended to URL query parameters.
@@ -307,8 +384,7 @@ function extractImageFileName(rawPath) {
   if (clean.startsWith("MEDIA:")) clean = clean.slice(6).trim();
   clean = clean.replace(/^[`"'<(\[]+|[`>"')\]]+$/g, "");
   clean = stripFileSchemeForGateway(clean);
-  if (clean.includes("#")) clean = clean.split("#")[0];
-  if (clean.includes("?")) clean = clean.split("?")[0];
+  clean = stripTrailingLocalLocationSuffix(clean);
   const parts = clean.split(/[/\\]/);
   const last = parts.pop() || "";
   return last || _mdT("图片");
@@ -319,7 +395,7 @@ function extractImageFileName(rawPath) {
  */
 function isImageResource(url) {
   if (!url) return false;
-  const clean = url.split("#")[0].split("?")[0].toLowerCase();
+  const clean = stripTrailingLocalLocationSuffix(url).toLowerCase();
   return clean.endsWith(".png") || clean.endsWith(".jpg") || clean.endsWith(".jpeg") ||
          clean.endsWith(".webp") || clean.endsWith(".gif") || clean.endsWith(".svg") ||
          clean.endsWith(".bmp") || clean.endsWith(".ico") || clean.startsWith("data:image/");
@@ -328,12 +404,12 @@ window.isImageResource = isImageResource;
 
 function isPreviewableDocumentResource(url) {
   if (!url) return false;
-  const clean = url.split("?")[0].split("#")[0].toLowerCase();
+  const clean = stripTrailingLocalLocationSuffix(url).toLowerCase();
   const docExts = [
     ".pdf", ".pptx", ".ppt", ".key", ".docx", ".doc", ".xlsx", ".xls",
     ".numbers", ".pages", ".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".3gp",
     ".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg", ".oga", ".opus", ".amr", ".caf", ".wma",
-    ".zip", ".tar", ".gz"
+    ".zip", ".tar", ".gz", ".7z", ".rar", ".dwg", ".dxf"
   ];
   return docExts.some(ext => clean.endsWith(ext));
 }

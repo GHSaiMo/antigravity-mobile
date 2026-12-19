@@ -207,4 +207,67 @@ class LocalFileLinkRouterTest {
         assertTrue(FileIconResolver.isBlockedExecutableFile("file:///Users/alice/Downloads/evil.exe"))
         assertFalse(FileIconResolver.isBlockedExecutableFile("file:///Users/alice/Downloads/claude_shadowrocket_v2.conf"))
     }
+
+    @Test
+    fun preservesLiteralHashInDirectoriesAndFilenamesIncludingBrainDwgAndWindowsDrive() {
+        val brainHashDwg = "file:///Users/alice/.gemini/antigravity/brain/id1/结构CAD/1#厂房/祁东经典科技1#厂房-基础及地梁部分结构图.dwg"
+        assertEquals(
+            LocalFileLinkRoute.DownloadAndPreview(
+                uri = brainHashDwg,
+                fileName = "祁东经典科技1#厂房-基础及地梁部分结构图.dwg",
+                displayTitle = "祁东经典科技1#厂房-基础及地梁部分结构图.dwg"
+            ),
+            LocalFileLinkRouter.route(brainHashDwg, "祁东经典科技1#厂房-基础及地梁部分结构图.dwg")
+        )
+
+        val encodedHashDwg = "file:///Users/alice/结构CAD/1%23厂房/祁东经典科技1%23厂房-钢结构图.dwg"
+        assertEquals(
+            LocalFileLinkRoute.DownloadAndPreview(
+                uri = encodedHashDwg,
+                fileName = "祁东经典科技1#厂房-钢结构图.dwg",
+                displayTitle = "祁东经典科技1#厂房-钢结构图.dwg"
+            ),
+            LocalFileLinkRouter.route(encodedHashDwg)
+        )
+
+        val windowsTwoSlashDwg = "file://D:/结构CAD/1#厂房/祁东经典科技1#厂房-结构图.dwg"
+        assertEquals(
+            LocalFileLinkRoute.DownloadAndPreview(
+                uri = windowsTwoSlashDwg,
+                fileName = "祁东经典科技1#厂房-结构图.dwg",
+                displayTitle = "祁东经典科技1#厂房-结构图.dwg"
+            ),
+            LocalFileLinkRouter.route(windowsTwoSlashDwg)
+        )
+
+        val hashMdWithLineRange = "file:///Users/alice/1#厂房/Report #1.md#L10-L20"
+        assertEquals(
+            "file:///Users/alice/1#厂房/Report #1.md",
+            LocalFileLinkRouter.stripTrailingLocalLocationSuffix(hashMdWithLineRange)
+        )
+        assertEquals(
+            LocalFileLinkRoute.MarkdownViewer(hashMdWithLineRange, "Report #1.md"),
+            LocalFileLinkRouter.route(hashMdWithLineRange, "Report #1.md")
+        )
+
+        val dottedVersionHashPdf = "file:///Users/alice/docs/v1.0#draft.pdf"
+        assertEquals(
+            dottedVersionHashPdf,
+            LocalFileLinkRouter.stripTrailingLocalLocationSuffix(dottedVersionHashPdf)
+        )
+        assertEquals(
+            LocalFileLinkRoute.DownloadAndPreview(dottedVersionHashPdf, "v1.0#draft.pdf", "v1.0#draft.pdf"),
+            LocalFileLinkRouter.route(dottedVersionHashPdf)
+        )
+
+        // Defense-in-depth: decoy suffixes after '#' must never bypass secret or script blocklists.
+        assertEquals(
+            LocalFileLinkRoute.BlockedOrIgnored,
+            LocalFileLinkRouter.route("file:///Users/alice/Downloads/deploy.sh#decoy.dwg")
+        )
+        assertEquals(
+            LocalFileLinkRoute.BlockedOrIgnored,
+            LocalFileLinkRouter.route("file:///Users/alice/Downloads/.env#note.txt")
+        )
+    }
 }

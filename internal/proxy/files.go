@@ -24,20 +24,31 @@ func diagnosticFileLabel(rawURI string) string {
 	if s == "" {
 		return "(empty)"
 	}
-	if idx := strings.IndexAny(s, "?#"); idx >= 0 {
+	if idx := strings.IndexByte(s, '?'); idx >= 0 {
 		s = s[:idx]
 	}
 	if unescaped, err := url.PathUnescape(s); err == nil && unescaped != "" {
 		s = unescaped
 	}
 	base := filepath.Base(strings.ReplaceAll(s, `\`, "/"))
+	if hashIdx := strings.LastIndexByte(base, '#'); hashIdx > 0 {
+		tail := base[hashIdx+1:]
+		if tail == "" || trailingLineSuffixPattern.MatchString(":"+tail) {
+			base = base[:hashIdx]
+		}
+	}
 	if base == "" || base == "." || base == "/" {
 		base = s
 	}
 	return sanitizeShortField(logx.SanitizeDiagnosticLine(base), 96)
 }
 
-var errAccessRestricted = errors.New("access to file is restricted")
+var (
+	errAccessRestricted         = errors.New("access to file is restricted")
+	errBinaryFileNotPreviewable = errors.New("binary file cannot be viewed as text")
+	errPreviewSizeLimitExceeded = errors.New("file exceeds preview limit")
+	errFileNotFound             = errors.New("file not found")
+)
 
 // FileContentResult represents the structured response of file reading.
 type FileContentResult struct {

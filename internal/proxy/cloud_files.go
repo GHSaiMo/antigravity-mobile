@@ -856,7 +856,7 @@ func (p *Proxy) getCloudFileContent(ctx context.Context, rawURI, cascadeID strin
 	// Early binary extension guard before pulling large binary files over cloud RPC.
 	firstPath := uriToFilePath(candidates[0])
 	if ext := strings.ToLower(stdpath.Ext(strings.ReplaceAll(firstPath, `\`, "/"))); isBinaryContentExtension(ext) {
-		return nil, fmt.Errorf("binary file %s cannot be viewed as text", stdpath.Base(strings.ReplaceAll(firstPath, `\`, "/")))
+		return nil, fmt.Errorf("%w: %s", errBinaryFileNotPreviewable, stdpath.Base(strings.ReplaceAll(firstPath, `\`, "/")))
 	}
 
 	textPreviewMax := int64(maxReadSizeBytes)
@@ -887,10 +887,10 @@ func (p *Proxy) getCloudFileContent(ctx context.Context, rawURI, cascadeID strin
 		return nil, errAccessRestricted
 	}
 	if ext := strings.ToLower(stdpath.Ext(readRes.Filename)); isBinaryContentExtension(ext) {
-		return nil, fmt.Errorf("binary file %s cannot be viewed as text", readRes.Filename)
+		return nil, fmt.Errorf("%w: %s", errBinaryFileNotPreviewable, readRes.Filename)
 	}
 	if !utf8.Valid(readRes.Data) {
-		return nil, fmt.Errorf("file contains binary data and cannot be displayed as text")
+		return nil, fmt.Errorf("%w: file contains binary data and cannot be displayed as text", errBinaryFileNotPreviewable)
 	}
 
 	res := &FileContentResult{

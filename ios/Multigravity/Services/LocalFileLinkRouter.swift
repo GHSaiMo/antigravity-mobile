@@ -157,6 +157,101 @@ public enum LocalFileLinkRouter {
         pattern: #":(?:L?\d+(?:-[a-zA-Z]?\d+)?|\d+(?::\d+)?)$"#
     )
 
+    private static let lineFragmentRegex = try? NSRegularExpression(
+        pattern: #"^L?\d+(?:[:-]L?\d+)?$"#,
+        options: [.caseInsensitive]
+    )
+
+    private static func hasRealFileExtension(_ segment: String) -> Bool {
+        guard let dotIdx = segment.lastIndex(of: "."), dotIdx > segment.startIndex else {
+            return false
+        }
+        let nextIdx = segment.index(after: dotIdx)
+        guard nextIdx < segment.endIndex else { return false }
+        let ext = String(segment[nextIdx...])
+        guard ext.count <= 16 else { return false }
+        var hasLetter = false
+        for scalar in ext.unicodeScalars {
+            let v = scalar.value
+            if (v >= 65 && v <= 90) || (v >= 97 && v <= 122) {
+                hasLetter = true
+            } else if !(v >= 48 && v <= 57) {
+                return false
+            }
+        }
+        return hasLetter
+    }
+
+    private static func matchesLineFragment(_ frag: String) -> Bool {
+        guard !frag.isEmpty, let regex = lineFragmentRegex else { return false }
+        let ns = frag as NSString
+        return regex.firstMatch(in: frag, range: NSRange(location: 0, length: ns.length)) != nil
+    }
+
+    /// Strips genuine trailing URI location fragments (`#L10-L20`, `#section` after `.ext`) and
+    /// trailing query strings (`?v=1`) inside the final path segment, while preserving literal `#`
+    /// characters that belong to directory or file names (e.g. `1#厂房/祁东经典科技1#厂房-基础.dwg`).
+    ///
+    /// Do NOT pass full gateway `/api/v1/files/raw?uri=...` URLs here; unwrap `uri=` first.
+    public static func stripTrailingLocalLocationSuffix(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return s }
+
+        for _ in 0..<2 {
+            let lastFwd = s.lastIndex(of: "/")
+            let lastBack = s.lastIndex(of: "\\")
+            let lastSlash: String.Index? = {
+                switch (lastFwd, lastBack) {
+                case let (a?, b?): return a > b ? a : b
+                case let (a?, nil): return a
+                case let (nil, b?): return b
+                case (nil, nil): return nil
+                }
+            }()
+            let segStart = lastSlash.map { s.index(after: $0) } ?? s.startIndex
+
+            let lastHash = s.lastIndex(of: "#")
+            let lastEncodedRange = s.range(of: "%23", options: [.backwards, .caseInsensitive])
+            let markerRange: Range<String.Index>?
+            if let h = lastHash, h >= segStart, (lastEncodedRange == nil || h >= lastEncodedRange!.lowerBound) {
+                markerRange = h..<s.index(after: h)
+            } else if let enc = lastEncodedRange, enc.lowerBound >= segStart {
+                markerRange = enc
+            } else {
+                markerRange = nil
+            }
+            guard let mRange = markerRange else { break }
+
+            let segBefore = String(s[segStart..<mRange.lowerBound])
+            let segBeforeNoQuery = segBefore.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+                .first.map(String.init) ?? segBefore
+            let frag = String(s[mRange.upperBound...])
+            let isExplicitLineAnchor = !segBeforeNoQuery.isEmpty && matchesLineFragment(frag)
+            let isPostExtensionAnchor = hasRealFileExtension(segBeforeNoQuery) && !hasRealFileExtension(frag)
+            if isExplicitLineAnchor || isPostExtensionAnchor {
+                s = String(s[..<mRange.lowerBound])
+            } else {
+                break
+            }
+        }
+
+        let lastFwd = s.lastIndex(of: "/")
+        let lastBack = s.lastIndex(of: "\\")
+        let lastSlash: String.Index? = {
+            switch (lastFwd, lastBack) {
+            case let (a?, b?): return a > b ? a : b
+            case let (a?, nil): return a
+            case let (nil, b?): return b
+            case (nil, nil): return nil
+            }
+        }()
+        let segStart = lastSlash.map { s.index(after: $0) } ?? s.startIndex
+        if let qIdx = s[segStart...].firstIndex(of: "?") {
+            s = String(s[..<qIdx])
+        }
+        return s
+    }
+
     private static let weChatTimestampZipRegex = try? NSRegularExpression(
         pattern: #"^聊天记录_\d{8}_\d{6}\.zip$"#,
         options: [.caseInsensitive]
@@ -195,8 +290,14 @@ public enum LocalFileLinkRouter {
 
         if isLocalFileScheme {
             let host = (url.host ?? "").lowercased()
+            let afterScheme = stripFileSchemePrefix(clean)
+            let afterChars = Array(afterScheme)
+            let isTwoSlashWindowsDrive = afterChars.count >= 3
+                && afterChars[0].isASCII && afterChars[0].isLetter
+                && afterChars[1] == ":"
+                && (afterChars[2] == "/" || afterChars[2] == "\\")
             // Reject remote SMB/UNC file hosts such as file://evil.com/share/a.conf
-            guard host.isEmpty || host == "localhost" || host == "~" else {
+            guard host.isEmpty || host == "localhost" || host == "~" || isTwoSlashWindowsDrive else {
                 return .blockedOrIgnored
             }
         }
@@ -205,14 +306,15 @@ public enum LocalFileLinkRouter {
         let uriParam = comps?.queryItems?.first(where: { $0.name == "uri" })?.value?
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
-        // Strip fragments/queries on file:// URIs while preserving percent-encoding.
+        // Strip genuine trailing location fragments/queries on file:// URIs while preserving literal '#'
+        // in directory or file names (e.g. `1#厂房/1#图.dwg`). Re-encode literal '#' as `%23` so downstream
+        // URL/URLComponents consumers never misclassify path characters as a fragment.
         // For gateway HTTP(S) or relative raw URLs, keep the intact URL string so query params stay valid.
         let fileTargetURI: String = {
-            if isLocalFileScheme, var strippedComps = comps {
-                strippedComps.fragment = nil
-                strippedComps.query = nil
-                if let rebuilt = strippedComps.url?.absoluteString, !rebuilt.isEmpty {
-                    return rebuilt
+            if isLocalFileScheme {
+                let stripped = stripTrailingLocalLocationSuffix(clean)
+                if !stripped.isEmpty {
+                    return stripped.replacingOccurrences(of: "#", with: "%23")
                 }
             }
             return clean
@@ -224,9 +326,8 @@ public enum LocalFileLinkRouter {
                 return stripQueryFragmentAndLineSuffix(decodeUpToTwoPasses(param))
             }
             if isLocalFileScheme {
-                let host = url.host ?? ""
-                let rawPath = host == "~" ? ("~" + url.path) : url.path
-                return stripQueryFragmentAndLineSuffix(decodeUpToTwoPasses(rawPath))
+                let rawAfterScheme = stripFileSchemePrefix(stripTrailingLocalLocationSuffix(clean))
+                return stripQueryFragmentAndLineSuffix(decodeUpToTwoPasses(rawAfterScheme))
             }
             return stripQueryFragmentAndLineSuffix(decodeUpToTwoPasses(url.path))
         }()
@@ -259,8 +360,16 @@ public enum LocalFileLinkRouter {
         let ext = extractSafeExtension(from: effectivePath)
             .ifEmpty { extractSafeExtension(from: decodedFileName) }
 
-        // Block scripts & OS executables before any preview/fallback branch.
-        if !ext.isEmpty && blockedScriptAndExecutableExtensions.contains(ext) {
+        // Block scripts & OS executables before any preview/fallback branch (also inspect pre-# prefix
+        // so decoy suffixes like `deploy.sh#decoy.dwg` can never bypass the blocklist).
+        let preHashPathExt: String = {
+            if let hashIdx = effectivePath.firstIndex(of: "#") {
+                return extractSafeExtension(from: String(effectivePath[..<hashIdx]))
+            }
+            return ""
+        }()
+        if (!ext.isEmpty && blockedScriptAndExecutableExtensions.contains(ext))
+            || (!preHashPathExt.isEmpty && blockedScriptAndExecutableExtensions.contains(preHashPathExt)) {
             return .blockedOrIgnored
         }
 
@@ -465,26 +574,36 @@ public enum LocalFileLinkRouter {
             }
         }
 
-        // Block sensitive basenames & credential extensions
-        let baseName = lastPathSegment(of: normalized).lowercased()
-            .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        // Block sensitive basenames & credential extensions (check both full name and pre-# prefix).
         let rawBaseName = lastPathSegment(of: normalized).lowercased()
+        let preHashBaseName: String = {
+            if let hashIdx = rawBaseName.firstIndex(of: "#") {
+                return String(rawBaseName[..<hashIdx])
+            }
+            return rawBaseName
+        }()
+        let baseCandidates = [
+            rawBaseName,
+            rawBaseName.trimmingCharacters(in: CharacterSet(charactersIn: ". ")),
+            preHashBaseName,
+            preHashBaseName.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        ].filter { !$0.isEmpty }
 
-        if !rawBaseName.isEmpty {
-            if sensitiveExactBaseNames.contains(rawBaseName) || sensitiveExactBaseNames.contains(baseName) {
+        for candName in baseCandidates {
+            if sensitiveExactBaseNames.contains(candName) {
                 return true
             }
-            if rawBaseName.hasPrefix(".env.") || rawBaseName.hasPrefix("id_rsa")
-                || rawBaseName.hasPrefix("id_ed25519") || rawBaseName.hasPrefix("mcp_config.json") {
+            if candName.hasPrefix(".env.") || candName.hasPrefix("id_rsa")
+                || candName.hasPrefix("id_ed25519") || candName.hasPrefix("mcp_config.json") {
                 return true
             }
-            let ext = extractSafeExtension(from: rawBaseName)
+            let ext = extractSafeExtension(from: candName)
             if blockedSecretExtensions.contains(ext) {
                 return true
             }
             // .key is allowed for Keynote decks (e.g. Q4_Deck.key) but blocked for credential/TLS keys.
-            if rawBaseName.hasSuffix(".key") || baseName.hasSuffix(".key") {
-                for kw in sensitiveKeyKeywords where rawBaseName.contains(kw) {
+            if candName.hasSuffix(".key") {
+                for kw in sensitiveKeyKeywords where candName.contains(kw) {
                     return true
                 }
             }
@@ -549,10 +668,7 @@ public enum LocalFileLinkRouter {
     }
 
     private static func stripQueryAndFragmentOnly(_ raw: String) -> String {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let hashIdx = s.firstIndex(of: "#") { s = String(s[..<hashIdx]) }
-        if let queryIdx = s.firstIndex(of: "?") { s = String(s[..<queryIdx]) }
-        return s
+        return stripTrailingLocalLocationSuffix(raw)
     }
 
     private static func stripQueryFragmentAndLineSuffix(_ raw: String) -> String {

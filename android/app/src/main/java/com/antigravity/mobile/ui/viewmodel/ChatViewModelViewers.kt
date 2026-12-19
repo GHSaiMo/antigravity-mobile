@@ -77,8 +77,7 @@ private fun stripLocalUriFragment(raw: String): String {
     if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("ui://")) {
         return trimmed
     }
-    val hashIdx = trimmed.indexOf('#')
-    return if (hashIdx > 0) trimmed.substring(0, hashIdx) else trimmed
+    return com.antigravity.mobile.data.service.LocalFileLinkRouter.stripTrailingLocalLocationSuffix(trimmed)
 }
 
 internal fun ChatViewModel.openMarkdownViewer(uri: String, title: String) {
@@ -90,9 +89,10 @@ internal fun ChatViewModel.openMarkdownViewer(uri: String, title: String) {
         cleanUri
     }
 
-    val rawFilename = targetUri.substringBefore('#').substringBefore('?').substringAfterLast('/')
-    val decodedFilename = try { URLDecoder.decode(rawFilename, "UTF-8") } catch (_: Exception) { rawFilename }
-    val decodedTitle = try { URLDecoder.decode(title, "UTF-8") } catch (_: Exception) { title }
+    val rawFilename = com.antigravity.mobile.data.service.FileIconResolver.extractFileNameFromUri(targetUri)
+        .ifBlank { targetUri.substringAfterLast('/').substringAfterLast('\\') }
+    val decodedFilename = try { URLDecoder.decode(rawFilename.replace("+", "%2B"), "UTF-8") } catch (_: Exception) { rawFilename }
+    val decodedTitle = try { URLDecoder.decode(title.replace("+", "%2B"), "UTF-8") } catch (_: Exception) { title }
     val initialTitle = when {
         isPlan -> "Implementation Plan"
         decodedTitle.isNotBlank() -> decodedTitle
@@ -149,6 +149,26 @@ internal fun ChatViewModel.openMarkdownViewer(uri: String, title: String) {
                 }
             }
         }.onFailure { err ->
+            val typedHttpErr = err as? com.antigravity.mobile.data.service.HttpStatusException
+            val isBinaryNotPreviewable = typedHttpErr?.statusCode == 415 ||
+                typedHttpErr?.mgyErrorCode == "binary_file_not_previewable"
+            if (isBinaryNotPreviewable &&
+                com.antigravity.mobile.data.service.LocalFileLinkRouter.route(targetUri, initialTitle) !is com.antigravity.mobile.data.service.LocalFileLinkRoute.BlockedOrIgnored
+            ) {
+                _uiState.update { state ->
+                    if (state.cascadeId != openedCascadeId || state.markdownViewerData?.uri != targetUri) {
+                        state
+                    } else {
+                        state.copy(markdownViewerData = null)
+                    }
+                }
+                downloadAndPreviewDocument(
+                    uri = targetUri,
+                    fileName = decodedFilename.ifBlank { initialTitle },
+                    displayTitle = initialTitle.ifBlank { decodedFilename }
+                )
+                return@launch
+            }
             _uiState.update { state ->
                 if (state.cascadeId != openedCascadeId || state.markdownViewerData?.uri != targetUri) {
                     state

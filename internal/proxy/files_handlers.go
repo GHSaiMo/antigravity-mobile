@@ -92,6 +92,9 @@ func isBinaryContentExtension(ext string) bool {
 		".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg",
 		".pdf", ".pptx", ".ppt", ".key", ".docx", ".doc", ".xlsx", ".xls",
 		".zip", ".tar", ".gz", ".7z", ".rar", ".zst", ".bz2", ".xz",
+		".dwg", ".dxf", ".psd", ".ai", ".sketch", ".fig", ".blend", ".fbx", ".glb", ".stl", ".step", ".stp", ".iges", ".igs",
+		".sqlite", ".db", ".apk", ".ipa", ".dmg", ".pkg", ".msi", ".iso",
+		".class", ".pyc", ".o", ".a", ".wasm",
 		".exe", ".dll", ".so", ".dylib", ".bin":
 		return true
 	default:
@@ -149,7 +152,7 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 
 	f, err := openRegularNoFollow(filePath)
 	if err != nil {
-		return nil, fmt.Errorf("file not found")
+		return nil, errFileNotFound
 	}
 	defer f.Close()
 	if isKeyExtensionPath(filePath) && isPrivateKeyFileHeader(f) {
@@ -157,7 +160,7 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 	}
 	fi, err := f.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("file not found")
+		return nil, errFileNotFound
 	}
 	if fi.IsDir() || !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("not a regular file")
@@ -172,12 +175,12 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 		}
 	}
 	if fi.Size() > int64(textPreviewMax) {
-		return nil, fmt.Errorf("file size (%d MB) exceeds %dMB preview limit", (fi.Size()+1048575)/(1024*1024), textPreviewMax/(1024*1024))
+		return nil, fmt.Errorf("%w: file size (%d MB) exceeds %dMB preview limit", errPreviewSizeLimitExceeded, (fi.Size()+1048575)/(1024*1024), textPreviewMax/(1024*1024))
 	}
 
 	ext := strings.ToLower(filepath.Ext(filePath))
 	if isBinaryContentExtension(ext) {
-		return nil, fmt.Errorf("binary file %s cannot be viewed as text", filepath.Base(filePath))
+		return nil, fmt.Errorf("%w: %s", errBinaryFileNotPreviewable, filepath.Base(filePath))
 	}
 
 	contentBytes, err := io.ReadAll(io.LimitReader(f, int64(textPreviewMax)+1))
@@ -185,11 +188,11 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 		return nil, fmt.Errorf("failed to read file")
 	}
 	if len(contentBytes) > textPreviewMax {
-		return nil, fmt.Errorf("file size exceeds %dMB preview limit", textPreviewMax/(1024*1024))
+		return nil, fmt.Errorf("%w: file size exceeds %dMB preview limit", errPreviewSizeLimitExceeded, textPreviewMax/(1024*1024))
 	}
 
 	if !utf8.Valid(contentBytes) {
-		return nil, fmt.Errorf("file contains binary data and cannot be displayed as text")
+		return nil, fmt.Errorf("%w: file contains binary data and cannot be displayed as text", errBinaryFileNotPreviewable)
 	}
 
 	res := &FileContentResult{
@@ -312,9 +315,19 @@ func (p *Proxy) HandleFileContent(w http.ResponseWriter, r *http.Request) {
 	result, err := p.getFileContentForRequest(r.Context(), uri, cascadeID)
 	if err != nil {
 		status := http.StatusNotFound
-		if errors.Is(err, errAccessRestricted) {
+		var cloudTooLarge *cloudFileTooLargeError
+		switch {
+		case errors.Is(err, errAccessRestricted):
 			status = http.StatusForbidden
 			w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
+		case errors.Is(err, errBinaryFileNotPreviewable):
+			status = http.StatusUnsupportedMediaType
+			w.Header().Set(HeaderMgyError, ErrCodeFileBinaryNotPreviewable)
+		case errors.Is(err, errPreviewSizeLimitExceeded) || errors.As(err, &cloudTooLarge):
+			status = http.StatusRequestEntityTooLarge
+			w.Header().Set(HeaderMgyError, ErrCodeFilePreviewLimitExceeded)
+		default:
+			w.Header().Set(HeaderMgyError, ErrCodeFileNotFound)
 		}
 		slog.Warn("[Files] content failed", "file", fileLabel, "status", status, "relay", relay, "ms", time.Since(startedAt).Milliseconds(), "err", logx.SanitizeDiagnosticLine(err.Error()))
 		errBytes, _ := json.Marshal(map[string]string{"error": err.Error()})
@@ -401,6 +414,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	f, err := openRegularNoFollow(filePath)
 	if err != nil {
 		slog.Warn("[Files] raw open failed", "file", fileLabel, "status", http.StatusNotFound, "relay", relay, "ms", time.Since(startedAt).Milliseconds())
+		w.Header().Set(HeaderMgyError, ErrCodeFileNotFound)
 		http.Error(w, "file not found", http.StatusNotFound)
 		return
 	}
@@ -413,6 +427,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	fi, err := f.Stat()
 	if err != nil {
+		w.Header().Set(HeaderMgyError, ErrCodeFileNotFound)
 		http.Error(w, "file not found", http.StatusNotFound)
 		return
 	}

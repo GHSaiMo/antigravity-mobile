@@ -135,4 +135,20 @@ class DocumentCacheManagerTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun literalHashDwgPreservesExtensionAndSanitizesCacheName() {
+        val uri = "file:///Users/alice/结构CAD/1#厂房/祁东经典科技1#厂房-基础及地梁部分结构图.dwg"
+        assertTrue(DocumentCacheManager.isExplicitAbsoluteFileUri(uri))
+        assertEquals("祁东经典科技1#厂房-基础及地梁部分结构图.dwg", FileIconResolver.extractFileNameFromUri(uri))
+        assertEquals("dwg", FileIconResolver.extractSafeExtension(uri))
+
+        val cachedName = DocumentCacheManager.buildCacheFileName(uri, "祁东经典科技1#厂房-基础及地梁部分结构图.dwg", "casc-1")
+        assertTrue("Expected .dwg cache extension, got: $cachedName", cachedName.endsWith(".dwg"))
+        assertFalse("Internal cache filename must not keep raw #: $cachedName", cachedName.contains("#"))
+        assertEquals(
+            "祁东经典科技1#厂房-基础及地梁部分结构图.dwg",
+            resolveExportFileName("祁东经典科技1#厂房-基础及地梁部分结构图.dwg", File("/tmp/$cachedName"))
+        )
+    }
 }

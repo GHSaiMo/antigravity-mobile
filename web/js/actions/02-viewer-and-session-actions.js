@@ -28,18 +28,25 @@ async function fetchFileContent(uri, cascadeId) {
   return resp.json();
 }
 
+function stripViewerLocalSuffix(raw) {
+  if (typeof window !== "undefined" && typeof window.stripTrailingLocalLocationSuffix === "function") {
+    return window.stripTrailingLocalLocationSuffix(raw);
+  }
+  return String(raw || "").split("?")[0].split("#")[0].trim();
+}
+
 function isHtmlArtifactFilename(nameOrUri) {
-  const clean = String(nameOrUri || "").split("?")[0].split("#")[0].toLowerCase().trim();
+  const clean = stripViewerLocalSuffix(nameOrUri).toLowerCase();
   return clean.endsWith(".html") || clean.endsWith(".htm");
 }
 
 function isNotebookArtifactFilename(nameOrUri) {
-  const clean = String(nameOrUri || "").split("?")[0].split("#")[0].toLowerCase().trim();
+  const clean = stripViewerLocalSuffix(nameOrUri).toLowerCase();
   return clean.endsWith(".ipynb");
 }
 
 function isLatexArtifactFilename(nameOrUri) {
-  const clean = String(nameOrUri || "").split("?")[0].split("#")[0].toLowerCase().trim();
+  const clean = stripViewerLocalSuffix(nameOrUri).toLowerCase();
   return clean.endsWith(".tex") || clean.endsWith(".latex");
 }
 
@@ -178,7 +185,7 @@ async function openMarkdownViewer(uri, title) {
   const targetCascadeId = activeCascadeId;
 
   const isRemoteOrUi = /^(?:https?|ui):\/\//i.test(uri || "");
-  const normalizedUri = (!isRemoteOrUi && uri) ? uri.split("#")[0] : uri;
+  const normalizedUri = (!isRemoteOrUi && uri) ? stripViewerLocalSuffix(uri) : uri;
   const targetUri = normalizedUri || "implementation_plan.md";
   currentViewerUri = targetUri;
   window.__rerenderActiveViewerSnapshot = null;
@@ -196,7 +203,7 @@ async function openMarkdownViewer(uri, title) {
   const proceedBar = document.getElementById("md-viewer-proceed-bar");
 
   // Determine display title & subtitle
-  let rawFilename = (currentViewerUri || "").split("#")[0].split("?")[0].split("/").pop() || currentViewerUri;
+  let rawFilename = stripViewerLocalSuffix(currentViewerUri || "").split(/[/\\]/).pop() || currentViewerUri;
   let filename = rawFilename;
   try {
     filename = decodeURIComponent(rawFilename);
@@ -328,15 +335,22 @@ async function openMarkdownViewer(uri, title) {
       const exceededPreview =
         (err && err.status === 413) ||
         /exceeds .*preview limit|exceeds .*limit|超过.*上限|超過.*上限|上限.*超|sınırını aşıyor|vượt quá giới hạn|미리보기 한도|한도를 초과|excede o limite|ultrapassa o limite|превышает лимит|supera el límite|excede el límite|überschreitet das .*limit|dépasse la limite|melebihi batas|เกินขีดจำกัด|\b413\b/i.test(rawErrMsg);
+      const isBinaryNotPreviewable =
+        (err && err.status === 415) ||
+        (err && err.mgyError === "binary_file_not_previewable") ||
+        /binary_file_not_previewable|binary file.*cannot be viewed as text|contains binary data/i.test(rawErrMsg);
       if (errText) {
-        if (exceededPreview && targetUri) {
+        if ((exceededPreview || isBinaryNotPreviewable) && targetUri) {
           const _t = (s) => (typeof t === "function" ? t(s) : s);
           const dlParams = new URLSearchParams();
           dlParams.set("uri", targetUri);
           if (targetCascadeId) dlParams.set("cascade_id", targetCascadeId);
           dlParams.set("download", "1");
           const dlHref = `/api/v1/files/raw?${dlParams.toString()}`;
-          errText.innerHTML = `${escapeHtml(_t("文件超过当前在线预览上限，已禁止在线预览，请直接下载查看。"))}<div style="margin-top:12px;"><a href="${escapeHtml(dlHref)}" download style="display:inline-flex;align-items:center;padding:8px 16px;border-radius:9px;background:var(--ios-blue,#007aff);color:#fff;font-size:13px;font-weight:600;text-decoration:none;">${escapeHtml(_t("直接下载原文件"))}</a></div>`;
+          const headline = exceededPreview
+            ? _t("文件超过当前在线预览上限，已禁止在线预览，请直接下载查看。")
+            : (rawErrMsg || _t("加载失败: "));
+          errText.innerHTML = `${escapeHtml(headline)}<div style="margin-top:12px;"><a href="${escapeHtml(dlHref)}" download style="display:inline-flex;align-items:center;padding:8px 16px;border-radius:9px;background:var(--ios-blue,#007aff);color:#fff;font-size:13px;font-weight:600;text-decoration:none;">${escapeHtml(_t("直接下载原文件"))}</a></div>`;
         } else {
           errText.textContent = `${typeof t === "function" ? t("加载失败: ") : "加载失败: "}${rawErrMsg}`;
         }
@@ -492,13 +506,13 @@ function enableSheetPullToDismiss(sheetEl, closeCallback) {
 
 function isPreviewableBinary(url) {
   if (!url) return false;
-  const clean = url.split("?")[0].split("#")[0].toLowerCase();
+  const clean = stripViewerLocalSuffix(url).toLowerCase();
   const binaryExts = [
     ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".ico", ".heic",
     ".pdf", ".pptx", ".ppt", ".key", ".docx", ".doc", ".xlsx", ".xls",
     ".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".3gp",
     ".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg", ".oga", ".opus", ".amr", ".caf", ".wma",
-    ".zip", ".tar", ".gz"
+    ".zip", ".tar", ".gz", ".7z", ".rar", ".dwg", ".dxf"
   ];
   return binaryExts.some(ext => clean.endsWith(ext));
 }
@@ -615,14 +629,30 @@ function initMarkdownViewer() {
       }
     }
 
+    const WEB_BLOCKED_DOWNLOAD_EXTS = new Set([
+      "go", "py", "pyw", "js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx",
+      "kt", "kts", "swift", "java", "c", "h", "cpp", "cc", "cxx", "hpp", "hxx",
+      "cs", "rs", "rb", "php", "sh", "bash", "zsh", "fish", "csh", "tcsh", "ksh", "command",
+      "bat", "cmd", "ps1", "psm1", "psd1", "vbs", "vbe", "wsf", "wsh", "hta",
+      "awk", "sed", "pl", "pm", "scpt", "applescript",
+      "dart", "vue", "svelte", "lua", "scala", "clj", "hs", "ex", "exs", "erl", "hrl", "zig", "nim", "sol", "proto", "sql", "gradle", "diff", "patch",
+      "exe", "msi", "msp", "dll", "so", "dylib", "com", "scr", "pif", "lnk", "reg",
+      "app", "pkg", "dmg", "jar", "war", "apk", "pem", "p12", "pfx", "jks", "keystore", "kdbx", "ppk"
+    ]);
+    const localExt = !isExternalHref && typeof window.extractLocalFileExtension === "function"
+      ? window.extractLocalFileExtension(href)
+      : "";
+
     let isLocalMd = !!dataMdUrl || link.classList.contains("markdown-file-link");
     if (!isLocalMd) {
       const lower = href.toLowerCase();
-      const lowerPath = lower.split("#")[0].split("?")[0].replace(/:l?\d+(?:[:-]l?\d+)?$/i, "");
+      const lowerPath = stripViewerLocalSuffix(lower).replace(/:l?\d+(?:[:-]l?\d+)?$/i, "");
       const isHttp = lower.startsWith("http://") || lower.startsWith("https://");
       const isExternal = isHttp && !lower.includes(window.location.host);
       if (!isExternal && !isPreviewableBinary(href)) {
-        if (lowerPath.endsWith(".md") || lowerPath.endsWith(".markdown") || lowerPath.endsWith(".tex") || lowerPath.endsWith(".latex") || lowerPath.endsWith(".ipynb") || lowerPath.endsWith(".html") || lowerPath.endsWith(".htm") || lowerPath.endsWith(".rmd") || lowerPath.endsWith(".rmarkdown") || lowerPath.endsWith(".r") || lowerPath.endsWith(".rprofile") || lower.includes("/brain/") || lower.includes("/static/artifacts/")) {
+        const isMdExt = lowerPath.endsWith(".md") || lowerPath.endsWith(".markdown") || lowerPath.endsWith(".tex") || lowerPath.endsWith(".latex") || lowerPath.endsWith(".ipynb") || lowerPath.endsWith(".html") || lowerPath.endsWith(".htm") || lowerPath.endsWith(".rmd") || lowerPath.endsWith(".rmarkdown") || lowerPath.endsWith(".r") || lowerPath.endsWith(".rprofile");
+        const isArtifactHint = lower.includes("/brain/") || lower.includes("/static/artifacts/");
+        if (isMdExt || (isArtifactHint && !localExt)) {
           isLocalMd = true;
         }
       }
@@ -634,6 +664,39 @@ function initMarkdownViewer() {
       const targetUrl = dataMdUrl || href;
       const targetTitle = link.getAttribute("data-md-title") || link.textContent.trim() || "Markdown 文档";
       openMarkdownViewer(targetUrl, targetTitle);
+      return;
+    }
+
+    // Safe fallback download for local file:// non-script files (e.g. .dwg, .7z, .conf, .pdf)
+    // that browsers cannot open via raw file:// navigation.
+    if (/^file:\/\//i.test(href) && localExt && typeof resolveMediaRawUrl === "function") {
+      const afterScheme = href.slice(7);
+      const isLocalFileHost =
+        afterScheme.startsWith("/") ||
+        afterScheme.startsWith("~/") ||
+        /^localhost[/\\]/i.test(afterScheme) ||
+        /^[A-Za-z]:[/\\]/.test(afterScheme);
+      const preHashExt = typeof window.extractLocalFileExtension === "function"
+        ? window.extractLocalFileExtension(href.split("#")[0])
+        : "";
+      const isBlockedExt = WEB_BLOCKED_DOWNLOAD_EXTS.has(localExt) || (preHashExt && WEB_BLOCKED_DOWNLOAD_EXTS.has(preHashExt));
+      if (isLocalFileHost && !isBlockedExt) {
+        const cleanHref = stripViewerLocalSuffix(href);
+        const rawUrl = resolveMediaRawUrl(cleanHref);
+        if (rawUrl && rawUrl.includes("/api/v1/files/raw")) {
+          e.preventDefault();
+          e.stopPropagation();
+          const sep = rawUrl.includes("?") ? "&" : "?";
+          const dlUrl = `${rawUrl}${sep}download=1`;
+          const a = document.createElement("a");
+          a.href = dlUrl;
+          a.setAttribute("download", "");
+          a.rel = "noopener noreferrer";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }
+      }
     }
   });
 }

@@ -118,6 +118,7 @@ fun MarkdownViewerSheet(
     }
 
     val effectiveContent = activeSnapshot?.content ?: data.content
+    val canExportOrShare = !data.isLoading && effectiveContent.isNotEmpty()
 
     val rawTitle = data.title.ifBlank { data.filename }
     val displayTitle = remember(rawTitle) {
@@ -233,10 +234,12 @@ fun MarkdownViewerSheet(
                     icon = Icons.Default.FileDownload,
                     contentDescription = "保存Markdown".loc,
                     colors = colors,
+                    enabled = canExportOrShare,
                     onClick = {
+                        if (!canExportOrShare) return@ApplePreviewCircleButton
                         haptic.light()
                         coroutineScope.launch {
-                            saveMarkdownToDownloads(context, displayFilename.ifBlank { "$displayTitle.md" }, data.content)
+                            saveMarkdownToDownloads(context, displayFilename.ifBlank { "$displayTitle.md" }, effectiveContent)
                         }
                     }
                 )
@@ -350,7 +353,9 @@ fun MarkdownViewerSheet(
                         icon = Icons.Default.Share,
                         contentDescription = "分享Markdown".loc,
                         colors = colors,
+                        enabled = canExportOrShare,
                         onClick = {
+                            if (!canExportOrShare) return@ApplePreviewCircleButton
                             haptic.medium()
                             coroutineScope.launch {
                                 shareMarkdown(context, displayFilename.ifBlank { "$displayTitle.md" }, effectiveContent)

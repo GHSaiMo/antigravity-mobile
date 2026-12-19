@@ -26,6 +26,63 @@ object LocalFileLinkRouter {
     private val schemePrefixRegex = Regex("""^([a-zA-Z][a-zA-Z0-9+.-]*):""")
     private val windowsDrivePrefixRegex = Regex("""^[a-zA-Z]:[\\/]""")
     private val lineSuffixRegex = Regex(""":(?:L?\d+(?:-[a-zA-Z]?\d+)?|\d+(?::\d+)?)$""")
+    private val lineFragmentRegex = Regex("""^L?\d+(?:[:-]L?\d+)?$""", RegexOption.IGNORE_CASE)
+    private val safeFileExtRegex = Regex("""^[a-zA-Z0-9]{1,16}$""")
+
+    private fun hasRealFileExtension(segment: String): Boolean {
+        val dotIdx = segment.lastIndexOf('.')
+        if (dotIdx <= 0 || dotIdx >= segment.lastIndex) return false
+        val ext = segment.substring(dotIdx + 1)
+        return safeFileExtRegex.matches(ext) && ext.any { (it in 'a'..'z') || (it in 'A'..'Z') }
+    }
+
+    /**
+     * Strips genuine trailing URI location fragments (`#L10-L20`, `#section` after `.ext`) and
+     * trailing query strings (`?v=1`) inside the final path segment, while preserving literal `#`
+     * characters in directory or file names (e.g. `1#厂房/祁东经典科技1#厂房-基础.dwg`, `Report #1.md`).
+     *
+     * Do NOT pass full gateway `/api/v1/files/raw?uri=...` HTTP URLs here; unwrap `uri=` first.
+     */
+    fun stripTrailingLocalLocationSuffix(raw: String): String {
+        var s = raw.trim()
+        if (s.isEmpty()) return s
+
+        // Strip trailing #fragment (or percent-encoded %23fragment) inside the final segment ONLY when
+        // it is an explicit line locator (#L10-L20, #10-20) or an anchor after a real file extension.
+        repeat(2) {
+            val lastSlash = maxOf(s.lastIndexOf('/'), s.lastIndexOf('\\'))
+            val lastHash = s.lastIndexOf('#')
+            val lastEncodedHash = s.lastIndexOf("%23", ignoreCase = true)
+            val markerIdx: Int
+            val markerLen: Int
+            if (lastHash > lastSlash && lastHash >= lastEncodedHash) {
+                markerIdx = lastHash
+                markerLen = 1
+            } else if (lastEncodedHash > lastSlash) {
+                markerIdx = lastEncodedHash
+                markerLen = 3
+            } else {
+                return@repeat
+            }
+            val segBefore = s.substring(lastSlash + 1, markerIdx)
+            val segBeforeNoQuery = segBefore.substringBefore('?')
+            val frag = s.substring(markerIdx + markerLen)
+            val isExplicitLineAnchor = segBeforeNoQuery.isNotEmpty() && lineFragmentRegex.matches(frag)
+            val isPostExtensionAnchor = hasRealFileExtension(segBeforeNoQuery) && !hasRealFileExtension(frag)
+            if (isExplicitLineAnchor || isPostExtensionAnchor) {
+                s = s.substring(0, markerIdx)
+            } else {
+                return@repeat
+            }
+        }
+
+        val lastSlashForQuery = maxOf(s.lastIndexOf('/'), s.lastIndexOf('\\'))
+        val qIdx = s.indexOf('?', startIndex = lastSlashForQuery + 1)
+        if (qIdx > lastSlashForQuery) {
+            s = s.substring(0, qIdx)
+        }
+        return s
+    }
 
     val plainTextConfigExtensions: Set<String> = setOf(
         "conf", "cfg", "ini", "yaml", "yml", "toml", "xml", "ovpn",
@@ -142,10 +199,12 @@ object LocalFileLinkRouter {
                 return LocalFileLinkRoute.BlockedOrIgnored
             }
             val afterScheme = clean.substring(7)
-            // Validate file:// authority: allow empty (file:///...), localhost (file://localhost/...), or ~ (file://~/...)
+            // Validate file:// authority: allow empty (file:///...), localhost (file://localhost/...),
+            // home shorthand (file://~/...), or two-slash Windows drive paths (file://D:/...).
             if (!afterScheme.startsWith("/") &&
                 !afterScheme.startsWith("~/") &&
-                !afterScheme.startsWith("localhost/", ignoreCase = true)
+                !afterScheme.startsWith("localhost/", ignoreCase = true) &&
+                !windowsDrivePrefixRegex.containsMatchIn(afterScheme)
             ) {
                 return LocalFileLinkRoute.BlockedOrIgnored
             }
@@ -308,25 +367,28 @@ object LocalFileLinkRouter {
         }
 
         val rawBaseName = lastPathSegment(normalized).lowercase()
-        val trimmedBaseName = rawBaseName.trim('.', ' ')
-        if (rawBaseName.isNotEmpty()) {
-            if (rawBaseName in sensitiveExactBaseNames || trimmedBaseName in sensitiveExactBaseNames) {
+        val preHashBaseName = rawBaseName.substringBefore('#')
+        val baseCandidates = listOf(rawBaseName, rawBaseName.trim('.', ' '), preHashBaseName, preHashBaseName.trim('.', ' '))
+            .filter { it.isNotEmpty() }
+            .distinct()
+        for (candName in baseCandidates) {
+            if (candName in sensitiveExactBaseNames) {
                 return true
             }
-            if (rawBaseName.startsWith(".env.") ||
-                rawBaseName.startsWith("id_rsa") ||
-                rawBaseName.startsWith("id_ed25519") ||
-                rawBaseName.startsWith("mcp_config.json")
+            if (candName.startsWith(".env.") ||
+                candName.startsWith("id_rsa") ||
+                candName.startsWith("id_ed25519") ||
+                candName.startsWith("mcp_config.json")
             ) {
                 return true
             }
-            val ext = FileIconResolver.extractSafeExtension(rawBaseName)
+            val ext = FileIconResolver.extractSafeExtension(candName)
             if (ext in blockedSecretExtensions) {
                 return true
             }
             // .key is permitted for Keynote decks (e.g. Q4_Deck.key) while blocking credential/TLS keys.
-            if (rawBaseName.endsWith(".key") || trimmedBaseName.endsWith(".key")) {
-                if (sensitiveKeyKeywords.any { kw -> rawBaseName.contains(kw) }) {
+            if (candName.endsWith(".key")) {
+                if (sensitiveKeyKeywords.any { kw -> candName.contains(kw) }) {
                     return true
                 }
             }
@@ -360,7 +422,7 @@ object LocalFileLinkRouter {
     }
 
     private fun stripQueryAndFragmentOnly(raw: String): String {
-        return raw.trim().substringBefore('#').substringBefore('?')
+        return stripTrailingLocalLocationSuffix(raw)
     }
 
     private fun stripQueryFragmentAndLineSuffix(raw: String): String {

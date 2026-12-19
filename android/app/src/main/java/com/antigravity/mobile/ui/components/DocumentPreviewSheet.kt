@@ -280,13 +280,15 @@ fun ApplePreviewCircleButton(
     contentDescription: String,
     colors: AppColors,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = CircleShape,
-        color = colors.surfaceVariant.copy(alpha = 0.65f),
-        border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.border.copy(alpha = 0.35f)),
+        color = colors.surfaceVariant.copy(alpha = if (enabled) 0.65f else 0.35f),
+        border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.border.copy(alpha = if (enabled) 0.35f else 0.18f)),
         modifier = modifier.size(36.dp)
     ) {
         Box(
@@ -296,7 +298,7 @@ fun ApplePreviewCircleButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = colors.textPrimary,
+                tint = colors.textPrimary.copy(alpha = if (enabled) 1f else 0.35f),
                 modifier = Modifier.size(19.dp)
             )
         }
@@ -2322,18 +2324,52 @@ private fun openInExternalApp(context: Context, file: File) {
     }
 }
 
+private const val MAX_STAGED_EXPORT_FILES = 16
+
+private fun stageCleanShareFile(context: Context, source: File, cleanName: String): File {
+    if (source.name == cleanName) return source
+    val appCtx = context.applicationContext
+    val exportDir = File(appCtx.cacheDir, "exports").apply { mkdirs() }
+    val target = com.antigravity.mobile.data.service.CacheManager.resolveContainedChild(exportDir, cleanName)
+        ?: return source
+    return runCatching {
+        if (target.exists()) target.delete()
+        try {
+            android.system.Os.link(source.absolutePath, target.absolutePath)
+        } catch (_: Throwable) {
+            // Fall back to copy only for modest files; huge cross-device files share directly without stalling UI.
+            if (source.length() <= 32L * 1024L * 1024L) {
+                source.copyTo(target, overwrite = true)
+            } else {
+                return@runCatching source
+            }
+        }
+        val existing = exportDir.listFiles { f -> f.isFile && f != target }
+        if (existing != null && existing.size >= MAX_STAGED_EXPORT_FILES) {
+            existing.sortedByDescending { it.lastModified() }
+                .drop(MAX_STAGED_EXPORT_FILES - 1)
+                .forEach { old -> runCatching { old.delete() } }
+        }
+        if (target.exists() && target.length() == source.length()) target else source
+    }.getOrDefault(source)
+}
+
 internal fun shareDocument(context: Context, file: File, title: String) {
     try {
+        val safeName = resolveExportFileName(title, file)
+        val shareFile = stageCleanShareFile(context, file, safeName)
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
-            file
+            shareFile
         )
-        val mimeType = getMimeType(file)
+        val rawMime = getMimeType(shareFile)
+        val mimeType = if (rawMime == "*/*") "application/octet-stream" else rawMime
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_SUBJECT, safeName)
+            clipData = android.content.ClipData.newRawUri(safeName, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         com.antigravity.mobile.ui.util.ShareImageUtils.startShare(context, shareIntent, "分享文件".loc)

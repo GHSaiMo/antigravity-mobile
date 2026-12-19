@@ -931,7 +931,10 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 		} else {
 			rec := httptest.NewRecorder()
 			local.ServeHTTP(rec, cloneLocalRequest(r, nil))
-			if rec.Code == http.StatusOK || rec.Code == http.StatusPartialContent {
+			if rec.Code == http.StatusOK ||
+				rec.Code == http.StatusPartialContent ||
+				rec.Code == http.StatusUnsupportedMediaType ||
+				rec.Code == http.StatusRequestEntityTooLarge {
 				copyResponseHeaders(w.Header(), rec.Header(), true)
 				w.Header().Set("Content-Length", strconv.Itoa(rec.Body.Len()))
 				w.WriteHeader(rec.Code)

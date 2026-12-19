@@ -1599,3 +1599,61 @@ test("KaTeX assets preload in index.html before init.js, precache in sw.js with 
   );
   assert.match(mediaJs, /KATEX_CACHE_LIMIT\s*=\s*1200/);
 });
+
+test("literal '#' in directory/filename is preserved and /brain/ .dwg links do not route to markdown viewer", () => {
+  const hashDwg = "file:///Users/alice/.gemini/antigravity/brain/id1/结构CAD/1#厂房/祁东经典科技1#厂房-基础及地梁部分结构图.dwg";
+  assert.equal(media.stripTrailingLocalLocationSuffix(hashDwg), hashDwg);
+  assert.equal(media.extractLocalFileExtension(hashDwg), "dwg");
+  assert.equal(
+    media.stripTrailingLocalLocationSuffix("file:///Users/alice/1#厂房/Report #1.md#L10-L20"),
+    "file:///Users/alice/1#厂房/Report #1.md"
+  );
+  assert.equal(
+    media.stripTrailingLocalLocationSuffix("file:///Users/alice/docs/v1.0#draft.pdf"),
+    "file:///Users/alice/docs/v1.0#draft.pdf"
+  );
+  assert.equal(
+    media.stripTrailingLocalLocationSuffix("file:///Users/alice/docs/guide.md#section-1"),
+    "file:///Users/alice/docs/guide.md"
+  );
+
+  // resolveMediaRawUrl preserves literal '#' as %23 in query param
+  const rawUrl = media.resolveMediaRawUrl(hashDwg);
+  const parsed = new URL(rawUrl, "https://mgy.invalid");
+  assert.equal(
+    parsed.searchParams.get("uri"),
+    "/Users/alice/.gemini/antigravity/brain/id1/结构CAD/1#厂房/祁东经典科技1#厂房-基础及地梁部分结构图.dwg"
+  );
+
+  // Markdown rendering must NOT tag /brain/ .dwg (with or without '#') as markdown-file-link,
+  // and must convert local file:// .dwg to a safe /api/v1/files/raw?...&download=1 link
+  const renderedHashDwg = media.renderMarkdown(`[祁东经典科技1#厂房-基础.dwg](${hashDwg})`);
+  assert.ok(!renderedHashDwg.includes("markdown-file-link"), `brain .dwg must not open MarkdownViewer: ${renderedHashDwg}`);
+  assert.ok(!renderedHashDwg.includes("data-md-url"), `brain .dwg must not carry data-md-url: ${renderedHashDwg}`);
+  assert.match(renderedHashDwg, /\/api\/v1\/files\/raw\?uri(?:=|&#61;)/, `brain .dwg must resolve to /api/v1/files/raw: ${renderedHashDwg}`);
+  assert.match(renderedHashDwg, /download(?:=|&#61;)1/, `brain .dwg must trigger raw download: ${renderedHashDwg}`);
+  assert.ok(renderedHashDwg.includes("%23"), `literal '#' must be encoded in /api/v1/files/raw href: ${renderedHashDwg}`);
+
+  const plainBrainDwg = "file:///Users/alice/.gemini/antigravity/brain/id1/结构CAD/1号厂房/图.dwg";
+  const renderedPlainDwg = media.renderMarkdown(`[图.dwg](${plainBrainDwg})`);
+  assert.ok(!renderedPlainDwg.includes("markdown-file-link"), `brain .dwg (no #) must not open MarkdownViewer: ${renderedPlainDwg}`);
+  assert.match(renderedPlainDwg, /\/api\/v1\/files\/raw\?uri(?:=|&#61;).*download(?:=|&#61;)1/);
+
+  // Genuine brain markdown artifact with literal '#' still gets markdown-file-link
+  const brainMd = "file:///Users/alice/.gemini/antigravity/brain/id1/1#说明.md";
+  const renderedBrainMd = media.renderMarkdown(`[1#说明.md](${brainMd})`);
+  assert.ok(renderedBrainMd.includes("markdown-file-link"), `brain .md must still route to MarkdownViewer: ${renderedBrainMd}`);
+  assert.ok(renderedBrainMd.includes('data-md-url="file:///Users/alice/.gemini/antigravity/brain/id1/1#说明.md"'));
+
+  // Security: blocked scripts, decoy # suffixes, remote file hosts, and traversal stay unlinked plain text
+  const blockedSamples = [
+    "[deploy.sh](file:///Users/alice/Downloads/deploy.sh)",
+    "[decoy](file:///Users/alice/Downloads/deploy.sh#decoy.dwg)",
+    "[remote](file://evil.example.com/share/plan.dwg)",
+    "[escape](file:///Users/alice/Downloads/../../etc/passwd)",
+  ];
+  for (const sample of blockedSamples) {
+    const out = media.renderMarkdown(sample);
+    assert.ok(!out.includes("<a "), `unsafe file:// link must stay plain text for ${sample}: ${out}`);
+  }
+});

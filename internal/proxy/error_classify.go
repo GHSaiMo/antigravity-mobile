@@ -23,10 +23,13 @@ const (
 	ErrCodeInvalidImage            = "invalid_image"
 	ErrCodeInvalidSlashCommand     = "invalid_slash_command"
 	ErrCodeInvalidCascadeID        = "invalid_cascade_id"
-	ErrCodePayloadTooLarge         = "payload_too_large"
-	ErrCodeFileAccessRestricted    = "file_access_restricted"
-	ErrCodeDraftStale              = "draft_stale"
-	ErrCodeDraftInFlight           = "draft_in_flight"
+	ErrCodePayloadTooLarge           = "payload_too_large"
+	ErrCodeFileAccessRestricted      = "file_access_restricted"
+	ErrCodeFileBinaryNotPreviewable  = "binary_file_not_previewable"
+	ErrCodeFilePreviewLimitExceeded  = "preview_limit_exceeded"
+	ErrCodeFileNotFound              = "file_not_found"
+	ErrCodeDraftStale                = "draft_stale"
+	ErrCodeDraftInFlight             = "draft_in_flight"
 )
 
 type compositeReadCloser struct {
@@ -75,6 +78,9 @@ func classifyUpstreamErrorHeader(statusCode int, body []byte) string {
 		ErrCodeInvalidCascadeID,
 		ErrCodePayloadTooLarge,
 		ErrCodeFileAccessRestricted,
+		ErrCodeFileBinaryNotPreviewable,
+		ErrCodeFilePreviewLimitExceeded,
+		ErrCodeFileNotFound,
 		ErrCodeDraftStale,
 		ErrCodeDraftInFlight:
 		return codeField

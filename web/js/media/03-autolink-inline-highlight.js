@@ -475,16 +475,53 @@ function renderInlineMarkdown(text) {
   }
 
   // 4. Markdown links with file icon support (only allow safe URL protocols)
+  const MD_LINK_BLOCKED_LOCAL_EXTS = new Set([
+    "go", "py", "pyw", "js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx",
+    "kt", "kts", "swift", "java", "c", "h", "cpp", "cc", "cxx", "hpp", "hxx",
+    "cs", "rs", "rb", "php", "sh", "bash", "zsh", "fish", "csh", "tcsh", "ksh", "command",
+    "bat", "cmd", "ps1", "psm1", "psd1", "vbs", "vbe", "wsf", "wsh", "hta",
+    "awk", "sed", "pl", "pm", "scpt", "applescript",
+    "dart", "vue", "svelte", "lua", "scala", "clj", "hs", "ex", "exs", "erl", "hrl", "zig", "nim", "sol", "proto", "sql", "gradle", "diff", "patch",
+    "exe", "msi", "msp", "dll", "so", "dylib", "com", "scr", "pif", "lnk", "reg",
+    "app", "pkg", "dmg", "jar", "war", "apk", "pem", "p12", "pfx", "jks", "keystore", "kdbx", "ppk"
+  ]);
+  const MD_LINK_INLINE_PREVIEW_EXTS = new Set([
+    "pdf", "mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp",
+    "mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "amr", "caf", "wma"
+  ]);
   if (html.includes("[") && html.includes("](")) {
     html = html.replace(/!\[|\[([^\]]+)\]\(([^)]+)\)/g, (match, linkText, url) => {
       if (linkText === undefined) return match;
       const rawUrl = decodeFragmentToRaw(url);
       const rawLinkText = cleanWxText(decodeFragmentToRaw(linkText));
       const displayLinkText = cleanWxText(linkText);
-      if (!isSafeURL(rawUrl)) return `${displayLinkText}`;
+      const isRawFileUri = /^file:\/\//i.test(rawUrl);
+      let effectiveHrefUrl = rawUrl;
+      if (isRawFileUri) {
+        if (/[\u0000-\u001F\u007F]/.test(rawUrl)) return `${displayLinkText}`;
+        const afterScheme = rawUrl.slice(7);
+        const isSafeLocalFileHost =
+          afterScheme.startsWith("/") ||
+          afterScheme.startsWith("~/") ||
+          /^localhost[/\\]/i.test(afterScheme) ||
+          /^[A-Za-z]:[/\\]/.test(afterScheme);
+        if (!isSafeLocalFileHost) return `${displayLinkText}`;
+        let decodedCheck = afterScheme;
+        try { decodedCheck = decodeURIComponent(afterScheme); } catch (_) {}
+        if (decodedCheck.split(/[/\\]/).some(seg => seg === "..")) return `${displayLinkText}`;
+        const cleanFileTarget = typeof stripTrailingLocalLocationSuffix === "function"
+          ? stripTrailingLocalLocationSuffix(rawUrl)
+          : rawUrl;
+        effectiveHrefUrl = resolveMediaRawUrl(cleanFileTarget);
+        if (!isSafeURL(effectiveHrefUrl)) return `${displayLinkText}`;
+      } else if (!isSafeURL(rawUrl)) {
+        return `${displayLinkText}`;
+      }
       const lower = rawUrl.toLowerCase();
       let isExternalOrigin = true;
-      if (typeof location !== "undefined" && location?.host) {
+      if (isRawFileUri) {
+        isExternalOrigin = false;
+      } else if (typeof location !== "undefined" && location?.host) {
         try {
           const parsedLinkUrl = new URL(rawUrl, location.href);
           isExternalOrigin = parsedLinkUrl.host.toLowerCase() !== location.host.toLowerCase();
@@ -492,26 +529,60 @@ function renderInlineMarkdown(text) {
           isExternalOrigin = !lower.includes(location.host.toLowerCase());
         }
       }
-      const isExternalWeb = /^https?:\/\//i.test(rawUrl) && !lower.includes("/api/v1/files/raw") && !lower.includes("/static/artifacts/") && isExternalOrigin;
+      const isExternalWeb = !isRawFileUri && /^https?:\/\//i.test(rawUrl) && !lower.includes("/api/v1/files/raw") && !lower.includes("/static/artifacts/") && isExternalOrigin;
       if (isImageResource(rawUrl)) {
         return stashHtmlBlock(buildImageThumbnailCard(rawUrl, null, rawLinkText), rawLinkText);
       }
       const icon = isExternalWeb ? null : (resolveFileIcon(rawLinkText) || resolveFileIcon(rawUrl));
-      const lowerPath = lower.split("#")[0].split("?")[0].replace(/:l?\d+(?:[:-]l?\d+)?$/i, "");
+      const cleanLocalLower = (typeof stripTrailingLocalLocationSuffix === "function"
+        ? stripTrailingLocalLocationSuffix(lower)
+        : lower.split("#")[0].split("?")[0]
+      ).replace(/:l?\d+(?:[:-]l?\d+)?$/i, "");
+      const localExt = !isExternalWeb && typeof extractLocalFileExtension === "function"
+        ? extractLocalFileExtension(rawUrl)
+        : "";
+      const preHashExt = isRawFileUri && typeof extractLocalFileExtension === "function"
+        ? extractLocalFileExtension(rawUrl.split("#")[0])
+        : "";
+      if (isRawFileUri && ((localExt && MD_LINK_BLOCKED_LOCAL_EXTS.has(localExt)) || (preHashExt && MD_LINK_BLOCKED_LOCAL_EXTS.has(preHashExt)))) {
+        return `${displayLinkText}`;
+      }
       const isDoc = !isExternalWeb && isPreviewableDocumentResource(rawUrl);
-      const isMd = !isExternalWeb && !isDoc && (lowerPath.endsWith(".md") || lowerPath.endsWith(".markdown") || lower.includes("/brain/") || lower.includes("implementation_plan") || lower.includes("walkthrough"));
-      const isPlan = !isExternalWeb && !isDoc && (lower.includes("implementation_plan") || rawLinkText.toLowerCase().includes("implementation_plan") || lower.includes("walkthrough") || rawLinkText.toLowerCase().includes("walkthrough"));
+      const isMdExt = cleanLocalLower.endsWith(".md") || cleanLocalLower.endsWith(".markdown") ||
+        cleanLocalLower.endsWith(".rmd") || cleanLocalLower.endsWith(".rmarkdown") ||
+        cleanLocalLower.endsWith(".tex") || cleanLocalLower.endsWith(".latex") ||
+        cleanLocalLower.endsWith(".ipynb") || cleanLocalLower.endsWith(".html") || cleanLocalLower.endsWith(".htm") ||
+        cleanLocalLower.endsWith(".r") || cleanLocalLower.endsWith(".rprofile");
+      const isArtifactHint = lower.includes("/brain/") || lower.includes("/static/artifacts/") ||
+        lower.includes("implementation_plan") || lower.includes("walkthrough");
+      const isMd = !isExternalWeb && !isDoc && (isMdExt || (isArtifactHint && !localExt));
+      if (isRawFileUri && !isMd && !localExt) {
+        return `${displayLinkText}`;
+      }
+      const isPlan = !isExternalWeb && !isDoc && isMd && (lower.includes("implementation_plan") || rawLinkText.toLowerCase().includes("implementation_plan") || lower.includes("walkthrough") || rawLinkText.toLowerCase().includes("walkthrough"));
       const extraClass = isPlan ? " plan-btn-link" : (isMd ? " markdown-file-link" : "");
       const arrowSvg = isPlan ? '<svg class="plan-btn-arrow" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>' : '';
-      const href = protectMdAttr(escapeHtml(rawUrl));
+      let finalHrefUrl = effectiveHrefUrl;
+      let downloadAttr = "";
+      if (isRawFileUri && !isMd && localExt && !MD_LINK_INLINE_PREVIEW_EXTS.has(localExt)) {
+        const sep = finalHrefUrl.includes("?") ? "&" : "?";
+        finalHrefUrl = `${finalHrefUrl}${sep}download=1`;
+        downloadAttr = " download";
+      }
+      const href = protectMdAttr(escapeHtml(finalHrefUrl));
+      const mdTargetUrl = protectMdAttr(escapeHtml(
+        isRawFileUri && typeof stripTrailingLocalLocationSuffix === "function"
+          ? stripTrailingLocalLocationSuffix(rawUrl)
+          : rawUrl
+      ));
       const titleAttr = protectMdAttr(escapeHtml(rawLinkText));
-      const mdAttrs = isMd ? ` data-md-url="${href}" data-md-title="${titleAttr}"` : "";
-      const isExtHttp = isExternalWeb || (!isMd && !isDoc && /^https?:\/\//i.test(rawUrl) && isExternalOrigin);
+      const mdAttrs = isMd ? ` data-md-url="${mdTargetUrl}" data-md-title="${titleAttr}"` : "";
+      const isExtHttp = isExternalWeb || (!isRawFileUri && !isMd && !isDoc && /^https?:\/\//i.test(rawUrl) && isExternalOrigin);
       const extAttrs = isExtHttp ? ` target="_blank" rel="noopener noreferrer"` : ` rel="noopener noreferrer"`;
       if (icon) {
-        return `<a href="${href}" class="file-link${extraClass}"${mdAttrs}${extAttrs}><img src="/icons/files/${icon}.svg" class="file-icon" alt="" /><span>${displayLinkText}</span>${arrowSvg}</a>`;
+        return `<a href="${href}" class="file-link${extraClass}"${mdAttrs}${downloadAttr}${extAttrs}><img src="/icons/files/${icon}.svg" class="file-icon" alt="" /><span>${displayLinkText}</span>${arrowSvg}</a>`;
       }
-      return `<a href="${href}" class="text-link${extraClass}"${mdAttrs}${extAttrs}><span>${displayLinkText}</span>${arrowSvg}</a>`;
+      return `<a href="${href}" class="text-link${extraClass}"${mdAttrs}${downloadAttr}${extAttrs}><span>${displayLinkText}</span>${arrowSvg}</a>`;
     });
   }
 

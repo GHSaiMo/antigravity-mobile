@@ -2206,3 +2206,89 @@ func TestIsSafeFilePath_WindowsBypassAndDanglingSymlink(t *testing.T) {
 		t.Errorf("expected uncreated file %q under valid directory symlink to be allowed", newFileUnderValidLink)
 	}
 }
+
+func TestHandleFileContent_StatusCodesAndLiteralHashPaths(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	resetWorkspaceRootsForTest()
+	t.Cleanup(resetWorkspaceRootsForTest)
+
+	hashDir := filepath.Join(home, "结构CAD", "1#厂房")
+	if err := os.MkdirAll(hashDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dwgFile := filepath.Join(hashDir, "祁东经典科技1#厂房-基础及地梁部分结构图.dwg")
+	dwgPayload := []byte("AC1032\x00\x00\x00\x00\xFF\xFEbinary-dwg-payload")
+	if err := os.WriteFile(dwgFile, dwgPayload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unknownBinFile := filepath.Join(hashDir, "payload.custombin")
+	if err := os.WriteFile(unknownBinFile, []byte{0xff, 0xfe, 0x00, 0x80, 0x81}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hashNoteFile := filepath.Join(hashDir, "1#说明.md")
+	if err := os.WriteFile(hashNoteFile, []byte("# 1#厂房说明\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &Proxy{}
+
+	// 1. Binary .dwg and non-UTF8 binary file return 415 Unsupported Media Type + structured error code.
+	for _, binPath := range []string{dwgFile, unknownBinFile} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/files/content?uri="+url.QueryEscape("file://"+filepath.ToSlash(binPath)), nil)
+		rr := httptest.NewRecorder()
+		p.HandleFileContent(rr, req)
+		if rr.Code != http.StatusUnsupportedMediaType {
+			t.Fatalf("HandleFileContent(%q) status = %d, want 415; body=%s", binPath, rr.Code, rr.Body.String())
+		}
+		if got := rr.Header().Get(HeaderMgyError); got != ErrCodeFileBinaryNotPreviewable {
+			t.Fatalf("HandleFileContent(%q) %s = %q, want %q", binPath, HeaderMgyError, got, ErrCodeFileBinaryNotPreviewable)
+		}
+	}
+
+	// 2. Missing file returns 404 + file_not_found.
+	missingPath := filepath.Join(hashDir, "does-not-exist.md")
+	missingReq := httptest.NewRequest(http.MethodGet, "/api/v1/files/content?uri="+url.QueryEscape(missingPath), nil)
+	missingRR := httptest.NewRecorder()
+	p.HandleFileContent(missingRR, missingReq)
+	if missingRR.Code != http.StatusNotFound || missingRR.Header().Get(HeaderMgyError) != ErrCodeFileNotFound {
+		t.Fatalf("missing HandleFileContent got %d hdr=%q, want 404 + %s", missingRR.Code, missingRR.Header().Get(HeaderMgyError), ErrCodeFileNotFound)
+	}
+
+	// 3. Literal '#' in both directory and filename works on HandleFileRaw (raw & percent-encoded).
+	for _, rawURI := range []string{
+		"file://" + filepath.ToSlash(dwgFile),
+		strings.ReplaceAll("file://"+filepath.ToSlash(dwgFile), "#", "%23"),
+		"file://" + filepath.ToSlash(dwgFile) + "#L1-L5",
+	} {
+		rawReq := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape(rawURI), nil)
+		rawRR := httptest.NewRecorder()
+		p.HandleFileRaw(rawRR, rawReq)
+		if rawRR.Code != http.StatusOK {
+			t.Fatalf("HandleFileRaw(%q) status = %d, want 200; body=%s", rawURI, rawRR.Code, rawRR.Body.String())
+		}
+		if rawRR.Body.String() != string(dwgPayload) {
+			t.Fatalf("HandleFileRaw(%q) payload mismatch", rawURI)
+		}
+	}
+
+	// 4. Text markdown file under literal '#' directory + trailing #L1-L2 still loads via HandleFileContent.
+	noteReq := httptest.NewRequest(http.MethodGet, "/api/v1/files/content?uri="+url.QueryEscape("file://"+filepath.ToSlash(hashNoteFile)+"#L1-L2"), nil)
+	noteRR := httptest.NewRecorder()
+	p.HandleFileContent(noteRR, noteReq)
+	if noteRR.Code != http.StatusOK {
+		t.Fatalf("HandleFileContent(1#说明.md#L1-L2) status = %d, want 200; body=%s", noteRR.Code, noteRR.Body.String())
+	}
+
+	// 5. diagnosticFileLabel preserves literal '#' in filenames while stripping line locators.
+	if got := diagnosticFileLabel("file:///Users/a/1#厂房/祁东经典科技1#厂房-结构图.dwg"); got != "祁东经典科技1#厂房-结构图.dwg" {
+		t.Errorf("diagnosticFileLabel literal # = %q", got)
+	}
+	if got := diagnosticFileLabel("file:///Users/a/1#厂房/1#说明.md#L10-L20"); got != "1#说明.md" {
+		t.Errorf("diagnosticFileLabel literal # + #L10-L20 = %q", got)
+	}
+}

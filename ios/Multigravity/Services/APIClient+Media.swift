@@ -221,17 +221,13 @@ extension APIClient {
         }
         
         let initialFileName: String = {
-            let stripSuffix: (String) -> String = { s in
-                let noHash = s.split(separator: "#", maxSplits: 1).first.map(String.init) ?? s
-                return noHash.split(separator: "?", maxSplits: 1).first.map(String.init) ?? noHash
-            }
             if let comps = URLComponents(string: uri),
                let paramUri = comps.queryItems?.first(where: { $0.name == "uri" })?.value, !paramUri.isEmpty {
-                let cleanParam = stripSuffix(paramUri)
+                let cleanParam = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(paramUri)
                 let fn = (cleanParam as NSString).lastPathComponent.removingPercentEncoding ?? (cleanParam as NSString).lastPathComponent
                 if !fn.isEmpty && fn != "raw" { return fn }
             }
-            let cleanUri = stripSuffix(uri)
+            let cleanUri = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(uri)
             let last = (cleanUri as NSString).lastPathComponent.removingPercentEncoding ?? (cleanUri as NSString).lastPathComponent
             return (last.isEmpty || last == "raw") ? "document" : last
         }()
@@ -549,9 +545,7 @@ extension APIClient {
     }
 
     private static func diagnosticFileLabel(from uri: String) -> String {
-        let stripped = uri.split(separator: "#", maxSplits: 1).first
-            .flatMap { $0.split(separator: "?", maxSplits: 1).first }
-            .map(String.init) ?? uri
+        let stripped = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(uri)
         let unescaped = stripped.removingPercentEncoding ?? stripped
         let base = (unescaped as NSString).lastPathComponent
         let clean = base.isEmpty || base == "/" ? unescaped : base

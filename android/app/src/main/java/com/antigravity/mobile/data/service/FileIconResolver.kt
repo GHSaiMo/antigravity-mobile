@@ -46,7 +46,7 @@ object FileIconResolver {
             trimmed
         }
 
-        var path = effective.substringBefore('#').substringBefore('?')
+        var path = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(effective)
         path = path.replace(lineSuffixRegex, "").trim().trimEnd('/')
         return path
     }
@@ -140,9 +140,7 @@ object FileIconResolver {
     fun isImage(pathOrName: String): Boolean {
         val trimmed = pathOrName.trim().trim('`', '\'', '"')
         if (trimmed.isEmpty()) return false
-        var str = trimmed
-        if (str.contains('#')) str = str.substringBefore('#')
-        if (str.contains('?')) str = str.substringBefore('?')
+        var str = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(trimmed)
         str = str.replace(lineSuffixRegex, "").trim()
         val lower = str.lowercase()
         if (imageExtensions.any { ext -> lower.endsWith(ext) }) return true
@@ -153,11 +151,9 @@ object FileIconResolver {
                 .firstOrNull { it.startsWith("uri=") }
                 ?.substringAfter("uri=")
             if (!uriParam.isNullOrEmpty()) {
-                val decoded = try {
-                    java.net.URLDecoder.decode(uriParam, "UTF-8")
-                } catch (_: Exception) {
-                    uriParam
-                }.substringBefore('#').substringBefore('?').replace(lineSuffixRegex, "").trim().lowercase()
+                val decoded = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(
+                    decodePercentPreservingPlus(uriParam)
+                ).replace(lineSuffixRegex, "").trim().lowercase()
                 return imageExtensions.any { ext -> decoded.endsWith(ext) }
             }
         }
@@ -170,8 +166,7 @@ object FileIconResolver {
     fun isAudio(pathOrName: String): Boolean {
         var str = pathOrName.trim().trim('`', '\'', '"')
         if (str.isEmpty()) return false
-        if (str.contains('#')) str = str.substringBefore('#')
-        if (str.contains('?')) str = str.substringBefore('?')
+        str = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(str)
         str = str.replace(lineSuffixRegex, "").trim()
         val lower = str.lowercase()
         return audioExtensions.any { ext -> lower.endsWith(ext) }
@@ -186,7 +181,7 @@ object FileIconResolver {
         val str = pathOrName.trim().trim('`', '\'', '"')
         if (str.isEmpty()) return false
         val lower = str.lowercase()
-        val pathLower = lower.substringBefore('#').substringBefore('?').replace(lineSuffixRegex, "")
+        val pathLower = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(lower).replace(lineSuffixRegex, "")
         if (allPreviewExtensions.any { ext ->
                 pathLower.endsWith(ext) || lower.endsWith(ext) || lower.contains("$ext?") || lower.contains("$ext#")
             }
@@ -233,8 +228,7 @@ object FileIconResolver {
         var str = pathOrName.trim().trim('`', '\'', '"')
         if (str.isEmpty()) return false
         if (str.startsWith("file://")) str = str.removePrefix("file://")
-        if (str.contains('#')) str = str.substringBefore('#')
-        if (str.contains('?')) str = str.substringBefore('?')
+        str = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(str)
         val base = stripHexCollisionPrefix(str.substringAfterLast('/').substringAfterLast('\\'))
         val lower = base.lowercase()
         if (!lower.endsWith(".zip")) return false
@@ -289,15 +283,8 @@ object FileIconResolver {
             }
         }
 
-        // Strip URL fragments (#L173-L179, #anchor)
-        if (str.contains('#')) {
-            str = str.substringBefore('#')
-        }
-
-        // Strip URL query parameters (?foo=bar)
-        if (str.contains('?')) {
-            str = str.substringBefore('?')
-        }
+        // Strip genuine trailing location fragments (#L173-L179, #anchor) while preserving literal '#' in paths
+        str = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(str)
 
         // Strip trailing line/column specifiers (e.g. :123, :123:45, :L123-L145)
         str = str.replace(lineSuffixRegex, "")
@@ -320,8 +307,7 @@ object FileIconResolver {
      * Also unwraps gateway `/api/v1/files/raw?uri=...` URLs so wrapped scripts stay filtered.
      */
     fun isScriptFile(pathOrName: String): Boolean {
-        val ext = extractExtensionForSafetyCheck(pathOrName)
-        return ext.isNotEmpty() && scriptExtensions.contains(ext)
+        return extractExtensionsForSafetyCheck(pathOrName).any { it in scriptExtensions }
     }
 
     /**
@@ -329,23 +315,26 @@ object FileIconResolver {
      * that must never be downloaded or auto-executed from chat links.
      */
     fun isBlockedExecutableFile(pathOrName: String): Boolean {
-        val ext = extractExtensionForSafetyCheck(pathOrName)
-        return ext.isNotEmpty() && (scriptExtensions.contains(ext) || blockedExecutableExtensions.contains(ext))
+        return extractExtensionsForSafetyCheck(pathOrName).any {
+            it in scriptExtensions || it in blockedExecutableExtensions
+        }
     }
 
-    private fun extractExtensionForSafetyCheck(pathOrName: String): String {
+    private fun extractExtensionsForSafetyCheck(pathOrName: String): List<String> {
         val clean = extractCleanFilePath(pathOrName)
         var str = if (clean.isNotEmpty()) clean else pathOrName.trim().trim('`', '\'', '"')
-        if (str.isEmpty()) return ""
+        if (str.isEmpty()) return emptyList()
         if (str.startsWith("file://", ignoreCase = true)) str = str.substring(7)
-        if (str.contains('#')) str = str.substringBefore('#')
-        if (str.contains('?')) str = str.substringBefore('?')
-        str = str.replace(lineSuffixRegex, "").trim()
-
-        val fileName = str.substringAfterLast('/').substringAfterLast('\\').lowercase()
-        val dotIdx = fileName.lastIndexOf('.')
-        if (dotIdx <= 0 || dotIdx >= fileName.lastIndex) return ""
-        return fileName.substring(dotIdx + 1)
+        val candidates = listOf(
+            LocalFileLinkRouter.stripTrailingLocalLocationSuffix(str),
+            str.substringBefore('#').substringBefore('?')
+        ).distinct()
+        return candidates.mapNotNull { cand ->
+            val stripped = cand.replace(lineSuffixRegex, "").trim()
+            val fileName = stripped.substringAfterLast('/').substringAfterLast('\\').lowercase()
+            val dotIdx = fileName.lastIndexOf('.')
+            if (dotIdx <= 0 || dotIdx >= fileName.lastIndex) null else fileName.substring(dotIdx + 1)
+        }.distinct()
     }
 
     private val markdownExtensions = listOf(".md", ".markdown", ".rmd", ".rmarkdown")
@@ -357,7 +346,7 @@ object FileIconResolver {
         val str = pathOrName.trim().trim('`', '\'', '"')
         if (str.isEmpty()) return false
         val lower = str.lowercase()
-        val pathLower = lower.substringBefore('#').substringBefore('?').replace(lineSuffixRegex, "")
+        val pathLower = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(lower).replace(lineSuffixRegex, "")
         val cleanPathLower = extractCleanFilePath(str).lowercase()
         return markdownExtensions.any { ext ->
             pathLower.endsWith(ext) || cleanPathLower.endsWith(ext)

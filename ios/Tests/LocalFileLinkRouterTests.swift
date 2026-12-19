@@ -34,6 +34,7 @@ enum LocalFileLinkRouterTests {
         testDangerousSchemesAndRemoteHostsBlocked()
         testScriptsExecutablesAndDirectoriesBlocked()
         testPlainTextConfigAndExportFilenameHelpers()
+        testLiteralHashDirectoriesFilenamesAndWindowsTwoSlash()
         print("LocalFileLinkRouterTests passed")
     }
 
@@ -369,6 +370,72 @@ enum LocalFileLinkRouterTests {
             LocalFileLinkRouter.sanitizedExportFileName(title: "../../evil:name?.conf", sourceURL: cachedConf),
             "evil_name_.conf",
             "export filename should sanitize path traversal and illegal chars"
+        )
+    }
+
+    static func testLiteralHashDirectoriesFilenamesAndWindowsTwoSlash() {
+        // Simulates exact URL produced by SwiftUI AttributedString(markdown:) for `[1#厂房-基础.dwg](file:///Users/alice/.gemini/antigravity/brain/id1/结构CAD/1#厂房/祁东经典科技1#厂房-基础.dwg)`
+        let swiftParsedHashDwg = URL(string: "file:///Users/alice/.gemini/antigravity/brain/id1/%E7%BB%93%E6%9E%84CAD/1#%E5%8E%82%E6%88%BF/%E7%A5%81%E4%B8%9C%E7%BB%8F%E5%85%B8%E7%A7%91%E6%8A%801%23%E5%8E%82%E6%88%BF-%E5%9F%BA%E7%A1%80.dwg")!
+        let expectedEncodedDwgURI = "file:///Users/alice/.gemini/antigravity/brain/id1/%E7%BB%93%E6%9E%84CAD/1%23%E5%8E%82%E6%88%BF/%E7%A5%81%E4%B8%9C%E7%BB%8F%E5%85%B8%E7%A7%91%E6%8A%801%23%E5%8E%82%E6%88%BF-%E5%9F%BA%E7%A1%80.dwg"
+        assertEqual(
+            LocalFileLinkRouter.route(url: swiftParsedHashDwg),
+            .downloadAndPreview(
+                uri: expectedEncodedDwgURI,
+                fileName: "祁东经典科技1#厂房-基础.dwg",
+                isHTML: false
+            ),
+            "file:// .dwg under /brain/ with literal # in directory and filename must route to downloadAndPreview with %23 preserved"
+        )
+
+        // Literal '#' in directory + trailing #L10-L20 line locator (encoded as %23 by Foundation markdown parser)
+        let hashMdWithLine = URL(string: "file:///Users/alice/1#%E5%8E%82%E6%88%BF/Report%20%231.md%23L10-L20")!
+        assertEqual(
+            LocalFileLinkRouter.route(url: hashMdWithLine),
+            .markdownViewer(
+                uri: "file:///Users/alice/1%23%E5%8E%82%E6%88%BF/Report%20%231.md",
+                title: "Report #1.md",
+                isWalkthrough: false,
+                isImplementationPlan: false
+            ),
+            "literal # in dir and filename plus trailing %23L10-L20 should strip only line locator"
+        )
+
+        // Two-slash Windows drive URI (file://D:/...)
+        let winTwoSlash = URL(string: "file://D:/CAD/1%23shop/plan.dwg")!
+        assertEqual(
+            LocalFileLinkRouter.route(url: winTwoSlash),
+            .downloadAndPreview(
+                uri: "file://D:/CAD/1%23shop/plan.dwg",
+                fileName: "plan.dwg",
+                isHTML: false
+            ),
+            "two-slash Windows drive file://D:/ URI should route to downloadAndPreview"
+        )
+
+        // Dotted version + literal '#' in filename must not truncate at '#'
+        let versionHashPdf = URL(string: "file:///Users/alice/docs/v1.0%23draft.pdf")!
+        assertEqual(
+            LocalFileLinkRouter.route(url: versionHashPdf),
+            .downloadAndPreview(
+                uri: "file:///Users/alice/docs/v1.0%23draft.pdf",
+                fileName: "v1.0#draft.pdf",
+                isHTML: false
+            ),
+            "v1.0#draft.pdf must not treat #draft.pdf as anchor"
+        )
+
+        // Security defense-in-depth: decoy suffixes after '#' must still be blocked
+        let decoyScript = URL(string: "file:///Users/alice/Downloads/deploy.sh#decoy.dwg")!
+        assertEqual(
+            LocalFileLinkRouter.route(url: decoyScript),
+            .blockedOrIgnored,
+            "deploy.sh#decoy.dwg must remain blocked"
+        )
+        let decoyEnv = URL(string: "file:///Users/alice/Downloads/.env#note.txt")!
+        assertEqual(
+            LocalFileLinkRouter.route(url: decoyEnv),
+            .blockedOrIgnored,
+            ".env#note.txt must remain blocked"
         )
     }
 }

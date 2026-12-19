@@ -869,23 +869,11 @@ extension ChatViewModel {
         if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("ui://") {
             return trimmed
         }
-        if var comps = URLComponents(string: trimmed),
-           comps.fragment != nil || (lower.hasPrefix("file://") && comps.query != nil) {
-            comps.fragment = nil
-            if lower.hasPrefix("file://") {
-                comps.query = nil
-            }
-            if let stripped = comps.string, !stripped.isEmpty {
-                return stripped
-            }
+        let stripped = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(trimmed)
+        if lower.hasPrefix("file://") {
+            return stripped.replacingOccurrences(of: "#", with: "%23")
         }
-        if let hashIdx = trimmed.firstIndex(of: "#") {
-            let prefix = String(trimmed[..<hashIdx])
-            if !prefix.isEmpty {
-                return prefix
-            }
-        }
-        return trimmed
+        return stripped
     }
 
     @MainActor
@@ -894,9 +882,7 @@ extension ChatViewModel {
         guard !cleanURI.isEmpty else { return }
         
         let unescapedURI = cleanURI.removingPercentEncoding ?? cleanURI
-        let pathOnlyURI = unescapedURI.split(separator: "#", maxSplits: 1).first
-            .flatMap { $0.split(separator: "?", maxSplits: 1).first }
-            .map(String.init) ?? unescapedURI
+        let pathOnlyURI = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(unescapedURI)
         let rawFileName = (pathOnlyURI as NSString).lastPathComponent
         var fileName = rawFileName.removingPercentEncoding ?? rawFileName
         if fileName.isEmpty || fileName == "/" {
@@ -1012,6 +998,22 @@ extension ChatViewModel {
                 }
             } catch {
                 if self.viewingMarkdownFile?.id == viewerId {
+                    let isBinaryNotPreviewable: Bool = {
+                        if case APIError.serverError(let statusCode, let msg) = error {
+                            return statusCode == 415 || msg.lowercased().contains("binary_file_not_previewable")
+                        }
+                        return false
+                    }()
+                    if isBinaryNotPreviewable,
+                       let fallbackURL = URL(string: targetURI),
+                       LocalFileLinkRouter.route(url: fallbackURL) != .blockedOrIgnored {
+                        let fallbackName = (rawFileName.removingPercentEncoding ?? rawFileName).isEmpty
+                            ? resolvedTitle
+                            : (rawFileName.removingPercentEncoding ?? rawFileName)
+                        self.viewingMarkdownFile = nil
+                        self.downloadAndPreviewDocument(uri: targetURI, fileName: fallbackName, isHTML: false)
+                        return
+                    }
                     self.viewingMarkdownFile?.isRefreshing = false
                     if !hasCache {
                         self.viewingMarkdownFile?.isLoading = false
@@ -1028,9 +1030,7 @@ extension ChatViewModel {
         guard !cleanURI.isEmpty, let url = settings.serverURL else { return }
         
         let unescapedURI = cleanURI.removingPercentEncoding ?? cleanURI
-        let pathOnlyURI = unescapedURI.split(separator: "#", maxSplits: 1).first
-            .flatMap { $0.split(separator: "?", maxSplits: 1).first }
-            .map(String.init) ?? unescapedURI
+        let pathOnlyURI = LocalFileLinkRouter.stripTrailingLocalLocationSuffix(unescapedURI)
         let rawFileName = (pathOnlyURI as NSString).lastPathComponent
         var fileName = rawFileName.removingPercentEncoding ?? rawFileName
         if fileName.isEmpty || fileName == "/" {

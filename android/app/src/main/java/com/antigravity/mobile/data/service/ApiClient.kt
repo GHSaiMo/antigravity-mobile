@@ -231,7 +231,7 @@ class ApiClient(
             if (normalizedBase.isBlank()) return clean
 
             val unescaped = try {
-                URLDecoder.decode(clean, "UTF-8")
+                URLDecoder.decode(clean.replace("+", "%2B"), "UTF-8")
             } catch (_: Exception) {
                 clean
             }
