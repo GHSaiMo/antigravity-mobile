@@ -1065,6 +1065,9 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	if port > 0 && p.shortClient != nil && (!sameProcessInstance || !HasSyncedHistoricalTrajectories(port)) {
 		prt, tok := port, token
 		safeGo("proxy.syncHistoricalTrajectories", func() {
+			if curPort, _ := p.ActiveUpstream(); curPort != prt {
+				return
+			}
 			_ = p.SyncHistoricalTrajectories(prt, tok)
 		})
 	}

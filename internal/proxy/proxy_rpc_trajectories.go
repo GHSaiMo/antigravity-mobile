@@ -23,6 +23,9 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 	if port > 0 && !HasSyncedHistoricalTrajectories(port) {
 		prt, tok := port, token
 		safeGo("rpc.syncHistoricalTrajectories", func() {
+			if curPort, _ := p.ActiveUpstream(); curPort != prt {
+				return
+			}
 			_ = p.SyncHistoricalTrajectories(prt, tok)
 		})
 	}
