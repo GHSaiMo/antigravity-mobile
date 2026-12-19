@@ -235,6 +235,7 @@ import com.antigravity.mobile.ui.components.DraftConflictBanner
 import com.antigravity.mobile.ui.components.GuestShareControlBar
 import com.antigravity.mobile.ui.components.GuestShareStartDivider
 import com.antigravity.mobile.ui.components.SideQuestionInlineCardsSection
+import com.antigravity.mobile.ui.viewmodel.canShareFromMessage
 import com.antigravity.mobile.ui.viewmodel.copyActiveGuestShareUrl
 import com.antigravity.mobile.ui.viewmodel.presentGuestShareCreatePrompt
 import com.antigravity.mobile.ui.viewmodel.renewGuestShare
@@ -544,7 +545,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                     { target -> latestViewModel.requestUndo(target) }
                                 } else null
                             }
-                            val canGuestShare = uiState.parentConversationId == null && !uiState.isPermissionDraftSession
+                            val canGuestShare = uiState.canShareFromMessage
                             val stableOnShareFromHereClick = remember<((com.antigravity.mobile.data.model.GatewayMessageItem) -> Unit)?>(canGuestShare) {
                                 if (canGuestShare) {
                                     { target -> latestViewModel.presentGuestShareCreatePrompt(target) }

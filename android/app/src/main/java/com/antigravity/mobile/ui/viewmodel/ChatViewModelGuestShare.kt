@@ -34,11 +34,15 @@ internal fun ChatViewModel.refreshGuestShare() {
     }
 }
 
+internal val ChatUiState.canShareFromMessage: Boolean
+    get() = parentConversationId == null &&
+        !isPermissionDraftSession &&
+        activeGuestShare?.isActive != true
+
 internal fun ChatViewModel.presentGuestShareCreatePrompt(message: GatewayMessageItem) {
     val cur = _uiState.value
+    if (!cur.canShareFromMessage) return
     val cid = cur.cascadeId.trim()
-    if (cid.isEmpty() || cid.startsWith("local_draft_") || cid.startsWith("draft_")) return
-    if (cur.parentConversationId != null) return
 
     val stepIdx = message.effectiveStepIndex ?: 0
     val userMessages = cur.messages.filter { it.isUser }

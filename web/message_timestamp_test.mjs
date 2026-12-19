@@ -699,3 +699,186 @@ test("Single-message Export MD exports exact bubble Markdown locally without Con
   assert.equal(downloads.length, 2, "must not download placeholder DOM text");
   assert.equal(toasts[toasts.length - 1], "会话内容为空，没有可导出的内容");
 });
+
+test("Web user message actions hide guest-share button while conversation has an active share", async () => {
+  const msgmenuSource = fs.readFileSync(path.join(repoRoot, "web/js/msgmenu.js"), "utf8");
+  const guestShareHostSource = fs.readFileSync(path.join(repoRoot, "web/js/guest_share_host.js"), "utf8");
+
+  const makeClassList = (initial = []) => {
+    const set = new Set(initial);
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      contains: (c) => set.has(c),
+      toggle: (c, force) => {
+        if (force === undefined) {
+          if (set.has(c)) {
+            set.delete(c);
+            return false;
+          }
+          set.add(c);
+          return true;
+        }
+        if (force) set.add(c);
+        else set.delete(c);
+        return Boolean(force);
+      },
+    };
+  };
+
+  const guestShareBtn = {
+    classList: makeClassList(["msg-action-btn"]),
+    closest: (sel) => (sel === ".message-row" ? userRow : null),
+    getAttribute: (k) => (k === "data-msg-action" ? "guest-share" : null),
+  };
+  const userRow = {
+    classList: makeClassList(["message-row", "user"]),
+    getAttribute: (k) => (k === "data-step-index" ? "4" : null),
+    querySelector: (sel) => {
+      if (sel === ".msg-actions") return { getAttribute: () => "user" };
+      if (sel === '.msg-action-btn[data-msg-action="guest-share"]') return guestShareBtn;
+      return null;
+    },
+  };
+  const userBubble = {
+    classList: makeClassList(["bubble"]),
+    closest: (sel) => (sel === ".message-row" ? userRow : null),
+  };
+
+  const streamListeners = new Map();
+  const streamEl = {
+    addEventListener(type, fn) {
+      const list = streamListeners.get(type) || [];
+      list.push(fn);
+      streamListeners.set(type, list);
+    },
+    querySelector: () => null,
+    querySelectorAll: (sel) => {
+      if (sel === '.msg-action-btn[data-msg-action="guest-share"]') return [guestShareBtn];
+      if (sel === ".message-row.user") return [userRow];
+      return [];
+    },
+  };
+  let barEl = null;
+  const viewChatEl = {
+    insertBefore(el) {
+      barEl = el;
+    },
+  };
+  const bodyChildren = [];
+  const headChildren = [];
+
+  const sandbox = {
+    console,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    activeCascadeId: "cid-share-gate",
+    t: (s) => s,
+    getSelection: () => null,
+    document: {
+      head: { appendChild: (el) => headChildren.push(el) },
+      body: { appendChild: (el) => bodyChildren.push(el) },
+      createElement: (tag) => ({
+        tagName: tag.toUpperCase(),
+        id: "",
+        className: "",
+        innerHTML: "",
+        textContent: "",
+        classList: makeClassList(),
+        addEventListener() {},
+        querySelectorAll: () => [],
+        remove() {},
+      }),
+      getElementById: (id) => {
+        if (id === "messages-stream") return streamEl;
+        if (id === "view-chat") return viewChatEl;
+        if (id === "mgy-guest-share-bar") return barEl;
+        return null;
+      },
+      querySelectorAll: () => [],
+    },
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(guestShareHostSource, sandbox, { filename: "web/js/guest_share_host.js" });
+  vm.runInContext(msgmenuSource, sandbox, { filename: "web/js/msgmenu.js" });
+  sandbox.initMessageActions();
+  const clickHandler = streamListeners.get("click")[0];
+
+  // 1. No active share: button is visible in generated HTML and existing DOM
+  const beforeHtml = sandbox.buildMessageActionsHtml("user");
+  assert.ok(beforeHtml.includes('class="msg-action-btn" data-msg-action="guest-share"'));
+  assert.equal(guestShareBtn.classList.contains("hidden"), false);
+
+  // 2. Active share arrives via stream: existing button is hidden and new HTML hides it too
+  sandbox.GuestShareHost.onStreamUpdate({
+    cascadeId: "cid-share-gate",
+    guestShare: {
+      shareId: "sh-1",
+      cascadeId: "cid-share-gate",
+      fromStepIndex: 2,
+      mode: "collaborate",
+      status: "active",
+      permissionMode: "auto",
+      remainingSeconds: 105,
+    },
+  });
+  assert.equal(sandbox.GuestShareHost.hasActiveShare("cid-share-gate"), true);
+  assert.equal(guestShareBtn.classList.contains("hidden"), true);
+  const duringShareHtml = sandbox.buildMessageActionsHtml("user");
+  assert.ok(duringShareHtml.includes('class="msg-action-btn hidden" data-msg-action="guest-share"'));
+
+  // 3. Opening action bar or attempting to trigger guest-share while active keeps it hidden and does not open modal
+  guestShareBtn.classList.remove("hidden");
+  await clickHandler({
+    target: {
+      closest: (sel) => (sel === ".bubble" ? userBubble : null),
+    },
+  });
+  assert.equal(guestShareBtn.classList.contains("hidden"), true);
+
+  await clickHandler({
+    target: {
+      closest: (sel) => (sel === ".msg-action-btn" ? guestShareBtn : null),
+    },
+  });
+  sandbox.GuestShareHost.openCreateModal("cid-share-gate", 4, 2);
+  assert.equal(bodyChildren.length, 0, "must not open create-share modal while conversation is already actively shared");
+
+  // 4. Share expires -> button becomes visible again
+  sandbox.GuestShareHost.onStreamUpdate({
+    cascadeId: "cid-share-gate",
+    guestShare: {
+      shareId: "sh-1",
+      cascadeId: "cid-share-gate",
+      fromStepIndex: 2,
+      mode: "collaborate",
+      status: "expired",
+      permissionMode: "strict",
+      remainingSeconds: 0,
+    },
+  });
+  assert.equal(sandbox.GuestShareHost.hasActiveShare("cid-share-gate"), false);
+  assert.equal(guestShareBtn.classList.contains("hidden"), false);
+  const afterExpireHtml = sandbox.buildMessageActionsHtml("user");
+  assert.ok(afterExpireHtml.includes('class="msg-action-btn" data-msg-action="guest-share"'));
+
+  // 5. Re-activating then revoking (guestShare omitted) restores visibility cleanly
+  sandbox.GuestShareHost.onStreamUpdate({
+    cascadeId: "cid-share-gate",
+    guestShare: {
+      shareId: "sh-2",
+      cascadeId: "cid-share-gate",
+      fromStepIndex: 4,
+      mode: "readonly",
+      status: "active",
+      permissionMode: "strict",
+      remainingSeconds: 3600,
+    },
+  });
+  assert.equal(guestShareBtn.classList.contains("hidden"), true);
+  sandbox.GuestShareHost.onStreamUpdate({ cascadeId: "cid-share-gate" });
+  assert.equal(guestShareBtn.classList.contains("hidden"), false);
+});

@@ -1202,9 +1202,8 @@ extension ChatView {
                 ? viewModel.activeGuestShare
                 : nil,
             liveSharePermissionMode: viewModel.effectiveConversationPermissionMode,
-            onShareFromHere: (!viewModel.isDraftConversation && !viewModel.isSubagentSession)
-                ? { msg in viewModel.presentGuestShareCreatePrompt(for: msg) }
-                : nil
+            canShareFromHere: viewModel.canShareFromMessage,
+            onShareFromHere: { msg in viewModel.presentGuestShareCreatePrompt(for: msg) }
         )
         .equatable()
         .environment(\.chatReadingRow, ChatReadingRow(messageId: message.id, hud: scrollHUD))
@@ -1867,7 +1866,8 @@ private struct EquatableMessageRow: View, Equatable {
     let onPresentTextSelection: (BubbleTextSelectionPresentation) -> Void
     let activeGuestShare: GuestShareState?
     let liveSharePermissionMode: String
-    let onShareFromHere: ((ChatMessage) -> Void)?
+    let canShareFromHere: Bool
+    let onShareFromHere: (ChatMessage) -> Void
 
     static func == (lhs: EquatableMessageRow, rhs: EquatableMessageRow) -> Bool {
         lhs.message == rhs.message
@@ -1883,6 +1883,7 @@ private struct EquatableMessageRow: View, Equatable {
             && lhs.previousTimestamp == rhs.previousTimestamp
             && lhs.activeGuestShare == rhs.activeGuestShare
             && lhs.liveSharePermissionMode == rhs.liveSharePermissionMode
+            && lhs.canShareFromHere == rhs.canShareFromHere
     }
 
     var body: some View {
@@ -1909,7 +1910,7 @@ private struct EquatableMessageRow: View, Equatable {
                 onPreviewVideo: onPreviewVideo,
                 onPresentShareCard: onPresentShareCard,
                 onPresentTextSelection: onPresentTextSelection,
-                onShareFromHere: onShareFromHere
+                onShareFromHere: canShareFromHere ? onShareFromHere : nil
             )
         }
         let showSwipeRail = (message.isUser || message.isAgent) && message.timestamp != nil
