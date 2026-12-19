@@ -846,10 +846,15 @@ public struct ChatView: View {
                     }
                 }
                 Divider()
-                if let onStartNew = onStartNewConversationInCurrentWorkspace {
+                if let onStartNew = onStartNewConversationInCurrentWorkspace,
+                   !viewModel.isSubagentSession,
+                   !(viewModel.isDraftConversation && viewModel.messages.isEmpty) {
                     Button {
                         markChatToolsPermissionTipSeen()
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        if !isSplitDetail && onRequestBack == nil {
+                            dismiss()
+                        }
                         onStartNew(viewModel.activeWorkspaceProject)
                     } label: {
                         Label("在此工作区新开会话", systemImage: "plus.bubble")

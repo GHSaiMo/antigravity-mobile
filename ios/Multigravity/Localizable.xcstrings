@@ -447355,6 +447355,3106 @@
           }
         }
       }
+    },
+    "上次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last used"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gần nhất"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최근"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Último"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последний"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Último"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuletzt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernier"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terakhir"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ล่าสุด"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultimo"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ostatni"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الأخير"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Останній"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אחרון"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terakhir"
+          }
+        }
+      }
+    },
+    "全部工作区…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Workspaces…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべてのワークスペース…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm Çalışma Alanları…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部工作区…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部工作區…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tất cả không gian làm việc…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모든 워크스페이스…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos os workspaces…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все рабочие области…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos los espacios de trabajo…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Arbeitsbereiche…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tous les espaces de travail…"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua Workspace…"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เวิร์กสเปซทั้งหมด…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutti gli spazi di lavoro…"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wszystkie obszary robocze…"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "كل مساحات العمل…"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Усі робочі області…"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כל סביבות העבודה…"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua Ruang Kerja…"
+          }
+        }
+      }
+    },
+    "单手悬浮快捷新建": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One-Handed Quick New Chat"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "片手フローティング新規作成"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tek Elle Hızlı Yeni Sohbet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单手悬浮快捷新建"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "單手懸浮快捷新建"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo nhanh bằng một tay"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "한 손 플로팅 빠른 새 대화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo Chat Rápido com Uma Mão"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрый новый чат одной рукой"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevo chat rápido con una mano"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einhändiger Schnell-Neu-Chat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau chat rapide à une main"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat Baru Cepat Satu Tangan"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สร้างแชทใหม่มือเดียวแบบลอย"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuova chat rapida con una mano"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szybki nowy czat jedną ręką"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محادثة جديدة سريعة بيد واحدة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Швидкий новий чат однією рукою"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צ'אט חדש מהיר ביד אחת"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembang Baharu Pantas Satu Tangan"
+          }
+        }
+      }
+    },
+    "单手直达新建，支持自由拖动调整位置并吸边记住": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One-handed quick new chat with draggable edge-snapping position"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "片手ですぐ新規作成。ドラッグで位置調整し左右端に吸着記憶"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tek elle hızlı yeni sohbet; sürükleyip kenara yaslayarak konumu kaydedin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单手直达新建，支持自由拖动调整位置并吸边记住"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "單手直達新建，支援自由拖曳調整位置並吸邊記住"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo nhanh bằng một tay, kéo tự do và tự hút vào mép màn hình"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "한 손으로 바로 새 대화 시작, 자유롭게 드래그해 좌우 가장자리에 고정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo chat com uma mão; arraste livremente e fixe na borda lateral"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрый старт одной рукой с перетаскиванием и прилипанием к краю"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevo chat con una mano; arrástralo y fíjalo al borde lateral"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einhändiger Schnellstart, frei verschiebbar mit Einrasten am Rand"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau chat à une main, déplaçable avec aimantation sur les bords"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buat cepat satu tangan, bisa diseret bebas dan menempel di tepi"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สร้างแชทใหม่มือเดียว ลากปรับตำแหน่งและดูดติดขอบซ้ายขวาได้"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuova chat con una mano, trascinabile con aggancio ai bordi"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szybki nowy czat jedną ręką, z przeciąganiem i przyciąganiem do krawędzi"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بدء محادثة سريعة بيد واحدة مع السحب الحر والالتصاق بالحافة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Швидкий новий чат однією рукою з перетягуванням і прилипанням до краю"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צ'אט חדש מהיר ביד אחת, ניתן לגרירה ולהצמדה לשוליים"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembang baharu pantas satu tangan, boleh diseret dan melekat di tepi"
+          }
+        }
+      }
+    },
+    "可在「设置 → 首页界面」开启首页悬浮「+」：轻点直达默认工作区新建会话；原地按住不动可滑选常用工作区、纯对话或全部工作区；直接拖动可自由调整高度与左右吸边位置并自动记住。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable the floating '+' button in Settings → Home View: tap to start a chat in your default workspace, hold and slide to pick frequent workspaces, Pure Chat, or All Workspaces, or drag directly to reposition and snap to either edge."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「設定 → ホーム画面」でフローティング「+」を有効化できます。タップでデフォルトのワークスペースに新規作成、長押しスライドでよく使うワークスペース・純粋チャット・すべてを選択、ドラッグで高さと左右端の位置を記憶します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayarlar → Ana Ekran Görünümü'nden yüzen '+' düğmesini açabilirsiniz: dokunarak varsayılan çalışma alanında sohbet başlatın, basılı tutup kaydırarak sık kullanılanları, Saf Sohbet'i veya Tüm Çalışma Alanları'nı seçin ya da sürükleyerek kenara yaslayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可在「设置 → 首页界面」开启首页悬浮「+」：轻点直达默认工作区新建会话；原地按住不动可滑选常用工作区、纯对话或全部工作区；直接拖动可自由调整高度与左右吸边位置并自动记住。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可在「設定 → 首頁介面」開啟首頁懸浮「+」：輕點直達預設工作區新建會話；原地按住不動可滑選常用工作區、純對話或全部工作區；直接拖曳可自由調整高度與左右吸邊位置並自動記住。"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bật nút nổi '+' tại Cài đặt → Giao diện trang chủ: chạm để tạo hội thoại trong không gian mặc định, nhấn giữ và trượt để chọn không gian thường dùng, Trò chuyện thuần hoặc Tất cả không gian làm việc, hoặc kéo để chỉnh vị trí bám mép."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "'설정 → 홈 화면'에서 플로팅 '+' 버튼을 켤 수 있습니다. 탭하면 기본 워크스페이스에서 바로 새 대화를 시작하고, 길게 눌러 슬라이드하면 자주 쓰는 워크스페이스·순수 대화·모든 워크스페이스를 선택하며, 드래그해 높이와 좌우 가장자리 위치를 기억합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ative o botão flutuante '+' em Ajustes → Tela Inicial: toque para abrir um chat no workspace padrão, segure e deslize para escolher workspaces frequentes, Chat Puro ou Todos os workspaces, ou arraste para ajustar a altura e fixar nas bordas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включите плавающую кнопку «+» в «Настройки → Главный экран»: касание открывает чат в рабочей области по умолчанию, удержание и сдвиг выбирают частые области, Чистый чат или Все рабочие области, а перетаскивание закрепляет кнопку у края."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activa el botón flotante '+' en Ajustes → Pantalla de inicio: toca para abrir un chat en el espacio predeterminado, mantén pulsado y desliza para elegir espacios frecuentes, Chat puro o Todos los espacios, o arrástralo para ajustar su altura y borde."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktiviere die schwebende '+'-Taste unter Einstellungen → Startansicht: Tippen startet im Standard-Arbeitsbereich, Gedrückthalten & Ziehen wählt häufige Bereiche, Reinen Chat oder Alle Arbeitsbereiche, Ziehen verschiebt und rastet am Rand ein."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activez le bouton flottant « + » dans Réglages → Écran d'accueil : touchez pour démarrer dans l'espace par défaut, maintenez et glissez pour choisir un espace fréquent, Chat pur ou Tous les espaces, ou faites glisser pour l'aimanter sur un bord."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktifkan tombol melayang '+' di Pengaturan → Tampilan Beranda: ketuk untuk memulai chat di workspace default, tahan dan geser untuk memilih workspace favorit, Chat Murni, atau Semua Workspace, atau seret untuk mengatur posisi tepi."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เปิดปุ่มลอย '+' ได้ที่ ตั้งค่า → หน้าหลัก: แตะเพื่อเริ่มแชทในเวิร์กสเปซเริ่มต้น กดค้างแล้วลากเพื่อเลือกเวิร์กสเปซที่ใช้บ่อย แชทล้วน หรือเวิร์กสเปซทั้งหมด หรือลากโดยตรงเพื่อปรับความสูงและดูดติดขอบซ้ายขวา"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attiva il pulsante flottante '+' in Impostazioni → Schermata Home: tocca per iniziare nello spazio predefinito, tieni premuto e scorri per scegliere gli spazi frequenti, Chat pura o Tutti gli spazi, oppure trascina per fissarlo ai bordi."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Włącz pływający przycisk '+' w Ustawienia → Ekran główny: stuknij, aby rozpocząć w domyślnym obszarze, przytrzymaj i przesuń, aby wybrać częste obszary, Czysty czat lub Wszystkie obszary, albo przeciągnij, aby dopasować pozycję przy krawędzi."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فعّل زر '+' العائم من الإعدادات ← واجهة الرئيسية: انقر للبدء في مساحة العمل الافتراضية، اضغط مطولاً واسحب لاختيار المساحات المتكررة أو الدردشة الصرفة أو كل مساحات العمل، أو اسحب الزر لتغيير ارتفاعه وإلصاقه بالحافة."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Увімкніть плаваючу кнопку «+» у «Налаштування → Головний екран»: дотик відкриває чат у типовій області, утримання і ковзання обирає часті області, Чистий чат або Усі області, а перетягування закріплює кнопку біля краю."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הפעל את כפתור ה-'+' הצף בהגדרות ← מסך הבית: הקש כדי לפתוח צ'אט בסביבת ברירת המחדל, לחץ והחלק לבחירת סביבות תכופות, צ'אט טהור או כל סביבות העבודה, או גרור כדי לשנות גובה ולהצמיד לשוליים."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktifkan butang terapung '+' dalam Tetapan → Paparan Utama: ketik untuk mula dalam ruang kerja lalai, tekan lama dan leret untuk pilih ruang kerja kerap, Sembang Tulen, atau Semua Ruang Kerja, atau seret untuk laras kedudukan tepi."
+          }
+        }
+      }
+    },
+    "在此工作区新开会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New chat in this workspace"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このワークスペースで新規チャット"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu çalışma alanında yeni sohbet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此工作区新开会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此工作區新開會話"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo hội thoại mới trong không gian này"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 워크스페이스에서 새 대화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo chat neste workspace"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый чат в этой рабочей области"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevo chat en este espacio"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer Chat in diesem Arbeitsbereich"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau chat dans cet espace"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat baru di workspace ini"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แชทใหม่ในเวิร์กสเปซนี้"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuova chat in questo spazio"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nowy czat w tym obszarze roboczym"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محادثة جديدة في مساحة العمل هذه"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новий чат у цій робочій області"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צ'אט חדש בסביבת עבודה זו"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembang baharu dalam ruang kerja ini"
+          }
+        }
+      }
+    },
+    "开启后将在首页右侧偏下拇指区显示悬浮「+」按钮：轻点直达默认目标，原地按住滑选其他工作区，直接拖动可自由调整高度与左右吸边并自动记住。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When enabled, shows a floating '+' button in the lower-right thumb zone on Home: tap for the default target, hold and slide to pick another workspace, or drag directly to adjust height and snap to either edge."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンにするとホーム画面右下の親指エリアにフローティング「+」が表示されます。タップでデフォルト先、長押しスライドで他のワークスペースを選択、ドラッグで高さと左右吸着位置を自動記憶します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açıldığında ana ekranın sağ alt başparmak alanında yüzen '+' düğmesi görünür: varsayılan hedef için dokunun, diğer çalışma alanları için basılı tutup kaydırın veya yüksekliği ve kenar yaslamasını ayarlamak için sürükleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后将在首页右侧偏下拇指区显示悬浮「+」按钮：轻点直达默认目标，原地按住滑选其他工作区，直接拖动可自由调整高度与左右吸边并自动记住。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後將在首頁右側偏下拇指區顯示懸浮「+」按鈕：輕點直達預設目標，原地按住滑選其他工作區，直接拖曳可自由調整高度與左右吸邊並自動記住。"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi bật, hiển thị nút nổi '+' ở vùng ngón cái dưới bên phải trang chủ: chạm để mở mục tiêu mặc định, nhấn giữ và trượt để chọn không gian khác, hoặc kéo để chỉnh độ cao và tự hút mép."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "켜면 홈 화면 오른쪽 아래 엄지 영역에 플로팅 '+' 버튼이 표시됩니다. 탭하면 기본 대상으로 바로 시작하고, 길게 눌러 슬라이드하면 다른 워크스페이스를 고르며, 드래그해 높이와 좌우 가장자리 위치를 자동 기억합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando ativado, exibe um botão flutuante '+' na zona inferior direita do polegar na tela inicial: toque para o destino padrão, segure e deslize para outro workspace ou arraste para ajustar altura e borda."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При включении показывает плавающую кнопку «+» в нижней правой зоне на главном экране: касание открывает цель по умолчанию, удержание и сдвиг выбирают другую область, а перетаскивание запоминает высоту и край."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al activarlo, muestra un botón flotante '+' en la zona inferior derecha del pulgar: toca para el destino predeterminado, mantén pulsado y desliza para elegir otro espacio, o arrástralo para fijar altura y borde."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt bei Aktivierung eine schwebende '+'-Taste im unteren rechten Daumenbereich der Startseite: Tippen für das Standardziel, Gedrückthalten & Ziehen für andere Bereiche, Ziehen zum freien Positionieren und Einrasten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une fois activé, affiche un bouton flottant « + » dans la zone du pouce en bas à droite de l'accueil : touchez pour la cible par défaut, maintenez et glissez pour un autre espace, ou faites glisser pour ajuster la position."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika aktif, menampilkan tombol melayang '+' di area ibu jari kanan bawah Beranda: ketuk untuk target default, tahan dan geser untuk memilih workspace lain, atau seret untuk mengatur posisi dan tepi."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อเปิดจะแสดงปุ่มลอย '+' บริเวณนิ้วโป้งขวาล่างของหน้าหลัก: แตะเพื่อไปเป้าหมายเริ่มต้น กดค้างลากเพื่อเลือกเวิร์กสเปซอื่น หรือลากเพื่อปรับความสูงและดูดติดขอบโดยอัตโนมัติ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se attivo, mostra un pulsante flottante '+' nella zona pollice in basso a destra della Home: tocca per la destinazione predefinita, tieni premuto e scorri per un altro spazio o trascina per regolare altezza e bordo."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Po włączeniu wyświetla pływający przycisk '+' w prawym dolnym obszarze kciuka na ekranie głównym: stuknij, aby użyć domyślnego celu, przytrzymaj i przesuń, aby wybrać inny obszar, lub przeciągnij, aby dopasować pozycję."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عند التفعيل، يظهر زر '+' عائم في منطقة الإبهام أسفل يمين الرئيسية: انقر للهدف الافتراضي، اضغط مطولاً واسحب لاختيار مساحة عمل أخرى، أو اسحب لتعديل الارتفاع والإلصاق بالحافة."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Після ввімкнення показує плаваючу кнопку «+» у нижній правій зоні на головному екрані: дотик відкриває типову ціль, утримання й ковзання обирає іншу область, а перетягування запам'ятовує висоту та край."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כשהאפשרות פעילה, מופיע כפתור '+' צף באזור האגודל הימני התחתון במסך הבית: הקש ליעד ברירת המחדל, לחץ והחלק לבחירת סביבה אחרת, או גרור להתאמת הגובה וההצמדה לשוליים."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apabila diaktifkan, memaparkan butang terapung '+' di zon ibu jari kanan bawah Utama: ketik untuk sasaran lalai, tekan lama dan leret untuk pilih ruang kerja lain, atau seret untuk laras ketinggian dan tepi."
+          }
+        }
+      }
+    },
+    "快捷新建会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick New Chat"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クイック新規チャット"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hızlı Yeni Sohbet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷新建会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷新建會話"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo hội thoại nhanh"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빠른 새 대화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo Chat Rápido"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрый новый чат"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevo chat rápido"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schneller neuer Chat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau chat rapide"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat Baru Cepat"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สร้างแชทใหม่อย่างเร็ว"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuova chat rapida"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szybki nowy czat"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محادثة جديدة سريعة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Швидкий новий чат"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צ'אט חדש מהיר"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembang Baharu Pantas"
+          }
+        }
+      }
+    },
+    "快捷新建会话（默认：%@）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick New Chat (Default: %@)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クイック新規チャット（デフォルト：%@）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hızlı Yeni Sohbet (Varsayılan: %@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷新建会话（默认：%@）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷新建會話（預設：%@）"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo hội thoại nhanh (Mặc định: %@)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빠른 새 대화(기본: %@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo Chat Rápido (Padrão: %@)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрый новый чат (по умолчанию: %@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevo chat rápido (predeterminado: %@)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schneller neuer Chat (Standard: %@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau chat rapide (par défaut : %@)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat Baru Cepat (Default: %@)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สร้างแชทใหม่อย่างเร็ว (เริ่มต้น: %@)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuova chat rapida (predefinito: %@)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szybki nowy czat (domyślnie: %@)"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محادثة جديدة سريعة (الافتراضي: %@)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Швидкий новий чат (типово: %@)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צ'אט חדש מהיר (ברירת מחדל: %@)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembang Baharu Pantas (Lalai: %@)"
+          }
+        }
+      }
+    },
+    "快捷新建方式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick New Chat Mode"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クイック新規作成モード"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hızlı Yeni Sohbet Modu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷新建方式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷新建方式"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chế độ tạo nhanh"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빠른 새 대화 방식"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo de Novo Chat Rápido"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим быстрого нового чата"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo de nuevo chat rápido"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modus für schnellen neuen Chat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode de nouveau chat rapide"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode Chat Baru Cepat"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โหมดสร้างแชทใหม่อย่างเร็ว"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modalità nuova chat rapida"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb szybkiego nowego czatu"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "وضع المحادثة الجديدة السريعة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим швидкого нового чату"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מצב צ'אט חדש מהיר"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod Sembang Baharu Pantas"
+          }
+        }
+      }
+    },
+    "悬浮快捷新建按钮": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Floating Quick New Chat Button"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フローティング新規作成ボタン"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yüzen Hızlı Yeni Sohbet Düğmesi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "悬浮快捷新建按钮"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "懸浮快捷新建按鈕"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nút nổi tạo nhanh hội thoại"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "플로팅 빠른 새 대화 버튼"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Botão Flutuante de Novo Chat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Плавающая кнопка нового чата"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Botón flotante de nuevo chat"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schwebende Schnell-Neu-Chat-Taste"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bouton flottant de nouveau chat"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tombol Melayang Chat Baru Cepat"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปุ่มลอยสร้างแชทใหม่อย่างเร็ว"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsante flottante nuova chat"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pływający przycisk nowego czatu"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "زر المحادثة الجديدة العائم"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Плаваюча кнопка нового чату"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כפתור צף לצ'אט חדש מהיר"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Butang Terapung Sembang Baharu Pantas"
+          }
+        }
+      }
+    },
+    "指定默认工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Specific Workspace"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "特定のワークスペースを指定"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belirli Çalışma Alanı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指定默认工作区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指定預設工作區"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ định không gian mặc định"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기본 워크스페이스 지정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace Específico"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Конкретная рабочая область"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espacio de trabajo específico"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bestimmter Arbeitsbereich"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espace de travail spécifique"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace Default Tertentu"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ระบุเวิร์กสเปซเริ่มต้น"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spazio di lavoro specifico"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wybrany obszar roboczy"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحديد مساحة عمل افتراضية"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Конкретна робоча область"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סביבת עבודה ספציפית"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ruang Kerja Lalai Tertentu"
+          }
+        }
+      }
+    },
+    "暂未获取到工作区，可先返回首页刷新后再试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No workspaces loaded yet. Return to Home to refresh and try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースがまだ取得されていません。ホームに戻って更新してから再試行してください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz çalışma alanı alınamadı. Ana ekrana dönüp yeniledikten sonra tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂未获取到工作区，可先返回首页刷新后再试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暫未取得工作區，可先返回首頁重新整理後再試"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được không gian làm việc. Quay lại trang chủ để làm mới rồi thử lại."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아직 워크스페이스를 불러오지 못했습니다. 홈으로 돌아가 새로고침한 뒤 다시 시도하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum workspace carregado ainda. Volte à tela inicial para atualizar e tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Рабочие области ещё не загружены. Вернитесь на главный экран, обновите список и повторите попытку."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no se cargaron espacios de trabajo. Vuelve al inicio para actualizar e inténtalo de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine Arbeitsbereiche geladen. Kehre zum Startbildschirm zurück, aktualisiere und versuche es erneut."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun espace de travail chargé pour l'instant. Revenez à l'accueil pour actualiser et réessayez."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum ada workspace yang dimuat. Kembali ke Beranda untuk menyegarkan lalu coba lagi."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ยังไม่ได้โหลดเวิร์กสเปซ กรุณากลับไปรีเฟรชที่หน้าหลักแล้วลองใหม่"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuno spazio di lavoro caricato. Torna alla Home per aggiornare e riprova."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie załadowano jeszcze obszarów roboczych. Wróć na ekran główny, odśwież i spróbuj ponownie."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يتم تحميل مساحات العمل بعد. عُد إلى الرئيسية للتحديث ثم حاول مجدداً."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Робочі області ще не завантажено. Поверніться на головний екран, оновіть і спробуйте ще раз."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עדיין לא נטענו סביבות עבודה. חזור למסך הבית כדי לרענן ונסה שוב."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiada ruang kerja dimuatkan lagi. Kembali ke Utama untuk muat semula dan cuba lagi."
+          }
+        }
+      }
+    },
+    "未手动指定工作区时，默认跟随你最近一次新建会话所用的工作区；首次使用自动回退至首个可用工作区。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If no workspace is pinned, follows the last workspace used to start a chat; falls back to the first available workspace on first use."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手動で指定しない場合は直近で新規作成したワークスペースに追従し、初回は最初の利用可能なワークスペースを使用します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma alanı sabitlenmezse son kullanılan çalışma alanını takip eder; ilk kullanımda mevcut ilk çalışma alanına geçer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未手动指定工作区时，默认跟随你最近一次新建会话所用的工作区；首次使用自动回退至首个可用工作区。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未手動指定工作區時，預設跟隨你最近一次新建會話所用的工作區；首次使用自動回退至首個可用工作區。"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nếu chưa chọn cố định, mặc định theo không gian dùng gần nhất; lần đầu sẽ tự chọn không gian khả dụng đầu tiên."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "수동으로 지정하지 않으면 최근 새 대화를 연 워크스페이스를 따르며, 첫 사용 시 첫 번째 사용 가능한 워크스페이스로 자동 전환됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem um workspace fixado, segue o último workspace usado para criar um chat; no primeiro uso, usa o primeiro workspace disponível."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если область не закреплена, используется последняя выбранная рабочая область; при первом запуске — первая доступная."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si no fijas un espacio, sigue el último usado al crear un chat; la primera vez usa el primer espacio disponible."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne festen Arbeitsbereich wird der zuletzt genutzte verwendet; beim ersten Mal der erste verfügbare Arbeitsbereich."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sans espace épinglé, suit le dernier espace utilisé pour un nouveau chat ; utilise le premier espace disponible la première fois."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika belum ditentukan, mengikuti workspace terakhir yang digunakan; pada penggunaan pertama memakai workspace pertama yang tersedia."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หากไม่ได้กำหนดไว้ จะใช้เวิร์กสเปซล่าสุดที่คุณเปิดแชทใหม่ และใช้เวิร์กสเปซแรกที่พร้อมใช้งานในครั้งแรก"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se nessuno spazio è fissato, segue l'ultimo usato per una nuova chat; al primo utilizzo usa il primo disponibile."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bez przypiętego obszaru używa ostatnio wybranego; przy pierwszym użyciu przechodzi do pierwszego dostępnego obszaru."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عند عدم تحديد مساحة عمل، يتبع آخر مساحة عمل استُخدمت لبدء محادثة؛ ويعود لأول مساحة متاحة عند أول استخدام."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Якщо область не закріплено, використовується остання обрана робоча область; під час першого запуску — перша доступна."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אם לא נבחרה סביבת עבודה קבועה, נעשה שימוש בסביבה האחרונה שבה נפתח צ'אט; בשימוש הראשון עוברים לסביבה הזמינה הראשונה."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika tiada ruang kerja ditetapkan, mengikut ruang kerja terakhir yang digunakan; guna ruang kerja pertama yang tersedia pada kali pertama."
+          }
+        }
+      }
+    },
+    "未指定工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not set"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未指定"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayarlanmadı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未指定工作区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未指定工作區"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa chọn"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "미지정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não definido"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не задано"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin definir"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht festgelegt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non défini"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum diatur"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ยังไม่ได้ระบุ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non impostato"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie ustawiono"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "غير محدد"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не задано"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא הוגדר"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum ditetapkan"
+          }
+        }
+      }
+    },
+    "每次弹出工作区列表": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always Open Workspace Picker"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "毎回ワークスペース一覧を開く"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her Zaman Çalışma Alanı Listesini Aç"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次弹出工作区列表"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次彈出工作區列表"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luôn mở danh sách không gian làm việc"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "매번 워크스페이스 목록 열기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sempre Abrir Lista de Workspaces"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Всегда открывать список областей"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir siempre la lista de espacios"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immer Arbeitsbereich-Auswahl öffnen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toujours ouvrir la liste des espaces"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selalu Buka Daftar Workspace"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เปิดรายการเวิร์กสเปซทุกครั้ง"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri sempre elenco spazi di lavoro"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zawsze otwieraj listę obszarów"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فتح قائمة مساحات العمل دائماً"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завжди відкривати список областей"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פתח תמיד את בורר סביבות העבודה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sentiasa Buka Senarai Ruang Kerja"
+          }
+        }
+      }
+    },
+    "纯对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pure Chat"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "純粋チャット"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saf Sohbet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "纯对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "純對話"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trò chuyện thuần"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "순수 대화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat Puro"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чистый чат"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat puro"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reiner Chat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat pur"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat Murni"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แชทล้วน"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat pura"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Czysty czat"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دردشة صرفة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чистий чат"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צ'אט טהור"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembang Tulen"
+          }
+        }
+      }
+    },
+    "自动跟随你最近一次新建会话所用的工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically follows the last workspace used for a new chat"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直近で新規チャットを作成したワークスペースに自動追従"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni sohbet için son kullanılan çalışma alanını otomatik takip eder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动跟随你最近一次新建会话所用的工作区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動跟隨你最近一次新建會話所用的工作區"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động theo không gian bạn vừa dùng để tạo hội thoại"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최근 새 대화를 시작한 워크스페이스를 자동으로 따릅니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segue automaticamente o último workspace usado em um novo chat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически использует последнюю рабочую область нового чата"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sigue automáticamente el último espacio usado para un chat nuevo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folgt automatisch dem zuletzt für neue Chats genutzten Arbeitsbereich"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suit automatiquement le dernier espace utilisé pour un nouveau chat"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatis mengikuti workspace terakhir yang dipakai untuk chat baru"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ติดตามเวิร์กสเปซล่าสุดที่คุณใช้เปิดแชทใหม่โดยอัตโนมัติ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segue automaticamente l'ultimo spazio usato per una nuova chat"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatycznie używa ostatniego obszaru wybranego dla nowego czatu"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتبع تلقائياً آخر مساحة عمل استخدمتها لبدء محادثة جديدة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматично використовує останню робочу область для нового чату"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עוקב אוטומטית אחר סביבת העבודה האחרונה שבה פתחת צ'אט חדש"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mengikut ruang kerja terakhir yang digunakan untuk sembang baharu secara automatik"
+          }
+        }
+      }
+    },
+    "记住上次使用的工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last Used Workspace"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回使ったワークスペースを記憶"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son Kullanılan Çalışma Alanı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "记住上次使用的工作区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "記住上次使用的工作區"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhớ không gian làm việc gần nhất"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최근 사용한 워크스페이스 기억"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Último Workspace Usado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последняя рабочая область"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Último espacio usado"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuletzt genutzter Arbeitsbereich"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernier espace utilisé"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingat Workspace Terakhir"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "จำเวิร์กสเปซที่ใช้ล่าสุด"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultimo spazio di lavoro usato"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ostatnio używany obszar roboczy"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تذكّر آخر مساحة عمل مستخدمة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остання робоча область"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סביבת העבודה האחרונה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingat Ruang Kerja Terakhir"
+          }
+        }
+      }
+    },
+    "记住上次工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last Used Workspace"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回のワークスペース"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son Çalışma Alanı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "记住上次工作区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "記住上次工作區"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhớ không gian gần nhất"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최근 워크스페이스"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Último workspace"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последняя область"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Último espacio"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzter Arbeitsbereich"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernier espace"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace terakhir"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เวิร์กสเปซล่าสุด"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultimo spazio"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ostatni obszar"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آخر مساحة عمل"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остання область"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סביבה אחרונה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ruang kerja terakhir"
+          }
+        }
+      }
+    },
+    "跳过工作区，直接发起无项目关联的自由对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip workspaces and start a standalone chat directly"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースをスキップしてプロジェクトなしのチャットを開始"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma alanlarını atlayıp doğrudan bağımsız sohbet başlatın"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过工作区，直接发起无项目关联的自由对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳過工作區，直接發起無專案關聯的自由對話"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ qua không gian làm việc và bắt đầu trò chuyện độc lập"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크스페이스를 건너뛰고 프로젝트 없는 자유 대화를 바로 시작합니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pule os workspaces e inicie um chat livre sem projeto vinculado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропустить рабочие области и сразу начать свободный чат"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omite los espacios de trabajo e inicia un chat libre directamente"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arbeitsbereiche überspringen und direkt einen freien Chat starten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignorer les espaces de travail et lancer directement un chat libre"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lewati workspace dan langsung mulai chat bebas tanpa proyek"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ข้ามเวิร์กสเปซและเริ่มแชทอิสระโดยไม่ผูกโปรเจกต์ทันที"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salta gli spazi di lavoro e avvia subito una chat libera"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomiń obszary robocze i od razu rozpocznij samodzielny czat"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تخطَّ مساحات العمل وابدأ محادثة حرة مباشرة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропустити робочі області та одразу почати вільний чат"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דלג על סביבות עבודה ופתח ישירות צ'אט עצמאי ללא פרויקט"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langkau ruang kerja dan terus mulakan sembang bebas tanpa projek"
+          }
+        }
+      }
+    },
+    "轻点任意工作区即锁定为默认目标；之后在首页轻点悬浮「+」会直接进入该工作区新开会话。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap any workspace to pin it as the default target; tapping the floating '+' on Home will start a new chat there directly."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任意のワークスペースをタップしてデフォルト先に固定します。以降ホームのフローティング「+」をタップすると直接そのワークスペースで新規作成します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varsayılan hedef olarak sabitlemek için bir çalışma alanına dokunun; ana ekrandaki yüzen '+' düğmesine dokunduğunuzda doğrudan orada yeni sohbet açılır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点任意工作区即锁定为默认目标；之后在首页轻点悬浮「+」会直接进入该工作区新开会话。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點任意工作區即鎖定為預設目標；之後在首頁輕點懸浮「+」會直接進入該工作區新開會話。"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm vào bất kỳ không gian làm việc nào để ghim làm mặc định; sau đó chạm nút nổi '+' ở trang chủ sẽ tạo hội thoại ngay trong đó."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "원하는 워크스페이스를 탭해 기본 대상으로 고정하면 홈의 플로팅 '+'를 탭할 때 바로 해당 워크스페이스에서 새 대화를 시작합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em qualquer workspace para fixá-lo como padrão; depois, tocar no '+' flutuante na tela inicial abrirá um novo chat direto nele."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите на любую рабочую область, чтобы закрепить её по умолчанию — затем касание плавающей «+» сразу откроет в ней новый чат."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca cualquier espacio para fijarlo como destino predeterminado; al tocar el '+' flotante en el inicio abrirás un chat nuevo ahí directamente."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippe auf einen Arbeitsbereich, um ihn als Standard festzulegen; ein Tipp auf das schwebende '+' startet dort direkt einen neuen Chat."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez un espace pour le définir par défaut ; un appui sur le « + » flottant ouvrira directement un nouveau chat dedans."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketuk workspace mana pun untuk menjadikannya target default; setelah itu mengetuk '+' melayang di Beranda akan langsung membuka chat baru di sana."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แตะเวิร์กสเปซใดก็ได้เพื่อตั้งเป็นเป้าหมายเริ่มต้น จากนั้นแตะปุ่มลอย '+' ที่หน้าหลักเพื่อเปิดแชทใหม่ในเวิร์กสเปซนั้นทันที"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca uno spazio di lavoro per fissarlo come predefinito; toccando il '+' flottante nella Home aprirai subito una nuova chat lì."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stuknij dowolny obszar roboczy, aby ustawić go jako domyślny; stuknięcie pływającego '+' na ekranie głównym od razu otworzy w nim nowy czat."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقر على أي مساحة عمل لتثبيتها كهدف افتراضي؛ وبعدها سيفتح النقر على '+' العائم محادثة جديدة فيها مباشرة."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Торкніться будь-якої робочої області, щоб закріпити її типовою — далі дотик до плаваючої «+» одразу відкриватиме там новий чат."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקש על סביבת עבודה כלשהי כדי לנעוץ אותה כיעד ברירת המחדל; הקשה על ה-'+' הצף במסך הבית תפתח בה ישירות צ'אט חדש."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik mana-mana ruang kerja untuk tetapkannya sebagai sasaran lalai; mengetik '+' terapung di Utama akan terus membuka sembang baharu di situ."
+          }
+        }
+      }
+    },
+    "轻点在默认工作区新建会话，按住不动滑选其他工作区，直接拖动可调整悬浮位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to start a new chat in the default workspace, hold and slide to pick another workspace, or drag to reposition"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップでデフォルトのワークスペースに新規作成、長押しスライドで別のワークスペースを選択、ドラッグで位置調整"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varsayılan çalışma alanında yeni sohbet için dokunun, başka çalışma alanı için basılı tutup kaydırın veya konumlandırmak için sürükleyin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点在默认工作区新建会话，按住不动滑选其他工作区，直接拖动可调整悬浮位置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點在預設工作區新建會話，按住不動滑選其他工作區，直接拖曳可調整懸浮位置"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để tạo hội thoại ở không gian mặc định, nhấn giữ và trượt để chọn không gian khác, hoặc kéo để đổi vị trí"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "탭하여 기본 워크스페이스에서 새 대화 시작, 길게 눌러 슬라이드해 다른 워크스페이스 선택, 드래그하여 위치 이동"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque para iniciar no workspace padrão, segure e deslize para escolher outro workspace ou arraste para reposicionar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Коснитесь для нового чата в области по умолчанию, удерживайте и сдвиньте для выбора другой области или перетащите кнопку"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca para abrir un chat en el espacio predeterminado, mantén pulsado y desliza para elegir otro o arrastra para moverlo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippen für neuen Chat im Standard-Arbeitsbereich, gedrückt halten und ziehen für andere Bereiche oder zum Verschieben ziehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez pour un nouveau chat dans l'espace par défaut, maintenez et glissez pour un autre espace, ou faites glisser pour déplacer"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketuk untuk chat baru di workspace default, tahan dan geser untuk memilih workspace lain, atau seret untuk memindahkan posisi"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แตะเพื่อเปิดแชทใหม่ในเวิร์กสเปซเริ่มต้น กดค้างลากเพื่อเลือกเวิร์กสเปซอื่น หรือลากเพื่อย้ายตำแหน่ง"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca per una nuova chat nello spazio predefinito, tieni premuto e scorri per un altro spazio o trascina per spostarlo"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stuknij, aby zacząć w domyślnym obszarze, przytrzymaj i przesuń, aby wybrać inny, lub przeciągnij, aby zmienić położenie"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقر لبدء محادثة في مساحة العمل الافتراضية، اضغط مطولاً واسحب لاختيار مساحة أخرى، أو اسحب لتغيير الموقع"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Торкніться для нового чату в типовій області, утримуйте й посуньте для вибору іншої або перетягніть кнопку"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקש לפתיחת צ'אט בסביבת ברירת המחדל, לחץ והחלק לבחירת סביבה אחרת, או גרור לשינוי מיקום"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik untuk sembang baharu dalam ruang kerja lalai, tekan lama dan leret untuk pilih ruang kerja lain, atau seret untuk ubah kedudukan"
+          }
+        }
+      }
+    },
+    "轻点时直接打开完整工作区选择页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to open the full workspace picker sheet directly"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップ時にすべてのワークスペース選択画面を直接開く"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dokunduğunuzda tam çalışma alanı seçici ekranını doğrudan açar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点时直接打开完整工作区选择页"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點時直接開啟完整工作區選擇頁"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để mở thẳng trang chọn toàn bộ không gian làm việc"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "탭하면 전체 워크스페이스 선택 시트를 바로 엽니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre diretamente a tela completa de seleção de workspaces ao tocar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При касании сразу открывает полный список рабочих областей"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al tocar, abre directamente el selector completo de espacios"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet beim Tippen direkt die vollständige Arbeitsbereich-Auswahl"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre directement la feuille complète de sélection d'espaces au toucher"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketuk untuk langsung membuka halaman pemilih workspace lengkap"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แตะเพื่อเปิดหน้าเลือกเวิร์กสเปซทั้งหมดโดยตรง"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al tocco apre direttamente il selettore completo degli spazi di lavoro"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stuknięcie od razu otwiera pełną listę wyboru obszarów roboczych"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقر لفتح صفحة اختيار جميع مساحات العمل مباشرة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дотик одразу відкриває повний вибір робочих областей"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקשה פותחת ישירות את מסך בחירת כל סביבות העבודה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik untuk terus membuka halaman pemilih ruang kerja penuh"
+          }
+        }
+      }
+    },
+    "默认新建目标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Target"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デフォルトの新規作成先"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varsayılan Hedef"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认新建目标"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設新建目標"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mục tiêu mặc định"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기본 새 대화 대상"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destino Padrão"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цель по умолчанию"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destino predeterminado"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standardziel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cible par défaut"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target Default"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เป้าหมายเริ่มต้น"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destinazione predefinita"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domyślny cel"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الهدف الافتراضي"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Типова ціль"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יעד ברירת מחדל"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sasaran Lalai"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

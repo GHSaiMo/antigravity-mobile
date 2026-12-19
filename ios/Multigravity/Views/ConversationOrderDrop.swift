@@ -535,6 +535,15 @@ struct LeftEdgeWorkspaceDrawerGestureInstaller: UIViewRepresentable {
             guard canOpenDrawer(), let hostView = attachedHostView else {
                 return false
             }
+            // Do not hijack touches targeting the floating quick-new-chat button when docked on the leading edge.
+            var hitView = touch.view
+            while let current = hitView {
+                if current is ChipLongPressSlideGestureOverlay.ChipGestureHostView {
+                    return false
+                }
+                if current === hostView { break }
+                hitView = current.superview
+            }
             let loc = touch.location(in: hostView)
             let isRTL = hostView.effectiveUserInterfaceLayoutDirection == .rightToLeft
             let leadingX = isRTL ? (hostView.bounds.width - loc.x) : loc.x

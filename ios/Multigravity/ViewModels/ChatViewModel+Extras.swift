@@ -117,6 +117,7 @@ extension ChatViewModel {
         self.workspaceName = isPure ? "Chat" : project.name
         self.workspaceUri = isPure ? nil : (project.uri.isEmpty ? nil : project.uri)
         self.currentTitle = isPure ? String(localized: "新对话") : project.displayName
+        self.settings.recordLastUsedQuickNewWorkspace(project)
         self.gitBranch = nil
         self.uncommittedFileCount = 0
         self.hasUncommittedFiles = false

@@ -464,7 +464,15 @@ public struct ConversationListView: View {
                     rootGeometryCoalescer.enqueueGeometry(newGeometry) { pendingGeo, pendingOrigin in
                         if let pendingGeo, layoutGeometry != pendingGeo {
                             layoutGeometry = pendingGeo
-                            quickNewChatPickerState.containerSize = CGSize(width: pendingGeo.width, height: pendingGeo.height)
+                            quickNewChatPickerState.containerSize = CGSize(
+                                width: pendingGeo.width,
+                                height: pendingGeo.height + pendingGeo.topSafeArea + pendingGeo.bottomSafeArea
+                            )
+                            quickNewChatPickerState.topSafeArea = pendingGeo.topSafeArea
+                            quickNewChatPickerState.bottomSafeArea = pendingGeo.bottomSafeArea
+                            if quickNewChatPickerState.isPresented {
+                                quickNewChatPickerState.dismiss()
+                            }
                         }
                         if let pendingOrigin,
                            !hasMeasuredHomeOverlayOrigin || abs(homeOverlayGlobalOrigin.y - pendingOrigin.y) > 0.5 || abs(homeOverlayGlobalOrigin.x - pendingOrigin.x) > 0.5 {
@@ -725,34 +733,49 @@ public struct ConversationListView: View {
                 )
             )
             .overlay {
-                if settings.isPaired
-                    && settings.showFloatingQuickNewChatButton
-                    && (usesSplitLayout || navigationPath.isEmpty)
-                    && !isCompactSearchPresented
-                    && !isSplitSearchFocused
-                    && !workspaceDrawer.isPresented
-                    && !gatewayPickerState.isPresented {
-                    FloatingQuickNewChatButton(
-                        pickerState: quickNewChatPickerState,
-                        usesSplitLayout: usesSplitLayout,
-                        verticalRatio: $settings.floatingQuickNewChatVerticalRatio,
-                        onLeadingEdge: $settings.floatingQuickNewChatOnLeadingEdge,
-                        accessibilityTargetName: settings.quickNewChatTargetSummary(from: availableQuickNewChatProjects()),
-                        buildOptions: {
-                            if layoutGeometry.width > 0 && layoutGeometry.height > 0 {
-                                quickNewChatPickerState.containerSize = CGSize(
-                                    width: layoutGeometry.width,
-                                    height: layoutGeometry.height
-                                )
-                            }
-                            return buildQuickNewChatPickerOptions()
-                        },
-                        onTap: handleFloatingQuickNewChatTapped,
-                        onSelectOption: handleQuickNewChatPickerSelect
-                    )
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
-                }
+                floatingQuickNewChatOverlay
             }
+    }
+
+    private var showsFloatingQuickNewChatButton: Bool {
+        settings.isPaired
+            && !isPairingInProgress
+            && settings.showFloatingQuickNewChatButton
+            && (usesSplitLayout || navigationPath.isEmpty)
+            && (!viewModel.isLoading || !viewModel.conversations.isEmpty)
+            && !isCompactSearchPresented
+            && !isSplitSearchFocused
+            && !workspaceDrawer.isPresented
+            && !gatewayPickerState.isPresented
+            && conversationDragState.activeSubject == nil
+            && !showWorkspaceFilterTip
+    }
+
+    @ViewBuilder
+    private var floatingQuickNewChatOverlay: some View {
+        if showsFloatingQuickNewChatButton {
+            FloatingQuickNewChatButton(
+                pickerState: quickNewChatPickerState,
+                usesSplitLayout: usesSplitLayout,
+                verticalRatio: $settings.floatingQuickNewChatVerticalRatio,
+                onLeadingEdge: $settings.floatingQuickNewChatOnLeadingEdge,
+                accessibilityTargetName: settings.quickNewChatTargetSummary(from: ProjectCacheManager.shared.loadProjects()),
+                buildOptions: {
+                    if layoutGeometry.width > 0 && layoutGeometry.height > 0 {
+                        quickNewChatPickerState.containerSize = CGSize(
+                            width: layoutGeometry.width,
+                            height: layoutGeometry.height + layoutGeometry.topSafeArea + layoutGeometry.bottomSafeArea
+                        )
+                        quickNewChatPickerState.topSafeArea = layoutGeometry.topSafeArea
+                        quickNewChatPickerState.bottomSafeArea = layoutGeometry.bottomSafeArea
+                    }
+                    return buildQuickNewChatPickerOptions()
+                },
+                onTap: handleFloatingQuickNewChatTapped,
+                onSelectOption: handleQuickNewChatPickerSelect
+            )
+            .transition(.scale(scale: 0.85).combined(with: .opacity))
+        }
     }
     
     /// Wide screens (iPad / unfolded iPhone Duo landscape): the conversation list column is the

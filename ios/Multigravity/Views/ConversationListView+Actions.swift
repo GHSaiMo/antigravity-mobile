@@ -520,7 +520,7 @@ extension ConversationListView {
         var seenKeys = Set<String>()
 
         func appendIfUnique(_ project: ProjectItem) {
-            guard !project.isPureChat && !project.isCloud else { return }
+            guard !project.isPureChat && !project.isCloud && !project.archived else { return }
             let uriKey = project.uri.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let idKey = (project.rawId ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let nameKey = project.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -683,6 +683,10 @@ extension ConversationListView {
             openQuickNewConversation(for: activeProject, replaceStack: true)
             return
         }
+        if item.isCloud {
+            openQuickNewConversation(for: .cloudChat(), replaceStack: true)
+            return
+        }
         if item.isPureChat {
             openQuickNewConversation(for: .pureChat, replaceStack: true)
             return
@@ -727,7 +731,7 @@ extension ConversationListView {
             return
         }
 
-        handleFloatingQuickNewChatTapped()
+        showNewConversation = true
     }
 
     func handleDirectPureChatLongPress() {
@@ -747,10 +751,12 @@ extension ConversationListView {
             openConversation(session.toConversationItem())
         case .workspace(let wsName):
             let cachedProjects = ProjectCacheManager.shared.loadProjects()
-            if let matched = cachedProjects.first(where: { !$0.isPureChat && ($0.name == wsName || $0.displayName == wsName) }) {
+            if let matched = cachedProjects.first(where: { !$0.isPureChat && !$0.archived && ($0.name == wsName || $0.displayName == wsName) }) {
+                settings.recordLastUsedQuickNewWorkspace(matched)
                 let session = CacheManager.shared.createLocalDraftSession(project: matched)
                 openConversation(session.toConversationItem())
             } else if let draftProj = viewModel.workspaceFilteredConversations.compactMap(\.draftProject).first(where: { !$0.isPureChat }) {
+                settings.recordLastUsedQuickNewWorkspace(draftProj)
                 let session = CacheManager.shared.createLocalDraftSession(project: draftProj)
                 openConversation(session.toConversationItem())
             } else if let sample = viewModel.workspaceFilteredConversations.first(where: { !$0.isPureChat && (($0.projectID?.isEmpty == false && $0.projectID != "outside-of-project") || ($0.workspaceURI?.isEmpty == false)) }) {
@@ -766,6 +772,7 @@ extension ConversationListView {
                     isWorkspace: hasSampleURI,
                     isVirtual: !hasSampleURI && hasSamplePID
                 )
+                settings.recordLastUsedQuickNewWorkspace(synthProject)
                 let session = CacheManager.shared.createLocalDraftSession(project: synthProject)
                 openConversation(session.toConversationItem())
             } else {

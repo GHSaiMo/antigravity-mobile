@@ -1752,7 +1752,10 @@ final class QuickNewChatSlidePickerState {
     var isPresented: Bool = false
     var isInteractiveTapMode: Bool = false
     var anchorRect: CGRect = .zero
+    var columnRect: CGRect = .zero
     var containerSize: CGSize = .zero
+    var topSafeArea: CGFloat = 0
+    var bottomSafeArea: CGFloat = 0
     var options: [QuickNewChatPickerOption] = []
     var hoveredIndex: Int? = nil
     var hasEnteredMenu: Bool = false
@@ -1793,36 +1796,56 @@ final class QuickNewChatSlidePickerState {
         hasEnteredMenu = false
     }
 
+    private var effectiveHorizontalBounds: (minX: CGFloat, maxX: CGFloat, width: CGFloat) {
+        if columnRect.width > 120 {
+            return (columnRect.minX, columnRect.maxX, columnRect.width)
+        }
+        let width = containerSize.width > 0 ? containerSize.width : 390
+        return (0, width, width)
+    }
+
+    private var effectiveVerticalBounds: (topLimit: CGFloat, bottomLimit: CGFloat) {
+        let topLimit = max(Layout.topSafeMargin, topSafeArea + 12)
+        let fullHeight = max(containerSize.height, columnRect.maxY)
+        let bottomLimit = fullHeight > 0
+            ? max(topLimit + 120, fullHeight - max(Layout.bottomSafeMargin, bottomSafeArea + 16))
+            : 800
+        return (topLimit, bottomLimit)
+    }
+
     var cardSize: CGSize {
         let count = max(options.count, 1)
         let height = CGFloat(count) * Layout.rowHeight
             + CGFloat(max(0, count - 1)) * Layout.rowSpacing
             + Layout.cardPadding * 2
-        let maxRoom = containerSize.width > 0
-            ? max(190, containerSize.width - Layout.horizontalMargin * 2)
+        let colWidth = effectiveHorizontalBounds.width
+        let maxRoom = colWidth > 0
+            ? max(190, colWidth - Layout.horizontalMargin * 2)
             : Layout.cardMaxWidth
         let upperWidth = min(Layout.cardMaxWidth, maxRoom)
-        let preferredWidth = containerSize.width > 0 ? containerSize.width * 0.68 : Layout.cardMinWidth
+        let preferredWidth = colWidth > 0 ? colWidth * 0.68 : Layout.cardMinWidth
         let width = min(upperWidth, max(min(Layout.cardMinWidth, upperWidth), preferredWidth))
         return CGSize(width: width, height: height)
     }
 
     var isAnchoredOnLeft: Bool {
-        containerSize.width > 0 && anchorRect.midX < containerSize.width / 2
+        let h = effectiveHorizontalBounds
+        return h.width > 0 && anchorRect.midX < (h.minX + h.width / 2)
     }
 
     var cardRect: CGRect {
         let size = cardSize
         let onLeft = isAnchoredOnLeft
-        let maxLeftX = max(Layout.horizontalMargin, containerSize.width - size.width - Layout.horizontalMargin)
+        let h = effectiveHorizontalBounds
+        let v = effectiveVerticalBounds
+        let minAllowedX = h.minX + Layout.horizontalMargin
+        let maxLeftX = max(minAllowedX, h.maxX - size.width - Layout.horizontalMargin)
         let alignedX = onLeft ? anchorRect.minX : (anchorRect.maxX - size.width)
-        let clampedAlignedX = containerSize.width > 0
-            ? min(max(Layout.horizontalMargin, alignedX), maxLeftX)
-            : max(Layout.horizontalMargin, alignedX)
+        let clampedAlignedX = min(max(minAllowedX, alignedX), maxLeftX)
 
         // 优先展开在按钮正上方（按住上滑直觉最强）
         let aboveMinY = anchorRect.minY - Layout.gapBetweenButtonAndMenu - size.height
-        if aboveMinY >= Layout.topSafeMargin {
+        if aboveMinY >= v.topLimit {
             return CGRect(x: clampedAlignedX, y: aboveMinY, width: size.width, height: size.height)
         }
 
@@ -1830,25 +1853,23 @@ final class QuickNewChatSlidePickerState {
         let sideX = onLeft
             ? (anchorRect.maxX + Layout.gapBetweenButtonAndMenu)
             : (anchorRect.minX - Layout.gapBetweenButtonAndMenu - size.width)
-        let canPlaceBeside = containerSize.width <= 0 || (onLeft
-            ? (sideX + size.width <= containerSize.width - Layout.horizontalMargin)
-            : (sideX >= Layout.horizontalMargin))
+        let canPlaceBeside = onLeft
+            ? (sideX + size.width <= h.maxX - Layout.horizontalMargin)
+            : (sideX >= minAllowedX)
 
         if canPlaceBeside {
             let rawCenterY = anchorRect.midY - size.height / 2
-            let maxMinY = containerSize.height > 0
-                ? max(Layout.topSafeMargin, containerSize.height - Layout.bottomSafeMargin - size.height)
-                : rawCenterY
-            let minY = min(max(Layout.topSafeMargin, rawCenterY), maxMinY)
+            let maxMinY = max(v.topLimit, v.bottomLimit - size.height)
+            let minY = min(max(v.topLimit, rawCenterY), maxMinY)
             return CGRect(x: sideX, y: minY, width: size.width, height: size.height)
         }
 
         // 兜底：若下方放得下则展开在按钮下方，否则 clamp 到顶部安全区
         let belowMinY = anchorRect.maxY + Layout.gapBetweenButtonAndMenu
-        if containerSize.height > 0 && belowMinY + size.height <= containerSize.height - Layout.bottomSafeMargin {
+        if belowMinY + size.height <= v.bottomLimit {
             return CGRect(x: clampedAlignedX, y: belowMinY, width: size.width, height: size.height)
         }
-        let minY = max(Layout.topSafeMargin, aboveMinY)
+        let minY = max(v.topLimit, aboveMinY)
         return CGRect(x: clampedAlignedX, y: minY, width: size.width, height: size.height)
     }
 
@@ -1917,6 +1938,7 @@ struct QuickNewChatSlidePickerOverlay: View {
 
                 let rect = state.cardRect
                 menuCard(size: rect.size)
+                    .allowsHitTesting(state.isInteractiveTapMode)
                     .environment(\.layoutDirection, layoutDirection)
                     .position(x: rect.midX, y: rect.midY)
                     .transition(
@@ -1931,6 +1953,8 @@ struct QuickNewChatSlidePickerOverlay: View {
                         )
                     )
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .ignoresSafeArea()
             .environment(\.layoutDirection, .leftToRight)
             .zIndex(520)
         }
@@ -2067,9 +2091,9 @@ struct FloatingQuickNewChatButton: View {
 
     private var bottomSafeAvoidance: CGFloat {
         if #available(iOS 26.0, *) {
-            return 84
+            return 96
         }
-        return usesSplitLayout ? 84 : 28
+        return usesSplitLayout ? 96 : 68
     }
 
     private func clampedCenter(in size: CGSize, baseX: CGFloat, baseY: CGFloat, delta: CGSize) -> CGPoint {
@@ -2097,6 +2121,23 @@ struct FloatingQuickNewChatButton: View {
             buttonCore(containerSize: size, restingPoint: restingPoint)
                 .position(x: livePoint.x, y: livePoint.y)
         }
+        .onGeometryChange(for: CGRect.self) { proxy in
+            let r = proxy.frame(in: .named("homeListRoot"))
+            return CGRect(
+                x: r.origin.x.rounded(),
+                y: r.origin.y.rounded(),
+                width: r.size.width.rounded(),
+                height: r.size.height.rounded()
+            )
+        } action: { newColumnRect in
+            guard pickerState.columnRect != newColumnRect else { return }
+            DispatchQueue.main.async {
+                if pickerState.columnRect != newColumnRect {
+                    pickerState.columnRect = newColumnRect
+                }
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     @ViewBuilder
@@ -2218,7 +2259,11 @@ struct FloatingQuickNewChatButton: View {
                 }
             )
         }
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(String(localized: "快捷新建会话（默认：\(accessibilityTargetName)）"))
         .accessibilityHint(String(localized: "轻点在默认工作区新建会话，按住不动滑选其他工作区，直接拖动可调整悬浮位置"))
+        .accessibilityAction {
+            onTap()
+        }
     }
 }

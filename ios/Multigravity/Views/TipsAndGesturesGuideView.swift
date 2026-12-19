@@ -68,7 +68,7 @@ public struct TipsAndGesturesGuideView: View {
                         dark: Color(red: 0.42, green: 0.44, blue: 0.72)
                     ),
                     title: String(localized: "单手悬浮快捷新建"),
-                    description: String(localized: "轻点首页悬浮「+」直接进入默认工作区新建会话；原地按住不动可滑选常用工作区、纯对话或智能新建；直接拖动可自由调整高度与左右吸边位置并自动记住。")
+                    description: String(localized: "可在「设置 → 首页界面」开启首页悬浮「+」：轻点直达默认工作区新建会话；原地按住不动可滑选常用工作区、纯对话或全部工作区；直接拖动可自由调整高度与左右吸边位置并自动记住。")
                 )
                 TipRow(
                     icon: "folder.fill",

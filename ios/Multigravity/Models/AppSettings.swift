@@ -195,10 +195,15 @@ public final class AppSettings {
     private let floatingQuickNewChatVerticalRatioKey = "antigravity.floating_quick_new_chat_vertical_ratio"
     private let floatingQuickNewChatOnLeadingEdgeKey = "antigravity.floating_quick_new_chat_on_leading_edge"
     private let quickNewChatTargetModeKey = "antigravity.quick_new_chat_target_mode"
+    private let quickNewChatWorkspaceURIByScopeKey = "antigravity.quick_new_chat_workspace_uri_by_scope"
+    private let quickNewChatWorkspaceNameByScopeKey = "antigravity.quick_new_chat_workspace_name_by_scope"
+    private let lastUsedQuickNewWorkspaceURIByScopeKey = "antigravity.last_used_quick_new_workspace_uri_by_scope"
+    private let lastUsedQuickNewWorkspaceNameByScopeKey = "antigravity.last_used_quick_new_workspace_name_by_scope"
     private let quickNewChatWorkspaceURIKey = "antigravity.quick_new_chat_workspace_uri"
     private let quickNewChatWorkspaceNameKey = "antigravity.quick_new_chat_workspace_name"
     private let lastUsedQuickNewWorkspaceURIKey = "antigravity.last_used_quick_new_workspace_uri"
     private let lastUsedQuickNewWorkspaceNameKey = "antigravity.last_used_quick_new_workspace_name"
+    private var isHydratingQuickNewChatScope: Bool = false
 
     /// Guard flag set during atomic gateway profile switches so intermediate property assignments
     /// do not recursively write back or trigger redundant route-change broadcasts.
@@ -310,31 +315,80 @@ public final class AppSettings {
         }
     }
 
+    private var activeQuickNewChatScopeKey: String {
+        if isDemoMode {
+            return "__demo__"
+        }
+        if let profileId = GatewayRuntimeState.shared.activeProfileId, !profileId.isEmpty {
+            return "profile:\(profileId)"
+        }
+        return "default"
+    }
+
+    private func saveQuickNewChatScopedValue(_ value: String, mapKey: String) {
+        guard !isHydratingQuickNewChatScope else { return }
+        let scope = activeQuickNewChatScopeKey
+        var map = (UserDefaults.standard.dictionary(forKey: mapKey) as? [String: String]) ?? [:]
+        if value.isEmpty {
+            map.removeValue(forKey: scope)
+        } else {
+            map[scope] = value
+        }
+        UserDefaults.standard.set(map, forKey: mapKey)
+    }
+
+    private func loadQuickNewChatScopedValue(mapKey: String, legacyKey: String, scope: String) -> String {
+        let defaults = UserDefaults.standard
+        if let map = defaults.dictionary(forKey: mapKey) as? [String: String],
+           let scoped = map[scope] {
+            return scoped
+        }
+        if scope == "__demo__" {
+            return ""
+        }
+        return defaults.string(forKey: legacyKey) ?? ""
+    }
+
+    public func hydrateQuickNewChatWorkspaceForActiveScope() {
+        isHydratingQuickNewChatScope = true
+        defer { isHydratingQuickNewChatScope = false }
+        let scope = activeQuickNewChatScopeKey
+        let nextURI = loadQuickNewChatScopedValue(mapKey: quickNewChatWorkspaceURIByScopeKey, legacyKey: quickNewChatWorkspaceURIKey, scope: scope)
+        let nextName = loadQuickNewChatScopedValue(mapKey: quickNewChatWorkspaceNameByScopeKey, legacyKey: quickNewChatWorkspaceNameKey, scope: scope)
+        let nextLastURI = loadQuickNewChatScopedValue(mapKey: lastUsedQuickNewWorkspaceURIByScopeKey, legacyKey: lastUsedQuickNewWorkspaceURIKey, scope: scope)
+        let nextLastName = loadQuickNewChatScopedValue(mapKey: lastUsedQuickNewWorkspaceNameByScopeKey, legacyKey: lastUsedQuickNewWorkspaceNameKey, scope: scope)
+        if quickNewChatWorkspaceURI != nextURI { quickNewChatWorkspaceURI = nextURI }
+        if quickNewChatWorkspaceName != nextName { quickNewChatWorkspaceName = nextName }
+        if lastUsedQuickNewWorkspaceURI != nextLastURI { lastUsedQuickNewWorkspaceURI = nextLastURI }
+        if lastUsedQuickNewWorkspaceName != nextLastName { lastUsedQuickNewWorkspaceName = nextLastName }
+    }
+
     public var quickNewChatWorkspaceURI: String {
         didSet {
-            UserDefaults.standard.set(quickNewChatWorkspaceURI, forKey: quickNewChatWorkspaceURIKey)
+            saveQuickNewChatScopedValue(quickNewChatWorkspaceURI, mapKey: quickNewChatWorkspaceURIByScopeKey)
         }
     }
 
     public var quickNewChatWorkspaceName: String {
         didSet {
-            UserDefaults.standard.set(quickNewChatWorkspaceName, forKey: quickNewChatWorkspaceNameKey)
+            saveQuickNewChatScopedValue(quickNewChatWorkspaceName, mapKey: quickNewChatWorkspaceNameByScopeKey)
         }
     }
 
     public var lastUsedQuickNewWorkspaceURI: String {
         didSet {
-            UserDefaults.standard.set(lastUsedQuickNewWorkspaceURI, forKey: lastUsedQuickNewWorkspaceURIKey)
+            saveQuickNewChatScopedValue(lastUsedQuickNewWorkspaceURI, mapKey: lastUsedQuickNewWorkspaceURIByScopeKey)
         }
     }
 
     public var lastUsedQuickNewWorkspaceName: String {
         didSet {
-            UserDefaults.standard.set(lastUsedQuickNewWorkspaceName, forKey: lastUsedQuickNewWorkspaceNameKey)
+            saveQuickNewChatScopedValue(lastUsedQuickNewWorkspaceName, mapKey: lastUsedQuickNewWorkspaceNameByScopeKey)
         }
     }
 
     public func selectQuickNewChatDefaultWorkspace(_ project: ProjectItem) {
+        guard !project.isPureChat && !project.isCloud && !project.archived else { return }
         let key = !project.uri.isEmpty ? project.uri : (project.rawId ?? "")
         quickNewChatWorkspaceURI = key
         quickNewChatWorkspaceName = project.name
@@ -342,7 +396,7 @@ public final class AppSettings {
     }
 
     public func recordLastUsedQuickNewWorkspace(_ project: ProjectItem) {
-        guard !project.isPureChat && !project.isCloud else { return }
+        guard !project.isPureChat && !project.isCloud && !project.archived else { return }
         let key = !project.uri.isEmpty ? project.uri : (project.rawId ?? "")
         if !key.isEmpty {
             lastUsedQuickNewWorkspaceURI = key
@@ -359,25 +413,35 @@ public final class AppSettings {
     ) -> ProjectItem? {
         let cleanKey = uriOrId.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let workspaceOnly = projects.filter { !$0.isPureChat && !$0.isCloud }
+        let workspaceOnly = projects.filter { !$0.isPureChat && !$0.isCloud && !$0.archived }
         if !cleanKey.isEmpty {
             if let exact = workspaceOnly.first(where: { $0.uri == cleanKey || $0.rawId == cleanKey || $0.id == cleanKey }) {
                 return exact
             }
         }
         if !cleanName.isEmpty {
-            if let byName = workspaceOnly.first(where: {
+            let nameMatches = workspaceOnly.filter {
                 $0.name.caseInsensitiveCompare(cleanName) == .orderedSame
                     || $0.displayName.caseInsensitiveCompare(cleanName) == .orderedSame
-            }) {
-                return byName
+            }
+            if nameMatches.count == 1, let uniqueMatch = nameMatches.first {
+                return uniqueMatch
             }
         }
         return nil
     }
 
+    public func selectedQuickNewChatWorkspace(from projects: [ProjectItem]) -> ProjectItem? {
+        guard quickNewChatTargetMode == .workspace else { return nil }
+        return matchWorkspaceProject(
+            uriOrId: quickNewChatWorkspaceURI,
+            name: quickNewChatWorkspaceName,
+            in: projects
+        )
+    }
+
     public func resolveQuickNewChatProject(from projects: [ProjectItem]) -> ProjectItem? {
-        let workspaceOnly = projects.filter { !$0.isPureChat && !$0.isCloud }
+        let workspaceOnly = projects.filter { !$0.isPureChat && !$0.isCloud && !$0.archived }
         switch quickNewChatTargetMode {
         case .picker:
             return nil
@@ -399,20 +463,6 @@ public final class AppSettings {
                 if let matched = matchWorkspaceProject(uriOrId: savedKey, name: savedName, in: workspaceOnly) {
                     return matched
                 }
-                if !savedKey.isEmpty {
-                    let isURI = savedKey.contains("://")
-                    let fallbackName = !savedName.isEmpty
-                        ? savedName
-                        : (URL(string: savedKey)?.lastPathComponent ?? savedKey)
-                    return ProjectItem(
-                        rawId: isURI ? nil : savedKey,
-                        name: fallbackName,
-                        uri: isURI ? savedKey : "",
-                        path: isURI ? (URL(string: savedKey)?.path(percentEncoded: false) ?? "") : "",
-                        isWorkspace: isURI,
-                        isVirtual: !isURI
-                    )
-                }
             }
             if let last = matchWorkspaceProject(
                 uriOrId: lastUsedQuickNewWorkspaceURI,
@@ -426,22 +476,24 @@ public final class AppSettings {
     }
 
     public func quickNewChatTargetSummary(from projects: [ProjectItem]) -> String {
+        let workspaceOnly = projects.filter { !$0.isPureChat && !$0.isCloud && !$0.archived }
         switch quickNewChatTargetMode {
         case .workspace:
-            if let resolved = resolveQuickNewChatProject(from: projects), !resolved.isPureChat {
-                return resolved.displayName
-            }
+            let savedKey = quickNewChatWorkspaceURI.trimmingCharacters(in: .whitespacesAndNewlines)
             let savedName = quickNewChatWorkspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
-            return savedName.isEmpty ? String(localized: "未指定工作区") : savedName
+            if let matched = matchWorkspaceProject(uriOrId: savedKey, name: savedName, in: workspaceOnly) {
+                return matched.displayName
+            }
+            return String(localized: "未指定工作区")
         case .lastUsed:
-            if let resolved = resolveQuickNewChatProject(from: projects), !resolved.isPureChat {
+            if let resolved = resolveQuickNewChatProject(from: workspaceOnly), !resolved.isPureChat {
                 return "\(String(localized: "上次")) · \(resolved.displayName)"
             }
             return String(localized: "记住上次工作区")
         case .pureChat:
             return String(localized: "纯对话")
         case .picker:
-            return String(localized: "每次弹出选区")
+            return String(localized: "每次弹出工作区列表")
         }
     }
 
@@ -1886,6 +1938,7 @@ public final class AppSettings {
         self.tabletDesktopWorkbenchEnabled = false
         self.isDemoMode = true
         self.isPaired = true
+        hydrateQuickNewChatWorkspaceForActiveScope()
         syncWidgetConfiguration()
     }
     
@@ -2082,6 +2135,7 @@ public final class AppSettings {
         let token = KeychainHelper.shared.read(key: .deviceToken, profileId: profile.id)
         let nextPaired = (token != nil && !token!.isEmpty)
         if self.isPaired != nextPaired { self.isPaired = nextPaired }
+        hydrateQuickNewChatWorkspaceForActiveScope()
     }
 
     /// Releases transient in-memory rendering, image, syntax, KaTeX, and retained chat session caches
@@ -2171,6 +2225,7 @@ public final class AppSettings {
         self.tabletDesktopWorkbenchEnabled = false
         self.isDemoMode = false
         self.isPaired = false
+        hydrateQuickNewChatWorkspaceForActiveScope()
         self.rawServerURL = ""
         self.primaryCloudURL = nil
         self.lanServerURL = nil
@@ -2458,9 +2513,7 @@ public final class AppSettings {
         self.confirmBeforeStop = UserDefaults.standard.bool(forKey: confirmBeforeStopKey)
         let savedVoice = (UserDefaults.standard.string(forKey: voiceNameKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         self.voiceName = savedVoice.isEmpty ? Self.defaultVoiceName : savedVoice
-        self.showFloatingQuickNewChatButton = defaults.object(forKey: showFloatingQuickNewChatButtonKey) == nil
-            ? true
-            : defaults.bool(forKey: showFloatingQuickNewChatButtonKey)
+        self.showFloatingQuickNewChatButton = defaults.bool(forKey: showFloatingQuickNewChatButtonKey)
         if defaults.object(forKey: floatingQuickNewChatVerticalRatioKey) != nil {
             let savedRatio = defaults.double(forKey: floatingQuickNewChatVerticalRatioKey)
             self.floatingQuickNewChatVerticalRatio = min(max(savedRatio, 0.12), 0.88)
@@ -2474,10 +2527,19 @@ public final class AppSettings {
         } else {
             self.quickNewChatTargetMode = .lastUsed
         }
-        self.quickNewChatWorkspaceURI = defaults.string(forKey: quickNewChatWorkspaceURIKey) ?? ""
-        self.quickNewChatWorkspaceName = defaults.string(forKey: quickNewChatWorkspaceNameKey) ?? ""
-        self.lastUsedQuickNewWorkspaceURI = defaults.string(forKey: lastUsedQuickNewWorkspaceURIKey) ?? ""
-        self.lastUsedQuickNewWorkspaceName = defaults.string(forKey: lastUsedQuickNewWorkspaceNameKey) ?? ""
+        let initialQuickScope: String = {
+            if savedDemoMode { return "__demo__" }
+            if let pid = GatewayRuntimeState.shared.activeProfileId, !pid.isEmpty { return "profile:\(pid)" }
+            return "default"
+        }()
+        let initUriMap = (defaults.dictionary(forKey: quickNewChatWorkspaceURIByScopeKey) as? [String: String]) ?? [:]
+        let initNameMap = (defaults.dictionary(forKey: quickNewChatWorkspaceNameByScopeKey) as? [String: String]) ?? [:]
+        let initLastUriMap = (defaults.dictionary(forKey: lastUsedQuickNewWorkspaceURIByScopeKey) as? [String: String]) ?? [:]
+        let initLastNameMap = (defaults.dictionary(forKey: lastUsedQuickNewWorkspaceNameByScopeKey) as? [String: String]) ?? [:]
+        self.quickNewChatWorkspaceURI = initUriMap[initialQuickScope] ?? (savedDemoMode ? "" : (defaults.string(forKey: quickNewChatWorkspaceURIKey) ?? ""))
+        self.quickNewChatWorkspaceName = initNameMap[initialQuickScope] ?? (savedDemoMode ? "" : (defaults.string(forKey: quickNewChatWorkspaceNameKey) ?? ""))
+        self.lastUsedQuickNewWorkspaceURI = initLastUriMap[initialQuickScope] ?? (savedDemoMode ? "" : (defaults.string(forKey: lastUsedQuickNewWorkspaceURIKey) ?? ""))
+        self.lastUsedQuickNewWorkspaceName = initLastNameMap[initialQuickScope] ?? (savedDemoMode ? "" : (defaults.string(forKey: lastUsedQuickNewWorkspaceNameKey) ?? ""))
         let savedGroupedBool = defaults.bool(forKey: groupConversationsByWorkspaceKey)
         let savedLastActiveGroupBy: ConversationGroupBy
         if let raw = defaults.string(forKey: lastActiveConversationGroupByKey),

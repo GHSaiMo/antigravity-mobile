@@ -429,7 +429,8 @@ extension ConversationListView {
             dismissAllModals()
             let wsName = (notif.object as? String) ?? ""
             let cachedProjects = ProjectCacheManager.shared.loadProjects()
-            let project = cachedProjects.first(where: { !$0.isPureChat && ($0.name == wsName || $0.displayName == wsName) }) ?? ProjectItem.pureChat
+            let project = cachedProjects.first(where: { !$0.isPureChat && !$0.archived && ($0.name == wsName || $0.displayName == wsName) }) ?? ProjectItem.pureChat
+            settings.recordLastUsedQuickNewWorkspace(project)
             let session = CacheManager.shared.createLocalDraftSession(project: project)
             navigationPath = [session.toConversationItem()]
         }
@@ -513,6 +514,9 @@ extension ConversationListView {
         }
         .onChange(of: usesSplitLayout) { _, isSplit in
             NavigationPopWorkaround.cancelActiveTransition()
+            if quickNewChatPickerState.isPresented {
+                quickNewChatPickerState.dismiss()
+            }
             splitSearchFocusTask?.cancel()
             splitSearchFocusTask = nil
             pendingSplitSearchFocus = false
@@ -521,6 +525,26 @@ extension ConversationListView {
                 isCompactSearchPresented = false
             } else {
                 isSplitSearchFocused = false
+            }
+        }
+        .onChange(of: settings.showFloatingQuickNewChatButton) { _, isEnabled in
+            if !isEnabled && quickNewChatPickerState.isPresented {
+                quickNewChatPickerState.dismiss()
+            }
+        }
+        .onChange(of: isCompactSearchPresented) { _, presented in
+            if presented && quickNewChatPickerState.isPresented {
+                quickNewChatPickerState.dismiss()
+            }
+        }
+        .onChange(of: isSplitSearchFocused) { _, focused in
+            if focused && quickNewChatPickerState.isPresented {
+                quickNewChatPickerState.dismiss()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active && quickNewChatPickerState.isPresented {
+                quickNewChatPickerState.dismiss()
             }
         }
         .onChange(of: settings.showHomeStatusFilterBar) { _, newValue in

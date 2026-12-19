@@ -905,7 +905,7 @@ struct HomeListSettingsView: View {
 
             Section(
                 header: Text("快捷新建会话"),
-                footer: Text("默认悬浮在首页右侧偏下拇指区：轻点直达默认目标，原地按住滑选其他工作区，直接拖动可自由调整高度与左右吸边并自动记住。")
+                footer: Text("开启后将在首页右侧偏下拇指区显示悬浮「+」按钮：轻点直达默认目标，原地按住滑选其他工作区，直接拖动可自由调整高度与左右吸边并自动记住。")
             ) {
                 settingsDisplayToggle(
                     title: "悬浮快捷新建按钮",
@@ -913,19 +913,21 @@ struct HomeListSettingsView: View {
                     isOn: $settings.showFloatingQuickNewChatButton
                 )
 
-                NavigationLink {
-                    QuickNewChatTargetSettingsView()
-                } label: {
-                    HStack(spacing: 8) {
-                        Text("默认新建目标")
-                            .lineLimit(1)
-                            .layoutPriority(1)
-                        Spacer(minLength: 8)
-                        Text(settings.quickNewChatTargetSummary(from: ProjectCacheManager.shared.loadProjects()))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                if settings.showFloatingQuickNewChatButton {
+                    NavigationLink {
+                        QuickNewChatTargetSettingsView()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("默认新建目标")
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Text(settings.quickNewChatTargetSummary(from: ProjectCacheManager.shared.loadProjects()))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
                     }
                 }
             }
@@ -941,12 +943,11 @@ struct QuickNewChatTargetSettingsView: View {
     @State private var isLoading: Bool = false
 
     private var workspaceProjects: [ProjectItem] {
-        projects.filter { !$0.isPureChat && !$0.isCloud }
+        projects.filter { !$0.isPureChat && !$0.isCloud && !$0.archived }
     }
 
     private var resolvedWorkspaceID: String? {
-        guard settings.quickNewChatTargetMode == .workspace else { return nil }
-        return settings.resolveQuickNewChatProject(from: projects)?.id
+        settings.selectedQuickNewChatWorkspace(from: projects)?.id
     }
 
     var body: some View {
@@ -990,7 +991,7 @@ struct QuickNewChatTargetSettingsView: View {
                 footer: Text("轻点任意工作区即锁定为默认目标；之后在首页轻点悬浮「+」会直接进入该工作区新开会话。")
             ) {
                 if workspaceProjects.isEmpty {
-                    Text(isLoading ? "正在拉取工作区列表..." : "暂未获取到工作区，可先返回首页刷新后再试")
+                    Text(isLoading ? String(localized: "正在拉取工作区列表...") : String(localized: "暂未获取到工作区，可先返回首页刷新后再试"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else {

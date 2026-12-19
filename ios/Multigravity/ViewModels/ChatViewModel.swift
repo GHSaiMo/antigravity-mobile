@@ -88,7 +88,7 @@ public final class ChatViewModel {
     /// 草稿转正式会话后保留其落地时的真实工作区身份，避免导航闭包里残留的旧草稿 item 导致「在此工作区新开会话」跳回旧项目。
     public var materializedProject: ProjectItem? = nil
     public var activeWorkspaceProject: ProjectItem? {
-        draftProject ?? materializedProject
+        isDraftConversation ? (draftProject ?? materializedProject) : (materializedProject ?? draftProject)
     }
     public var draftSession: LocalDraftSession?
     public var originDraftId: String? = nil
@@ -651,9 +651,18 @@ public final class ChatViewModel {
                 self.draftProject = updatedSession.project
                 let isPure = updatedSession.project.isPureChat
                 self.workspaceName = isPure ? "Chat" : updatedSession.project.name
+                self.workspaceUri = isPure ? nil : (updatedSession.project.uri.isEmpty ? nil : updatedSession.project.uri)
                 self.currentTitle = isPure ? String(localized: "新对话") : updatedSession.project.displayName
-            } else if !workspaceName.isEmpty && workspaceName != "Chat" {
-                self.workspaceName = workspaceName
+            } else {
+                let trimmedUri = workspaceUri.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmedUri.isEmpty {
+                    self.workspaceUri = trimmedUri
+                } else if workspaceName == "Chat" {
+                    self.workspaceUri = nil
+                }
+                if !workspaceName.isEmpty && workspaceName != "Chat" {
+                    self.workspaceName = workspaceName
+                }
             }
         }
     }
@@ -1469,6 +1478,7 @@ public final class ChatViewModel {
             if let session = resolvedCacheManager.getLocalDraftSession(id: cascadeId) {
                 self.draftSession = session
                 self.draftProject = session.project
+                self.workspaceUri = session.project.isPureChat ? nil : (session.project.uri.isEmpty ? nil : session.project.uri)
             }
             self.cascadeId = ""
             self.isNewConversation = true
@@ -1575,6 +1585,7 @@ public final class ChatViewModel {
         self.initialTitle = title
         self.currentTitle = title
         self.workspaceName = isPure ? "Chat" : draftProject.name
+        self.workspaceUri = isPure ? nil : (draftProject.uri.isEmpty ? nil : draftProject.uri)
         self.isNewConversation = true
         self.draftProject = draftProject
         self.originDraftId = "draft_project_\(draftProject.id)"
@@ -1609,6 +1620,7 @@ public final class ChatViewModel {
         self.initialTitle = title
         self.currentTitle = title
         self.workspaceName = isPure ? "Chat" : draftSession.project.name
+        self.workspaceUri = isPure ? nil : (draftSession.project.uri.isEmpty ? nil : draftSession.project.uri)
         self.isNewConversation = true
         self.draftSession = draftSession
         self.draftProject = draftSession.project

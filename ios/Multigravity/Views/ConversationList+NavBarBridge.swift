@@ -1097,12 +1097,14 @@ extension UINavigationBar {
 nonisolated struct AdaptiveLayoutGeometry: Equatable, Sendable {
     var width: CGFloat = 0
     var height: CGFloat = 0
+    var topSafeArea: CGFloat = 0
     var bottomSafeArea: CGFloat = 0
     var verticalDivision: CGRect? = nil
 
     static func measure(from proxy: GeometryProxy) -> AdaptiveLayoutGeometry {
         let w = proxy.size.width.rounded()
         let h = proxy.size.height.rounded()
+        let topSafe = proxy.safeAreaInsets.top.rounded()
         let bottomSafe = proxy.safeAreaInsets.bottom.rounded()
         let divisionRect: CGRect?
         #if compiler(>=6.4.1)
@@ -1126,7 +1128,7 @@ nonisolated struct AdaptiveLayoutGeometry: Equatable, Sendable {
         #else
         divisionRect = nil
         #endif
-        return AdaptiveLayoutGeometry(width: w, height: h, bottomSafeArea: bottomSafe, verticalDivision: divisionRect)
+        return AdaptiveLayoutGeometry(width: w, height: h, topSafeArea: topSafe, bottomSafeArea: bottomSafe, verticalDivision: divisionRect)
     }
 }
 
