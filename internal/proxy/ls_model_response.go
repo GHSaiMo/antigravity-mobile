@@ -988,8 +988,8 @@ func (p *Proxy) IsTranslationAvailable() bool {
 }
 
 // isTranslationOnlyModelID reports whether modelID belongs to a dedicated machine-translation
-// model family (e.g. Tencent HY-MT, OPUS-MT, NLLB, M2M100, TranslateGemma) that cannot follow
-// general instruction prompts like next-prompt prediction.
+// model family (e.g. Tencent HY-MT, Qwen-MT, OPUS-MT, NLLB, M2M100, TranslateGemma) that cannot
+// follow general instruction prompts like next-prompt prediction.
 func isTranslationOnlyModelID(modelID string) bool {
 	m := strings.ToLower(strings.TrimSpace(modelID))
 	if m == "" {
@@ -1000,8 +1000,12 @@ func isTranslationOnlyModelID(modelID string) bool {
 	}
 	return strings.HasPrefix(m, "hy-mt") ||
 		strings.HasPrefix(m, "hunyuan-mt") ||
+		strings.HasPrefix(m, "qwen-mt") ||
+		strings.HasPrefix(m, "qwen3-mt") ||
 		strings.HasPrefix(m, "opus-mt") ||
 		strings.HasPrefix(m, "nllb-") ||
+		strings.HasPrefix(m, "nllb:") ||
+		m == "nllb" ||
 		strings.HasPrefix(m, "m2m100") ||
 		strings.HasPrefix(m, "translategemma")
 }

@@ -58,7 +58,7 @@ var (
 	reNextPromptURL       = regexp.MustCompile(`https?://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+`)
 	reNextPromptASCIIPath = regexp.MustCompile(`(?:~|\.\.?|/)?[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.@+-]+)+|[A-Za-z]:\\[A-Za-z0-9_.@\\+-]+|[A-Za-z0-9_.+-]+(?:\\[A-Za-z0-9_.@+-]+)+`)
 	reNextPromptCodeToken = regexp.MustCompile(`\b(?:[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+|[A-Za-z]*[a-z][A-Z][A-Za-z0-9]*|[A-Za-z0-9_-]+\.(?:go|swift|kt|kts|java|js|mjs|cjs|ts|tsx|jsx|py|rb|rs|json|yaml|yml|md|xcstrings|plist|pbxproj|sh|ps1|css|html|xml|sql|db|log|txt|env|toml|lock|gz|png|jpg|jpeg|mp4))\b`)
-	reNextPromptLeak      = regexp.MustCompile(`(?i)(?:^(?:confirmed recent user goals|earlier trimmed turns|task checklist state|already completed \[x\]|in progress \[/\]|remaining pending \[ \]|last user request|last assistant reply tail|strict selection priority|strict abstention rules|hard constraints)\s*:?|\[(?:REAL_USER|ASSISTANT|TOOL_SUMMARY|VERIFICATION_EVIDENCE|BACKGROUND_NOTIFICATION)\])`)
+	reNextPromptLeak      = regexp.MustCompile(`(?i)(?:^(?:confirmed recent user goals|earlier trimmed turns|task checklist state|already completed \[x\]|in progress \[/\]|remaining pending \[ \]|last user request|last assistant reply tail|strict selection priority|strict abstention rules|hard constraints)(?:\s*:|\s*$)|\[(?:REAL_USER|ASSISTANT|TOOL_SUMMARY|VERIFICATION_EVIDENCE|BACKGROUND_NOTIFICATION)\])`)
 )
 
 func (e *nextPromptEngine) clearAll() []string {
@@ -690,6 +690,14 @@ func collectNextPromptVerificationEvidence(window []CascadeMessageItem) string {
 	return truncateRunesTail(strings.Join(parts, "\n"), 360)
 }
 
+func isASCIILetterRune(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+}
+
+func isLatin1SuppLetterRune(r rune) bool {
+	return r >= 0x00C0 && r <= 0x00FF && unicode.IsLetter(r)
+}
+
 // detectGarbledNextPromptSuggestion catches corrupted decoding / token-collapse outputs
 // (e.g. U+FFFD replacement runes, control/PUA chars, rare-plane mojibake, repeated-token loops,
 // CJK+Latin-1 mojibake, or leaked internal prompt headers) before they can reach iOS/Web chips.
@@ -705,12 +713,10 @@ func detectGarbledNextPromptSuggestion(s string) (bool, string) {
 	}
 
 	var hanCount, latin1SuppCount, rarePlaneCount int
+	var suspiciousLatin1 bool
 	runes := []rune(s)
-	for _, r := range runes {
-		if r == '\uFFFD' {
-			return true, "replacement_char"
-		}
-		if unicode.IsControl(r) || unicode.Is(unicode.Co, r) {
+	for i, r := range runes {
+		if r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Co, r)) {
 			return true, "control_or_pua"
 		}
 		if r >= 0x20000 && r <= 0x3FFFF {
@@ -721,11 +727,20 @@ func detectGarbledNextPromptSuggestion(s string) (bool, string) {
 		}
 		if unicode.Is(unicode.Han, r) {
 			hanCount++
-		} else if r >= 0x00C0 && r <= 0x00FF {
+		} else if isLatin1SuppLetterRune(r) {
 			latin1SuppCount++
+			if !suspiciousLatin1 {
+				prevASCII := i > 0 && isASCIILetterRune(runes[i-1])
+				nextASCII := i+1 < len(runes) && isASCIILetterRune(runes[i+1])
+				adjHanOrLatin1 := (i > 0 && (unicode.Is(unicode.Han, runes[i-1]) || isLatin1SuppLetterRune(runes[i-1]))) ||
+					(i+1 < len(runes) && (unicode.Is(unicode.Han, runes[i+1]) || isLatin1SuppLetterRune(runes[i+1])))
+				if adjHanOrLatin1 || (!prevASCII && !nextASCII) {
+					suspiciousLatin1 = true
+				}
+			}
 		}
 	}
-	if hanCount > 0 && latin1SuppCount >= 2 {
+	if hanCount > 0 && (latin1SuppCount >= 3 || (latin1SuppCount >= 2 && suspiciousLatin1)) {
 		return true, "mojibake_latin1"
 	}
 
@@ -738,6 +753,10 @@ func detectGarbledNextPromptSuggestion(s string) (bool, string) {
 // hasCollapsedTokenRepetition reports whether any short non-trivial token (2..10 runes)
 // repeats contiguously >=4 times (e.g. "_Wà__Wà__Wà__Wà_" or "BT@BT@BT@BT@").
 func hasCollapsedTokenRepetition(runes []rune) bool {
+	const maxCollapsedScanRunes = 512
+	if len(runes) > maxCollapsedScanRunes {
+		runes = runes[:maxCollapsedScanRunes]
+	}
 	n := len(runes)
 	if n < 8 {
 		return false
@@ -807,6 +826,9 @@ func sanitizeNextPromptSuggestion(raw string, checklist nextPromptChecklist) str
 }
 
 func sanitizeNextPromptSuggestionWithReason(raw string, checklist nextPromptChecklist) (string, string) {
+	if !utf8.ValidString(raw) {
+		return "", "replacement_char"
+	}
 	if hasUnexpectedControlRune(raw) {
 		return "", "control_or_pua"
 	}
@@ -817,6 +839,7 @@ func sanitizeNextPromptSuggestionWithReason(raw string, checklist nextPromptChec
 	if idx := strings.IndexByte(s, '\n'); idx >= 0 {
 		s = strings.TrimSpace(s[:idx])
 	}
+	s = strings.ReplaceAll(s, "\t", " ")
 	s = reNextPromptBullet.ReplaceAllString(s, "")
 	s = strings.Trim(s, "\"'`「」『』«»“”")
 	s = strings.TrimSpace(s)
@@ -918,7 +941,7 @@ func (p *Proxy) callUpstreamSuggestedUserInput(ctx context.Context, cascadeID st
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return "", err
 	}
-	if hasUnexpectedControlRune(out.SuggestedUserInput) {
+	if !utf8.ValidString(out.SuggestedUserInput) || hasUnexpectedControlRune(out.SuggestedUserInput) {
 		return "", nil
 	}
 	text := strings.TrimSpace(redactSensitiveForAI(out.SuggestedUserInput))
@@ -927,6 +950,10 @@ func (p *Proxy) callUpstreamSuggestedUserInput(ctx context.Context, cascadeID st
 	}
 	if idx := strings.IndexByte(text, '\n'); idx >= 0 {
 		text = strings.TrimSpace(text[:idx])
+	}
+	text = strings.TrimSpace(strings.ReplaceAll(text, "\t", " "))
+	if text == "" {
+		return "", nil
 	}
 	if garbled, _ := detectGarbledNextPromptSuggestion(text); garbled {
 		return "", nil
@@ -955,11 +982,15 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 	canNative := p.canUseUpstreamSuggestedUserInput()
 	canPredict := p.IsNextPromptAvailable()
 	if !canNative && !canPredict {
-		if allowSchedule && p.isNextPromptEngineTranslationOnly() && p.nextPrompt.shouldLogSkip(cascadeID, computeNextPromptTurnKey(details), "translation_only_model") {
-			slog.Info("[NextPrompt] skipped",
-				"cascade_id", shortCascadeID(cascadeID),
-				"reason", "translation_only_model",
-			)
+		if allowSchedule && p.isNextPromptEngineTranslationOnly() {
+			if skip, _ := shouldSkipNextPromptState(details); !skip && !isNextPromptSessionStale(rawResp) {
+				if p.nextPrompt.shouldLogSkip(cascadeID, computeNextPromptTurnKey(details), "translation_only_model") {
+					slog.Info("[NextPrompt] skipped",
+						"cascade_id", shortCascadeID(cascadeID),
+						"reason", "translation_only_model",
+					)
+				}
+			}
 		}
 		return nil, ""
 	}
@@ -1054,6 +1085,12 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 				return
 			}
 			if !canPredict {
+				if p.isNextPromptEngineTranslationOnly() && p.nextPrompt.shouldLogSkip(cascadeID, turnKey, "translation_only_model") {
+					slog.Info("[NextPrompt] skipped",
+						"cascade_id", shortCascadeID(cascadeID),
+						"reason", "translation_only_model",
+					)
+				}
 				p.nextPrompt.put(cascadeID, nextPromptCacheEntry{
 					TurnKey:   turnKey,
 					Abstained: true,
