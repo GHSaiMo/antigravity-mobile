@@ -95,6 +95,7 @@ internal fun ChatViewModel.addAttachmentsFromUris(context: Context, uris: List<U
 internal fun ChatViewModel.addFilesFromUris(context: Context, uris: List<Uri>) {
     val cid = _uiState.value.cascadeId
     if (cid.isBlank() || uris.isEmpty()) return
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     val appContext = context.applicationContext
     viewModelScope.launch(Dispatchers.IO) {
         val dir = prefs?.draftFilesDir(cid) ?: File(appContext.cacheDir, "draft_files").apply { mkdirs() }
@@ -203,6 +204,11 @@ internal fun ChatViewModel.addFilesFromUris(context: Context, uris: List<Uri>) {
             accepted.add(AttachmentFile(name = name, size = copied, localPath = target.absolutePath))
         }
 
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
+            accepted.forEach { f -> runCatching { File(f.localPath).delete() } }
+            oversizedVideos.forEach { v -> v.localPath?.let { p -> runCatching { File(p).delete() } } }
+            return@launch
+        }
         if (accepted.isNotEmpty()) {
             // Hydrate any previously persisted draft files before appending so shared deliveries
             // occurring before `initSession` never overwrite existing draft attachments.
@@ -217,10 +223,19 @@ internal fun ChatViewModel.addFilesFromUris(context: Context, uris: List<Uri>) {
             accepted.forEach { startUpload(cid, it.id) }
         }
         if (oversizedVideos.isNotEmpty()) {
-            _uiState.update { it.copy(pendingOversizedVideos = it.pendingOversizedVideos + oversizedVideos) }
+            if (_uiState.value.cascadeId == cid) {
+                _uiState.update { state ->
+                    if (state.cascadeId == cid) state.copy(pendingOversizedVideos = state.pendingOversizedVideos + oversizedVideos) else state
+                }
+            } else {
+                oversizedVideos.forEach { v -> v.localPath?.let { p -> runCatching { File(p).delete() } } }
+            }
         }
-        if (rejected.isNotEmpty()) {
-            _uiState.update { it.copy(attachmentNotice = rejected.distinct().joinToString("\n")) }
+        if (rejected.isNotEmpty() && _uiState.value.cascadeId == cid) {
+            val notice = rejected.distinct().joinToString("\n")
+            _uiState.update { state ->
+                if (state.cascadeId == cid) state.copy(attachmentNotice = notice) else state
+            }
         }
     }
 }
@@ -300,6 +315,7 @@ internal fun ChatViewModel.confirmCompressOversizedVideos(context: Context) {
         touchLocalDraftSessionForFiles(cid)
         draftSyncManager?.onLocalFilesPendingUpload(cid)
 
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
         fileUploadJobs[targetFileId]?.cancel()
         fileUploadJobs[targetFileId] = viewModelScope.launch(Dispatchers.IO) {
             val selfJob = coroutineContext[Job]
@@ -312,6 +328,7 @@ internal fun ChatViewModel.confirmCompressOversizedVideos(context: Context) {
                     outputFile = outFile,
                     maxAllowedBytes = item.maxBytes
                 ) { p ->
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@compressToFit
                     val pct = (p * 100f).toInt()
                     if (pct != lastPct) {
                         lastPct = pct
@@ -323,6 +340,10 @@ internal fun ChatViewModel.confirmCompressOversizedVideos(context: Context) {
                     }
                 }
                 coroutineContext.ensureActive()
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
+                    runCatching { compressed.delete() }
+                    return@launch
+                }
                 if (!oldLocalPath.isNullOrBlank() && oldLocalPath != compressed.absolutePath) {
                     runCatching { File(oldLocalPath).delete() }
                 }
@@ -344,6 +365,7 @@ internal fun ChatViewModel.confirmCompressOversizedVideos(context: Context) {
                 throw ce
             } catch (t: Throwable) {
                 runCatching { outFile.delete() }
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                 if (existingId == null) {
                     if (!oldLocalPath.isNullOrBlank()) {
                         runCatching { File(oldLocalPath).delete() }
@@ -356,15 +378,16 @@ internal fun ChatViewModel.confirmCompressOversizedVideos(context: Context) {
                         }
                     }
                 }
-                _uiState.update {
-                    it.copy(attachmentNotice = t.message ?: "视频压缩失败：%s".loc(item.name))
+                val errMsg = t.message ?: "视频压缩失败：%s".loc(item.name)
+                _uiState.update { state ->
+                    if (state.cascadeId == cid) state.copy(attachmentNotice = errMsg) else state
                 }
             } finally {
                 if (selfJob != null) {
                     fileUploadJobs.remove(targetFileId, selfJob)
                 }
             }
-            if (shouldStartUpload) {
+            if (shouldStartUpload && com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
                 startUpload(cid, targetFileId)
             }
         }
@@ -452,15 +475,18 @@ internal fun ChatViewModel.startUpload(cid: String, fileId: String) {
         return
     }
 
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     fileUploadJobs[fileId]?.cancel()
     fileUploadJobs[fileId] = viewModelScope.launch(Dispatchers.IO) {
         val selfJob = coroutineContext[Job]
         try {
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
             updateDraftFiles(cid, persist = true) {
                 it.mapById(fileId) { f -> f.copy(state = UploadState.UPLOADING, progress = 0f, error = null) }
             }
             var lastPercent = -1
             val result = apiClient.uploadAttachment(localFile, file.name) { p ->
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@uploadAttachment
                 val percent = (p * 100).toInt()
                 if (percent != lastPercent) {
                     lastPercent = percent
@@ -468,6 +494,7 @@ internal fun ChatViewModel.startUpload(cid: String, fileId: String) {
                 }
             }
             coroutineContext.ensureActive()
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
             result.onSuccess { up ->
                 cacheManager?.storeMediaFile(
                     source = localFile,
@@ -497,6 +524,7 @@ internal fun ChatViewModel.startUpload(cid: String, fileId: String) {
                 touchLocalDraftSessionForFiles(cid)
                 draftSyncManager?.onLocalAttachmentChanged(cid)
             }.onFailure { e ->
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onFailure
                 updateDraftFiles(cid, persist = true) {
                     it.mapById(fileId) { f ->
                         f.copy(state = UploadState.FAILED, error = e.message ?: "上传失败".loc)

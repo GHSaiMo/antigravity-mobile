@@ -116,10 +116,21 @@ internal fun ChatViewModel.requestUndo(message: GatewayMessageItem) {
         undoErrorMessage = null
     )
 
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+    val startGen = sessionGeneration
+
     undoPreviewJob = viewModelScope.launch {
+        fun isStillOwner(expectedCid: String? = null): Boolean {
+            if (!isActive) return false
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return false
+            if (sessionGeneration != startGen) return false
+            if (expectedCid != null && _uiState.value.cascadeId != expectedCid) return false
+            return true
+        }
         val activeCid = waitForReadyCascadeId()
-        if (!isActive) return@launch
+        if (!isStillOwner()) return@launch
         if (activeCid == null) {
+            if (_uiState.value.cascadeId != rawCid) return@launch
             _uiState.value = _uiState.value.copy(
                 isLoadingRevertPreview = false,
                 revertPreview = RevertPreviewResponse(
@@ -132,6 +143,7 @@ internal fun ChatViewModel.requestUndo(message: GatewayMessageItem) {
             )
             return@launch
         }
+        if (!isStillOwner(activeCid)) return@launch
 
         val (resolvedStep, matchedMsg) = resolveUndoStepIndex(
             message = message,
@@ -139,7 +151,7 @@ internal fun ChatViewModel.requestUndo(message: GatewayMessageItem) {
             cascadeId = activeCid,
             allowReload = true
         )
-        if (!isActive) return@launch
+        if (!isStillOwner(activeCid)) return@launch
 
         if (resolvedStep == null) {
             _uiState.value = _uiState.value.copy(
@@ -159,13 +171,15 @@ internal fun ChatViewModel.requestUndo(message: GatewayMessageItem) {
         _uiState.value = _uiState.value.copy(activeUndoMessage = updatedTarget)
 
         val res = apiClient.getRevertPreview(cascadeId = activeCid, stepIndex = resolvedStep)
-        if (!isActive) return@launch
+        if (!isStillOwner(activeCid)) return@launch
         res.onSuccess { preview ->
+            if (!isStillOwner(activeCid)) return@onSuccess
             _uiState.value = _uiState.value.copy(
                 revertPreview = preview,
                 isLoadingRevertPreview = false
             )
         }.onFailure {
+            if (!isStillOwner(activeCid)) return@onFailure
             _uiState.value = _uiState.value.copy(
                 isLoadingRevertPreview = false,
                 revertPreview = RevertPreviewResponse(
@@ -189,6 +203,9 @@ internal fun ChatViewModel.confirmUndo(
 
     val trimmedEdited = editedResendText?.trim().orEmpty()
     val shouldResend = trimmedEdited.isNotEmpty()
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+    val startGen = sessionGeneration
+    val initialCid = _uiState.value.cascadeId
 
     undoPreviewJob?.cancel()
     undoPreviewJob = null
@@ -201,8 +218,17 @@ internal fun ChatViewModel.confirmUndo(
     )
 
     viewModelScope.launch {
+        fun isStillOwner(expectedCid: String? = null): Boolean {
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return false
+            if (sessionGeneration != startGen) return false
+            if (expectedCid != null && _uiState.value.cascadeId != expectedCid) return false
+            return true
+        }
+
         val activeCid = waitForReadyCascadeId()
+        if (!isStillOwner()) return@launch
         if (activeCid == null) {
+            if (_uiState.value.cascadeId != initialCid) return@launch
             if (!_uiState.value.isRunning && !_uiState.value.isAwaitingResponse) {
                 if (!shouldResend) {
                     _inputText.value = message.effectiveText
@@ -242,6 +268,7 @@ internal fun ChatViewModel.confirmUndo(
             }
             return@launch
         }
+        if (!isStillOwner(activeCid)) return@launch
 
         var (stepIndex, _) = resolveUndoStepIndex(
             message = message,
@@ -249,14 +276,17 @@ internal fun ChatViewModel.confirmUndo(
             cascadeId = activeCid,
             allowReload = true
         )
+        if (!isStillOwner(activeCid)) return@launch
         if (stepIndex == null && (_uiState.value.isRunning || isOptimisticMessageId(message.id))) {
             delay(400L)
+            if (!isStillOwner(activeCid)) return@launch
             stepIndex = resolveUndoStepIndex(
                 message = message,
                 prior = prior,
                 cascadeId = activeCid,
                 allowReload = true
             ).first
+            if (!isStillOwner(activeCid)) return@launch
         }
 
         if (stepIndex == null) {
@@ -275,6 +305,16 @@ internal fun ChatViewModel.confirmUndo(
             conversationOnly = conversationOnly
         )
         res.onSuccess {
+            if (!isStillOwner(activeCid)) {
+                // User already switched chats or gateways while revert was in flight: never mutate the
+                // newly active conversation's composer, messages, or send edited text into the wrong chat.
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        cacheManager?.deleteSession(activeCid)
+                    }
+                }
+                return@onSuccess
+            }
             lastLocalSendAtMs = 0L
             preSendMaxStepIndex = -1
             knownServerMessageIds = emptySet()
@@ -367,6 +407,7 @@ internal fun ChatViewModel.confirmUndo(
                 refreshMessages()
             }
         }.onFailure { err ->
+            if (!isStillOwner(activeCid)) return@onFailure
             _uiState.value = _uiState.value.copy(
                 isReverting = false,
                 undoErrorMessage = "撤回失败: %s".loc(err.message.orEmpty())

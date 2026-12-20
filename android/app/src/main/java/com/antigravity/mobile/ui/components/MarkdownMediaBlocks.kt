@@ -40,6 +40,8 @@ import coil.request.ImageRequest
 import com.antigravity.mobile.ui.theme.AppColors
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.os.Build
+import java.io.File
 import java.net.URLDecoder
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CircleShape
@@ -51,8 +53,32 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.FileIconResolver
+import com.antigravity.mobile.ui.util.ImageDecodeSafety
+import com.antigravity.mobile.ui.util.InAppBrowserUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val VIDEO_POSTER_MAX_DIM_PX = 960
+private const val VIDEO_POSTER_RETRIEVE_TIMEOUT_MS = 8_000L
+
+internal fun isAllowedLocalVideoPreviewPath(
+    candidate: File,
+    appCacheDir: File?,
+    appFilesDir: File?
+): Boolean {
+    val canonical = runCatching { candidate.canonicalFile }.getOrNull() ?: return false
+    if (!canonical.isFile || !canonical.canRead()) return false
+    val allowedRoots = listOfNotNull(appCacheDir, appFilesDir).mapNotNull { root ->
+        runCatching { root.canonicalFile }.getOrNull()
+    }
+    val candPath = canonical.path
+    return allowedRoots.any { root ->
+        val rootPath = root.path.trimEnd(File.separatorChar) + File.separatorChar
+        candPath.startsWith(rootPath)
+    }
+}
 
 /**
  * Video Preview Card for Markdown content (1:1 aligned with iOS MarkdownVideoPreviewCard).
@@ -78,45 +104,92 @@ internal fun MarkdownVideoPreviewCard(
         }
     }
 
-    var posterBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var durationMs by remember { mutableStateOf<Long?>(null) }
-    var isLoadingPoster by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var posterBitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
+    var durationMs by remember(url) { mutableStateOf<Long?>(null) }
+    var isLoadingPoster by remember(url) { mutableStateOf(false) }
 
     LaunchedEffect(url) {
         isLoadingPoster = true
-        withContext(Dispatchers.IO) {
-            var retriever: MediaMetadataRetriever? = null
-            try {
-                retriever = MediaMetadataRetriever()
-                when {
-                    url.startsWith("http://") || url.startsWith("https://") -> {
-                        retriever.setDataSource(url, HashMap<String, String>())
+        val appCacheDir = context.applicationContext.cacheDir
+        val appFilesDir = context.applicationContext.filesDir
+        val retrieved = try {
+            withTimeoutOrNull(VIDEO_POSTER_RETRIEVE_TIMEOUT_MS) {
+                withContext(Dispatchers.IO) {
+                    var retriever: MediaMetadataRetriever? = null
+                    try {
+                        retriever = MediaMetadataRetriever()
+                        val dataSourceSet = when {
+                            InAppBrowserUtils.isSafeBrowserUrl(url) -> {
+                                retriever.setDataSource(url, HashMap<String, String>())
+                                true
+                            }
+                            url.startsWith("file://") -> {
+                                val f = File(url.removePrefix("file://").substringBefore('?'))
+                                if (isAllowedLocalVideoPreviewPath(f, appCacheDir, appFilesDir)) {
+                                    retriever.setDataSource(f.absolutePath)
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            url.startsWith("/") -> {
+                                val f = File(url.substringBefore('?'))
+                                if (isAllowedLocalVideoPreviewPath(f, appCacheDir, appFilesDir)) {
+                                    retriever.setDataSource(f.absolutePath)
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            else -> false
+                        }
+                        if (!dataSourceSet) return@withContext null
+                        val rawFrame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                            retriever.getScaledFrameAtTime(
+                                1_000_000L,
+                                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                                VIDEO_POSTER_MAX_DIM_PX,
+                                VIDEO_POSTER_MAX_DIM_PX
+                            ) ?: retriever.getScaledFrameAtTime(
+                                -1L,
+                                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                                VIDEO_POSTER_MAX_DIM_PX,
+                                VIDEO_POSTER_MAX_DIM_PX
+                            )
+                        } else {
+                            retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                ?: retriever.frameAtTime
+                        }
+                        val safeFrame = rawFrame?.let { bmp ->
+                            val bounded = ImageDecodeSafety.ensureSafeDisplayBitmap(
+                                bitmap = bmp,
+                                maxDimension = VIDEO_POSTER_MAX_DIM_PX
+                            )
+                            if (bounded !== bmp && !bmp.isRecycled) {
+                                runCatching { bmp.recycle() }
+                            }
+                            bounded
+                        }
+                        val dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                        safeFrame to dur
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        null
+                    } finally {
+                        try {
+                            retriever?.release()
+                        } catch (_: Exception) {}
                     }
-                    url.startsWith("file://") -> {
-                        retriever.setDataSource(url.removePrefix("file://"))
-                    }
-                    url.startsWith("/") -> {
-                        retriever.setDataSource(url)
-                    }
-                }
-                val frame = retriever.getFrameAtTime(1000000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                    ?: retriever.frameAtTime
-                val durStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                val dur = durStr?.toLongOrNull()
-                withContext(Dispatchers.Main) {
-                    posterBitmap = frame
-                    durationMs = dur
-                }
-            } catch (_: Exception) {
-                // Fallback: styled placeholder
-            } finally {
-                try {
-                    retriever?.release()
-                } catch (_: Exception) {}
-                withContext(Dispatchers.Main) {
-                    isLoadingPoster = false
                 }
             }
+        } finally {
+            isLoadingPoster = false
+        }
+        if (retrieved != null) {
+            posterBitmap = retrieved.first
+            durationMs = retrieved.second
         }
     }
 
@@ -134,9 +207,11 @@ internal fun MarkdownVideoPreviewCard(
             .border(0.8.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
             .clickable { onClick() }
     ) {
-        if (posterBitmap != null) {
+        val safePoster = posterBitmap?.takeIf { ImageDecodeSafety.isBitmapSafeToDraw(it) }
+        if (safePoster != null) {
+            val posterImage = remember(safePoster) { safePoster.asImageBitmap() }
             Image(
-                bitmap = posterBitmap!!.asImageBitmap(),
+                bitmap = posterImage,
                 contentDescription = displayTitle,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

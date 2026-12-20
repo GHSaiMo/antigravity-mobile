@@ -52,6 +52,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.antigravity.mobile.data.model.*
 import com.antigravity.mobile.data.service.*
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.util.InAppBrowserUtils
 import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import kotlinx.coroutines.Dispatchers
@@ -631,8 +632,7 @@ fun OAuthHybridDialog(
                     )
                 }
 
-                val hasValidHttpAuthUrl = authUrl.startsWith("https://", ignoreCase = true) ||
-                    authUrl.startsWith("http://", ignoreCase = true)
+                val hasValidHttpAuthUrl = InAppBrowserUtils.isSafeBrowserUrl(authUrl)
                 if (hasValidHttpAuthUrl) {
                     if (startResponse.isLoopbackCallback) {
                         Button(
@@ -644,7 +644,11 @@ fun OAuthHybridDialog(
                         }
                     }
                     OutlinedButton(
-                        onClick = { runCatching { uriHandler.openUri(authUrl) } },
+                        onClick = {
+                            if (InAppBrowserUtils.isSafeBrowserUrl(authUrl)) {
+                                runCatching { uriHandler.openUri(authUrl.trim()) }
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp)
                     ) {

@@ -322,4 +322,57 @@ class MarkdownDetailsParserTest {
         assertEquals(false, MarkdownDetailsStateStore.state("c1|m1|block-0/block-1"))
         assertNull(MarkdownDetailsStateStore.state("c1|m2|block-0"))
     }
+
+    @Test
+    fun parsesMultilineNestedDetailsAndPreventsStreamingSplitInsideIt() {
+        val padding = "详细日志数据 ".repeat(40)
+        val markdown = """
+            前导说明
+
+            <details>
+            <summary>外层折叠</summary>
+
+            外层正文
+
+            <details
+                class="nested"
+                data-expr="a > b"
+                open>
+            <summary>内层多行开标签</summary>
+
+            内层段落一：$padding
+
+            内层段落二：$padding
+            </details>
+
+            外层尾部正文
+            </details>
+
+            后置段落
+        """.trimIndent()
+
+        val splitIdx = MarkdownParser.findLastSafeBlankSplit(markdown)
+        assertTrue(
+            "Safe split must not split inside outer <details> containing multiline nested <details>",
+            splitIdx > markdown.lastIndexOf("</details>")
+        )
+
+        val blocks = MarkdownParser.parse(markdown, cacheResult = false)
+        assertEquals(3, blocks.size)
+        val outer = blocks[1] as MarkdownBlock.Details
+        assertEquals("外层折叠", outer.summary)
+        assertTrue(outer.isClosed)
+        assertTrue(
+            "Outer details must retain trailing content after inner </details>",
+            outer.content.contains("外层尾部正文")
+        )
+        assertEquals("后置段落", (blocks[2] as MarkdownBlock.Paragraph).text)
+
+        val innerBlocks = MarkdownParser.parse(outer.content, cacheResult = false)
+        val inner = innerBlocks.filterIsInstance<MarkdownBlock.Details>().single()
+        assertEquals("内层多行开标签", inner.summary)
+        assertTrue("Multiline nested <details\\n open> must preserve open=true", inner.isOpen)
+        assertTrue(inner.content.contains("内层段落一："))
+        assertTrue(inner.content.contains("内层段落二："))
+    }
 }

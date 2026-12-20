@@ -198,9 +198,13 @@ internal fun ConversationListViewModel.reloadFromCacheImpl() {
 
 internal fun ConversationListViewModel.reloadFromCacheAsyncImpl() {
     reloadCacheJob?.cancel()
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     val needsDiskServerFallback = !rawConversations.any { !it.isDraft }
     reloadCacheJob = viewModelScope.launch {
         val (drafts, decodedFallback) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
+                return@withContext emptyList<ConversationItem>() to emptyList<ConversationItem>()
+            }
             prefs.purgeExpiredTombstones()
             val loadedDrafts = prefs.loadLocalDraftConversations()
             val fallbackItems = if (needsDiskServerFallback) {
@@ -221,6 +225,7 @@ internal fun ConversationListViewModel.reloadFromCacheAsyncImpl() {
             }
             loadedDrafts to fallbackItems
         }
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
         val serverNonDrafts = if (rawConversations.any { !it.isDraft }) {
             rawConversations.filter { !it.isDraft && !deletedCascadeIds.contains(it.id) && !prefs.isDeletedConversation(it.id) }
         } else {
@@ -480,7 +485,7 @@ internal fun ConversationListViewModel.scheduleActiveTasksAutoPrefetch(items: Li
 
     val now = System.currentTimeMillis()
     val toFetch = candidates.filter { item ->
-        if (activeTasksPrefetchJobs.containsKey(item.id)) return@filter false
+        if (activeTasksPrefetchJobs[item.id]?.isActive == true) return@filter false
         val isHot = item.status.needsAction || item.isWorking
         val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}|${item.queuedCount}"
         val lastAt = lastActivePrefetchAtMs[item.id] ?: 0L
@@ -499,9 +504,10 @@ internal fun ConversationListViewModel.scheduleActiveTasksAutoPrefetch(items: Li
     // events on one running chat NEVER cancel in-flight prefetches of the other Top-10 active chats.
     val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     for (item in toFetch) {
-        if (activeTasksPrefetchJobs.containsKey(item.id)) continue
+        if (activeTasksPrefetchJobs[item.id]?.isActive == true) continue
         val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}|${item.queuedCount}"
-        val job = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        lateinit var job: kotlinx.coroutines.Job
+        job = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 activeTasksPrefetchSem.acquire()
                 try {
@@ -598,10 +604,11 @@ internal fun ConversationListViewModel.scheduleActiveTasksAutoPrefetch(items: Li
                     activeTasksPrefetchSem.release()
                 }
             } finally {
-                activeTasksPrefetchJobs.remove(item.id)
+                activeTasksPrefetchJobs.remove(item.id, job)
             }
         }
         activeTasksPrefetchJobs[item.id] = job
+        job.start()
     }
 }
 
@@ -671,6 +678,8 @@ internal fun ConversationListViewModel.resetForGatewaySwitchImpl() {
     quotaFetchJob = null
     conversationsFetchJob?.cancel()
     conversationsFetchJob = null
+    reloadCacheJob?.cancel()
+    reloadCacheJob = null
     accountSwitchReloadJob?.cancel()
     accountSwitchReloadJob = null
     persistConversationsJob?.cancel()

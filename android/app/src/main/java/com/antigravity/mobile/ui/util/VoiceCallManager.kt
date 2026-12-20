@@ -53,6 +53,7 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.sqrt
 
 enum class VoiceCallState {
@@ -766,6 +767,9 @@ class VoiceCallManager(private val context: Context) {
         internal const val MANUAL_BARGE_IN_SETTLE_MS = 80L
         internal const val MANUAL_BARGE_IN_DROP_MS = 1600L
         internal const val PLAYBACK_HEAD_SAFETY_CAP_MS = 450L
+        private const val WRITE_OUTCOME_OK = 0
+        private const val WRITE_OUTCOME_ABORTED = 1
+        private const val WRITE_OUTCOME_RECOVER = 2
 
         internal fun isWirelessVoiceHeadsetDeviceType(type: Int): Boolean = when (type) {
             AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
@@ -1020,10 +1024,22 @@ class VoiceCallManager(private val context: Context) {
         var released: Boolean = false
     }
 
+    private class ManagedAudioTrack(
+        val track: AudioTrack,
+        val profile: TrackAudioProfile
+    ) {
+        var writing: Boolean = false
+        var flushPending: Boolean = false
+        var releasePending: Boolean = false
+        var released: Boolean = false
+    }
+
     private var managedAudioRecord: ManagedAudioRecord? = null
     private var audioRecord: AudioRecord? = null
+    private var managedAudioTrack: ManagedAudioTrack? = null
     @Volatile
     private var audioTrack: AudioTrack? = null
+    private val playbackFlushGeneration = AtomicLong(0L)
     private var echoCanceler: AcousticEchoCanceler? = null
     private var noiseSuppressor: NoiseSuppressor? = null
     @Volatile
@@ -1062,6 +1078,10 @@ class VoiceCallManager(private val context: Context) {
     private var fallbackNarrationPlayer: NarrationAudioPlayer? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    // Lock hierarchy (strictly acyclic): playbackWriteLock -> audioTrackLock -> jitterLock.
+    // playbackWriteLock is NEVER acquired on the Main Thread; audioTrackLock is a short state lock
+    // NEVER held across blocking AudioTrack.write() calls.
+    private val playbackWriteLock = Any()
     private val audioTrackLock = Any()
     private val audioRecordLock = Any()
 
@@ -1096,9 +1116,12 @@ class VoiceCallManager(private val context: Context) {
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 synchronized(audioTrackLock) {
-                    try {
-                        audioTrack?.setVolume(if (_isSpeakerMuted.value) 0f else 0.25f)
-                    } catch (_: Exception) {}
+                    val m = managedAudioTrack
+                    if (m != null && !m.releasePending && !m.released) {
+                        try {
+                            m.track.setVolume(if (_isSpeakerMuted.value) 0f else 0.25f)
+                        } catch (_: Exception) {}
+                    }
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS,
@@ -1202,6 +1225,7 @@ class VoiceCallManager(private val context: Context) {
             audioRecord == null &&
             managedAudioRecord == null &&
             audioTrack == null &&
+            managedAudioTrack == null &&
             echoCanceler == null &&
             noiseSuppressor == null &&
             durationJob == null &&
@@ -1331,9 +1355,12 @@ class VoiceCallManager(private val context: Context) {
         val next = !_isSpeakerMuted.value
         _isSpeakerMuted.value = next
         synchronized(audioTrackLock) {
-            try {
-                audioTrack?.setVolume(if (next) 0f else 1f)
-            } catch (_: Exception) {}
+            val m = managedAudioTrack
+            if (m != null && !m.releasePending && !m.released) {
+                try {
+                    m.track.setVolume(if (next) 0f else 1f)
+                } catch (_: Exception) {}
+            }
         }
         if (next) {
             fallbackNarrationPlayer?.stop()
@@ -1347,11 +1374,11 @@ class VoiceCallManager(private val context: Context) {
      */
     fun interruptAgentPlayback() {
         if (!_isInCall.value || !audioPipelineActive) return
-        fallbackNarrationPlayer?.stop()
-        clearPlaybackQueue(fromServerInterrupt = false)
         val nowMs = SystemClock.elapsedRealtime()
         manualBargeInUntilMs = nowMs + MANUAL_BARGE_IN_DROP_MS
         lastSpeakerActiveAtMs = (nowMs - (ECHO_GATE_TAIL_MS - MANUAL_BARGE_IN_SETTLE_MS)).coerceAtLeast(1L)
+        fallbackNarrationPlayer?.stop()
+        clearPlaybackQueue(fromServerInterrupt = false)
         syncForegroundServiceNotification()
     }
 
@@ -1437,8 +1464,10 @@ class VoiceCallManager(private val context: Context) {
                     TrackAudioProfile.VOICE_CALL
                 }
                 val trackHealthy = synchronized(audioTrackLock) {
-                    val t = audioTrack
-                    t != null && t.state == AudioTrack.STATE_INITIALIZED && audioTrackProfile == desiredTrackProfile
+                    val m = managedAudioTrack
+                    m != null && !m.releasePending && !m.released &&
+                        m.track.state == AudioTrack.STATE_INITIALIZED &&
+                        m.profile == desiredTrackProfile
                 }
                 val recordHealthy = synchronized(audioRecordLock) {
                     val r = audioRecord
@@ -1564,8 +1593,11 @@ class VoiceCallManager(private val context: Context) {
         synchronized(audioRecordLock) {
             releaseAudioRecordLocked()
         }
-        synchronized(audioTrackLock) {
-            releaseAudioTrackLocked()
+        val detachedTrack = synchronized(audioTrackLock) {
+            detachAudioTrackLocked()
+        }
+        if (detachedTrack != null) {
+            releaseManagedAudioTrackResources(detachedTrack)
         }
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         try {
@@ -1590,10 +1622,15 @@ class VoiceCallManager(private val context: Context) {
             if (callGen != callGeneration || !audioPipelineActive || !_isInCall.value || !isAppBackgrounded) return@launch
             if (fallbackNarrationPlayer?.isPlaying?.value == true) return@launch
             audioMode = VoiceAudioMode.BACKGROUND_STANDBY
-            synchronized(audioTrackLock) {
+            val detachedDuckTrack = synchronized(audioTrackLock) {
                 if (audioTrackProfile == TrackAudioProfile.ASSISTANT_DUCK) {
-                    releaseAudioTrackLocked()
+                    detachAudioTrackLocked()
+                } else {
+                    null
                 }
+            }
+            if (detachedDuckTrack != null) {
+                releaseManagedAudioTrackResources(detachedDuckTrack)
             }
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             if (am != null) {
@@ -1681,8 +1718,14 @@ class VoiceCallManager(private val context: Context) {
                     if (desired != activeAudioProfile) {
                         ioScope.launch { restoreActiveAudioState() }
                     } else if (!activeAudioProfile.useMediaPlayback) {
-                        synchronized(audioTrackLock) {
-                            applyPreferredAudioRoute(audioManager, audioTrack)
+                        ioScope.launch {
+                            if (!audioPipelineActive || !_isInCall.value || !hasAudioFocus || isAppBackgrounded || activeAudioProfile.useMediaPlayback) {
+                                return@launch
+                            }
+                            synchronized(audioTrackLock) {
+                                val activeTrack = managedAudioTrack?.takeIf { !it.releasePending && !it.released }?.track
+                                applyPreferredAudioRoute(audioManager, activeTrack)
+                            }
                         }
                     }
                 }
@@ -1695,8 +1738,14 @@ class VoiceCallManager(private val context: Context) {
                     if (desired != activeAudioProfile) {
                         ioScope.launch { restoreActiveAudioState() }
                     } else if (!activeAudioProfile.useMediaPlayback) {
-                        synchronized(audioTrackLock) {
-                            applyPreferredAudioRoute(audioManager, audioTrack)
+                        ioScope.launch {
+                            if (!audioPipelineActive || !_isInCall.value || !hasAudioFocus || isAppBackgrounded || activeAudioProfile.useMediaPlayback) {
+                                return@launch
+                            }
+                            synchronized(audioTrackLock) {
+                                val activeTrack = managedAudioTrack?.takeIf { !it.releasePending && !it.released }?.track
+                                applyPreferredAudioRoute(audioManager, activeTrack)
+                            }
                         }
                     }
                 }
@@ -1807,8 +1856,10 @@ class VoiceCallManager(private val context: Context) {
     private fun createAndStartAudioTrackLocked(
         audioManager: AudioManager?,
         profile: TrackAudioProfile = TrackAudioProfile.VOICE_CALL
-    ): AudioTrack {
-        releaseAudioTrackLocked()
+    ): ManagedAudioTrack {
+        detachAudioTrackLocked()?.let { previous ->
+            releaseManagedAudioTrackResources(previous)
+        }
         val headroomBytes = if (profile == TrackAudioProfile.MEDIA_SPEAKER) {
             PLAYBACK_SAMPLE_RATE * 2 / 4 // ~250ms headroom in low-latency media mode for crisp echo-gate drain
         } else {
@@ -1856,23 +1907,52 @@ class VoiceCallManager(private val context: Context) {
         }
         track.setVolume(if (_isSpeakerMuted.value) 0f else 1f)
         track.play()
+        val managed = ManagedAudioTrack(track, profile)
+        managedAudioTrack = managed
         audioTrack = track
         audioTrackProfile = profile
         trackWrittenFrames = 0L
         estimatedPlaybackEndAtMs = 0L
-        return track
+        return managed
     }
 
-    private fun releaseAudioTrackLocked() {
+    private fun releaseManagedAudioTrackResources(managed: ManagedAudioTrack) {
         try {
-            audioTrack?.pause()
-            audioTrack?.flush()
-            audioTrack?.release()
+            managed.track.pause()
         } catch (_: Exception) {}
+        try {
+            managed.track.flush()
+        } catch (_: Exception) {}
+        try {
+            managed.track.release()
+        } catch (_: Exception) {}
+    }
+
+    /**
+     * Detaches the active AudioTrack under [audioTrackLock] without blocking on in-flight
+     * `WRITE_BLOCKING` calls. Returns the track to release immediately if no writer holds it,
+     * or `null` when deferred release has been handed off to the active writer's `finally` block.
+     */
+    private fun detachAudioTrackLocked(): ManagedAudioTrack? {
+        val managed = managedAudioTrack
+        managedAudioTrack = null
         audioTrack = null
         audioTrackProfile = TrackAudioProfile.VOICE_CALL
         trackWrittenFrames = 0L
         estimatedPlaybackEndAtMs = 0L
+        if (managed != null && !managed.released) {
+            // Pause immediately silences playback and unblocks any in-flight WRITE_BLOCKING call.
+            try {
+                managed.track.pause()
+            } catch (_: Exception) {}
+            if (managed.writing) {
+                managed.releasePending = true
+                return null
+            }
+            managed.released = true
+            return managed
+        }
+        return null
     }
 
     private fun recreateAudioRecord() {
@@ -1904,8 +1984,8 @@ class VoiceCallManager(private val context: Context) {
         applyActiveAudioRouting(audioManager, desiredProfile, null)
         synchronized(audioTrackLock) {
             if (!audioPipelineActive || !_isInCall.value || isAppBackgrounded) return@synchronized
-            val track = audioTrack
-            if (track == null || track.state != AudioTrack.STATE_INITIALIZED || audioTrackProfile != desiredTrackProfile) {
+            val m = managedAudioTrack
+            if (m == null || m.releasePending || m.released || m.track.state != AudioTrack.STATE_INITIALIZED || m.profile != desiredTrackProfile) {
                 try {
                     createAndStartAudioTrackLocked(audioManager, profile = desiredTrackProfile)
                 } catch (e: Exception) {
@@ -1913,10 +1993,10 @@ class VoiceCallManager(private val context: Context) {
                 }
             } else {
                 try {
-                    applyActiveAudioRouting(audioManager, desiredProfile, track)
-                    track.setVolume(if (_isSpeakerMuted.value) 0f else 1f)
-                    if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                        track.play()
+                    applyActiveAudioRouting(audioManager, desiredProfile, m.track)
+                    m.track.setVolume(if (_isSpeakerMuted.value) 0f else 1f)
+                    if (m.track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                        m.track.play()
                     }
                 } catch (e: Exception) {
                     Log.w("VoiceCallManager", "AudioTrack resume failed, recreating: ${e.message}")
@@ -2072,15 +2152,17 @@ class VoiceCallManager(private val context: Context) {
                 val nowMs = SystemClock.elapsedRealtime()
                 val echoGateEnabled = activeAudioProfile.enableEchoGate && !isAppBackgrounded
                 val unplayedFrames = if (echoGateEnabled) {
-                    runCatching {
-                        val t = audioTrack
-                        if (t != null && t.state == AudioTrack.STATE_INITIALIZED) {
-                            val head = t.playbackHeadPosition.toLong() and 0xFFFFFFFFL
-                            (trackWrittenFrames - head).coerceAtLeast(0L)
+                    synchronized(audioTrackLock) {
+                        val m = managedAudioTrack
+                        if (m != null && !m.releasePending && !m.released && m.track.state == AudioTrack.STATE_INITIALIZED) {
+                            runCatching {
+                                val head = m.track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                                (trackWrittenFrames - head).coerceAtLeast(0L)
+                            }.getOrDefault(0L)
                         } else {
                             0L
                         }
-                    }.getOrDefault(0L)
+                    }
                 } else {
                     0L
                 }
@@ -2138,8 +2220,12 @@ class VoiceCallManager(private val context: Context) {
             releaseAudioRecordLocked()
         }
 
-        synchronized(audioTrackLock) {
-            releaseAudioTrackLocked()
+        val detachedTrack = synchronized(audioTrackLock) {
+            playbackFlushGeneration.incrementAndGet()
+            detachAudioTrackLocked()
+        }
+        if (detachedTrack != null) {
+            releaseManagedAudioTrackResources(detachedTrack)
         }
 
         if (wasActive && audioManager != null) {
@@ -2338,8 +2424,9 @@ class VoiceCallManager(private val context: Context) {
 
     private fun drainAndWritePlayback(extraChunk: ByteArray?) {
         if (!audioPipelineActive || !_isInCall.value) return
-        synchronized(audioTrackLock) {
+        synchronized(playbackWriteLock) {
             if (!audioPipelineActive || !_isInCall.value) return
+            val startFlushGen = playbackFlushGeneration.get()
             val bufferedChunks = synchronized(jitterLock) {
                 jitterFlushJob?.cancel()
                 jitterFlushJob = null
@@ -2356,15 +2443,16 @@ class VoiceCallManager(private val context: Context) {
                 }
             }
             for (chunk in bufferedChunks) {
-                writePcmToTrackLocked(chunk)
+                if (!audioPipelineActive || !_isInCall.value || playbackFlushGeneration.get() != startFlushGen) break
+                writePcmToTrack(chunk, startFlushGen)
             }
-            if (extraChunk != null) {
-                writePcmToTrackLocked(extraChunk)
+            if (extraChunk != null && audioPipelineActive && _isInCall.value && playbackFlushGeneration.get() == startFlushGen) {
+                writePcmToTrack(extraChunk, startFlushGen)
             }
         }
     }
 
-    private fun recordTrackWriteTiming(track: AudioTrack, writtenBytes: Int) {
+    private fun recordTrackWriteTimingLocked(track: AudioTrack, writtenBytes: Int) {
         if (writtenBytes <= 0) return
         val writtenFrames = (writtenBytes / 2).toLong()
         val headNow = runCatching { track.playbackHeadPosition.toLong() and 0xFFFFFFFFL }.getOrDefault(0L)
@@ -2378,8 +2466,9 @@ class VoiceCallManager(private val context: Context) {
         lastSpeakerActiveAtMs = nowMs
     }
 
-    private fun writePcmToTrackLocked(pcmBytes: ByteArray) {
+    private fun writePcmToTrack(pcmBytes: ByteArray, startFlushGen: Long) {
         if (!audioPipelineActive || !_isInCall.value || pcmBytes.isEmpty()) return
+        if (playbackFlushGeneration.get() != startFlushGen) return
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val wantAssistant = isAppBackgrounded
         val desiredProfile = when {
@@ -2397,36 +2486,109 @@ class VoiceCallManager(private val context: Context) {
             }
             scheduleDuckRelease(callGeneration)
         }
-        var track = audioTrack
-        if (track == null || track.state != AudioTrack.STATE_INITIALIZED || audioTrackProfile != desiredProfile) {
-            track = try {
-                createAndStartAudioTrackLocked(audioManager, profile = desiredProfile)
-            } catch (e: Exception) {
-                Log.w("VoiceCallManager", "AudioTrack lazy init failed: ${e.message}")
-                return
+        val outcome = writePcmAttempt(pcmBytes, audioManager, desiredProfile, startFlushGen)
+        if (outcome == WRITE_OUTCOME_RECOVER &&
+            audioPipelineActive &&
+            _isInCall.value &&
+            playbackFlushGeneration.get() == startFlushGen
+        ) {
+            synchronized(audioTrackLock) {
+                if (!audioPipelineActive || !_isInCall.value || playbackFlushGeneration.get() != startFlushGen) return
+                try {
+                    createAndStartAudioTrackLocked(audioManager, profile = desiredProfile)
+                } catch (_: Exception) {
+                    return
+                }
             }
+            writePcmAttempt(pcmBytes, audioManager, desiredProfile, startFlushGen)
         }
-        try {
-            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                track.play()
+    }
+
+    private fun writePcmAttempt(
+        pcmBytes: ByteArray,
+        audioManager: AudioManager?,
+        desiredProfile: TrackAudioProfile,
+        startFlushGen: Long
+    ): Int {
+        val managed = synchronized(audioTrackLock) {
+            if (!audioPipelineActive || !_isInCall.value || playbackFlushGeneration.get() != startFlushGen) {
+                return WRITE_OUTCOME_ABORTED
             }
-            val written = track.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
-            if (written == AudioTrack.ERROR_DEAD_OBJECT || written == AudioTrack.ERROR_INVALID_OPERATION) {
-                Log.w("VoiceCallManager", "AudioTrack write error ($written), recreating playback track")
-                val recovered = createAndStartAudioTrackLocked(audioManager, profile = desiredProfile)
-                val recoveredWritten = recovered.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
-                recordTrackWriteTiming(recovered, recoveredWritten)
-            } else {
-                recordTrackWriteTiming(track, written)
+            var current = managedAudioTrack
+            if (current == null ||
+                current.releasePending ||
+                current.released ||
+                current.track.state != AudioTrack.STATE_INITIALIZED ||
+                current.profile != desiredProfile
+            ) {
+                current = try {
+                    createAndStartAudioTrackLocked(audioManager, profile = desiredProfile)
+                } catch (e: Exception) {
+                    Log.w("VoiceCallManager", "AudioTrack lazy init failed: ${e.message}")
+                    return WRITE_OUTCOME_ABORTED
+                }
             }
-        } catch (e: Exception) {
-            Log.w("VoiceCallManager", "AudioTrack write exception: ${e.message}")
             try {
-                val recovered = createAndStartAudioTrackLocked(audioManager, profile = desiredProfile)
-                val recoveredWritten = recovered.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
-                recordTrackWriteTiming(recovered, recoveredWritten)
-            } catch (_: Exception) {}
+                if (current.track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    current.track.play()
+                }
+            } catch (e: Exception) {
+                Log.w("VoiceCallManager", "AudioTrack play failed: ${e.message}")
+                return WRITE_OUTCOME_RECOVER
+            }
+            current.writing = true
+            current
         }
+
+        var written = 0
+        var writeThrew = false
+        var aborted = false
+        try {
+            written = managed.track.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
+        } catch (e: Exception) {
+            writeThrew = true
+            Log.w("VoiceCallManager", "AudioTrack write exception: ${e.message}")
+        } finally {
+            var deferredRelease: ManagedAudioTrack? = null
+            synchronized(audioTrackLock) {
+                managed.writing = false
+                if (managed.releasePending && !managed.released) {
+                    managed.released = true
+                    deferredRelease = managed
+                    aborted = true
+                } else if (managed.flushPending && !managed.released) {
+                    managed.flushPending = false
+                    aborted = true
+                    try {
+                        managed.track.flush()
+                        if (audioPipelineActive && _isInCall.value) {
+                            managed.track.play()
+                        }
+                        val postFlushHead = managed.track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                        trackWrittenFrames = postFlushHead
+                        estimatedPlaybackEndAtMs = 0L
+                    } catch (_: Exception) {}
+                } else if (playbackFlushGeneration.get() != startFlushGen || !audioPipelineActive || !_isInCall.value) {
+                    aborted = true
+                } else if (!writeThrew && written > 0 && managed === managedAudioTrack) {
+                    recordTrackWriteTimingLocked(managed.track, written)
+                }
+            }
+            if (deferredRelease != null) {
+                releaseManagedAudioTrackResources(deferredRelease!!)
+            }
+        }
+
+        if (aborted) {
+            return WRITE_OUTCOME_ABORTED
+        }
+        if (writeThrew || written == AudioTrack.ERROR_DEAD_OBJECT || written == AudioTrack.ERROR_INVALID_OPERATION) {
+            if (!writeThrew) {
+                Log.w("VoiceCallManager", "AudioTrack write error ($written), recreating playback track")
+            }
+            return WRITE_OUTCOME_RECOVER
+        }
+        return WRITE_OUTCOME_OK
     }
 
     private fun clearPlaybackQueue(fromServerInterrupt: Boolean = true) {
@@ -2434,6 +2596,7 @@ class VoiceCallManager(private val context: Context) {
             manualBargeInUntilMs = 0L
         }
         synchronized(audioTrackLock) {
+            playbackFlushGeneration.incrementAndGet()
             synchronized(jitterLock) {
                 jitterFlushJob?.cancel()
                 jitterFlushJob = null
@@ -2442,14 +2605,23 @@ class VoiceCallManager(private val context: Context) {
                 jitterHasPendingBytes = false
                 isJitterBuffering = true
             }
-            try {
-                audioTrack?.pause()
-                audioTrack?.flush()
-                audioTrack?.play()
-                val postFlushHead = (audioTrack?.playbackHeadPosition?.toLong() ?: 0L) and 0xFFFFFFFFL
-                trackWrittenFrames = postFlushHead
-                estimatedPlaybackEndAtMs = 0L
-            } catch (_: Exception) {}
+            val managed = managedAudioTrack
+            if (managed != null && !managed.releasePending && !managed.released) {
+                try {
+                    managed.track.pause()
+                    if (managed.writing) {
+                        // Writer will unblock from pause(), flush & restart inside its finally block.
+                        managed.flushPending = true
+                        estimatedPlaybackEndAtMs = 0L
+                    } else {
+                        managed.track.flush()
+                        managed.track.play()
+                        val postFlushHead = managed.track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                        trackWrittenFrames = postFlushHead
+                        estimatedPlaybackEndAtMs = 0L
+                    }
+                } catch (_: Exception) {}
+            }
         }
         _isAgentSpeaking.value = false
     }

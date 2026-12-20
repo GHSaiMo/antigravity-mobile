@@ -22,7 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import com.antigravity.mobile.ui.util.InAppBrowserUtils
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -392,11 +394,15 @@ fun GitCommitSheet(
                         Text("标记为草稿 PR (Draft)".loc, fontSize = 13.sp, color = colors.textPrimary)
                     }
                     prResultUrl?.let { url ->
+                        val prContext = LocalContext.current
+                        val isSafePrUrl = InAppBrowserUtils.isSafeBrowserUrl(url)
                         Text(
                             text = url,
                             fontSize = 12.sp,
                             color = colors.accentIndigo,
-                            modifier = Modifier.clickable { runCatching { uriHandler.openUri(url) } }
+                            modifier = Modifier.clickable(enabled = isSafePrUrl) {
+                                InAppBrowserUtils.openUrl(prContext, url)
+                            }
                         )
                     }
                     prError?.let { Text(it, fontSize = 12.sp, color = colors.accentRed) }
@@ -469,7 +475,7 @@ private fun BranchHeader(status: GitStatusResponse, onOpenBranches: (() -> Unit)
 @Composable
 private fun PullRequestsSection(prs: List<GitPullRequestItem>) {
     val colors = AntigravityTheme.colors
-    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = when (L10n.currentLang) {
@@ -510,8 +516,8 @@ private fun PullRequestsSection(prs: List<GitPullRequestItem>) {
                     .clip(RoundedCornerShape(10.dp))
                     .background(colors.surfaceVariant.copy(alpha = 0.7f))
                     .border(0.5.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                    .clickable(enabled = pr.url.isNotBlank()) {
-                        runCatching { uriHandler.openUri(pr.url) }
+                    .clickable(enabled = InAppBrowserUtils.isSafeBrowserUrl(pr.url)) {
+                        InAppBrowserUtils.openUrl(context, pr.url)
                     }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -92,6 +92,8 @@ object MarkdownParser {
         var openMathEnvName: String? = null
         var openMathEnvDepth = 0
         var detailsDepth = 0
+        var detailsInOpenTag = false
+        var detailsOpenTagQuote: Char? = null
         var inFrontmatter = false
         var seenFirstNonBlank = false
 
@@ -152,7 +154,7 @@ object MarkdownParser {
             }
 
             if (trimmed.isEmpty()) {
-                if (detailsDepth == 0 && afterLine < len) {
+                if (detailsDepth == 0 && !detailsInOpenTag && afterLine < len) {
                     lastSafeSplit = afterLine
                 }
                 idx = afterLine
@@ -186,11 +188,15 @@ object MarkdownParser {
                 continue
             }
 
-            if (detailsDepth > 0 || isDetailsTagStart(trimmed)) {
-                if (detailsDepth == 0 && isDetailsTagStart(trimmed) && !lineStr.contains('>')) {
-                    detailsDepth += 1
-                } else {
-                    detailsDepth = (detailsDepth + detailsDepthDelta(lineStr)).coerceAtLeast(0)
+            if (detailsInOpenTag || detailsDepth > 0 || isDetailsTagStart(trimmed)) {
+                val scan = scanDetailsLineStateful(lineStr, 0, detailsInOpenTag, detailsOpenTagQuote)
+                detailsInOpenTag = scan.inOpenTag
+                detailsOpenTagQuote = scan.openTagQuote
+                for (ev in scan.events) {
+                    when (ev) {
+                        is DetailsTagEvent.Open -> detailsDepth += 1
+                        is DetailsTagEvent.Close -> detailsDepth = (detailsDepth - 1).coerceAtLeast(0)
+                    }
                 }
             }
 
@@ -1483,10 +1489,12 @@ object MarkdownParser {
         var trailingAfterClose = ""
 
         val openLine = lines[openEndLine]
+        var inNestedOpenTag = false
+        var nestedOpenTagQuote: Char? = null
         if (openEndCol < openLine.length) {
-            val tailEvents = scanDetailsTagEvents(openLine, openEndCol)
+            val tailScan = scanDetailsLineStateful(openLine, openEndCol, false, null)
             var matchedClose: Pair<Int, Int>? = null
-            for (ev in tailEvents) {
+            for (ev in tailScan.events) {
                 when (ev) {
                     is DetailsTagEvent.Open -> depth++
                     is DetailsTagEvent.Close -> {
@@ -1505,6 +1513,8 @@ object MarkdownParser {
                 }
                 closeLineIdx = openEndLine
             } else {
+                inNestedOpenTag = tailScan.inOpenTag
+                nestedOpenTagQuote = tailScan.openTagQuote
                 innerSegments.add(openLine.substring(openEndCol))
             }
         }
@@ -1522,7 +1532,7 @@ object MarkdownParser {
                 curIdx++
                 continue
             }
-            if (curTrimmed.startsWith("```") || curTrimmed.startsWith("~~~")) {
+            if (!inNestedOpenTag && (curTrimmed.startsWith("```") || curTrimmed.startsWith("~~~"))) {
                 val fc = curTrimmed[0]
                 var count = 0
                 while (count < curTrimmed.length && curTrimmed[count] == fc) count++
@@ -1534,9 +1544,9 @@ object MarkdownParser {
                 }
             }
 
-            val events = scanDetailsTagEvents(curLine, 0)
+            val lineScan = scanDetailsLineStateful(curLine, 0, inNestedOpenTag, nestedOpenTagQuote)
             var matchedClose: Pair<Int, Int>? = null
-            for (ev in events) {
+            for (ev in lineScan.events) {
                 when (ev) {
                     is DetailsTagEvent.Open -> depth++
                     is DetailsTagEvent.Close -> {
@@ -1562,6 +1572,8 @@ object MarkdownParser {
                 closeLineIdx = curIdx
                 break
             } else {
+                inNestedOpenTag = lineScan.inOpenTag
+                nestedOpenTagQuote = lineScan.openTagQuote
                 innerSegments.add(curLine)
             }
             curIdx++
@@ -1711,10 +1723,33 @@ object MarkdownParser {
         return k >= tagStart && text[k] == '/'
     }
 
-    private fun scanDetailsTagEvents(line: String, start: Int): List<DetailsTagEvent> {
+    private data class DetailsLineScanResult(
+        val events: List<DetailsTagEvent>,
+        val inOpenTag: Boolean,
+        val openTagQuote: Char?
+    )
+
+    private fun scanDetailsLineStateful(
+        line: String,
+        start: Int,
+        initialInOpenTag: Boolean,
+        initialOpenTagQuote: Char?
+    ): DetailsLineScanResult {
         val events = mutableListOf<DetailsTagEvent>()
         val n = line.length
         var i = start
+
+        if (initialInOpenTag) {
+            val (gt, nextQuote) = findDetailsClosingAngleBracketWithQuote(line, i, initialOpenTagQuote)
+            if (gt < 0) {
+                return DetailsLineScanResult(events, inOpenTag = true, openTagQuote = nextQuote)
+            }
+            if (!isDetailsSelfClosingBefore(line, gt, i)) {
+                events.add(DetailsTagEvent.Open(i, gt + 1, line.substring(i, gt)))
+            }
+            i = gt + 1
+        }
+
         while (i < n) {
             val ch = line[i]
             if (ch == '`') {
@@ -1752,21 +1787,28 @@ object MarkdownParser {
                     }
                 } else if (line.regionMatches(i, "<details", 0, 8, ignoreCase = true)) {
                     val afterName = i + 8
-                    if (afterName < n && (line[afterName] == '>' || line[afterName] == ' ' || line[afterName] == '\t')) {
-                        val gt = findDetailsClosingAngleBracket(line, afterName)
+                    if (afterName == n || line[afterName] == '>' || line[afterName] == ' ' || line[afterName] == '\t') {
+                        val (gt, nextQuote) = findDetailsClosingAngleBracketWithQuote(line, afterName, null)
                         if (gt >= 0) {
                             if (!isDetailsSelfClosingBefore(line, gt, afterName)) {
                                 events.add(DetailsTagEvent.Open(i, gt + 1, line.substring(afterName, gt)))
                             }
                             i = gt + 1
                             continue
+                        } else {
+                            // Multi-line `<details` opening tag continues on subsequent line(s).
+                            return DetailsLineScanResult(events, inOpenTag = true, openTagQuote = nextQuote)
                         }
                     }
                 }
             }
             i++
         }
-        return events
+        return DetailsLineScanResult(events, inOpenTag = false, openTagQuote = null)
+    }
+
+    private fun scanDetailsTagEvents(line: String, start: Int): List<DetailsTagEvent> {
+        return scanDetailsLineStateful(line, start, initialInOpenTag = false, initialOpenTagQuote = null).events
     }
 
     private fun findSummaryCloseTag(text: String, start: Int): Pair<Int, Int>? {

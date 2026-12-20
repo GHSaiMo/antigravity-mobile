@@ -316,6 +316,13 @@ internal fun ChatViewModel.resetSession() {
     fetchJob = null
     runningFallbackPollJob?.cancel()
     runningFallbackPollJob = null
+    undoPreviewJob?.cancel()
+    undoPreviewJob = null
+    cancelDocumentDownload()
+    fileUploadJobs.values.forEach { it.cancel() }
+    fileUploadJobs.clear()
+    inFlightQueueUploadJobs.values.forEach { it.cancel() }
+    inFlightQueueUploadJobs.clear()
     wsJob?.cancel()
     wsJob = null
     wsClient.disconnect()
@@ -484,6 +491,9 @@ internal fun ChatViewModel.prepareSession(
     fetchJob = null
     runningFallbackPollJob?.cancel()
     runningFallbackPollJob = null
+    undoPreviewJob?.cancel()
+    undoPreviewJob = null
+    cancelDocumentDownload()
     wsJob?.cancel()
     wsJob = null
     wsClient.disconnect()

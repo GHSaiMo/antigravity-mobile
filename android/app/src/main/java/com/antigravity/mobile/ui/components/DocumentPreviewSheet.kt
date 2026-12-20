@@ -1883,17 +1883,32 @@ private fun PdfDocumentViewer(file: File, colors: AppColors) {
         isLoading = true
         errorMessage = null
         withContext(Dispatchers.IO) {
+            var openedFd: ParcelFileDescriptor? = null
+            var createdHolder: LazyPdfHolder? = null
+            var handedOff = false
             try {
                 val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                openedFd = fd
                 val renderer = PdfRenderer(fd)
                 val h = LazyPdfHolder(fd, renderer)
+                createdHolder = h
+                openedFd = null
                 withContext(Dispatchers.Main) {
                     holder = h
+                    handedOff = true
                     isLoading = false
                 }
             } catch (ce: CancellationException) {
+                if (!handedOff) {
+                    createdHolder?.close()
+                    runCatching { openedFd?.close() }
+                }
                 throw ce
             } catch (t: Throwable) {
+                if (!handedOff) {
+                    createdHolder?.close()
+                    runCatching { openedFd?.close() }
+                }
                 DiagnosticLogStore.recordError("DocumentPreviewSheet", "Failed to open PDF preview", t)
                 withContext(Dispatchers.Main) {
                     errorMessage = t.localizedMessage ?: "无法解析 PDF".loc

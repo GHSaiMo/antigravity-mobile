@@ -374,6 +374,39 @@ class DesktopWorkbenchLoopbackProxy(
                 else -> L10n.assetCodeFor(resolvedLang) ?: "zh"
             }
         }
+
+        internal fun isValidHttpHeaderName(name: String): Boolean {
+            if (name.isEmpty()) return false
+            for (ch in name) {
+                val c = ch.code
+                val valid = (c in 'a'.code..'z'.code) ||
+                    (c in 'A'.code..'Z'.code) ||
+                    (c in '0'.code..'9'.code) ||
+                    ch == '-' || ch == '_' || ch == '.' || ch == '!' || ch == '#' ||
+                    ch == '$' || ch == '%' || ch == '&' || ch == '\'' || ch == '*' ||
+                    ch == '+' || ch == '^' || ch == '`' || ch == '|' || ch == '~'
+                if (!valid) return false
+            }
+            return true
+        }
+
+        internal fun sanitizeHeaderValue(raw: String): String {
+            if (raw.isEmpty()) return raw
+            var needsClean = false
+            for (ch in raw) {
+                if (ch == '\r' || ch == '\n' || ch == '\u0000' || (ch.code < 0x20 && ch != '\t') || ch.code == 0x7F) {
+                    needsClean = true
+                    break
+                }
+            }
+            if (!needsClean) return raw
+            return buildString(raw.length) {
+                for (ch in raw) {
+                    if (ch == '\r' || ch == '\n' || ch == '\u0000' || (ch.code < 0x20 && ch != '\t') || ch.code == 0x7F) continue
+                    append(ch)
+                }
+            }
+        }
     }
 
     private val running = AtomicBoolean(false)
@@ -672,22 +705,23 @@ class DesktopWorkbenchLoopbackProxy(
             val shouldKeepAlive = !clientWantsClose && canStreamWithLength
 
             val sb = StringBuilder(512)
-            val reason = resp.message.ifEmpty { defaultReasonPhrase(resp.code) }
+            val reason = sanitizeHeaderValue(resp.message.ifEmpty { defaultReasonPhrase(resp.code) })
             sb.append("HTTP/1.1 ").append(resp.code).append(' ').append(reason).append("\r\n")
 
             for (i in 0 until resp.headers.size) {
                 val name = resp.headers.name(i)
+                if (!isValidHttpHeaderName(name)) continue
                 val lower = name.lowercase(Locale.US)
                 if (lower in HOP_BY_HOP_RESPONSE_HEADERS) continue
-                val value = resp.headers.value(i)
+                val value = sanitizeHeaderValue(resp.headers.value(i))
                 if (lower == "set-cookie") {
                     sanitizeSetCookieForLoopback(value)?.let { cleanCookie ->
-                        sb.append("Set-Cookie: ").append(cleanCookie).append("\r\n")
+                        sb.append("Set-Cookie: ").append(sanitizeHeaderValue(cleanCookie)).append("\r\n")
                     }
                     continue
                 }
                 if (lower == "location") {
-                    sb.append("Location: ").append(rewriteRedirectLocation(value, baseUrl)).append("\r\n")
+                    sb.append("Location: ").append(sanitizeHeaderValue(rewriteRedirectLocation(value, baseUrl))).append("\r\n")
                     continue
                 }
                 if (lower == "content-security-policy") {
@@ -716,18 +750,20 @@ class DesktopWorkbenchLoopbackProxy(
                     sb.append("Content-Length: ").append(knownLen).append("\r\n")
                     sb.append("Connection: ").append(if (shouldKeepAlive) "keep-alive" else "close").append("\r\n\r\n")
                     output.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
+                    var totalRead = 0L
                     if (knownLen > 0L && body != null) {
                         body.byteStream().use { bs ->
                             val buf = ByteArray(16384)
                             while (true) {
                                 val n = bs.read(buf)
                                 if (n <= 0) break
+                                totalRead += n
                                 output.write(buf, 0, n)
                             }
                         }
                     }
                     output.flush()
-                    return shouldKeepAlive
+                    return shouldKeepAlive && totalRead == knownLen
                 }
 
                 // Unknown length (e.g. chunked or SSE): stream via HTTP/1.1 chunked encoding.
@@ -790,12 +826,20 @@ class DesktopWorkbenchLoopbackProxy(
         val writeLock = Any()
         val closed = AtomicBoolean(false)
         val openLatch = java.util.concurrent.CountDownLatch(1)
+        val handshakeWrittenLatch = java.util.concurrent.CountDownLatch(1)
+        val handshakeSucceeded = AtomicBoolean(false)
         val upstreamOpened = AtomicBoolean(false)
         val upstreamSelectedProtocol = AtomicReference<String?>(null)
         val upstreamFailureMsg = AtomicReference<String?>(null)
 
         fun sendLocalFrame(opcode: Int, payload: ByteArray) {
             if (closed.get()) return
+            // Never emit raw RFC 6455 bytes before the local HTTP/1.1 101 Switching Protocols
+            // handshake has been flushed to the client socket.
+            if (!handshakeSucceeded.get()) {
+                val ready = runCatching { handshakeWrittenLatch.await(5, TimeUnit.SECONDS) }.getOrDefault(false)
+                if (!ready || !handshakeSucceeded.get() || closed.get()) return
+            }
             synchronized(writeLock) {
                 if (closed.get()) return
                 try {
@@ -853,6 +897,8 @@ class DesktopWorkbenchLoopbackProxy(
         try {
             val signaled = openLatch.await(15, TimeUnit.SECONDS)
             if (!signaled || !upstreamOpened.get()) {
+                closed.set(true)
+                handshakeWrittenLatch.countDown()
                 runCatching { upstreamWs.cancel() }
                 activeUpstreamWs.remove(upstreamWs)
                 writeSimpleResponse(localOutput, 502, "Bad Gateway", upstreamFailureMsg.get() ?: "WebSocket upstream timeout")
@@ -865,7 +911,7 @@ class DesktopWorkbenchLoopbackProxy(
                 append("Upgrade: websocket\r\n")
                 append("Connection: Upgrade\r\n")
                 append("Sec-WebSocket-Accept: ").append(accept).append("\r\n")
-                upstreamSelectedProtocol.get()?.trim()?.takeIf { it.isNotEmpty() }?.let { proto ->
+                upstreamSelectedProtocol.get()?.trim()?.let { sanitizeHeaderValue(it) }?.takeIf { it.isNotEmpty() }?.let { proto ->
                     append("Sec-WebSocket-Protocol: ").append(proto).append("\r\n")
                 }
                 append("\r\n")
@@ -873,7 +919,9 @@ class DesktopWorkbenchLoopbackProxy(
             synchronized(writeLock) {
                 localOutput.write(handshake.toByteArray(Charsets.US_ASCII))
                 localOutput.flush()
+                handshakeSucceeded.set(true)
             }
+            handshakeWrittenLatch.countDown()
 
             // Pump local client frames -> upstream WebSocket
             var fragOpcode = 0
@@ -935,6 +983,7 @@ class DesktopWorkbenchLoopbackProxy(
             Log.d(TAG, "Local WS pump closed (${req.path}): ${e.message}")
         } finally {
             closed.set(true)
+            handshakeWrittenLatch.countDown()
             runCatching { upstreamWs.close(1000, "local closed") }
             activeUpstreamWs.remove(upstreamWs)
         }
@@ -1041,6 +1090,9 @@ class DesktopWorkbenchLoopbackProxy(
             val sizeLine = readCrLfLine(input) ?: throw EOFException("Unexpected EOF in chunk size")
             val hex = sizeLine.substringBefore(';').trim()
             val chunkLen = hex.toIntOrNull(16) ?: throw IOException("Invalid chunk size: $hex")
+            if (chunkLen < 0) {
+                throw IOException("Negative chunk size: $hex")
+            }
             if (chunkLen == 0) {
                 // Consume trailing headers until blank line
                 while (true) {
@@ -1049,7 +1101,7 @@ class DesktopWorkbenchLoopbackProxy(
                 }
                 break
             }
-            if (out.size() + chunkLen > MAX_REQUEST_BODY_BYTES) {
+            if (chunkLen > MAX_REQUEST_BODY_BYTES || out.size().toLong() + chunkLen.toLong() > MAX_REQUEST_BODY_BYTES.toLong()) {
                 throw IOException("Chunked body exceeds limit")
             }
             val chunk = ByteArray(chunkLen)

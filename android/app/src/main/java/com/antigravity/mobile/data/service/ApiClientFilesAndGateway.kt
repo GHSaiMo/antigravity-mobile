@@ -228,6 +228,9 @@ internal suspend fun ApiClient.downloadFileConditionalImpl(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        // Blocking OkHttp input.read() throws IOException("Canceled") when call.cancel() fires on
+        // coroutine cancellation; propagate CancellationException instead of logging a false error.
+        coroutineContext.ensureActive()
         val dlElapsedMs = android.os.SystemClock.elapsedRealtime() - dlStartedMs
         DiagnosticLogStore.recordError("File", "downloadFile failed file=$dlFileLabel ms=$dlElapsedMs", e)
         Result.failure(e)

@@ -11,6 +11,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -19,6 +20,10 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.antigravity.mobile.data.service.DiagnosticLogStore
+import com.antigravity.mobile.ui.util.InAppBrowserUtils
+import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -61,6 +66,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,8 +107,19 @@ private enum class WorkbenchLoadPhase {
     WEBVIEW_UNAVAILABLE
 }
 
+private const val WORKBENCH_JS_BRIDGE_NAME = "MgyAndroidBridge"
+
+internal fun isWorkbenchSubresourceAllowed(scheme: String?): Boolean {
+    return when (scheme?.trim()?.lowercase()) {
+        "http", "https", "data", "blob", "about", "ws", "wss" -> true
+        else -> false
+    }
+}
+
 private class DesktopWorkbenchJsBridge(
     private val mainHandler: Handler,
+    private val isOriginAllowed: () -> Boolean,
+    private val isReleased: () -> Boolean,
     private val onExitNative: () -> Unit,
     private val onOpenSettings: () -> Unit,
     private val onReload: () -> Unit,
@@ -110,6 +127,7 @@ private class DesktopWorkbenchJsBridge(
 ) {
     @JavascriptInterface
     fun postMessage(rawJson: String?) {
+        if (isReleased()) return
         val action = try {
             JSONObject(rawJson ?: "{}").optString("action").trim()
         } catch (_: Exception) {
@@ -117,6 +135,7 @@ private class DesktopWorkbenchJsBridge(
         }
         if (action.isEmpty()) return
         mainHandler.post {
+            if (isReleased() || !isOriginAllowed()) return@post
             when (action) {
                 "exit_native" -> onExitNative()
                 "open_settings" -> onOpenSettings()
@@ -347,19 +366,34 @@ fun TabletDesktopWorkbenchScreen(
         }
     }
 
-    // Start & stop local loopback proxy with composition lifecycle.
-    DisposableEffect(proxy) {
-        runCatching { proxy.ensureStarted() }
-            .onFailure { e ->
-                Log.e("DesktopWorkbenchUI", "Failed to start loopback proxy: ${e.message}", e)
-                phase = WorkbenchLoadPhase.ERROR
-                errorDetail = e.message
-            }
+    // Start & stop local loopback proxy with composition lifecycle (off Main Thread).
+    var webViewRecreateNonce by remember { mutableIntStateOf(0) }
+    val isWebViewReleased = remember(webViewRecreateNonce) { AtomicBoolean(false) }
+    val currentWebViewReleased = rememberUpdatedState(isWebViewReleased)
+
+    DisposableEffect(isWebViewReleased) {
         onDispose {
+            isWebViewReleased.set(true)
+        }
+    }
+
+    LaunchedEffect(proxy) {
+        withContext(Dispatchers.IO) {
+            runCatching { proxy.ensureStarted() }
+        }.onFailure { e ->
+            Log.e("DesktopWorkbenchUI", "Failed to start loopback proxy: ${e.message}", e)
+            phase = WorkbenchLoadPhase.ERROR
+            errorDetail = e.message
+        }
+    }
+
+    DisposableEffect(proxy) {
+        onDispose {
+            currentWebViewReleased.value.set(true)
             pendingFileCallback?.onReceiveValue(null)
             pendingFileCallback = null
             webViewRef?.let { wv ->
-                WebViewSafety.releaseSafeWebView(wv)
+                WebViewSafety.releaseSafeWebView(wv, listOf(WORKBENCH_JS_BRIDGE_NAME))
             }
             webViewRef = null
             proxy.stop()
@@ -382,14 +416,18 @@ fun TabletDesktopWorkbenchScreen(
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     webViewRef?.onResume()
-                    val restarted = runCatching { proxy.ensureStarted() }.getOrDefault(false)
-                    if (restarted) {
-                        reloadNonce += 1
-                    } else {
-                        webViewRef?.evaluateJavascript(
-                            "window.dispatchEvent(new CustomEvent('mgy:app-resume',{detail:{forceReset:false}}));",
-                            null
-                        )
+                    scope.launch {
+                        val restarted = withContext(Dispatchers.IO) {
+                            runCatching { proxy.ensureStarted() }.getOrDefault(false)
+                        }
+                        if (restarted) {
+                            reloadNonce += 1
+                        } else {
+                            webViewRef?.evaluateJavascript(
+                                "window.dispatchEvent(new CustomEvent('mgy:app-resume',{detail:{forceReset:false}}));",
+                                null
+                            )
+                        }
                     }
                 }
                 Lifecycle.Event.ON_PAUSE -> {
@@ -456,9 +494,11 @@ fun TabletDesktopWorkbenchScreen(
             .imePadding()
     ) {
         if (phase != WorkbenchLoadPhase.WEBVIEW_UNAVAILABLE) {
+            androidx.compose.runtime.key(webViewRecreateNonce) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
+                    isWebViewReleased.set(false)
                     val created = WebViewSafety.createSafeWebView(ctx, "TabletDesktopWorkbench")
                     if (created == null) {
                         phase = WorkbenchLoadPhase.WEBVIEW_UNAVAILABLE
@@ -469,6 +509,11 @@ fun TabletDesktopWorkbenchScreen(
                             proxy = proxy,
                             bridge = DesktopWorkbenchJsBridge(
                                 mainHandler = mainHandler,
+                                isOriginAllowed = {
+                                    val curUrl = runCatching { created.url }.getOrNull()
+                                    curUrl != null && proxy.isOwnOrigin(curUrl)
+                                },
+                                isReleased = { isWebViewReleased.get() },
                                 onExitNative = onExitToNative,
                                 onOpenSettings = onOpenSettings,
                                 onReload = { reloadNonce += 1 },
@@ -489,12 +534,7 @@ fun TabletDesktopWorkbenchScreen(
                                 }
                             },
                             onOpenExternalUrl = { uri ->
-                                runCatching {
-                                    val viewIntent = Intent(Intent.ACTION_VIEW, uri).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    context.startActivity(viewIntent)
-                                }
+                                InAppBrowserUtils.openUrl(context, uri.toString())
                             },
                             onPageReady = {
                                 if (phase == WorkbenchLoadPhase.INITIAL_LOADING || phase == WorkbenchLoadPhase.ERROR) {
@@ -507,6 +547,18 @@ fun TabletDesktopWorkbenchScreen(
                                     phase = WorkbenchLoadPhase.ERROR
                                     errorDetail = msg
                                 }
+                            },
+                            onRenderProcessCrashed = { dead ->
+                                if (isWebViewReleased.compareAndSet(false, true)) {
+                                    if (webViewRef === dead) {
+                                        webViewRef = null
+                                    }
+                                    dead?.let {
+                                        WebViewSafety.releaseSafeWebView(it, listOf(WORKBENCH_JS_BRIDGE_NAME))
+                                    }
+                                }
+                                phase = WorkbenchLoadPhase.ERROR
+                                errorDetail = "网页渲染已重置，点击重新加载".loc
                             }
                         )
                         webViewRef = created
@@ -514,6 +566,7 @@ fun TabletDesktopWorkbenchScreen(
                     }
                 }
             )
+            }
         }
 
         if (phase != WorkbenchLoadPhase.READY) {
@@ -528,7 +581,11 @@ fun TabletDesktopWorkbenchScreen(
                     launchStatusText = null
                     phase = WorkbenchLoadPhase.INITIAL_LOADING
                     errorDetail = null
-                    reloadNonce += 1
+                    if (webViewRef == null) {
+                        webViewRecreateNonce += 1
+                    } else {
+                        reloadNonce += 1
+                    }
                 },
                 onOpenSettings = onOpenSettings,
                 onExitToNative = onExitToNative
@@ -549,7 +606,8 @@ private fun configureWorkbenchWebView(
     onLaunchFilePicker: (ValueCallback<Array<Uri>>, Intent) -> Unit,
     onOpenExternalUrl: (Uri) -> Unit,
     onPageReady: () -> Unit,
-    onLoadError: (String) -> Unit
+    onLoadError: (String) -> Unit,
+    onRenderProcessCrashed: (WebView?) -> Unit
 ) {
     webView.layoutParams = ViewGroup.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -585,7 +643,7 @@ private fun configureWorkbenchWebView(
         displayZoomControls = false
         mediaPlaybackRequiresUserGesture = false
         allowFileAccess = false
-        allowContentAccess = true
+        allowContentAccess = false
         @Suppress("DEPRECATION")
         allowFileAccessFromFileURLs = false
         @Suppress("DEPRECATION")
@@ -599,7 +657,7 @@ private fun configureWorkbenchWebView(
             .replace("; wv)", ")")
     }
 
-    webView.addJavascriptInterface(bridge, "MgyAndroidBridge")
+    webView.addJavascriptInterface(bridge, WORKBENCH_JS_BRIDGE_NAME)
 
     webView.webChromeClient = object : WebChromeClient() {
         override fun onShowFileChooser(
@@ -627,10 +685,8 @@ private fun configureWorkbenchWebView(
     }
 
     webView.setDownloadListener { url, _, _, _, _ ->
-        val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return@setDownloadListener
-        val scheme = parsed.scheme?.lowercase().orEmpty()
-        if ((scheme == "http" || scheme == "https") && !proxy.isOwnOrigin(url)) {
-            onOpenExternalUrl(parsed)
+        if (InAppBrowserUtils.isSafeBrowserUrl(url) && !proxy.isOwnOrigin(url)) {
+            runCatching { Uri.parse(url) }.getOrNull()?.let(onOpenExternalUrl)
         }
     }
 
@@ -638,7 +694,7 @@ private fun configureWorkbenchWebView(
         private var mainFrameFailed = false
 
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-            val uri = request?.url ?: return false
+            val uri = request?.url ?: return true
             val raw = uri.toString()
             if (proxy.isOwnOrigin(raw)) {
                 // Guard against older gateways redirecting tablets back to /?view=pwa.
@@ -649,10 +705,34 @@ private fun configureWorkbenchWebView(
                 }
                 return false
             }
-            val scheme = uri.scheme?.lowercase().orEmpty()
-            if (scheme == "http" || scheme == "https") {
+            if (request.isForMainFrame && request.hasGesture() && InAppBrowserUtils.isSafeBrowserUrl(raw)) {
                 onOpenExternalUrl(uri)
             }
+            return true
+        }
+
+        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+            val scheme = request?.url?.scheme?.lowercase()
+            if (!isWorkbenchSubresourceAllowed(scheme)) {
+                return WebResourceResponse(
+                    "text/plain",
+                    "UTF-8",
+                    403,
+                    "Forbidden",
+                    emptyMap(),
+                    ByteArrayInputStream(ByteArray(0))
+                )
+            }
+            return super.shouldInterceptRequest(view, request)
+        }
+
+        override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+            DiagnosticLogStore.recordError(
+                "DesktopWorkbenchUI",
+                "Workbench WebView render process gone (didCrash=${detail?.didCrash()}, priority=${detail?.rendererPriorityAtExit()})",
+                null
+            )
+            onRenderProcessCrashed(view)
             return true
         }
 

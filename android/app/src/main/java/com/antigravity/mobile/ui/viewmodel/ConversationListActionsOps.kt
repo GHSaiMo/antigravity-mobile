@@ -222,8 +222,10 @@ internal fun ConversationListViewModel.toggleMuteConversationImpl(cascadeId: Str
     applyFilter()
 
     if (!prefs.isPaired()) return
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     viewModelScope.launch {
         apiClient.setCascadeMuted(cascadeId, willMute).onFailure {
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onFailure
             rawConversations = rawConversations.map { item ->
                 if (item.id == cascadeId) item.copy(isMuted = !willMute) else item
             }
@@ -246,8 +248,10 @@ internal fun ConversationListViewModel.toggleStarConversationImpl(cascadeId: Str
     persistConversationsToCache(rawConversations)
     applyFilter()
 
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     viewModelScope.launch {
         apiClient.setCascadeStarred(cascadeId, willStar).onFailure {
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onFailure
             rawConversations = rawConversations.map { item ->
                 if (item.id == cascadeId) item.copy(isStarred = !willStar) else item
             }
@@ -299,8 +303,10 @@ internal fun ConversationListViewModel.toggleArchiveConversationImpl(cascadeId: 
     persistConversationsToCache(rawConversations)
     applyFilter()
 
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     viewModelScope.launch {
         apiClient.setConversationArchived(cascadeId, willArchive).onFailure {
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onFailure
             rawConversations = prevRaw
             archivedPageItems = prevArchivedPage
             _archivedConversations.value = archivedPageItems
@@ -322,9 +328,12 @@ internal fun ConversationListViewModel.renameConversationImpl(cascadeId: String,
     val originalTitle = originalItem?.title ?: ""
     if (trimmed == originalTitle) return
 
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     // 1. Optimistic UI and local cache update (off Main thread)
     viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-        cacheManager?.updateSessionTitle(cascadeId, trimmed)
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+            cacheManager?.updateSessionTitle(cascadeId, trimmed)
+        }
     }
     rawConversations = rawConversations.map { item ->
         if (item.id == cascadeId) item.copy(title = trimmed) else item
@@ -336,12 +345,17 @@ internal fun ConversationListViewModel.renameConversationImpl(cascadeId: String,
     // 2. Upstream remote synchronization
     viewModelScope.launch {
         apiClient.renameConversation(cascadeId, trimmed).onSuccess {
-            loadConversations()
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                loadConversations()
+            }
         }.onFailure { err ->
             Log.e("ConvListVM", "Failed to rename conversation $cascadeId: ${err.message}")
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onFailure
             if (originalItem != null) {
                 viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    cacheManager?.updateSessionTitle(cascadeId, originalTitle)
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                        cacheManager?.updateSessionTitle(cascadeId, originalTitle)
+                    }
                 }
                 rawConversations = rawConversations.map { item ->
                     if (item.id == cascadeId) item.copy(title = originalTitle) else item

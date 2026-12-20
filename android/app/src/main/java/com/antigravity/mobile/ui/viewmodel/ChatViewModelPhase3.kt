@@ -172,12 +172,16 @@ internal fun ChatViewModel.setConversationPermissionMode(
 }
 
 internal fun ChatViewModel.setPermissionPreset(preset: String, onDone: ((String) -> Unit)? = null) {
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+    val gen = ++permissionRequestGen
     viewModelScope.launch {
         apiClient.updatePermissionPreset(preset).onSuccess { st ->
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch || gen != permissionRequestGen) return@onSuccess
             lastConfirmedPermissionState = st
             _uiState.value = _uiState.value.copy(permissionState = st)
             onDone?.invoke("权限档位已切换为「%s」".loc(st.localizedEffectiveLabel))
         }.onFailure { err ->
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch || gen != permissionRequestGen) return@onFailure
             _uiState.value = _uiState.value.copy(attachmentNotice = "切换权限失败: %s".loc(err.message.orEmpty()))
         }
     }
@@ -269,8 +273,10 @@ internal fun ChatViewModel.forkConversationAt(
 ) {
     val cid = _uiState.value.cascadeId
     if (cid.isBlank() || cid.startsWith("local_draft_")) return
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     viewModelScope.launch {
         apiClient.forkConversation(cid, stepIndex, createWorktree).onSuccess { resp ->
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch || _uiState.value.cascadeId != cid) return@onSuccess
             val newId = resp.cascadeId
             if (!newId.isNullOrBlank()) {
                 onForked(newId)
@@ -278,6 +284,7 @@ internal fun ChatViewModel.forkConversationAt(
                 _uiState.value = _uiState.value.copy(attachmentNotice = resp.error ?: "分叉未返回新会话".loc)
             }
         }.onFailure { err ->
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch || _uiState.value.cascadeId != cid) return@onFailure
             _uiState.value = _uiState.value.copy(attachmentNotice = "分叉失败: %s".loc(err.message.orEmpty()))
         }
     }
@@ -326,6 +333,7 @@ internal suspend fun ChatViewModel.startBtwAndOpen(
         return false
     }
     if (state.isStartingBtw) return false
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     _uiState.value = state.copy(isStartingBtw = true)
     return try {
         val resolvedImages = resolveImagePayloadsForSend(images, forBtw = true)
@@ -341,10 +349,18 @@ internal suspend fun ChatViewModel.startBtwAndOpen(
             attachmentIds = attachmentIds,
             contextItems = contextItems
         ).getOrElse { err ->
-            _uiState.value = _uiState.value.copy(
-                isStartingBtw = false,
-                attachmentNotice = "发起旁路提问失败: %s".loc(err.message.orEmpty())
-            )
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch && _uiState.value.cascadeId == parentId) {
+                _uiState.value = _uiState.value.copy(
+                    isStartingBtw = false,
+                    attachmentNotice = "发起旁路提问失败: %s".loc(err.message.orEmpty())
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(isStartingBtw = false)
+            }
+            return false
+        }
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
+            _uiState.value = _uiState.value.copy(isStartingBtw = false)
             return false
         }
         val fallbackTitle = when {
@@ -523,6 +539,7 @@ internal fun ChatViewModel.promoteSideQuestionToStandalone(
         return
     }
     val parentId = state.branchOrigin?.parentCascadeId?.trim()?.takeIf { it.isNotEmpty() }
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     _uiState.value = state.copy(isPromotingSideQuestion = true)
     viewModelScope.launch {
         apiClient.promoteBtwSideQuestion(
@@ -530,12 +547,20 @@ internal fun ChatViewModel.promoteSideQuestionToStandalone(
             parentCascadeId = parentId,
             createWorktree = createWorktree
         ).onSuccess { resp ->
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
+                _uiState.value = _uiState.value.copy(isPromotingSideQuestion = false)
+                return@onSuccess
+            }
             val newId = resp.cascadeId?.trim().orEmpty()
             if (resp.ok == false || newId.isEmpty()) {
-                _uiState.value = _uiState.value.copy(
-                    isPromotingSideQuestion = false,
-                    attachmentNotice = resp.error ?: "转为独立对话失败".loc
-                )
+                if (_uiState.value.cascadeId == oldSideId) {
+                    _uiState.value = _uiState.value.copy(
+                        isPromotingSideQuestion = false,
+                        attachmentNotice = resp.error ?: "转为独立对话失败".loc
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(isPromotingSideQuestion = false)
+                }
                 return@onSuccess
             }
             val resolvedTitle = resp.title?.trim()?.takeIf { it.isNotEmpty() }
@@ -564,10 +589,14 @@ internal fun ChatViewModel.promoteSideQuestionToStandalone(
                 onPromoted(newId, resolvedTitle)
             }
         }.onFailure { err ->
-            _uiState.value = _uiState.value.copy(
-                isPromotingSideQuestion = false,
-                attachmentNotice = "转为独立对话失败: %s".loc(err.message.orEmpty())
-            )
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch && _uiState.value.cascadeId == oldSideId) {
+                _uiState.value = _uiState.value.copy(
+                    isPromotingSideQuestion = false,
+                    attachmentNotice = "转为独立对话失败: %s".loc(err.message.orEmpty())
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(isPromotingSideQuestion = false)
+            }
         }
     }
 }

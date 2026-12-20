@@ -744,6 +744,39 @@ internal object AgentEmbedSecurityPolicy {
         val s = scheme?.lowercase() ?: return false
         return s == "file" || s == "content" || s == "intent" || s == "javascript"
     }
+
+    /**
+     * Per-embed sliding-window rate limiter + concurrent in-flight cap for MCP App
+     * `tools/call` and `resources/read` bridge requests.
+     */
+    internal class EmbedMcpRateLimiter(
+        private val maxCallsPerWindow: Int = 20,
+        private val windowMs: Long = 10_000L,
+        private val maxInFlight: Int = 4,
+        private val clockMs: () -> Long = { android.os.SystemClock.uptimeMillis() }
+    ) {
+        private val lock = Any()
+        private val timestamps = ArrayDeque<Long>()
+        private var inFlight = 0
+
+        fun tryAcquire(): Boolean = synchronized(lock) {
+            val now = clockMs()
+            val cutoff = now - windowMs
+            while (timestamps.isNotEmpty() && timestamps.first() <= cutoff) {
+                timestamps.removeFirst()
+            }
+            if (inFlight >= maxInFlight || timestamps.size >= maxCallsPerWindow) {
+                return false
+            }
+            timestamps.addLast(now)
+            inFlight += 1
+            true
+        }
+
+        fun release() = synchronized(lock) {
+            if (inFlight > 0) inFlight -= 1
+        }
+    }
 }
 
 /**
@@ -930,6 +963,7 @@ private fun AgentEmbedWebViewContainer(
                     }
                 }
                 val lastEmbedTouchAtMs = java.util.concurrent.atomic.AtomicLong(0L)
+                val mcpRateLimiter = AgentEmbedSecurityPolicy.EmbedMcpRateLimiter()
                 fun hasRecentEmbedTouch(): Boolean {
                     val t = lastEmbedTouchAtMs.get()
                     return t > 0L && (android.os.SystemClock.uptimeMillis() - t) <= EMBED_USER_GESTURE_WINDOW_MS
@@ -1245,22 +1279,35 @@ private fun AgentEmbedWebViewContainer(
                                             dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Tool namespace mismatch for MCP server")
                                             return
                                         }
+                                        if (!mcpRateLimiter.tryAcquire()) {
+                                            dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "MCP tool rate limit exceeded")
+                                            return
+                                        }
                                         val argsEl = argsRaw?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }
                                         val lockedAppUri = srcSnapshot.trim()
                                         val cid = cascadeSnapshot.ifBlank { ApiClient.currentCascadeId.orEmpty() }
-                                        activeBridgeScope.launch {
-                                            val res = inst.callMcpAppTool(tool, argsEl, lockedAppUri, boundServer, cid)
-                                            res.onSuccess { raw ->
-                                                dispatchBridgeReply(
-                                                    reqId,
-                                                    jsonrpc,
-                                                    ok = true,
-                                                    rawJson = raw,
-                                                    unwrapToolResult = !jsonrpc.isNullOrBlank()
-                                                )
-                                            }.onFailure { err ->
-                                                dispatchBridgeReply(reqId, jsonrpc, ok = false, error = err.message)
+                                        try {
+                                            activeBridgeScope.launch {
+                                                try {
+                                                    val res = inst.callMcpAppTool(tool, argsEl, lockedAppUri, boundServer, cid)
+                                                    res.onSuccess { raw ->
+                                                        dispatchBridgeReply(
+                                                            reqId,
+                                                            jsonrpc,
+                                                            ok = true,
+                                                            rawJson = raw,
+                                                            unwrapToolResult = !jsonrpc.isNullOrBlank()
+                                                        )
+                                                    }.onFailure { err ->
+                                                        dispatchBridgeReply(reqId, jsonrpc, ok = false, error = err.message)
+                                                    }
+                                                } finally {
+                                                    mcpRateLimiter.release()
+                                                }
                                             }
+                                        } catch (t: Throwable) {
+                                            mcpRateLimiter.release()
+                                            throw t
                                         }
                                     }
                                     "resources/read" -> {
@@ -1280,13 +1327,26 @@ private fun AgentEmbedWebViewContainer(
                                             dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Cross-server or disallowed MCP resource URI denied")
                                             return
                                         }
-                                        activeBridgeScope.launch {
-                                            val res = inst.getMcpAppResource(uri, boundServer)
-                                            res.onSuccess { raw ->
-                                                dispatchBridgeReply(reqId, jsonrpc, ok = true, rawJson = raw)
-                                            }.onFailure { err ->
-                                                dispatchBridgeReply(reqId, jsonrpc, ok = false, error = err.message)
+                                        if (!mcpRateLimiter.tryAcquire()) {
+                                            dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "MCP resource rate limit exceeded")
+                                            return
+                                        }
+                                        try {
+                                            activeBridgeScope.launch {
+                                                try {
+                                                    val res = inst.getMcpAppResource(uri, boundServer)
+                                                    res.onSuccess { raw ->
+                                                        dispatchBridgeReply(reqId, jsonrpc, ok = true, rawJson = raw)
+                                                    }.onFailure { err ->
+                                                        dispatchBridgeReply(reqId, jsonrpc, ok = false, error = err.message)
+                                                    }
+                                                } finally {
+                                                    mcpRateLimiter.release()
+                                                }
                                             }
+                                        } catch (t: Throwable) {
+                                            mcpRateLimiter.release()
+                                            throw t
                                         }
                                     }
                                 }

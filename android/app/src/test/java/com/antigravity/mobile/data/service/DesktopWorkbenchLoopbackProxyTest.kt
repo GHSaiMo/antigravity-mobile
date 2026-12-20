@@ -1,6 +1,7 @@
 package com.antigravity.mobile.data.service
 
 import com.antigravity.mobile.ui.screen.buildAndroidDesktopEmbedFallbackJS
+import com.antigravity.mobile.ui.screen.isWorkbenchSubresourceAllowed
 import com.antigravity.mobile.ui.util.L10n
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -134,5 +135,47 @@ class DesktopWorkbenchLoopbackProxyTest {
         assertTrue(rtlJs.contains("embedDir = \"rtl\""))
         assertTrue(rtlJs.contains("html[style*='color-scheme: dark'] #mgy-app-embed-pill"))
         assertTrue(rtlJs.contains("html[style*='color-scheme: light'] #mgy-app-embed-pill"))
+    }
+
+    @Test
+    fun headerValidationAndSanitization_blockCrlfInjectionAndMalformedNames() {
+        assertTrue(DesktopWorkbenchLoopbackProxy.isValidHttpHeaderName("Content-Type"))
+        assertTrue(DesktopWorkbenchLoopbackProxy.isValidHttpHeaderName("X-Custom_Header.1"))
+        assertFalse(DesktopWorkbenchLoopbackProxy.isValidHttpHeaderName(""))
+        assertFalse(DesktopWorkbenchLoopbackProxy.isValidHttpHeaderName("Bad Header"))
+        assertFalse(DesktopWorkbenchLoopbackProxy.isValidHttpHeaderName("Bad:Header"))
+        assertFalse(DesktopWorkbenchLoopbackProxy.isValidHttpHeaderName("X-Test\r\nEvil"))
+
+        assertEquals(
+            "text/html; charset=utf-8",
+            DesktopWorkbenchLoopbackProxy.sanitizeHeaderValue("text/html; charset=utf-8")
+        )
+        assertEquals(
+            "okSet-Cookie: evil=1",
+            DesktopWorkbenchLoopbackProxy.sanitizeHeaderValue("ok\r\nSet-Cookie: evil=1\u0000")
+        )
+        assertEquals(
+            "val\twith-tab",
+            DesktopWorkbenchLoopbackProxy.sanitizeHeaderValue("val\twith-tab\u0007\u007F")
+        )
+    }
+
+    @Test
+    fun workbenchSubresourcePolicy_blocksFileContentIntentAndJavascriptSchemes() {
+        assertTrue(isWorkbenchSubresourceAllowed("http"))
+        assertTrue(isWorkbenchSubresourceAllowed("HTTPS"))
+        assertTrue(isWorkbenchSubresourceAllowed("data"))
+        assertTrue(isWorkbenchSubresourceAllowed("blob"))
+        assertTrue(isWorkbenchSubresourceAllowed("about"))
+        assertTrue(isWorkbenchSubresourceAllowed("ws"))
+        assertTrue(isWorkbenchSubresourceAllowed("wss"))
+
+        assertFalse(isWorkbenchSubresourceAllowed(null))
+        assertFalse(isWorkbenchSubresourceAllowed(""))
+        assertFalse(isWorkbenchSubresourceAllowed("file"))
+        assertFalse(isWorkbenchSubresourceAllowed("content"))
+        assertFalse(isWorkbenchSubresourceAllowed("intent"))
+        assertFalse(isWorkbenchSubresourceAllowed("javascript"))
+        assertFalse(isWorkbenchSubresourceAllowed("agy"))
     }
 }

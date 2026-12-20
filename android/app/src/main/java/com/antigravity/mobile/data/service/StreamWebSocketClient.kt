@@ -152,6 +152,7 @@ class StreamWebSocketClient(
         if (alreadyConnected) return
 
         _progressUpdates.value = null
+        _streamUpdates.value = null
 
         disconnect(intentional = false)
         synchronized(stateLock) {
@@ -190,6 +191,7 @@ class StreamWebSocketClient(
         if (intentional) {
             _connectionStatus.value = ConnectionStatus.DISCONNECTED
             _progressUpdates.value = null
+            _streamUpdates.value = null
         }
     }
 

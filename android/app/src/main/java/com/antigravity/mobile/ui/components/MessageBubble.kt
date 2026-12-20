@@ -1218,10 +1218,12 @@ fun MessageBubble(
                                 )
                             }
                         }
-                        InlineGitHubPRPillsSection(
-                            content = displayText,
-                            onOpenPR = { prUrl -> onPlanClick?.invoke(prUrl, "Pull Request") }
-                        )
+                        if (!isStreaming) {
+                            InlineGitHubPRPillsSection(
+                                content = displayText,
+                                onOpenPR = { prUrl -> onPlanClick?.invoke(prUrl, "Pull Request") }
+                            )
+                        }
                     }
 
                     if (standaloneAgentImages.isNotEmpty()) {

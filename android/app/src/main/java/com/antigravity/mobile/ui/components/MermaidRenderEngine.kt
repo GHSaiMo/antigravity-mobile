@@ -24,11 +24,13 @@ import android.widget.FrameLayout
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.antigravity.mobile.MultigravityApplication
 import com.antigravity.mobile.data.service.DiagnosticLogStore
 import com.antigravity.mobile.ui.util.WebViewSafety
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -137,15 +139,38 @@ object MermaidRenderEngine {
         }
     }
 
+    internal fun shouldReleaseWebViewOnTrim(level: Int): Boolean {
+        @Suppress("DEPRECATION")
+        return level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+    }
+
     fun trimMemory(level: Int) {
         @Suppress("DEPRECATION")
         when {
-            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
-                level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+            shouldReleaseWebViewOnTrim(level) -> {
+                cache.evictAll()
+                releaseIdleWebViewAsync()
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
                 cache.evictAll()
             }
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
                 cache.trimToSize(MAX_CACHE_BYTES / 2)
+            }
+        }
+    }
+
+    private fun releaseIdleWebViewAsync() {
+        if (webView == null) return
+        MultigravityApplication.appScope.launch(Dispatchers.Default) {
+            renderMutex.withLock {
+                if (webView == null || inFlight.isNotEmpty() || pendingRenders.isNotEmpty()) return@withLock
+                withContext(Dispatchers.Main) {
+                    if (webView != null && inFlight.isEmpty() && pendingRenders.isEmpty()) {
+                        resetRendererOnMain()
+                    }
+                }
             }
         }
     }
