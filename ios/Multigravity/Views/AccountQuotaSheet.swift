@@ -516,7 +516,7 @@ public struct AccountQuotaSheet: View {
             }
             .sheet(item: $paceDetailItem) { item in
                 WeeklyPaceDetailSheet(item: item)
-                    .presentationDetents([.fraction(0.48), .medium])
+                    .presentationDetents([.height(item.preferredSheetHeight), .large])
                     .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showTokenHistoryShareSheet) {

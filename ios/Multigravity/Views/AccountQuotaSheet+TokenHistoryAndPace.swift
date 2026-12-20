@@ -170,6 +170,27 @@ public struct WeeklyPaceDetailItem: Identifiable, Sendable {
         self.info = info
         self.bucket = bucket
     }
+
+    var hasObservedUsedTokens: Bool {
+        (bucket?.estCycleUsedTokens ?? 0) > 0
+    }
+
+    var hasEstimatedRemainingTokens: Bool {
+        bucket?.estReliable == true && (bucket?.estRemainingTokens ?? 0) > 0
+    }
+
+    var hasTokenEstimateSection: Bool {
+        hasObservedUsedTokens || hasEstimatedRemainingTokens
+    }
+
+    var preferredSheetHeight: CGFloat {
+        let extraRows = (hasObservedUsedTokens ? 1 : 0) + (hasEstimatedRemainingTokens ? 1 : 0)
+        switch extraRows {
+        case 2: return 545
+        case 1: return 510
+        default: return 470
+        }
+    }
 }
 
 struct WeeklyPaceDetailSheet: View {
@@ -177,77 +198,79 @@ struct WeeklyPaceDetailSheet: View {
     
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                // 状态卡片
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Image(systemName: item.info.isOverPacing ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text(item.info.isOverPacing ? String(localized: "消耗偏快（超速透支）") : String(localized: "节奏健康（额度充裕）"))
-                            .font(.system(size: 15, weight: .bold))
-                    }
-                    .foregroundColor(item.info.isOverPacing ? .orange : .green)
-                    .fixedSize(horizontal: false, vertical: true)
-                    Text(item.info.isOverPacing
-                         ? String(localized: "当前额度已消耗 \(String(format: "%.1f%%", item.info.usedPercent))，快于 \(item.info.windowLabel)时间匀速基准线 (\(String(format: "%.1f%%", item.info.expectedUsedPercent)))。若保持此速率可能在周期结束前提前耗尽。")
-                         : String(localized: "当前额度已消耗 \(String(format: "%.1f%%", item.info.usedPercent))，低于或符合 \(item.info.windowLabel)时间匀速基准线 (\(String(format: "%.1f%%", item.info.expectedUsedPercent)))。剩余额度充足，无需担心断粮。"))
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                        .lineSpacing(2)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    // 状态卡片
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Image(systemName: item.info.isOverPacing ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text(item.info.isOverPacing ? String(localized: "消耗偏快（超速透支）") : String(localized: "节奏健康（额度充裕）"))
+                                .font(.system(size: 15, weight: .bold))
+                        }
+                        .foregroundColor(item.info.isOverPacing ? .orange : .green)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    (item.info.isOverPacing ? Color.orange : Color.green).opacity(0.12)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke((item.info.isOverPacing ? Color.orange : Color.green).opacity(0.3), lineWidth: 1)
-                )
-                
-                // 明细指标
-                VStack(spacing: 10) {
-                    detailRow(label: String(localized: "当前实际剩余"), value: String(format: "%.1f%%", item.info.actualRemainingPercent), isPrimary: true)
-                    detailRow(label: String(localized: "当前实际已用"), value: String(format: "%.1f%%", item.info.usedPercent), isPrimary: true)
-                    if let b = item.bucket, (b.estCycleUsedTokens ?? 0) > 0 || b.estReliable == true {
-                        Divider()
-                        if let used = b.estCycleUsedTokens, used > 0 {
-                            detailRow(
-                                label: String(localized: "本周期观测已耗"),
-                                value: "~\(AccountQuotaSheet.formatTokensCompact(used))",
-                                isPrimary: false
-                            )
-                        }
-                        if b.estReliable == true, let rem = b.estRemainingTokens, rem > 0 {
-                            detailRow(
-                                label: String(localized: "本周期估算约剩"),
-                                value: "~\(AccountQuotaSheet.formatTokensCompact(rem))",
-                                isPrimary: true,
-                                color: .blue
-                            )
-                        }
+                        Text(item.info.isOverPacing
+                             ? String(localized: "当前额度已消耗 \(String(format: "%.1f%%", item.info.usedPercent))，快于 \(item.info.windowLabel)时间匀速基准线 (\(String(format: "%.1f%%", item.info.expectedUsedPercent)))。若保持此速率可能在周期结束前提前耗尽。")
+                             : String(localized: "当前额度已消耗 \(String(format: "%.1f%%", item.info.usedPercent))，低于或符合 \(item.info.windowLabel)时间匀速基准线 (\(String(format: "%.1f%%", item.info.expectedUsedPercent)))。剩余额度充足，无需担心断粮。"))
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Divider()
-                    detailRow(label: String(localized: "\(item.info.windowLabel)匀速应剩 (游标位)"), value: String(format: "%.1f%%", item.info.expectedRemainingPercent), isPrimary: false)
-                    detailRow(label: String(localized: "\(item.info.windowLabel)匀速应耗基准"), value: String(format: "%.1f%%", item.info.expectedUsedPercent), isPrimary: false)
-                    Divider()
-                    detailRow(
-                        label: String(localized: "节奏差值 (实际 - 理论)"),
-                        value: (item.info.paceDeltaPercent >= 0 ? "+" : "") + String(format: "%.1f%%", item.info.paceDeltaPercent),
-                        color: item.info.isOverPacing ? .orange : .green
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        (item.info.isOverPacing ? Color.orange : Color.green).opacity(0.12)
                     )
-                    detailRow(label: String(localized: "重置倒计时"), value: item.info.resetCountdownDisplay, isPrimary: false)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke((item.info.isOverPacing ? Color.orange : Color.green).opacity(0.3), lineWidth: 1)
+                    )
+                    
+                    // 明细指标
+                    VStack(spacing: 10) {
+                        detailRow(label: String(localized: "当前实际剩余"), value: String(format: "%.1f%%", item.info.actualRemainingPercent), isPrimary: true)
+                        detailRow(label: String(localized: "当前实际已用"), value: String(format: "%.1f%%", item.info.usedPercent), isPrimary: true)
+                        if item.hasTokenEstimateSection, let b = item.bucket {
+                            Divider()
+                            if let used = b.estCycleUsedTokens, used > 0 {
+                                detailRow(
+                                    label: String(localized: "本周期观测已耗"),
+                                    value: "~\(AccountQuotaSheet.formatTokensCompact(used))",
+                                    isPrimary: false
+                                )
+                            }
+                            if b.estReliable == true, let rem = b.estRemainingTokens, rem > 0 {
+                                detailRow(
+                                    label: String(localized: "本周期估算约剩"),
+                                    value: "~\(AccountQuotaSheet.formatTokensCompact(rem))",
+                                    isPrimary: true,
+                                    color: .blue
+                                )
+                            }
+                        }
+                        Divider()
+                        detailRow(label: String(localized: "\(item.info.windowLabel)匀速应剩 (游标位)"), value: String(format: "%.1f%%", item.info.expectedRemainingPercent), isPrimary: false)
+                        detailRow(label: String(localized: "\(item.info.windowLabel)匀速应耗基准"), value: String(format: "%.1f%%", item.info.expectedUsedPercent), isPrimary: false)
+                        Divider()
+                        detailRow(
+                            label: String(localized: "节奏差值 (实际 - 理论)"),
+                            value: (item.info.paceDeltaPercent >= 0 ? "+" : "") + String(format: "%.1f%%", item.info.paceDeltaPercent),
+                            color: item.info.isOverPacing ? .orange : .green
+                        )
+                        detailRow(label: String(localized: "重置倒计时"), value: item.info.resetCountdownDisplay, isPrimary: false)
+                    }
+                    .padding(14)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-                .padding(14)
-                .background(Color(uiColor: .secondarySystemGroupedBackground))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                
-                Spacer()
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 20)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
+            .scrollBounceBehavior(.basedOnSize)
             .navigationTitle(String(localized: "\(item.title) 消耗节奏"))
             .navigationBarTitleDisplayMode(.inline)
         }
