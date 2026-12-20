@@ -554,6 +554,12 @@ func acquireFallbackSearchSlot(ctx context.Context) (func(), bool) {
 }
 
 func isSafeWalkEntryPath(entryPath, rootDir, resolvedRoot string, roots []string) bool {
+	if strings.TrimSpace(entryPath) == "" || strings.ContainsRune(entryPath, 0) {
+		return false
+	}
+	if hasUnsafeWindowsPathSyntax(entryPath, runtime.GOOS) || isWindowsDriveRelativePath(entryPath, runtime.GOOS) {
+		return false
+	}
 	canonical := entryPath
 	if resolvedRoot != "" {
 		if rel, err := filepath.Rel(rootDir, entryPath); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -731,9 +737,6 @@ func localFallbackCodeSearch(ctx context.Context, rootDir, query string, isRegex
 		if ierr != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > 512*1024 {
 			return nil
 		}
-		if !IsSafeReadableFilePath(path) {
-			return nil
-		}
 		scannedFiles++
 		f, ferr := openRegularNoFollow(path)
 		if ferr != nil {
@@ -860,9 +863,6 @@ func localFallbackFileSearch(ctx context.Context, rootDir, query string, include
 		rel, _ := filepath.Rel(rootDir, path)
 		rel = filepath.ToSlash(rel)
 		if needle != "" && !strings.Contains(strings.ToLower(rel), needle) {
-			return nil
-		}
-		if !IsSafeReadableFilePath(path) {
 			return nil
 		}
 		hits = append(hits, FileSearchHit{

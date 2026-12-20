@@ -168,6 +168,9 @@ func (h *cascadeStreamHub) Subscribe(p *Proxy, key cascadeStreamHubKey, initialT
 		}
 		h.slots[key] = slot
 		h.cascadeRefCnt[key.cascadeID]++
+		// Serialize SetActiveStream/ClearActiveStream under h.mu (lock order h.mu -> p.activeStreamMu)
+		// so a concurrent unsubscribe cannot wipe a newer subscription's active stream state.
+		p.SetActiveStream(key.cascadeID, initialTitle)
 		started = true
 	} else {
 		slot.mu.Lock()
@@ -188,7 +191,6 @@ func (h *cascadeStreamHub) Subscribe(p *Proxy, key cascadeStreamHubKey, initialT
 	h.mu.Unlock()
 
 	if started {
-		p.SetActiveStream(key.cascadeID, initialTitle)
 		safeGo("streamHub.producer", func() {
 			slot.run()
 		})
@@ -202,7 +204,6 @@ func (h *cascadeStreamHub) Subscribe(p *Proxy, key cascadeStreamHubKey, initialT
 	var unsubOnce sync.Once
 	return sub, func() {
 		unsubOnce.Do(func() {
-			clearActive := false
 			var cancelFn context.CancelFunc
 
 			h.mu.Lock()
@@ -221,7 +222,7 @@ func (h *cascadeStreamHub) Subscribe(p *Proxy, key cascadeStreamHubKey, initialT
 					h.cascadeRefCnt[key.cascadeID]--
 					if h.cascadeRefCnt[key.cascadeID] <= 0 {
 						delete(h.cascadeRefCnt, key.cascadeID)
-						clearActive = true
+						p.ClearActiveStream(key.cascadeID)
 					}
 				}
 			}
@@ -229,9 +230,6 @@ func (h *cascadeStreamHub) Subscribe(p *Proxy, key cascadeStreamHubKey, initialT
 
 			if cancelFn != nil {
 				cancelFn()
-			}
-			if clearActive {
-				p.ClearActiveStream(key.cascadeID)
 			}
 		})
 	}

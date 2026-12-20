@@ -1578,10 +1578,11 @@ func isWithinMemoryRoots(target string, roots []string) bool {
 		if !rootOK {
 			continue
 		}
+		isMarkdownRoot := strings.HasSuffix(strings.ToLower(cleanRoot), ".md")
 		if cleanTarget == cleanRoot {
-			return true
+			return isMarkdownRoot
 		}
-		if strings.HasSuffix(cleanRoot, ".md") {
+		if isMarkdownRoot {
 			continue
 		}
 		rel, err := filepath.Rel(cleanRoot, cleanTarget)

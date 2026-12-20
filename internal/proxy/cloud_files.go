@@ -139,6 +139,144 @@ func isBlockedCloudSystemPath(slashPath string) bool {
 	return false
 }
 
+func validateCloudReadPathCandidate(pathOnly string) (string, error) {
+	if strings.ContainsRune(pathOnly, 0) {
+		return "", errAccessRestricted
+	}
+	for _, r := range pathOnly {
+		if r < 0x20 || r == 0x7f {
+			return "", errAccessRestricted
+		}
+	}
+	pathOnly = strings.ReplaceAll(pathOnly, `\`, "/")
+	for _, seg := range strings.Split(pathOnly, "/") {
+		if seg == ".." {
+			return "", errAccessRestricted
+		}
+	}
+
+	cleanSlash := stdpath.Clean(pathOnly)
+	if cleanSlash == "" || cleanSlash == "." || cleanSlash == ".." || strings.HasPrefix(cleanSlash, "../") {
+		return "", errAccessRestricted
+	}
+	if strings.HasPrefix(cleanSlash, "/") && isBlockedCloudSystemPath(cleanSlash) {
+		return "", errAccessRestricted
+	}
+	if isBlockedSensitiveResolvedPath(cleanSlash) {
+		return "", errAccessRestricted
+	}
+	return cleanSlash, nil
+}
+
+func unhexByte(b byte) (byte, bool) {
+	switch {
+	case b >= '0' && b <= '9':
+		return b - '0', true
+	case b >= 'a' && b <= 'f':
+		return b - 'a' + 10, true
+	case b >= 'A' && b <= 'F':
+		return b - 'A' + 10, true
+	default:
+		return 0, false
+	}
+}
+
+// decodePercentLenient decodes all valid %XX hex escapes while leaving literal '%' characters
+// (such as "100%_report.md") intact, preventing attackers from hiding double-encoded payloads
+// behind a decoy malformed escape like "%zz".
+func decodePercentLenient(s string) string {
+	if !strings.Contains(s, "%") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	changed := false
+	for i := 0; i < len(s); {
+		if s[i] == '%' && i+2 < len(s) {
+			if hi, ok1 := unhexByte(s[i+1]); ok1 {
+				if lo, ok2 := unhexByte(s[i+2]); ok2 {
+					b.WriteByte(hi<<4 | lo)
+					i += 3
+					changed = true
+					continue
+				}
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	if !changed {
+		return s
+	}
+	return b.String()
+}
+
+func containsCloudPathTraversal(raw string) bool {
+	cur := raw
+	for pass := 0; pass < 4; pass++ {
+		for _, seg := range strings.FieldsFunc(cur, func(r rune) bool {
+			return r == '/' || r == '\\' || r == '?' || r == '#'
+		}) {
+			if seg == ".." {
+				return true
+			}
+		}
+		next := decodePercentLenient(cur)
+		if next == cur {
+			break
+		}
+		cur = next
+	}
+	return false
+}
+
+// validateCloudDelimiterPrefixes checks every '?' or '#' delimiter position in cur so
+// multi-delimiter payloads such as "dir#1/.env#L1", "dir#1/.env%3fx=1", or ".env #L1"
+// cannot hide a sensitive filename or traversal behind an earlier delimiter, while
+// trimming trailing spaces/dots before checking so literal filenames like "Report #1.md"
+// remain valid on Windows (where trailing spaces fail hasUnsafeWindowsPathSyntax).
+func validateCloudDelimiterPrefixes(cur string) error {
+	for i := 0; i < len(cur); i++ {
+		if cur[i] != '?' && cur[i] != '#' {
+			continue
+		}
+		if i == 0 {
+			return errAccessRestricted
+		}
+		rawPrefix := strings.ReplaceAll(cur[:i], `\`, "/")
+		for _, seg := range strings.Split(rawPrefix, "/") {
+			if seg == ".." {
+				return errAccessRestricted
+			}
+		}
+		trimmedPrefix := strings.TrimRight(cur[:i], " .")
+		if trimmedPrefix == "" || trimmedPrefix == "/" || trimmedPrefix == `\` {
+			continue
+		}
+		if _, pErr := validateCloudReadPathCandidate(trimmedPrefix); pErr != nil {
+			return errAccessRestricted
+		}
+	}
+	return nil
+}
+
+func hasBlockedCloudDelimiterPrefix(raw string) bool {
+	if isRemoteURI(raw) {
+		return false
+	}
+	cur := stripFileSchemePrefix(strings.TrimSpace(raw))
+	for pass := 0; pass < 4; pass++ {
+		if validateCloudDelimiterPrefixes(cur) != nil {
+			return true
+		}
+		next := decodePercentLenient(cur)
+		if next == cur {
+			break
+		}
+		cur = next
+	}
+	return false
+}
 // validateCloudReadPath enforces the same traversal, scheme, and credential-file safety
 // guardrails as local file reading before forwarding any path to upstream ReadFile.
 func validateCloudReadPath(raw string) (string, error) {
@@ -162,39 +300,63 @@ func validateCloudReadPath(raw string) (string, error) {
 		}
 	}
 
-	unpacked := s
-	if strings.Contains(unpacked, "%") {
-		if u, err := url.PathUnescape(unpacked); err == nil {
-			unpacked = u
-		}
-	}
-	if strings.ContainsRune(unpacked, 0) {
-		return "", errAccessRestricted
-	}
-
-	pathOnly := unpacked
-	if isRemoteURI(unpacked) {
-		pathOnly = uriToPath(unpacked)
-	} else {
-		pathOnly = stripFileSchemePrefix(unpacked)
-	}
-	pathOnly = strings.ReplaceAll(pathOnly, `\`, "/")
-
-	for _, seg := range strings.Split(pathOnly, "/") {
-		if seg == ".." {
+	// Remote editor URIs (vscode-remote://, ssh://) are forwarded verbatim to upstream ReadFile,
+	// so parse BEFORE any PathUnescape and reject raw/encoded '?' or '#' delimiters that could
+	// cause parser-differential truncation or sensitive-filename suffix bypasses.
+	if isRemoteURI(s) {
+		if strings.ContainsAny(s, "?#") {
 			return "", errAccessRestricted
 		}
+		u, err := url.Parse(s)
+		if err != nil || u.Host == "" || u.Path == "" || u.RawQuery != "" || u.Fragment != "" {
+			return "", errAccessRestricted
+		}
+		if strings.ContainsAny(u.Path, "?#") {
+			return "", errAccessRestricted
+		}
+		cleanSlash, err := validateCloudReadPathCandidate(u.Path)
+		if err != nil {
+			return "", err
+		}
+		cur := u.Path
+		for pass := 0; pass < 3; pass++ {
+			next := decodePercentLenient(cur)
+			if next == cur {
+				break
+			}
+			if strings.ContainsAny(next, "?#") {
+				return "", errAccessRestricted
+			}
+			cleanSlash, err = validateCloudReadPathCandidate(next)
+			if err != nil {
+				return "", err
+			}
+			cur = next
+		}
+		return cleanSlash, nil
 	}
 
-	cleanSlash := stdpath.Clean(pathOnly)
-	if cleanSlash == "" || cleanSlash == "." || cleanSlash == ".." || strings.HasPrefix(cleanSlash, "../") {
-		return "", errAccessRestricted
+	pathOnly := stripFileSchemePrefix(s)
+	cleanSlash, err := validateCloudReadPathCandidate(pathOnly)
+	if err != nil {
+		return "", err
 	}
-	if strings.HasPrefix(cleanSlash, "/") && isBlockedCloudSystemPath(cleanSlash) {
-		return "", errAccessRestricted
+	cur := pathOnly
+	for pass := 0; pass < 3; pass++ {
+		next := decodePercentLenient(cur)
+		if next == cur {
+			break
+		}
+		cleanSlash, err = validateCloudReadPathCandidate(next)
+		if err != nil {
+			return "", err
+		}
+		cur = next
 	}
-	if isBlockedSensitiveResolvedPath(cleanSlash) {
-		return "", errAccessRestricted
+	// Guard against sensitive-file suffix bypasses (e.g. file:///home/user/.env#L1,
+	// .env%3fx=1, dir#1/.env#L1, or .env #L1) across every '?' or '#' delimiter in cur.
+	if err := validateCloudDelimiterPrefixes(cur); err != nil {
+		return "", err
 	}
 	return cleanSlash, nil
 }
@@ -396,6 +558,9 @@ func buildCloudReadURICandidates(rawURI, cascadeID string, wsURIs []string, arti
 		rawForms = append(rawForms, f)
 	}
 	if hasURILocationHint(raw) {
+		if containsCloudPathTraversal(raw) || hasBlockedCloudDelimiterPrefix(raw) {
+			return nil, errAccessRestricted
+		}
 		addForm(stripURILocationSuffix(raw, false))
 		if strings.Count(raw, "#") > 1 {
 			addForm(stripURILocationSuffix(raw, true))

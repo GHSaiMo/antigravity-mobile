@@ -851,7 +851,8 @@ func (p *Proxy) ValidateGuestInteractionRequest(r *http.Request, req *Interactio
 	if strings.TrimSpace(req.CascadeID) != sh.CascadeID {
 		return http.StatusForbidden, "cascadeId does not match guest share scope", false
 	}
-	if !strings.EqualFold(strings.TrimSpace(req.Type), "ask_question") {
+	req.Type = strings.ToLower(strings.TrimSpace(req.Type))
+	if req.Type != "ask_question" {
 		return http.StatusForbidden, "only ask_question interactions are permitted for guests; tool approvals belong exclusively to the host App", false
 	}
 	if req.StepIndex < sh.FromStepIndex {

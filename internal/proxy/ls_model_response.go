@@ -239,6 +239,11 @@ func isBlockedAIAssistIP(ip net.IP) bool {
 		if ip4[0] == 169 && ip4[1] == 254 {
 			return true
 		}
+		// Reject RFC 2544 benchmark / TUN proxy Fake-IP (198.18.0.0/15) so unresolvable
+		// hosts intercepted by local TUN resolvers fail closed instead of looking routable.
+		if ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19) {
+			return true
+		}
 		if ip4.Equal(aliIMDS) || ip4.Equal(oracleIMDS) {
 			return true
 		}

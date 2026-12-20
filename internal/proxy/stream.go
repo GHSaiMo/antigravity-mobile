@@ -1105,6 +1105,18 @@ func (p *Proxy) HandleCascadeSteps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	guestShare, isGuest := auth.GuestShareFromContext(r.Context())
+	minStep := 0
+	if isGuest && guestShare != nil {
+		if guestShare.CascadeID != cascadeID {
+			writeJSONError(w, "forbidden: cascadeId outside guest share scope", http.StatusForbidden)
+			return
+		}
+		if guestShare.FromStepIndex > 0 {
+			minStep = guestShare.FromStepIndex
+		}
+	}
+
 	limit := streamInitialStepWindow
 	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
 		if val, err := strconv.Atoi(rawLimit); err == nil && val > 0 {
@@ -1158,18 +1170,6 @@ func (p *Proxy) HandleCascadeSteps(w http.ResponseWriter, r *http.Request) {
 	details := p.ParseTrajectoryDetailsCached(rawResp)
 	allSteps := details.Steps
 	total := len(allSteps)
-
-	guestShare, isGuest := auth.GuestShareFromContext(r.Context())
-	minStep := 0
-	if isGuest && guestShare != nil {
-		if guestShare.CascadeID != cascadeID {
-			writeJSONError(w, "forbidden: cascadeId outside guest share scope", http.StatusForbidden)
-			return
-		}
-		if guestShare.FromStepIndex > 0 {
-			minStep = guestShare.FromStepIndex
-		}
-	}
 
 	var start, end int
 	if !hasOffset {

@@ -444,6 +444,7 @@ func TestSubagentNestedGrandchildRunningPropagation(t *testing.T) {
 }
 
 func TestEnrichSubagents_LiveRPCModelFallbackAndSubagentSessionModel(t *testing.T) {
+	resetLiveModels(t)
 	ClearSubagentTokenCaches()
 	t.Cleanup(ClearSubagentTokenCaches)
 

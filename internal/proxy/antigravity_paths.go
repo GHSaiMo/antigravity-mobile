@@ -45,6 +45,7 @@ func setActiveAntigravityDataDir(dir string) {
 	clear(agPathCache)
 	agPathCacheGen++
 	agPathCacheMu.Unlock()
+	invalidateSensitiveAGDirsCache()
 }
 
 func isPathWithinHome(home, path string) bool {

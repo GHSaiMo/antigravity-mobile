@@ -8,7 +8,8 @@ import (
 )
 
 func isRemoteURI(uri string) bool {
-	return strings.HasPrefix(uri, "vscode-remote://") || strings.HasPrefix(uri, "ssh://")
+	lower := strings.ToLower(strings.TrimSpace(uri))
+	return strings.HasPrefix(lower, "vscode-remote://") || strings.HasPrefix(lower, "ssh://")
 }
 
 func normalizeURI(uri string) string {
@@ -78,9 +79,10 @@ func uriToPath(rawURI string) string {
 			}
 			return u.Path
 		}
+		lowerRaw := strings.ToLower(rawURI)
 		for _, prefix := range []string{"vscode-remote://", "ssh://"} {
-			if strings.HasPrefix(rawURI, prefix) {
-				rest := strings.TrimPrefix(rawURI, prefix)
+			if strings.HasPrefix(lowerRaw, prefix) {
+				rest := rawURI[len(prefix):]
 				if idx := strings.Index(rest, "/"); idx != -1 {
 					pathPart := rest[idx:]
 					if unescaped, uErr := url.PathUnescape(pathPart); uErr == nil {

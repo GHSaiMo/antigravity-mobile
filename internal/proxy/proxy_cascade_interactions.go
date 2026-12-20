@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"antigravity-mobile/internal/auth"
 	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/config"
 )
@@ -590,13 +591,18 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 			Pinned           *bool   `json:"pinned,omitempty"`
 			Archived         *bool   `json:"archived,omitempty"`
 			Starred          *bool   `json:"starred,omitempty"`
-			ProjectID        *string `json:"projectId,omitempty"`
-			PermissionPreset *string `json:"permissionPreset,omitempty"`
+			ProjectID             *string `json:"projectId,omitempty"`
+			PermissionPreset      *string `json:"permissionPreset,omitempty"`
+			PermissionPresetSnake *string `json:"permission_preset,omitempty"`
 		} `json:"annotations"`
 		MergeAnnotations *bool `json:"mergeAnnotations,omitempty"`
 	}
 	if err := json.Unmarshal(bodyBytes, &payload); err == nil {
-		if config.GetDisableTurbo() && payload.Annotations.PermissionPreset != nil && isTurboOrAutoRunMode(*payload.Annotations.PermissionPreset) {
+		rawPermPreset := payload.Annotations.PermissionPreset
+		if rawPermPreset == nil {
+			rawPermPreset = payload.Annotations.PermissionPresetSnake
+		}
+		if config.GetDisableTurbo() && rawPermPreset != nil && isTurboOrAutoRunMode(*rawPermPreset) {
 			writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
 			return
 		}
@@ -674,8 +680,8 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		}
 
 		var pendingPermPreset *string
-		if payload.Annotations.PermissionPreset != nil {
-			v := strings.TrimSpace(*payload.Annotations.PermissionPreset)
+		if rawPermPreset != nil {
+			v := strings.TrimSpace(*rawPermPreset)
 			pendingPermPreset = &v
 		}
 
@@ -751,6 +757,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 			if rw.statusCode >= 200 && rw.statusCode < 400 {
 				port, _ := p.ActiveUpstream()
 				if pendingPermPreset != nil {
+					normMode := normalizeCascadePermissionMode(*pendingPermPreset)
 					upPreset := upstreamPresetForCanonicalMode(*pendingPermPreset)
 					for _, cid := range activeIDs {
 						if cid != "" {
@@ -758,6 +765,8 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 							ObserveUpstreamCascadePermissionPreset(cid, upPreset)
 							stripCachedCascadePermissionConfig(cid)
 							ClearTrajectoryCache(cid)
+							p.SyncGuestSharePermissionForCascade(r.Context(), cid, normMode)
+							p.notifyStreamTouch(cid)
 						}
 					}
 				}
@@ -911,6 +920,8 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, "invalid request: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	reqType := strings.ToLower(strings.TrimSpace(req.Type))
+	req.Type = reqType
 	if req.ExpectedStepIndex != nil && req.StepIndex != *req.ExpectedStepIndex {
 		writeJSONStatus(w, http.StatusConflict, map[string]string{
 			"error": "pending step index changed; please review before approving",
@@ -930,6 +941,10 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 			w.Header().Set("X-Mgy-Error", "share_expired")
 		}
 		writeJSONError(w, errMsg, errStatus)
+		return
+	}
+	if sh, isGuest := auth.GuestShareFromContext(r.Context()); isGuest && sh != nil && reqType != "ask_question" {
+		writeJSONError(w, "only ask_question interactions are permitted for guests; tool approvals belong exclusively to the host App", http.StatusForbidden)
 		return
 	}
 
@@ -955,7 +970,7 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 		StepIndex:    req.StepIndex,
 	}
 
-	switch req.Type {
+	switch reqType {
 	case "permission":
 		allow := req.Allow
 		scope := req.Scope

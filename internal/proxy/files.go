@@ -234,6 +234,9 @@ func resolvePathUnderWorkspaces(rel string, workspaceDirs []string) (string, err
 		if err != nil {
 			return "", nil, false
 		}
+		if isBlockedWindowsRemotePath(cand) {
+			return "", errAccessRestricted, true
+		}
 		if _, lErr := os.Lstat(cand); lErr != nil {
 			return "", nil, false
 		}
@@ -486,7 +489,7 @@ func shouldTryCascadeWorkspaceLookup(rawURI string, fastErr error) bool {
 		}
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
 			expanded := filepath.Join(home, clean[2:])
-			if hasSensitiveDirComponent(expanded) || hasSensitiveDirComponent(evalSymlinksExistingPrefix(expanded)) {
+			if isBlockedWindowsRemotePath(expanded) || hasSensitiveDirComponent(expanded) || hasSensitiveDirComponent(evalSymlinksExistingPrefix(expanded)) {
 				return false
 			}
 		}
@@ -496,6 +499,7 @@ func shouldTryCascadeWorkspaceLookup(rawURI string, fastErr error) bool {
 		return true
 	}
 	return errors.Is(fastErr, errAccessRestricted) &&
+		!isBlockedWindowsRemotePath(clean) &&
 		!hasSensitiveDirComponent(clean) &&
 		!hasSensitiveDirComponent(evalSymlinksExistingPrefix(clean))
 }

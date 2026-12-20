@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"antigravity-mobile/internal/config"
@@ -76,6 +77,125 @@ func isWindowsNetworkOrRemotePath(p string) bool {
 	return isWindowsNetworkOrRemotePathForOS(runtime.GOOS, p, windowsDriveTypeFn)
 }
 
+func explicitAllowedWorkspaceRootsRaw() []string {
+	extra := strings.TrimSpace(os.Getenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS"))
+	if extra == "" {
+		extra = strings.TrimSpace(os.Getenv("ALLOWED_WORKSPACE_ROOTS"))
+	}
+	if extra == "" {
+		return nil
+	}
+	var out []string
+	for _, raw := range filepath.SplitList(extra) {
+		raw = strings.TrimSpace(raw)
+		if raw != "" {
+			out = append(out, raw)
+		}
+	}
+	return out
+}
+
+// isBlockedWindowsRemotePath rejects Windows UNC/SMB/WSL shares and mapped remote/optical/
+// disconnected drives before any EvalSymlinks/Lstat call can trigger outbound SMB resolution
+// or a 45-55s Windows MUP stall, unless lexically matched by an explicitly configured root.
+func isBlockedWindowsRemotePath(p string) bool {
+	return isBlockedWindowsRemotePathForOS(runtime.GOOS, p, explicitAllowedWorkspaceRootsRaw(), windowsDriveTypeFn)
+}
+
+func isBlockedWindowsRemotePathForOS(goos, p string, allowedRoots []string, driveTypeFn func(string) uint32) bool {
+	if !isWindowsNetworkOrRemotePathForOS(goos, p, driveTypeFn) {
+		return false
+	}
+	trimmed := stripWindowsLeadingSlashForOS(goos, strings.TrimSpace(p))
+	for _, seg := range strings.FieldsFunc(trimmed, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if seg == ".." {
+			return true
+		}
+	}
+	for _, root := range allowedRoots {
+		if !isWindowsNetworkOrRemotePathForOS(goos, root, driveTypeFn) {
+			continue
+		}
+		if isPathUnderDirForOS(goos, trimmed, root) {
+			return false
+		}
+	}
+	return true
+}
+
+var (
+	sensitiveAGDirsMu    sync.RWMutex
+	sensitiveAGDirsKey   string
+	sensitiveAGDirsSlice []string
+)
+
+func invalidateSensitiveAGDirsCache() {
+	sensitiveAGDirsMu.Lock()
+	sensitiveAGDirsKey = ""
+	sensitiveAGDirsSlice = nil
+	sensitiveAGDirsMu.Unlock()
+}
+
+func cachedSensitiveAntigravityDataDirs() []string {
+	home, _ := os.UserHomeDir()
+	explicitEnv := strings.TrimSpace(config.ExplicitAntigravityDataDir())
+	appDataEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_APP_DATA_DIR"))
+	activeAntigravityDataDirMu.RLock()
+	activeAGDir := activeAntigravityDataDir
+	activeAntigravityDataDirMu.RUnlock()
+
+	key := home + "\x00" + explicitEnv + "\x00" + appDataEnv + "\x00" + activeAGDir
+	sensitiveAGDirsMu.RLock()
+	if sensitiveAGDirsSlice != nil && sensitiveAGDirsKey == key {
+		dirs := sensitiveAGDirsSlice
+		sensitiveAGDirsMu.RUnlock()
+		return dirs
+	}
+	sensitiveAGDirsMu.RUnlock()
+
+	seen := make(map[string]struct{}, 6)
+	dirs := make([]string, 0, 6)
+	addAGDir := func(d string) {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			return
+		}
+		clean := filepath.Clean(d)
+		if isDriveRoot(clean) {
+			return
+		}
+		if _, dup := seen[clean]; !dup {
+			seen[clean] = struct{}{}
+			dirs = append(dirs, clean)
+		}
+		if ev := evalSymlinksExistingPrefix(clean); ev != "" && !isDriveRoot(ev) {
+			if _, dup := seen[ev]; !dup {
+				seen[ev] = struct{}{}
+				dirs = append(dirs, ev)
+			}
+		}
+	}
+	addAGDir(explicitEnv)
+	addAGDir(appDataEnv)
+	addAGDir(activeAGDir)
+	if home != "" {
+		addAGDir(filepath.Join(home, ".gemini", "antigravity"))
+		addAGDir(filepath.Join(home, ".gemini", "antigravity-cli"))
+	}
+
+	sensitiveAGDirsMu.Lock()
+	sensitiveAGDirsKey = key
+	sensitiveAGDirsSlice = dirs
+	sensitiveAGDirsMu.Unlock()
+	return dirs
+}
+
+// hasWindowsUNCPrefix reports whether p starts with any of the 4 two-slash prefixes
+// (\\, //, /\, \/) that Win32 and Go's Windows filepath treat as UNC/device paths.
+func hasWindowsUNCPrefix(p string) bool {
+	return len(p) >= 2 && (p[0] == '\\' || p[0] == '/') && (p[1] == '\\' || p[1] == '/')
+}
+
 func isWindowsNetworkOrRemotePathForOS(goos, p string, driveTypeFn func(string) uint32) bool {
 	if goos != "windows" {
 		return false
@@ -84,7 +204,7 @@ func isWindowsNetworkOrRemotePathForOS(goos, p string, driveTypeFn func(string) 
 	if trimmed == "" {
 		return false
 	}
-	if strings.HasPrefix(trimmed, `\\`) || strings.HasPrefix(trimmed, "//") {
+	if hasWindowsUNCPrefix(trimmed) {
 		return true
 	}
 	if driveTypeFn == nil {
@@ -826,6 +946,7 @@ func resetWorkspaceRootsForTest() {
 	slowAutoRootNegMu.Lock()
 	slowAutoRootNeg = nil
 	slowAutoRootNegMu.Unlock()
+	invalidateSensitiveAGDirsCache()
 	invalidateGeminiConfigCaches()
 }
 
@@ -847,10 +968,13 @@ func isSafePathWithFastBase(path string, blockSystemTemp, includeSystemTemp bool
 	if strings.TrimSpace(path) == "" || strings.ContainsRune(path, 0) {
 		return false
 	}
-	if hasUnsafeWindowsPathSyntax(path, runtime.GOOS) || isWindowsDriveRelativePath(path, runtime.GOOS) {
+	if hasUnsafeWindowsPathSyntax(path, runtime.GOOS) || isWindowsDriveRelativePath(path, runtime.GOOS) || isBlockedWindowsRemotePath(path) {
 		return false
 	}
 	clean := filepath.Clean(path)
+	if isBlockedWindowsRemotePath(clean) {
+		return false
+	}
 	resolved, ok := evalSymlinksExistingPrefixChecked(clean)
 	if !ok {
 		return false
@@ -1039,7 +1163,7 @@ func hasUnsafeWindowsPathSyntax(p string, goos string) bool {
 		rest = rest[3:]
 	} else if len(rest) >= 2 && isWindowsDriveLetter(rest[0]) && rest[1] == ':' {
 		rest = rest[2:]
-	} else if strings.HasPrefix(rest, `\\`) || strings.HasPrefix(rest, "//") {
+	} else if hasWindowsUNCPrefix(rest) {
 		after := rest[2:]
 		if strings.HasPrefix(after, `.\`) || strings.HasPrefix(after, "./") ||
 			strings.HasPrefix(after, `?\`) || strings.HasPrefix(after, "?/") {
@@ -1116,10 +1240,14 @@ func isSafePathUnderRootsWithOptions(path string, roots []string, blockSystemTem
 	if strings.TrimSpace(path) == "" || strings.ContainsRune(path, 0) {
 		return false
 	}
-	if hasUnsafeWindowsPathSyntax(path, runtime.GOOS) || isWindowsDriveRelativePath(path, runtime.GOOS) {
+	if hasUnsafeWindowsPathSyntax(path, runtime.GOOS) || isWindowsDriveRelativePath(path, runtime.GOOS) ||
+		isBlockedWindowsRemotePathForOS(runtime.GOOS, path, roots, windowsDriveTypeFn) {
 		return false
 	}
 	clean := filepath.Clean(path)
+	if isBlockedWindowsRemotePathForOS(runtime.GOOS, clean, roots, windowsDriveTypeFn) {
+		return false
+	}
 	resolved, ok := evalSymlinksExistingPrefixChecked(clean)
 	if !ok {
 		return false
@@ -1154,35 +1282,10 @@ func isBlockedSensitiveResolvedPath(resolved string) bool {
 			return true
 		}
 	}
-	// Collect all active/configured Antigravity data directories so internal daemon/presence/config
-	// files cannot be read through custom ANTIGRAVITY_DATA_DIR / ANTIGRAVITY_APP_DATA_DIR or
-	// case-variant paths on macOS/Windows.
-	agDirSet := make(map[string]struct{})
-	addAGDir := func(d string) {
-		d = strings.TrimSpace(d)
-		if d == "" {
-			return
-		}
-		clean := filepath.Clean(d)
-		if isDriveRoot(clean) {
-			return
-		}
-		agDirSet[clean] = struct{}{}
-		if ev := evalSymlinksExistingPrefix(clean); ev != "" && !isDriveRoot(ev) {
-			agDirSet[ev] = struct{}{}
-		}
-	}
-	addAGDir(config.ExplicitAntigravityDataDir())
-	addAGDir(os.Getenv("ANTIGRAVITY_APP_DATA_DIR"))
-	activeAntigravityDataDirMu.RLock()
-	activeAGDir := activeAntigravityDataDir
-	activeAntigravityDataDirMu.RUnlock()
-	addAGDir(activeAGDir)
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		addAGDir(filepath.Join(home, ".gemini", "antigravity"))
-		addAGDir(filepath.Join(home, ".gemini", "antigravity-cli"))
-	}
-	for agRoot := range agDirSet {
+	// Collect all active/configured Antigravity data directories (cached per env/active-dir key)
+	// so internal daemon/presence/config files cannot be read through custom ANTIGRAVITY_DATA_DIR /
+	// ANTIGRAVITY_APP_DATA_DIR or case-variant paths on macOS/Windows without per-call EvalSymlinks.
+	for _, agRoot := range cachedSensitiveAntigravityDataDirs() {
 		relSlash, under := relativeSlashPathUnderDirForOS(runtime.GOOS, agRoot, resolved)
 		if !under {
 			continue
@@ -1302,7 +1405,13 @@ func validateDirPath(rawPath string, mustExist bool, allowBrowsableDriveRoot boo
 	if !filepath.IsAbs(p) {
 		return "", fmt.Errorf("工作区路径必须为绝对路径")
 	}
+	if hasUnsafeWindowsPathSyntax(p, runtime.GOOS) || isWindowsDriveRelativePath(p, runtime.GOOS) || isBlockedWindowsRemotePath(p) {
+		return "", fmt.Errorf("工作区路径不在允许访问的目录范围内")
+	}
 	clean := filepath.Clean(p)
+	if isBlockedWindowsRemotePath(clean) {
+		return "", fmt.Errorf("工作区路径不在允许访问的目录范围内")
+	}
 	if isDriveRoot(clean) {
 		if !allowBrowsableDriveRoot || !isAllowedBrowsableDriveRootForOS(runtime.GOOS, clean, AllowedWorkspaceRoots()) {
 			return "", fmt.Errorf("不能将系统根目录作为工作区")

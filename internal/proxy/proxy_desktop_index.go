@@ -589,6 +589,18 @@ func desktopAppEmbedBridgeJS(lang string) string {
       })();`, nativeLabel, settingsLabel, isRTL)
 }
 
+// isDesktopHTTPSRequest reports whether the client reached us over HTTPS (directly or via a
+// TLS-terminating proxy/Cloudflare tunnel), matching internal/auth/handler.go requestIsHTTPS.
+func isDesktopHTTPSRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		return true
+	}
+	return strings.Contains(strings.ToLower(r.Header.Get("CF-Visitor")), `"scheme":"https"`)
+}
+
 // HandleDesktopIndex serves the official desktop web index.html with live CSRF injection,
 // per-language localization (zh / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th / it / pl / ar / uk / he / ms), fast memory caching, and tablet detection redirect.
 func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
@@ -596,7 +608,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	pref := ResolveDesktopLangPref(r)
 	isAppEmbed := isDesktopAppEmbedRequest(r)
 
-	isSecureReq := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	isSecureReq := isDesktopHTTPSRequest(r)
 	if strings.TrimSpace(r.URL.Query().Get("embed")) != "" {
 		if isAppEmbed {
 			http.SetCookie(w, &http.Cookie{
@@ -683,7 +695,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 				Value:    effectiveToken,
 				Path:     "/",
 				SameSite: http.SameSiteLaxMode,
-				Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+				Secure:   isSecureReq,
 			})
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
@@ -754,7 +766,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 		Value:    effectiveToken,
 		Path:     "/",
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+		Secure:   isSecureReq,
 	})
 
 	// 2. Align productName to Multigravity in window.__APP_CONFIG__ and sync BCP 47 locale
@@ -869,7 +881,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
     <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#131313" media="(prefers-color-scheme: dark)" />
     <style id="mgy-system-fonts-css">:root,body{--font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;--font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;}</style>
-` + forceE2EEScript + `    <script src="/js/e2ee.js?v=10"></script>
+` + forceE2EEScript + `    <script src="/js/e2ee.js?v=17"></script>
     <script>
       window.__MGY_DESKTOP_LANG__ = ` + marshalSafeInlineJSString(lang) + `;` + appEmbedFlagLine + `
       // Sync remote browser clock offset against this gateway host so live elapsed timers (0s / Thinking for Ns) never freeze when client/server clocks differ.
