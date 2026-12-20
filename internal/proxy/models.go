@@ -70,7 +70,7 @@ type ModelsResponse struct {
 
 // 兜底默认值候选（按优先级排列）：实时列表里存在时才会被采用。
 var preferredDefaults = map[string][]string{
-	"gemini": {"gemini-4-neon-high", "gemini-4-hydrogen-high", "gemini-4-carbon-high", "gemini-3.8-flash-high", "gemini-4-argon-high"},
+	"gemini": {"gemini-4-neon-high", "gemini-helium-high", "gemini-4-hydrogen-high", "gemini-4-carbon-high", "gemini-3.8-flash-high", "gemini-4-argon-high"},
 	"claude": {"claude-opus-4-6-thinking", "claude-opus-5-5-high"},
 	"orchestrator": {
 		"gemini-pro-orchestrator-neon-high",
@@ -185,7 +185,7 @@ func providerOf(modelProvider, id, displayName string) string {
 	lower := strings.ToLower(modelProvider + " " + id)
 	nameLower := strings.ToLower(strings.TrimSpace(displayName))
 	switch {
-	case strings.Contains(lower, "orch") || strings.HasPrefix(nameLower, "orchestrator"):
+	case strings.Contains(lower, "orch") || strings.EqualFold(strings.TrimSpace(id), "gemini-pro-coordinator") || strings.HasPrefix(nameLower, "orchestrator"):
 		return "orchestrator"
 	case strings.Contains(lower, "anthropic") || strings.Contains(lower, "claude"):
 		return "claude"
@@ -254,7 +254,7 @@ var (
 	versionRe             = regexp.MustCompile(`\d+(?:\.\d+)*`)
 	extraHighSuffixRe     = regexp.MustCompile(`(?i)(\(|[\s,\-·/|:]\s*)(xhigh|extra(?:[\s\-]+high)?)\)`)
 	effortTokenInParen    = regexp.MustCompile(`(?i)(?:^|[\s,\-·/|:(])(ultra|max|extra[\s\-]+high|xhigh|extra|high|medium|med|low|minimal|min|none)\s*\)$`)
-	trailingEffortIDRe    = regexp.MustCompile(`(?i)-(none|minimal|low|medium|high|xhigh|extra-high|max|ultra)$`)
+	trailingEffortIDRe    = regexp.MustCompile(`(?i)-(none|minimal|low|medium|high|xhigh|extra-high|max|ultra)(?:-effort)?$`)
 	trailingParenEffortRe = regexp.MustCompile(`(?i)\s*\((ultra|max|extra[\s\-]+high|xhigh|extra|high|medium|med|low|minimal|min|none)\)\s*$`)
 )
 
@@ -551,6 +551,38 @@ func (r *modelRegistry) setWithOrchestratorMetaIfGen(
 	return true
 }
 
+func (r *modelRegistry) setWithOrchestratorMetaAndAuxIfGen(
+	gen uint64,
+	options []ModelOption,
+	rawOptions []ModelOption,
+	byID, byEnum map[string]ModelOption,
+	officialDefault string,
+	orchSpecs map[string]orchestratorSpec,
+	orchByPlannerEnum map[string]string,
+	roles *orchestratorRoles,
+	execOptions []ModelOption,
+	preferredExec string,
+	internalByID map[string]ModelOption,
+	unavailableIDs map[string]bool,
+) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.generation != gen {
+		return false
+	}
+	r.options, r.byID, r.byEnum, r.officialDef = options, byID, byEnum, officialDefault
+	r.rawOptions = append([]ModelOption(nil), rawOptions...)
+	r.orchSpecs = orchSpecs
+	r.orchByPlannerEnum = orchByPlannerEnum
+	r.orchRoles = cloneOrchestratorRoles(roles)
+	r.orchExecutorOptions = append([]ModelOption(nil), execOptions...)
+	r.lastPreferredExec = strings.TrimSpace(preferredExec)
+	r.internalByID = internalByID
+	r.unavailableIDs = unavailableIDs
+	r.fetchedAt = time.Now()
+	return true
+}
+
 func (r *modelRegistry) setWithOrchestratorIfGen(
 	gen uint64,
 	options []ModelOption,
@@ -638,10 +670,15 @@ func (r *modelRegistry) resolveOrchestratorExecutorModelID(raw string) string {
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	for _, opt := range r.orchExecutorOptions {
-		if strings.EqualFold(opt.ID, val) || (opt.Enum != "" && strings.EqualFold(opt.Enum, val)) {
-			return opt.ID
+	if len(r.orchExecutorOptions) > 0 {
+		for _, opt := range r.orchExecutorOptions {
+			if strings.EqualFold(opt.ID, val) || (opt.Enum != "" && strings.EqualFold(opt.Enum, val)) {
+				return opt.ID
+			}
 		}
+		// Match Antigravity 2.42+ u_(): once live executor options are known, any stale or
+		// retired executor enum persisted in config.json collapses back to Auto ("").
+		return ""
 	}
 	if opt, ok := r.byID[strings.ToLower(val)]; ok && opt.Provider != "orchestrator" && opt.ID != "" {
 		return opt.ID
@@ -655,6 +692,60 @@ func (r *modelRegistry) resolveOrchestratorExecutorModelID(raw string) string {
 		}
 	}
 	return ""
+}
+
+// pickLiveExecutor selects a live, sendable executor option distinct from plannerEnum
+// when liveModels has been populated. Returns hasLive=false on cold start.
+func (r *modelRegistry) pickLiveExecutor(plannerEnum string) (execID, execEnum string, hasLive bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if len(r.options) == 0 && len(r.rawOptions) == 0 {
+		return "", "", false
+	}
+	normPlanner := normalizeLegacyEnum(strings.TrimSpace(plannerEnum))
+	isUsable := func(opt ModelOption) bool {
+		if opt.Provider == "orchestrator" || strings.TrimSpace(opt.Enum) == "" {
+			return false
+		}
+		if r.unavailableIDs[strings.ToLower(strings.TrimSpace(opt.ID))] || isUnavailableModelTag(opt.Tag) {
+			return false
+		}
+		return normalizeLegacyEnum(strings.TrimSpace(opt.Enum)) != normPlanner
+	}
+	// 1. Prefer live orchExecutorOptions in family priority order (preferring "high" effort).
+	if len(r.orchExecutorOptions) > 0 {
+		for _, opt := range r.orchExecutorOptions {
+			if !isUsable(opt) {
+				continue
+			}
+			if _, eff := splitModelBaseAndEffort(opt.ID); eff == "high" {
+				return opt.ID, normalizeLegacyEnum(opt.Enum), true
+			}
+		}
+		for _, opt := range r.orchExecutorOptions {
+			if isUsable(opt) {
+				return opt.ID, normalizeLegacyEnum(opt.Enum), true
+			}
+		}
+	}
+	// 2. Fallback to live selectable regular options (never retired byID entries).
+	liveList := r.rawOptions
+	if len(liveList) == 0 {
+		liveList = r.options
+	}
+	for _, wantID := range []string{"gemini-helium-high", "gemini-4-hydrogen-high", "claude-sonnet-5-5-high", "gemini-4-neon-high"} {
+		for _, opt := range liveList {
+			if strings.EqualFold(opt.ID, wantID) && isUsable(opt) {
+				return opt.ID, normalizeLegacyEnum(opt.Enum), true
+			}
+		}
+	}
+	for _, opt := range liveList {
+		if isUsable(opt) {
+			return opt.ID, normalizeLegacyEnum(opt.Enum), true
+		}
+	}
+	return "", "", true
 }
 
 // resolveOrchestratorExecutorSelection validates a client-selected Orchestrator executor value
@@ -1134,10 +1225,79 @@ func (p *Proxy) warmLiveModels() {
 	})
 }
 
-// fetchOrchestratorRoles queries GetMendelFlags for Antigravity's dynamic Orchestrator
-// planner/executor role configuration ("enable-orchestrator-model-selection" and
-// "orchestrator-model-roles"). Errors are non-fatal: older language_server versions or
-// accounts without the flag simply keep the raw GetAvailableModels orchestrator rows.
+func normalizeOrchestratorRoles(raw *orchestratorRoles, enabled bool) *orchestratorRoles {
+	if raw == nil {
+		return nil
+	}
+	var orchs, execs []string
+	for _, s := range raw.Orchestrators {
+		if trimmed := strings.TrimSpace(s); trimmed != "" {
+			orchs = append(orchs, trimmed)
+		}
+	}
+	for _, s := range raw.Executors {
+		if trimmed := strings.TrimSpace(s); trimmed != "" {
+			execs = append(execs, trimmed)
+		}
+	}
+	if len(orchs) == 0 || len(execs) == 0 {
+		return nil
+	}
+	return &orchestratorRoles{
+		Enabled:       enabled,
+		Orchestrators: orchs,
+		Executors:     execs,
+	}
+}
+
+// fetchUserStatusOrchestratorRoles queries GetUserStatus for Antigravity 2.42+'s
+// server-pushed userStatus.cascadeModelConfigData.orchestratorModelRoles, which takes
+// precedence over the bundled Mendel "orchestrator-model-roles" string (matching main.js HYc/IYc).
+func (p *Proxy) fetchUserStatusOrchestratorRoles(ctx context.Context, port int, token string) *orchestratorRoles {
+	apiURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetUserStatus")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, strings.NewReader("{}"))
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	if token != "" {
+		req.Header.Set("x-codeium-csrf-token", token)
+	}
+	client := p.shortClient
+	if client == nil {
+		client = p.mediumClient
+	}
+	if client == nil {
+		return nil
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		drainResponseBody(resp.Body)
+		return nil
+	}
+	var parsed struct {
+		UserStatus struct {
+			CascadeModelConfigData struct {
+				OrchestratorModelRoles *orchestratorRoles `json:"orchestratorModelRoles"`
+			} `json:"cascadeModelConfigData"`
+		} `json:"userStatus"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return nil
+	}
+	return normalizeOrchestratorRoles(parsed.UserStatus.CascadeModelConfigData.OrchestratorModelRoles, true)
+}
+
+// fetchOrchestratorRoles queries GetMendelFlags for Antigravity's Orchestrator gating flag
+// ("enable-orchestrator-model-selection") and resolves planner/executor role lists from
+// GetUserStatus.userStatus.cascadeModelConfigData.orchestratorModelRoles first, falling back
+// to Mendel's "orchestrator-model-roles" JSON string when absent. Errors are non-fatal: older
+// language_server versions or accounts without the flag keep the raw GetAvailableModels rows.
 func (p *Proxy) fetchOrchestratorRoles(ctx context.Context, port int, token string) (*orchestratorRoles, error) {
 	apiURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetMendelFlags")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, strings.NewReader("{}"))
@@ -1194,16 +1354,19 @@ func (p *Proxy) fetchOrchestratorRoles(ctx context.Context, port int, token stri
 		}
 	}
 	setMendelSendImmediatelyByDefault(sendImmediatelyByDefault)
-	if !roles.Enabled || rawRolesJSON == "" {
+	if !roles.Enabled {
+		return nil, nil
+	}
+	if userRoles := p.fetchUserStatusOrchestratorRoles(ctx, port, token); userRoles != nil {
+		return userRoles, nil
+	}
+	if rawRolesJSON == "" {
 		return nil, nil
 	}
 	if err := json.Unmarshal([]byte(rawRolesJSON), roles); err != nil {
 		return nil, err
 	}
-	if len(roles.Orchestrators) == 0 || len(roles.Executors) == 0 {
-		return nil, nil
-	}
-	return roles, nil
+	return normalizeOrchestratorRoles(roles, true), nil
 }
 
 // readDesktopOrchestratorExecutorModel reads Antigravity Desktop's configured
@@ -1360,10 +1523,11 @@ func orchestratorBaseDisplayName(plannerOptionName, baseSlug string) string {
 }
 
 // resolveOrchestratorExecutors picks candidate executor ModelOptions from roles.Executors
-// matching Antigravity Desktop's ZV() rule: for each executor family in priority order,
-// pick its "high" variant if available, else the highest available effort tier.
-// If preferredExecutorEnum matches a valid executor option in options/byID, it is placed first.
-func resolveOrchestratorExecutors(options []ModelOption, byID map[string]ModelOption, roles *orchestratorRoles, preferredExecutorEnum string) []ModelOption {
+// matching Antigravity Desktop's t_()+o_() rules: only live, selectable, non-disabled picker
+// options are eligible (never un-curated/retired historical entries in byID). For each executor
+// family in priority order, pick its "high" variant if available, else the highest effort tier.
+// If preferredExecutorEnum matches a live executor option in options, it is placed first.
+func resolveOrchestratorExecutors(options []ModelOption, _ map[string]ModelOption, roles *orchestratorRoles, preferredExecutorEnum string) []ModelOption {
 	if roles == nil || len(roles.Executors) == 0 {
 		return nil
 	}
@@ -1382,9 +1546,8 @@ func resolveOrchestratorExecutors(options []ModelOption, byID map[string]ModelOp
 		for _, base := range roles.Executors {
 			execBaseSet[strings.ToLower(strings.TrimSpace(base))] = true
 		}
-		matchedPref := false
 		for _, opt := range options {
-			if opt.Provider == "orchestrator" {
+			if opt.Provider == "orchestrator" || opt.Enum == "" || isUnavailableModelTag(opt.Tag) {
 				continue
 			}
 			base, _ := splitModelBaseAndEffort(opt.ID)
@@ -1393,23 +1556,7 @@ func resolveOrchestratorExecutors(options []ModelOption, byID map[string]ModelOp
 			}
 			if strings.EqualFold(opt.Enum, pref) || strings.EqualFold(opt.ID, pref) {
 				add(opt)
-				matchedPref = true
 				break
-			}
-		}
-		if !matchedPref {
-			for _, opt := range byID {
-				if opt.Provider == "orchestrator" || opt.Enum == "" {
-					continue
-				}
-				base, _ := splitModelBaseAndEffort(opt.ID)
-				if !execBaseSet[base] {
-					continue
-				}
-				if strings.EqualFold(opt.Enum, pref) || strings.EqualFold(opt.ID, pref) {
-					add(opt)
-					break
-				}
 			}
 		}
 	}
@@ -1423,7 +1570,7 @@ func resolveOrchestratorExecutors(options []ModelOption, byID map[string]ModelOp
 		bestFound := false
 		bestScore := -1
 		for _, opt := range options {
-			if opt.Provider == "orchestrator" || opt.Enum == "" {
+			if opt.Provider == "orchestrator" || opt.Enum == "" || isUnavailableModelTag(opt.Tag) {
 				continue
 			}
 			base, effort := splitModelBaseAndEffort(opt.ID)
@@ -1441,28 +1588,6 @@ func resolveOrchestratorExecutors(options []ModelOption, byID map[string]ModelOp
 				bestScore = sc
 			}
 		}
-		if !bestFound {
-			// Fallback to byID if executor isn't in curated options (e.g. hidden worker)
-			for _, opt := range byID {
-				if opt.Provider == "orchestrator" || opt.Enum == "" {
-					continue
-				}
-				base, effort := splitModelBaseAndEffort(opt.ID)
-				if base != wantBase {
-					continue
-				}
-				if effort == "high" {
-					best = opt
-					bestFound = true
-					break
-				}
-				if sc := effortOrderScore(effort); !bestFound || sc > bestScore {
-					best = opt
-					bestFound = true
-					bestScore = sc
-				}
-			}
-		}
 		if bestFound {
 			add(best)
 		}
@@ -1471,12 +1596,13 @@ func resolveOrchestratorExecutors(options []ModelOption, byID map[string]ModelOp
 }
 
 // collectAllOrchestratorExecutorOptions expands all available effort tiers (XHigh/High/Medium/Low)
-// for every valid executor family listed in roles.Executors, preserving Mendel family priority order
-// and sorting effort tiers descending within each family. Returns nil when the account has no
-// Orchestrator anchor or Mendel roles are disabled.
+// for every valid executor family listed in roles.Executors from live selectable options only
+// (never un-curated/retired byID entries), preserving family priority order and sorting effort
+// tiers descending within each family. Returns nil when the account has no Orchestrator anchor
+// or Orchestrator role selection is disabled.
 func collectAllOrchestratorExecutorOptions(
 	options []ModelOption,
-	byID map[string]ModelOption,
+	_ map[string]ModelOption,
 	roles *orchestratorRoles,
 ) []ModelOption {
 	if roles == nil || !roles.Enabled || len(roles.Executors) == 0 {
@@ -1503,7 +1629,7 @@ func collectAllOrchestratorExecutorOptions(
 		}
 		var family []ModelOption
 		for _, opt := range options {
-			if opt.Provider == "orchestrator" || opt.Enum == "" {
+			if opt.Provider == "orchestrator" || opt.Enum == "" || isUnavailableModelTag(opt.Tag) {
 				continue
 			}
 			base, _ := splitModelBaseAndEffort(opt.ID)
@@ -1511,18 +1637,6 @@ func collectAllOrchestratorExecutorOptions(
 				continue
 			}
 			family = append(family, opt)
-		}
-		if len(family) == 0 {
-			for _, opt := range byID {
-				if opt.Provider == "orchestrator" || opt.Enum == "" {
-					continue
-				}
-				base, _ := splitModelBaseAndEffort(opt.ID)
-				if base != wantBase {
-					continue
-				}
-				family = append(family, opt)
-			}
 		}
 		sort.SliceStable(family, func(i, j int) bool {
 			_, ei := splitModelBaseAndEffort(family[i].ID)
@@ -1720,6 +1834,7 @@ func (p *Proxy) refreshLiveModelsForGen(ctx context.Context, port int, token str
 		return fmt.Errorf("GetAvailableModels returned no named models")
 	}
 	rawOptions := append([]ModelOption(nil), options...)
+	internalByID, unavailableIDs := buildAuxiliaryModelTables(list.Models)
 	roles, _ := p.fetchOrchestratorRoles(ctx, port, token)
 	preferredExec := readDesktopOrchestratorExecutorModel()
 	execOptions := collectAllOrchestratorExecutorOptions(rawOptions, byID, roles)
@@ -1727,9 +1842,7 @@ func (p *Proxy) refreshLiveModelsForGen(ctx context.Context, port int, token str
 	if !p.IsActiveUpstream(port, token) {
 		return nil
 	}
-	liveModels.setWithOrchestratorMetaIfGen(gen, options, rawOptions, byID, byEnum, list.DefaultAgentID, orchSpecs, orchByPlannerEnum, roles, execOptions, preferredExec)
-	internalByID, unavailableIDs := buildAuxiliaryModelTables(list.Models)
-	liveModels.setAuxiliaryTablesIfGen(gen, internalByID, unavailableIDs)
+	liveModels.setWithOrchestratorMetaAndAuxIfGen(gen, options, rawOptions, byID, byEnum, list.DefaultAgentID, orchSpecs, orchByPlannerEnum, roles, execOptions, preferredExec, internalByID, unavailableIDs)
 	return nil
 }
 

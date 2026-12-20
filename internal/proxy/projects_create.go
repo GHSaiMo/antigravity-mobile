@@ -346,7 +346,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	wantPlanExecute := false
 	isServerManagedOrch := !allowSynth && (isBareOrchestratorAnchor(req.Model) || isBareOrchestratorAnchor(modelEnum))
 	if allowSynth {
-		if _, isOrchSpec := resolveOrchestratorSpec(req.Model); isOrchSpec || isBareOrchestratorAnchor(req.Model) {
+		if spec, isOrchSpec := resolveOrchestratorSpec(req.Model); isOrchSpec && spec.PlannerEnum != "" && spec.ExecutionEnum != "" {
 			annotations["planExecute"] = true
 			wantPlanExecute = true
 			SetCascadePlanExecute(cascadeID, true)
@@ -579,6 +579,8 @@ func resolveStaticOrchestratorSpec(id string) (orchestratorSpec, bool) {
 	switch basePart {
 	case "neon", "carbon", "argon", "hydrogen":
 		plannerID = fmt.Sprintf("gemini-4-%s-%s", basePart, normEffort)
+	case "helium":
+		plannerID = fmt.Sprintf("gemini-helium-%s", normEffort)
 	case "opus-5-5", "sonnet-5-5":
 		plannerID = fmt.Sprintf("claude-%s-%s", basePart, normEffort)
 	default:
@@ -591,22 +593,26 @@ func resolveStaticOrchestratorSpec(id string) (orchestratorSpec, bool) {
 	if plannerEnum == "" {
 		return orchestratorSpec{}, false
 	}
-	execID := "gemini-4-hydrogen-high"
-	execEnum := liveModels.enumForID(execID)
-	if execEnum == "" {
-		execEnum = modelEnumMap[execID]
+	normPlannerEnum := normalizeLegacyEnum(plannerEnum)
+	execID, execEnum, hasLive := liveModels.pickLiveExecutor(normPlannerEnum)
+	if !hasLive {
+		// True cold-start fallback before GetAvailableModels completes: prefer still-active
+		// executor families over retired Hydrogen so cold-start sends never emit dead enums.
+		for _, candID := range []string{"claude-sonnet-5-5-high", "gemini-4-neon-high", "gemini-4-hydrogen-high"} {
+			if candEnum := normalizeLegacyEnum(modelEnumMap[candID]); candEnum != "" && candEnum != normPlannerEnum {
+				execID = candID
+				execEnum = candEnum
+				break
+			}
+		}
 	}
-	if execEnum == "" || execEnum == plannerEnum {
-		execID = "claude-sonnet-5-5-high"
-		execEnum = modelEnumMap[execID]
-	}
-	if execEnum == "" || execEnum == plannerEnum {
+	if execEnum == "" || execEnum == normPlannerEnum {
 		return orchestratorSpec{}, false
 	}
 	return orchestratorSpec{
 		ID:               lower,
 		PlannerModelID:   plannerID,
-		PlannerEnum:      normalizeLegacyEnum(plannerEnum),
+		PlannerEnum:      normPlannerEnum,
 		ExecutionModelID: execID,
 		ExecutionEnum:    normalizeLegacyEnum(execEnum),
 		AnchorEnum:       "MODEL_PLACEHOLDER_M537",

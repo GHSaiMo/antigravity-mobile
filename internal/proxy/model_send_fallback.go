@@ -328,6 +328,8 @@ func orchestratorFamilyToRegularHint(family, effort string) (hintID, provider st
 	switch strings.ToLower(strings.TrimSpace(family)) {
 	case "neon", "carbon", "argon", "hydrogen":
 		return "gemini-4-" + strings.ToLower(family) + "-" + eff, "gemini"
+	case "helium":
+		return "gemini-helium-" + eff, "gemini"
 	case "opus-5-5", "sonnet-5-5":
 		return "claude-" + strings.ToLower(family) + "-" + eff, "claude"
 	default:
