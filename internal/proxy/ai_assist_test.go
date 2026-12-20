@@ -4057,3 +4057,255 @@ func TestTranslationLeakedPromptAndDirectMT(t *testing.T) {
 		t.Fatal("expected explicit direct_mt to enable direct MT for custom alias and any targetLang")
 	}
 }
+
+func TestAIAssist_OpenAITemperatureLockedFallbackAndCache(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	testutil.TempHome(t)
+
+	// 1. Detection matrix for temperature rejection responses (positive & negative).
+	posBodies := []string{
+		`{"error":{"message":"invalid temperature: only 1 is allowed for this model","type":"invalid_request_error"}}`,
+		`{"error":{"message":"Unsupported value: 'temperature' does not support 0.2 with this model. Only the default (1) value is supported.","param":"temperature","code":"unsupported_value"}}`,
+		`{"error":{"message":"Unsupported parameter: 'temperature' is not supported with this model."}}`,
+		`{"error":{"message":"only 1 is allowed for this model","param":"temperature"}}`,
+		`{"detail":[{"type":"extra_forbidden","loc":["body","temperature"],"msg":"Extra inputs are not permitted"}]}`,
+		`{"error":{"message":"temperature must be 1 when thinking is enabled"}}`,
+		`{"error":{"message":"该模型不支持设置 temperature 参数"}}`,
+		`{"error":{"message":"\u8be5\u6a21\u578b\u4e0d\u652f\u6301 temperature \u53c2\u6570"}}`,
+	}
+	for _, raw := range posBodies {
+		if !isOpenAITemperatureRejectionResponse([]byte(raw)) {
+			t.Errorf("expected temperature rejection detected for %s", raw)
+		}
+	}
+	negBodies := []string{
+		`{"error":{"message":"Invalid API key provided"}}`,
+		`{"error":{"message":"Unsupported value: 'minimal' is not supported for reasoning_effort"}}`,
+		`{"error":{"message":"unknown parameter: enable_thinking"}}`,
+		`{"error":{"message":"model 'kimi-k2.5' not found"}}`,
+		`{"error":{"message":"Content policy violation: prompt mentions temperature"}}`,
+	}
+	for _, raw := range negBodies {
+		if isOpenAITemperatureRejectionResponse([]byte(raw)) {
+			t.Errorf("unexpected temperature rejection false positive for %s", raw)
+		}
+	}
+
+	// 2. Non-o1/o3/o4/gpt-5/gpt-6/reasoner model (e.g. kimi-k2.5) rejects temperature=0.2 with HTTP 400,
+	//    retries without temperature and succeeds, caches by mode|host|modelID, and leaves sibling models untouched.
+	var mu sync.Mutex
+	var kimiTempSeen []bool
+	var siblingTempSeen []bool
+	mockSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		model, _ := body["model"].(string)
+		_, hasTemp := body["temperature"]
+		mu.Lock()
+		if model == "kimi-k2.5" {
+			kimiTempSeen = append(kimiTempSeen, hasTemp)
+		} else {
+			siblingTempSeen = append(siblingTempSeen, hasTemp)
+		}
+		mu.Unlock()
+		if model == "kimi-k2.5" && hasTemp {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"invalid temperature: only 1 is allowed for this model","type":"invalid_request_error"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"OK"}}]}`))
+	}))
+	defer mockSrv.Close()
+
+	kimiKey := thinkingFallbackCacheKey(AIAssistEngineOpenAI, mockSrv.URL, "kimi-k2.5")
+	t.Cleanup(func() {
+		customTemperatureOmitFallback.Delete(kimiKey)
+		customThinkingParamFallback.Delete(kimiKey)
+	})
+
+	// End-to-end save + testConnection flow (same path as user clicking Save & Test).
+	p := NewProxy(inspector.NewInspector(time.Second))
+	saveBody := fmt.Sprintf(`{"engineMode":"openai","customBaseUrl":%q,"customModel":"kimi-k2.5","customApiKey":"sk-kimi-test-1234567890","testConnection":true}`, mockSrv.URL)
+	rec := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(rec, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(saveBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save+test status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var st AIAssistStatusResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if st.TestOK == nil || !*st.TestOK {
+		t.Fatalf("expected save+test to succeed after stripping temperature, got ok=%v msg=%q", st.TestOK, st.TestMessage)
+	}
+
+	// Second call to same model MUST directly omit temperature in 1 single request.
+	out2, _, err := callCustomAIAssistEndpointWithUsage(context.Background(), mockSrv.Client(), AIAssistEngineOpenAI, "sk-kimi-test-1234567890", mockSrv.URL, "kimi-k2.5", "Reply OK.")
+	if err != nil || out2 != "OK" {
+		t.Fatalf("expected cached second call to succeed, got %q err=%v", out2, err)
+	}
+	// Sibling model on the same host MUST still send temperature.
+	outSibling, _, err := callCustomAIAssistEndpointWithUsage(context.Background(), mockSrv.Client(), AIAssistEngineOpenAI, "sk-kimi-test-1234567890", mockSrv.URL, "kimi-k2-turbo", "Reply OK.")
+	if err != nil || outSibling != "OK" {
+		t.Fatalf("expected sibling model call to succeed, got %q err=%v", outSibling, err)
+	}
+
+	mu.Lock()
+	gotKimi := append([]bool(nil), kimiTempSeen...)
+	gotSibling := append([]bool(nil), siblingTempSeen...)
+	mu.Unlock()
+	if len(gotKimi) != 3 || !gotKimi[0] || gotKimi[1] || gotKimi[2] {
+		t.Fatalf("expected kimi-k2.5 temperature sequence [true false false], got %v", gotKimi)
+	}
+	if len(gotSibling) != 1 || !gotSibling[0] {
+		t.Fatalf("expected sibling model to still send temperature [true], got %v", gotSibling)
+	}
+
+	// 3. Coexistence with thinking-disable parameter on a thinking-suppression host (SiliconFlow):
+	//    3a) temperature rejected while enable_thinking accepted -> only temperature stripped, enable_thinking preserved.
+	const sfBase = "https://api.siliconflow.cn/v1"
+	const sfModelA = "moonshotai/kimi-k2.5-temp-only"
+	sfKeyA := thinkingFallbackCacheKey(AIAssistEngineOpenAI, sfBase, sfModelA)
+	t.Cleanup(func() {
+		customTemperatureOmitFallback.Delete(sfKeyA)
+		customThinkingParamFallback.Delete(sfKeyA)
+	})
+	type seenPair struct {
+		hasTemp     bool
+		hasThinking bool
+	}
+	var seenA []seenPair
+	clientA := &http.Client{Transport: machineTransport(func(req *http.Request) (int, string) {
+		var body map[string]interface{}
+		_ = json.NewDecoder(req.Body).Decode(&body)
+		_, hasTemp := body["temperature"]
+		_, hasThinking := body["enable_thinking"]
+		seenA = append(seenA, seenPair{hasTemp: hasTemp, hasThinking: hasThinking})
+		if hasTemp {
+			return http.StatusBadRequest, `{"error":{"message":"invalid temperature: only 1 is allowed for this model"}}`
+		}
+		return http.StatusOK, `{"choices":[{"message":{"content":"OK-A"}}]}`
+	})}
+	if out, _, err := callCustomAIAssistEndpointWithUsage(context.Background(), clientA, AIAssistEngineOpenAI, "sk-sf-test", sfBase, sfModelA, "hi"); err != nil || out != "OK-A" {
+		t.Fatalf("3a first call failed: out=%q err=%v", out, err)
+	}
+	if out, _, err := callCustomAIAssistEndpointWithUsage(context.Background(), clientA, AIAssistEngineOpenAI, "sk-sf-test", sfBase, sfModelA, "hi"); err != nil || out != "OK-A" {
+		t.Fatalf("3a cached call failed: out=%q err=%v", out, err)
+	}
+	wantA := []seenPair{
+		{hasTemp: true, hasThinking: true},
+		{hasTemp: false, hasThinking: true},
+		{hasTemp: false, hasThinking: true},
+	}
+	if len(seenA) != len(wantA) || seenA[0] != wantA[0] || seenA[1] != wantA[1] || seenA[2] != wantA[2] {
+		t.Fatalf("3a expected %+v, got %+v", wantA, seenA)
+	}
+
+	//    3b) temperature rejected first (400), then enable_thinking rejected (422) -> converges in 3 attempts & caches both.
+	const sfModelB = "moonshotai/kimi-k2.5-temp-then-think"
+	sfKeyB := thinkingFallbackCacheKey(AIAssistEngineOpenAI, sfBase, sfModelB)
+	t.Cleanup(func() {
+		customTemperatureOmitFallback.Delete(sfKeyB)
+		customThinkingParamFallback.Delete(sfKeyB)
+	})
+	var seenB []seenPair
+	clientB := &http.Client{Transport: machineTransport(func(req *http.Request) (int, string) {
+		var body map[string]interface{}
+		_ = json.NewDecoder(req.Body).Decode(&body)
+		_, hasTemp := body["temperature"]
+		_, hasThinking := body["enable_thinking"]
+		seenB = append(seenB, seenPair{hasTemp: hasTemp, hasThinking: hasThinking})
+		if hasTemp {
+			return http.StatusBadRequest, `{"error":{"message":"invalid temperature: only 1 is allowed for this model"}}`
+		}
+		if hasThinking {
+			return http.StatusUnprocessableEntity, `{"error":{"message":"unknown parameter: enable_thinking"}}`
+		}
+		return http.StatusOK, `{"choices":[{"message":{"content":"OK-B"}}]}`
+	})}
+	if out, _, err := callCustomAIAssistEndpointWithUsage(context.Background(), clientB, AIAssistEngineOpenAI, "sk-sf-test", sfBase, sfModelB, "hi"); err != nil || out != "OK-B" {
+		t.Fatalf("3b first call failed: out=%q err=%v", out, err)
+	}
+	if out, _, err := callCustomAIAssistEndpointWithUsage(context.Background(), clientB, AIAssistEngineOpenAI, "sk-sf-test", sfBase, sfModelB, "hi"); err != nil || out != "OK-B" {
+		t.Fatalf("3b cached call failed: out=%q err=%v", out, err)
+	}
+	wantB := []seenPair{
+		{hasTemp: true, hasThinking: true},
+		{hasTemp: false, hasThinking: true},
+		{hasTemp: false, hasThinking: false},
+		{hasTemp: false, hasThinking: false},
+	}
+	if len(seenB) != len(wantB) {
+		t.Fatalf("3b expected %+v, got %+v", wantB, seenB)
+	}
+	for i := range wantB {
+		if seenB[i] != wantB[i] {
+			t.Fatalf("3b step %d expected %+v, got %+v (all=%+v)", i, wantB[i], seenB[i], seenB)
+		}
+	}
+
+	//    3c) enable_thinking rejected first (400), then temperature rejected (422) -> converges in 3 attempts & caches both.
+	const sfModelC = "moonshotai/kimi-k2.5-think-then-temp"
+	sfKeyC := thinkingFallbackCacheKey(AIAssistEngineOpenAI, sfBase, sfModelC)
+	t.Cleanup(func() {
+		customTemperatureOmitFallback.Delete(sfKeyC)
+		customThinkingParamFallback.Delete(sfKeyC)
+	})
+	var seenC []seenPair
+	clientC := &http.Client{Transport: machineTransport(func(req *http.Request) (int, string) {
+		var body map[string]interface{}
+		_ = json.NewDecoder(req.Body).Decode(&body)
+		_, hasTemp := body["temperature"]
+		_, hasThinking := body["enable_thinking"]
+		seenC = append(seenC, seenPair{hasTemp: hasTemp, hasThinking: hasThinking})
+		if hasThinking {
+			return http.StatusBadRequest, `{"error":{"message":"unknown parameter: enable_thinking"}}`
+		}
+		if hasTemp {
+			return http.StatusUnprocessableEntity, `{"detail":[{"type":"extra_forbidden","loc":["body","temperature"],"msg":"Extra inputs are not permitted"}]}`
+		}
+		return http.StatusOK, `{"choices":[{"message":{"content":"OK-C"}}]}`
+	})}
+	if out, _, err := callCustomAIAssistEndpointWithUsage(context.Background(), clientC, AIAssistEngineOpenAI, "sk-sf-test", sfBase, sfModelC, "hi"); err != nil || out != "OK-C" {
+		t.Fatalf("3c first call failed: out=%q err=%v", out, err)
+	}
+	if out, _, err := callCustomAIAssistEndpointWithUsage(context.Background(), clientC, AIAssistEngineOpenAI, "sk-sf-test", sfBase, sfModelC, "hi"); err != nil || out != "OK-C" {
+		t.Fatalf("3c cached call failed: out=%q err=%v", out, err)
+	}
+	wantC := []seenPair{
+		{hasTemp: true, hasThinking: true},
+		{hasTemp: true, hasThinking: false},
+		{hasTemp: false, hasThinking: false},
+		{hasTemp: false, hasThinking: false},
+	}
+	if len(seenC) != len(wantC) {
+		t.Fatalf("3c expected %+v, got %+v", wantC, seenC)
+	}
+	for i := range wantC {
+		if seenC[i] != wantC[i] {
+			t.Fatalf("3c step %d expected %+v, got %+v (all=%+v)", i, wantC[i], seenC[i], seenC)
+		}
+	}
+
+	// 4. Non-temperature HTTP 400 MUST NOT retry or cache temperature omission.
+	const errHost = "https://plain-err.invalid/v1"
+	const errModel = "kimi-k2.5-non-temp-err"
+	errKey := thinkingFallbackCacheKey(AIAssistEngineOpenAI, errHost, errModel)
+	t.Cleanup(func() { customTemperatureOmitFallback.Delete(errKey) })
+	var errHits atomic.Int32
+	clientErr := &http.Client{Transport: machineTransport(func(req *http.Request) (int, string) {
+		errHits.Add(1)
+		return http.StatusBadRequest, `{"error":{"message":"context length exceeded"}}`
+	})}
+	if _, _, err := callCustomAIAssistEndpointWithUsage(context.Background(), clientErr, AIAssistEngineOpenAI, "sk-test", errHost, errModel, "hi"); err == nil {
+		t.Fatal("expected non-temperature 400 to fail")
+	}
+	if errHits.Load() != 1 || shouldOmitOpenAITemperature(errKey) {
+		t.Fatalf("expected 1 attempt and no cached temperature omission, hits=%d cached=%v", errHits.Load(), shouldOmitOpenAITemperature(errKey))
+	}
+}

@@ -159,6 +159,11 @@ var preferredAIAssistModels = []AIAssistModelInfo{
 // Values: 1 = downgrade reasoning_effort minimal->low, 2 = omit thinking/reasoning disable param.
 var customThinkingParamFallback sync.Map
 
+// customTemperatureOmitFallback caches per-(mode|host|model) HTTP 400/422 downgrades
+// when an OpenAI-compatible upstream rejects explicit temperature values (e.g. reasoning
+// models or custom aliases that lock temperature to default/1).
+var customTemperatureOmitFallback sync.Map
+
 // preferredAIAssistFallbackModels orders stronger non-Lite fallback models used when a Flash Lite
 // model echoes untranslated source text or returns malformed batch JSON.
 var preferredAIAssistFallbackModels = []AIAssistModelInfo{
@@ -1801,6 +1806,152 @@ func getThinkingFallbackLevel(key string) int {
 	return 0
 }
 
+func shouldOmitOpenAITemperature(key string) bool {
+	if v, ok := customTemperatureOmitFallback.Load(key); ok {
+		if b, ok := v.(bool); ok {
+			return b
+		}
+	}
+	return false
+}
+
+func markOmitOpenAITemperature(key string) {
+	if key != "" {
+		customTemperatureOmitFallback.Store(key, true)
+	}
+}
+
+// isOpenAITemperatureUnsupportedError reports whether an upstream HTTP 400/422 error text
+// indicates that explicit temperature values are unsupported, rejected, or locked to a fixed
+// value (such as Moonshot/Kimi's "invalid temperature: only 1 is allowed for this model").
+func isOpenAITemperatureUnsupportedError(errText string) bool {
+	lower := strings.ToLower(strings.TrimSpace(errText))
+	if !strings.Contains(lower, "temperature") {
+		return false
+	}
+	for _, marker := range []string{
+		"invalid temperature",
+		"unsupported temperature",
+		"temperature unsupported",
+		"temperature not supported",
+		"only 1 is allowed",
+		"only 1.0 is allowed",
+		"only default",
+		"only the default",
+		"not supported",
+		"unsupported",
+		"does not support",
+		"doesn't support",
+		"not allowed",
+		"disallowed",
+		"not permitted",
+		"extra_forbidden",
+		"cannot be set",
+		"cannot be modified",
+		"cannot be changed",
+		"cannot set",
+		"cannot specify",
+		"cannot use",
+		"must be 1",
+		"must be set to 1",
+		"should be 1",
+		"can only be",
+		"only supports",
+		"only accepts",
+		"only be set to",
+		"fixed at",
+		"fixed to",
+		"locked to",
+		"locked at",
+		"out of range",
+		"must be between",
+		"unknown parameter",
+		"unrecognized",
+		"invalid parameter",
+		"invalid value",
+		"invalid_value",
+		"unsupported_value",
+		"unsupported_parameter",
+		"不支持",
+		"仅支持",
+		"只支持",
+		"只允许",
+		"仅允许",
+		"不允许",
+		"无效",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func isOpenAITemperatureRejectionResponse(raw []byte) bool {
+	if msg := extractUpstreamJSONErrorMessage(raw); msg != "" && isOpenAITemperatureUnsupportedError(msg) {
+		return true
+	}
+	return isOpenAITemperatureUnsupportedError(string(raw))
+}
+
+const maxOpenAIChatFallbackAttempts = 4
+
+type openAIParamAttempt struct {
+	fbKey            string
+	modelID          string
+	fbLevel          int
+	attachedTemp     bool
+	attachedThinking bool
+}
+
+func applyOpenAIChatParams(payload map[string]interface{}, fbKey, baseURL, modelID string, maxTokens int, temp float64) openAIParamAttempt {
+	isReasoning := isOpenAIReasoningFamily(modelID)
+	fbLevel := getThinkingFallbackLevel(fbKey)
+	omitTemp := isReasoning || shouldOmitOpenAITemperature(fbKey)
+	att := openAIParamAttempt{
+		fbKey:   fbKey,
+		modelID: modelID,
+		fbLevel: fbLevel,
+	}
+	if isReasoning {
+		payload["max_completion_tokens"] = maxTokens
+	} else {
+		if !omitTemp {
+			payload["temperature"] = temp
+			att.attachedTemp = true
+		}
+		payload["max_tokens"] = maxTokens
+	}
+	att.attachedThinking = applyOpenAIThinkingDisable(payload, baseURL, modelID, fbLevel)
+	return att
+}
+
+// handleRetry updates per-(mode|host|model) fallback caches after an HTTP 400/422 error and
+// returns true when the request should be retried with downgraded parameters.
+// Temperature rejection is handled before thinking-disable downgrade so temperature-locked
+// models on thinking-suppression hosts strip only temperature without needlessly dropping
+// thinking suppression.
+func (a openAIParamAttempt) handleRetry(statusCode int, tempRejected bool) bool {
+	if statusCode != http.StatusBadRequest && statusCode != http.StatusUnprocessableEntity {
+		return false
+	}
+	if a.attachedTemp && tempRejected {
+		markOmitOpenAITemperature(a.fbKey)
+		return true
+	}
+	if a.attachedThinking {
+		nextLevel := 2
+		if isOpenAIMinimalEffortModel(a.modelID) && a.fbLevel == 0 {
+			nextLevel = 1
+		}
+		if nextLevel > getThinkingFallbackLevel(a.fbKey) {
+			customThinkingParamFallback.Store(a.fbKey, nextLevel)
+		}
+		return true
+	}
+	return false
+}
+
 func applyOpenAIThinkingDisable(payload map[string]interface{}, baseURL, modelID string, fallbackLevel int) bool {
 	if fallbackLevel >= 2 {
 		return false
@@ -2008,19 +2159,13 @@ func callCustomAIAssistEndpointWithUsage(ctx context.Context, client *http.Clien
 		}
 		msgs = append(msgs, map[string]string{"role": "user", "content": userPayload})
 
-		for attempt := 0; attempt < 3; attempt++ {
-			fbLevel := getThinkingFallbackLevel(fbKey)
+		for attempt := 0; attempt < maxOpenAIChatFallbackAttempts; attempt++ {
+			attemptMaxTokens := desiredAIAssistMaxTokens(userPayload, isReasoning || shouldOmitOpenAITemperature(fbKey))
 			payload := map[string]interface{}{
 				"model":    modelID,
 				"messages": msgs,
 			}
-			if isReasoning {
-				payload["max_completion_tokens"] = maxTokens
-			} else {
-				payload["temperature"] = 0.2
-				payload["max_tokens"] = maxTokens
-			}
-			attachedThinkingParam := applyOpenAIThinkingDisable(payload, baseURL, modelID, fbLevel)
+			paramAttempt := applyOpenAIChatParams(payload, fbKey, baseURL, modelID, attemptMaxTokens, 0.2)
 
 			bodyBytes, err := json.Marshal(payload)
 			if err != nil {
@@ -2047,14 +2192,8 @@ func callCustomAIAssistEndpointWithUsage(ctx context.Context, client *http.Clien
 			if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 				return "", AIAssistTokenUsage{}, fmt.Errorf("OpenAI API HTTP %d: redirects are not allowed", resp.StatusCode)
 			}
-			if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity) && attachedThinkingParam && attempt < 2 {
-				nextLevel := 2
-				if isOpenAIMinimalEffortModel(modelID) && fbLevel == 0 {
-					nextLevel = 1
-				}
-				if nextLevel > getThinkingFallbackLevel(fbKey) {
-					customThinkingParamFallback.Store(fbKey, nextLevel)
-				}
+			if attempt+1 < maxOpenAIChatFallbackAttempts &&
+				paramAttempt.handleRetry(resp.StatusCode, isOpenAITemperatureRejectionResponse(respBytes)) {
 				continue
 			}
 			if resp.StatusCode < 200 || resp.StatusCode >= 300 {

@@ -926,3 +926,64 @@ func TestDictationRefineConnection_Terminology20Langs(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomDictationRefine_TemperatureLockedFallbackAndCache(t *testing.T) {
+	t.Setenv("MGY_AI_ASSIST_PREFS_PATH", filepath.Join(t.TempDir(), "ai_assist_prefs.json"))
+	t.Setenv("MGY_STT_BASE_URL", "")
+	t.Setenv("MGY_STT_API_KEY", "")
+
+	var mu sync.Mutex
+	var tempSeen []bool
+	refineSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, hasTemp := body["temperature"]
+		mu.Lock()
+		tempSeen = append(tempSeen, hasTemp)
+		mu.Unlock()
+		if hasTemp {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"invalid temperature: only 1 is allowed for this model"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"帮我看一下 Multigravity 的代码提交记录。"}}]}`))
+	}))
+	defer refineSrv.Close()
+
+	baseURL := refineSrv.URL + "/v1"
+	const model = "kimi-k2.5-refine"
+	fbKey := thinkingFallbackCacheKey(DictationRefineKeySlot, baseURL, model)
+	t.Cleanup(func() {
+		customTemperatureOmitFallback.Delete(fbKey)
+		customThinkingParamFallback.Delete(fbKey)
+	})
+
+	p := &Proxy{}
+	cfg := customDictationRefineConfig{
+		Enabled:     true,
+		Ready:       true,
+		Mode:        DictationRefineModeCustom,
+		BaseURL:     baseURL,
+		Model:       model,
+		APIKey:      "sk-refine-test-12345678",
+		DisplayName: model,
+	}
+
+	out1, err := p.callDictationRefineLLM(t.Context(), cfg, "Multigravity", "呃 那个 帮我看一下 multigravity 的代码提交记录", "127.0.0.1:58900", "zh-CN")
+	if err != nil || out1 != "帮我看一下 Multigravity 的代码提交记录。" {
+		t.Fatalf("first refine failed: out=%q err=%v", out1, err)
+	}
+	out2, err := p.callDictationRefineLLM(t.Context(), cfg, "Multigravity", "呃 那个 帮我看一下 multigravity 的代码提交记录", "127.0.0.1:58900", "zh-CN")
+	if err != nil || out2 != "帮我看一下 Multigravity 的代码提交记录。" {
+		t.Fatalf("second cached refine failed: out=%q err=%v", out2, err)
+	}
+
+	mu.Lock()
+	gotTemps := append([]bool(nil), tempSeen...)
+	mu.Unlock()
+	if len(gotTemps) != 3 || !gotTemps[0] || gotTemps[1] || gotTemps[2] {
+		t.Fatalf("expected dictation refine temperature sequence [true false false], got %v", gotTemps)
+	}
+}
