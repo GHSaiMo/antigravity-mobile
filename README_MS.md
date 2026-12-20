@@ -292,17 +292,17 @@ Sertai kumpulan Telegram rasmi kami di **[t.me/mgyapp](https://t.me/mgyapp)** un
 <a id="wechat-group"></a>
 ### 💬 Kumpulan Pengguna WeChat
 
-Imbas kod QR utama di bawah dalam WeChat untuk menambah **蛤尔9000** terlebih dahulu, dan sertakan **`mgy`** dalam nota permintaan rakan supaya anda dijemput ke **Kumpulan Pengguna WeChat mgy**. Jika akaun ini tidak dapat ditambah, buka kod QR sandaran di bawah untuk menambah **小M**:
+Imbas kod QR utama di bawah dalam WeChat untuk menambah kenalan, dan sertakan **`mgy`** dalam nota permintaan rakan supaya anda dijemput ke **Kumpulan Pengguna WeChat mgy**. Jika akaun ini tidak dapat ditambah, buka kod QR sandaran di bawah:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="Kod QR Kenalan WeChat mgy - 蛤尔9000 (nyatakan mgy untuk menyertai kumpulan)" width="260" />
+  <img src="images/wechat_group.jpg" alt="Kod QR Kumpulan WeChat Multigravity (nyatakan mgy untuk menyertai kumpulan)" width="260" />
 </p>
 
 <details>
-  <summary>Tidak dapat ditambah? Paparkan WeChat sandaran (小M)</summary>
+  <summary>Tidak dapat ditambah? Paparkan kod QR WeChat sandaran</summary>
   <p align="center">
-    <img src="images/wechat_group_backup.jpg" alt="Kod QR WeChat Sandaran mgy - 小M (nyatakan mgy untuk menyertai kumpulan)" width="240" /><br/>
-    <sub>Jika akaun WeChat di atas tidak dapat ditambah, imbas untuk menambah <b>小M</b> dan sertakan <b>mgy</b> dalam nota permintaan.</sub>
+    <img src="images/wechat_group_backup.jpg" alt="Kod QR WeChat Sandaran Multigravity (nyatakan mgy untuk menyertai kumpulan)" width="260" /><br/>
+    <sub>Jika akaun WeChat di atas tidak dapat ditambah, imbas kod QR sandaran ini dan sertakan <b>mgy</b> dalam nota permintaan.</sub>
   </p>
 </details>
 

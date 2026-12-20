@@ -291,17 +291,17 @@ make test           # Go のユニットテストおよび結合テストを実�
 <a id="wechat-group"></a>
 ### 💬 WeChat ユーザーグループ
 
-まずは以下の QR コードを WeChat でスキャンして「蛤尔9000」を友だち追加し、**申請時のメッセージに `mgy` と記入**すると、**mgy WeChat ユーザーグループ**へ招待されます。追加できない場合は、下の予備 QR コードを開いて「小M」を追加してください：
+まずは以下の QR コードを WeChat でスキャンして友だち追加し、**申請時のメッセージに `mgy` と記入**すると、**mgy WeChat ユーザーグループ**へ招待されます。追加できない場合は、下の予備 QR コードを開いてください：
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="mgy WeChat 友だち追加 QR コード - 蛤尔9000（申請時に mgy と記入）" width="260" />
+  <img src="images/wechat_group.jpg" alt="Multigravity WeChat ユーザーグループ QR コード（申請時に mgy と記入）" width="260" />
 </p>
 
 <details>
-  <summary>追加できない場合：予備の WeChat（小M）を表示</summary>
+  <summary>追加できない場合：予備の WeChat QR コードを表示</summary>
   <p align="center">
-    <img src="images/wechat_group_backup.jpg" alt="mgy 予備 WeChat 友だち追加 QR コード - 小M（申請時に mgy と記入）" width="240" /><br/>
-    <sub>上のアカウントを追加できない場合は、「小M」をスキャンして追加し、申請時に <b>mgy</b> と記入してください。</sub>
+    <img src="images/wechat_group_backup.jpg" alt="Multigravity 予備 WeChat QR コード（申請時に mgy と記入）" width="260" /><br/>
+    <sub>上のアカウントを追加できない場合は、予備 QR コードをスキャンし、申請時に <b>mgy</b> と記入してください。</sub>
   </p>
 </details>
 

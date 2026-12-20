@@ -284,24 +284,24 @@ make test           # 运行 Go 单元与集成测试
 <a id="qq-group"></a>
 ## 💬 微信 / QQ 用户群
 
-欢迎加入 **mgy 中文用户交流群**，交流使用心得、反馈建议或第一时间获取版本更新动态（微信优先扫码添加「蛤尔9000」好友，**添加好友时备注 `mgy` 拉群**；如该微信添加不上，可展开下方备用二维码改加「小M」微信；QQ 群二维码永久有效，也可直接搜索群号 **`818276086`** 或点击 [一键加群](https://qm.qq.com/q/jBDwP8HVa8)）：
+欢迎加入 **mgy 中文用户交流群**，交流使用心得、反馈建议或第一时间获取版本更新动态（微信优先扫码添加好友，**添加好友时备注 `mgy` 拉群**；如该微信添加不上，可展开下方备用微信二维码；QQ 群二维码永久有效，也可直接搜索群号 **`818276086`** 或点击 [一键加群](https://qm.qq.com/q/jBDwP8HVa8)）：
 
 <table>
   <tr>
     <td align="center" valign="top" width="50%">
-      <img src="images/wechat_group.jpg" alt="mgy 微信好友二维码 - 蛤尔9000（添加好友时备注 mgy 拉群）" width="260" /><br/>
+      <img src="images/wechat_group.jpg" alt="Multigravity 微信用户群二维码（添加好友时备注 mgy 拉群）" width="260" /><br/>
       <b>微信用户群</b><br/>
-      <sub>优先扫码添加「蛤尔9000」，添加好友时备注 <b>mgy</b> 拉群</sub>
+      <sub>优先扫码添加好友，添加好友时备注 <b>mgy</b> 拉群</sub>
       <details>
-        <summary>添加不上？点此展开备用微信「小M」</summary>
+        <summary>添加不上？点此展开备用微信二维码</summary>
         <p align="center">
-          <img src="images/wechat_group_backup.jpg" alt="mgy 备用微信好友二维码 - 小M（添加好友时备注 mgy 拉群）" width="240" /><br/>
-          <sub>若上方微信添加不上，可扫码添加「小M」，备注 <b>mgy</b> 拉群</sub>
+          <img src="images/wechat_group_backup.jpg" alt="Multigravity 微信用户群备用二维码（添加好友时备注 mgy 拉群）" width="260" /><br/>
+          <sub>若上方微信添加不上，可扫码添加备用微信，备注 <b>mgy</b> 拉群</sub>
         </p>
       </details>
     </td>
     <td align="center" valign="top" width="50%">
-      <img src="images/qq_group.jpg" alt="mgy QQ 用户群二维码（群号 818276086）" width="260" /><br/>
+      <img src="images/qq_group.jpg" alt="Multigravity QQ 用户群二维码（群号 818276086）" width="260" /><br/>
       <b>QQ 用户群 · <code>818276086</code></b><br/>
       <sub>QQ 扫一扫加入（永久有效 · <a href="https://qm.qq.com/q/jBDwP8HVa8">点击直达加群</a>）</sub>
     </td>
