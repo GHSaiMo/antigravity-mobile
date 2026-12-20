@@ -1639,6 +1639,7 @@ fun ChatScreen(
             initialText = viewModel.inputText.value,
             triggerSource = source,
             isHoldToTalk = isHold,
+            readCurrentText = { viewModel.inputText.value },
             onTranscriptUpdate = { fullText ->
                 viewModel.onInputTextChanged(fullText)
             },

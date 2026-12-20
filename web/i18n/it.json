@@ -3325,7 +3325,10 @@
     "活跃天数": "Giorni attivi",
     "用量峰值": "Giorno di picco",
     "%d 天": "%d giorni",
-    "暂无用量数据可供生成海报": "Nessun dato di utilizzo disponibile per creare un poster"
+    "暂无用量数据可供生成海报": "Nessun dato di utilizzo disponibile per creare un poster",
+    "末尾标点": "Punteggiatura finale",
+    "保留末尾标点": "Mantieni punteggiatura finale",
+    "默认关闭：自动去掉识别结果末尾的标点；继续说话接续上一句时，若前文末尾无标点会自动补齐。": "Disattivato per impostazione predefinita: rimuove la punteggiatura finale della dettatura. Se continui a parlare dopo un testo senza punteggiatura, viene ripristinata automaticamente."
   },
   "rules": [
     [

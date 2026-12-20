@@ -3089,6 +3089,51 @@ internal fun VoiceDictationEngineSubpageContent(
                 }
             }
 
+            // Section 5: Trailing punctuation policy (parity with iOS & Web)
+            val trailingPunctEnabled = status.prefs.dictationTrailingPunctuation
+            SettingsSection(
+                title = "末尾标点".loc,
+                footer = "默认关闭：自动去掉识别结果末尾的标点；若继续说话接续上一句，检测到前文末尾无标点时会自动补齐。".loc
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "保留末尾标点".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                    )
+                    Switch(
+                        checked = trailingPunctEnabled,
+                        enabled = isPaired && !isBusy,
+                        onCheckedChange = { enabled ->
+                            haptic.light()
+                            scope.launch {
+                                val res = ApiClient.defaultInstance?.patchAIAssistPrefs(
+                                    buildJsonObject { put("dictationTrailingPunctuation", enabled) }
+                                )
+                                if (res != null && res.isSuccess) {
+                                    com.antigravity.mobile.data.service.AIAssistCache.update(res.getOrThrow())
+                                }
+                            }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = colors.accentIndigo
+                        )
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
         }
 

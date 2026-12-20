@@ -123,8 +123,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -861,62 +864,236 @@ internal fun ColumnScope.ChatScreenBottomControls(
                             }
                         }
 
-                        // Active dictation status bar (hold-to-talk / slide-up cancel / tap-to-dictate)
-                        if (isDictating) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        colors.accentRed.copy(alpha = if (isDictationCancelling) 0.16f else 0.10f)
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (isDictationCancelling) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = null,
-                                        tint = colors.accentRed,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                } else {
-                                    Box(
+                        // Active dictation bar / live transcript preview card (scoped so interim updates don't recompose LazyColumn)
+                        ChatScopedBoundary {
+                            val enableWeChatHoldToTalkBar by voicePrefs.enableWeChatHoldToTalkFlow.collectAsState()
+                            val dictationHoldToTalkAutoSendBar by voicePrefs.dictationHoldToTalkAutoSendFlow.collectAsState()
+                            val wechatVoiceBarActiveBar by voicePrefs.wechatVoiceBarActiveFlow.collectAsState()
+                            val liveCommittedText by dictationManager.liveCommittedText.collectAsState()
+                            val liveInterimText by dictationManager.liveInterimText.collectAsState()
+                            val isWeChatHoldOverlay = enableVoiceMode &&
+                                enableWeChatHoldToTalkBar &&
+                                wechatVoiceBarActiveBar &&
+                                dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INPUT_BOX
+                            val shouldShowDictationBar = isDictating ||
+                                (isWeChatHoldOverlay && dictationHoldToTalkAutoSendBar && isDictationFinalizing)
+                            val isFinalizingOnly = !isDictating && isDictationFinalizing
+                            val hasLivePreviewText = liveCommittedText.isNotEmpty() || liveInterimText.isNotEmpty()
+                            val shouldShowTranscriptCard = isWeChatHoldOverlay && hasLivePreviewText
+                            val holdPromptText = if (isWeChatHoldOverlay && dictationHoldToTalkAutoSendBar) {
+                                "松手发送 · 上滑取消".loc
+                            } else {
+                                "正在转文字，松手完成 · 上滑取消".loc
+                            }
+
+                            if (shouldShowDictationBar) {
+                                if (shouldShowTranscriptCard) {
+                                    val transcriptScrollState = rememberScrollState()
+                                    LaunchedEffect(liveCommittedText, liveInterimText) {
+                                        transcriptScrollState.scrollTo(transcriptScrollState.maxValue)
+                                    }
+                                    val committedColor = if (isDictationCancelling) {
+                                        colors.textPrimary.copy(alpha = 0.45f)
+                                    } else {
+                                        colors.textPrimary
+                                    }
+                                    val interimColor = if (isDictationCancelling) {
+                                        colors.textPrimary.copy(alpha = 0.40f)
+                                    } else if (liveCommittedText.isEmpty()) {
+                                        colors.textPrimary.copy(alpha = 0.84f)
+                                    } else {
+                                        colors.textPrimary.copy(alpha = 0.66f)
+                                    }
+                                    Column(
                                         modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.accentRed)
-                                    )
-                                }
-                                Text(
-                                    text = when {
-                                        isDictationCancelling -> "松手取消本次语音".loc
-                                        isDictationHoldActive -> "正在转文字，松手完成 · 上滑取消".loc
-                                        else -> "按住流式听写中，松开结束...".loc
-                                    },
-                                    color = if (isDictationCancelling) colors.accentRed else colors.textPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (!isDictationCancelling) {
-                                    Text(
-                                        text = "完成".loc,
-                                        color = colors.accentIndigo,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable {
-                                                haptic.light()
-                                                dictationManager.stop()
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(
+                                                if (isDictationCancelling) colors.accentRed.copy(alpha = 0.11f)
+                                                else colors.surface
+                                            )
+                                            .border(
+                                                width = 0.75.dp,
+                                                color = if (isDictationCancelling) colors.accentRed.copy(alpha = 0.38f)
+                                                else colors.accentIndigo.copy(alpha = 0.24f),
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            .padding(horizontal = 13.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(max = 112.dp)
+                                                .verticalScroll(transcriptScrollState)
+                                        ) {
+                                            Text(
+                                                text = buildAnnotatedString {
+                                                    if (liveCommittedText.isNotEmpty()) {
+                                                        withStyle(SpanStyle(color = committedColor)) {
+                                                            append(liveCommittedText)
+                                                        }
+                                                    }
+                                                    if (liveInterimText.isNotEmpty()) {
+                                                        withStyle(SpanStyle(color = interimColor)) {
+                                                            append(liveInterimText)
+                                                        }
+                                                    }
+                                                },
+                                                fontSize = 15.sp,
+                                                lineHeight = 21.sp,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                        HorizontalDivider(
+                                            thickness = 0.5.dp,
+                                            color = colors.separator.copy(alpha = 0.45f)
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 18.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            when {
+                                                isDictationCancelling -> {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Close,
+                                                        contentDescription = null,
+                                                        tint = colors.accentRed,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        text = "松手取消本次语音".loc,
+                                                        color = colors.accentRed,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                                isFinalizingOnly -> {
+                                                    CircularProgressIndicator(
+                                                        color = colors.accentIndigo,
+                                                        strokeWidth = 1.8.dp,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                    Text(
+                                                        text = "正在定稿发送…".loc,
+                                                        color = colors.textSecondary,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                                else -> {
+                                                    Icon(
+                                                        imageVector = Icons.Default.GraphicEq,
+                                                        contentDescription = null,
+                                                        tint = colors.accentIndigo,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                    Text(
+                                                        text = holdPromptText,
+                                                        color = colors.textSecondary,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
                                             }
-                                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                                    )
+                                        }
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(
+                                                if (isDictationCancelling) colors.accentRed.copy(alpha = 0.14f)
+                                                else colors.accentIndigo.copy(alpha = 0.09f)
+                                            )
+                                            .border(
+                                                width = 0.75.dp,
+                                                color = if (isDictationCancelling) colors.accentRed.copy(alpha = 0.30f)
+                                                else colors.accentIndigo.copy(alpha = 0.20f),
+                                                shape = RoundedCornerShape(11.dp)
+                                            )
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        when {
+                                            isDictationCancelling -> {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = null,
+                                                    tint = colors.accentRed,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                            isFinalizingOnly -> {
+                                                CircularProgressIndicator(
+                                                    color = colors.accentIndigo,
+                                                    strokeWidth = 1.8.dp,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                            isDictationHoldActive -> {
+                                                Icon(
+                                                    imageVector = Icons.Default.GraphicEq,
+                                                    contentDescription = null,
+                                                    tint = colors.accentIndigo,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
+                                            else -> {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(colors.accentRed)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = when {
+                                                isDictationCancelling -> "松手取消本次语音".loc
+                                                isFinalizingOnly -> "正在定稿发送…".loc
+                                                isDictationHoldActive -> holdPromptText
+                                                else -> "按住流式听写中，松开结束...".loc
+                                            },
+                                            color = if (isDictationCancelling) colors.accentRed else colors.textPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (!isDictationCancelling && !isFinalizingOnly && !isDictationHoldActive) {
+                                            Text(
+                                                text = "完成".loc,
+                                                color = colors.accentIndigo,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clickable {
+                                                        haptic.light()
+                                                        dictationManager.stop()
+                                                    }
+                                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1106,13 +1283,17 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                                             haptic.medium()
                                                             if (currentAutoSend) {
                                                                 coroutineScope.launch {
-                                                                    val flushed = dictationManager.stopAndFlush(timeoutMs = 15_000L)
-                                                                    val trimmed = flushed.trim()
-                                                                    if (dictationManager.didReceiveTranscriptInSession && trimmed.isNotEmpty()) {
+                                                                    val result = dictationManager.stopAndFlushResult(timeoutMs = 15_000L)
+                                                                    val trimmed = result.text.trim()
+                                                                    if (result.canAutoSend) {
                                                                         viewModel.onInputTextChanged(trimmed)
                                                                         suppressDraftTextBox = false
                                                                         stayInTextEditor = false
                                                                         viewModel.sendCurrentMessage()
+                                                                    } else if (trimmed.isNotEmpty() || viewModel.inputText.value.trim().isNotEmpty()) {
+                                                                        // Transport drop / timeout / error / manual edit: fall back to text editor for review.
+                                                                        suppressDraftTextBox = false
+                                                                        stayInTextEditor = true
                                                                     }
                                                                 }
                                                             } else {
@@ -1577,9 +1758,14 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                                     }
                                                     if (isDictating || isDictationFinalizing) {
                                                         coroutineScope.launch {
-                                                            val flushed = dictationManager.stopAndFlush()
-                                                            val finalDraft = flushed.ifBlank { inputText }
-                                                            if (finalDraft != inputText) {
+                                                            val result = dictationManager.stopAndFlushResult(timeoutMs = 15_000L)
+                                                            val currentDraft = viewModel.inputText.value
+                                                            val finalDraft = if (result.userEditedManually) {
+                                                                currentDraft
+                                                            } else {
+                                                                result.text.ifBlank { currentDraft }
+                                                            }
+                                                            if (finalDraft != currentDraft) {
                                                                 viewModel.onInputTextChanged(finalDraft)
                                                             }
                                                             performSend(finalDraft)

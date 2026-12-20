@@ -3325,7 +3325,10 @@
     "活跃天数": "Aktywne dni",
     "用量峰值": "Szczytowy dzień",
     "%d 天": "%d dni",
-    "暂无用量数据可供生成海报": "Brak danych użycia do wygenerowania plakatu"
+    "暂无用量数据可供生成海报": "Brak danych użycia do wygenerowania plakatu",
+    "末尾标点": "Interpunkcja na końcu",
+    "保留末尾标点": "Zachowaj interpunkcję na końcu",
+    "默认关闭：自动去掉识别结果末尾的标点；继续说话接续上一句时，若前文末尾无标点会自动补齐。": "Domyślnie wyłączone: usuwa interpunkcję na końcu dyktowania. Gdy mówisz dalej po tekście bez znaku na końcu, interpunkcja rozdzielająca zostanie dodana automatycznie."
   },
   "rules": [
     [

@@ -3325,7 +3325,10 @@
     "活跃天数": "Hari Aktif",
     "用量峰值": "Hari Puncak",
     "%d 天": "%d hari",
-    "暂无用量数据可供生成海报": "Belum ada data penggunaan untuk membuat poster"
+    "暂无用量数据可供生成海报": "Belum ada data penggunaan untuk membuat poster",
+    "末尾标点": "Tanda baca akhir",
+    "保留末尾标点": "Pertahankan tanda baca akhir",
+    "默认关闭：自动去掉识别结果末尾的标点；继续说话接续上一句时，若前文末尾无标点会自动补齐。": "Mati secara default: menghapus tanda baca di akhir dikte. Saat Anda terus berbicara setelah teks tanpa tanda baca, tanda pemisah otomatis dilengkapi."
   },
   "rules": [
     [

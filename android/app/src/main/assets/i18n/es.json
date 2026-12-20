@@ -3456,5 +3456,10 @@
   "仰望地球": "Salida de la Tierra",
   "活跃天数": "Días activos",
   "用量峰值": "Día pico",
-  "%d 天": "%d días"
+  "%d 天": "%d días",
+  "末尾标点": "Puntuación final",
+  "保留末尾标点": "Conservar puntuación final",
+  "默认关闭：自动去掉识别结果末尾的标点；若继续说话接续上一句，检测到前文末尾无标点时会自动补齐。": "Desactivado por defecto: elimina la puntuación al final del dictado. Si sigues hablando tras un texto sin puntuación, se restaura automáticamente.",
+  "正在定稿发送…": "Finalizando y enviando…",
+  "松手发送 · 上滑取消": "Suelta para enviar · Desliza arriba para cancelar"
 }

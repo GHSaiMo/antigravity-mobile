@@ -3456,5 +3456,10 @@
   "仰望地球": "Dünya Doğuşu",
   "活跃天数": "Aktif Gün",
   "用量峰值": "Zirve Günü",
-  "%d 天": "%d gün"
+  "%d 天": "%d gün",
+  "末尾标点": "Sondaki Noktalama",
+  "保留末尾标点": "Sondaki Noktalamayı Koru",
+  "默认关闭：自动去掉识别结果末尾的标点；若继续说话接续上一句，检测到前文末尾无标点时会自动补齐。": "Varsayılan olarak kapalıdır: dikte sonundaki noktalamayı kaldırır. Noktalamasız metne konuşarak devam ettiğinizde ayırıcı noktalama otomatik eklenir.",
+  "正在定稿发送…": "Sonlandırılıp gönderiliyor…",
+  "松手发送 · 上滑取消": "Göndermek için bırak · İptal için yukarı kaydır"
 }

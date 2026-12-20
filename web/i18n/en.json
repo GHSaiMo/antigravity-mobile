@@ -3325,7 +3325,10 @@
     "活跃天数": "Active Days",
     "用量峰值": "Peak Day",
     "%d 天": "%d days",
-    "暂无用量数据可供生成海报": "No usage data available for a poster"
+    "暂无用量数据可供生成海报": "No usage data available for a poster",
+    "末尾标点": "Trailing Punctuation",
+    "保留末尾标点": "Keep Trailing Punctuation",
+    "默认关闭：自动去掉识别结果末尾的标点；继续说话接续上一句时，若前文末尾无标点会自动补齐。": "Off by default: strips trailing punctuation at the end of dictation. When you keep speaking after an unpunctuated draft, separator punctuation is restored automatically."
   },
   "rules": [
     [

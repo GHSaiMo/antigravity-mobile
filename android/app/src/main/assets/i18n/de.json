@@ -3456,5 +3456,10 @@
   "仰望地球": "Erdaufgang",
   "活跃天数": "Aktive Tage",
   "用量峰值": "Spitzentag",
-  "%d 天": "%d Tage"
+  "%d 天": "%d Tage",
+  "末尾标点": "Satzzeichen am Ende",
+  "保留末尾标点": "Schlusszeichen behalten",
+  "默认关闭：自动去掉识别结果末尾的标点；若继续说话接续上一句，检测到前文末尾无标点时会自动补齐。": "Standardmäßig aus: entfernt Satzzeichen am Ende des Diktats. Wenn du nach einem Text ohne Satzzeichen weitersprichst, wird die Trennung automatisch ergänzt.",
+  "正在定稿发送…": "Wird abgeschlossen und gesendet…",
+  "松手发送 · 上滑取消": "Loslassen zum Senden · Hochwischen zum Abbrechen"
 }

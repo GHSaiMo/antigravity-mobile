@@ -3325,7 +3325,10 @@
     "活跃天数": "Hari Aktif",
     "用量峰值": "Hari Puncak",
     "%d 天": "%d hari",
-    "暂无用量数据可供生成海报": "Tiada data penggunaan untuk menjana poster"
+    "暂无用量数据可供生成海报": "Tiada data penggunaan untuk menjana poster",
+    "末尾标点": "Tanda baca hujung",
+    "保留末尾标点": "Kekalkan tanda baca hujung",
+    "默认关闭：自动去掉识别结果末尾的标点；继续说话接续上一句时，若前文末尾无标点会自动补齐。": "Dimatikan secara lalai: membuang tanda baca di hujung imlak. Apabila anda terus bercakap selepas teks tanpa tanda baca, tanda pemisah akan ditambah secara automatik."
   },
   "rules": [
     [

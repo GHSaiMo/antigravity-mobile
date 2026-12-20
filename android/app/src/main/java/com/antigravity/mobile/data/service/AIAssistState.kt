@@ -61,7 +61,8 @@ data class AIAssistPrefsPayload(
     val dictationRefineEnabled: Boolean = false,
     val dictationRefineEngineMode: String = "",
     val dictationRefineBaseUrl: String = "",
-    val dictationRefineModel: String = ""
+    val dictationRefineModel: String = "",
+    val dictationTrailingPunctuation: Boolean = false
 ) {
     /** Unified "实时状态翻译" toggle combining live focus status + step plan checklist. */
     val liveStatusTranslateEnabled: Boolean

@@ -3325,7 +3325,10 @@
     "活跃天数": "Dias ativos",
     "用量峰值": "Dia de pico",
     "%d 天": "%d dias",
-    "暂无用量数据可供生成海报": "Sem dados de uso para gerar o pôster"
+    "暂无用量数据可供生成海报": "Sem dados de uso para gerar o pôster",
+    "末尾标点": "Pontuação final",
+    "保留末尾标点": "Manter pontuação final",
+    "默认关闭：自动去掉识别结果末尾的标点；继续说话接续上一句时，若前文末尾无标点会自动补齐。": "Desativado por padrão: remove a pontuação no final do ditado. Ao continuar falando após um texto sem pontuação, a pontuação separadora é restaurada automaticamente."
   },
   "rules": [
     [

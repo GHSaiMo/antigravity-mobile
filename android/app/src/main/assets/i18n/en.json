@@ -3456,5 +3456,10 @@
   "仰望地球": "Earthrise",
   "活跃天数": "Active Days",
   "用量峰值": "Peak Day",
-  "%d 天": "%d days"
+  "%d 天": "%d days",
+  "末尾标点": "Trailing Punctuation",
+  "保留末尾标点": "Keep Trailing Punctuation",
+  "默认关闭：自动去掉识别结果末尾的标点；若继续说话接续上一句，检测到前文末尾无标点时会自动补齐。": "Off by default: strips trailing punctuation at the end of dictation. When you keep speaking after an unpunctuated draft, separator punctuation is restored automatically.",
+  "正在定稿发送…": "Finalizing & sending…",
+  "松手发送 · 上滑取消": "Release to send · Slide up to cancel"
 }

@@ -3325,7 +3325,10 @@
     "活跃天数": "Ngày hoạt động",
     "用量峰值": "Ngày cao điểm",
     "%d 天": "%d ngày",
-    "暂无用量数据可供生成海报": "Chưa có dữ liệu sử dụng để tạo poster"
+    "暂无用量数据可供生成海报": "Chưa có dữ liệu sử dụng để tạo poster",
+    "末尾标点": "Dấu câu cuối câu",
+    "保留末尾标点": "Giữ dấu câu cuối",
+    "默认关闭：自动去掉识别结果末尾的标点；继续说话接续上一句时，若前文末尾无标点会自动补齐。": "Mặc định tắt: tự động bỏ dấu câu ở cuối đoạn nhận dạng. Khi nói tiếp sau đoạn văn chưa có dấu câu, hệ thống sẽ tự động bổ sung dấu ngăn cách."
   },
   "rules": [
     [

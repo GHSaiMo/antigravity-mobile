@@ -3456,5 +3456,10 @@
   "仰望地球": "Alba Terrestre",
   "活跃天数": "Giorni attivi",
   "用量峰值": "Giorno di picco",
-  "%d 天": "%d giorni"
+  "%d 天": "%d giorni",
+  "末尾标点": "Punteggiatura finale",
+  "保留末尾标点": "Mantieni punteggiatura finale",
+  "默认关闭：自动去掉识别结果末尾的标点；若继续说话接续上一句，检测到前文末尾无标点时会自动补齐。": "Disattivato per impostazione predefinita: rimuove la punteggiatura finale della dettatura. Se continui a parlare dopo un testo senza punteggiatura, viene ripristinata automaticamente.",
+  "正在定稿发送…": "Completamento e invio…",
+  "松手发送 · 上滑取消": "Rilascia per inviare · Scorri su per annullare"
 }

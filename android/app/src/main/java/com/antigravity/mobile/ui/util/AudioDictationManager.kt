@@ -52,7 +52,23 @@ enum class DictationTriggerSource {
     INLINE_MIC
 }
 
-class AudioDictationManager(private val apiClient: ApiClient) {
+data class DictationFlushResult(
+    val text: String,
+    val recognizedNewSpeech: Boolean,
+    val failed: Boolean,
+    val completedCleanly: Boolean,
+    val userEditedManually: Boolean = false
+) {
+    val canAutoSend: Boolean
+        get() = recognizedNewSpeech && !failed && completedCleanly && !userEditedManually && text.trim().isNotEmpty()
+}
+
+class AudioDictationManager(
+    private val apiClient: ApiClient,
+    private val keepTrailingPunctuationProvider: () -> Boolean = {
+        com.antigravity.mobile.data.service.AIAssistCache.statusFlow.value.prefs.dictationTrailingPunctuation
+    }
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val stateLock = Any()
@@ -61,10 +77,15 @@ class AudioDictationManager(private val apiClient: ApiClient) {
     private var captureJob: Job? = null
     private var finalizeJob: Job? = null
     private var webSocket: WebSocket? = null
-    private var finalizationDeferred: CompletableDeferred<String>? = null
+    private var finalizationDeferred: CompletableDeferred<DictationFlushResult>? = null
     private var onTranscriptCallback: ((String) -> Unit)? = null
     @Volatile private var sessionGeneration: Long = 0L
     @Volatile private var isDisposed: Boolean = false
+
+    // Main-thread-only manual-edit tracking (avoids background OkHttp vs Main thread races).
+    private var mainReadCurrentText: (() -> String)? = null
+    private var mainLastWrittenText: String? = null
+    @Volatile private var mainUserEditedManually: Boolean = false
 
     private fun runOnMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -72,6 +93,21 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         } else {
             mainHandler.post(block)
         }
+    }
+
+    private fun keepTrailingPunctuation(): Boolean =
+        runCatching { keepTrailingPunctuationProvider() }.getOrDefault(false)
+
+    private fun checkAndMarkManualEditOnMain(): Boolean {
+        if (mainUserEditedManually) return true
+        val reader = mainReadCurrentText ?: return false
+        val expected = mainLastWrittenText ?: return false
+        val current = runCatching { reader() }.getOrNull() ?: return false
+        if (current != expected) {
+            mainUserEditedManually = true
+            return true
+        }
+        return false
     }
 
     private val _isDictating = MutableStateFlow(false)
@@ -89,20 +125,41 @@ class AudioDictationManager(private val apiClient: ApiClient) {
     private val _isCancellingHold = MutableStateFlow(false)
     val isCancellingHold: StateFlow<Boolean> = _isCancellingHold.asStateFlow()
 
+    private val _liveCommittedText = MutableStateFlow("")
+    val liveCommittedText: StateFlow<String> = _liveCommittedText.asStateFlow()
+
+    private val _liveInterimText = MutableStateFlow("")
+    val liveInterimText: StateFlow<String> = _liveInterimText.asStateFlow()
+
     fun setCancellingHold(cancelling: Boolean) {
         if (_isCancellingHold.value != cancelling) {
             _isCancellingHold.value = cancelling
         }
     }
 
-    private var initialRawText: String = ""
-    private var committedText: String = ""
-    private var currentInterim: String = ""
-    @Volatile var didReceiveTranscriptInSession: Boolean = false
-        private set
+    private val transcriptAssembler = DictationTranscriptAssembler()
+    private var receivedServerComplete: Boolean = false
+    private var hadTransportDisconnectInSession: Boolean = false
+    private var failedInSession: Boolean = false
+
+    val didReceiveTranscriptInSession: Boolean
+        get() = synchronized(stateLock) { transcriptAssembler.recognizedNewSpeech }
 
     val currentMergedText: String
-        get() = synchronized(stateLock) { joinText(committedText, currentInterim) }
+        get() = synchronized(stateLock) {
+            transcriptAssembler.currentDisplayText(keepTrailingPunctuation = keepTrailingPunctuation())
+        }
+
+    private fun syncLivePreviewLocked(keepTrailing: Boolean) {
+        val parts = transcriptAssembler.livePreviewParts(keepTrailingPunctuation = keepTrailing)
+        _liveCommittedText.value = parts.committed
+        _liveInterimText.value = parts.interim
+    }
+
+    private fun clearLivePreview() {
+        _liveCommittedText.value = ""
+        _liveInterimText.value = ""
+    }
 
     @SuppressLint("MissingPermission")
     fun start(
@@ -110,6 +167,7 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         initialText: String = "",
         triggerSource: DictationTriggerSource = DictationTriggerSource.VOICE_BUTTON,
         isHoldToTalk: Boolean = false,
+        readCurrentText: (() -> String)? = null,
         onTranscriptUpdate: (String) -> Unit,
         onError: (String) -> Unit
     ) {
@@ -120,14 +178,22 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         }
         val gen = synchronized(stateLock) {
             sessionGeneration += 1L
-            initialRawText = initialText
-            committedText = initialText.trim()
-            currentInterim = ""
-            didReceiveTranscriptInSession = false
+            transcriptAssembler.beginSession(initialText)
+            receivedServerComplete = false
+            hadTransportDisconnectInSession = false
+            failedInSession = false
             onTranscriptCallback = onTranscriptUpdate
             finalizationDeferred = null
             sessionGeneration
         }
+        runOnMain {
+            if (gen == sessionGeneration) {
+                mainReadCurrentText = readCurrentText
+                mainLastWrittenText = initialText
+                mainUserEditedManually = false
+            }
+        }
+        clearLivePreview()
         val base = apiClient.currentBaseUrl ?: run {
             onError("未配置网关地址".loc)
             return
@@ -186,6 +252,11 @@ class AudioDictationManager(private val apiClient: ApiClient) {
                     val obj = JSONObject(text)
                     val err = obj.optString("error")
                     if (err.isNotBlank()) {
+                        synchronized(stateLock) {
+                            if (gen == sessionGeneration) {
+                                failedInSession = true
+                            }
+                        }
                         runOnMain {
                             if (!isDisposed && gen == sessionGeneration) onError(err)
                         }
@@ -202,32 +273,36 @@ class AudioDictationManager(private val apiClient: ApiClient) {
                     val isReplace = obj.optBoolean("replace", false) ||
                         (obj.optJSONObject("transcription")?.optBoolean("replace", false) ?: false)
                     if (t.isNotBlank()) {
+                        val keepTrailing = keepTrailingPunctuation()
                         val merged = synchronized(stateLock) {
                             if (gen != sessionGeneration) return
-                            didReceiveTranscriptInSession = true
-                            when {
-                                isReplace -> {
-                                    // Whole-utterance refined transcript: keep pre-existing draft, replace only new speech.
-                                    committedText = joinText(initialRawText.trim(), t)
-                                    currentInterim = ""
-                                    committedText
-                                }
-                                isFinal -> {
-                                    committedText = joinText(committedText, t)
-                                    currentInterim = ""
-                                    committedText
-                                }
-                                else -> {
-                                    currentInterim = t
-                                    joinText(committedText, currentInterim)
+                            val updated = when {
+                                isReplace -> transcriptAssembler.applyReplace(t, keepTrailingPunctuation = keepTrailing)
+                                isFinal -> transcriptAssembler.applyFinal(t, keepTrailingPunctuation = keepTrailing)
+                                else -> transcriptAssembler.applyInterim(t, keepTrailingPunctuation = keepTrailing)
+                            }
+                            if (updated != null) {
+                                syncLivePreviewLocked(keepTrailing)
+                            }
+                            updated
+                        }
+                        if (merged != null) {
+                            runOnMain {
+                                if (!isDisposed && gen == sessionGeneration) {
+                                    if (!checkAndMarkManualEditOnMain()) {
+                                        mainLastWrittenText = merged
+                                        onTranscriptUpdate(merged)
+                                    }
                                 }
                             }
                         }
-                        runOnMain {
-                            if (!isDisposed && gen == sessionGeneration) onTranscriptUpdate(merged)
-                        }
                     }
                     if (msgType.equals("complete", ignoreCase = true)) {
+                        synchronized(stateLock) {
+                            if (gen == sessionGeneration) {
+                                receivedServerComplete = true
+                            }
+                        }
                         forceCleanup(flushInterim = true, expectedGen = gen)
                     }
                 } catch (_: Exception) {}
@@ -235,6 +310,11 @@ class AudioDictationManager(private val apiClient: ApiClient) {
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (gen != sessionGeneration) return
+                synchronized(stateLock) {
+                    if (gen == sessionGeneration && !receivedServerComplete) {
+                        hadTransportDisconnectInSession = true
+                    }
+                }
                 forceCleanup(flushInterim = true, expectedGen = gen)
             }
 
@@ -242,6 +322,12 @@ class AudioDictationManager(private val apiClient: ApiClient) {
                 if (gen != sessionGeneration) return
                 Log.w("Dictation", "WS failed: ${t.message}")
                 val wasDictating = _isDictating.value
+                synchronized(stateLock) {
+                    if (gen == sessionGeneration) {
+                        failedInSession = true
+                        hadTransportDisconnectInSession = true
+                    }
+                }
                 forceCleanup(flushInterim = true, expectedGen = gen)
                 if (wasDictating) {
                     runOnMain {
@@ -325,21 +411,44 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         }
     }
 
-    private fun forceCleanup(flushInterim: Boolean, expectedGen: Long? = null): String {
+    private fun forceCleanup(flushInterim: Boolean, expectedGen: Long? = null): DictationFlushResult {
         val wsToClose: WebSocket?
-        val deferredToComplete: CompletableDeferred<String>?
+        val deferredToComplete: CompletableDeferred<DictationFlushResult>?
         val callback: ((String) -> Unit)?
-        val finalText: String
+        val flushGen: Long
+        val committedPending: String?
+        val result: DictationFlushResult
+        val keepTrailing = keepTrailingPunctuation()
         synchronized(stateLock) {
             if (expectedGen != null && expectedGen != sessionGeneration) {
-                return joinText(committedText, currentInterim)
+                val text = transcriptAssembler.currentDisplayText(keepTrailingPunctuation = keepTrailing)
+                return DictationFlushResult(
+                    text = text,
+                    recognizedNewSpeech = transcriptAssembler.recognizedNewSpeech,
+                    failed = failedInSession,
+                    completedCleanly = receivedServerComplete && !hadTransportDisconnectInSession && !failedInSession,
+                    userEditedManually = mainUserEditedManually
+                )
             }
-            if (flushInterim && currentInterim.isNotBlank()) {
-                committedText = joinText(committedText, currentInterim)
-                currentInterim = ""
+            flushGen = sessionGeneration
+            committedPending = if (flushInterim) {
+                transcriptAssembler.commitPendingInterim(keepTrailingPunctuation = keepTrailing)
+            } else {
+                null
             }
-            finalText = joinText(committedText, currentInterim)
-            callback = if (flushInterim) onTranscriptCallback else null
+            val finalText = committedPending
+                ?: transcriptAssembler.currentDisplayText(keepTrailingPunctuation = keepTrailing)
+            val recognized = transcriptAssembler.recognizedNewSpeech
+            val failed = failedInSession
+            val completedCleanly = receivedServerComplete && !hadTransportDisconnectInSession && !failed
+            result = DictationFlushResult(
+                text = finalText,
+                recognizedNewSpeech = recognized,
+                failed = failed,
+                completedCleanly = completedCleanly,
+                userEditedManually = mainUserEditedManually
+            )
+            callback = if (flushInterim && recognized) onTranscriptCallback else null
             wsToClose = webSocket
             webSocket = null
             deferredToComplete = finalizationDeferred
@@ -352,16 +461,22 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         _triggerSource.value = DictationTriggerSource.NONE
         _isHoldToTalkActive.value = false
         _isCancellingHold.value = false
+        clearLivePreview()
         try {
             wsToClose?.close(1000, "done")
         } catch (_: Exception) {}
-        if (flushInterim && finalText.isNotBlank() && callback != null && !isDisposed) {
+        if (flushInterim && result.recognizedNewSpeech && result.text.isNotBlank() && callback != null && !isDisposed) {
             runOnMain {
-                if (!isDisposed) callback.invoke(finalText)
+                if (!isDisposed && flushGen == sessionGeneration) {
+                    if (!checkAndMarkManualEditOnMain()) {
+                        mainLastWrittenText = result.text
+                        callback.invoke(result.text)
+                    }
+                }
             }
         }
-        deferredToComplete?.complete(finalText)
-        return finalText
+        deferredToComplete?.complete(result)
+        return result
     }
 
     fun dispose() {
@@ -370,6 +485,11 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         synchronized(stateLock) {
             onTranscriptCallback = null
         }
+        runOnMain {
+            mainReadCurrentText = null
+            mainLastWrittenText = null
+            mainUserEditedManually = false
+        }
         scope.cancel()
     }
 
@@ -377,12 +497,13 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         val restoreText: String
         val callback: ((String) -> Unit)?
         val wsToClose: WebSocket?
-        val deferredToComplete: CompletableDeferred<String>?
+        val deferredToComplete: CompletableDeferred<DictationFlushResult>?
         synchronized(stateLock) {
             sessionGeneration += 1L
-            restoreText = initialRawText
-            committedText = restoreText.trim()
-            currentInterim = ""
+            restoreText = transcriptAssembler.cancelSession()
+            receivedServerComplete = false
+            hadTransportDisconnectInSession = false
+            failedInSession = false
             callback = onTranscriptCallback
             wsToClose = webSocket
             webSocket = null
@@ -396,15 +517,28 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         _triggerSource.value = DictationTriggerSource.NONE
         _isHoldToTalkActive.value = false
         _isCancellingHold.value = false
+        clearLivePreview()
         try {
             wsToClose?.close(1000, "cancelled")
         } catch (_: Exception) {}
+        val cancelResult = DictationFlushResult(
+            text = restoreText,
+            recognizedNewSpeech = false,
+            failed = false,
+            completedCleanly = false,
+            userEditedManually = mainUserEditedManually
+        )
         if (callback != null && !isDisposed) {
             runOnMain {
-                if (!isDisposed) callback.invoke(restoreText)
+                if (!isDisposed) {
+                    if (!checkAndMarkManualEditOnMain()) {
+                        mainLastWrittenText = restoreText
+                        callback.invoke(restoreText)
+                    }
+                }
             }
         }
-        deferredToComplete?.complete(restoreText)
+        deferredToComplete?.complete(cancelResult)
     }
 
     fun stop() {
@@ -425,54 +559,59 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         try {
             ws.send("""{"type":"end"}""")
         } catch (_: Exception) {
+            synchronized(stateLock) {
+                if (gen == sessionGeneration) {
+                    hadTransportDisconnectInSession = true
+                }
+            }
             forceCleanup(flushInterim = true, expectedGen = gen)
             return
         }
         finalizeJob?.cancel()
         finalizeJob = scope.launch {
-            // Allow up to 12s after `end` for custom OpenAI-compatible STT endpoints (e.g., local SenseVoice / Whisper) to flush the final transcript.
+            // Allow up to 15s after `end` for custom OpenAI-compatible STT + optional LLM refine to flush final transcript.
             // Native dictation still closes immediately upon receiving `complete` or `error`.
-            delay(12_000L)
+            delay(15_000L)
             forceCleanup(flushInterim = true, expectedGen = gen)
         }
     }
 
-    suspend fun stopAndFlush(timeoutMs: Long = 12_000L): String {
-        if (!_isDictating.value && !_isFinalizing.value && webSocket == null) {
-            return currentMergedText
+    suspend fun stopAndFlushResult(timeoutMs: Long = 15_000L): DictationFlushResult {
+        val rawResult = if (!_isDictating.value && !_isFinalizing.value && webSocket == null) {
+            synchronized(stateLock) {
+                DictationFlushResult(
+                    text = transcriptAssembler.currentDisplayText(keepTrailingPunctuation = keepTrailingPunctuation()),
+                    recognizedNewSpeech = transcriptAssembler.recognizedNewSpeech,
+                    failed = failedInSession,
+                    completedCleanly = receivedServerComplete && !hadTransportDisconnectInSession && !failedInSession,
+                    userEditedManually = mainUserEditedManually
+                )
+            }
+        } else {
+            val gen = sessionGeneration
+            if (_isDictating.value) {
+                stop()
+            }
+            val deferred = synchronized(stateLock) { finalizationDeferred }
+            val awaited = if (deferred != null) {
+                withTimeoutOrNull(timeoutMs) { deferred.await() }
+            } else {
+                null
+            }
+            awaited ?: forceCleanup(flushInterim = true, expectedGen = gen)
         }
-        val gen = sessionGeneration
-        if (_isDictating.value) {
-            stop()
+        val editedOnMain = withContext(Dispatchers.Main.immediate) {
+            checkAndMarkManualEditOnMain()
         }
-        val deferred = synchronized(stateLock) { finalizationDeferred }
-        if (deferred != null) {
-            val res = withTimeoutOrNull(timeoutMs) { deferred.await() }
-            if (res != null) return res
+        return if (editedOnMain && !rawResult.userEditedManually) {
+            rawResult.copy(userEditedManually = true)
+        } else {
+            rawResult
         }
-        return forceCleanup(flushInterim = true, expectedGen = gen)
     }
 
-    private fun joinText(base: String, append: String): String {
-        val b = base.trim()
-        val a = append.trim()
-        if (b.isEmpty()) return a
-        if (a.isEmpty()) return b
-        if (base.endsWith(" ") || base.endsWith("\n") || append.startsWith(" ")) return "$base$append"
-        val lastB = b.last()
-        val firstA = a.first()
-        return if (isCJK(lastB) || isCJK(firstA)) "$b$a" else "$b $a"
-    }
-
-    private fun isCJK(c: Char): Boolean {
-        val code = c.code
-        return (code in 0x4E00..0x9FFF) ||
-            (code in 0x3400..0x4DBF) ||
-            (code in 0x3000..0x303F) ||
-            (code in 0x3040..0x309F) ||
-            (code in 0x30A0..0x30FF) ||
-            (code in 0xFF00..0xFFEF)
-    }
+    suspend fun stopAndFlush(timeoutMs: Long = 15_000L): String =
+        stopAndFlushResult(timeoutMs = timeoutMs).text
 }
 
 class NarrationAudioPlayer(private val context: Context, private val apiClient: ApiClient?) {

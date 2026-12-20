@@ -3325,7 +3325,10 @@
     "活跃天数": "Jours actifs",
     "用量峰值": "Jour pic",
     "%d 天": "%d jours",
-    "暂无用量数据可供生成海报": "Aucune donnée d'utilisation pour générer une affiche"
+    "暂无用量数据可供生成海报": "Aucune donnée d'utilisation pour générer une affiche",
+    "末尾标点": "Ponctuation finale",
+    "保留末尾标点": "Conserver la ponctuation finale",
+    "默认关闭：自动去掉识别结果末尾的标点；继续说话接续上一句时，若前文末尾无标点会自动补齐。": "Désactivé par défaut : supprime la ponctuation en fin de dictée. Si vous continuez à parler après un texte sans ponctuation, elle est rétablie automatiquement."
   },
   "rules": [
     [
