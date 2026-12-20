@@ -677,7 +677,9 @@
                 if (trimmed) this.workspaceNotes[noteKey] = trimmed;
                 else delete this.workspaceNotes[noteKey];
               }
-              localStorage.setItem("agy_workspace_notes", JSON.stringify(this.workspaceNotes));
+              try {
+                localStorage.setItem("agy_workspace_notes", JSON.stringify(this.workspaceNotes));
+              } catch (_) {}
               renderNewProjectsList?.(discoveredProjects);
               showToast?.(trimmed ? _t("工作区别名已同步保存") : _t("已清除工作区别名"));
             } catch (err) {

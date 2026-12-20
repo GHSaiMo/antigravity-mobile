@@ -147,12 +147,12 @@ const sessionStepsLRU = [];
 // Keeps secondary modal/feature JS (~400 KB raw) off the critical boot path while
 // preserving strict script-src 'self' CSP and exact sw.js ?v=N Cache-First parity.
 const LAZY_SCRIPT_URLS = {
-  cockpit: "/js/cockpit.js?v=67",
+  cockpit: "/js/cockpit.js?v=68",
   phase4: "/js/phase4.js?v=14",
   workflows: "/js/workflows.js?v=7",
-  hub_devices: "/js/shared/hub_devices.js?v=7",
-  share_card: "/js/shared/share_card.js?v=9",
-  git: "/js/git.js?v=18",
+  hub_devices: "/js/shared/hub_devices.js?v=8",
+  share_card: "/js/shared/share_card.js?v=10",
+  git: "/js/git.js?v=19",
   changes: "/js/changes.js?v=5",
   scan: "/js/scan.js?v=4",
   revert_sheet: "/js/shared/revert_sheet.js?v=6",
@@ -547,6 +547,15 @@ async function purgeAuthSessionData(clearDrafts = false) {
   if (typeof SwarmManager !== "undefined" && SwarmManager.toggleSwarmModal) {
     try { SwarmManager.toggleSwarmModal(false); } catch (_) {}
   }
+  if (window.GuestShareHost && typeof window.GuestShareHost.reset === "function") {
+    try { window.GuestShareHost.reset(); } catch (_) {}
+  }
+  if (window.MgyComposerExtras && typeof window.MgyComposerExtras.stopAudioClipRecording === "function") {
+    try { window.MgyComposerExtras.stopAudioClipRecording(true); } catch (_) {}
+  }
+  if (typeof abortAllPendingUploads === "function") {
+    try { abortAllPendingUploads(); } catch (_) {}
+  }
   sessionStepsCache = {};
   sessionStepsLRU.length = 0;
   currentTrajectories = {};
@@ -863,6 +872,25 @@ function formatAttachmentBytes(bytes) {
 }
 
 const cancelledTempUploadIds = new Set();
+const pendingUploadControllers = new Map();
+
+function abortPendingUpload(id) {
+  if (!id) return;
+  cancelledTempUploadIds.add(id);
+  const ctrl = pendingUploadControllers.get(id);
+  if (ctrl) {
+    pendingUploadControllers.delete(id);
+    try { ctrl.abort(); } catch (_) {}
+  }
+}
+
+function abortAllPendingUploads() {
+  for (const [id, ctrl] of pendingUploadControllers.entries()) {
+    cancelledTempUploadIds.add(id);
+    try { ctrl.abort(); } catch (_) {}
+  }
+  pendingUploadControllers.clear();
+}
 
 function resolveUploadImageFilename(file, uploadBlob) {
   const rawName = String(file?.name || "").trim();
@@ -890,9 +918,11 @@ function revokeMediaBlobUrl(urlOrItem) {
 
 function clearPendingMedia() {
   for (const img of pendingImages) {
+    if (img && img.uploading && img.id) abortPendingUpload(img.id);
     revokeMediaBlobUrl(img);
   }
   for (const att of pendingAttachments) {
+    if (att && att.uploading && att.id) abortPendingUpload(att.id);
     revokeMediaBlobUrl(att);
   }
   pendingImages = [];
@@ -1205,7 +1235,7 @@ function renderImagePreviews() {
 function removePendingImage(id) {
   const img = pendingImages.find(i => i.id === id);
   if (img && img.uploading) {
-    cancelledTempUploadIds.add(id);
+    abortPendingUpload(id);
   }
   if (img && img.previewUrl && String(img.previewUrl).startsWith("blob:")) {
     try { URL.revokeObjectURL(img.previewUrl); } catch (_) {}
@@ -1222,7 +1252,7 @@ function removePendingImage(id) {
 function removePendingAttachment(id) {
   const att = pendingAttachments.find(a => a.id === id);
   if (att && att.uploading) {
-    cancelledTempUploadIds.add(id);
+    abortPendingUpload(id);
   }
   revokeMediaBlobUrl(att);
   pendingAttachments = pendingAttachments.filter(item => item.id !== id);
@@ -1260,6 +1290,8 @@ async function shrinkImageForUpload(file) {
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close();
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", UPLOAD_IMAGE_JPEG_QUALITY));
+    canvas.width = 0;
+    canvas.height = 0;
     return blob && blob.size < file.size ? blob : file;
   } catch (_) {
     return file;
@@ -1302,11 +1334,14 @@ function handleFilesSelected(files) {
           return;
         }
         const uploadName = resolveUploadImageFilename(file, upload);
+        const uploadCtrl = typeof AbortController === "function" ? new AbortController() : null;
+        if (uploadCtrl) pendingUploadControllers.set(tempId, uploadCtrl);
         try {
           const res = await fetch("/api/v1/attachments", {
             method: "POST",
             headers: { "X-File-Name": encodeURIComponent(uploadName) },
             body: upload,
+            signal: uploadCtrl?.signal,
           });
           if (res.status === 404 || res.status === 405 || res.status === 501) {
             // Fallback for older gateways without /api/v1/attachments
@@ -1392,6 +1427,7 @@ function handleFilesSelected(files) {
             window.MgyDraftsSync.addAttachment(targetScopeKey, descriptor, targetMeta);
           }
         } catch (err) {
+          const wasCancelled = err?.name === "AbortError" || cancelledTempUploadIds.has(tempId);
           cancelledTempUploadIds.delete(tempId);
           const idx = pendingImages.findIndex((i) => i.id === tempId);
           if (idx >= 0) {
@@ -1403,8 +1439,12 @@ function handleFilesSelected(files) {
           } else {
             try { URL.revokeObjectURL(previewUrl); } catch (_) {}
           }
-          const imgErrPrefix = typeof t === "function" ? t("图片上传失败") : "图片上传失败";
-          if (typeof showToast === "function") showToast(`${imgErrPrefix}: ${err.message}`, 3200);
+          if (!wasCancelled) {
+            const imgErrPrefix = typeof t === "function" ? t("图片上传失败") : "图片上传失败";
+            if (typeof showToast === "function") showToast(`${imgErrPrefix}: ${err.message}`, 3200);
+          }
+        } finally {
+          pendingUploadControllers.delete(tempId);
         }
       });
       continue;
@@ -1456,10 +1496,13 @@ function handleFilesSelected(files) {
     });
     renderImagePreviews();
 
+    const uploadCtrl = typeof AbortController === "function" ? new AbortController() : null;
+    if (uploadCtrl) pendingUploadControllers.set(tempId, uploadCtrl);
     fetch("/api/v1/attachments", {
       method: "POST",
       headers: { "X-File-Name": encodeURIComponent(file.name) },
-      body: file
+      body: file,
+      signal: uploadCtrl?.signal,
     })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
@@ -1519,12 +1562,16 @@ function handleFilesSelected(files) {
         }
       })
       .catch((err) => {
+        const wasCancelled = err?.name === "AbortError" || cancelledTempUploadIds.has(tempId);
         cancelledTempUploadIds.delete(tempId);
         const failed = pendingAttachments.find((a) => a.id === tempId);
         revokeMediaBlobUrl(failed?.previewUrl || localPreviewUrl);
         pendingAttachments = pendingAttachments.filter((a) => a.id !== tempId);
         renderImagePreviews();
-        if (typeof showToast === "function") showToast(`上传失败: ${err.message}`, 3200);
+        if (!wasCancelled && typeof showToast === "function") showToast(`上传失败: ${err.message}`, 3200);
+      })
+      .finally(() => {
+        pendingUploadControllers.delete(tempId);
       });
   }
 }

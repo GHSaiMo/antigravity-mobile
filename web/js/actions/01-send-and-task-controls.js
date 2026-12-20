@@ -492,6 +492,29 @@ async function sendMessage(options = null) {
       loadConversations();
     } catch (err) {
       clearPostSendStopGuard();
+      const stillOnCreatingView = !activeCascadeId && (!activeDraftSession || activeDraftSession === sessionToCreate);
+      if (draftScopeKey && window.MgyDraftsSync) {
+        window.MgyDraftsSync.updateDraft(draftScopeKey, {
+          text,
+          attachments: collectDescriptorsFromMediaLists(imagesToSend, attachmentsToSend),
+          workspaceUri: sessionToCreate.isPure ? "" : (sessionToCreate.uri || ""),
+          workspaceName: sessionToCreate.isPure ? "" : (sessionToCreate.name || ""),
+        });
+      }
+      if (!stillOnCreatingView) {
+        if (typeof revokeMediaBlobUrl === "function") {
+          for (const item of imagesToSend) {
+            if (item && item.previewUrl) revokeMediaBlobUrl(item.previewUrl);
+          }
+          for (const item of attachmentsToSend) {
+            if (item && item.previewUrl) revokeMediaBlobUrl(item.previewUrl);
+          }
+        }
+        if (typeof showToast === "function") {
+          showToast(typeof t === "function" ? t("创建会话失败: " + err.message) : "创建会话失败: " + err.message);
+        }
+        return;
+      }
       activeDraftSession = sessionToCreate;
       if (draftPermMode && window.Phase3) {
         window.Phase3.localDraftPermissionMode = draftPermMode;
@@ -501,14 +524,6 @@ async function sendMessage(options = null) {
       pendingImages = imagesToSend;
       if (typeof pendingAttachments !== "undefined") pendingAttachments = attachmentsToSend;
       renderImagePreviews();
-      if (draftScopeKey && window.MgyDraftsSync) {
-        window.MgyDraftsSync.updateDraft(draftScopeKey, {
-          text,
-          attachments: collectDescriptorsFromMediaLists(imagesToSend, attachmentsToSend),
-          workspaceUri: sessionToCreate.isPure ? "" : (sessionToCreate.uri || ""),
-          workspaceName: sessionToCreate.isPure ? "" : (sessionToCreate.name || ""),
-        });
-      }
       if (sentSlashes.length > 0 && typeof slashState !== "undefined") {
         slashState.selected = [...sentSlashes];
         slashState.cascadeId = "__draft__";

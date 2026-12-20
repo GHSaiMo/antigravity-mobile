@@ -14,10 +14,12 @@ const LocalQueueManager = {
       return;
     }
     const expandedKey = `queued-messages-card-expanded-${cascadeId}`;
-    const storedExpanded = localStorage.getItem(expandedKey);
+    let storedExpanded = null;
+    try { storedExpanded = localStorage.getItem(expandedKey); } catch (_) {}
     this.isExpanded = (storedExpanded !== null) ? (storedExpanded === "true") : true;
 
-    const storedQueue = localStorage.getItem(`agy_queue_${cascadeId}`);
+    let storedQueue = null;
+    try { storedQueue = localStorage.getItem(`agy_queue_${cascadeId}`); } catch (_) {}
     if (storedQueue) {
       try {
         this.queue = JSON.parse(storedQueue);
@@ -30,9 +32,30 @@ const LocalQueueManager = {
     this.render();
   },
 
+  _persistQueueForCascade(cascadeId, queueItems) {
+    if (!cascadeId) return;
+    const key = `agy_queue_${cascadeId}`;
+    try {
+      localStorage.setItem(key, JSON.stringify(queueItems));
+    } catch (_) {
+      // Fallback for QuotaExceededError (e.g. large inline base64 media): persist text/ids without inline blobs.
+      try {
+        const slim = Array.isArray(queueItems)
+          ? queueItems.map((it) => {
+              if (!it || typeof it !== "object" || !Array.isArray(it.media) || it.media.length === 0) return it;
+              const copy = { ...it };
+              delete copy.media;
+              return copy;
+            })
+          : [];
+        localStorage.setItem(key, JSON.stringify(slim));
+      } catch (__) {}
+    }
+  },
+
   save() {
     if (!activeCascadeId) return;
-    localStorage.setItem(`agy_queue_${activeCascadeId}`, JSON.stringify(this.queue));
+    this._persistQueueForCascade(activeCascadeId, this.queue);
     this.render();
   },
 
@@ -604,7 +627,7 @@ const LocalQueueManager = {
         }
       }
 
-      if (!activeWs || activeWs.readyState !== WebSocket.OPEN) {
+      if (activeCascadeId === targetCascadeId && (!activeWs || activeWs.readyState !== WebSocket.OPEN)) {
         connectStreamWs(targetCascadeId);
       }
     } catch (err) {
@@ -613,8 +636,12 @@ const LocalQueueManager = {
       }
       const tempEl = document.getElementById(tempId);
       if (tempEl) tempEl.remove();
-      this.queue = originalQueue;
-      this.save();
+      if (activeCascadeId === targetCascadeId) {
+        this.queue = originalQueue;
+        this.save();
+      } else {
+        this._persistQueueForCascade(targetCascadeId, originalQueue);
+      }
       if (window.ErrorDiagnostics?.showChatErrorBanner) {
         window.ErrorDiagnostics.showChatErrorBanner(err, { action: "sendQueuedNow" });
       } else if (window.MgyDialog?.alert) {
@@ -797,14 +824,18 @@ const LocalQueueManager = {
           throw new Error(errText || `HTTP ${res.status}`);
         }
       }
-      if (!activeWs || activeWs.readyState !== WebSocket.OPEN) {
+      if (activeCascadeId === targetCascadeId && (!activeWs || activeWs.readyState !== WebSocket.OPEN)) {
         connectStreamWs(targetCascadeId);
       }
     } catch (err) {
       const tempEl = document.getElementById(tempId);
       if (tempEl) tempEl.remove();
-      this.queue = originalQueue;
-      this.save();
+      if (activeCascadeId === targetCascadeId) {
+        this.queue = originalQueue;
+        this.save();
+      } else {
+        this._persistQueueForCascade(targetCascadeId, originalQueue);
+      }
       if (window.ErrorDiagnostics?.showChatErrorBanner) {
         window.ErrorDiagnostics.showChatErrorBanner(err, { action: "sendAllMergedNow" });
       }
@@ -1145,7 +1176,9 @@ const LocalQueueManager = {
   toggleExpand() {
     this.isExpanded = !this.isExpanded;
     if (activeCascadeId) {
-      localStorage.setItem(`queued-messages-card-expanded-${activeCascadeId}`, String(this.isExpanded));
+      try {
+        localStorage.setItem(`queued-messages-card-expanded-${activeCascadeId}`, String(this.isExpanded));
+      } catch (_) {}
     }
     const streamEl = document.getElementById("messages-stream");
     const shouldPin = Boolean(streamEl && (autoFollowStream || userIsNearBottom));

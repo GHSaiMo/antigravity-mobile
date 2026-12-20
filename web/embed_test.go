@@ -84,11 +84,22 @@ func TestHandlerFallbackAnd404(t *testing.T) {
 		}
 	}
 
-	// Verify strict CSP headers on PWA index.html and sandbox CSP on /js/embed_sandbox.html
+	// Verify strict CSP headers on PWA index.html, guest share.html, and sandbox CSP on /js/embed_sandbox.html
 	idxRec := get(t, h, "/", nil)
 	idxCSP := idxRec.Header().Get("Content-Security-Policy")
 	if !strings.Contains(idxCSP, "script-src 'self';") || strings.Contains(idxCSP, "'unsafe-eval'") {
 		t.Fatalf("index.html expected strict script-src 'self' CSP, got %q", idxCSP)
+	}
+	shareRec := get(t, h, "/share.html", nil)
+	if shareRec.Code != http.StatusOK {
+		t.Fatalf("share.html status=%d, want 200", shareRec.Code)
+	}
+	shareCSP := shareRec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(shareCSP, "script-src 'self';") || strings.Contains(shareCSP, "'unsafe-eval'") {
+		t.Fatalf("share.html expected strict script-src 'self' CSP, got %q", shareCSP)
+	}
+	if cc := shareRec.Header().Get("Cache-Control"); cc != "no-cache, must-revalidate" {
+		t.Fatalf("share.html Cache-Control=%q, want no-cache, must-revalidate", cc)
 	}
 	sbRec := get(t, h, "/js/embed_sandbox.html", nil)
 	sbCSP := sbRec.Header().Get("Content-Security-Policy")

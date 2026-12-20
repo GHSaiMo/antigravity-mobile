@@ -196,15 +196,29 @@
     return Math.round(Date.now() + clockOffsetMs);
   }
 
+  function parseStrictIPv4(h) {
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+    if (!m) return null;
+    const octets = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+    for (let i = 0; i < 4; i++) {
+      if (!Number.isInteger(octets[i]) || octets[i] < 0 || octets[i] > 255 || String(octets[i]) !== m[i + 1]) {
+        return null;
+      }
+    }
+    return octets;
+  }
+
   function isLocalHost(host) {
-    const h = (host || "").toLowerCase();
+    const h = String(host || "").toLowerCase();
     if (!h) return true;
-    if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h.endsWith(".local")) return true;
-    if (h.startsWith("192.168.") || h.startsWith("10.") || h.startsWith("127.")) return true;
-    if (h.startsWith("172.")) {
-      const parts = h.split(".");
-      const second = parseInt(parts[1] || "0", 10);
-      if (second >= 16 && second <= 31) return true;
+    if (h === "localhost" || h === "::1" || h === "[::1]" || h.endsWith(".local")) return true;
+    const ipv4 = parseStrictIPv4(h);
+    if (ipv4) {
+      const [a, b] = ipv4;
+      if (a === 127 || a === 10) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      return false;
     }
     if (h.endsWith(".ts.net")) return true;
     return false;

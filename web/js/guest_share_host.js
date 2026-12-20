@@ -9,6 +9,16 @@
   let countdownTimer = null;
   let copyFeedbackTimer = null;
   let stylesInjected = false;
+  let refreshSeq = 0;
+  let lastBarRenderSig = "";
+  let lastActionButtonsHideState = null;
+
+  function stopCountdownLoop() {
+    if (countdownTimer) {
+      clearInterval(countdownTimer);
+      countdownTimer = null;
+    }
+  }
 
   function ensureStyles() {
     if (stylesInjected) return;
@@ -160,14 +170,23 @@
   function syncAnchorDivider() {
     const stream = document.getElementById("messages-stream");
     if (!stream) return;
-    const old = stream.querySelector(".mgy-share-anchor-divider");
-    if (old) old.remove();
-    if (!currentShare || currentShare.cascadeId !== (typeof activeCascadeId === "string" ? activeCascadeId : "")) return;
+    const old = document.getElementById("mgy-share-anchor-divider") || stream.querySelector(".mgy-share-anchor-divider");
+    if (!currentShare || currentShare.cascadeId !== (typeof activeCascadeId === "string" ? activeCascadeId : "")) {
+      if (old) old.remove();
+      return;
+    }
 
-    const targetRow = stream.querySelector(`.message-row[data-step-index="${currentShare.fromStepIndex}"]`);
-    if (!targetRow || !targetRow.parentNode) return;
+    const stepIdx = Math.trunc(Number(currentShare.fromStepIndex));
+    if (!Number.isFinite(stepIdx) || stepIdx < 0) {
+      if (old) old.remove();
+      return;
+    }
+    const targetRow = stream.querySelector(`.message-row[data-step-index="${stepIdx}"]`);
+    if (!targetRow || !targetRow.parentNode) {
+      if (old) old.remove();
+      return;
+    }
 
-    const div = document.createElement("div");
     let cls = "mgy-share-anchor-divider";
     let text = tr("以下内容公网分享中 · 此前已隐藏");
     if (currentShare.status === "expired") {
@@ -182,18 +201,30 @@
         ? tr("以下内容 Turbo 协作中 · 此前已隐藏")
         : tr("以下内容 Auto 协作中 · 此前已隐藏");
     }
+
+    if (old && old.id === "mgy-share-anchor-divider" && old.nextSibling === targetRow && old.className === cls) {
+      const pill = old.querySelector(".mgy-share-anchor-pill");
+      if (pill && pill.textContent === text) return;
+    }
+    if (old) old.remove();
+
+    const div = document.createElement("div");
+    div.id = "mgy-share-anchor-divider";
     div.className = cls;
     div.innerHTML = `<span class="mgy-share-anchor-line"></span><span class="mgy-share-anchor-pill">${esc(text)}</span><span class="mgy-share-anchor-line"></span>`;
     targetRow.parentNode.insertBefore(div, targetRow);
   }
 
-  function syncGuestShareActionButtons(activeCid) {
+  function syncGuestShareActionButtons(activeCid, force) {
     const stream = document.getElementById("messages-stream");
     if (!stream || typeof stream.querySelectorAll !== "function") return;
     const cid = typeof activeCid === "string"
       ? activeCid
       : (typeof activeCascadeId === "string" ? activeCascadeId : "");
     const hide = Boolean(currentShare && currentShare.cascadeId === cid && currentShare.status === "active");
+    const stateKey = `${cid}|${hide ? "1" : "0"}`;
+    if (!force && lastActionButtonsHideState === stateKey) return;
+    lastActionButtonsHideState = stateKey;
     stream.querySelectorAll('.msg-action-btn[data-msg-action="guest-share"]').forEach((btn) => {
       btn.classList.toggle("hidden", hide);
     });
@@ -208,8 +239,14 @@
       return;
     }
     if (!currentShare || currentShare.cascadeId !== activeCid || currentShare.status === "revoked") {
-      bar.classList.add("hidden");
-      bar.innerHTML = "";
+      if (!currentShare || currentShare.status !== "active") {
+        stopCountdownLoop();
+      }
+      if (lastBarRenderSig !== "" || !bar.classList.contains("hidden")) {
+        lastBarRenderSig = "";
+        bar.classList.add("hidden");
+        bar.innerHTML = "";
+      }
       syncAnchorDivider();
       syncGuestShareActionButtons(activeCid);
       return;
@@ -219,6 +256,17 @@
     const isExp = sh.status === "expired";
     const isRo = sh.mode === "readonly";
     const perm = sh.permissionMode || "strict";
+    if (isExp) {
+      stopCountdownLoop();
+    }
+    const barSig = `${activeCid}|${sh.shareId}|${sh.status}|${sh.mode}|${perm}|${sh.fromStepIndex}`;
+    if (barSig === lastBarRenderSig && !bar.classList.contains("hidden")) {
+      const ttlEl = document.getElementById("mgy-share-ttl");
+      if (ttlEl) ttlEl.textContent = formatTTL(sh.remainingSeconds);
+      syncAnchorDivider();
+      return;
+    }
+    lastBarRenderSig = barSig;
 
     bar.className = "mgy-share-bar" + (
       isExp ? " is-exp" : isRo ? " is-ro" : perm === "turbo" ? " is-turbo" : perm === "auto" ? " is-auto" : ""
@@ -285,13 +333,17 @@
   function startCountdownLoop() {
     if (countdownTimer) return;
     countdownTimer = setInterval(() => {
-      if (!currentShare || currentShare.status !== "active") return;
+      if (!currentShare || currentShare.status !== "active") {
+        stopCountdownLoop();
+        return;
+      }
       if (currentShare.remainingSeconds > 0) {
         currentShare.remainingSeconds -= 1;
         const el = document.getElementById("mgy-share-ttl");
         if (el) el.textContent = formatTTL(currentShare.remainingSeconds);
         if (currentShare.remainingSeconds === 0) {
           currentShare.status = "expired";
+          stopCountdownLoop();
           renderBar();
         }
       }
@@ -299,60 +351,76 @@
   }
 
   async function patchShareMode(shareId, mode, extraBody) {
-    const res = await fetch(`/api/v1/shares/${encodeURIComponent(shareId)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(Object.assign({ mode }, extraBody || {})),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 409 && data.error === "elevated_permission_confirmation_required") {
-      // B3: Re-enabling collaborate while in Auto/Turbo requires explicit confirmation or strict fallback.
-      const perm = data.permission_mode || "auto";
-      const ok = await showElevatedRiskConfirm(perm, true);
-      if (ok === "confirm") {
-        return patchShareMode(shareId, "collaborate", { confirm_elevated_permission: true });
+    try {
+      const res = await fetch(`/api/v1/shares/${encodeURIComponent(shareId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.assign({ mode }, extraBody || {})),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data.error === "elevated_permission_confirmation_required") {
+        // B3: Re-enabling collaborate while in Auto/Turbo requires explicit confirmation or strict fallback.
+        const perm = data.permission_mode || "auto";
+        const ok = await showElevatedRiskConfirm(perm, true);
+        if (ok === "confirm") {
+          return patchShareMode(shareId, "collaborate", { confirm_elevated_permission: true });
+        }
+        if (ok === "strict") {
+          return patchShareMode(shareId, "collaborate", { fallback_to_strict: true });
+        }
+        return;
       }
-      if (ok === "strict") {
-        return patchShareMode(shareId, "collaborate", { fallback_to_strict: true });
+      if (!res.ok) {
+        showToast?.(data.error || tr("更新分享权限失败"));
+        return;
       }
-      return;
+      currentShare = normalizeShare(data);
+      if (currentShare && currentShare.status === "active") startCountdownLoop();
+      else stopCountdownLoop();
+      renderBar();
+      showToast?.(mode === "readonly" ? tr("已切换为仅围观模式") : tr("已切换为协作模式"));
+    } catch (_) {
+      showToast?.(tr("网络异常，更新分享权限失败"));
     }
-    if (!res.ok) {
-      showToast?.(data.error || tr("更新分享权限失败"));
-      return;
-    }
-    currentShare = normalizeShare(data);
-    renderBar();
-    showToast?.(mode === "readonly" ? tr("已切换为仅围观模式") : tr("已切换为协作模式"));
   }
 
   async function renewShare(shareId) {
-    const res = await fetch(`/api/v1/shares/${encodeURIComponent(shareId)}/renew`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ttl_seconds: 7200 }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      showToast?.(data.error || tr("延续分享失败"));
-      return;
+    try {
+      const res = await fetch(`/api/v1/shares/${encodeURIComponent(shareId)}/renew`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ttl_seconds: 7200 }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast?.(data.error || tr("延续分享失败"));
+        return;
+      }
+      currentShare = normalizeShare(data);
+      if (currentShare && currentShare.status === "active") startCountdownLoop();
+      renderBar();
+      showToast?.(data.reset_to_strict
+        ? tr("已延续 2 小时，并安全切回「请求审批」模式")
+        : tr("已一键延续 2 小时（原链接自动恢复）"));
+    } catch (_) {
+      showToast?.(tr("网络异常，延续分享失败"));
     }
-    currentShare = normalizeShare(data);
-    renderBar();
-    showToast?.(data.reset_to_strict
-      ? tr("已延续 2 小时，并安全切回「请求审批」模式")
-      : tr("已一键延续 2 小时（原链接自动恢复）"));
   }
 
   async function revokeShare(shareId) {
-    const res = await fetch(`/api/v1/shares/${encodeURIComponent(shareId)}`, { method: "DELETE" });
-    if (!res.ok) {
-      showToast?.(tr("撤销分享失败"));
-      return;
+    try {
+      const res = await fetch(`/api/v1/shares/${encodeURIComponent(shareId)}`, { method: "DELETE" });
+      if (!res.ok) {
+        showToast?.(tr("撤销分享失败"));
+        return;
+      }
+      currentShare = null;
+      stopCountdownLoop();
+      renderBar();
+      showToast?.(tr("已撤销公网分享并恢复原会话权限"));
+    } catch (_) {
+      showToast?.(tr("网络异常，撤销分享失败"));
     }
-    currentShare = null;
-    renderBar();
-    showToast?.(tr("已撤销公网分享并恢复原会话权限"));
   }
 
   function showElevatedRiskConfirm(targetMode, offerStrictFallback) {
@@ -504,22 +572,51 @@
       if (!payload || !payload.cascadeId) return;
       if (payload.guestShare) {
         currentShare = normalizeShare(payload.guestShare);
-        startCountdownLoop();
+        if (currentShare && currentShare.status === "active") startCountdownLoop();
+        else stopCountdownLoop();
       } else if (currentShare && currentShare.cascadeId === payload.cascadeId) {
         currentShare = null;
+        stopCountdownLoop();
       }
       renderBar();
     },
     async refreshForCascade(cid) {
-      if (!cid) { currentShare = null; renderBar(); return; }
+      const reqSeq = ++refreshSeq;
+      if (!cid) {
+        currentShare = null;
+        stopCountdownLoop();
+        renderBar();
+        return;
+      }
       try {
         const res = await fetch(`/api/v1/shares?cascade_id=${encodeURIComponent(cid)}`);
         if (!res.ok) return;
         const data = await res.json();
+        if (reqSeq !== refreshSeq) return;
+        if (typeof activeCascadeId === "string" && activeCascadeId !== cid) return;
         currentShare = data && data.share ? normalizeShare(data.share) : null;
-        if (currentShare) startCountdownLoop();
+        if (currentShare && currentShare.status === "active") startCountdownLoop();
+        else stopCountdownLoop();
         renderBar();
       } catch (_) {}
+    },
+    reset() {
+      refreshSeq++;
+      currentShare = null;
+      lastBarRenderSig = "";
+      lastActionButtonsHideState = null;
+      stopCountdownLoop();
+      if (copyFeedbackTimer) {
+        clearTimeout(copyFeedbackTimer);
+        copyFeedbackTimer = null;
+      }
+      const bar = document.getElementById("mgy-guest-share-bar");
+      if (bar) {
+        bar.classList.add("hidden");
+        bar.innerHTML = "";
+      }
+      const old = document.getElementById("mgy-share-anchor-divider");
+      if (old) old.remove();
     },
     syncAnchorDivider,
   };

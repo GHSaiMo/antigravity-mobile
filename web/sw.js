@@ -1,8 +1,8 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v217";
+const CACHE_NAME = "antigravity-mobile-v218";
 const ASSETS = [
   "/index.html",
-  "/style.css?v=128",
+  "/style.css?v=129",
   "/js/vendor/katex/katex.min.css?v=1",
   "/js/vendor/katex/katex.min.js?v=1",
   "/js/vendor/katex/mhchem.min.js?v=1",
@@ -23,37 +23,37 @@ const ASSETS = [
   "/js/shared/turn_outline.js?v=7",
   "/js/shared/revert_sheet.js?v=6",
   "/js/shared/ai_assist_extras.js?v=8",
-  "/js/shared/share_card.js?v=9",
-  "/js/shared/composer_extras.js?v=3",
+  "/js/shared/share_card.js?v=10",
+  "/js/shared/composer_extras.js?v=4",
   "/js/shared/power_ux.js?v=4",
-  "/js/shared/hub_devices.js?v=7",
+  "/js/shared/hub_devices.js?v=8",
   "/js/shared/ui_prefs_sync.js?v=14",
   "/js/shared/drafts_sync.js?v=7",
-  "/js/e2ee.js?v=16",
+  "/js/e2ee.js?v=17",
   "/js/error_diagnostics.js?v=14",
-  "/js/core.js?v=76",
+  "/js/core.js?v=77",
   "/js/nav.js?v=93",
   "/js/wechat_archive.js?v=4",
-  "/js/chat.js?v=87",
-  "/js/actions.js?v=72",
-  "/js/media.js?v=61",
-  "/js/cockpit.js?v=67",
+  "/js/chat.js?v=88",
+  "/js/actions.js?v=73",
+  "/js/media.js?v=62",
+  "/js/cockpit.js?v=68",
   "/js/scan.js?v=4",
   "/js/msgmenu.js?v=15",
   "/js/slash.js?v=11",
   "/js/workflows.js?v=7",
   "/js/changes.js?v=5",
-  "/js/git.js?v=18",
+  "/js/git.js?v=19",
   "/js/models.js?v=10",
   "/js/subagents.js?v=8",
   "/js/swarm.js?v=17",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=42",
+  "/js/phase3.js?v=43",
   "/js/v233.js?v=32",
   "/js/phase4.js?v=14",
   "/js/push_channels.js?v=8",
-  "/js/guest_share_host.js?v=1",
-  "/js/init.js?v=103",
+  "/js/guest_share_host.js?v=2",
+  "/js/init.js?v=104",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",
@@ -66,15 +66,29 @@ const ASSETS = [
   "/icons/push-quota.png?v=2"
 ];
 
+function parseSwStrictIPv4(h) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (!m) return null;
+  const octets = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+  for (let i = 0; i < 4; i++) {
+    if (!Number.isInteger(octets[i]) || octets[i] < 0 || octets[i] > 255 || String(octets[i]) !== m[i + 1]) {
+      return null;
+    }
+  }
+  return octets;
+}
+
 function isSwLocalHost(host) {
   const h = String(host || "").toLowerCase();
   if (!h) return true;
-  if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h.endsWith(".local")) return true;
-  if (h.startsWith("192.168.") || h.startsWith("10.") || h.startsWith("127.")) return true;
-  if (h.startsWith("172.")) {
-    const parts = h.split(".");
-    const second = parseInt(parts[1] || "0", 10);
-    if (second >= 16 && second <= 31) return true;
+  if (h === "localhost" || h === "::1" || h === "[::1]" || h.endsWith(".local")) return true;
+  const ipv4 = parseSwStrictIPv4(h);
+  if (ipv4) {
+    const [a, b] = ipv4;
+    if (a === 127 || a === 10) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    return false;
   }
   if (h.endsWith(".ts.net")) return true;
   return false;
@@ -105,6 +119,8 @@ const SW_SUPPORTS_DEFLATE_RAW = (() => {
 
 let swCredsCache = null;
 let swCredsLoaded = false;
+let swCredsGen = 0;
+let swCredsLoadPromise = null;
 let swAesKey = null;
 let swAesKeyB64 = null;
 let swClockOffsetMs = 0;
@@ -186,11 +202,22 @@ async function idbSetForceE2EE(flag) {
 
 async function loadSwCreds() {
   if (swCredsLoaded) return swCredsCache;
-  const [creds, forceFlag] = await Promise.all([idbGetCreds(), idbGetKey("forceE2EE")]);
-  swCredsCache = creds;
-  if (forceFlag === true) swForceE2EE = true;
-  swCredsLoaded = true;
-  return swCredsCache;
+  if (swCredsLoadPromise) return swCredsLoadPromise;
+  const gen = swCredsGen;
+  swCredsLoadPromise = Promise.all([idbGetCreds(), idbGetKey("forceE2EE")])
+    .then(([creds, forceFlag]) => {
+      // Only commit IDB results if no newer MGY_E2EE_CREDS / 401 clear superseded this read.
+      if (gen === swCredsGen) {
+        swCredsCache = creds;
+        if (forceFlag === true) swForceE2EE = true;
+        swCredsLoaded = true;
+      }
+      return swCredsCache;
+    })
+    .finally(() => {
+      swCredsLoadPromise = null;
+    });
+  return swCredsLoadPromise;
 }
 loadSwCreds().catch(() => {});
 
@@ -325,7 +352,9 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
           swCredsCache.deviceId === creds.deviceId &&
           swCredsCache.keyB64 === creds.keyB64
         ) {
+          swCredsGen++;
           swCredsCache = null;
+          swCredsLoaded = true;
           swAesKey = null;
           swAesKeyB64 = null;
           await idbSetCreds(null);
@@ -414,6 +443,7 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
 self.addEventListener("message", (event) => {
   const data = event.data;
   if (!data || data.type !== "MGY_E2EE_CREDS") return;
+  swCredsGen++;
   swCredsCache = data.creds || null;
   swCredsLoaded = true;
   swAesKey = null;

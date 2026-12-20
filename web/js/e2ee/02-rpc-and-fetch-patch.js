@@ -545,13 +545,24 @@
               const item = this._pendingSends.shift();
               this._sendEncrypted(item);
             }
-            const ev = new Event("open");
-            if (typeof this.onopen === "function") this.onopen(ev);
-            this.dispatchEvent(ev);
           } catch (err) {
             if (this.readyState < NativeWebSocket.CLOSING) {
               this.close(1008, "e2ee_open_failed");
             }
+            return;
+          }
+          // Dispatch open callbacks outside the crypto try/catch so caller exceptions
+          // never tear down the authenticated E2EE WebSocket with 1008.
+          const ev = new Event("open");
+          try {
+            if (typeof this.onopen === "function") this.onopen(ev);
+          } catch (cbErr) {
+            console.error("[E2EE] WebSocket onopen error:", cbErr);
+          }
+          try {
+            this.dispatchEvent(ev);
+          } catch (cbErr) {
+            console.error("[E2EE] WebSocket open listener error:", cbErr);
           }
         });
       });
@@ -562,6 +573,7 @@
         this._recvChain = this._recvChain.then(async () => {
           if (this.readyState >= NativeWebSocket.CLOSING) return;
           let seq = 0;
+          let outData;
           try {
             const aesKey = await this._aesPromise;
             if (this.readyState >= NativeWebSocket.CLOSING) return;
@@ -587,7 +599,6 @@
             const rawPayload = plain.subarray(1);
             const payload = isCompressed ? await inflateRawBytes(rawPayload) : rawPayload;
             if (this.readyState >= NativeWebSocket.CLOSING) return;
-            let outData;
             if (msgType === 1) {
               outData = dec.decode(payload);
             } else if (this.binaryType === "arraybuffer") {
@@ -595,9 +606,6 @@
             } else {
               outData = new Blob([payload]);
             }
-            const msgEv = new MessageEvent("message", { data: outData });
-            if (typeof this.onmessage === "function") this.onmessage(msgEv);
-            this.dispatchEvent(msgEv);
           } catch (_) {
             if (this.readyState >= NativeWebSocket.CLOSING) return;
             if (this._useSeq && seq === 0) {
@@ -605,6 +613,20 @@
               persistServerCaps();
             }
             this.close(1008, "e2ee_decrypt_failed");
+            return;
+          }
+          // Dispatch decoded message outside crypto try/catch so application handler bugs
+          // never downgrade ws-seq1 replay protection or close the socket with 1008.
+          const msgEv = new MessageEvent("message", { data: outData });
+          try {
+            if (typeof this.onmessage === "function") this.onmessage(msgEv);
+          } catch (cbErr) {
+            console.error("[E2EE] WebSocket onmessage error:", cbErr);
+          }
+          try {
+            this.dispatchEvent(msgEv);
+          } catch (cbErr) {
+            console.error("[E2EE] WebSocket message listener error:", cbErr);
           }
         });
       });

@@ -143,9 +143,17 @@ function initApp() {
   });
 
   let videoPreviewOpenSeq = 0;
+  let videoPreviewFetchCtrl = null;
+  const abortVideoPreviewFetch = () => {
+    if (videoPreviewFetchCtrl) {
+      try { videoPreviewFetchCtrl.abort(); } catch (_) {}
+      videoPreviewFetchCtrl = null;
+    }
+  };
   window.openVideoPreviewModal = function openVideoPreviewModal(url, title = "") {
     if (!url) return;
     if (typeof isSafeURL === "function" && !isSafeURL(url) && !String(url).startsWith("blob:")) return;
+    abortVideoPreviewFetch();
     const openSeq = ++videoPreviewOpenSeq;
     let overlay = document.getElementById("mgy-video-preview-modal");
     if (!overlay) {
@@ -162,6 +170,7 @@ function initApp() {
       document.body.appendChild(overlay);
       const closeModal = () => {
         videoPreviewOpenSeq++;
+        abortVideoPreviewFetch();
         const v = overlay.querySelector("video");
         if (v) {
           v.pause();
@@ -255,31 +264,54 @@ function initApp() {
             assignSrc(URL.createObjectURL(blob), true);
             return;
           }
-          assignSrc(url, false);
-          // Only background-cache same-origin HTTP 200 non-opaque clips (<= 25 MB).
+          // Avoid downloading uncached videos twice concurrently: probe HEAD first;
+          // small same-origin clips (<= 8 MB) fetch once, cache, and play from Blob;
+          // larger or cross-origin videos stream directly via <video src>.
           let isSameOriginUrl = false;
           try {
-            isSameOriginUrl = new URL(url, location.origin).origin === location.origin;
+            if (typeof location !== "undefined" && typeof URL === "function") {
+              isSameOriginUrl = new URL(url, location.origin).origin === location.origin;
+            }
           } catch (_) {}
-          if (!isSameOriginUrl) return;
-          const maxInlineCacheBytes = Math.min(25 * 1024 * 1024, (typeof PersistentStepsCache !== "undefined" ? PersistentStepsCache.getMediaMaxMB() : 1024) * 1024 * 1024);
-          fetch(url, { method: "HEAD", credentials: "same-origin" }).then((headResp) => {
-            if (!headResp.ok || headResp.status !== 200 || headResp.type === "opaque") return;
-            const len = Number(headResp.headers.get("content-length") || "0");
-            if (!Number.isFinite(len) || len <= 0 || len > maxInlineCacheBytes) return;
-            return fetch(url, { credentials: "same-origin" }).then(async (resp) => {
-              if (!resp.ok || resp.status !== 200 || resp.type === "opaque") return;
-              const blob = await resp.blob();
-              if (blob.size > maxInlineCacheBytes) return;
+          if (!isSameOriginUrl || typeof fetch !== "function") {
+            assignSrc(url, false);
+            return;
+          }
+          const maxInlineCacheBytes = Math.min(8 * 1024 * 1024, (typeof PersistentStepsCache !== "undefined" ? PersistentStepsCache.getMediaMaxMB() : 1024) * 1024 * 1024);
+          const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+          videoPreviewFetchCtrl = ctrl;
+          try {
+            const headResp = await fetch(url, { method: "HEAD", credentials: "same-origin", signal: ctrl?.signal });
+            if (openSeq !== videoPreviewOpenSeq || overlay.classList.contains("hidden")) return;
+            const len = Number(headResp.headers?.get?.("content-length") || "0");
+            if (!headResp.ok || headResp.status !== 200 || headResp.type === "opaque" || !Number.isFinite(len) || len <= 0 || len > maxInlineCacheBytes) {
+              assignSrc(url, false);
+              return;
+            }
+            const resp = await fetch(url, { credentials: "same-origin", signal: ctrl?.signal });
+            if (openSeq !== videoPreviewOpenSeq || overlay.classList.contains("hidden")) return;
+            if (!resp.ok || resp.status !== 200 || resp.type === "opaque") {
+              assignSrc(url, false);
+              return;
+            }
+            const blob = await resp.blob();
+            if (openSeq !== videoPreviewOpenSeq || overlay.classList.contains("hidden")) return;
+            if (blob.size <= maxInlineCacheBytes && typeof Headers === "function" && typeof Response === "function") {
               const headers = new Headers(resp.headers);
               headers.set("x-mgy-cached-at", String(Date.now()));
               headers.set("x-mgy-cached-bytes", String(blob.size));
-              await cache.put(url, new Response(blob, { status: 200, headers }));
+              cache.put(url, new Response(blob, { status: 200, headers })).catch?.(() => {});
               if (typeof PersistentStepsCache !== "undefined") {
                 PersistentStepsCache.pruneExpired().catch(() => {});
               }
-            });
-          }).catch(() => {});
+            }
+            assignSrc(URL.createObjectURL(blob), true);
+          } catch (err) {
+            if (err?.name === "AbortError" || openSeq !== videoPreviewOpenSeq || overlay.classList.contains("hidden")) return;
+            assignSrc(url, false);
+          } finally {
+            if (videoPreviewFetchCtrl === ctrl) videoPreviewFetchCtrl = null;
+          }
         }).catch(() => assignSrc(url, false));
       } else {
         assignSrc(url, false);
@@ -1139,7 +1171,8 @@ function initApp() {
     else if (scale === "comfortable") document.body.classList.add("font-comfortable");
     else if (scale === "large") document.body.classList.add("font-large");
   };
-  const rawSavedFontScale = localStorage.getItem("antigravity_font_scale") || "default";
+  let rawSavedFontScale = "default";
+  try { rawSavedFontScale = localStorage.getItem("antigravity_font_scale") || "default"; } catch (_) {}
   const savedFontScale = ["compact", "default", "comfortable", "large"].includes(rawSavedFontScale)
     ? rawSavedFontScale
     : "default";
@@ -1148,7 +1181,7 @@ function initApp() {
     fontSelect.value = savedFontScale;
     fontSelect.addEventListener("change", (e) => {
       const val = e.target.value;
-      localStorage.setItem("antigravity_font_scale", val);
+      try { localStorage.setItem("antigravity_font_scale", val); } catch (_) {}
       applyFontScaleClass(val);
     });
   }

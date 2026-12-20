@@ -876,13 +876,18 @@
           ac = new AC();
         }
         this.dictateCtx = ac;
+        if (ac.state === "suspended" && typeof ac.resume === "function") {
+          ac.resume().catch(() => {});
+        }
         const src = ac.createMediaStreamSource(stream);
         const proc = ac.createScriptProcessor(4096, 1, 1);
+        this._dictateAudioSource = src;
+        this._dictateAudioProc = proc;
         proc.onaudioprocess = (e) => {
           if (!this.isDictating || gen !== this._dictateGen || ws.readyState !== 1) return;
           const f32 = e.inputBuffer.getChannelData(0);
           const i16 = this._resampleTo16kInt16(f32, ac.sampleRate);
-          ws.send(i16.buffer);
+          try { ws.send(i16.buffer); } catch (_) {}
         };
         src.connect(proc);
         proc.connect(ac.destination);
@@ -933,6 +938,15 @@
       if (wasDictating && !immediate && !cancelled) {
         showToast?.("听写结束，可编辑后发送", 1200);
       }
+      if (this._dictateAudioProc) {
+        try { this._dictateAudioProc.onaudioprocess = null; } catch (_) {}
+        try { this._dictateAudioProc.disconnect(); } catch (_) {}
+        this._dictateAudioProc = null;
+      }
+      if (this._dictateAudioSource) {
+        try { this._dictateAudioSource.disconnect(); } catch (_) {}
+        this._dictateAudioSource = null;
+      }
       try { this.dictateCtx?.close(); } catch (_) {}
       this.dictateCtx = null;
       this.dictateStream?.getTracks()?.forEach((t) => t.stop());
@@ -940,7 +954,7 @@
 
       const closingWs = this.dictateWs;
       if (!closingWs) return;
-      if (immediate) {
+      if (immediate || closingWs.readyState === 0) {
         if (this._dictateCloseTimer) {
           clearTimeout(this._dictateCloseTimer);
           this._dictateCloseTimer = 0;
@@ -1021,7 +1035,19 @@
         try {
           await audio.play();
         } catch (playErr) {
-          if (this.narrationAudio === audio) this.stopNarration();
+          // Clean up failed Audio element without incrementing _narrateSeq so catch
+          // can still fall back to browser speechSynthesis for this request.
+          if (this.narrationAudio === audio) {
+            try { audio.onended = null; } catch (_) {}
+            try { audio.onerror = null; } catch (_) {}
+            try { audio.pause(); } catch (_) {}
+            try { audio.removeAttribute?.("src"); } catch (_) {}
+            this.narrationAudio = null;
+          }
+          if (this.narrationBlobUrl === url) {
+            try { URL.revokeObjectURL(url); } catch (_) {}
+            this.narrationBlobUrl = "";
+          }
           throw playErr;
         }
       } catch (_) {

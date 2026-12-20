@@ -72,6 +72,7 @@
   let mediaRecorder = null;
   let mediaStream = null;
   let audioCtx = null;
+  let audioSource = null;
   let analyser = null;
   let levelRaf = 0;
   let timerInterval = 0;
@@ -106,6 +107,10 @@
     if (timerInterval) {
       clearInterval(timerInterval);
       timerInterval = 0;
+    }
+    if (audioSource) {
+      try { audioSource.disconnect(); } catch (_) {}
+      audioSource = null;
     }
     if (audioCtx) {
       try { audioCtx.close(); } catch (_) {}
@@ -229,7 +234,11 @@
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) {
         audioCtx = new AC();
+        if (audioCtx.state === "suspended" && typeof audioCtx.resume === "function") {
+          audioCtx.resume().catch(() => {});
+        }
         const src = audioCtx.createMediaStreamSource(mediaStream);
+        audioSource = src;
         analyser = audioCtx.createAnalyser();
         analyser.fftSize = 256;
         src.connect(analyser);
@@ -355,6 +364,12 @@
   function init() {
     injectAudioClipButton();
     initDragAndDropUpload();
+  }
+
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("pagehide", () => {
+      stopAudioClipRecording(true);
+    });
   }
 
   if (document.readyState === "loading") {

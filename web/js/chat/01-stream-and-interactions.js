@@ -1112,6 +1112,7 @@ function renderInteractionCard(resetScroll = false) {
 async function handleInteractionSubmit(isSkip) {
   if (isSubmittingInteraction || !currentPendingInteraction || !activeCascadeId) return;
 
+  const targetCascadeId = activeCascadeId;
   const interaction = currentPendingInteraction;
   const hasMultiQuestions = interaction.questions && interaction.questions.length > 1;
   const isSingleMultiSelect = !hasMultiQuestions && Boolean(interaction.isMultiSelect || interaction.questions?.[0]?.isMultiSelect);
@@ -1194,7 +1195,7 @@ async function handleInteractionSubmit(isSkip) {
     const isDeny = Boolean(selectedOpt?.isDeny) || (isPermissionInteraction && (selectedOptionId === "5" || selectedOptionId === "__write_in__"));
 
     const payload = {
-      cascadeId: activeCascadeId,
+      cascadeId: targetCascadeId,
       trajectoryId: interaction.trajectoryId || "",
       stepIndex: interaction.stepIndex,
       substepIndex: interaction.substepIndex || 0,
@@ -1222,22 +1223,23 @@ async function handleInteractionSubmit(isSkip) {
       throw new Error(data.error || "提交交互选择失败");
     }
 
-    // Success: clear pending interaction
-    singleMultiSelections = [];
-    singleWriteInActive = false;
-    multiQuestionSelections = {};
-    multiQuestionMultiSelections = {};
-    multiQuestionWriteInActives = {};
-    multiQuestionWriteIns = {};
-    singleWriteInText = "";
-    updatePendingInteraction(null, false);
-    if (activeCascadeId && currentTrajectories[activeCascadeId]) {
-      currentTrajectories[activeCascadeId].needsInput = false;
+    if (currentTrajectories[targetCascadeId]) {
+      currentTrajectories[targetCascadeId].needsInput = false;
     }
 
-    // Prompt stream/chat refresh
-    if (activeCascadeId) {
-      loadChat(activeCascadeId, true);
+    // Success: only mutate active view state if user is still on the same conversation.
+    if (activeCascadeId === targetCascadeId) {
+      singleMultiSelections = [];
+      singleWriteInActive = false;
+      multiQuestionSelections = {};
+      multiQuestionMultiSelections = {};
+      multiQuestionWriteInActives = {};
+      multiQuestionWriteIns = {};
+      singleWriteInText = "";
+      if (currentPendingInteraction === interaction) {
+        updatePendingInteraction(null, false);
+      }
+      loadChat(targetCascadeId, true);
     }
   } catch (err) {
     if (window.ErrorDiagnostics?.showChatErrorBanner) {
@@ -1258,11 +1260,12 @@ async function handleInteractionSubmit(isSkip) {
 async function handleInteractionSubmitDirect(optionId, writeInText) {
   if (isSubmittingInteraction || !currentPendingInteraction || !activeCascadeId) return;
   isSubmittingInteraction = true;
+  const targetCascadeId = activeCascadeId;
   const interaction = currentPendingInteraction;
   const selectedOpt = interaction.options?.find(o => o.id === optionId);
   const isDeny = optionId === "deny" || optionId === "deny_with_feedback";
   const payload = {
-    cascadeId: activeCascadeId,
+    cascadeId: targetCascadeId,
     trajectoryId: interaction.trajectoryId || "",
     stepIndex: interaction.stepIndex,
     substepIndex: interaction.substepIndex || 0,
@@ -1288,12 +1291,14 @@ async function handleInteractionSubmitDirect(optionId, writeInText) {
       const data = await res.json().catch(() => ({}));
       throw new Error(data.error || "提交审批选择失败");
     }
-    updatePendingInteraction(null, false);
-    if (activeCascadeId && currentTrajectories[activeCascadeId]) {
-      currentTrajectories[activeCascadeId].needsInput = false;
+    if (currentTrajectories[targetCascadeId]) {
+      currentTrajectories[targetCascadeId].needsInput = false;
     }
-    if (activeCascadeId) {
-      loadChat(activeCascadeId, true);
+    if (activeCascadeId === targetCascadeId) {
+      if (currentPendingInteraction === interaction) {
+        updatePendingInteraction(null, false);
+      }
+      loadChat(targetCascadeId, true);
     }
   } catch (err) {
     if (window.ErrorDiagnostics?.showChatErrorBanner) {

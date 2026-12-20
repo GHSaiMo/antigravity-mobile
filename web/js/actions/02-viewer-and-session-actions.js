@@ -1081,9 +1081,11 @@ async function pairWithCode(code, expectedPubKey = "") {
 
   // C-1: Token is securely set as HttpOnly Cookie by the gateway response.
   // We only track pairing state and public device_id in localStorage.
-  localStorage.setItem("agy_paired", "1");
-  localStorage.setItem("agy_device_id", data.device_id);
-  localStorage.removeItem("agy_device_token");
+  try {
+    localStorage.setItem("agy_paired", "1");
+    localStorage.setItem("agy_device_id", data.device_id);
+    localStorage.removeItem("agy_device_token");
+  } catch (_) {}
   updateAuthUI();
   return data;
 }

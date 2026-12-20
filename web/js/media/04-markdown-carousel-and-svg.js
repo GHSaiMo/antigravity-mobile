@@ -581,35 +581,83 @@ function renderMarkdown(md, options = {}) {
       }
     }
 
-    // 3.5 HTML <details>...</details> Block
+    // 3.5 HTML <details>...</details> Block (nested & fence-aware)
     if (isHtmlBlockTagStart(trimmed, "details")) {
       const startIndex = i;
-      const detailLines = [];
       let foundEnd = false;
-      while (i < lines.length) {
-        detailLines.push(lines[i]);
-        if (lines[i].toLowerCase().includes("</details>")) {
-          foundEnd = true;
-          i++;
-          break;
+      let detailsDepth = 0;
+      let inFence = false;
+      let fenceChar = "";
+      let fenceLen = 0;
+      let closingLineIdx = -1;
+      let closingMatchStart = -1;
+      let closingMatchEnd = -1;
+
+      for (let j = startIndex; j < lines.length; j++) {
+        const curLine = lines[j];
+        const curTrim = curLine.trim();
+        if (!inFence) {
+          const fenceOpen = /^(`{3,}|~{3,})/.exec(curTrim);
+          if (fenceOpen) {
+            inFence = true;
+            fenceChar = fenceOpen[1][0];
+            fenceLen = fenceOpen[1].length;
+            continue;
+          }
+        } else {
+          if (curTrim.length >= fenceLen && curTrim[0] === fenceChar && curTrim === fenceChar.repeat(curTrim.length)) {
+            inFence = false;
+            fenceChar = "";
+            fenceLen = 0;
+          }
+          continue;
         }
-        i++;
+
+        const tagRe = /`+[^`]*`+|<(?:(\/)details\b[^>]*>|details\b[^>]*>)/gi;
+        let m;
+        while ((m = tagRe.exec(curLine)) !== null) {
+          if (m[0][0] === "`") continue;
+          if (m[1] === "/") {
+            detailsDepth--;
+            if (detailsDepth === 0) {
+              foundEnd = true;
+              closingLineIdx = j;
+              closingMatchStart = m.index;
+              closingMatchEnd = m.index + m[0].length;
+              break;
+            }
+          } else {
+            detailsDepth++;
+          }
+        }
+        if (foundEnd) break;
       }
+
       if (foundEnd) {
+        const beforeClose = lines[closingLineIdx].slice(0, closingMatchStart);
+        const afterClose = lines[closingLineIdx].slice(closingMatchEnd);
+        const detailLines = lines.slice(startIndex, closingLineIdx);
+        detailLines.push(beforeClose);
         const rawDetails = detailLines.join("\n");
-        const summaryMatch = rawDetails.match(/<summary\b[^>]*>([\s\S]*?)<\/summary>/i);
-        const summaryText = summaryMatch ? summaryMatch[1].trim() : _mdT("详情");
-        const bodyRaw = rawDetails
-          .replace(/^[\s\S]*?<details\b[^>]*>/i, "")
-          .replace(/<summary\b[^>]*>[\s\S]*?<\/summary>/i, "")
-          .replace(/<\/details>[\s\S]*$/i, "")
-          .trim();
+        const afterOpen = rawDetails.replace(/^[\s\S]*?<details\b[^>]*>/i, "");
+        const firstNestedIdx = afterOpen.search(/<details\b[^>]*>/i);
+        const summaryMatch = afterOpen.match(/<summary\b[^>]*>([\s\S]*?)<\/summary>/i);
+        const hasOuterSummary = Boolean(summaryMatch && (firstNestedIdx < 0 || summaryMatch.index < firstNestedIdx));
+        const summaryText = hasOuterSummary ? summaryMatch[1].trim() : _mdT("详情");
+        const bodyRaw = (hasOuterSummary
+          ? afterOpen.slice(0, summaryMatch.index) + afterOpen.slice(summaryMatch.index + summaryMatch[0].length)
+          : afterOpen
+        ).trim();
         blocks.push(`
           <details class="md-details" style="margin: 10px 0; background: rgba(120,120,128,0.06); border-radius: 8px; padding: 8px 12px;">
             <summary style="cursor: pointer; font-weight: 600; user-select: none; outline: none;">${renderInlineMarkdown(summaryText)}</summary>
             <div class="md-details-body" style="margin-top: 8px;">${renderMarkdown(bodyRaw, { _depth: depth + 1 })}</div>
           </details>
         `);
+        if (afterClose.trim()) {
+          blocks.push(renderMarkdown(afterClose.trim(), { _depth: depth + 1 }));
+        }
+        i = closingLineIdx + 1;
         continue;
       }
       i = startIndex;

@@ -5,6 +5,17 @@
   const dec = new TextDecoder();
   const HEADER_DEVICE_ID = "X-Mgy-E2EE-Device";
   const HEADER_ACCEPT_ENC = "X-Mgy-E2EE-Enc";
+  const HEADER_CAPS = "X-Mgy-E2EE-Caps";
+  const CAP_WS_SEQ1 = "ws-seq1";
+  const SUPPORTS_DEFLATE_RAW = (() => {
+    try {
+      if (typeof DecompressionStream !== "function") return false;
+      new DecompressionStream("deflate-raw");
+      return true;
+    } catch (_) {
+      return false;
+    }
+  })();
 
   const elDot = document.getElementById("live-dot");
   const elTitle = document.getElementById("share-title");
@@ -40,10 +51,79 @@
   let isCascadeRunning = false;
   let useE2EE = false;
   let activeWS = null;
+  let reconnectTimer = null;
   let renewPollTimer = null;
   let countdownTimer = null;
   let clockOffsetMs = 0;
   let toastTimer = null;
+  let lastRenderedQuestionSig = "";
+  const guestServerCaps = new Set();
+
+  function parseGuestStrictIPv4(h) {
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+    if (!m) return null;
+    const octets = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+    for (let i = 0; i < 4; i++) {
+      if (!Number.isInteger(octets[i]) || octets[i] < 0 || octets[i] > 255 || String(octets[i]) !== m[i + 1]) {
+        return null;
+      }
+    }
+    return octets;
+  }
+
+  function isGuestLocalHost(host) {
+    const h = String(host || "").toLowerCase();
+    if (!h) return true;
+    if (h === "localhost" || h === "::1" || h === "[::1]" || h.endsWith(".local")) return true;
+    const ipv4 = parseGuestStrictIPv4(h);
+    if (ipv4) {
+      const [a, b] = ipv4;
+      if (a === 127 || a === 10) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      return false;
+    }
+    if (h.endsWith(".ts.net")) return true;
+    return false;
+  }
+
+  function isGuestRelayOrigin() {
+    return location.protocol === "https:" && !isGuestLocalHost(location.hostname);
+  }
+
+  function observeGuestCaps(resp) {
+    try {
+      const raw = resp && resp.headers && typeof resp.headers.get === "function" ? resp.headers.get(HEADER_CAPS) : "";
+      if (!raw) return;
+      raw.split(",").forEach((tok) => {
+        const clean = tok.trim().toLowerCase();
+        if (clean) guestServerCaps.add(clean);
+      });
+    } catch (_) {}
+  }
+
+  function clearReconnectTimer() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  }
+
+  function scheduleReconnect(delayMs) {
+    clearReconnectTimer();
+    if (!creds) return;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      refreshStateAndReconnect();
+    }, delayMs);
+  }
+
+  function stopCountdownTimer() {
+    if (countdownTimer) {
+      clearInterval(countdownTimer);
+      countdownTimer = null;
+    }
+  }
 
   function showToast(msg) {
     if (!elToast) return;
@@ -82,7 +162,11 @@
   }
 
   function frameAad(deviceId, dir) {
-    return enc.encode("mgy-e2ee-v1:" + deviceId + ":" + dir);
+    return enc.encode("mgy-e2ee-v1:" + String(deviceId || "").trim() + ":" + dir);
+  }
+
+  function frameSeqAad(deviceId, dir, seq) {
+    return enc.encode("mgy-e2ee-v1:" + String(deviceId || "").trim() + ":" + dir + ":" + seq);
   }
 
   async function aesEncrypt(aesKey, plainBytes, aad) {
@@ -108,19 +192,21 @@
 
   async function inflateRawBytes(bytes) {
     const ds = new DecompressionStream("deflate-raw");
-    const writer = ds.writable.getWriter();
-    writer.write(bytes);
-    writer.close();
-    return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+    const stream = new Blob([bytes]).stream().pipeThrough(ds);
+    return new Uint8Array(await new Response(stream).arrayBuffer());
   }
 
   async function guestFetch(path, opts) {
+    if (!creds) return { status: 401, json: { error: "unauthorized" }, text: "" };
     const method = (opts && opts.method) || "GET";
     const bodyStr = opts && opts.body !== undefined ? String(opts.body) : "";
     const headers = { Authorization: "Bearer " + creds.token };
     if (bodyStr) headers["Content-Type"] = "application/json";
 
     if (!useE2EE || !creds.aesKey) {
+      if (isGuestRelayOrigin()) {
+        return { status: 401, json: { error: "e2ee_required" }, text: "" };
+      }
       const res = await fetch(path, {
         method,
         credentials: "omit",
@@ -149,10 +235,11 @@
         headers: {
           "Content-Type": "application/octet-stream",
           [HEADER_DEVICE_ID]: creds.deviceId,
-          [HEADER_ACCEPT_ENC]: typeof DecompressionStream === "function" ? "bin2,flate" : "bin2",
+          [HEADER_ACCEPT_ENC]: SUPPORTS_DEFLATE_RAW ? "bin2,flate" : "bin2",
         },
         body: sealed,
       });
+      observeGuestCaps(resp);
       if (resp.status !== 200) {
         const txt = await resp.text();
         let js = null;
@@ -169,8 +256,14 @@
       let rawBody = new Uint8Array(0);
       if (plain.length > 0 && (plain[0] === 0x01 || plain[0] === 0x02)) {
         const unpacked = plain[0] === 0x02 ? await inflateRawBytes(plain.subarray(1)) : plain.subarray(1);
+        if (unpacked.byteLength < 4) {
+          throw new Error("truncated E2EE binary envelope");
+        }
         const dv = new DataView(unpacked.buffer, unpacked.byteOffset, unpacked.byteLength);
         const metaLen = dv.getUint32(0, false);
+        if (metaLen > unpacked.byteLength - 4) {
+          throw new Error("malformed E2EE binary envelope length");
+        }
         const meta = JSON.parse(dec.decode(unpacked.subarray(4, 4 + metaLen)));
         status = meta.s || 200;
         rawBody = unpacked.subarray(4 + metaLen);
@@ -349,9 +442,27 @@
 
     const isAskQ = !isRo && lastPending && lastPending.type === "ask_question";
     if (isAskQ) {
-      renderQuestionCard(lastPending);
+      let sig = "";
+      try {
+        sig = JSON.stringify({
+          tid: lastPending.trajectoryId || "",
+          si: lastPending.stepIndex,
+          t: lastPending.title || "",
+          q: lastPending.questions || null,
+          o: lastPending.options || null,
+          ms: Boolean(lastPending.isMultiSelect),
+          wi: Boolean(lastPending.hasWriteIn),
+        });
+      } catch (_) {
+        sig = String(lastPending.stepIndex ?? "") + ":" + String(lastPending.title || "");
+      }
+      if (sig !== lastRenderedQuestionSig) {
+        lastRenderedQuestionSig = sig;
+        renderQuestionCard(lastPending);
+      }
       elQCard.classList.remove("hidden");
     } else {
+      lastRenderedQuestionSig = "";
       elQCard.classList.add("hidden");
       elQCard.innerHTML = "";
     }
@@ -452,9 +563,15 @@
   }
 
   function closeActiveWS() {
+    clearReconnectTimer();
     if (activeWS) {
-      try { activeWS.close(); } catch (_) {}
+      const ws = activeWS;
       activeWS = null;
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onclose = null;
+      ws.onerror = null;
+      try { ws.close(); } catch (_) {}
     }
   }
 
@@ -478,6 +595,7 @@
   function enterRevokedState() {
     closeActiveWS();
     stopRenewPoller();
+    stopCountdownTimer();
     creds = null; // Wipe in-memory token & AES key immediately
     if (shareState) shareState.status = "revoked";
     updateHeader();
@@ -530,8 +648,11 @@
       const ws = new WebSocket(`${wsProto}//${location.host}/api/v1/e2ee/ws?d=${encodeURIComponent(creds.deviceId)}`);
       ws.binaryType = "arraybuffer";
       activeWS = ws;
+      const useSeq = guestServerCaps.has(CAP_WS_SEQ1);
+      let s2cSeq = 0;
       let recvChain = Promise.resolve();
       ws.onopen = async () => {
+        if (activeWS !== ws || !creds || !creds.aesKey) return;
         try {
           const openFrame = {
             path: `/gateway/cascade/stream?cascadeId=${encodeURIComponent(cid)}&format=messages`,
@@ -539,49 +660,87 @@
             ts: Date.now() + clockOffsetMs,
             id: randomId(),
           };
-          if (typeof DecompressionStream === "function") openFrame.enc = "flate";
+          if (SUPPORTS_DEFLATE_RAW) openFrame.enc = "flate";
+          if (useSeq) openFrame.seq = "v1";
           const f0 = await aesEncrypt(creds.aesKey, enc.encode(JSON.stringify(openFrame)), frameAad(creds.deviceId, "ws-open"));
-          if (ws.readyState === WebSocket.OPEN) ws.send(f0);
+          if (activeWS === ws && ws.readyState === WebSocket.OPEN) ws.send(f0);
         } catch (_) {
-          ws.close();
+          if (activeWS === ws) {
+            try { ws.close(1008, "e2ee_open_failed"); } catch (__) {}
+          }
         }
       };
       ws.onmessage = (ev) => {
         const rawData = ev.data;
         recvChain = recvChain.then(async () => {
+          if (activeWS !== ws || !creds || !creds.aesKey) return;
+          let seq = 0;
+          let parsedFrame = null;
           try {
             const buf = rawData instanceof ArrayBuffer ? new Uint8Array(rawData) : new Uint8Array(await rawData.arrayBuffer());
-            const plain = await aesDecrypt(creds.aesKey, buf, frameAad(creds.deviceId, "ws-s2c"));
+            if (activeWS !== ws || !creds || !creds.aesKey) return;
+            seq = s2cSeq++;
+            const aad = useSeq
+              ? frameSeqAad(creds.deviceId, "ws-s2c", seq)
+              : frameAad(creds.deviceId, "ws-s2c");
+            const plain = await aesDecrypt(creds.aesKey, buf, aad);
             if (!plain || plain.length < 2) return;
             const hb = plain[0];
             const comp = (hb & 0x80) !== 0;
             const body = comp ? await inflateRawBytes(plain.subarray(1)) : plain.subarray(1);
-            handleStreamFrame(JSON.parse(dec.decode(body)));
-          } catch (_) {}
+            parsedFrame = JSON.parse(dec.decode(body));
+          } catch (_) {
+            if (activeWS !== ws) return;
+            if (useSeq && seq === 0) {
+              guestServerCaps.delete(CAP_WS_SEQ1);
+            }
+            try { ws.close(1008, "e2ee_decrypt_failed"); } catch (__) {}
+            return;
+          }
+          if (activeWS === ws && parsedFrame) {
+            handleStreamFrame(parsedFrame);
+          }
         });
       };
-      ws.onclose = () => {
-        if (activeWS === ws) activeWS = null;
+      ws.onclose = (ev) => {
+        if (activeWS !== ws) return;
+        activeWS = null;
+        let reconnectDelay = 2500;
+        if (ev && typeof ev.reason === "string" && ev.reason.startsWith("e2ee_replay_clock_skew:")) {
+          const parsedTs = parseInt(ev.reason.slice("e2ee_replay_clock_skew:".length), 10);
+          if (Number.isFinite(parsedTs) && parsedTs > 0) {
+            clockOffsetMs = parsedTs - Date.now();
+            reconnectDelay = 300;
+          }
+        }
         if (creds && shareState && shareState.status === "active") {
-          setTimeout(refreshStateAndReconnect, 2500);
+          scheduleReconnect(reconnectDelay);
         }
       };
+      return;
+    }
+
+    if (isGuestRelayOrigin()) {
+      enterRevokedState();
       return;
     }
 
     // Direct HTTP LAN fallback: exchange one-time WS ticket
     const tickRes = await guestFetch("/api/v1/auth/ws-ticket", { method: "POST" });
     if (tickRes.status === 410) { enterExpiredState(); return; }
+    if (tickRes.status >= 500) { scheduleReconnect(3500); return; }
     if (tickRes.status !== 200 || !tickRes.json || !tickRes.json.ticket) { enterRevokedState(); return; }
     const ws = new WebSocket(`${wsProto}//${location.host}/gateway/cascade/stream?cascadeId=${encodeURIComponent(cid)}&format=messages&ticket=${encodeURIComponent(tickRes.json.ticket)}`);
     activeWS = ws;
     ws.onmessage = (ev) => {
+      if (activeWS !== ws) return;
       try { handleStreamFrame(JSON.parse(ev.data)); } catch (_) {}
     };
     ws.onclose = () => {
-      if (activeWS === ws) activeWS = null;
+      if (activeWS !== ws) return;
+      activeWS = null;
       if (creds && shareState && shareState.status === "active") {
-        setTimeout(refreshStateAndReconnect, 2500);
+        scheduleReconnect(2500);
       }
     };
   }
@@ -617,6 +776,7 @@
   }
 
   async function refreshStateAndReconnect() {
+    clearReconnectTimer();
     if (!creds) return;
     try {
       const res = await guestFetch("/gateway/guest/state", { method: "GET" });
@@ -638,9 +798,11 @@
         } else {
           enterRevokedState();
         }
+      } else {
+        scheduleReconnect(3500);
       }
     } catch (_) {
-      setTimeout(refreshStateAndReconnect, 3500);
+      scheduleReconnect(3500);
     }
   }
 
@@ -727,10 +889,18 @@
           useE2EE = true;
         }
       } catch (_) {}
+      if (!useE2EE || !aesKey) {
+        setCenterState("rev", "🔒", "端到端密钥无效", "分享链接中的端到端加密密钥无效或已损坏，无法建立安全连接。", "");
+        return;
+      }
+    } else if (isGuestRelayOrigin()) {
+      setCenterState("rev", "🔒", "浏览器不支持端到端加密", "当前浏览器上下文缺少 WebCrypto 安全能力，无法在公网中继上安全打开分享链接。", "");
+      return;
     }
 
     creds = { deviceId: parsed.d, token: parsed.t, keyB64: parsed.k, aesKey };
 
+    stopCountdownTimer();
     countdownTimer = setInterval(() => {
       if (shareState && shareState.status === "active" && typeof shareState.remaining_seconds === "number" && shareState.remaining_seconds > 0) {
         shareState.remaining_seconds -= 1;

@@ -198,7 +198,11 @@
     return null;
   }
 
+  let hubFilterSeq = 0;
+  let hubModalOpenSeq = 0;
+
   async function setHubFilter(nodeId) {
+    const reqSeq = ++hubFilterSeq;
     try {
       const res = await fetch("/gateway/hub/filter", {
         method: "POST",
@@ -207,10 +211,13 @@
         body: JSON.stringify({ node_id: nodeId }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (reqSeq !== hubFilterSeq) return;
       await fetchHubStatus();
+      if (reqSeq !== hubFilterSeq) return;
       window.loadConversations?.();
       window.showToast?.(tr("已切换集群筛选节点"));
     } catch (err) {
+      if (reqSeq !== hubFilterSeq) return;
       window.showToast?.(tr("切换节点筛选失败：") + (err?.message || ""), 2800);
     }
   }
@@ -267,8 +274,10 @@
 
   async function openHostsAndHubModal() {
     ensureStyles();
+    const openSeq = ++hubModalOpenSeq;
     document.getElementById("mgy-hub-modal-overlay")?.remove();
     const status = await fetchHubStatus({ probe: true });
+    if (openSeq !== hubModalOpenSeq) return;
     const hosts = loadSavedHosts();
     const curOrigin = window.location.origin;
 
@@ -498,6 +507,7 @@
         <div class="mgy-submodal-body" id="mgy-hub-modal-body"></div>
       </div>
     `;
+    document.getElementById("mgy-hub-modal-overlay")?.remove();
     document.body.appendChild(overlay);
     renderBody(status, hosts);
 

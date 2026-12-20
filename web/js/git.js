@@ -203,7 +203,8 @@ function delegateCommitToAgent() {
 
 async function gitCommit(push) {
   const st = gitState.status;
-  if (!st || gitState.working) return;
+  const targetCascadeId = activeCascadeId;
+  if (!st || !targetCascadeId || gitState.working) return;
   const selected = st.files.map((f) => f.path).filter((p) => !gitState.unchecked.has(p));
   // 全选时传空数组 = 提交全部（含之后新出现的），部分选择才传明确路径
   const paths = selected.length === st.files.length ? [] : selected;
@@ -211,27 +212,33 @@ async function gitCommit(push) {
   gitState.actionError = "";
   renderGitSheet();
   try {
-    gitState.result = await postGatewayJson("/gateway/git/commit", {
-      cascadeId: activeCascadeId,
+    const res = await postGatewayJson("/gateway/git/commit", {
+      cascadeId: targetCascadeId,
       message: gitState.message,
       paths,
       push,
     });
+    if (activeCascadeId !== targetCascadeId) return;
+    gitState.result = res;
   } catch (err) {
+    if (activeCascadeId !== targetCascadeId) return;
     gitState.actionError = err.message || "提交失败";
+  } finally {
+    gitState.working = false;
   }
-  gitState.working = false;
-  renderGitSheet();
+  if (activeCascadeId === targetCascadeId) renderGitSheet();
 }
 
 // 提交已成功但推送失败时单独重试；工作区干净但有未推送提交时也走这里
 async function retryGitPush() {
-  if (gitState.working) return;
+  const targetCascadeId = activeCascadeId;
+  if (!targetCascadeId || gitState.working) return;
   gitState.working = true;
   gitState.actionError = "";
   renderGitSheet();
   try {
-    await postGatewayJson("/gateway/git/push", { cascadeId: activeCascadeId });
+    await postGatewayJson("/gateway/git/push", { cascadeId: targetCascadeId });
+    if (activeCascadeId !== targetCascadeId) return;
     if (gitState.result) {
       gitState.result = { ...gitState.result, pushed: true, pushError: "" };
     } else {
@@ -243,10 +250,12 @@ async function retryGitPush() {
       return;
     }
   } catch (err) {
+    if (activeCascadeId !== targetCascadeId) return;
     gitState.actionError = err.message || "推送失败";
+  } finally {
     gitState.working = false;
   }
-  renderGitSheet();
+  if (activeCascadeId === targetCascadeId) renderGitSheet();
 }
 
 function initGitSheet() {
@@ -309,9 +318,12 @@ function initGitSheet() {
   // lazy-loaded git.js never deadlocks #btn-changes / #btn-commit-push visibility.
 
 async function openGitBranchPicker() {
-  if (!activeCascadeId || gitState.working) return;
+  const targetCascadeId = activeCascadeId;
+  if (!targetCascadeId || gitState.working) return;
+  let shouldRefresh = false;
   try {
-    const data = await postGatewayJson("/gateway/git/branches", { cascadeId: activeCascadeId });
+    const data = await postGatewayJson("/gateway/git/branches", { cascadeId: targetCascadeId });
+    if (activeCascadeId !== targetCascadeId) return;
     const branches = Array.isArray(data.branches) ? data.branches : [];
     const cur = data.current || gitState.status?.branch || "";
     const listText = branches.slice(0, 15).map((b, i) => `${i + 1}. ${b === cur ? "* " : "  "}${b}`).join("\n");
@@ -355,6 +367,7 @@ async function openGitBranchPicker() {
                                                                               ? `Cabang semasa: ${cur}\n\nCabang tersedia:\n${listText}\n\nMasukkan nombor atau nama cabang untuk bertukar, atau +cabang-baharu untuk cipta & tukar:`
                                                                               : `Current branch: ${cur}\n\nAvailable branches:\n${listText}\n\nEnter a number or branch name to switch, or +new-branch to create & switch:`))))))))))))))))));
     const raw = await window.MgyDialog.prompt(branchPrompt, "");
+    if (activeCascadeId !== targetCascadeId) return;
     if (!raw || !raw.trim()) return;
     let trimmed = raw.trim();
     let create = false;
@@ -367,34 +380,48 @@ async function openGitBranchPicker() {
       if (branches[idx]) target = branches[idx];
     }
     if (!target) return;
+    shouldRefresh = true;
     gitState.working = true;
     renderGitSheet();
-    await postGatewayJson("/gateway/git/checkout", { cascadeId: activeCascadeId, branch: target, create });
+    await postGatewayJson("/gateway/git/checkout", { cascadeId: targetCascadeId, branch: target, create });
+    if (activeCascadeId !== targetCascadeId) return;
     showToast?.(`已切换至分支 ${target}`);
   } catch (err) {
-    gitState.actionError = err.message || "切换分支失败";
+    if (activeCascadeId === targetCascadeId) {
+      gitState.actionError = err.message || "切换分支失败";
+      shouldRefresh = true;
+    }
   } finally {
     gitState.working = false;
-    await refreshGitStatus();
+    if (shouldRefresh && activeCascadeId === targetCascadeId) {
+      await refreshGitStatus();
+    }
   }
 }
 
 async function discardGitFile(path) {
-  if (!activeCascadeId || !path || gitState.working) return;
+  const targetCascadeId = activeCascadeId;
+  if (!targetCascadeId || !path || gitState.working) return;
   if (!(await window.MgyDialog.confirm(typeof t === "function" ? t(`确定丢弃对「${path}」的所有未提交修改？此操作不可撤销。`) : `确定丢弃对「${path}」的所有未提交修改？此操作不可撤销。`, { destructive: true }))) return;
+  if (activeCascadeId !== targetCascadeId) return;
   gitState.working = true;
   gitState.actionError = "";
   renderGitSheet();
   try {
-    await postGatewayJson("/gateway/git/discard", { cascadeId: activeCascadeId, path });
+    await postGatewayJson("/gateway/git/discard", { cascadeId: targetCascadeId, path });
+    if (activeCascadeId !== targetCascadeId) return;
     gitState.unchecked.delete(path);
     showToast?.("已丢弃文件修改");
     if (typeof refreshActionAvailability === "function") refreshActionAvailability();
   } catch (err) {
-    gitState.actionError = err.message || "丢弃失败";
+    if (activeCascadeId === targetCascadeId) {
+      gitState.actionError = err.message || "丢弃失败";
+    }
   } finally {
     gitState.working = false;
-    await refreshGitStatus();
+    if (activeCascadeId === targetCascadeId) {
+      await refreshGitStatus();
+    }
   }
 }
 

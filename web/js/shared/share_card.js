@@ -321,6 +321,8 @@
     // Footer height
     const footerH = 54;
     const totalHeight = Math.max(360, cursorY + footerH + cardPad + outerPad);
+    measureCanvas.width = 0;
+    measureCanvas.height = 0;
 
     const dpr = 2;
     const canvas = document.createElement("canvas");
@@ -908,8 +910,14 @@
 
     document.body.appendChild(overlay);
 
+    const releaseCanvas = (c) => {
+      if (!c) return;
+      try { c.width = 0; c.height = 0; } catch (_) {}
+    };
+
     const previewImg = overlay.querySelector("#mgy-share-preview-img");
     const refresh = () => {
+      releaseCanvas(currentCanvas);
       currentCanvas = renderFn(currentSkin, includeUser);
       previewImg.src = currentCanvas.toDataURL("image/png");
     };
@@ -932,7 +940,12 @@
       });
     }
 
-    const close = () => overlay.remove();
+    const close = () => {
+      releaseCanvas(currentCanvas);
+      currentCanvas = null;
+      if (previewImg) previewImg.removeAttribute("src");
+      overlay.remove();
+    };
     overlay.querySelector("#mgy-share-close").onclick = close;
     overlay.addEventListener("click", (e) => {
       if (e.target === overlay) close();
@@ -1533,8 +1546,14 @@
     const previewWrap = overlay.querySelector("#mgy-poster-preview-wrap");
     const switcher = overlay.querySelector("#mgy-poster-switcher");
 
+    const releasePosterCanvas = (c) => {
+      if (!c) return;
+      try { c.width = 0; c.height = 0; } catch (_) {}
+    };
+
     const renderCurrent = () => {
       const st = POSTER_STYLES[currentIndex];
+      releasePosterCanvas(currentCanvas);
       currentCanvas = renderTokenPosterCanvas(tokenHistoryData, st.id, loadedHeroes.get(st.id) || null);
       previewImg.src = currentCanvas.toDataURL("image/png");
       switcher.querySelectorAll(".mgy-poster-style-btn").forEach((btn, idx) => {
@@ -1604,6 +1623,9 @@
 
     const close = () => {
       document.removeEventListener("keydown", onKeyDown);
+      releasePosterCanvas(currentCanvas);
+      currentCanvas = null;
+      if (previewImg) previewImg.removeAttribute("src");
       overlay.remove();
     };
     overlay.addEventListener("click", (e) => {

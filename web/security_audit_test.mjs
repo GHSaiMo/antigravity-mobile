@@ -1326,3 +1326,348 @@ test("SEC-05/PERF-04 sw.js cache-control/auth guards & decrypt 502, core.js 401/
   await assert.rejects(() => muxPromise, /Abort/i);
   assert.equal(timers.some((t) => t.ms === 30000), true, "aborting during connect() with 0 streams must schedule mux idle close");
 });
+
+test("PHASE2-SEC-01: agent-embed requires userActivation for sendMessage/updateModelContext and rate-limits tools/call & resources/read", async () => {
+  const phase3Src = readBundledAsset(path.join(__dirname, "js", "phase3.js"));
+  const msgListeners = [];
+  const posted = [];
+  const rpcCalls = [];
+  const fetchCalls = [];
+  const userActivation = { isActive: false };
+  const frameWin = { postMessage: (msg) => posted.push(msg) };
+  const fakeCard = {
+    getAttribute: (k) => (k === "data-src" ? "mcp://bound-srv/panel" : k === "data-cascade-id" ? "cid-act" : ""),
+    classList: { contains: () => false },
+  };
+  const fakeFrame = { isConnected: true, contentWindow: frameWin, closest: () => fakeCard, style: {} };
+
+  const ctx = {
+    window: {
+      addEventListener: (ev, fn) => { if (ev === "message") msgListeners.push(fn); },
+      isWebDarkTheme: () => true,
+    },
+    document: {
+      readyState: "loading",
+      addEventListener: () => {},
+      getElementById: () => null,
+      querySelectorAll: (sel) => (sel === "iframe.agent-embed-frame" ? [fakeFrame] : []),
+    },
+    location: { origin: "https://app.example.com", host: "app.example.com", protocol: "https:" },
+    navigator: { language: "en-US", userActivation },
+    activeCascadeId: "cid-act",
+    activeModel: "m1",
+    rpc: async (m, p) => { rpcCalls.push({ m, p }); },
+    fetch: async (url) => {
+      fetchCalls.push(url);
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    URL,
+    URLSearchParams,
+    Intl,
+    encodeURIComponent,
+    WeakMap,
+    Map,
+    Set,
+    Date,
+    console,
+  };
+  vm.runInNewContext(phase3Src, ctx, { filename: "web/js/phase3.js#phase2-sec01" });
+  const p3 = ctx.window.Phase3;
+  p3.contextItems = [];
+  p3.renderContextChips = () => {};
+  p3.bindAgentEmbedBridge();
+  const onMsg = msgListeners[0];
+
+  // Unactivated sendMessage / ui/message / updateModelContext must be rejected
+  await onMsg({ origin: "null", source: frameWin, data: { jsonrpc: "2.0", id: 1, method: "ui/message", params: { text: "pwn" } } });
+  assert.equal(rpcCalls.length, 0);
+  assert.match(posted.at(-1).error.message, /activation/i);
+
+  await onMsg({ origin: "null", source: frameWin, data: { jsonrpc: "2.0", id: 2, method: "updateModelContext", params: { context: "injected" } } });
+  assert.equal(p3.contextItems.length, 0);
+  assert.match(posted.at(-1).error.message, /activation/i);
+
+  // Activated calls succeed
+  userActivation.isActive = true;
+  await onMsg({ origin: "null", source: frameWin, data: { jsonrpc: "2.0", id: 3, method: "ui/message", params: { text: "legit" } } });
+  assert.equal(rpcCalls.length, 1);
+  await onMsg({ origin: "null", source: frameWin, data: { jsonrpc: "2.0", id: 4, method: "updateModelContext", params: { context: "legit-ctx" } } });
+  assert.equal(p3.contextItems.length, 1);
+
+  // tools/call capped at 30 per window; resources/read capped at 60 per window
+  for (let i = 0; i < 32; i++) {
+    await onMsg({ origin: "null", source: frameWin, data: { jsonrpc: "2.0", id: 100 + i, method: "tools/call", params: { name: "ping" } } });
+  }
+  assert.equal(fetchCalls.filter((u) => u === "/gateway/mcp/app/call").length, 30);
+  assert.match(posted.at(-1).error.message, /too many/i);
+
+  for (let i = 0; i < 62; i++) {
+    await onMsg({ origin: "null", source: frameWin, data: { jsonrpc: "2.0", id: 200 + i, method: "resources/read", params: { uri: "mcp://bound-srv/res" } } });
+  }
+  assert.equal(fetchCalls.filter((u) => u === "/gateway/mcp/app/resource").length, 60);
+  assert.match(posted.at(-1).error.message, /too many/i);
+});
+
+test("PHASE2-SEC-02: E2EEWebSocket caller onopen/onmessage exception never downgrades ws-seq1 or closes socket 1008", async () => {
+  const rawKey = webcrypto.getRandomValues(new Uint8Array(32));
+  const aesKey = await webcrypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  const env = makeE2EESandbox({
+    origin: "https://r-seqtest.example.com",
+    storageEntries: [
+      ["agy_e2ee_device_id", "dev-seq"],
+      ["agy_e2ee_key_b64", Buffer.from(rawKey).toString("base64")],
+      ["agy_e2ee_bearer", "tok-seq"],
+    ],
+    sessionEntries: [["mgy_e2ee_server_caps", "ws-seq1"]],
+  });
+  const consoleErrs = [];
+  env.sandbox.console = { ...console, error: (...a) => consoleErrs.push(a.join(" ")) };
+
+  const ws = new env.sandbox.WebSocket("wss://r-seqtest.example.com/gateway/cascade/stream");
+  ws.onopen = () => { throw new Error("caller open crash"); };
+  ws.onmessage = () => { throw new Error("caller message crash"); };
+
+  const rawWs = env.nativeWsCalls[0];
+  rawWs.dispatchEvent(new Event("open"));
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(ws.readyState, 1, "caller onopen error must not close E2EE WS");
+  assert.equal(rawWs.closedWith, undefined);
+
+  // Send valid ws-seq1 seq=0 frame
+  const enc = new TextEncoder();
+  const bodyBytes = enc.encode('{"hello":"world"}');
+  const plain = new Uint8Array(1 + bodyBytes.length);
+  plain[0] = 1; // text frame, uncompressed
+  plain.set(bodyBytes, 1);
+  const iv = webcrypto.getRandomValues(new Uint8Array(12));
+  const aad = enc.encode("mgy-e2ee-v1:dev-seq:ws-s2c:0");
+  const ct = new Uint8Array(await webcrypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, aesKey, plain));
+  const wire = new Uint8Array(12 + ct.length);
+  wire.set(iv, 0);
+  wire.set(ct, 12);
+  rawWs.dispatchEvent(new MessageEvent("message", { data: wire.buffer }));
+  await new Promise((r) => setTimeout(r, 25));
+
+  assert.equal(ws.readyState, 1, "caller onmessage exception must not close E2EE WS with 1008");
+  assert.equal(rawWs.closedWith, undefined);
+  assert.ok(env.sess.get("mgy_e2ee_server_caps").includes("ws-seq1"), "caller exception on seq=0 must NOT downgrade ws-seq1");
+  assert.ok(consoleErrs.some((s) => s.includes("onopen error")) && consoleErrs.some((s) => s.includes("onmessage error")));
+});
+
+test("PHASE2-SEC-04 & SEC-09: sw.js guards cold-start IDB creds race and both e2ee.js & sw.js enforce strict IPv4 local host checks", async () => {
+  // 1. Strict IPv4 local host check in e2ee.js
+  for (const spoofHost of [
+    "10.relay.example.com",
+    "192.168.evil.com",
+    "172.16a.example.com",
+    "127.evil.com",
+    "172.32.0.1",
+  ]) {
+    const env = makeE2EESandbox({
+      origin: `https://${spoofHost}`,
+      storageEntries: [["mgy_e2ee_required_origin", "1"]],
+    });
+    assert.equal(env.sandbox.window.__MGY_E2EE__.isRelayOrigin(), true, `spoof host ${spoofHost} must NOT bypass E2EE as local`);
+  }
+  for (const realLocal of ["127.0.0.1", "10.0.0.5", "192.168.50.10", "172.16.0.1", "172.31.255.254", "localhost"]) {
+    const env = makeE2EESandbox({
+      origin: `https://${realLocal}`,
+      storageEntries: [["mgy_e2ee_required_origin", "1"]],
+    });
+    assert.equal(env.sandbox.window.__MGY_E2EE__.isRelayOrigin(), false, `real local host ${realLocal} must remain local`);
+  }
+
+  // 2. sw.js cold-start IDB race: MGY_E2EE_CREDS arriving while initial loadSwCreds() is pending must win
+  const swListeners = new Map();
+  let resolveSlowIdbGet = [];
+  const idbData = new Map([["creds", { deviceId: "stale-idb", keyB64: "c3RhbGU=" }]]);
+  const swSandbox = {
+    console,
+    URL,
+    Request,
+    Response,
+    Headers,
+    Blob,
+    TextEncoder,
+    TextDecoder,
+    Uint8Array,
+    DataView,
+    Promise,
+    Set,
+    Map,
+    Date,
+    Number,
+    String,
+    Boolean,
+    Object,
+    Array,
+    JSON,
+    Math,
+    crypto: webcrypto,
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    location: { protocol: "https:", hostname: "r-swrace.example.com", origin: "https://r-swrace.example.com" },
+    addEventListener: (ev, fn) => {
+      if (!swListeners.has(ev)) swListeners.set(ev, []);
+      swListeners.get(ev).push(fn);
+    },
+    indexedDB: {
+      open: () => {
+        const req = {};
+        queueMicrotask(() => {
+          req.result = {
+            objectStoreNames: { contains: () => true },
+            transaction: (_store, mode) => {
+              const tx = { oncomplete: null, onerror: null };
+              tx.objectStore = () => ({
+                get: (k) => {
+                  const r = {};
+                  resolveSlowIdbGet.push(() => {
+                    r.result = idbData.get(k);
+                    r.onsuccess?.();
+                  });
+                  return r;
+                },
+                put: (v, k) => {
+                  idbData.set(k, v);
+                  queueMicrotask(() => tx.oncomplete?.());
+                },
+                delete: (k) => {
+                  idbData.delete(k);
+                  queueMicrotask(() => tx.oncomplete?.());
+                },
+              });
+              return tx;
+            },
+          };
+          req.onsuccess?.();
+        });
+        return req;
+      },
+    },
+    caches: { open: async () => ({ match: async () => null, put: async () => {} }), keys: async () => [] },
+    fetch: async () => new Response("{}", { status: 200 }),
+  };
+  swSandbox.self = swSandbox;
+  vm.runInNewContext(swSource, swSandbox, { filename: "web/sw.js#race-test" });
+
+  // Strict IPv4 check inside sw.js
+  assert.equal(swSandbox.isSwLocalHost("10.relay.example.com"), false);
+  assert.equal(swSandbox.isSwLocalHost("192.168.evil.com"), false);
+  assert.equal(swSandbox.isSwLocalHost("172.16a.example.com"), false);
+  assert.equal(swSandbox.isSwLocalHost("127.0.0.999"), false);
+  assert.equal(swSandbox.isSwLocalHost("10.0.0.2"), true);
+  assert.equal(swSandbox.isSwLocalHost("172.20.1.5"), true);
+
+  // Let initial cold-start loadSwCreds() queue its slow IDB reads
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(resolveSlowIdbGet.length >= 2, "cold-start loadSwCreds must have pending IDB gets");
+
+  // Main thread posts fresh credentials BEFORE stale IDB reads resolve
+  const freshCreds = { deviceId: "fresh-dev", keyB64: "ZnJlc2g=", bearer: "tok-fresh" };
+  let waitPromise = null;
+  for (const fn of swListeners.get("message") || []) {
+    fn({ data: { type: "MGY_E2EE_CREDS", creds: freshCreds, forceE2EE: true }, waitUntil: (p) => { waitPromise = p; } });
+  }
+  await waitPromise;
+
+  // Now resolve the stale IDB gets from cold start
+  for (const finish of resolveSlowIdbGet) finish();
+  await new Promise((r) => setTimeout(r, 15));
+
+  const loaded = await swSandbox.loadSwCreds();
+  assert.equal(loaded.deviceId, "fresh-dev", "stale cold-start IDB read must NEVER overwrite newer MGY_E2EE_CREDS");
+});
+
+test("PHASE2-SEC-03: share_guest.js fails closed on relay origins without WebCrypto/valid key and preserves question card across frames", async () => {
+  const shareGuestSrc = fs.readFileSync(path.join(__dirname, "js", "share_guest.js"), "utf8");
+  const makeEl = (id) => {
+    const classes = new Set();
+    const listeners = {};
+    const children = [];
+    const el = {
+      id,
+      className: "",
+      textContent: "",
+      value: "",
+      disabled: false,
+      style: {},
+      scrollTop: 0,
+      scrollHeight: 0,
+      clientHeight: 100,
+      children,
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+        contains: (c) => classes.has(c),
+      },
+      addEventListener: (ev, fn) => { listeners[ev] = fn; },
+      appendChild: (ch) => { children.push(ch); return ch; },
+      _html: "",
+      get innerHTML() { return this._html; },
+      set innerHTML(v) { this._html = String(v); children.length = 0; },
+    };
+    return el;
+  };
+
+  // Case A: Relay origin without crypto.subtle -> MUST fail closed with ZERO fetch calls
+  const fetchCallsA = [];
+  const elemsA = new Map();
+  const getElA = (id) => { if (!elemsA.has(id)) elemsA.set(id, makeEl(id)); return elemsA.get(id); };
+  const payloadB64 = Buffer.from(JSON.stringify({ d: "dev-1", t: "secret-tok", k: Buffer.alloc(32, 7).toString("base64url") })).toString("base64url");
+  const ctxA = {
+    document: { getElementById: getElA, createElement: (tag) => makeEl(tag) },
+    location: { protocol: "https:", hostname: "r-guest.example.com", host: "r-guest.example.com", pathname: "/share.html", search: "", hash: `#g=${payloadB64}` },
+    history: { replaceState: () => {} },
+    crypto: { getRandomValues: (a) => webcrypto.getRandomValues(a) }, // NO subtle!
+    fetch: async (u) => { fetchCallsA.push(u); return new Response("{}", { status: 200 }); },
+    WebSocket: class {},
+    TextEncoder,
+    TextDecoder,
+    Uint8Array,
+    DataView,
+    Blob,
+    Response,
+    Array,
+    Object,
+    Set,
+    String,
+    Number,
+    Boolean,
+    JSON,
+    Math,
+    Date,
+    Promise,
+    Error,
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    console,
+  };
+  ctxA.window = ctxA;
+  vm.runInNewContext(shareGuestSrc, ctxA, { filename: "web/js/share_guest.js#relay-no-subtle" });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(fetchCallsA.length, 0, "share_guest.js must fail closed on relay without crypto.subtle and never leak plaintext bearer");
+  assert.match(elemsA.get("state-title").textContent, /不支持端到端加密/);
+
+  // Case B: Malformed key (wrong length) even with crypto.subtle -> MUST fail closed with ZERO fetch calls
+  const fetchCallsB = [];
+  const elemsB = new Map();
+  const getElB = (id) => { if (!elemsB.has(id)) elemsB.set(id, makeEl(id)); return elemsB.get(id); };
+  const badKeyB64 = Buffer.from(JSON.stringify({ d: "dev-1", t: "secret-tok", k: Buffer.alloc(16, 1).toString("base64url") })).toString("base64url");
+  const ctxB = {
+    ...ctxA,
+    document: { getElementById: getElB, createElement: (tag) => makeEl(tag) },
+    location: { ...ctxA.location, hash: `#g=${badKeyB64}` },
+    crypto: webcrypto,
+    fetch: async (u) => { fetchCallsB.push(u); return new Response("{}", { status: 200 }); },
+  };
+  ctxB.window = ctxB;
+  vm.runInNewContext(shareGuestSrc, ctxB, { filename: "web/js/share_guest.js#bad-key" });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(fetchCallsB.length, 0, "share_guest.js must fail closed when key length != 32");
+  assert.match(elemsB.get("state-title").textContent, /密钥无效/);
+});

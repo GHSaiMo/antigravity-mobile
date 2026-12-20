@@ -1138,10 +1138,13 @@ html.mgy-floating-composer .ios-input-bar .textfield-wrapper.has-inline-mic {
 
 .voice-wave-bar {
   width: 3px;
-  height: 4px;
+  height: 24px;
   border-radius: 1.5px;
   background-color: var(--ios-indigo);
-  transition: height 0.08s ease-out;
+  transform: scaleY(0.167);
+  transform-origin: center;
+  will-change: transform;
+  transition: transform 0.08s ease-out;
 }
 
 .voice-call-card.ai-speaking .voice-wave-bar {

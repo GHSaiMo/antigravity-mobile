@@ -185,6 +185,7 @@ function renderMessages(steps, isRunning = false, options = null) {
     // Incremental diffing for live streaming updates within the same active session
     const currentChildIds = new Set(items.map(it => it.id));
     currentChildIds.add("agent-thinking-indicator");
+    currentChildIds.add("mgy-share-anchor-divider");
     if (hasEarlierBanner) currentChildIds.add("load-earlier-steps-banner");
 
     // Remove nodes that no longer exist
@@ -198,9 +199,12 @@ function renderMessages(steps, isRunning = false, options = null) {
     if (hasEarlierBanner) {
       updateLoadEarlierStepsBanner(streamEl, activeCascadeId);
     }
-    const childIdxOffset = hasEarlierBanner && streamEl.firstElementChild?.id === "load-earlier-steps-banner" ? 1 : 0;
+    let childIdxOffset = hasEarlierBanner && streamEl.firstElementChild?.id === "load-earlier-steps-banner" ? 1 : 0;
 
     for (let i = 0; i < items.length; i++) {
+      while (streamEl.children[i + childIdxOffset]?.id === "mgy-share-anchor-divider") {
+        childIdxOffset++;
+      }
       const item = items[i];
       const isLastItem = (i === items.length - 1);
       const isActivePlan = item.type === "step_plan" && item.id === activePlanId;
@@ -596,7 +600,9 @@ const RunningTasksManager = {
   toggleExpand() {
     this.isExpanded = !this.isExpanded;
     if (activeCascadeId) {
-      localStorage.setItem(`running-tasks-card-expanded-${activeCascadeId}`, String(this.isExpanded));
+      try {
+        localStorage.setItem(`running-tasks-card-expanded-${activeCascadeId}`, String(this.isExpanded));
+      } catch (_) {}
     }
     this.render();
   },

@@ -497,7 +497,7 @@ func serveAsset(w http.ResponseWriter, r *http.Request, a *staticAsset) {
 	h := w.Header()
 	// Ensure PWA HTML always receives strict CSP even when served via adaptive Desktop-UA fallback
 	// (e.g. PC browser on agy CLI upstream), and keep the isolated embed sandbox host locked down.
-	if a.name == "index.html" {
+	if a.name == "index.html" || a.name == "share.html" {
 		h.Set("Content-Security-Policy", auth.StrictPWACSP)
 	} else if a.name == "js/embed_sandbox.html" {
 		h.Set("X-Frame-Options", "SAMEORIGIN")
@@ -595,8 +595,8 @@ func GzipHandler(next http.Handler) http.Handler {
 }
 
 func setCacheHeaders(w http.ResponseWriter, r *http.Request, path string) {
-	// Service worker, HTML shell must always revalidate
-	if path == "sw.js" || path == "index.html" || path == "" {
+	// Service worker, HTML shells must always revalidate
+	if path == "sw.js" || path == "index.html" || path == "share.html" || path == "" {
 		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 		return
 	}

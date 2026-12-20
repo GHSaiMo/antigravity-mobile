@@ -190,6 +190,10 @@
         } else if (action === "ping") {
           reply(true, {});
         } else if ((action === "sendMessage" || action === "ui/message") && extractMessageText(params)) {
+          if (typeof navigator !== "undefined" && navigator.userActivation && !navigator.userActivation.isActive) {
+            reply(false, null, "User activation required to send messages");
+            return;
+          }
           // Ignore any iframe-supplied cascadeId; lock strictly to the embed's bound active conversation.
           if (!cardCascadeId || cardCascadeId !== activeCascadeId) {
             reply(false, null, "Cross-session message denied");
@@ -210,8 +214,16 @@
             reply(false, null, err.message);
           }
         } else if (action === "updateModelContext" && params.context) {
+          if (typeof navigator !== "undefined" && navigator.userActivation && !navigator.userActivation.isActive) {
+            reply(false, null, "User activation required to update context");
+            return;
+          }
           if (!cardCascadeId || cardCascadeId !== activeCascadeId) {
             reply(false, null, "Cross-session context update denied");
+            return;
+          }
+          if (!allowEmbedAction(sourceFrame, "update-context", 32, 15000)) {
+            reply(false, null, "Too many context update requests");
             return;
           }
           if (this.contextItems.length >= 32) {
@@ -230,6 +242,10 @@
           // Lock MCP tool invocation strictly to this embed's bound MCP App server namespace.
           if (!embedNs || !boundServer) {
             reply(false, null, "MCP tool bridge denied: embed is not bound to an MCP server");
+            return;
+          }
+          if (!allowEmbedAction(sourceFrame, "tools-call", 30, 15000)) {
+            reply(false, null, "Too many MCP tool requests");
             return;
           }
           const reqServer = params.serverName ? String(params.serverName).trim() : "";
@@ -275,6 +291,10 @@
         } else if (action === "resources/read" && params.uri) {
           if (!embedNs || !boundServer) {
             reply(false, null, "MCP resource bridge denied: embed is not bound to an MCP server");
+            return;
+          }
+          if (!allowEmbedAction(sourceFrame, "resources-read", 60, 15000)) {
+            reply(false, null, "Too many MCP resource requests");
             return;
           }
           const reqServer = params.serverName ? String(params.serverName).trim() : "";

@@ -709,6 +709,7 @@ const WebVoiceCallManager = {
     if (!clean) return;
     const previous = this.voiceName;
     if (clean.toLowerCase() === String(previous || "").toLowerCase()) return;
+    const reqSeq = (this._voiceChangeSeq = (this._voiceChangeSeq || 0) + 1);
     this.voiceName = clean;
     this._voiceSyncInFlight = true;
     this.syncVoiceSettingsUI();
@@ -719,6 +720,7 @@ const WebVoiceCallManager = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ voiceName: clean }),
       });
+      if (reqSeq !== this._voiceChangeSeq) return;
       if (r.status === 404 || r.status === 405 || r.status === 501) {
         this.voiceName = previous;
         this.voiceSettingsSupported = false;
@@ -735,6 +737,7 @@ const WebVoiceCallManager = {
         return;
       }
       const d = await r.json().catch(() => null);
+      if (reqSeq !== this._voiceChangeSeq) return;
       if (d && typeof d.voiceName === "string" && d.voiceName.trim()) {
         this.voiceName = d.voiceName.trim();
       }
@@ -747,13 +750,16 @@ const WebVoiceCallManager = {
         showToast(`${this.voiceName} · ${this._t("下次实时语音会话生效")}`, 2600);
       }
     } catch (_) {
+      if (reqSeq !== this._voiceChangeSeq) return;
       this.voiceName = previous;
       if (typeof showToast === "function") {
         showToast(this._t("同步失败，请检查网关连接"), 3500);
       }
     } finally {
-      this._voiceSyncInFlight = false;
-      this.syncVoiceSettingsUI();
+      if (reqSeq === this._voiceChangeSeq) {
+        this._voiceSyncInFlight = false;
+        this.syncVoiceSettingsUI();
+      }
     }
   },
 
@@ -931,6 +937,10 @@ const WebVoiceCallManager = {
       clearTimeout(this._lastEndedClearTimer);
       this._lastEndedClearTimer = null;
     }
+    if (this._postEndReconnectTimer) {
+      clearTimeout(this._postEndReconnectTimer);
+      this._postEndReconnectTimer = null;
+    }
     this.lastEndedCascadeId = "";
     this.lastEndedVoiceChat = null;
     this.setupAudioContext();
@@ -1083,12 +1093,17 @@ const WebVoiceCallManager = {
     if (subRow) subRow.classList.add("hidden");
     updateChatControls(isCascadeRunning(activeCascadeId), null, false);
 
+    if (this._postEndReconnectTimer) {
+      clearTimeout(this._postEndReconnectTimer);
+      this._postEndReconnectTimer = null;
+    }
     if (wasInCall && endedCid) {
       rerenderCurrentWebVoiceView();
       if (activeCascadeId === endedCid) {
         connectStreamWs(endedCid, { forceFresh: true });
-        setTimeout(() => {
-          if (activeCascadeId === endedCid) {
+        this._postEndReconnectTimer = setTimeout(() => {
+          this._postEndReconnectTimer = null;
+          if (!this.isInCall && !this.isStarting && activeCascadeId === endedCid) {
             connectStreamWs(endedCid, { forceFresh: true });
           }
         }, 1800);
@@ -1097,10 +1112,20 @@ const WebVoiceCallManager = {
   },
 
   cleanupMedia() {
+    if (this._waveRaf) {
+      cancelAnimationFrame(this._waveRaf);
+      this._waveRaf = 0;
+    }
+    this._waveBars = null;
     this.clearPlayback();
     if (this.scriptNode) {
+      try { this.scriptNode.onaudioprocess = null; } catch (_) {}
       try { this.scriptNode.disconnect(); } catch (_) {}
       this.scriptNode = null;
+    }
+    if (this.audioSource) {
+      try { this.audioSource.disconnect(); } catch (_) {}
+      this.audioSource = null;
     }
     if (this.mediaStream) {
       this.mediaStream.getTracks().forEach(t => t.stop());
@@ -1117,6 +1142,9 @@ const WebVoiceCallManager = {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     const ctx = new AudioContextClass();
     this.audioCtx = ctx;
+    if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+      ctx.resume().catch(() => {});
+    }
     this.gainNode = ctx.createGain();
     this.gainNode.gain.value = this.isSpeakerMuted ? 0 : 1;
     this.gainNode.connect(ctx.destination);
@@ -1124,6 +1152,7 @@ const WebVoiceCallManager = {
 
     const source = ctx.createMediaStreamSource(this.mediaStream);
     const proc = ctx.createScriptProcessor(2048, 1, 1);
+    this.audioSource = source;
     this.scriptNode = proc;
     let sampleAcc = [];
 
@@ -1158,7 +1187,7 @@ const WebVoiceCallManager = {
           frame[1] = 0x80; // varint 1280 low
           frame[2] = 0x0a; // varint 1280 high
           frame.set(pcmBytes, 3);
-          this.ws.send(frame.buffer);
+          try { this.ws.send(frame.buffer); } catch (_) {}
         }
       }
     };
@@ -1183,9 +1212,12 @@ const WebVoiceCallManager = {
     }
 
     const rms = Math.sqrt(sumSq / sampleCount);
+    const wasSpeaking = this.isAgentSpeaking;
     this.isAgentSpeaking = true;
     this.pushWaveLevel(Math.min(1.0, Math.max(0.16, rms * 4.5)));
-    this.renderCard();
+    if (!wasSpeaking) {
+      this.renderCard();
+    }
 
     const src = this.audioCtx.createBufferSource();
     src.buffer = audioBuf;
@@ -1213,8 +1245,11 @@ const WebVoiceCallManager = {
     });
     this.activeSources = [];
     this.nextPlayTime = 0;
+    const wasSpeaking = this.isAgentSpeaking;
     this.isAgentSpeaking = false;
-    this.renderCard();
+    if (wasSpeaking) {
+      this.renderCard();
+    }
   },
 
   toggleMicMute() {
@@ -1496,14 +1531,31 @@ const WebVoiceCallManager = {
     return null;
   },
 
+  _flushWaveBars() {
+    if (!this._waveBars || !this._waveBars.length || (this._waveBars[0] && this._waveBars[0].isConnected === false)) {
+      this._waveBars = Array.from(document.querySelectorAll("#voice-waveform-bars .voice-wave-bar"));
+    }
+    const bars = this._waveBars;
+    for (let i = 0; i < bars.length; i++) {
+      const lv = this.soundLevels[i] || 0.14;
+      const scaleY = Math.max(4 / 24, Math.min(1, lv));
+      bars[i].style.transform = `scaleY(${scaleY.toFixed(3)})`;
+    }
+  },
+
   pushWaveLevel(level) {
     this.soundLevels.shift();
     this.soundLevels.push(level);
-    const bars = document.querySelectorAll("#voice-waveform-bars .voice-wave-bar");
-    bars.forEach((bar, i) => {
-      const lv = this.soundLevels[i] || 0.14;
-      bar.style.height = `${Math.max(4, Math.round(lv * 24))}px`;
-    });
+    if (typeof requestAnimationFrame === "function") {
+      if (!this._waveRaf) {
+        this._waveRaf = requestAnimationFrame(() => {
+          this._waveRaf = 0;
+          this._flushWaveBars();
+        });
+      }
+    } else {
+      this._flushWaveBars();
+    }
   },
 
   updateTimerUI() {

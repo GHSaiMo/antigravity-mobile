@@ -1112,6 +1112,7 @@ async function connectStreamWs(cascadeId, opts = {}) {
           ws.close();
           return;
         }
+        wsStreamSyncGen++;
         if (typeof data.rev === "number" && data.rev > 0) {
           saveStreamResumeState(cascadeId, data.rev, ws.__steps, ws.__messages);
         }
@@ -1272,6 +1273,7 @@ function fallbackToHttpPolling(cascadeId) {
 // HTTP stand-in for the stream: each poll downloads the whole raw trajectory (megabytes for long
 // sessions), so poll every tick only while the agent is running and at most every 10s when idle.
 let loadChatSeq = 0;
+let wsStreamSyncGen = 0;
 let bgPollInFlight = false;
 function startFallbackPoll(cascadeId) {
   if (pollTimer) {
@@ -1356,12 +1358,13 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
 
     // P1 / B-4: Avoid redundant HTTP messages request when WebSocket stream is active
     if (!activeWs || activeWs.readyState !== WebSocket.OPEN) {
+      const metaWsGen = wsStreamSyncGen;
       const webLangTag = window.AIAssist?.getTargetLangTag?.() || navigator.language || "";
       const langQ = webLangTag ? `&lang=${encodeURIComponent(webLangTag)}` : "";
       fetch(`/gateway/cascade/messages?cascadeId=${encodeURIComponent(cascadeId)}&limit=1${langQ}`)
-        .then(res => res.json())
+        .then(res => (res.ok ? res.json() : null))
         .then(info => {
-          if (activeCascadeId === cascadeId) {
+          if (info && activeCascadeId === cascadeId && reqSeq === loadChatSeq && wsStreamSyncGen === metaWsGen) {
             if (info.isScheduledTask) {
               const wasScheduled = isCascadeScheduledTask(cascadeId);
               scheduledTaskCascadeMap.set(cascadeId, true);

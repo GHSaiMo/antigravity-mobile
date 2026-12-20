@@ -2278,3 +2278,279 @@ test("InteractionCard single-question fallback: renders and submits questions[0]
   ]);
   assert.equal(postedPayloads[1].optionId, "staging");
 });
+
+test("PHASE2-BUG-05/07/10/11/12: nested <details>, narration fallback, guest_share_host race, hub modal dedup, and upload abort", async () => {
+  // 1. #10: media.js renderMarkdown handles nested <details>, fenced </details>, inline backticks, and trailing text
+  const mediaSrc = readWeb("js", "media.js");
+  const mediaCtx = {
+    window: { I18n: { t: (s) => s } },
+    document: { createElement: () => ({ style: {} }) },
+    location: { origin: "http://127.0.0.1:9800", protocol: "http:", host: "127.0.0.1:9800" },
+    escapeHtml: (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
+    isSafeURL: (u) => !String(u).trim().toLowerCase().startsWith("javascript:"),
+    activeCascadeId: "cid-md",
+    URL,
+    Map,
+    Set,
+    WeakMap,
+    RegExp,
+    String,
+    Number,
+    Array,
+    Object,
+    Math,
+    JSON,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    console,
+  };
+  vm.runInNewContext(mediaSrc, mediaCtx, { filename: "web/js/media.js#details-test" });
+
+  const nestedMd = [
+    "<details>",
+    "<summary>Outer</summary>",
+    "<details>",
+    "<summary>Inner</summary>",
+    "Inner body",
+    "</details>",
+    "Outer tail",
+    "</details> Trailing after close",
+  ].join("\n");
+  const nestedHtml = mediaCtx.renderMarkdown(nestedMd);
+  assert.equal((nestedHtml.match(/<details class="md-details"/g) || []).length, 2, "must render both outer and inner <details>");
+  assert.match(nestedHtml, /Inner body/);
+  assert.match(nestedHtml, /Outer tail/);
+  assert.match(nestedHtml, /Trailing after close/, "trailing text after closing </details> must not be dropped");
+
+  const fencedMd = [
+    "<details>",
+    "<summary>Code</summary>",
+    "```html",
+    "</details>",
+    "```",
+    "Still inside details with `</details>` inline",
+    "</details>",
+  ].join("\n");
+  const fencedHtml = mediaCtx.renderMarkdown(fencedMd);
+  assert.equal((fencedHtml.match(/<details class="md-details"/g) || []).length, 1);
+  assert.match(fencedHtml, /Still inside details/, "</details> inside fenced code block or inline code must not prematurely close <details>");
+
+  // 2. #7: phase3.js narrateText falls back to speechSynthesis when audio.play() rejects (and stopDictation closes CONNECTING WS)
+  const phase3Src = readWeb("js", "phase3.js");
+  const spokenTexts = [];
+  const revokedUrls = [];
+  let wsClosed = false;
+  let procDisconnected = false;
+  let srcDisconnected = false;
+  const p3Ctx = {
+    window: { addEventListener: () => {}, isWebDarkTheme: () => true, I18n: { isZhHans: () => true } },
+    document: { readyState: "loading", addEventListener: () => {}, getElementById: () => ({ classList: { remove: () => {}, add: () => {} }, textContent: "" }), querySelectorAll: () => [] },
+    location: { origin: "https://app.example.com", host: "app.example.com", protocol: "https:" },
+    navigator: { language: "zh-CN" },
+    URL: { createObjectURL: () => "blob:narr-1", revokeObjectURL: (u) => revokedUrls.push(u) },
+    Audio: class {
+      constructor(u) { this.src = u; }
+      play() { return Promise.reject(new Error("NotAllowedError")); }
+      pause() {}
+      removeAttribute() {}
+    },
+    SpeechSynthesisUtterance: class { constructor(txt) { this.text = txt; } },
+    speechSynthesis: { cancel: () => {}, speak: (u) => spokenTexts.push(u.text) },
+    fetch: async () => ({ ok: true, blob: async () => ({ size: 12 }) }),
+    activeCascadeId: "cid-1",
+    activeModel: "m1",
+    showToast: () => {},
+    Intl,
+    URLSearchParams,
+    encodeURIComponent,
+    WeakMap,
+    Map,
+    Set,
+    Date,
+    Promise,
+    console,
+  };
+  vm.runInNewContext(phase3Src, p3Ctx, { filename: "web/js/phase3.js#narr-fallback" });
+  await p3Ctx.window.Phase3.narrateText("Fallback voice check");
+  assert.deepEqual(spokenTexts, ["Fallback voice check"], "rejected audio.play() must fall back to speechSynthesis");
+  assert.deepEqual(revokedUrls, ["blob:narr-1"], "failed Audio blob URL must still be revoked");
+
+  // stopDictation closes CONNECTING (readyState === 0) WS immediately and disconnects retained audio nodes
+  p3Ctx.window.Phase3.isDictating = true;
+  p3Ctx.window.Phase3.dictateWs = { readyState: 0, close: () => { wsClosed = true; } };
+  p3Ctx.window.Phase3._dictateAudioProc = { onaudioprocess: () => {}, disconnect: () => { procDisconnected = true; } };
+  p3Ctx.window.Phase3._dictateAudioSource = { disconnect: () => { srcDisconnected = true; } };
+  p3Ctx.window.Phase3.stopDictation();
+  assert.equal(wsClosed, true, "stopDictation must immediately close a CONNECTING WebSocket");
+  assert.equal(procDisconnected, true, "stopDictation must disconnect ScriptProcessorNode");
+  assert.equal(srcDisconnected, true, "stopDictation must disconnect MediaStreamAudioSourceNode");
+
+  // 3. #5: guest_share_host.js drops stale refreshForCascade and assigns stable #mgy-share-anchor-divider id
+  const guestHostSrc = readWeb("js", "guest_share_host.js");
+  const shareResolvers = [];
+  const clearedIntervals = [];
+  const barEl = { id: "mgy-guest-share-bar", className: "mgy-share-bar hidden", innerHTML: "", classList: { _s: new Set(["hidden"]), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, contains(c) { return this._s.has(c); } } };
+  const targetRow = {
+    parentNode: null,
+    inserted: [],
+  };
+  const streamNode = {
+    children: [targetRow],
+    querySelector: (sel) => (sel === '.message-row[data-step-index="2"]' ? targetRow : null),
+    querySelectorAll: () => [],
+    insertBefore: (node) => { targetRow.inserted.push(node); },
+  };
+  targetRow.parentNode = streamNode;
+  const hostCtx = {
+    window: {},
+    document: {
+      head: { appendChild: () => {} },
+      body: { appendChild: () => {} },
+      getElementById: (id) => (id === "mgy-guest-share-bar" ? barEl : id === "messages-stream" ? streamNode : null),
+      createElement: (tag) => ({ tag, id: "", className: "", innerHTML: "", style: {}, querySelector: () => null, remove: () => {} }),
+    },
+    activeCascadeId: "cid-B",
+    fetch: () => new Promise((res) => shareResolvers.push(res)),
+    setInterval: () => 42,
+    clearInterval: (id) => clearedIntervals.push(id),
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    encodeURIComponent,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Object,
+    Date,
+    Promise,
+    console,
+  };
+  vm.runInNewContext(guestHostSrc, hostCtx, { filename: "web/js/guest_share_host.js#audit" });
+  const pOldShare = hostCtx.window.GuestShareHost.refreshForCascade("cid-A");
+  const pNewShare = hostCtx.window.GuestShareHost.refreshForCascade("cid-B");
+  shareResolvers[1]({ ok: true, json: async () => ({ share: { share_id: "sh-B", cascade_id: "cid-B", from_step_index: 2, status: "active", remaining_seconds: 120 } }) });
+  await pNewShare;
+  shareResolvers[0]({ ok: true, json: async () => ({ share: { share_id: "sh-A", cascade_id: "cid-A", from_step_index: 0, status: "active", remaining_seconds: 60 } }) });
+  await pOldShare;
+  assert.equal(hostCtx.window.GuestShareHost.hasActiveShare("cid-B"), true, "stale refreshForCascade(cid-A) must not overwrite cid-B share");
+  assert.equal(targetRow.inserted.at(-1)?.id, "mgy-share-anchor-divider", "anchor divider must use stable id #mgy-share-anchor-divider");
+  hostCtx.window.GuestShareHost.reset();
+  assert.equal(hostCtx.window.GuestShareHost.hasActiveShare("cid-B"), false);
+  assert.ok(clearedIntervals.includes(42), "reset() must stop active countdown interval");
+
+  // 4. #11: hub_devices.js deduplicates concurrent openHostsAndHubModal overlays
+  const hubSrc = readWeb("js", "shared", "hub_devices.js");
+  const hubFetchResolvers = [];
+  const appendedModals = [];
+  const hubCtx = {
+    window: { location: { origin: "http://127.0.0.1:9800" }, showToast: () => {}, loadConversations: () => {} },
+    location: { origin: "http://127.0.0.1:9800" },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    document: {
+      readyState: "loading",
+      addEventListener: () => {},
+      querySelector: () => null,
+      head: { appendChild: () => {} },
+      body: {
+        appendChild: (el) => { appendedModals.push(el); },
+      },
+      getElementById: (id) => (id === "mgy-hub-modal-overlay" ? appendedModals.find((m) => !m._removed) || null : null),
+      createElement: (tag) => ({
+        tag,
+        id: "",
+        className: "",
+        innerHTML: "",
+        _removed: false,
+        setAttribute: () => {},
+        addEventListener: () => {},
+        querySelector: () => ({ innerHTML: "", addEventListener: () => {}, onclick: null }),
+        querySelectorAll: () => [],
+        remove() { this._removed = true; },
+      }),
+    },
+    fetch: () => new Promise((res) => hubFetchResolvers.push(res)),
+    URL,
+    URLSearchParams,
+    encodeURIComponent,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    JSON,
+    Promise,
+    console,
+  };
+  vm.runInNewContext(hubSrc, hubCtx, { filename: "web/js/shared/hub_devices.js#dedup" });
+  const m1 = hubCtx.window.MgyHubDevices.openHostsAndHubModal();
+  const m2 = hubCtx.window.MgyHubDevices.openHostsAndHubModal();
+  assert.equal(hubFetchResolvers.length, 2);
+  hubFetchResolvers[0]({ ok: true, json: async () => ({ enabled: true, nodes: [] }) });
+  hubFetchResolvers[1]({ ok: true, json: async () => ({ enabled: true, nodes: [] }) });
+  await Promise.all([m1, m2]);
+  assert.equal(appendedModals.filter((m) => !m._removed).length, 1, "concurrent openHostsAndHubModal must mount at most 1 overlay");
+
+  // 5. #12: core.js removePendingAttachment & clearPendingMedia abort in-flight upload fetch without error toast
+  const coreSrc = readWeb("js", "core.js");
+  const uploadSignals = [];
+  const coreToasts = [];
+  const coreCtx = {
+    window: { addEventListener: () => {}, MgyDraftsSync: null, V233: null },
+    document: {
+      addEventListener: () => {},
+      getElementById: () => null,
+      documentElement: { style: { setProperty: () => {} } },
+    },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    location: { origin: "http://127.0.0.1:9800", protocol: "http:", host: "127.0.0.1:9800", href: "http://127.0.0.1:9800/" },
+    fetch: (url, opts) => {
+      if (url === "/api/v1/attachments") {
+        uploadSignals.push(opts.signal);
+        return new Promise((_res, rej) => {
+          opts.signal?.addEventListener("abort", () => {
+            const err = new Error("Aborted");
+            err.name = "AbortError";
+            rej(err);
+          });
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+    },
+    showToast: (m) => coreToasts.push(m),
+    renderImagePreviews: () => {},
+    AbortController,
+    URL,
+    Headers,
+    Response,
+    Promise,
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    JSON,
+    Math,
+    Date,
+    RegExp,
+    Error,
+    encodeURIComponent,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    requestAnimationFrame: () => 0,
+    console,
+  };
+  coreCtx.self = coreCtx.window;
+  vm.createContext(coreCtx);
+  vm.runInContext(coreSrc, coreCtx, { filename: "web/js/core.js#upload-abort" });
+  coreCtx.handleFilesSelected([{ name: "report.pdf", size: 1024, type: "application/pdf" }]);
+  assert.equal(uploadSignals.length, 1, "attachment upload must attach AbortController signal");
+  assert.equal(uploadSignals[0].aborted, false);
+  const tempAttId = vm.runInContext("pendingAttachments[0].id", coreCtx);
+  coreCtx.removePendingAttachment(tempAttId);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(uploadSignals[0].aborted, true, "removing an uploading attachment must abort its in-flight fetch");
+  assert.equal(coreToasts.length, 0, "user-cancelled upload abort must not show error toast");
+});

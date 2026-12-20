@@ -500,7 +500,7 @@ function buildAccountQuotaCard(acc, isCurrent) {
         const key = boxEl.getAttribute("data-bucket-key");
         if (!key || !QUOTA_BUCKET_TITLES[key] || selectedQuotaBucket === key) return;
         selectedQuotaBucket = key;
-        localStorage.setItem(QUOTA_BUCKET_KEY, key);
+        try { localStorage.setItem(QUOTA_BUCKET_KEY, key); } catch (_) {}
         window.MgyUIPrefsSync?.patch?.({ selectedQuotaBucket: key });
         if (currentCockpitQuotas) {
           renderQuotaStatusBar(currentCockpitQuotas);
@@ -1132,7 +1132,7 @@ function initQuotaModule() {
     }
     maskBtn.addEventListener("click", () => {
       isCockpitEmailMasked = !isCockpitEmailMasked;
-      localStorage.setItem("cockpit_email_masked", isCockpitEmailMasked ? "true" : "false");
+      try { localStorage.setItem("cockpit_email_masked", isCockpitEmailMasked ? "true" : "false"); } catch (_) {}
       maskBtn.classList.toggle("active", isCockpitEmailMasked);
       window.MgyUIPrefsSync?.patch?.({ cockpitEmailMasked: isCockpitEmailMasked });
       if (currentCockpitQuotas) {
@@ -1158,7 +1158,7 @@ function initQuotaModule() {
       selectedQuotaBucket = selectedQuotaBucket === "auto"
         ? (isFreeAccount(cur) ? "gemini_weekly" : "gemini_5h")
         : "auto";
-      localStorage.setItem(QUOTA_BUCKET_KEY, selectedQuotaBucket);
+      try { localStorage.setItem(QUOTA_BUCKET_KEY, selectedQuotaBucket); } catch (_) {}
       window.MgyUIPrefsSync?.patch?.({ selectedQuotaBucket });
       if (currentCockpitQuotas) {
         renderQuotaStatusBar(currentCockpitQuotas);
