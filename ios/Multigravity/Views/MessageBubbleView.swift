@@ -54,6 +54,9 @@ public struct MessageBubbleView: View {
     let onNarrate: ((String) -> Void)?
     let onAskBtw: ((Int?, String) -> Void)?
     let onInsertToParent: ((String) -> Void)?
+    let onPromoteToStandalone: (() -> Void)?
+    let isPromoteDisabled: Bool
+    let isPromotingToStandalone: Bool
     let makeShareContext: (() -> ShareCardContext)?
     let onPreviewGallery: ((ImageGalleryData) -> Void)?
     let onPreviewVideo: ((DraftVideoPreviewItem) -> Void)?
@@ -82,6 +85,9 @@ public struct MessageBubbleView: View {
         onNarrate: ((String) -> Void)? = nil,
         onAskBtw: ((Int?, String) -> Void)? = nil,
         onInsertToParent: ((String) -> Void)? = nil,
+        onPromoteToStandalone: (() -> Void)? = nil,
+        isPromoteDisabled: Bool = false,
+        isPromotingToStandalone: Bool = false,
         makeShareContext: (() -> ShareCardContext)? = nil,
         onPreviewGallery: ((ImageGalleryData) -> Void)? = nil,
         onPreviewVideo: ((DraftVideoPreviewItem) -> Void)? = nil,
@@ -105,6 +111,9 @@ public struct MessageBubbleView: View {
         self.onNarrate = onNarrate
         self.onAskBtw = onAskBtw
         self.onInsertToParent = onInsertToParent
+        self.onPromoteToStandalone = onPromoteToStandalone
+        self.isPromoteDisabled = isPromoteDisabled
+        self.isPromotingToStandalone = isPromotingToStandalone
         self.makeShareContext = makeShareContext
         self.onPreviewGallery = onPreviewGallery
         self.onPreviewVideo = onPreviewVideo

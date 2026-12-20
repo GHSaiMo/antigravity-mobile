@@ -860,6 +860,20 @@ public struct ChatView: View {
                         Label("在此工作区新开会话", systemImage: "plus.bubble")
                     }
                 }
+                if viewModel.isSideQuestionSession {
+                    let promoteDisabled = viewModel.isRunning || viewModel.isAwaitingResponse || viewModel.isPromotingSideQuestion
+                    Button {
+                        markChatToolsPermissionTipSeen()
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        showPromoteSideQuestionDialog = true
+                    } label: {
+                        Label(
+                            viewModel.isPromotingSideQuestion ? String(localized: "转换中…") : String(localized: "转为独立对话"),
+                            systemImage: "arrow.up.right.square"
+                        )
+                    }
+                    .disabled(promoteDisabled)
+                }
                 Button {
                     markChatToolsPermissionTipSeen()
                     btwSheetPresentation = BtwSheetPresentation()

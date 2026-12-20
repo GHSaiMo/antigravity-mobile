@@ -328,11 +328,20 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 8px 14px 4px;
+  margin: calc(var(--navbar-height) + var(--safe-top) + 8px) 14px 4px;
   padding: 9px 12px;
   border-radius: 12px;
   background: rgba(99, 102, 241, 0.08);
   border: 0.8px solid rgba(99, 102, 241, 0.24);
+  flex-shrink: 0;
+  position: relative;
+  z-index: 5;
+}
+.workspace-trust-banner:not(.hidden) ~ .btw-branch-origin-banner {
+  margin-top: 6px;
+}
+#view-chat .btw-branch-origin-banner:not(.hidden) + .messages-container {
+  padding-top: 10px;
 }
 .btw-branch-origin-banner.hidden { display: none; }
 .btw-branch-origin-banner.is-side-question {
@@ -424,6 +433,10 @@
   line-height: 1;
   flex-shrink: 0;
 }
+html[dir="rtl"] [data-btw-action="promote-standalone"] .btw-btn-icon svg,
+html[dir="rtl"] [data-btw-action="return-parent"] .btw-btn-icon svg {
+  transform: scaleX(-1);
+}
 .btw-origin-btn.accent {
   background: rgba(99, 102, 241, 0.14);
   color: var(--ios-indigo, #5e5ce6);
@@ -483,17 +496,26 @@
 .btw-insert-parent-bar {
   margin-top: 6px;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-start;
+  gap: 6px;
 }
 .btw-insert-parent-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   border: none;
   border-radius: 999px;
-  padding: 4px 10px;
+  padding: 5px 10px;
   font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
   background: rgba(99, 102, 241, 0.12);
   color: var(--ios-indigo, #5856d6);
+  white-space: nowrap;
 }
 
 .btw-inline-cards {

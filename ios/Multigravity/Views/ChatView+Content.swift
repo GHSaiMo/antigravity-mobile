@@ -1001,8 +1001,13 @@ extension ChatView {
                 }
 
                 let branchTSMap = viewModel.cachedTimestampDecorations(for: branchOnlyMessages, sliceKey: "branch")
+                let lastBranchAgentMessageId: String? = branchOnlyMessages.last(where: { msg in
+                    msg.isAgent && !msg.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                })?.id
+                let isSidePromoteDisabled = viewModel.isRunning || viewModel.isAwaitingResponse || viewModel.isPromotingSideQuestion
                 ForEach(branchOnlyMessages.filter { window.contains($0.id) }, id: \.stableRenderId) { message in
                     let tsInfo = branchTSMap[message.id]
+                    let isLatestPromoteTarget = message.id == lastBranchAgentMessageId
                     messageRow(
                         message: message,
                         isLast: message.id == lastId,
@@ -1013,6 +1018,9 @@ extension ChatView {
                         canRevert: canRevert,
                         attachedSideQuestions: sideQuestionsMap[message.id] ?? [],
                         canInsertToParent: message.isAgent && !origin.parentCascadeId.isEmpty,
+                        canPromoteToStandalone: isLatestPromoteTarget,
+                        isPromoteDisabled: isLatestPromoteTarget && isSidePromoteDisabled,
+                        isPromotingToStandalone: isLatestPromoteTarget && viewModel.isPromotingSideQuestion,
                         timeDividerText: tsInfo?.divider,
                         previousTimestamp: tsInfo?.prevTimestamp,
                         proxy: proxy
@@ -1136,6 +1144,9 @@ extension ChatView {
         canRevert: Bool,
         attachedSideQuestions: [SideQuestionCardItem],
         canInsertToParent: Bool,
+        canPromoteToStandalone: Bool = false,
+        isPromoteDisabled: Bool = false,
+        isPromotingToStandalone: Bool = false,
         timeDividerText: String?,
         previousTimestamp: String?,
         proxy: ScrollViewProxy
@@ -1150,6 +1161,9 @@ extension ChatView {
             canRevert: canRevert,
             attachedSideQuestions: attachedSideQuestions,
             canInsertToParent: canInsertToParent,
+            canPromoteToStandalone: canPromoteToStandalone,
+            isPromoteDisabled: isPromoteDisabled,
+            isPromotingToStandalone: isPromotingToStandalone,
             timeDividerText: timeDividerText,
             previousTimestamp: previousTimestamp,
             scrollHUD: scrollHUD,
@@ -1189,6 +1203,9 @@ extension ChatView {
             },
             onInsertToParent: { text in
                 viewModel.insertConclusionIntoParent(text: text)
+            },
+            onPromoteToStandalone: {
+                showPromoteSideQuestionDialog = true
             },
             makeShareContext: { shareContext(for: message) },
             onPreviewGallery: { gallery in
@@ -1850,6 +1867,9 @@ private struct EquatableMessageRow: View, Equatable {
     let canRevert: Bool
     let attachedSideQuestions: [SideQuestionCardItem]
     let canInsertToParent: Bool
+    let canPromoteToStandalone: Bool
+    let isPromoteDisabled: Bool
+    let isPromotingToStandalone: Bool
     let timeDividerText: String?
     let previousTimestamp: String?
     let scrollHUD: ChatScrollHUDState
@@ -1865,6 +1885,7 @@ private struct EquatableMessageRow: View, Equatable {
     let onAskBtw: (Int?, String) -> Void
     let onOpenSideQuestion: (String) -> Void
     let onInsertToParent: (String) -> Void
+    let onPromoteToStandalone: () -> Void
     let makeShareContext: () -> ShareCardContext
     let onPreviewGallery: (ImageGalleryData) -> Void
     let onPreviewVideo: (DraftVideoPreviewItem) -> Void
@@ -1885,6 +1906,9 @@ private struct EquatableMessageRow: View, Equatable {
             && lhs.canRevert == rhs.canRevert
             && lhs.attachedSideQuestions == rhs.attachedSideQuestions
             && lhs.canInsertToParent == rhs.canInsertToParent
+            && lhs.canPromoteToStandalone == rhs.canPromoteToStandalone
+            && lhs.isPromoteDisabled == rhs.isPromoteDisabled
+            && lhs.isPromotingToStandalone == rhs.isPromotingToStandalone
             && lhs.timeDividerText == rhs.timeDividerText
             && lhs.previousTimestamp == rhs.previousTimestamp
             && lhs.activeGuestShare == rhs.activeGuestShare
@@ -1911,6 +1935,9 @@ private struct EquatableMessageRow: View, Equatable {
                 onNarrate: onNarrate,
                 onAskBtw: onAskBtw,
                 onInsertToParent: canInsertToParent ? onInsertToParent : nil,
+                onPromoteToStandalone: canPromoteToStandalone ? onPromoteToStandalone : nil,
+                isPromoteDisabled: isPromoteDisabled,
+                isPromotingToStandalone: isPromotingToStandalone,
                 makeShareContext: makeShareContext,
                 onPreviewGallery: onPreviewGallery,
                 onPreviewVideo: onPreviewVideo,

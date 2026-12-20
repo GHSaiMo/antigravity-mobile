@@ -1197,6 +1197,135 @@ test("BTW-PROMOTE v233.js renders Proposal A banner, gates while running, and pr
   assert.equal(bannerEl.innerHTML.includes('data-btw-action="promote-standalone"'), false);
 });
 
+test("BTW-PROMOTE-FOOTER v233.js puts promote button only on latest branch agent reply, syncs state, and clears floating navbar in CSS", () => {
+  const css = readWebFile("style.css");
+  assert.ok(
+    css.includes("margin: calc(var(--navbar-height) + var(--safe-top) + 8px) 14px 4px;"),
+    "style.css must clear floating navbar height on .btw-branch-origin-banner"
+  );
+  assert.ok(
+    css.includes("#view-chat .btw-branch-origin-banner:not(.hidden) + .messages-container"),
+    "style.css must collapse duplicate top padding on .messages-container when banner is visible"
+  );
+
+  const v233Src = readWebFile("js/v233.js");
+  let running = true;
+  const createdBars = [];
+  const makeFakeBar = () => {
+    const attrs = new Map();
+    const listeners = new Map();
+    return {
+      className: "",
+      innerHTML: "",
+      getAttribute: (k) => attrs.get(k) ?? null,
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      querySelector: (sel) => ({
+        addEventListener: (_ev, fn) => listeners.set(sel, fn),
+      }),
+      remove() { this.removed = true; },
+      _listeners: listeners,
+    };
+  };
+  const makeFakeRow = (id, stepIdx, classes) => {
+    let bar = null;
+    return {
+      id,
+      classList: makeClassList(classes),
+      getAttribute: (k) => (k === "data-step-index" ? String(stepIdx) : null),
+      querySelector: (sel) => (sel === ":scope > .btw-insert-parent-bar" ? bar : null),
+      appendChild: (el) => { bar = el; createdBars.push(el); return el; },
+      insertBefore() {},
+      getBar: () => bar,
+    };
+  };
+
+  const rowShared = makeFakeRow("m-shared", 2, ["message-row", "agent"]);
+  const rowAgent1 = makeFakeRow("m-agent-1", 6, ["message-row", "agent"]);
+  const rowUser2 = makeFakeRow("m-user-2", 7, ["message-row", "user"]);
+  const rowAgent2 = makeFakeRow("m-agent-2", 8, ["message-row", "agent"]);
+  const allRows = [rowShared, rowAgent1, rowUser2, rowAgent2];
+
+  const bannerAttrs = new Map();
+  const bannerEl = {
+    id: "btw-branch-origin-banner",
+    classList: makeClassList(["btw-branch-origin-banner", "hidden"]),
+    innerHTML: "",
+    getAttribute: (k) => bannerAttrs.get(k) ?? null,
+    setAttribute: (k, v) => bannerAttrs.set(k, String(v)),
+    querySelector: () => ({ addEventListener() {} }),
+  };
+  const streamEl = {
+    dataset: {},
+    parentNode: { insertBefore() {} },
+    get childElementCount() { return allRows.length; },
+    get firstElementChild() { return allRows[0] || null; },
+    get lastElementChild() { return allRows[allRows.length - 1] || null; },
+    children: allRows,
+    querySelectorAll: () => [],
+  };
+  const syncedBtns = [
+    { disabled: false, classList: makeClassList(["btw-origin-btn", "primary"]) },
+    { disabled: false, classList: makeClassList(["btw-origin-btn", "primary"]) },
+  ];
+  const byId = new Map([
+    ["btw-branch-origin-banner", bannerEl],
+    ["messages-stream", streamEl],
+  ]);
+
+  const ctx = {
+    activeCascadeId: "side-2",
+    currentTrajectories: {},
+    isCascadeRunning: () => running,
+    window: { isRelayOrigin: () => false },
+    document: {
+      readyState: "loading",
+      addEventListener() {},
+      getElementById: (id) => byId.get(id) || null,
+      querySelector: () => syncedBtns[0],
+      querySelectorAll: (sel) => (sel.includes('promote-standalone') ? syncedBtns : []),
+      createElement: () => makeFakeBar(),
+    },
+    encodeURIComponent,
+    isSafeURL: () => true,
+    Map,
+    Set,
+    Array,
+    String,
+    Number,
+    Boolean,
+    Promise,
+  };
+  vm.runInNewContext(v233Src, ctx, { filename: "web/js/v233.js#btw-promote-footer" });
+
+  ctx.window.V233.syncBranchState("side-2", {
+    branchOrigin: { parentCascadeId: "parent-1", parentTitle: "主对话", forkStepIndex: 4, forkTurnNumber: 2, isSideQuestion: true },
+    sideQuestions: [],
+  });
+
+  // Shared prefix row gets no bar; earlier branch agent gets only insert; latest branch agent gets insert + disabled promote
+  assert.equal(rowShared.getBar(), null, "shared prefix row must not show branch footer");
+  assert.ok(rowAgent1.getBar()?.innerHTML.includes('data-btw-action="insert-parent"'));
+  assert.equal(rowAgent1.getBar()?.innerHTML.includes('data-btw-action="promote-standalone"'), false, "earlier branch reply must not duplicate promote button");
+  assert.ok(rowAgent2.getBar()?.innerHTML.includes('data-btw-action="insert-parent"'));
+  assert.ok(rowAgent2.getBar()?.innerHTML.includes('data-btw-action="promote-standalone"'), "latest branch reply must show promote button");
+  assert.ok(rowAgent2.getBar()?.innerHTML.includes("disabled"), "latest reply promote button must be disabled while running");
+
+  // Once idle, latest reply promote button becomes enabled
+  running = false;
+  ctx.window.V233.applyBranchDecorations(streamEl, "side-2");
+  assert.equal(rowAgent2.getBar()?.innerHTML.includes("disabled"), false, "latest reply promote button must enable when idle");
+
+  // syncPromoteButtonState must toggle both banner and footer promote buttons
+  ctx.window.V233.syncPromoteButtonState("side-2", true);
+  assert.equal(syncedBtns[0].disabled, true);
+  assert.equal(syncedBtns[1].disabled, true);
+  assert.equal(syncedBtns[1].classList.contains("is-disabled"), true);
+  ctx.window.V233.syncPromoteButtonState("side-2", false);
+  assert.equal(syncedBtns[0].disabled, false);
+  assert.equal(syncedBtns[1].disabled, false);
+  assert.equal(syncedBtns[1].classList.contains("is-disabled"), false);
+});
+
 test("chat.js setChatSyncPillState never overrides unread/bookmark anchors or writes redundant scrollTop when already at bottom", () => {
   const chatSrc = readWebFile("js/chat.js");
   const startIdx = chatSrc.indexOf('let chatSyncState = "live";');

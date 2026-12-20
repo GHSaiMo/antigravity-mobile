@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.outlined.LiveHelp
@@ -60,6 +61,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -107,7 +109,7 @@ import com.antigravity.mobile.data.service.FileIconResolver
 
 private val ATTEMPT_COUNT_REGEX = Regex("""(?i)\(attempt\s+(\d+)(?:\s*(?:of|/)\s*(\d+))?(?:\s*[·,]\s*[^)]*)?\)""")
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun MessageBubble(
     message: GatewayMessageItem,
@@ -135,6 +137,9 @@ fun MessageBubble(
     onQuoteClick: ((String) -> Unit)? = null,
     onSideQuestionQuoteClick: ((Int?, String) -> Unit)? = null,
     onInsertToParentClick: ((String) -> Unit)? = null,
+    onPromoteToStandaloneClick: (() -> Unit)? = null,
+    isPromoteDisabled: Boolean = false,
+    isPromotingSideQuestion: Boolean = false,
     onShareFromHereClick: ((GatewayMessageItem) -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
@@ -1278,22 +1283,40 @@ fun MessageBubble(
                         containerColor = colors.surface
                     ) {
                         if (displayText.isNotBlank()) {
-                            if (onInsertToParentClick != null) {
-                                DropdownMenuItem(
-                                    text = { Text("插入主对话".loc) },
-                                    leadingIcon = {
-                                        val isRtlInsert = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-                                        Icon(
-                                            if (isRtlInsert) Icons.Default.SubdirectoryArrowRight else Icons.Default.SubdirectoryArrowLeft,
-                                            contentDescription = "插入主对话".loc
-                                        )
-                                    },
-                                    onClick = {
-                                        showAgentMenu = false
-                                        val plain = MarkdownPlainText.convert(effectiveAgentText)
-                                        onInsertToParentClick(plain.ifEmpty { effectiveAgentText })
-                                    }
-                                )
+                            if (onInsertToParentClick != null || onPromoteToStandaloneClick != null) {
+                                if (onInsertToParentClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("插入主对话".loc) },
+                                        leadingIcon = {
+                                            val isRtlInsert = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+                                            Icon(
+                                                if (isRtlInsert) Icons.Default.SubdirectoryArrowRight else Icons.Default.SubdirectoryArrowLeft,
+                                                contentDescription = "插入主对话".loc
+                                            )
+                                        },
+                                        onClick = {
+                                            showAgentMenu = false
+                                            val plain = MarkdownPlainText.convert(effectiveAgentText)
+                                            onInsertToParentClick(plain.ifEmpty { effectiveAgentText })
+                                        }
+                                    )
+                                }
+                                if (onPromoteToStandaloneClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (isPromotingSideQuestion) "转换中…".loc else "转为独立对话".loc) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.OpenInNew,
+                                                contentDescription = "转为独立对话".loc
+                                            )
+                                        },
+                                        enabled = !isPromoteDisabled,
+                                        onClick = {
+                                            showAgentMenu = false
+                                            onPromoteToStandaloneClick()
+                                        }
+                                    )
+                                }
                                 HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
                             }
                             val hasGroup1 = onNarrateClick != null
@@ -1393,32 +1416,80 @@ fun MessageBubble(
                         }
                     }
 
-                    if (onInsertToParentClick != null && displayText.isNotBlank()) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(colors.accentIndigo.copy(alpha = 0.10f))
-                                .clickable {
-                                    val plain = MarkdownPlainText.convert(effectiveAgentText)
-                                    onInsertToParentClick(plain.ifEmpty { effectiveAgentText })
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    if ((onInsertToParentClick != null || onPromoteToStandaloneClick != null) && displayText.isNotBlank()) {
+                        val promoteHaptic = rememberHaptic()
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            val isRtlInsertBtn = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-                            Icon(
-                                imageVector = if (isRtlInsertBtn) Icons.Default.SubdirectoryArrowRight else Icons.Default.SubdirectoryArrowLeft,
-                                contentDescription = null,
-                                tint = colors.accentIndigo,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "插入主对话".loc,
-                                color = colors.accentIndigo,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            if (onInsertToParentClick != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(colors.accentIndigo.copy(alpha = 0.10f))
+                                        .clickable {
+                                            val plain = MarkdownPlainText.convert(effectiveAgentText)
+                                            onInsertToParentClick(plain.ifEmpty { effectiveAgentText })
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    val isRtlInsertBtn = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+                                    Icon(
+                                        imageVector = if (isRtlInsertBtn) Icons.Default.SubdirectoryArrowRight else Icons.Default.SubdirectoryArrowLeft,
+                                        contentDescription = null,
+                                        tint = colors.accentIndigo,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "插入主对话".loc,
+                                        color = colors.accentIndigo,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                            if (onPromoteToStandaloneClick != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .alpha(if (isPromoteDisabled) 0.45f else 1f)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(colors.accentIndigo)
+                                        .clickable(enabled = !isPromoteDisabled) {
+                                            promoteHaptic.medium()
+                                            onPromoteToStandaloneClick()
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isPromotingSideQuestion) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(11.dp),
+                                            strokeWidth = 1.6.dp,
+                                            color = Color.White
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isPromotingSideQuestion) "转换中…".loc else "转为独立对话".loc,
+                                        color = Color.White,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
                 }

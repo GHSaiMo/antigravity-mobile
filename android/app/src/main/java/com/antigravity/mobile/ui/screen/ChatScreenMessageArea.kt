@@ -609,6 +609,17 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                             }
                             val sharedPrefixMessages = renderedLayout.sharedPrefixMessages
                             val branchOnlyMessages = renderedLayout.branchOnlyMessages
+                            val lastBranchAgentMessageId = remember(branchOrigin?.isSideQuestion, branchOnlyMessages) {
+                                if (branchOrigin?.isSideQuestion == true) {
+                                    branchOnlyMessages.lastOrNull { msg ->
+                                        msg.isAgent && msg.content.isNotBlank()
+                                    }?.id
+                                } else null
+                            }
+                            val isSidePromoteDisabled = uiState.isRunning || uiState.isAwaitingResponse || uiState.isPromotingSideQuestion
+                            val stableOnPromoteSideQuestion = remember {
+                                { showPromoteSideQuestionDialog = true }
+                            }
                             val sideQuestionsByMessageId = remember(uiState.sideQuestions, uiState.messages) {
                                 if (uiState.sideQuestions.isEmpty() || uiState.messages.isEmpty()) emptyMap()
                                 else {
@@ -997,6 +1008,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                     }
                                     val attachedSides = sideQuestionsByMessageId[rawMsg.id].orEmpty()
                                     val allowInsertParent = branchOrigin != null && branchOrigin.isSideQuestion && branchOrigin.parentCascadeId.isNotBlank() && rawMsg.isAgent
+                                    val allowPromoteStandalone = lastBranchAgentMessageId != null && rawMsg.id == lastBranchAgentMessageId
                                     val tsInfo = branchTSMap[rawMsg.id]
                                     val railTime = tsInfo?.railTime
                                     val railDuration = if (!isLastAgentStreaming) tsInfo?.railDuration else null
@@ -1057,6 +1069,9 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                                 onQuoteClick = stableOnQuoteClick,
                                                 onSideQuestionQuoteClick = stableOnSideQuestionQuoteClick,
                                                 onInsertToParentClick = if (allowInsertParent) stableOnInsertToParent else null,
+                                                onPromoteToStandaloneClick = if (allowPromoteStandalone) stableOnPromoteSideQuestion else null,
+                                                isPromoteDisabled = allowPromoteStandalone && isSidePromoteDisabled,
+                                                isPromotingSideQuestion = allowPromoteStandalone && uiState.isPromotingSideQuestion,
                                                 onCompactClick = stableOnCompactClick,
                                                 onStartNewSessionClick = onStartNewSession,
                                                 onUndoClick = stableOnUndoClick,

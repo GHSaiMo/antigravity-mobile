@@ -44,6 +44,88 @@ extension MessageBubbleView {
         return raw
     }
 
+    @ViewBuilder
+    private var sideQuestionFooterActionBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                if let onInsertToParent {
+                    insertToParentPillButton(onInsert: onInsertToParent)
+                }
+                if let onPromoteToStandalone {
+                    promoteToStandalonePillButton(onPromote: onPromoteToStandalone)
+                }
+                Spacer(minLength: 0)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                if let onInsertToParent {
+                    insertToParentPillButton(onInsert: onInsertToParent)
+                }
+                if let onPromoteToStandalone {
+                    promoteToStandalonePillButton(onPromote: onPromoteToStandalone)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private func insertToParentPillButton(onInsert: @escaping (String) -> Void) -> some View {
+        Button {
+            onInsert(agentPlainText)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.turn.down.left")
+                    .flipsForRightToLeftLayoutDirection(true)
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text("插入主对话")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundColor(.indigo)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.indigo.opacity(0.10))
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .layoutPriority(1)
+    }
+
+    @ViewBuilder
+    private func promoteToStandalonePillButton(onPromote: @escaping () -> Void) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onPromote()
+        } label: {
+            HStack(spacing: 4) {
+                if isPromotingToStandalone {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(.white)
+                } else {
+                    Image(systemName: "arrow.up.right.square")
+                        .flipsForRightToLeftLayoutDirection(true)
+                        .font(.system(size: 10, weight: .bold))
+                }
+                Text(isPromotingToStandalone ? String(localized: "转换中…") : String(localized: "转为独立对话"))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundColor(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.indigo)
+            .clipShape(Capsule())
+            .opacity(isPromoteDisabled ? 0.45 : 1.0)
+        }
+        .buttonStyle(.plain)
+        .disabled(isPromoteDisabled)
+        .layoutPriority(2)
+    }
+
     var agentBubble: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let think = message.thinking?.trimmingCharacters(in: .whitespacesAndNewlines), !think.isEmpty {
@@ -168,29 +250,10 @@ extension MessageBubbleView {
                 .padding(.top, 2)
             }
 
-            if let onInsertToParent,
+            if (onInsertToParent != nil || onPromoteToStandalone != nil),
                !displayedAgentContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                HStack {
-                    Button {
-                        onInsertToParent(agentPlainText)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.turn.down.left")
-                                .flipsForRightToLeftLayoutDirection(true)
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text("插入主对话")
-                                .font(.system(size: 11.5, weight: .semibold))
-                        }
-                        .foregroundColor(.indigo)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.indigo.opacity(0.10))
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    Spacer(minLength: 0)
-                }
-                .padding(.top, 2)
+                sideQuestionFooterActionBar
+                    .padding(.top, 2)
             }
         }
         .padding(.horizontal, 14)
@@ -202,12 +265,26 @@ extension MessageBubbleView {
             // 仅做轻量非空判断；绝不在 body / contextMenu 构建期同步执行 MarkdownPlainText.convert 全量二次解析，
             // 延迟至用户实际点击菜单项时按需转换。
             let hasAgentText = !displayedAgentContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            if hasAgentText, let onInsertToParent {
+            if hasAgentText, (onInsertToParent != nil || onPromoteToStandalone != nil) {
                 Section {
-                    Button {
-                        onInsertToParent(agentPlainText)
-                    } label: {
-                        Label("插入主对话", systemImage: "arrow.turn.down.left")
+                    if let onInsertToParent {
+                        Button {
+                            onInsertToParent(agentPlainText)
+                        } label: {
+                            Label("插入主对话", systemImage: "arrow.turn.down.left")
+                        }
+                    }
+                    if let onPromoteToStandalone {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            onPromoteToStandalone()
+                        } label: {
+                            Label(
+                                isPromotingToStandalone ? String(localized: "转换中…") : String(localized: "转为独立对话"),
+                                systemImage: "arrow.up.right.square"
+                            )
+                        }
+                        .disabled(isPromoteDisabled)
                     }
                 }
             }

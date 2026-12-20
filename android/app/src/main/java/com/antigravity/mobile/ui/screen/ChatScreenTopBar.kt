@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.filled.MenuOpen
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.ViewSidebar
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AttachFile
@@ -674,6 +675,32 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                             onDismissRequest = { showPermissionMenu = false },
                             containerColor = colors.surface
                         ) {
+                            if (uiState.branchOrigin?.isSideQuestion == true) {
+                                val promoteDisabled = uiState.isRunning || uiState.isAwaitingResponse || uiState.isPromotingSideQuestion
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = if (uiState.isPromotingSideQuestion) "转换中…".loc else "转为独立对话".loc,
+                                            color = if (promoteDisabled) colors.textMuted else colors.textPrimary
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                            contentDescription = "转为独立对话".loc,
+                                            tint = if (promoteDisabled) colors.textMuted else colors.accentIndigo,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    enabled = !promoteDisabled,
+                                    onClick = {
+                                        showPermissionMenu = false
+                                        pendingTurboModeConfirm = false
+                                        haptic.medium()
+                                        showPromoteSideQuestionDialog = true
+                                    }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("旁路提问".loc) },
                                 leadingIcon = {
