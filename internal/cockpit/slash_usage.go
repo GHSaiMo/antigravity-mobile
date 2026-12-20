@@ -2,6 +2,7 @@ package cockpit
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -266,6 +267,9 @@ func readUserStepSlashUsagePureGo(dbPath string) (map[string]int, error) {
 	rootPage, createSQL, found, err := db.findTableSchema("steps")
 	if err != nil || !found {
 		return nil, err
+	}
+	if isWithoutRowIDSQL(createSQL) {
+		return nil, errors.New("WITHOUT ROWID steps table unsupported by pure-Go reader")
 	}
 
 	stepTypeIdx := parseSQLiteTableColumnIndex(createSQL, "step_type")

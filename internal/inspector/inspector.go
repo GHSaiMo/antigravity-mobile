@@ -200,6 +200,7 @@ type Inspector struct {
 	pollInterval time.Duration
 	httpClient   *http.Client
 	stopCh       chan struct{}
+	startOnce    sync.Once
 	stopOnce     sync.Once
 	listeners    []func(InstanceInfo)
 
@@ -460,27 +461,29 @@ func (i *Inspector) Current() *InstanceInfo {
 	return &cp
 }
 
-// Start begins periodic background discovery.
+// Start begins periodic background discovery. Safe to call multiple times (only starts once).
 func (i *Inspector) Start() {
-	// Immediate first discovery
-	i.Scan()
-	i.mu.Lock()
-	i.initialScanDone = true
-	i.mu.Unlock()
+	i.startOnce.Do(func() {
+		// Immediate first discovery
+		i.Scan()
+		i.mu.Lock()
+		i.initialScanDone = true
+		i.mu.Unlock()
 
-	go func() {
-		ticker := time.NewTicker(i.pollInterval)
-		defer ticker.Stop()
+		go func() {
+			ticker := time.NewTicker(i.pollInterval)
+			defer ticker.Stop()
 
-		for {
-			select {
-			case <-i.stopCh:
-				return
-			case <-ticker.C:
-				i.Scan()
+			for {
+				select {
+				case <-i.stopCh:
+					return
+				case <-ticker.C:
+					i.Scan()
+				}
 			}
-		}
-	}()
+		}()
+	})
 }
 
 // Stop halts the inspector polling loop. Safe to call multiple times.

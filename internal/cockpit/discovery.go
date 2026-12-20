@@ -85,10 +85,10 @@ func verifyReportPortDetailed(port int, timeout time.Duration) (ok bool, hasSign
 	buf, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	content := string(buf)
 	hasSig := strings.Contains(content, "service:") || strings.Contains(content, "metric:") || strings.Contains(content, "Cockpit")
-	if resp.StatusCode == http.StatusOK {
-		return hasSig, hasSig
+	if resp.StatusCode == http.StatusOK && hasSig {
+		return true, true
 	}
-	return hasSig, hasSig
+	return false, false
 }
 
 // VerifyWsPort tests whether a given TCP port accepts WebSocket connections.
@@ -474,9 +474,10 @@ func ResolveActiveReportPort(token string, configuredPort int) (int, error) {
 		}
 	}
 
-	// 2. Check configured port directly (tokenless probe; 401-only requires verified PID ownership)
-	if configuredPort > 0 {
-		if ok, hasSig := verifyReportPortDetailed(configuredPort, 400*time.Millisecond); ok && (hasSig || checkPortOwnerFn(configuredPort, pids)) {
+	// 2. Check configured port directly only when owned by a trusted Cockpit process
+	// (prevents unprivileged local listeners from spoofing Cockpit signatures to steal ReportToken).
+	if configuredPort > 0 && checkPortOwnerFn(configuredPort, pids) {
+		if ok, _ := verifyReportPortDetailed(configuredPort, 400*time.Millisecond); ok {
 			updateReportCache(configuredPort)
 			return configuredPort, nil
 		}

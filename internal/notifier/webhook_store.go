@@ -289,9 +289,76 @@ func (s *WebhookChannelStore) ListEnabled() []PushChannel {
 	return out
 }
 
-// HasEnabledChannels reports whether at least one external push channel is enabled.
+// HasEnabledChannels reports whether at least one external push channel is enabled
+// without cloning stored channels or scanning env vars when a stored channel is active.
 func (s *WebhookChannelStore) HasEnabledChannels() bool {
-	return len(s.ListEnabled()) > 0
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	for i := range s.channels {
+		if s.channels[i].Enabled {
+			s.mu.RUnlock()
+			return true
+		}
+	}
+	envFn := s.envProvider
+	var disabledEnv map[string]bool
+	if len(s.envDisabled) > 0 {
+		disabledEnv = make(map[string]bool, len(s.envDisabled))
+		for k, v := range s.envDisabled {
+			if v {
+				disabledEnv[k] = true
+			}
+		}
+	}
+	s.mu.RUnlock()
+
+	if envFn == nil {
+		return false
+	}
+	for _, sp := range envFn() {
+		if !disabledEnv[sp.ID] {
+			return true
+		}
+	}
+	return false
+}
+
+// HasEnabledChannelMatching reports whether any enabled stored or env push channel satisfies pred
+// without cloning stored channels on the hot dispatch path.
+func (s *WebhookChannelStore) HasEnabledChannelMatching(pred func(PushChannel) bool) bool {
+	if s == nil || pred == nil {
+		return false
+	}
+	s.mu.RLock()
+	for i := range s.channels {
+		if s.channels[i].Enabled && pred(s.channels[i]) {
+			s.mu.RUnlock()
+			return true
+		}
+	}
+	envFn := s.envProvider
+	var disabledEnv map[string]bool
+	if len(s.envDisabled) > 0 {
+		disabledEnv = make(map[string]bool, len(s.envDisabled))
+		for k, v := range s.envDisabled {
+			if v {
+				disabledEnv[k] = true
+			}
+		}
+	}
+	s.mu.RUnlock()
+
+	if envFn == nil {
+		return false
+	}
+	for _, ch := range loadEnvChannels(envFn) {
+		if !disabledEnv[ch.ID] && ch.Enabled && pred(ch) {
+			return true
+		}
+	}
+	return false
 }
 
 // Get looks up a channel by ID across both stored and env channels.
@@ -746,13 +813,27 @@ func validateChannelWith(ch PushChannel, urlValidator func(string) error, allowD
 			return PushChannel{}, fmt.Errorf("%w: telegram chat_id is required", ErrInvalidChannel)
 		}
 		if ch.URL != "" {
-			if err := urlValidator(ch.URL); err != nil {
+			if err := validateTelegramAPIBaseURL(ch.URL, urlValidator); err != nil {
 				return PushChannel{}, fmt.Errorf("%w: %v", ErrInvalidChannel, err)
 			}
 		}
 	}
 
 	return ch, nil
+}
+
+func validateTelegramAPIBaseURL(raw string, urlValidator func(string) error) error {
+	trimmed := strings.TrimSpace(raw)
+	if strings.ContainsAny(trimmed, "?#") {
+		return fmt.Errorf("telegram custom api base url must not contain query parameters or fragments")
+	}
+	if u, err := url.Parse(trimmed); err != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("telegram custom api base url must not contain query parameters or fragments")
+	}
+	if urlValidator != nil {
+		return urlValidator(trimmed)
+	}
+	return nil
 }
 
 func validateDisplayHTTPURL(raw, field string) error {

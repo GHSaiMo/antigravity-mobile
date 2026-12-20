@@ -91,7 +91,9 @@ func isMacKeychainSingleQuoteSafe(s string) bool {
 	}
 	for i := 0; i < len(s); i++ {
 		b := s[i]
-		if b < 0x20 || b > 0x7e || b == '\'' {
+		// macOS `/usr/bin/security -i` still interprets backslash escapes inside single quotes,
+		// so reject `\` as well and fall back to binary-safe JXA SecItemAdd/SecItemUpdate.
+		if b < 0x20 || b > 0x7e || b == '\'' || b == '\\' {
 			return false
 		}
 	}

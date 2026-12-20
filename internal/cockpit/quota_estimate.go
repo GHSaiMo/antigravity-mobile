@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -285,6 +286,11 @@ func RecordPoolUsageEvent(ts time.Time, model string, input, cacheRead, output i
 			}
 		}
 		if len(trimmed) > targetKeep {
+			// Sort chronologically before trimming because transcript backfill can append older
+			// events out of order relative to real-time observations.
+			sort.SliceStable(trimmed, func(i, j int) bool {
+				return trimmed[i].TS < trimmed[j].TS
+			})
 			trimmed = append([]poolUsageEvent(nil), trimmed[len(trimmed)-targetKeep:]...)
 		}
 		poolUsageState.Events = trimmed

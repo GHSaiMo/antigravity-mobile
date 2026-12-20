@@ -155,12 +155,9 @@ func (d *WebhookDispatcher) HasEnabledChannelForPayload(payload PushPayload) boo
 	if d == nil || d.store == nil {
 		return false
 	}
-	for _, ch := range d.store.ListEnabled() {
-		if matchesChannelEvents(ch, payload) {
-			return true
-		}
-	}
-	return false
+	return d.store.HasEnabledChannelMatching(func(ch PushChannel) bool {
+		return matchesChannelEvents(ch, payload)
+	})
 }
 
 // EnabledChannelCount returns the count of enabled external push channels (env + store).

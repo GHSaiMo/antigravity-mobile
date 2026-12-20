@@ -688,11 +688,22 @@ func LookupProcessDetails(pid int) ProcessDetails {
 	}
 	now := time.Now()
 	procDetailsCacheMu.RLock()
-	if entry, ok := procDetailsCache[pid]; ok && now.Before(entry.expiresAt) {
-		procDetailsCacheMu.RUnlock()
-		return entry.details
-	}
+	entry, ok := procDetailsCache[pid]
 	procDetailsCacheMu.RUnlock()
+	if ok && now.Before(entry.expiresAt) {
+		if pidAlive(pid) {
+			return entry.details
+		}
+		procDetailsCacheMu.Lock()
+		if cur, exists := procDetailsCache[pid]; exists && cur.expiresAt.Equal(entry.expiresAt) {
+			delete(procDetailsCache, pid)
+		}
+		procDetailsCacheMu.Unlock()
+		procCmdlineCacheMu.Lock()
+		delete(procCmdlineCache, pid)
+		procCmdlineCacheMu.Unlock()
+		return ProcessDetails{}
+	}
 
 	d := lookupProcessDetails(pid)
 	if d.ExecutablePath != "" || d.Version != "" || d.CommandLine != "" {

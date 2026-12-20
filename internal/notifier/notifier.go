@@ -1005,10 +1005,10 @@ func (n *Notifier) IsEnabled() bool {
 	if n.pushStore != nil && n.pushStore.HasFCMTargets() && len(n.senders) > 0 {
 		return true
 	}
-	if n.webhook != nil && n.webhook.HasEnabledChannels() {
+	if n.apns != nil && n.apns.HasAlertTargets() {
 		return true
 	}
-	return n.apns != nil && n.apns.HasAlertTargets()
+	return n.webhook != nil && n.webhook.HasEnabledChannels()
 }
 
 func appendGatewayQueryParam(rawURL, gatewayID string) string {
@@ -1083,8 +1083,7 @@ func (n *Notifier) preparePayloadForDispatch(payload PushPayload) (
 		payload.URL = appendGatewayQueryParam(payload.URL, payload.GatewayID)
 	}
 
-	hasExternal := webhook != nil && webhook.HasEnabledChannels()
-	externalMatchesPayload := hasExternal && webhook.HasEnabledChannelForPayload(payload)
+	externalMatchesPayload := webhook != nil && webhook.HasEnabledChannelForPayload(payload)
 	muteAppPush := externalMatchesPayload &&
 		!payload.Silent &&
 		n.AlertPreferences().MuteAppPushWhenExternalActive

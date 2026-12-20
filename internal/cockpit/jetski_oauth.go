@@ -552,6 +552,18 @@ func invalidateVscdbOAuthCache() {
 	cachedOAuthMu.Unlock()
 }
 
+func cloneParsedOAuth(src *parsedOAuth) *parsedOAuth {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	if src.IsGCPToS != nil {
+		v := *src.IsGCPToS
+		cp.IsGCPToS = &v
+	}
+	return &cp
+}
+
 func loadOAuthFromVscdb() (*parsedOAuth, error) {
 	var lastErr error
 	const oauthItemKey = "antigravityUnifiedStateSync.oauthToken"
@@ -563,7 +575,7 @@ func loadOAuthFromVscdb() (*parsedOAuth, error) {
 
 		cachedOAuthMu.RLock()
 		if cachedOAuthPath == dbPath && cachedOAuthSize == fileSize && cachedOAuthModNano == modNano && cachedOAuthToken != nil {
-			tok := cachedOAuthToken
+			tok := cloneParsedOAuth(cachedOAuthToken)
 			cachedOAuthMu.RUnlock()
 			return tok, nil
 		}
@@ -630,7 +642,7 @@ func loadOAuthFromVscdb() (*parsedOAuth, error) {
 		cachedOAuthToken = tok
 		cachedOAuthMu.Unlock()
 
-		return tok, nil
+		return cloneParsedOAuth(tok), nil
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("oauth token not found in state.vscdb")

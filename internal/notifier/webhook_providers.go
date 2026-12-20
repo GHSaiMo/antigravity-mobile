@@ -334,7 +334,7 @@ func (d *WebhookDispatcher) sendTelegram(ctx context.Context, ch PushChannel, pa
 	if apiBase == "" {
 		apiBase = defaultTelegramAPIBase
 	}
-	if err := d.ValidateURL(apiBase); err != nil {
+	if err := validateTelegramAPIBaseURL(apiBase, d.ValidateURL); err != nil {
 		return err
 	}
 	endpoint := fmt.Sprintf("%s/bot%s/sendMessage", apiBase, ch.BotToken)

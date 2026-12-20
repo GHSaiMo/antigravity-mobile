@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,6 +16,11 @@ import (
 
 	"antigravity-mobile/internal/config"
 )
+
+// errAPNsTokenUnregistered is returned by SendLiveActivity when APNs reports 410 Unregistered
+// (or BadDeviceToken/ExpiredToken) and the stale token has been removed from the device store,
+// so LiveActivityDispatcher rolls back started/sent markers without applying failure backoff.
+var errAPNsTokenUnregistered = errors.New("apns push token unregistered")
 
 // APNsRelayAlertRequest is the JSON contract accepted by /v1/push/alert on the Cloudflare APNs relay.
 type APNsRelayAlertRequest struct {
@@ -543,7 +549,7 @@ func (c *APNsRelayClient) SendLiveActivity(ctx context.Context, target APNsLiveA
 			slog.Info("[APNs] 🧹 Clearing stale Live Activity token", "device_id", target.DeviceID, "cascade_id", shortID(target.CascadeID), "reason", resp.Reason)
 			c.store.RemoveLiveActivityToken(target.DeviceID, target.CascadeID)
 		}
-		return nil
+		return errAPNsTokenUnregistered
 	}
 	if !resp.OK {
 		return &apnsRejectedError{

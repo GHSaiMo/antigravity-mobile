@@ -178,8 +178,8 @@ type cacheMissAuditState struct {
 type CacheMissAuditSummary struct {
 	Mode                 string                         `json:"mode"`
 	ClientBadgeSilenced  bool                           `json:"client_badge_silenced"`
-	StatePath            string                         `json:"state_path,omitempty"`
-	ReportPath           string                         `json:"report_path,omitempty"`
+	StatePath            string                         `json:"-"`
+	ReportPath           string                         `json:"-"`
 	StartedAt            time.Time                      `json:"started_at"`
 	UpdatedAt            time.Time                      `json:"updated_at"`
 	ObservedSessions     int                            `json:"observed_sessions"`

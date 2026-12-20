@@ -1319,6 +1319,7 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 			if target.IsStart {
 				d.client.Store().ClearLiveActivityStarted(target.DeviceID, cascadeID)
 			}
+			isUnregistered := errors.Is(err, errAPNsTokenUnregistered)
 			d.mu.Lock()
 			if curTr := d.tracks[cascadeID]; curTr != nil {
 				if target.IsStart {
@@ -1326,32 +1327,42 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 				}
 				delete(curTr.lastHashByDevice, target.DeviceID)
 				delete(curTr.lastSentAtByDevice, target.DeviceID)
-				fc := curTr.failCount[target.DeviceID] + 1
-				curTr.failCount[target.DeviceID] = fc
-				shift := fc - 1
-				if shift > 4 {
-					shift = 4
+				if isUnregistered {
+					delete(curTr.hasSentOnceByDevice, target.DeviceID)
+					delete(curTr.lastStatusByDevice, target.DeviceID)
+					delete(curTr.lastPendingByDevice, target.DeviceID)
+					delete(curTr.failCount, target.DeviceID)
+					delete(curTr.retryAfter, target.DeviceID)
+				} else {
+					fc := curTr.failCount[target.DeviceID] + 1
+					curTr.failCount[target.DeviceID] = fc
+					shift := fc - 1
+					if shift > 4 {
+						shift = 4
+					}
+					baseBackoff := liveActivityFailBaseBackoff
+					maxBackoff := liveActivityFailMaxBackoff
+					var rej *apnsRejectedError
+					if errors.As(err, &rej) && rej.IsNonRateLimitClientError() {
+						baseBackoff = liveActivityClientErrBaseBackoff
+						maxBackoff = liveActivityClientErrMaxBackoff
+					}
+					backoff := baseBackoff * time.Duration(1<<shift)
+					if backoff > maxBackoff {
+						backoff = maxBackoff
+					}
+					curTr.retryAfter[target.DeviceID] = now.Add(backoff)
 				}
-				baseBackoff := liveActivityFailBaseBackoff
-				maxBackoff := liveActivityFailMaxBackoff
-				var rej *apnsRejectedError
-				if errors.As(err, &rej) && rej.IsNonRateLimitClientError() {
-					baseBackoff = liveActivityClientErrBaseBackoff
-					maxBackoff = liveActivityClientErrMaxBackoff
-				}
-				backoff := baseBackoff * time.Duration(1<<shift)
-				if backoff > maxBackoff {
-					backoff = maxBackoff
-				}
-				curTr.retryAfter[target.DeviceID] = now.Add(backoff)
 			}
 			d.mu.Unlock()
-			slog.Warn("[APNs] Live Activity push failed",
-				"event", req.Event,
-				"device_id", target.DeviceID,
-				"cascade_id", shortID(cascadeID),
-				"err", err,
-			)
+			if !isUnregistered {
+				slog.Warn("[APNs] Live Activity push failed",
+					"event", req.Event,
+					"device_id", target.DeviceID,
+					"cascade_id", shortID(cascadeID),
+					"err", err,
+				)
+			}
 		} else {
 			d.mu.Lock()
 			if curTr := d.tracks[cascadeID]; curTr != nil {
@@ -1540,11 +1551,13 @@ func (d *LiveActivityDispatcher) sendEndWithDismissDelay(ctx context.Context, ca
 			ContentState:  finalState,
 		}
 		if err := d.client.SendLiveActivity(ctx, target, req); err != nil {
-			slog.Warn("[APNs] Live Activity end push failed",
-				"device_id", target.DeviceID,
-				"cascade_id", shortID(cascadeID),
-				"err", err,
-			)
+			if !errors.Is(err, errAPNsTokenUnregistered) {
+				slog.Warn("[APNs] Live Activity end push failed",
+					"device_id", target.DeviceID,
+					"cascade_id", shortID(cascadeID),
+					"err", err,
+				)
+			}
 		} else {
 			d.client.Store().RemoveLiveActivityToken(target.DeviceID, cascadeID)
 		}
