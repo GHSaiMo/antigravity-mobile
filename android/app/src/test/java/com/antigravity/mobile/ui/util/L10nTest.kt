@@ -2998,4 +2998,35 @@ class L10nTest {
             L10n.setLanguagePreference("system")
         }
     }
+
+    @Test
+    fun testGithubReadmeUrlRoutesEveryLocaleToMatchingDoc() {
+        assertEquals(
+            "https://github.com/GHSaiMo/antigravity-mobile#readme",
+            L10n.githubReadmeUrl(L10n.AppLang.EN)
+        )
+        assertEquals(
+            "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_ZH.md",
+            L10n.githubReadmeUrl(L10n.AppLang.ZH)
+        )
+        assertEquals(
+            "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_ZH_HANT.md",
+            L10n.githubReadmeUrl(L10n.AppLang.ZH_HANT)
+        )
+        assertEquals(
+            "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_JA.md",
+            L10n.githubReadmeUrl(L10n.AppLang.JA)
+        )
+        val urls = L10n.AppLang.values().map { L10n.githubReadmeUrl(it) }
+        assertEquals("Every AppLang must map to a unique README URL", L10n.AppLang.values().size, urls.toSet().size)
+        for (lang in L10n.AppLang.values()) {
+            val url = L10n.githubReadmeUrl(lang)
+            if (lang != L10n.AppLang.EN) {
+                assertTrue(
+                    "Non-English locale $lang should point to README_<LOCALE>.md, got $url",
+                    url.startsWith("https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_") && url.endsWith(".md")
+                )
+            }
+        }
+    }
 }
