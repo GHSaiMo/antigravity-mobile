@@ -574,34 +574,35 @@ func (a *NodeAgent) postEvent(ctx context.Context, ev NodeEventPayload) error {
 
 	var firstErr error
 	for _, tgt := range targets {
-		pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		req, err := http.NewRequestWithContext(pctx, http.MethodPost, tgt.hubURL+"/api/v1/hub/internal/event", bytes.NewReader(body))
-		if err != nil {
-			cancel()
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set(HeaderHubToken, tgt.token)
-		req.Header.Set("Authorization", "Bearer "+tgt.token)
-
-		resp, err := a.client.Do(req)
-		cancel()
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		resp.Body.Close()
-		if (resp.StatusCode < 200 || resp.StatusCode >= 300) && firstErr == nil {
-			firstErr = fmt.Errorf("hub event relay HTTP %d", resp.StatusCode)
+		if err := a.postEventToTarget(ctx, tgt, body); err != nil && firstErr == nil {
+			firstErr = err
 		}
 	}
 	return firstErr
+}
+
+func (a *NodeAgent) postEventToTarget(ctx context.Context, tgt hubEventTarget, body []byte) error {
+	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(pctx, http.MethodPost, tgt.hubURL+"/api/v1/hub/internal/event", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(HeaderHubToken, tgt.token)
+	req.Header.Set("Authorization", "Bearer "+tgt.token)
+
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("hub event relay HTTP %d", resp.StatusCode)
+	}
+	return nil
 }
 
 func (a *NodeAgent) forwardLiveActivity(details *proxy.TrajectoryDetails) {

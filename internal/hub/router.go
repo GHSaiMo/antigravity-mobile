@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -1310,6 +1311,14 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			return
 		}
 
+		// Defense-in-depth guest share isolation: scoped guest tokens MUST NEVER reach Hub
+		// cluster management, select ?node=/?mgy_node= overrides, or forward over Hub
+		// X-Mgy-Hub-Token / memPipe links (which drop GuestShareContextKey).
+		if isGuestHubRequest(r) {
+			h.handleGuestHubRequest(w, r, local)
+			return
+		}
+
 		// 1a. Public, self-authenticated, or local-only passthrough routes (must not require DeviceFromContext).
 		switch {
 		case path == "/api/v1/hub/register":
@@ -1539,6 +1548,100 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		// All other routes (auth, E2EE, push-token registration, static web UI, healthz, version) stay on Hub!
 		local.ServeHTTP(w, r)
 	})
+}
+
+func isGuestHubRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if _, ok := auth.GuestShareFromContext(r.Context()); ok {
+		return true
+	}
+	if dev, ok := auth.DeviceFromContext(r.Context()); ok && dev != nil {
+		if dev.Platform == "guest" || strings.HasPrefix(dev.DeviceID, auth.GuestDevicePrefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// handleGuestHubRequest enforces fail-closed isolation for scoped guest share requests in Hub
+// and -dual modes: only exact guest-allowed local routes targeting guestShare.CascadeID are
+// permitted, and requests are pinned strictly to the local handler so GuestShareContextKey is
+// never stripped by Hub forwarding or virtual-node memPipe serialization.
+func (h *Hub) handleGuestHubRequest(w http.ResponseWriter, r *http.Request, local http.Handler) {
+	sh, ok := auth.GuestShareFromContext(r.Context())
+	if !ok || sh == nil || strings.TrimSpace(sh.CascadeID) == "" {
+		writeJSONError(w, http.StatusForbidden, "forbidden: guest share context required")
+		return
+	}
+	if firstNonEmpty(r.URL.Query().Get("node"), r.URL.Query().Get("mgy_node")) != "" {
+		writeJSONError(w, http.StatusForbidden, "forbidden: guest share cannot select hub nodes")
+		return
+	}
+	if h.opts.Headless || local == nil {
+		writeJSONError(w, http.StatusForbidden, "forbidden: guest share requires local node")
+		return
+	}
+	path := r.URL.Path
+	switch path {
+	case "/gateway/guest/state":
+		if r.Method != http.MethodGet {
+			writeJSONError(w, http.StatusForbidden, "forbidden: endpoint not permitted for guest share")
+			return
+		}
+		local.ServeHTTP(w, r)
+		return
+	case "/gateway/guest/message":
+		if r.Method != http.MethodPost || sh.Status != auth.GuestShareStatusActive || sh.Mode != auth.GuestShareModeCollaborate {
+			writeJSONError(w, http.StatusForbidden, "forbidden: guest share cannot post message")
+			return
+		}
+		local.ServeHTTP(w, r)
+		return
+	case "/gateway/cascade/steps", "/gateway/cascade/stream":
+		if r.Method != http.MethodGet || sh.Status != auth.GuestShareStatusActive {
+			writeJSONError(w, http.StatusForbidden, "forbidden: guest share is not active")
+			return
+		}
+		if strings.TrimSpace(r.URL.Query().Get("cascadeId")) != sh.CascadeID {
+			writeJSONError(w, http.StatusForbidden, "forbidden: guest cascade mismatch")
+			return
+		}
+		local.ServeHTTP(w, r)
+		return
+	case "/gateway/cascade/interaction":
+		if r.Method != http.MethodPost || sh.Status != auth.GuestShareStatusActive || sh.Mode != auth.GuestShareModeCollaborate {
+			writeJSONError(w, http.StatusForbidden, "forbidden: guest share cannot send interaction")
+			return
+		}
+		const maxGuestInteractionBody = 1 << 20
+		if r.Body == nil {
+			writeJSONError(w, http.StatusBadRequest, "missing request body")
+			return
+		}
+		bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, maxGuestInteractionBody+1))
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, "failed to read request body")
+			return
+		}
+		if len(bodyBytes) > maxGuestInteractionBody {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+		r.ContentLength = int64(len(bodyBytes))
+		var peek cascadeRoutingPeek
+		if json.Unmarshal(bodyBytes, &peek) != nil || strings.TrimSpace(peek.extractCascadeID()) != sh.CascadeID {
+			writeJSONError(w, http.StatusForbidden, "forbidden: guest interaction cascade mismatch")
+			return
+		}
+		local.ServeHTTP(w, r)
+		return
+	default:
+		writeJSONError(w, http.StatusForbidden, "forbidden: endpoint not permitted for guest share")
+		return
+	}
 }
 
 func isRPCMethod(path, method string) bool {

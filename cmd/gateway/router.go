@@ -283,6 +283,9 @@ func buildRouterWithOptions(
 	quotaAlerter := opts.QuotaAlerter
 
 	rootMux := http.NewServeMux()
+	// Wire auth's MGY_TRUSTED_PROXY_CIDRS predicate into E2EE outer-hop detection so
+	// LAN reverse proxies configured via MGY_TRUSTED_PROXY_CIDRS preserve per-client rate buckets.
+	e2ee.SetTrustedProxyChecker(auth.IsTrustedProxyAddr)
 
 	// E2EE transport handler (zero-knowledge relay envelope termination)
 	e2eeHandler := &e2ee.Handler{
@@ -789,8 +792,32 @@ func buildRouterWithOptions(
 			go quotaAlerter.ObserveSnapshot(quotas, liveEmail)
 		}
 	})))
+	rejectUnpairedLAN := func(w http.ResponseWriter, r *http.Request, msg string) bool {
+		authedDev, _ := auth.DeviceFromContext(r.Context())
+		if authedDev != nil && strings.HasPrefix(authedDev.DeviceID, "lan-") {
+			if tok := auth.ExtractToken(r); tok != "" {
+				if adminTok := strings.TrimSpace(auth.GetAdminToken()); adminTok != "" && auth.ConstantTimeTokenEquals(tok, adminTok) {
+					return false
+				}
+				if authStore != nil {
+					if dev, ok := authStore.ValidateToken(tok); ok && dev != nil {
+						return false
+					}
+				}
+			}
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error": msg,
+				"code":  "PAIRING_REQUIRED",
+			})
+			return true
+		}
+		return false
+	}
 	rootMux.HandleFunc("POST /api/v1/cockpit/switch", func(w http.ResponseWriter, r *http.Request) {
 		setJSONDeadline(w)
+		if rejectUnpairedLAN(w, r, "forbidden: pairing required to switch host account") {
+			return
+		}
 		var req struct {
 			AccountID string `json:"account_id"`
 		}
@@ -841,6 +868,9 @@ func buildRouterWithOptions(
 	})
 	rootMux.Handle("POST /api/v1/cockpit/claim-banked-reset", web.GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setJSONDeadline(w)
+		if rejectUnpairedLAN(w, r, "forbidden: pairing required to claim banked quota reset") {
+			return
+		}
 		var req struct {
 			ResetID        string `json:"reset_id"`
 			ResetIDCamel   string `json:"resetId"`
@@ -933,6 +963,9 @@ func buildRouterWithOptions(
 	})
 	rootMux.HandleFunc("POST /api/v1/cockpit/auto-switch", func(w http.ResponseWriter, r *http.Request) {
 		setJSONDeadline(w)
+		if rejectUnpairedLAN(w, r, "forbidden: pairing required to modify auto-switch settings") {
+			return
+		}
 		if config.StrictAntigravityDataDirEnabled() {
 			status, code, msg := classifyCockpitSwitchError(proxy.ResolveDesktopLang(r), cockpit.ErrSwitchProfileIsolated)
 			writeJSON(w, status, map[string]string{"error": msg, "code": code})
@@ -1139,11 +1172,15 @@ func buildRouterWithOptions(
 				Value:    viewMode,
 				Path:     "/",
 				MaxAge:   86400 * 365,
+				Secure:   auth.IsRequestHTTPS(r),
 				SameSite: http.SameSiteLaxMode,
 			})
 		}
 
 		if viewMode == "desktop" {
+			if e2ee.IsCanonicalCleanPath(path) {
+				w.Header().Set("Content-Security-Policy", auth.DesktopWorkbenchCSP)
+			}
 			if e2ee.IsRelayTransport(r.Context()) && !e2ee.IsE2EEDecrypted(r.Context()) {
 				serveDesktopRelayShellPage(w, r)
 				return
@@ -1160,7 +1197,8 @@ func buildRouterWithOptions(
 			return
 		}
 
-		// Mobile / tablet view
+		// Mobile / tablet view (or CLI-only PWA view on desktop browsers): ensure strict PWA CSP.
+		w.Header().Set("Content-Security-Policy", auth.StrictPWACSP)
 		webHandler.ServeHTTP(w, r)
 	})
 

@@ -301,7 +301,7 @@ func (s *Server) isTrustedProxyPeer(remoteAddr string) bool {
 }
 
 func (s *Server) extractClientIP(r *http.Request) string {
-	if s.isTrustedProxyPeer(r.RemoteAddr) {
+	if s.isTrustedProxyPeer(r.RemoteAddr) && strings.TrimSpace(r.Header.Get("CF-Ray")) != "" {
 		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
 			if parsed := net.ParseIP(strings.Trim(cf, "[]")); parsed != nil {
 				return parsed.String()

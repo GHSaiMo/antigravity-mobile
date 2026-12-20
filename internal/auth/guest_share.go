@@ -200,8 +200,13 @@ func (s *GuestShareStore) SetCallbacks(onExpired, onRevoked, onUpdated func(shar
 }
 
 func (s *GuestShareStore) now() time.Time {
-	if s != nil && s.nowFn != nil {
-		return s.nowFn()
+	if s != nil {
+		s.mu.RLock()
+		fn := s.nowFn
+		s.mu.RUnlock()
+		if fn != nil {
+			return fn()
+		}
 	}
 	return time.Now()
 }
@@ -691,13 +696,33 @@ func (s *GuestShareStore) ValidateGuestToken(rawToken string) (*GuestShare, stri
 	tokHash := HashToken(rawToken)
 	now := s.now()
 
-	s.mu.Lock()
+	// Fast path under RLock: reject unknown tokens and serve still-active shares without
+	// contending the exclusive write lock (prevents unauthenticated mgyg_ flood lock contention).
+	s.mu.RLock()
 	id, ok := s.shareIDByTokenHash[tokHash]
+	if !ok {
+		s.mu.RUnlock()
+		return nil, "invalid"
+	}
+	sh, exists := s.sharesByID[id]
+	if !exists {
+		s.mu.RUnlock()
+		return nil, "invalid"
+	}
+	if sh.Status == GuestShareStatusActive && now.Before(sh.ExpiresAt) {
+		snap := cloneShareLocked(sh, now)
+		s.mu.RUnlock()
+		return snap, ""
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	id, ok = s.shareIDByTokenHash[tokHash]
 	if !ok {
 		s.mu.Unlock()
 		return nil, "invalid"
 	}
-	sh, exists := s.sharesByID[id]
+	sh, exists = s.sharesByID[id]
 	if !exists {
 		s.mu.Unlock()
 		return nil, "invalid"

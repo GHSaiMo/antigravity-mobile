@@ -711,13 +711,14 @@ func isRelayStaticWebPath(method, p string) bool {
 			"/manifest.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-zh-hant.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/manifest-ru.json", "/manifest-es.json", "/manifest-de.json", "/manifest-fr.json", "/manifest-id.json", "/manifest-th.json", "/manifest-it.json", "/manifest-pl.json", "/manifest-ar.json", "/manifest-uk.json", "/manifest-he.json", "/manifest-ms.json", "/mermaid.min.js",
 			"/main.js", "/jetbox.css", "/compiled_tailwind.css", "/prism_bundle.js",
 			"/diff_worker.js", "/audio_processor.js", "/icon.png",
+			"/antigravityCascadeDone.mp3", "/antigravityActionRequired.mp3",
 			"/gateway/desktop-bundle.js":
 			return true
 		}
 		if IsSafeDesktopSPARoutePath(p) {
 			return true
 		}
-		if strings.HasPrefix(p, "/js/") || strings.HasPrefix(p, "/mgy-i18n/") || strings.HasPrefix(p, "/i18n/") || strings.HasPrefix(p, "/icons/") || strings.HasPrefix(p, "/symbols-icons/") {
+		if strings.HasPrefix(p, "/js/") || strings.HasPrefix(p, "/mgy-i18n/") || strings.HasPrefix(p, "/i18n/") || strings.HasPrefix(p, "/icons/") || strings.HasPrefix(p, "/symbols-icons/") || strings.HasPrefix(p, "/workers/") {
 			return true
 		}
 	}
@@ -979,7 +980,15 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 	defer rec.releaseBudget()
 	h.InnerHandler.ServeHTTP(rec, innerReq)
 	innerBody = nil
-	releaseLargeBudget()
+	if reservedLargeBytes > 0 && rec.reservedBytes > 0 && h.rpcLargeBudget != nil {
+		// Transfer the single concurrency slot to rec so inflightCount stays incremented
+		// while the large response buffer is compressed, encrypted, and flushed to the client.
+		rec.parentHeldSlot = false
+		h.rpcLargeBudget.releaseBytesOnly(reservedLargeBytes)
+		reservedLargeBytes = 0
+	} else {
+		releaseLargeBudget()
+	}
 	if rec.budgetBusy {
 		rec.releaseBudget()
 		w.Header().Set("Retry-After", "1")

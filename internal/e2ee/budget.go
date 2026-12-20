@@ -41,10 +41,31 @@ func normalizeRateLimitIP(raw string) string {
 	return s
 }
 
+var (
+	trustedProxyCheckerMu sync.RWMutex
+	trustedProxyCheckerFn func(remoteAddr string) bool
+)
+
+// SetTrustedProxyChecker registers an optional predicate (e.g. auth.IsTrustedProxyAddr)
+// so outer reverse proxies configured via MGY_TRUSTED_PROXY_CIDRS are honored by E2EE
+// client-IP extraction and rate limiters instead of collapsing all callers into one bucket.
+func SetTrustedProxyChecker(fn func(remoteAddr string) bool) {
+	trustedProxyCheckerMu.Lock()
+	trustedProxyCheckerFn = fn
+	trustedProxyCheckerMu.Unlock()
+}
+
+func isConfiguredTrustedProxyPeer(remoteAddr string) bool {
+	trustedProxyCheckerMu.RLock()
+	fn := trustedProxyCheckerFn
+	trustedProxyCheckerMu.RUnlock()
+	return fn != nil && fn(remoteAddr)
+}
+
 // isTrustedOuterProxyHop reports whether the outer HTTP request arrived over a trusted
-// hop (loopback local proxy/cloudflared or genuine authenticated relay_v1 transport) whose
-// forwarding headers may be honored. Direct LAN/private/external peers (including direct
-// requests wrapped by MGY_FORCE_E2EE=1) are NOT trusted.
+// hop (loopback local proxy/cloudflared, configured MGY_TRUSTED_PROXY_CIDRS peer, or genuine
+// authenticated relay_v1 transport) whose forwarding headers may be honored. Direct
+// LAN/private/external peers (including direct requests wrapped by MGY_FORCE_E2EE=1) are NOT trusted.
 func isTrustedOuterProxyHop(r *http.Request) bool {
 	if r == nil {
 		return false
@@ -57,9 +78,11 @@ func isTrustedOuterProxyHop(r *http.Request) bool {
 		return true
 	}
 	if addr, err := netip.ParseAddr(peer); err == nil {
-		return addr.Unmap().IsLoopback()
+		if addr.Unmap().IsLoopback() {
+			return true
+		}
 	}
-	return false
+	return isConfiguredTrustedProxyPeer(r.RemoteAddr)
 }
 
 func outerPeerIP(remoteAddr string) string {

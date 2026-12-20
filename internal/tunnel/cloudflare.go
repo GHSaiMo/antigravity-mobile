@@ -688,7 +688,7 @@ func createDownloadHTTPClient(downloadURL string) *http.Client {
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: 20 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
-		IdleConnTimeout:       90 * time.Second,
+		DisableKeepAlives:     true,
 	}
 
 	if isOfficialGitHub {

@@ -698,6 +698,8 @@ func (h *Hub) stopRemoteEventWatcher(nodeID string) {
 func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 	backoff := 1 * time.Second
 	const maxBackoff = 15 * time.Second
+	var lastRev uint64
+	hasRev := false
 
 	for {
 		if ctx.Err() != nil {
@@ -748,8 +750,6 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 			}
 		}()
 
-		var lastRev uint64
-		hasRev := false
 		for {
 			_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
 			_, msg, rErr := conn.ReadMessage()

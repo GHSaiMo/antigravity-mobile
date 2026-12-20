@@ -1104,7 +1104,10 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 		insp:       insp,
 		cliInsp:    cliInsp,
 		getWatcher: func() (*notifier.Watcher, *notifier.Watcher) {
-			return watcher, cliWatcher
+			watcherMu.Lock()
+			w, cw := watcher, cliWatcher
+			watcherMu.Unlock()
+			return w, cw
 		},
 	})
 	// P1-5 Guardrail: Always preset TunnelEnabled from cfCfg.Enabled / customRelayCfg.Enabled (never from async cfTunnel != nil)

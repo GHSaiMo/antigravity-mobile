@@ -114,7 +114,6 @@ func isWhitelistedStaticOrProbePath(path string) bool {
 	if path == "/" || path == "/index.html" || path == "/share" || path == "/share.html" || path == "/desktop" || path == "/pwa" || path == "/onboarding" || path == "/manifest.json" || path == "/manifest-en.json" || path == "/manifest-ja.json" || path == "/manifest-zh-hant.json" || path == "/manifest-tr.json" || path == "/manifest-vi.json" || path == "/manifest-ko.json" || path == "/manifest-pt-br.json" || path == "/manifest-ru.json" || path == "/manifest-es.json" || path == "/manifest-de.json" || path == "/manifest-fr.json" || path == "/manifest-id.json" || path == "/manifest-th.json" || path == "/manifest-it.json" || path == "/manifest-pl.json" || path == "/manifest-ar.json" || path == "/manifest-uk.json" || path == "/manifest-he.json" || path == "/manifest-ms.json" ||
 		path == "/sw.js" || path == "/style.css" || strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/mgy-i18n/") || strings.HasPrefix(path, "/i18n/") ||
 		path == "/mermaid.min.js" || path == "/favicon.ico" ||
-		strings.HasPrefix(path, "/c/") || path == "/history" ||
 		e2ee.IsSafeDesktopSPARoutePath(path) {
 		return true
 	}
@@ -308,13 +307,20 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 		explicitGuestReq := strings.HasPrefix(e2eeDevID, GuestDevicePrefix) ||
 			strings.HasPrefix(BearerToken(r), GuestTokenPrefix) ||
 			strings.HasPrefix(r.URL.Path, "/gateway/guest/")
+		if !explicitGuestReq {
+			if c, err := r.Cookie(DeviceCookieName); err == nil && strings.HasPrefix(strings.TrimSpace(c.Value), GuestTokenPrefix) {
+				explicitGuestReq = true
+			}
+		}
 		if !explicitGuestReq && r.URL != nil {
 			if tok := strings.TrimSpace(r.URL.Query().Get("auth_token")); strings.HasPrefix(tok, GuestTokenPrefix) {
 				explicitGuestReq = true
 			} else if tok := strings.TrimSpace(r.URL.Query().Get("token")); strings.HasPrefix(tok, GuestTokenPrefix) {
 				explicitGuestReq = true
 			} else if tick := strings.TrimSpace(r.URL.Query().Get("ticket")); tick != "" {
-				if td, ok := store.PeekWSTicketDevice(tick); ok && strings.HasPrefix(td, GuestDevicePrefix) {
+				if strings.HasPrefix(tick, GuestWSTicketPrefix) {
+					explicitGuestReq = true
+				} else if td, ok := store.PeekWSTicketDevice(tick); ok && strings.HasPrefix(td, GuestDevicePrefix) {
 					explicitGuestReq = true
 				}
 			}
@@ -431,7 +437,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 				// CSS/JS/API sub-requests and refreshes inside SFSafariViewController / Custom Tabs succeed
 				// after the one-time ticket is consumed, without exposing the permanent device token.
 				if sidecarSess, err := store.IssueSidecarSession(device.DeviceID); err == nil && sidecarSess != "" {
-					isSSL := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+					isSSL := IsRequestHTTPS(r)
 					http.SetCookie(w, &http.Cookie{
 						Name:     SidecarSessionCookieName,
 						Value:    sidecarSess,
@@ -756,9 +762,7 @@ func SecurityHeadersMiddleware(next http.Handler) http.Handler {
 			}
 			h.Set(item.key, item.val)
 		}
-		isSSL := r.TLS != nil ||
-			strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-		if isSSL {
+		if IsRequestHTTPS(r) {
 			h.Set("Strict-Transport-Security", defaultHSTSValue)
 		}
 		next.ServeHTTP(w, r)
@@ -847,8 +851,7 @@ func isWebSocketPath(path string) bool {
 		path == "/gateway/rpc-mux" ||
 		path == "/gateway/terminal/stream" ||
 		path == "/gateway/audio/dictate" ||
-		path == "/gateway/cascade/stream" ||
-		strings.HasPrefix(path, "/gateway/cascade/stream/")
+		path == "/gateway/cascade/stream"
 }
 
 // isGuestShareAllowedRequest enforces the hard endpoint + cascade_id allowlist for scoped guest share tokens.
@@ -865,13 +868,8 @@ func isGuestShareAllowedRequest(r *http.Request, sh *GuestShare) bool {
 		return r.Method == http.MethodGet
 	case path == "/gateway/guest/message":
 		return r.Method == http.MethodPost && sh.Status == GuestShareStatusActive && sh.Mode == GuestShareModeCollaborate
-	case path == "/gateway/guest/media":
-		return (r.Method == http.MethodGet || r.Method == http.MethodHead) && sh.Status == GuestShareStatusActive
 	case path == "/gateway/cascade/stream":
 		return r.Method == http.MethodGet && sh.Status == GuestShareStatusActive && strings.TrimSpace(r.URL.Query().Get("cascadeId")) == sh.CascadeID
-	case strings.HasPrefix(path, "/gateway/cascade/stream/"):
-		cid := strings.TrimPrefix(path, "/gateway/cascade/stream/")
-		return r.Method == http.MethodGet && sh.Status == GuestShareStatusActive && cid == sh.CascadeID
 	case path == "/gateway/cascade/steps":
 		return r.Method == http.MethodGet && sh.Status == GuestShareStatusActive && strings.TrimSpace(r.URL.Query().Get("cascadeId")) == sh.CascadeID
 	case path == "/gateway/cascade/interaction":

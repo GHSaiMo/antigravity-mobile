@@ -973,26 +973,46 @@ func (h *AuthHandler) isAuthenticated(r *http.Request) bool {
 	return true
 }
 
-// requestIsHTTPS reports whether the client reached us over HTTPS (directly or via a TLS-terminating
-// proxy/tunnel). The Secure cookie flag must follow the request, not the gateway's primary endpoint:
-// browsers silently drop Secure cookies received over plain-HTTP LAN access.
-func requestIsHTTPS(r *http.Request) bool {
+// IsRequestHTTPS reports whether the client reached us over HTTPS (directly or via a TLS-terminating
+// proxy/tunnel). The Secure cookie flag and HSTS header must follow the request, not the gateway's
+// primary endpoint: browsers silently drop Secure cookies received over plain-HTTP LAN access.
+func IsRequestHTTPS(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
 	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
 		return true
 	}
 	return strings.Contains(strings.ToLower(r.Header.Get("CF-Visitor")), `"scheme":"https"`)
 }
 
+func requestIsHTTPS(r *http.Request) bool {
+	return IsRequestHTTPS(r)
+}
+
 // RequestAuthorized reports whether r would pass AuthMiddleware on a protected route:
 // genuine localhost, trusted LAN (when enabled), the admin token, or a valid paired-device token.
-// It lets whitelisted HTML entry points decide between serving the app and a pairing page.
+// Scoped guest share sessions are intentionally excluded so guests never receive host-only
+// topology headers (X-Antigravity-Lan-URL / X-Antigravity-Cloud-URL) or desktop workbench pages.
 func (h *AuthHandler) RequestAuthorized(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
+	if _, isGuest := GuestShareFromContext(r.Context()); isGuest {
+		return false
+	}
 	e2eeDevID := e2ee.DecryptedDeviceID(r.Context())
+	if strings.HasPrefix(e2eeDevID, GuestDevicePrefix) {
+		return false
+	}
 	if dev, ok := DeviceFromContext(r.Context()); ok && dev != nil && dev.DeviceID != "" {
+		if dev.Platform == "guest" || strings.HasPrefix(dev.DeviceID, GuestDevicePrefix) {
+			return false
+		}
 		return e2eeDevID == "" || dev.DeviceID == e2eeDevID
+	}
+	if strings.HasPrefix(ExtractToken(r), GuestTokenPrefix) {
+		return false
 	}
 	if e2eeDevID != "" {
 		return h.hasValidToken(r)
@@ -1909,6 +1929,13 @@ func (h *AuthHandler) HandleWSTicket(w http.ResponseWriter, r *http.Request) {
 	} else if strings.HasPrefix(token, GuestTokenPrefix) {
 		sh, reason := h.store.GuestShares().ValidateGuestToken(token)
 		if sh == nil {
+			if h.limiter != nil && !h.limiter.Allow("wsticket-unauth:"+rateKey, 30, time.Minute) {
+				w.Header().Set("Retry-After", "60")
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusTooManyRequests)
+				json.NewEncoder(w).Encode(map[string]string{"error": "too many ticket requests"})
+				return
+			}
 			auditWarn("AUTH_FAILURE", "action", "issue_wsticket", "reason", "invalid_guest_token", "ip", CleanIP(r.RemoteAddr))
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)

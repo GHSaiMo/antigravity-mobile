@@ -65,9 +65,10 @@ type AuthStore struct {
 	mu        sync.RWMutex
 	devices   map[string]PairedDevice // device_id -> PairedDevice
 	tokenMap  map[string]string       // token_hash -> device_id
-	e2eeAEADs map[string]cipher.AEAD  // device_id -> cached goroutine-safe AES-256-GCM AEAD
-	saveSeq   uint64                  // monotonic snapshot counter assigned under mu
-	filePath  string
+	e2eeAEADs     map[string]cipher.AEAD // device_id -> cached goroutine-safe AES-256-GCM AEAD
+	lastPersisted map[string]time.Time   // device_id -> last time LastSeenAt was persisted to disk
+	saveSeq       uint64                 // monotonic snapshot counter assigned under mu
+	filePath      string
 
 	// saveMu serializes disk writes outside mu so slow filesystem I/O never blocks ValidateToken RLock.
 	saveMu       sync.Mutex
@@ -262,8 +263,9 @@ func NewAuthStore(filePath string) (*AuthStore, error) {
 	store := &AuthStore{
 		devices:    make(map[string]PairedDevice),
 		tokenMap:   make(map[string]string),
-		e2eeAEADs:  make(map[string]cipher.AEAD),
-		filePath:   resolved,
+		e2eeAEADs:     make(map[string]cipher.AEAD),
+		lastPersisted: make(map[string]time.Time),
+		filePath:      resolved,
 		lastSeenCh: make(chan lastSeenUpdate, 64), // P5: buffered channel; drops when full (debounce handles correctness)
 		stopCh:     make(chan struct{}),
 		workerDone: make(chan struct{}),
@@ -524,8 +526,12 @@ func (s *AuthStore) load() error {
 	s.devices = make(map[string]PairedDevice, len(list))
 	s.tokenMap = make(map[string]string, len(list))
 	s.e2eeAEADs = make(map[string]cipher.AEAD, len(list))
+	s.lastPersisted = make(map[string]time.Time, len(list))
 	for _, dev := range list {
 		s.devices[dev.DeviceID] = dev
+		if !dev.LastSeenAt.IsZero() {
+			s.lastPersisted[dev.DeviceID] = dev.LastSeenAt
+		}
 		if dev.TokenHash != "" {
 			s.tokenMap[dev.TokenHash] = dev.DeviceID
 		}
@@ -581,6 +587,12 @@ func (s *AuthStore) AddDevice(dev PairedDevice) error {
 	}
 
 	s.devices[dev.DeviceID] = dev
+	if s.lastPersisted == nil {
+		s.lastPersisted = make(map[string]time.Time)
+	}
+	if !dev.LastSeenAt.IsZero() {
+		s.lastPersisted[dev.DeviceID] = dev.LastSeenAt
+	}
 	if s.e2eeAEADs != nil {
 		delete(s.e2eeAEADs, dev.DeviceID)
 	}
@@ -724,8 +736,17 @@ func (s *AuthStore) UpdateLastSeen(deviceID, remoteAddr string) {
 		return
 	}
 
-	// Throttle disk writes: only save to disk if last saved was more than 1 minute ago or IP changed
-	shouldSave := now.Sub(dev.LastSeenAt) > 1*time.Minute || dev.LastSeenIP != cleanIP
+	// Throttle disk writes: persist if last disk write for this device was >1m ago or IP changed.
+	// Tracking lastPersisted separately from in-memory dev.LastSeenAt (debounced at 30s) ensures
+	// continuously active clients still persist LastSeenAt every ~1m instead of being skipped forever.
+	if s.lastPersisted == nil {
+		s.lastPersisted = make(map[string]time.Time)
+	}
+	lastSaved, hasSaved := s.lastPersisted[deviceID]
+	if !hasSaved {
+		lastSaved = dev.LastSeenAt
+	}
+	shouldSave := now.Sub(lastSaved) > 1*time.Minute || dev.LastSeenIP != cleanIP
 
 	dev.LastSeenAt = now
 	dev.LastSeenIP = cleanIP
@@ -734,6 +755,7 @@ func (s *AuthStore) UpdateLastSeen(deviceID, remoteAddr string) {
 	var snap []PairedDevice
 	var seq uint64
 	if shouldSave {
+		s.lastPersisted[deviceID] = now
 		snap, seq = s.snapshotLocked()
 	}
 	s.mu.Unlock()
@@ -913,6 +935,9 @@ func (s *AuthStore) RemoveDevice(deviceID string) error {
 
 	delete(s.devices, deviceID)
 	delete(s.tokenMap, dev.TokenHash)
+	if s.lastPersisted != nil {
+		delete(s.lastPersisted, deviceID)
+	}
 	if s.e2eeAEADs != nil {
 		delete(s.e2eeAEADs, deviceID)
 	}
@@ -936,6 +961,7 @@ func (s *AuthStore) ClearAll() (int, error) {
 	s.devices = make(map[string]PairedDevice)
 	s.tokenMap = make(map[string]string)
 	s.e2eeAEADs = make(map[string]cipher.AEAD)
+	s.lastPersisted = make(map[string]time.Time)
 	snap, seq := s.snapshotLocked()
 	cb := s.onClearAll
 	s.mu.Unlock()

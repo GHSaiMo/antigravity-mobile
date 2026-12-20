@@ -1313,6 +1313,13 @@ func pipeStreamToTCP(ctx context.Context, stream *yamux.Stream, localAddr string
 		return
 	}
 	defer localConn.Close()
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = localConn.SetDeadline(time.Unix(1, 0))
+		_ = localConn.Close()
+		_ = stream.SetDeadline(time.Unix(1, 0))
+		_ = stream.Close()
+	})
+	defer stopCancel()
 
 	var wg sync.WaitGroup
 	wg.Add(2)

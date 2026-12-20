@@ -78,6 +78,17 @@ func buildNodeWSURL(baseURL, reqPath, rawQuery string) (string, error) {
 // bridgeWSToNode upgrades a client WebSocket connection and transparently bridges all frames
 // bidirectionally to the target remote LAN node.
 func (h *Hub) bridgeWSToNode(w http.ResponseWriter, r *http.Request, node NodeConfig, overridePath string) {
+	// Validate WebSocket upgrade headers and Origin BEFORE dialing the remote node with Hub
+	// credentials so rejected cross-origin/malformed requests never open upstream WS sessions.
+	if !websocket.IsWebSocketUpgrade(r) {
+		writeJSONError(w, http.StatusBadRequest, "websocket upgrade required")
+		return
+	}
+	if !proxy.CheckWebSocketOrigin(r) {
+		writeJSONError(w, http.StatusForbidden, "websocket origin not allowed")
+		return
+	}
+
 	reqPath := r.URL.Path
 	if overridePath != "" {
 		reqPath = overridePath

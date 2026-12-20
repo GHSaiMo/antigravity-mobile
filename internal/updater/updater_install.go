@@ -621,9 +621,11 @@ func ProbeRunningGatewayVersion(port int) (string, bool) {
 	if port <= 0 {
 		return "", false
 	}
+	tr := localtls.NewLoopbackTransport()
+	tr.DisableKeepAlives = true
 	client := &http.Client{
 		Timeout:   1500 * time.Millisecond,
-		Transport: localtls.NewLoopbackTransport(),
+		Transport: tr,
 	}
 	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", port))
 	if err != nil {

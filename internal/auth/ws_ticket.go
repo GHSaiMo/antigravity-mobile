@@ -3,9 +3,15 @@ package auth
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"strings"
 	"sync"
 	"time"
 )
+
+// GuestWSTicketPrefix identifies one-time WebSocket tickets issued for scoped guest share
+// sessions so expired or already-consumed guest tickets are still recognized as guest
+// credentials and can never downgrade to implicit localhost/TrustLAN privileges.
+const GuestWSTicketPrefix = "mgygt_"
 
 // wsTicketTTL is how long a WS ticket is valid after issuance.
 const wsTicketTTL = 30 * time.Second
@@ -60,6 +66,9 @@ func (s *WSTicketStore) Issue(deviceID string) (string, error) {
 		return "", err
 	}
 	ticket := hex.EncodeToString(raw)
+	if strings.HasPrefix(deviceID, GuestDevicePrefix) {
+		ticket = GuestWSTicketPrefix + ticket
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

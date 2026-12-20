@@ -263,9 +263,11 @@ func ProbeHealth(port int) (healthy bool, version string) {
 	if port <= 0 {
 		port = 58900
 	}
+	tr := localtls.NewLoopbackTransport()
+	tr.DisableKeepAlives = true
 	client := &http.Client{
 		Timeout:   900 * time.Millisecond,
-		Transport: localtls.NewLoopbackTransport(),
+		Transport: tr,
 	}
 	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", port))
 	if err != nil {

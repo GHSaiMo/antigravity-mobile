@@ -28,6 +28,7 @@ const (
 	yamuxTypeData             = 0
 	yamuxMaxValidFlags        = 0x0F
 	yamuxMaxCoalesceBodyLen   = 4 << 20
+	yamuxPendingHdrFlushDelay = 5 * time.Millisecond
 )
 
 type wsConnOptions struct {
@@ -73,11 +74,13 @@ type wsNetConn struct {
 	readMu sync.Mutex
 	reader io.Reader
 
-	writeMu        sync.Mutex
-	pendingHdr     [yamuxHeaderSize]byte
-	hasPendingHdr  bool
-	pendingHdrAt   time.Time
-	closed         atomic.Bool
+	writeMu       sync.Mutex
+	pendingHdr    [yamuxHeaderSize]byte
+	hasPendingHdr bool
+	pendingHdrAt  time.Time
+	yamuxBodyRem  uint32
+	hdrFlushTimer *time.Timer
+	closed        atomic.Bool
 	done           chan struct{}
 	once           sync.Once
 
@@ -189,11 +192,54 @@ func newWSNetConnWithOptions(ws *websocket.Conn, opts wsConnOptions) *wsNetConn 
 	return c
 }
 
+func (c *wsNetConn) armPendingHdrFlushLocked() {
+	if c.hdrFlushTimer == nil {
+		c.hdrFlushTimer = time.AfterFunc(yamuxPendingHdrFlushDelay, c.flushPendingHdrAsync)
+		return
+	}
+	c.hdrFlushTimer.Reset(yamuxPendingHdrFlushDelay)
+}
+
+func (c *wsNetConn) stopPendingHdrFlushLocked() {
+	if c.hdrFlushTimer != nil {
+		c.hdrFlushTimer.Stop()
+	}
+}
+
+func (c *wsNetConn) flushPendingHdrAsync() {
+	if c.closed.Load() {
+		return
+	}
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if c.closed.Load() || !c.hasPendingHdr {
+		return
+	}
+	now := time.Now()
+	if rem := yamuxPendingHdrFlushDelay - now.Sub(c.pendingHdrAt); rem > 0 {
+		// Re-arm for remaining delay (handles coarse timer ticks e.g. Windows or Reset jitter)
+		// so a pending header can never stay stranded until pingLoop (25s).
+		if c.hdrFlushTimer == nil {
+			c.hdrFlushTimer = time.AfterFunc(rem, c.flushPendingHdrAsync)
+		} else {
+			c.hdrFlushTimer.Reset(rem)
+		}
+		return
+	}
+	if err := c.flushPendingHdrLocked(now); err != nil {
+		go func() { _ = c.Close() }()
+	}
+}
+
 func (c *wsNetConn) flushPendingHdrLocked(now time.Time) error {
 	if !c.hasPendingHdr {
 		return nil
 	}
 	c.hasPendingHdr = false
+	// Idle fallback flush (from timer or sendPing): reset yamuxBodyRem too so a lone
+	// non-yamux 12-byte write never causes subsequent real headers to skip coalescing.
+	c.yamuxBodyRem = 0
+	c.stopPendingHdrFlushLocked()
 	c.refreshWriteDeadlineLocked(now, c.opts.writeWait, false)
 	return c.ws.WriteMessage(websocket.BinaryMessage, c.pendingHdr[:])
 }
@@ -314,15 +360,18 @@ func (c *wsNetConn) Read(p []byte) (int, error) {
 	}
 }
 
-func isYamuxDataHeaderWithBody(p []byte) bool {
+func yamuxDataHeaderBodyLen(p []byte) (uint32, bool) {
 	if len(p) != yamuxHeaderSize || p[0] != yamuxProtoVersion || p[1] != yamuxTypeData {
-		return false
+		return 0, false
 	}
 	if binary.BigEndian.Uint16(p[2:4]) > yamuxMaxValidFlags {
-		return false
+		return 0, false
 	}
 	bodyLen := binary.BigEndian.Uint32(p[8:12])
-	return bodyLen > 0 && bodyLen <= yamuxMaxCoalesceBodyLen
+	if bodyLen == 0 || bodyLen > yamuxMaxCoalesceBodyLen {
+		return 0, false
+	}
+	return bodyLen, true
 }
 
 func (c *wsNetConn) Write(p []byte) (int, error) {
@@ -336,6 +385,12 @@ func (c *wsNetConn) Write(p []byte) (int, error) {
 	now := time.Now()
 	if c.hasPendingHdr {
 		c.hasPendingHdr = false
+		c.stopPendingHdrFlushLocked()
+		if uint64(len(p)) >= uint64(c.yamuxBodyRem) {
+			c.yamuxBodyRem = 0
+		} else {
+			c.yamuxBodyRem -= uint32(len(p))
+		}
 		c.refreshWriteDeadlineLocked(now, c.opts.writeWait, false)
 		w, err := c.ws.NextWriter(websocket.BinaryMessage)
 		if err != nil {
@@ -357,13 +412,31 @@ func (c *wsNetConn) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 
+	if c.yamuxBodyRem > 0 {
+		// Remaining chunk of an in-flight multi-chunk yamux data frame body (e.g. >32 KiB
+		// payload whose trailing 12 bytes happen to look like a yamux header): write directly
+		// so body tails are never buffered waiting for a non-existent follow-up write.
+		if uint64(len(p)) >= uint64(c.yamuxBodyRem) {
+			c.yamuxBodyRem = 0
+		} else {
+			c.yamuxBodyRem -= uint32(len(p))
+		}
+		c.refreshWriteDeadlineLocked(now, c.opts.writeWait, false)
+		if err := c.ws.WriteMessage(websocket.BinaryMessage, p); err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	}
+
 	// Coalesce yamux 12-byte typeData headers that declare a non-empty payload with the
 	// immediately following body Write() so 1 yamux data frame = 1 WS/TLS binary frame.
 	// Control frames (WindowUpdate/Ping/GoAway) and zero-length data frames flush immediately.
-	if isYamuxDataHeaderWithBody(p) {
+	if bodyLen, ok := yamuxDataHeaderBodyLen(p); ok {
 		copy(c.pendingHdr[:], p)
 		c.hasPendingHdr = true
 		c.pendingHdrAt = now
+		c.yamuxBodyRem = bodyLen
+		c.armPendingHdrFlushLocked()
 		return len(p), nil
 	}
 
