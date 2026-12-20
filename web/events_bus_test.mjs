@@ -566,3 +566,451 @@ test("init.js does not duplicate unthrottled fetchCockpitQuotas on visibilitycha
   }, { fromBroadcast: true }), true);
   assert.equal(vm.runInContext("currentCockpitQuotas.current_account", sandbox), null);
 });
+
+test("MgyBrowserAlerts clears OS notifications on tab focus, starts toast TTL once visible, pauses on hover, and clears on hashchange", () => {
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const createdNotifs = [];
+  const timers = new Map();
+  let nextTimerId = 1;
+  let nowMs = 10000;
+
+  function makeFakeNode(tag = "div") {
+    const listeners = new Map();
+    const attrs = new Map();
+    const node = {
+      tagName: tag.toUpperCase(),
+      id: "",
+      className: "",
+      innerHTML: "",
+      textContent: "",
+      isConnected: false,
+      children: [],
+      parentNode: null,
+      get nextSibling() {
+        if (!this.parentNode) return null;
+        const idx = this.parentNode.children.indexOf(this);
+        return idx >= 0 && idx + 1 < this.parentNode.children.length ? this.parentNode.children[idx + 1] : null;
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type, ev = {}) {
+        for (const fn of listeners.get(type) || []) fn(ev);
+      },
+      appendChild(child) {
+        child.parentNode = this;
+        child.isConnected = true;
+        this.children.push(child);
+        return child;
+      },
+      prepend(child) {
+        child.parentNode = this;
+        child.isConnected = true;
+        this.children.unshift(child);
+        return child;
+      },
+      insertBefore(child, ref) {
+        child.parentNode = this;
+        child.isConnected = true;
+        const idx = this.children.indexOf(ref);
+        if (idx >= 0) this.children.splice(idx, 0, child);
+        else this.children.push(child);
+        return child;
+      },
+      remove() {
+        if (this.parentNode) {
+          const idx = this.parentNode.children.indexOf(this);
+          if (idx >= 0) this.parentNode.children.splice(idx, 1);
+          this.parentNode = null;
+        }
+        this.isConnected = false;
+      },
+      querySelector(sel) {
+        return this.querySelectorAll(sel)[0] || null;
+      },
+      querySelectorAll(sel) {
+        const parts = sel.split(",").map((s) => s.trim());
+        const matches = (el) => parts.some((p) => {
+          if (p.startsWith(".")) return String(el.className || "").split(/\s+/).includes(p.slice(1));
+          const m = p.match(/^\[data-alert-cid="(.+)"\]$/);
+          if (m) return el.getAttribute("data-alert-cid") === m[1];
+          return false;
+        });
+        return this.children.filter(matches);
+      },
+    };
+    return node;
+  }
+
+  const head = makeFakeNode("head");
+  const body = makeFakeNode("body");
+  body.isConnected = true;
+  const doc = {
+    visibilityState: "hidden",
+    title: "Multigravity",
+    hasFocus: () => false,
+    head,
+    body,
+    getElementById(id) {
+      return [...head.children, ...body.children].find((el) => el.id === id) || null;
+    },
+    createElement: (tag) => makeFakeNode(tag),
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+  };
+
+  const sandbox = {
+    console,
+    Date: { now: () => nowMs },
+    Math,
+    Map,
+    Set,
+    Number,
+    String,
+    Boolean,
+    Array,
+    decodeURIComponent,
+    CSS: { escape: (s) => s },
+    setInterval: () => 1,
+    clearInterval() {},
+    setTimeout(fn, delay) {
+      const id = nextTimerId++;
+      timers.set(id, { fn, delay, due: nowMs + delay });
+      return id;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
+    localStorage: createFakeStorage(),
+    document: doc,
+    isSecureContext: true,
+    Notification: class {
+      static permission = "granted";
+      constructor(title, opts) {
+        this.title = title;
+        this.opts = opts;
+        this.closed = false;
+        createdNotifs.push(this);
+      }
+      close() {
+        this.closed = true;
+        if (typeof this.onclose === "function") this.onclose();
+      }
+    },
+    window: {},
+    location: { hash: "#list" },
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    removeEventListener() {},
+    focus() {},
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(browserAlertsSrc, sandbox, { filename: "web/js/shared/browser_alerts.js" });
+  const alerts = sandbox.window.MgyBrowserAlerts;
+
+  // 1. Background "action" + "done" alerts create OS notifications and toasts without starting toast TTL while hidden
+  alerts.handleAlertFrame({ kind: "action", cascadeId: "cid-a", title: "Need approval", body: "Run cmd" }, { isLeader: true, hasFocusedPeer: false });
+  alerts.handleAlertFrame({ kind: "done", cascadeId: "cid-b", title: "Done", body: "Finished" }, { isLeader: true, hasFocusedPeer: false });
+  assert.equal(createdNotifs.length, 2);
+  assert.equal(createdNotifs[0].opts.requireInteraction, true);
+  assert.equal(createdNotifs[1].opts.requireInteraction, false);
+
+  const stack = doc.getElementById("mgy-web-alert-stack");
+  assert.equal(stack.querySelectorAll(".mgy-alert-toast").length, 2);
+  // Only the OS fallback auto-close timer for "done" (8000ms) should exist while hidden; neither toast has started its TTL yet
+  assert.equal(timers.size, 1);
+
+  // 2. Switching back to the tab closes ALL pending OS notifications immediately and arms toast auto-dismiss timers
+  doc.visibilityState = "visible";
+  doc.hasFocus = () => true;
+  for (const fn of docListeners.get("visibilitychange") || []) fn();
+  assert.equal(createdNotifs[0].closed, true, "returning to tab must close pending action OS notification");
+  assert.equal(createdNotifs[1].closed, true, "returning to tab must close pending done OS notification");
+  assert.equal(timers.size, 2, "both in-app toasts must arm their visible auto-dismiss timers upon tab return");
+
+  // 3. Hovering a toast pauses its timer; leaving resumes it
+  const cards = stack.querySelectorAll(".mgy-alert-toast");
+  const actionCard = cards.find((c) => c.getAttribute("data-alert-cid") === "cid-a");
+  const doneCard = cards.find((c) => c.getAttribute("data-alert-cid") === "cid-b");
+  nowMs += 3000;
+  actionCard.dispatch("mouseenter");
+  assert.equal(timers.size, 1, "hovering toast must pause its auto-dismiss timer");
+
+  // Fire doneCard's timer -> doneCard removes itself automatically without clicking ×
+  const [doneTimerId, doneTimer] = Array.from(timers.entries())[0];
+  timers.delete(doneTimerId);
+  doneTimer.fn();
+  assert.equal(doneCard.isConnected, false, "done toast must auto-dismiss after its visible lifetime");
+
+  // Mouseleave resumes actionCard timer; navigating directly to #c=cid-a dismisses it immediately
+  actionCard.dispatch("mouseleave");
+  assert.equal(timers.size, 1, "leaving toast must resume auto-dismiss timer");
+  sandbox.location.hash = "#c=cid-a";
+  for (const fn of winListeners.get("hashchange") || []) fn();
+  assert.equal(actionCard.isConnected, false, "navigating to the alerted conversation must dismiss its toast");
+  assert.equal(timers.size, 0, "dismissing toast must clear its pending timer");
+});
+
+test("desktop_power_tools localizes quota reset_friendly labels (no Chinese leak) and manages browser notification lifecycle", () => {
+  const desktopSrc = readBundledAsset(path.join(__dirname, "..", "internal", "proxy", "desktop_power_tools.js"));
+
+  function runDesktopToolsHarness(lang) {
+    const docListeners = new Map();
+    const winListeners = new Map();
+    const createdNotifs = [];
+    const timers = new Map();
+    let nextTimerId = 1;
+    let nowMs = 1_700_000_000_000;
+
+    function makeEl(tag = "div") {
+      const listeners = new Map();
+      const attrs = new Map();
+      const el = {
+        tagName: tag.toUpperCase(),
+        id: "",
+        className: "",
+        innerHTML: "",
+        textContent: "",
+        style: {},
+        isConnected: false,
+        children: [],
+        parentNode: null,
+        setAttribute(k, v) { attrs.set(k, String(v)); },
+        getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        },
+        removeEventListener() {},
+        dispatch(type, ev = {}) {
+          for (const fn of listeners.get(type) || []) fn(ev);
+        },
+        appendChild(child) {
+          child.parentNode = this;
+          child.isConnected = true;
+          this.children.push(child);
+          return child;
+        },
+        prepend(child) {
+          child.parentNode = this;
+          child.isConnected = true;
+          this.children.unshift(child);
+          return child;
+        },
+        remove() {
+          if (this.parentNode) {
+            const idx = this.parentNode.children.indexOf(this);
+            if (idx >= 0) this.parentNode.children.splice(idx, 1);
+            this.parentNode = null;
+          }
+          this.isConnected = false;
+        },
+        querySelector(sel) {
+          if (sel === "[data-notif-clear-all]" || sel === "[data-notif-count]") {
+            return makeEl("span");
+          }
+          return this.querySelectorAll(sel)[0] || null;
+        },
+        querySelectorAll(sel) {
+          if (sel.includes("data-notif-cid")) {
+            const m = sel.match(/\[data-notif-cid="(.+)"\]/);
+            return m ? this.children.filter((c) => c.getAttribute("data-notif-cid") === m[1]) : [];
+          }
+          if (sel.includes(".mgy-notif-toast")) {
+            return this.children.filter((c) => String(c.className || "").includes("mgy-notif-toast"));
+          }
+          if (sel === ".mgy-notif-clear-bar") {
+            return this.children.filter((c) => c.className === "mgy-notif-clear-bar");
+          }
+          return [];
+        },
+      };
+      return el;
+    }
+
+    const head = makeEl("head");
+    const body = makeEl("body");
+    body.isConnected = true;
+    const doc = {
+      readyState: "complete",
+      hidden: true,
+      visibilityState: "hidden",
+      title: "Antigravity",
+      head,
+      body,
+      documentElement: makeEl("html"),
+      hasFocus: () => false,
+      getElementById(id) {
+        return [...head.children, ...body.children].find((el) => el.id === id) || null;
+      },
+      createElement: (tag) => makeEl(tag),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener(type, fn) {
+        if (!docListeners.has(type)) docListeners.set(type, []);
+        docListeners.get(type).push(fn);
+      },
+      removeEventListener() {},
+    };
+
+    const exposed = {};
+    const instrumentedSrc = desktopSrc.replace(
+      "  window.__mgyOpenCockpitModal = openCockpitModal;",
+      "  window.__mgyTestHooks = { formatResetFriendlyLabel, fmtCountdown, renderAccountBucketRow, dispatchConversationNotification };\n  window.__mgyOpenCockpitModal = openCockpitModal;"
+    );
+
+    class FakeElement {
+      setAttribute() {}
+      getAttribute() { return null; }
+      hasAttribute() { return false; }
+    }
+    class FakeIframe extends FakeElement {}
+    Object.defineProperty(FakeIframe.prototype, "srcdoc", {
+      configurable: true,
+      enumerable: true,
+      get() { return ""; },
+      set() {},
+    });
+
+    const sandbox = {
+      console,
+      Date: class FakeDate extends Date {
+        static now() { return nowMs; }
+        static parse(s) { return Date.parse(s); }
+      },
+      Math,
+      Map,
+      Set,
+      Number,
+      String,
+      Boolean,
+      Array,
+      Object,
+      RegExp,
+      JSON,
+      Promise,
+      URL,
+      URLSearchParams,
+      Error,
+      Element: FakeElement,
+      HTMLIFrameElement: FakeIframe,
+      CSS: { escape: (s) => s },
+      encodeURIComponent,
+      decodeURIComponent,
+      __MGY_DESKTOP_LANG__: lang,
+      __mgyServerNow: () => nowMs,
+      localStorage: createFakeStorage(),
+      sessionStorage: createFakeStorage(),
+      document: doc,
+      location: { pathname: "/c/aaaa1111-1111-1111-1111-111111111111", protocol: "https:", host: "localhost", origin: "https://localhost" },
+      history: { pushState() {}, replaceState() {} },
+      navigator: { clipboard: { writeText: async () => {} } },
+      MutationObserver: class { observe() {} disconnect() {} },
+      requestAnimationFrame: () => 1,
+      fetch: async () => ({ ok: false, status: 503, json: async () => ({}) }),
+      WebSocket: class { static OPEN = 1; static CONNECTING = 0; static CLOSED = 3; close() {} },
+      setInterval: () => 1,
+      clearInterval() {},
+      setTimeout(fn, delay) {
+        const id = nextTimerId++;
+        timers.set(id, { fn, delay });
+        return id;
+      },
+      clearTimeout(id) { timers.delete(id); },
+      isSecureContext: true,
+      Notification: class {
+        static permission = "granted";
+        constructor(title, opts) {
+          this.title = title;
+          this.opts = opts;
+          this.closed = false;
+          createdNotifs.push(this);
+        }
+        close() {
+          this.closed = true;
+          if (typeof this.onclose === "function") this.onclose();
+        }
+      },
+      window: {},
+      addEventListener(type, fn) {
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push(fn);
+      },
+      removeEventListener() {},
+      dispatchEvent() {},
+      focus() {},
+      __mgyTestOut: exposed,
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(instrumentedSrc, sandbox, { filename: "internal/proxy/desktop_power_tools.js" });
+    return { hooks: sandbox.__mgyTestHooks, doc, docListeners, winListeners, createdNotifs, timers, nowMs };
+  }
+
+  // 1. Quota reset_friendly localization in English & Russian must NEVER leak Chinese characters
+  for (const [lang, wantReady, wantUnknown, wantSubMin] of [
+    ["en", "Ready", "Unknown", "<1m"],
+    ["ru", "Готово", "Неизвестно", "<1м"],
+  ]) {
+    const h = runDesktopToolsHarness(lang);
+    const fullRow = h.hooks.renderAccountBucketRow("5h", { remaining_percent: 100, reset_friendly: "已就绪", reset_time: "" });
+    const defaultRow = h.hooks.renderAccountBucketRow("5h", { remaining_percent: 100, reset_friendly: "就绪", reset_time: "" });
+    const unknownRow = h.hooks.renderAccountBucketRow("Weekly", { remaining_percent: 42, reset_friendly: "未知", reset_time: "" });
+    const subMinIso = new Date(h.nowMs + 25_000).toISOString();
+    const subMinRow = h.hooks.renderAccountBucketRow("5h", { remaining_percent: 10, reset_friendly: "<1m", reset_time: subMinIso });
+    for (const [name, html] of [["full", fullRow], ["default", defaultRow], ["unknown", unknownRow], ["subMin", subMinRow]]) {
+      assert.equal(/[\u4e00-\u9fff]/.test(html), false, `${lang} ${name} bucket row leaked CJK: ${html}`);
+    }
+    assert.ok(fullRow.includes(wantReady), `${lang} full row should include ${wantReady}`);
+    assert.ok(defaultRow.includes(wantReady), `${lang} default row should include ${wantReady}`);
+    assert.ok(unknownRow.includes(wantUnknown), `${lang} unknown row should include ${wantUnknown}`);
+    assert.equal(h.hooks.fmtCountdown(subMinIso), wantSubMin, `${lang} fmtCountdown(<60s) should return ${wantSubMin}`);
+    assert.equal(h.hooks.formatResetFriendlyLabel("<1m"), wantSubMin, `${lang} formatResetFriendlyLabel('<1m') should return ${wantSubMin}`);
+    assert.ok(subMinRow.includes(wantSubMin.replace("<", "&lt;")), `${lang} sub-minute row should include escaped ${wantSubMin}`);
+  }
+
+  // 2. Desktop Web browser notification lifecycle: requireInteraction only on "action", OS closes on focus, toasts auto-dismiss once visible
+  const d = runDesktopToolsHarness("en");
+  // Background done alert on another conversation + action alert on active conversation
+  d.hooks.dispatchConversationNotification("done", { conversationTitle: "Build", summary: "OK" }, "bbbb2222-2222-2222-2222-222222222222", false);
+  d.hooks.dispatchConversationNotification("action", { conversationTitle: "Active", summary: "Approve?" }, "aaaa1111-1111-1111-1111-111111111111", false);
+  assert.equal(d.createdNotifs.length, 2);
+  assert.equal(d.createdNotifs[0].opts.requireInteraction, false, "done OS notification must not set requireInteraction:true");
+  assert.equal(d.createdNotifs[1].opts.requireInteraction, true, "action OS notification keeps requireInteraction:true until tab return");
+
+  const stack = d.doc.getElementById("mgy-toast-stack");
+  assert.equal(stack.querySelectorAll(".mgy-notif-toast").length, 2);
+
+  // User switches back to the browser tab (viewing /c/aaaa1111-1111-1111-1111-111111111111)
+  d.doc.hidden = false;
+  d.doc.visibilityState = "visible";
+  d.doc.hasFocus = () => true;
+  for (const fn of d.docListeners.get("visibilitychange") || []) fn();
+
+  assert.equal(d.createdNotifs[0].closed, true, "done OS notification must close when returning to tab");
+  assert.equal(d.createdNotifs[1].closed, true, "action OS notification must close when returning to tab");
+  // Active conversation toast cleared immediately; other conversation toast now has an active auto-dismiss timer
+  const remaining = stack.querySelectorAll(".mgy-notif-toast");
+  assert.equal(remaining.length, 1, "active conversation toast must clear immediately upon returning to tab");
+  assert.equal(remaining[0].getAttribute("data-notif-cid"), "bbbb2222-2222-2222-2222-222222222222");
+  assert.ok(d.timers.size >= 1, "remaining toast must arm auto-dismiss timer once tab is visible");
+
+  // Firing the armed auto-dismiss timer removes the remaining toast cleanly without clicking ×
+  for (const [id, entry] of Array.from(d.timers.entries())) {
+    d.timers.delete(id);
+    entry.fn();
+  }
+  assert.equal(stack.querySelectorAll(".mgy-notif-toast").length, 0, "remaining toast must auto-dismiss after its visible TTL");
+
+  // Foreground alert for another conversation must NOT pop a sticky OS notification (in-app toast only)
+  const beforeCount = d.createdNotifs.length;
+  d.hooks.dispatchConversationNotification("done", { conversationTitle: "Other", summary: "Done" }, "cccc3333-3333-3333-3333-333333333333", false);
+  assert.equal(d.createdNotifs.length, beforeCount, "foreground tab should show in-app toast without redundant OS notification");
+});

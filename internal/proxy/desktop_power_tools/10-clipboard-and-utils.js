@@ -418,12 +418,62 @@
     return window.__mgyServerNow ? window.__mgyServerNow() : Date.now();
   }
 
+  function fmtSubMinuteCountdown() {
+    if (IS_EN || IS_DE || IS_PL) return "<1m";
+    if (IS_RU) return "<1м";
+    if (IS_FR || IS_IT || IS_ES || IS_PT_BR || IS_MS) return "<1min";
+    if (IS_ID) return "<1mnt";
+    if (IS_TH) return "<1น.";
+    if (IS_AR) return "<1د";
+    if (IS_UK) return "<1хв";
+    if (IS_HE) return "<1ד׳";
+    if (IS_VI) return "<1p";
+    if (IS_KO) return "<1분";
+    if (IS_TR) return "<1dk";
+    return "<1分";
+  }
+
+  function formatResetFriendlyLabel(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    const low = s.toLowerCase();
+    if (s === "已就绪" || s === "就绪" || s === "已就緒" || s === "就緒" || low === "ready") {
+      return pick20(
+        "已就绪", "已就緒", "Ready", "準備完了", "Hazır", "Sẵn sàng", "준비됨", "Pronto",
+        "Готово", "Listo", "Bereit", "Prêt", "Siap", "พร้อมใช้งาน", "Pronto", "Gotowe",
+        "جاهز", "Готово", "מוכן", "Sedia"
+      );
+    }
+    if (s === "未知" || low === "unknown") {
+      return pick20(
+        "未知", "未知", "Unknown", "不明", "Bilinmiyor", "Không rõ", "알 수 없음", "Desconhecido",
+        "Неизвестно", "Desconocido", "Unbekannt", "Inconnu", "Tidak diketahui", "ไม่ทราบ",
+        "Sconosciuto", "Nieznane", "غير معروف", "Невідомо", "לא ידוע", "Tidak diketahui"
+      );
+    }
+    if (s === "配额充足" || s === "配額充足") {
+      return pick20(
+        "配额充足", "配額充足", "Sufficient", "残枠十分", "Yeterli", "Đủ hạn mức", "충분", "Suficiente",
+        "Достаточно", "Suficiente", "Ausreichend", "Suffisant", "Cukup", "เพียงพอ", "Sufficiente",
+        "Wystarczający", "كافية", "Достатньо", "מספקת", "Mencukupi"
+      );
+    }
+    if (low === "<1m") {
+      return fmtSubMinuteCountdown();
+    }
+    if (!IS_ZH && !IS_ZH_HANT && !IS_JA && /[\u4e00-\u9fff]/.test(s)) {
+      return "";
+    }
+    return s;
+  }
+
   function fmtCountdown(iso) {
     if (!iso) return "";
     const ts = Date.parse(iso);
     if (!Number.isFinite(ts)) return "";
     const diff = Math.max(0, Math.floor((ts - serverNow()) / 1000));
-    if (diff < 60) return "";
+    if (diff <= 0) return "";
+    if (diff < 60) return fmtSubMinuteCountdown();
     const d = Math.floor(diff / 86400);
     const h = Math.floor((diff % 86400) / 3600);
     const m = Math.floor((diff % 3600) / 60);
