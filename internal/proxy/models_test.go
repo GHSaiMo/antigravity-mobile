@@ -25,25 +25,28 @@ func resetLiveModels(t *testing.T) {
 	t.Helper()
 	liveModels.waitIdle(2 * time.Second)
 	liveModels.mu.Lock()
-	savedOptions, savedByID, savedByEnum := liveModels.options, liveModels.byID, liveModels.byEnum
+	savedOptions, savedRawOptions, savedByID, savedByEnum := liveModels.options, liveModels.rawOptions, liveModels.byID, liveModels.byEnum
 	savedOfficialDef := liveModels.officialDef
 	savedInternalByID, savedUnavailableIDs := liveModels.internalByID, liveModels.unavailableIDs
 	savedOrchSpecs, savedOrchByEnum := liveModels.orchSpecs, liveModels.orchByPlannerEnum
+	savedOrchRoles, savedOrchExecOpts, savedLastPrefExec := liveModels.orchRoles, liveModels.orchExecutorOptions, liveModels.lastPreferredExec
 	savedFetched, savedAttempt := liveModels.fetchedAt, liveModels.lastAttempt
-	liveModels.options, liveModels.byID, liveModels.byEnum = nil, nil, nil
+	liveModels.options, liveModels.rawOptions, liveModels.byID, liveModels.byEnum = nil, nil, nil, nil
 	liveModels.officialDef = ""
 	liveModels.internalByID, liveModels.unavailableIDs = nil, nil
 	liveModels.orchSpecs, liveModels.orchByPlannerEnum = nil, nil
+	liveModels.orchRoles, liveModels.orchExecutorOptions, liveModels.lastPreferredExec = nil, nil, ""
 	liveModels.fetchedAt, liveModels.lastAttempt = zeroTime(), zeroTime()
 	liveModels.generation++
 	liveModels.mu.Unlock()
 	t.Cleanup(func() {
 		liveModels.waitIdle(2 * time.Second)
 		liveModels.mu.Lock()
-		liveModels.options, liveModels.byID, liveModels.byEnum = savedOptions, savedByID, savedByEnum
+		liveModels.options, liveModels.rawOptions, liveModels.byID, liveModels.byEnum = savedOptions, savedRawOptions, savedByID, savedByEnum
 		liveModels.officialDef = savedOfficialDef
 		liveModels.internalByID, liveModels.unavailableIDs = savedInternalByID, savedUnavailableIDs
 		liveModels.orchSpecs, liveModels.orchByPlannerEnum = savedOrchSpecs, savedOrchByEnum
+		liveModels.orchRoles, liveModels.orchExecutorOptions, liveModels.lastPreferredExec = savedOrchRoles, savedOrchExecOpts, savedLastPrefExec
 		liveModels.fetchedAt, liveModels.lastAttempt = savedFetched, savedAttempt
 		liveModels.generation++
 		liveModels.mu.Unlock()
@@ -2056,4 +2059,311 @@ func TestExtendedEffortTiers_MaxUltraMinimalNone(t *testing.T) {
 	if isHighEffortOption(ModelOption{ID: "gpt-6.3-astra-max", Name: "GPT-6.3-Astra (Max)"}) {
 		t.Errorf("isHighEffortOption(Max) must be false")
 	}
+}
+
+func TestOrchestrator_PrefersUserStatusRolesAndSkipsRetiredByIDExecutors(t *testing.T) {
+	const availableModelsJSON = `{
+		"response": {
+			"defaultAgentModelId": "gemini-4-neon-high",
+			"models": {
+				"gemini-4-neon-high": {"displayName":"Gemini 4 Neon (High)","model":"MODEL_PLACEHOLDER_M532","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true,"supportsImages":true,"supportsThinking":true,"tagTitle":"New","maxTokens":1048576},
+				"gemini-4-neon-xhigh": {"displayName":"Gemini 4 Neon (XHigh)","model":"MODEL_PLACEHOLDER_M535","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true,"supportsImages":true,"supportsThinking":true,"tagTitle":"New","maxTokens":1048576},
+				"gemini-helium-high": {"displayName":"Gemini Helium (High)","model":"MODEL_PLACEHOLDER_M690","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true,"supportsImages":true,"supportsThinking":true,"tagTitle":"New","maxTokens":1048576},
+				"gemini-helium-xhigh": {"displayName":"Gemini Helium (XHigh)","model":"MODEL_PLACEHOLDER_M691","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true,"supportsImages":true,"supportsThinking":true,"tagTitle":"New","maxTokens":1048576},
+				"gemini-4-hydrogen-high": {"displayName":"Gemini 4 Hydrogen (High)","model":"MODEL_PLACEHOLDER_M525","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":false,"supportsImages":true,"supportsThinking":true,"maxTokens":1048576},
+				"gemini-4-hydrogen-xhigh": {"displayName":"Gemini 4 Hydrogen (XHigh)","model":"MODEL_PLACEHOLDER_M528","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":false,"disabled":true,"tagTitle":"Unavailable","supportsImages":true,"supportsThinking":true,"maxTokens":1048576},
+				"claude-sonnet-5-5-high": {"displayName":"Claude Sonnet 5.5 (High)","model":"MODEL_PLACEHOLDER_M405","modelProvider":"MODEL_PROVIDER_ANTHROPIC","recommended":true,"supportsImages":true,"supportsThinking":true,"maxTokens":250000},
+				"gemini-pro-orchestrator-neon": {"displayName":"Orchestrator (Neon)","model":"MODEL_PLACEHOLDER_M537","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true,"supportsImages":true,"supportsThinking":true,"tagTitle":"New"}
+			},
+			"agentModelSorts": [{
+				"displayName": "Recommended",
+				"groups": [{"modelIds": [
+					"gemini-4-neon-high","gemini-4-neon-xhigh",
+					"gemini-helium-high","gemini-helium-xhigh",
+					"gemini-pro-orchestrator-neon",
+					"claude-sonnet-5-5-high"
+				]}]
+			}]
+		}
+	}`
+	const staleMendelJSON = `{
+		"experimentConfig": {
+			"experiments": [
+				{"keyString": "enable-orchestrator-model-selection"},
+				{"keyString": "orchestrator-model-roles", "string": "{\"orchestrators\":[\"gemini-4-neon\"],\"executors\":[\"gemini-4-hydrogen\",\"gemini-4-neon\",\"claude-sonnet-5-5\"]}"}
+			]
+		}
+	}`
+
+	t.Run("userStatus_roles_override_stale_mendel_and_stale_config_pref", func(t *testing.T) {
+		resetLiveModels(t)
+		home := testutil.TempHome(t)
+		cfgDir := filepath.Join(home, ".gemini", "config")
+		if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// Persist retired Hydrogen enum in desktop config.json (pre-Helium swap leftover).
+		if err := os.WriteFile(filepath.Join(cfgDir, "config.json"),
+			[]byte(`{"userSettings":{"orchestratorExecutorModel":"MODEL_PLACEHOLDER_M525"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/GetAvailableModels"):
+				_, _ = w.Write([]byte(availableModelsJSON))
+			case strings.HasSuffix(r.URL.Path, "/GetMendelFlags"):
+				_, _ = w.Write([]byte(staleMendelJSON))
+			case strings.HasSuffix(r.URL.Path, "/GetUserStatus"):
+				_, _ = w.Write([]byte(`{
+					"userStatus": {
+						"email": "ultra@example.com",
+						"cascadeModelConfigData": {
+							"orchestratorModelRoles": {
+								"orchestrators": ["gemini-4-neon"],
+								"executors": ["gemini-helium", "gemini-4-neon", "claude-sonnet-5-5"]
+							}
+						}
+					}
+				}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		w := httptest.NewRecorder()
+		p.HandleModels(w, httptest.NewRequest(http.MethodGet, "/gateway/models?refresh=1", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+		}
+		var res ModelsResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if res.OrchestratorExecutorModel != "" {
+			t.Fatalf("stale retired config executor must collapse to Auto (\"\"), got %q", res.OrchestratorExecutorModel)
+		}
+		for _, opt := range res.OrchestratorExecutorOptions {
+			if strings.Contains(opt.ID, "hydrogen") || opt.Enum == "MODEL_PLACEHOLDER_M525" || opt.Enum == "MODEL_PLACEHOLDER_M528" {
+				t.Fatalf("retired Hydrogen leaked into OrchestratorExecutorOptions: %+v", res.OrchestratorExecutorOptions)
+			}
+		}
+		spec, ok := liveModels.orchestratorSpecForID("gemini-pro-orchestrator-neon-high")
+		if !ok {
+			t.Fatalf("missing orchSpec for gemini-pro-orchestrator-neon-high")
+		}
+		if spec.ExecutionModelID != "gemini-helium-high" || spec.ExecutionEnum != "MODEL_PLACEHOLDER_M690" {
+			t.Fatalf("neon-high executor = (%q, %q), want (gemini-helium-high, MODEL_PLACEHOLDER_M690)", spec.ExecutionModelID, spec.ExecutionEnum)
+		}
+
+		// Cached cascadeConfig still carrying retired M525 must be re-sanitized to live Helium (M690).
+		staleCfg := map[string]interface{}{
+			"plannerConfig": map[string]interface{}{
+				"planModel":         "MODEL_PLACEHOLDER_M532",
+				"modelName":         "gemini-pro-orchestrator-neon-high",
+				"planExecuteConfig": map[string]interface{}{"executionModel": "MODEL_PLACEHOLDER_M525"},
+			},
+		}
+		patched, recModel, changed := sanitizeCascadeConfigModelForSend(staleCfg, "cas-stale-m525", "test")
+		if !changed {
+			t.Fatalf("expected stale M525 executionModel to be re-sanitized")
+		}
+		if recModel != "gemini-pro-orchestrator-neon-high" {
+			t.Fatalf("recordedModel = %q, want gemini-pro-orchestrator-neon-high", recModel)
+		}
+		gotExec := patched.(map[string]interface{})["plannerConfig"].(map[string]interface{})["planExecuteConfig"].(map[string]interface{})["executionModel"]
+		if gotExec != "MODEL_PLACEHOLDER_M690" {
+			t.Fatalf("sanitized executionModel = %v, want MODEL_PLACEHOLDER_M690", gotExec)
+		}
+	})
+
+	t.Run("stale_mendel_without_userStatus_roles_never_falls_back_to_retired_byID", func(t *testing.T) {
+		resetLiveModels(t)
+		home := testutil.TempHome(t)
+		cfgDir := filepath.Join(home, ".gemini", "config")
+		if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cfgDir, "config.json"),
+			[]byte(`{"userSettings":{"orchestratorExecutorModel":"MODEL_PLACEHOLDER_M525"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		var mu sync.Mutex
+		var sentPayload map[string]interface{}
+		var annPayload map[string]interface{}
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/GetAvailableModels"):
+				_, _ = w.Write([]byte(availableModelsJSON))
+			case strings.HasSuffix(r.URL.Path, "/GetMendelFlags"):
+				_, _ = w.Write([]byte(staleMendelJSON))
+			case strings.HasSuffix(r.URL.Path, "/StartCascade"):
+				_, _ = w.Write([]byte(`{"cascadeId":"cas-orch-neon-live"}`))
+			case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+				var body map[string]interface{}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				mu.Lock()
+				annPayload = body
+				mu.Unlock()
+				_, _ = w.Write([]byte(`{}`))
+			case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+				var body map[string]interface{}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				mu.Lock()
+				sentPayload = body
+				mu.Unlock()
+				_, _ = w.Write([]byte(`{}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		w := httptest.NewRecorder()
+		p.HandleModels(w, httptest.NewRequest(http.MethodGet, "/gateway/models?refresh=1", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+		}
+		var res ModelsResponse
+		_ = json.Unmarshal(w.Body.Bytes(), &res)
+		for _, opt := range res.OrchestratorExecutorOptions {
+			if strings.Contains(opt.ID, "hydrogen") {
+				t.Fatalf("non-curated Hydrogen must never appear in OrchestratorExecutorOptions: %+v", res.OrchestratorExecutorOptions)
+			}
+		}
+		// Neon High (M532) skips retired Hydrogen (M525) and same-enum Neon High (M532) -> Claude Sonnet 5.5 High (M405).
+		specHigh, ok := liveModels.orchestratorSpecForID("gemini-pro-orchestrator-neon-high")
+		if !ok || specHigh.ExecutionEnum != "MODEL_PLACEHOLDER_M405" {
+			t.Fatalf("neon-high spec = %+v (ok=%v), want ExecutionEnum=MODEL_PLACEHOLDER_M405", specHigh, ok)
+		}
+		// Neon XHigh (M535) skips retired Hydrogen (M525) -> Neon High (M532).
+		specXHigh, ok := liveModels.orchestratorSpecForID("gemini-pro-orchestrator-neon-xhigh")
+		if !ok || specXHigh.ExecutionEnum != "MODEL_PLACEHOLDER_M532" {
+			t.Fatalf("neon-xhigh spec = %+v (ok=%v), want ExecutionEnum=MODEL_PLACEHOLDER_M532", specXHigh, ok)
+		}
+
+		// End-to-end CreateCascade ("在吗") with Orch Neon High must send M405, NEVER retired M525.
+		createRec := httptest.NewRecorder()
+		createReq := httptest.NewRequest(http.MethodPost, "/gateway/cascade/new",
+			strings.NewReader(`{"prompt":"在吗","model":"gemini-pro-orchestrator-neon-high"}`))
+		p.HandleCreateCascade(createRec, createReq)
+		if createRec.Code != http.StatusOK {
+			t.Fatalf("HandleCreateCascade status=%d body=%s", createRec.Code, createRec.Body.String())
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if annPayload == nil || annPayload["annotations"].(map[string]interface{})["planExecute"] != true {
+			t.Fatalf("expected annotations.planExecute=true, got %+v", annPayload)
+		}
+		gotExec := sentPayload["cascadeConfig"].(map[string]interface{})["plannerConfig"].(map[string]interface{})["planExecuteConfig"].(map[string]interface{})["executionModel"]
+		if gotExec != "MODEL_PLACEHOLDER_M405" {
+			t.Fatalf("CreateCascade sent executionModel = %v, want MODEL_PLACEHOLDER_M405 (never retired M525)", gotExec)
+		}
+	})
+
+	t.Run("all_configured_executors_retired_keeps_server_managed_anchor_without_orphaned_planExecute", func(t *testing.T) {
+		resetLiveModels(t)
+		testutil.TempHome(t)
+
+		var mu sync.Mutex
+		var annPayload map[string]interface{}
+		var sentPayload map[string]interface{}
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/GetAvailableModels"):
+				_, _ = w.Write([]byte(availableModelsJSON))
+			case strings.HasSuffix(r.URL.Path, "/GetMendelFlags"):
+				// Only retired hydrogen is listed as executor.
+				_, _ = w.Write([]byte(`{
+					"experimentConfig": {
+						"experiments": [
+							{"keyString": "enable-orchestrator-model-selection"},
+							{"keyString": "orchestrator-model-roles", "string": "{\"orchestrators\":[\"gemini-4-neon\"],\"executors\":[\"gemini-4-hydrogen\"]}"}
+						]
+					}
+				}`))
+			case strings.HasSuffix(r.URL.Path, "/StartCascade"):
+				_, _ = w.Write([]byte(`{"cascadeId":"cas-orch-bare-fallback"}`))
+			case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+				var body map[string]interface{}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				mu.Lock()
+				annPayload = body
+				mu.Unlock()
+				_, _ = w.Write([]byte(`{}`))
+			case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+				var body map[string]interface{}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				mu.Lock()
+				sentPayload = body
+				mu.Unlock()
+				_, _ = w.Write([]byte(`{}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		if err := p.syncLiveModels(context.Background(), true, 0); err != nil {
+			t.Fatalf("syncLiveModels: %v", err)
+		}
+		if p.allowSyntheticOrchestrator() {
+			t.Fatalf("expected allowSyntheticOrchestrator=false when zero live executors match")
+		}
+
+		createRec := httptest.NewRecorder()
+		p.HandleCreateCascade(createRec, httptest.NewRequest(http.MethodPost, "/gateway/cascade/new",
+			strings.NewReader(`{"prompt":"在吗","model":"gemini-pro-orchestrator-neon-high"}`)))
+		if createRec.Code != http.StatusOK {
+			t.Fatalf("HandleCreateCascade status=%d body=%s", createRec.Code, createRec.Body.String())
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if anns, _ := annPayload["annotations"].(map[string]interface{}); anns != nil {
+			if _, hasPE := anns["planExecute"]; hasPE {
+				t.Fatalf("server-managed bare anchor fallback must omit annotations.planExecute, got %+v", anns)
+			}
+		}
+		pCfg := sentPayload["cascadeConfig"].(map[string]interface{})["plannerConfig"].(map[string]interface{})
+		if pCfg["planModel"] != "MODEL_PLACEHOLDER_M537" {
+			t.Fatalf("expected fallback to server-managed anchor M537, got %+v", pCfg)
+		}
+		if _, hasPEC := pCfg["planExecuteConfig"]; hasPEC {
+			t.Fatalf("must not inject planExecuteConfig when falling back to bare anchor, got %+v", pCfg)
+		}
+	})
+
+	t.Run("static_spec_cold_start_and_helium_and_coordinator_helpers", func(t *testing.T) {
+		resetLiveModels(t)
+		// Cold start (liveModels empty): must pick still-active claude-sonnet-5-5-high (M405), not retired M525.
+		coldSpec, ok := resolveStaticOrchestratorSpec("gemini-pro-orchestrator-neon-high")
+		if !ok || coldSpec.PlannerEnum != "MODEL_PLACEHOLDER_M532" || coldSpec.ExecutionEnum != "MODEL_PLACEHOLDER_M405" {
+			t.Fatalf("cold-start resolveStaticOrchestratorSpec(neon-high) = %+v (ok=%v), want planner=M532 exec=M405", coldSpec, ok)
+		}
+		// Once liveModels is populated with Gemini Helium (and Hydrogen retired in byID only),
+		// resolveStaticOrchestratorSpec must prefer live Helium over retired Hydrogen.
+		g := "MODEL_PROVIDER_GOOGLE"
+		raw := map[string]upstreamModel{
+			"gemini-4-neon-high":     {DisplayName: "Gemini 4 Neon (High)", Model: "MODEL_PLACEHOLDER_M532", ModelProvider: g, Recommended: true},
+			"gemini-helium-high":     {DisplayName: "Gemini Helium (High)", Model: "MODEL_PLACEHOLDER_M690", ModelProvider: g, Recommended: true},
+			"gemini-4-hydrogen-high": {DisplayName: "Gemini 4 Hydrogen (High)", Model: "MODEL_PLACEHOLDER_M525", ModelProvider: g, Recommended: false},
+		}
+		opts, byID, byEnum := buildModelTables(raw, []string{"gemini-4-neon-high", "gemini-helium-high"})
+		liveModels.set(opts, byID, byEnum, "gemini-4-neon-high")
+		liveSpec, ok := resolveStaticOrchestratorSpec("gemini-pro-orchestrator-neon-high")
+		if !ok || liveSpec.ExecutionModelID != "gemini-helium-high" || liveSpec.ExecutionEnum != "MODEL_PLACEHOLDER_M690" {
+			t.Fatalf("live resolveStaticOrchestratorSpec(neon-high) = %+v (ok=%v), want gemini-helium-high/M690", liveSpec, ok)
+		}
+		if providerOf("MODEL_PROVIDER_GOOGLE", "gemini-pro-coordinator", "Coordinator") != "orchestrator" {
+			t.Fatalf("expected gemini-pro-coordinator to classify as orchestrator")
+		}
+		if base, eff := splitModelBaseAndEffort("gemini-helium-high-effort"); base != "gemini-helium" || eff != "high" {
+			t.Fatalf("splitModelBaseAndEffort(gemini-helium-high-effort) = (%q, %q), want (gemini-helium, high)", base, eff)
+		}
+		if hint, prov := orchestratorFamilyToRegularHint("helium", "xhigh"); hint != "gemini-helium-xhigh" || prov != "gemini" {
+			t.Fatalf("orchestratorFamilyToRegularHint(helium, xhigh) = (%q, %q)", hint, prov)
+		}
+	})
 }
