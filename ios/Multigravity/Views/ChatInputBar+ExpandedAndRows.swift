@@ -73,9 +73,37 @@ struct ChatComposerActionButton: View {
     let hasSendableDraft: Bool
     let isSendDisabled: Bool
     let onSend: () -> Void
+    var onAlternateSend: (() -> Void)? = nil
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
+
+    private var isBtwDraft: Bool {
+        let slashes = viewModel.selectedSlashCommands
+        if slashes.count == 1 && slashes[0].name.lowercased() == "btw" {
+            return true
+        }
+        if slashes.isEmpty {
+            let trimmed = viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if SlashCommandFilter.parseTypedBtw(trimmed) != nil {
+                return true
+            }
+        }
+        return false
+    }
+
+    private var canAlternateSend: Bool {
+        !isSendDisabled
+            && onAlternateSend != nil
+            && !viewModel.cascadeId.isEmpty
+            && !viewModel.isDraftConversation
+            && (viewModel.isActivelyRunning || !viewModel.queuedMessages.isEmpty)
+            && !isBtwDraft
+    }
+
+    private var alternateTargetsImmediate: Bool {
+        !viewModel.isImmediateDeliveryStrategy
+    }
 
     var body: some View {
         let diameter: CGFloat = compact ? 36 : 44
@@ -124,24 +152,15 @@ struct ChatComposerActionButton: View {
             .accessibilityLabel("挂断实时语音通话")
             .transition(.scale.combined(with: .opacity))
         } else if hasSendableDraft {
-            Button(action: onSend) {
-                ZStack {
-                    Circle()
-                        .fill(isSendDisabled ? Color(uiColor: .tertiarySystemFill) : Color.indigo)
-                        .frame(width: diameter, height: diameter)
-                        .overlay(
-                            Circle()
-                                .stroke(Color.secondary.opacity(isSendDisabled ? 0.22 : 0), lineWidth: 0.8)
-                        )
-
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: arrowSize, weight: .semibold))
-                        .foregroundColor(isSendDisabled ? Color(uiColor: .tertiaryLabel) : .white)
-                }
-            }
-            .disabled(isSendDisabled)
-            .buttonStyle(.plain)
-            .keyboardShortcut(.return, modifiers: .command)
+            SendHoldActionButton(
+                diameter: diameter,
+                arrowSize: arrowSize,
+                isDisabled: isSendDisabled,
+                canAlternateSend: canAlternateSend,
+                alternateTargetsImmediate: alternateTargetsImmediate,
+                onSend: onSend,
+                onAlternateSend: onAlternateSend
+            )
             .transition(.scale.combined(with: .opacity))
         } else if viewModel.isSending || (viewModel.isActivelyRunning && viewModel.isPostSendStopGuarded) {
             // 发送后的短暂防误触保护态（0.65s）：吞掉手指连点/二次回弹点击，防止把刚发出的消息误点成停止
@@ -206,6 +225,187 @@ struct ChatComposerActionButton: View {
             }
             .buttonStyle(.plain)
             .transition(.scale.combined(with: .opacity))
+        }
+    }
+}
+
+struct SendHoldActionButton: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let diameter: CGFloat
+    let arrowSize: CGFloat
+    let isDisabled: Bool
+    let canAlternateSend: Bool
+    let alternateTargetsImmediate: Bool
+    let onSend: () -> Void
+    let onAlternateSend: (() -> Void)?
+
+    @State private var isPressing = false
+    @State private var isCharging = false
+    @State private var chargeProgress: CGFloat = 0
+    @State private var didFireAlternate = false
+    @State private var didDragOut = false
+    @State private var chargeTask: Task<Void, Never>? = nil
+
+    private var amberFill: Color {
+        colorScheme == .dark
+            ? Color(red: 0.96, green: 0.62, blue: 0.08)
+            : Color(red: 0.88, green: 0.50, blue: 0.02)
+    }
+
+    private var activeFillColor: Color {
+        if isDisabled {
+            return Color(uiColor: .tertiarySystemFill)
+        }
+        if isCharging {
+            return alternateTargetsImmediate ? amberFill : Color.indigo
+        }
+        return Color.indigo
+    }
+
+    private var activeIconName: String {
+        if isCharging {
+            return alternateTargetsImmediate ? "bolt.fill" : "text.append"
+        }
+        return "arrow.up"
+    }
+
+    private var activeAccessibilityLabel: String {
+        if canAlternateSend {
+            return alternateTargetsImmediate
+                ? String(localized: "加入队列，长按立即发送")
+                : String(localized: "立即发送，长按加入队列")
+        }
+        return String(localized: "发送")
+    }
+
+    private func cancelHoldState() {
+        chargeTask?.cancel()
+        chargeTask = nil
+        isPressing = false
+        withAnimation(.easeOut(duration: 0.12)) {
+            isCharging = false
+            chargeProgress = 0
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            if isCharging {
+                Circle()
+                    .trim(from: 0, to: chargeProgress)
+                    .stroke(
+                        alternateTargetsImmediate ? amberFill : Color.indigo,
+                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .frame(width: diameter + 6, height: diameter + 6)
+                    .allowsHitTesting(false)
+            }
+
+            ZStack {
+                Circle()
+                    .fill(activeFillColor)
+                    .frame(width: diameter, height: diameter)
+                    .overlay(
+                        Circle()
+                            .stroke(Color.secondary.opacity(isDisabled ? 0.22 : 0), lineWidth: 0.8)
+                    )
+
+                Image(systemName: activeIconName)
+                    .font(.system(size: isCharging ? max(13, arrowSize - 1) : arrowSize, weight: .semibold))
+                    .foregroundColor(isDisabled ? Color(uiColor: .tertiaryLabel) : .white)
+            }
+            .scaleEffect(isCharging ? 0.92 : (isPressing ? 0.96 : 1.0))
+            .animation(.easeOut(duration: 0.12), value: isPressing)
+            .animation(.easeOut(duration: 0.14), value: isCharging)
+        }
+        .frame(width: diameter, height: diameter)
+        .contentShape(Circle())
+        .background {
+            // Preserve iPad / hardware keyboard shortcuts without adding visible chrome
+            Group {
+                Button(action: {
+                    guard !isDisabled else { return }
+                    onSend()
+                }) { EmptyView() }
+                .keyboardShortcut(.return, modifiers: .command)
+
+                if canAlternateSend, let onAlternateSend {
+                    Button(action: {
+                        guard !isDisabled else { return }
+                        onAlternateSend()
+                    }) { EmptyView() }
+                    .keyboardShortcut(.return, modifiers: .control)
+                }
+            }
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    guard !isDisabled else { return }
+                    let hitBox = CGRect(x: -18, y: -18, width: diameter + 36, height: diameter + 36)
+                    if !isPressing && !didFireAlternate && !didDragOut {
+                        isPressing = true
+                        didFireAlternate = false
+                        didDragOut = false
+                        guard canAlternateSend, let onAlternateSend else { return }
+                        chargeTask?.cancel()
+                        chargeTask = Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 110_000_000)
+                            guard !Task.isCancelled, isPressing, !didDragOut, !isDisabled, canAlternateSend else { return }
+                            withAnimation(.easeOut(duration: 0.12)) {
+                                isCharging = true
+                            }
+                            withAnimation(.linear(duration: 0.27)) {
+                                chargeProgress = 1.0
+                            }
+                            try? await Task.sleep(nanoseconds: 270_000_000)
+                            guard !Task.isCancelled, isPressing, !didDragOut, !isDisabled, canAlternateSend else { return }
+                            didFireAlternate = true
+                            isPressing = false
+                            isCharging = false
+                            chargeProgress = 0
+                            chargeTask = nil
+                            onAlternateSend()
+                        }
+                    } else if isPressing && !didFireAlternate && !hitBox.contains(value.location) {
+                        didDragOut = true
+                        cancelHoldState()
+                    }
+                }
+                .onEnded { value in
+                    let hitBox = CGRect(x: -18, y: -18, width: diameter + 36, height: diameter + 36)
+                    let shouldRegularTap = !isDisabled && !didFireAlternate && !didDragOut && hitBox.contains(value.location)
+                    cancelHoldState()
+                    didFireAlternate = false
+                    didDragOut = false
+                    if shouldRegularTap {
+                        onSend()
+                    }
+                }
+        )
+        .onChange(of: canAlternateSend) { _, allowed in
+            if !allowed {
+                cancelHoldState()
+            }
+        }
+        .onDisappear {
+            cancelHoldState()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(activeAccessibilityLabel)
+        .accessibilityAction {
+            guard !isDisabled else { return }
+            onSend()
+        }
+        .accessibilityAction(named: alternateTargetsImmediate ? String(localized: "立即发送") : String(localized: "加入队列")) {
+            guard canAlternateSend, let onAlternateSend else { return }
+            onAlternateSend()
         }
     }
 }
@@ -382,6 +582,7 @@ struct ChatComposerBottomTrailingCluster: View {
     let dictationManager: AudioDictationManager
     let isInputFocused: Bool
     let onSend: () -> Void
+    var onAlternateSend: (() -> Void)? = nil
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
@@ -428,6 +629,7 @@ struct ChatComposerBottomTrailingCluster: View {
                 hasSendableDraft: hasSendableDraft,
                 isSendDisabled: isSendDisabled,
                 onSend: onSend,
+                onAlternateSend: onAlternateSend,
                 onCancel: onCancel,
                 onStartVoiceCall: onStartVoiceCall,
                 onStartDictation: onStartDictation
@@ -525,6 +727,7 @@ struct ChatClassicInputTextAndSendRow: View {
     let onExpandComposer: () -> Void
     var onPasteImages: (([UIImage]) -> Void)? = nil
     let onSend: () -> Void
+    var onAlternateSend: (() -> Void)? = nil
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
@@ -803,6 +1006,13 @@ struct ChatClassicInputTextAndSendRow: View {
                     stayInTextEditor = false
                     suppressDraftTextBox = false
                     onSend()
+                },
+                onAlternateSend: onAlternateSend.map { alt in
+                    {
+                        stayInTextEditor = false
+                        suppressDraftTextBox = false
+                        alt()
+                    }
                 },
                 onCancel: onCancel,
                 onStartVoiceCall: onStartVoiceCall,
@@ -1227,6 +1437,7 @@ struct ChatExpandedComposerOverlayHost: View {
     let onRemoveImageAt: (Int) -> Void
     var onPasteImages: (([UIImage]) -> Void)? = nil
     let onSend: () -> Void
+    var onAlternateSend: (() -> Void)? = nil
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
@@ -1250,6 +1461,7 @@ struct ChatExpandedComposerOverlayHost: View {
                 onRemoveImageAt: onRemoveImageAt,
                 onPasteImages: onPasteImages,
                 onSend: onSend,
+                onAlternateSend: onAlternateSend,
                 onCancel: onCancel,
                 onStartVoiceCall: onStartVoiceCall,
                 onStartDictation: onStartDictation
@@ -1277,6 +1489,7 @@ struct ChatExpandedComposerOverlay: View {
     let onRemoveImageAt: (Int) -> Void
     var onPasteImages: (([UIImage]) -> Void)? = nil
     let onSend: () -> Void
+    var onAlternateSend: (() -> Void)? = nil
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
@@ -1529,6 +1742,7 @@ struct ChatExpandedComposerOverlay: View {
                         hasSendableDraft: hasSendableDraft,
                         isSendDisabled: isSendDisabled,
                         onSend: onSend,
+                        onAlternateSend: onAlternateSend,
                         onCancel: onCancel,
                         onStartVoiceCall: onStartVoiceCall,
                         onStartDictation: onStartDictation

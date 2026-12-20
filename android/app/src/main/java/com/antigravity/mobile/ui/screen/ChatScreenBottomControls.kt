@@ -19,7 +19,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import com.antigravity.mobile.ui.viewmodel.SendDeliveryOverride
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -1703,93 +1713,111 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                         }
                                     }
                                     hasSendableDraft || (!isActivelyRunning && !enableVoiceMode) -> {
-                                        // Send button: 44.dp circle, Apple Indigo with white up arrow
+                                        // Send button: 44.dp circle, short tap follows default strategy,
+                                        // long-press (~380ms) sends with opposite strategy when busy/queued.
                                         val isEnabled = hasSendableDraft && !hasUnuploadedFiles
-                                        Box(
-                                            modifier = Modifier
-                                                .size(44.dp)
-                                                .shadow(
-                                                    elevation = if (isEnabled) 3.dp else 0.dp,
-                                                    shape = CircleShape,
-                                                    ambientColor = Color.Black.copy(alpha = 0.05f),
-                                                    spotColor = colors.accentIndigo.copy(alpha = 0.35f)
-                                                )
-                                                .clip(CircleShape)
-                                                .background(if (isEnabled) colors.accentIndigo else colors.surfaceVariant)
-                                                .then(
-                                                    if (!isEnabled) Modifier.border(0.8.dp, colors.border, CircleShape)
-                                                    else Modifier
-                                                )
-                                                .clickable(enabled = isEnabled) {
-                                                    dismissKeyboard()
-                                                    stayInTextEditor = false
-                                                    suppressDraftTextBox = false
-                                                    val performSend: (String) -> Unit = { effectiveText ->
-                                                        val trimmedSend = effectiveText.trim()
-                                                        val slashCmds = uiState.selectedSlashCommands
-                                                        val isSlashBtw = slashCmds.size == 1 && slashCmds[0].name.equals("btw", ignoreCase = true)
-                                                        val parsedTypedBtw = if (slashCmds.isEmpty()) com.antigravity.mobile.data.model.SlashCommandFilter.parseTypedBtw(trimmedSend) else null
-                                                        if (isSlashBtw || parsedTypedBtw != null) {
-                                                            val q = if (isSlashBtw) trimmedSend else (parsedTypedBtw ?: "")
-                                                            val hasExtras = uiState.selectedImages.isNotEmpty() || uiState.selectedFiles.isNotEmpty() || uiState.selectedContextItems.isNotEmpty()
-                                                            val cid = uiState.cascadeId
-                                                            val isDraftCid = cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")
-                                                            if (!viewModel.checkFilesReadyForBtw()) {
-                                                                // attachmentNotice already updated; keep draft intact
-                                                            } else if ((q.isNotEmpty() || hasExtras) && !isDraftCid) {
-                                                                val snap = viewModel.consumeDraftForBtw(effectiveText)
-                                                                coroutineScope.launch {
-                                                                    val ok = viewModel.startBtwAndOpen(
-                                                                        question = q,
-                                                                        images = snap.images,
-                                                                        files = snap.files,
-                                                                        contextItems = snap.contextItems
-                                                                    ) { newId, newTitle ->
-                                                                        openChildConversation(newId, newTitle)
-                                                                    }
-                                                                    if (!ok) viewModel.restoreDraftForBtw(snap)
-                                                                }
-                                                            } else {
-                                                                if (!hasExtras) {
-                                                                    viewModel.onInputTextChanged("")
-                                                                    viewModel.clearSlashCommands()
-                                                                }
-                                                                btwAnchorStepIndex = null
-                                                                btwAnchorPreview = null
-                                                                btwSelectedQuote = null
-                                                                showBtwSheet = true
-                                                            }
-                                                        } else {
-                                                            viewModel.sendCurrentMessage()
-                                                        }
-                                                    }
-                                                    if (isDictating || isDictationFinalizing) {
+                                        val isBtwDraft = run {
+                                            val slashCmds = uiState.selectedSlashCommands
+                                            (slashCmds.size == 1 && slashCmds[0].name.equals("btw", ignoreCase = true)) ||
+                                                (slashCmds.isEmpty() && com.antigravity.mobile.data.model.SlashCommandFilter.parseTypedBtw(inputText.trim()) != null)
+                                        }
+                                        val isBusyOrQueued = isActivelyRunning || uiState.queuedMessages.isNotEmpty()
+                                        val isDraftCid = uiState.cascadeId.isBlank() || uiState.cascadeId.startsWith("local_draft_") || uiState.cascadeId.startsWith("draft_")
+                                        val canAlternateSend = isEnabled && isBusyOrQueued && !isDraftCid && !isBtwDraft
+                                        val alternateTargetsImmediate = !isImmediateDeliveryStrategy
+                                        val triggerSendWithOverride: (SendDeliveryOverride) -> Unit = { deliveryOverride ->
+                                            val performSend: (String) -> Unit = { effectiveText ->
+                                                val trimmedSend = effectiveText.trim()
+                                                val slashCmds = uiState.selectedSlashCommands
+                                                val isSlashBtw = slashCmds.size == 1 && slashCmds[0].name.equals("btw", ignoreCase = true)
+                                                val parsedTypedBtw = if (slashCmds.isEmpty()) com.antigravity.mobile.data.model.SlashCommandFilter.parseTypedBtw(trimmedSend) else null
+                                                if (isSlashBtw || parsedTypedBtw != null) {
+                                                    val q = if (isSlashBtw) trimmedSend else (parsedTypedBtw ?: "")
+                                                    val hasExtras = uiState.selectedImages.isNotEmpty() || uiState.selectedFiles.isNotEmpty() || uiState.selectedContextItems.isNotEmpty()
+                                                    val cid = uiState.cascadeId
+                                                    val isDraftCidNow = cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")
+                                                    if (!viewModel.checkFilesReadyForBtw()) {
+                                                        // attachmentNotice already updated; keep draft intact
+                                                    } else if ((q.isNotEmpty() || hasExtras) && !isDraftCidNow) {
+                                                        dismissKeyboard()
+                                                        stayInTextEditor = false
+                                                        suppressDraftTextBox = false
+                                                        val snap = viewModel.consumeDraftForBtw(effectiveText)
                                                         coroutineScope.launch {
-                                                            val result = dictationManager.stopAndFlushResult(timeoutMs = 15_000L)
-                                                            val currentDraft = viewModel.inputText.value
-                                                            val finalDraft = if (result.userEditedManually) {
-                                                                currentDraft
-                                                            } else {
-                                                                result.text.ifBlank { currentDraft }
+                                                            val ok = viewModel.startBtwAndOpen(
+                                                                question = q,
+                                                                images = snap.images,
+                                                                files = snap.files,
+                                                                contextItems = snap.contextItems
+                                                            ) { newId, newTitle ->
+                                                                openChildConversation(newId, newTitle)
                                                             }
-                                                            if (finalDraft != currentDraft) {
-                                                                viewModel.onInputTextChanged(finalDraft)
-                                                            }
-                                                            performSend(finalDraft)
+                                                            if (!ok) viewModel.restoreDraftForBtw(snap)
                                                         }
                                                     } else {
-                                                        performSend(inputText)
+                                                        dismissKeyboard()
+                                                        stayInTextEditor = false
+                                                        suppressDraftTextBox = false
+                                                        if (!hasExtras) {
+                                                            viewModel.onInputTextChanged("")
+                                                            viewModel.clearSlashCommands()
+                                                        }
+                                                        btwAnchorStepIndex = null
+                                                        btwAnchorPreview = null
+                                                        btwSelectedQuote = null
+                                                        showBtwSheet = true
                                                     }
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.ArrowUpward,
-                                                contentDescription = "发送".loc,
-                                                tint = if (isEnabled) Color.White else colors.textSecondary.copy(alpha = 0.5f),
-                                                modifier = Modifier.size(19.dp)
-                                            )
+                                                } else {
+                                                    val hasActiveBgWork = uiState.runningTasks.hasBlockingTasks || uiState.subagents.any { it.isRunning }
+                                                    if (deliveryOverride == SendDeliveryOverride.IMMEDIATE && hasActiveBgWork && !isDraftCid) {
+                                                        queuedItemToSendNow = null
+                                                        pendingSendAllMergedConfirm = false
+                                                        pendingForceImmediateDraftConfirm = true
+                                                        showSendQueuedNowConfirmDialog = true
+                                                    } else {
+                                                        dismissKeyboard()
+                                                        stayInTextEditor = false
+                                                        suppressDraftTextBox = false
+                                                        viewModel.sendCurrentMessage(deliveryOverride = deliveryOverride)
+                                                    }
+                                                }
+                                            }
+                                            if (isDictating || isDictationFinalizing) {
+                                                coroutineScope.launch {
+                                                    val result = dictationManager.stopAndFlushResult(timeoutMs = 15_000L)
+                                                    val currentDraft = viewModel.inputText.value
+                                                    val finalDraft = if (result.userEditedManually) {
+                                                        currentDraft
+                                                    } else {
+                                                        result.text.ifBlank { currentDraft }
+                                                    }
+                                                    if (finalDraft != currentDraft) {
+                                                        viewModel.onInputTextChanged(finalDraft)
+                                                    }
+                                                    performSend(finalDraft)
+                                                }
+                                            } else {
+                                                performSend(inputText)
+                                            }
                                         }
+                                        SendHoldCircleButton(
+                                            diameter = 44.dp,
+                                            iconSize = 19.dp,
+                                            isEnabled = isEnabled,
+                                            canAlternateSend = canAlternateSend,
+                                            alternateTargetsImmediate = alternateTargetsImmediate,
+                                            colors = colors,
+                                            onTapSend = {
+                                                triggerSendWithOverride(SendDeliveryOverride.AUTO)
+                                            },
+                                            onLongPressAlternateSend = {
+                                                haptic.medium()
+                                                triggerSendWithOverride(
+                                                    if (alternateTargetsImmediate) SendDeliveryOverride.IMMEDIATE
+                                                    else SendDeliveryOverride.QUEUE
+                                                )
+                                            }
+                                        )
                                     }
                                     isActivelyRunning && uiState.isPostSendStopGuarded -> {
                                         // 发送后 0.65s 防误触保护态：防止手指连点把刚发送的任务点成停止
@@ -1888,5 +1916,183 @@ internal fun ColumnScope.ChatScreenBottomControls(
             }
             }
             }
+    }
+}
+
+@Composable
+internal fun SendHoldCircleButton(
+    diameter: androidx.compose.ui.unit.Dp,
+    iconSize: androidx.compose.ui.unit.Dp,
+    isEnabled: Boolean,
+    canAlternateSend: Boolean,
+    alternateTargetsImmediate: Boolean,
+    colors: com.antigravity.mobile.ui.theme.AppColors,
+    onTapSend: () -> Unit,
+    onLongPressAlternateSend: () -> Unit,
+    showShadow: Boolean = true
+) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    var isPressing by remember { mutableStateOf(false) }
+    var isCharging by remember { mutableStateOf(false) }
+    val chargeProgress = remember { Animatable(0f) }
+    val latestEnabled by rememberUpdatedState(isEnabled)
+    val latestCanAlternate by rememberUpdatedState(canAlternateSend)
+    val latestOnTap by rememberUpdatedState(onTapSend)
+    val latestOnAlternate by rememberUpdatedState(onLongPressAlternateSend)
+
+    LaunchedEffect(canAlternateSend, isEnabled) {
+        if (!canAlternateSend || !isEnabled) {
+            isPressing = false
+            isCharging = false
+            chargeProgress.snapTo(0f)
+        }
+    }
+
+    val chargeAccent = if (alternateTargetsImmediate) colors.accentOrange else colors.accentIndigo
+    val fillColor = when {
+        !isEnabled -> colors.surfaceVariant
+        isCharging -> chargeAccent
+        else -> colors.accentIndigo
+    }
+    val activeIcon = when {
+        isCharging && alternateTargetsImmediate -> Icons.Default.Bolt
+        isCharging -> Icons.AutoMirrored.Filled.List
+        else -> Icons.Default.ArrowUpward
+    }
+    val scaleFactor by animateFloatAsState(
+        targetValue = when {
+            isCharging -> 0.92f
+            isPressing -> 0.96f
+            else -> 1f
+        },
+        animationSpec = tween(durationMillis = 120),
+        label = "send_btn_scale"
+    )
+    val accessibilityDesc = when {
+        canAlternateSend && alternateTargetsImmediate -> "加入队列，长按立即发送".loc
+        canAlternateSend -> "立即发送，长按加入队列".loc
+        else -> "发送".loc
+    }
+    val ringMarginPx = with(density) { 18.dp.toPx() }
+    val ringStrokePx = with(density) { 2.5.dp.toPx() }
+
+    Box(
+        modifier = Modifier
+            .size(diameter)
+            .semantics {
+                role = Role.Button
+                contentDescription = accessibilityDesc
+                if (isEnabled) {
+                    onClick(label = "发送".loc) {
+                        latestOnTap()
+                        true
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (!latestEnabled) return@awaitEachGesture
+                    isPressing = true
+                    var alternateFired = false
+                    var draggedOut = false
+                    var chargeJob: Job? = null
+
+                    if (latestCanAlternate) {
+                        chargeJob = scope.launch {
+                            delay(110L)
+                            if (!latestEnabled || !latestCanAlternate) return@launch
+                            isCharging = true
+                            chargeProgress.snapTo(0f)
+                            chargeProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 270, easing = LinearEasing)
+                            )
+                            if (!latestEnabled || !latestCanAlternate) return@launch
+                            alternateFired = true
+                            isPressing = false
+                            isCharging = false
+                            chargeProgress.snapTo(0f)
+                            latestOnAlternate()
+                        }
+                    }
+
+                    val maxW = size.width.toFloat()
+                    val maxH = size.height.toFloat()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                        if (change == null || !change.pressed) {
+                            val insideOnUp = change != null &&
+                                change.position.x >= -ringMarginPx && change.position.x <= maxW + ringMarginPx &&
+                                change.position.y >= -ringMarginPx && change.position.y <= maxH + ringMarginPx
+                            chargeJob?.cancel()
+                            isPressing = false
+                            isCharging = false
+                            scope.launch { chargeProgress.snapTo(0f) }
+                            if (!alternateFired && !draggedOut && insideOnUp && latestEnabled) {
+                                change?.consume()
+                                latestOnTap()
+                            }
+                            break
+                        }
+                        val pos = change.position
+                        val inside = pos.x >= -ringMarginPx && pos.x <= maxW + ringMarginPx &&
+                            pos.y >= -ringMarginPx && pos.y <= maxH + ringMarginPx
+                        if (!inside && !alternateFired) {
+                            draggedOut = true
+                            chargeJob?.cancel()
+                            isPressing = false
+                            isCharging = false
+                            scope.launch { chargeProgress.snapTo(0f) }
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        if (isCharging) {
+            Canvas(modifier = Modifier.size(diameter + 6.dp)) {
+                drawArc(
+                    color = chargeAccent,
+                    startAngle = -90f,
+                    sweepAngle = 360f * chargeProgress.value,
+                    useCenter = false,
+                    style = Stroke(width = ringStrokePx, cap = StrokeCap.Round)
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(diameter)
+                .scale(scaleFactor)
+                .then(
+                    if (showShadow && isEnabled) {
+                        Modifier.shadow(
+                            elevation = 3.dp,
+                            shape = CircleShape,
+                            ambientColor = Color.Black.copy(alpha = 0.05f),
+                            spotColor = fillColor.copy(alpha = 0.35f)
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .clip(CircleShape)
+                .background(fillColor)
+                .then(
+                    if (!isEnabled) Modifier.border(0.8.dp, colors.border, CircleShape)
+                    else Modifier
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = activeIcon,
+                contentDescription = null,
+                tint = if (isEnabled) Color.White else colors.textSecondary.copy(alpha = 0.5f),
+                modifier = Modifier.size(if (isCharging) (iconSize - 1.dp) else iconSize)
+            )
+        }
     }
 }

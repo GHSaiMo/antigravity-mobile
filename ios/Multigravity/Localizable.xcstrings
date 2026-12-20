@@ -458704,6 +458704,631 @@
           }
         }
       }
+    },
+    "快捷操作：运行中长按发送键可直接立即发送，无需修改此设置": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷操作：运行中长按发送键可直接立即发送，无需修改此设置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷操作：執行中長按傳送鍵可直接立即傳送，無需修改此設定"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcut: Long-press Send while running to send immediately without changing this setting"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカット：実行中に送信ボタンを長押しすると、この設定を変えずに今すぐ送信できます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단축 동작: 실행 중 전송 버튼을 길게 누르면 이 설정을 바꾸지 않고 바로 전송할 수 있습니다"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurzbefehl: Senden während der Ausführung gedrückt halten, um sofort zu senden, ohne diese Einstellung zu ändern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atajo: Mantén pulsado Enviar mientras está en ejecución para enviar al instante sin cambiar este ajuste"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raccourci : Maintenez Envoyer pendant l'exécution pour envoyer immédiatement sans modifier ce réglage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scorciatoia: Tieni premuto Invia durante l'esecuzione per inviare subito senza cambiare questa impostazione"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atalho: Pressione e segure Enviar durante a execução para enviar imediatamente sem alterar esta configuração"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрый способ: удерживайте кнопку отправки во время работы, чтобы отправить сразу без изменения этой настройки"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Швидка дія: утримуйте кнопку надсилання під час виконання, щоб надіслати одразу без зміни цього параметра"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skrót: Przytrzymaj Wyślij podczas działania, aby wysłać natychmiast bez zmiany tego ustawienia"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kısayol: Çalışırken Gönder tuşuna uzun basarak bu ayarı değiştirmeden hemen gönderebilirsiniz"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phím tắt: Nhấn giữ nút Gửi khi đang chạy để gửi ngay mà không cần đổi cài đặt này"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pintasan: Tekan lama tombol Kirim saat berjalan untuk langsung mengirim tanpa mengubah pengaturan ini"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pintasan: Tekan lama butang Hantar semasa berjalan untuk menghantar serta-merta tanpa menukar tetapan ini"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ทางลัด: กดค้างที่ปุ่มส่งขณะกำลังทำงานเพื่อส่งทันทีโดยไม่ต้องเปลี่ยนการตั้งค่านี้"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختصار: اضغط مطولاً على زر الإرسال أثناء التشغيل للإرسال فوراً دون تغيير هذا الإعداد"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קיצור דרך: לחיצה ארוכה על שליחה בזמן ריצה תשלח מיד בלי לשנות הגדרה זו"
+          }
+        }
+      }
+    },
+    "快捷操作：运行中长按发送键可直接加入队列，无需修改此设置": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷操作：运行中长按发送键可直接加入队列，无需修改此设置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷操作：執行中長按傳送鍵可直接加入佇列，無需修改此設定"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcut: Long-press Send while running to add to queue without changing this setting"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカット：実行中に送信ボタンを長押しすると、この設定を変えずにキューへ追加できます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단축 동작: 실행 중 전송 버튼을 길게 누르면 이 설정을 바꾸지 않고 대기열에 추가할 수 있습니다"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurzbefehl: Senden während der Ausführung gedrückt halten, um in die Warteschlange einzureihen, ohne diese Einstellung zu ändern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atajo: Mantén pulsado Enviar mientras está en ejecución para agregar a la cola sin cambiar este ajuste"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raccourci : Maintenez Envoyer pendant l'exécution pour mettre en file d'attente sans modifier ce réglage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scorciatoia: Tieni premuto Invia durante l'esecuzione per mettere in coda senza cambiare questa impostazione"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atalho: Pressione e segure Enviar durante a execução para adicionar à fila sem alterar esta configuração"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрый способ: удерживайте кнопку отправки во время работы, чтобы добавить в очередь без изменения этой настройки"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Швидка дія: утримуйте кнопку надсилання під час виконання, щоб додати в чергу без зміни цього параметра"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skrót: Przytrzymaj Wyślij podczas działania, aby dodać do kolejki bez zmiany tego ustawienia"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kısayol: Çalışırken Gönder tuşuna uzun basarak bu ayarı değiştirmeden sıraya ekleyebilirsiniz"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phím tắt: Nhấn giữ nút Gửi khi đang chạy để thêm vào hàng đợi mà không cần đổi cài đặt này"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pintasan: Tekan lama tombol Kirim saat berjalan untuk masuk ke antrean tanpa mengubah pengaturan ini"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pintasan: Tekan lama butang Hantar semasa berjalan untuk masuk ke barisan tanpa menukar tetapan ini"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ทางลัด: กดค้างที่ปุ่มส่งขณะกำลังทำงานเพื่อเพิ่มเข้าคิวโดยไม่ต้องเปลี่ยนการตั้งค่านี้"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختصار: اضغط مطولاً على زر الإرسال أثناء التشغيل للإضافة إلى قائمة الانتظار دون تغيير هذا الإعداد"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קיצור דרך: לחיצה ארוכה על שליחה בזמן ריצה תוסיף לתור בלי לשנות הגדרה זו"
+          }
+        }
+      }
+    },
+    "加入队列，长按立即发送": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加入队列，长按立即发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加入佇列，長按立即傳送"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to queue, long-press to send immediately"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キューに追加、長押しで今すぐ送信"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대기열에 추가, 길게 눌러 즉시 전송"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Warteschlange einreihen, gedrückt halten zum sofortigen Senden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agregar a la cola, mantén pulsado para enviar al instante"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre en file, maintenir pour envoyer immédiatement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metti in coda, tieni premuto per inviare subito"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar à fila, segure para enviar imediatamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В очередь, удерживайте для мгновенной отправки"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Додати в чергу, утримуйте для миттєвого надсилання"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodaj do kolejki, przytrzymaj, aby wysłać od razu"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıraya ekle, hemen göndermek için uzun bas"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm vào hàng đợi, nhấn giữ để gửi ngay"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masukkan ke antrean, tekan lama untuk kirim langsung"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tambah ke barisan, tekan lama untuk hantar segera"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เพิ่มเข้าคิว กดค้างเพื่อส่งทันที"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إضافة إلى قائمة الانتظار، اضغط مطولاً للإرسال فوراً"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הוספה לתור, לחיצה ארוכה לשליחה מיידית"
+          }
+        }
+      }
+    },
+    "立即发送，长按加入队列": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即发送，长按加入队列"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即傳送，長按加入佇列"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send immediately, long-press to add to queue"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今すぐ送信、長押しでキューに追加"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "즉시 전송, 길게 눌러 대기열에 추가"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sofort senden, gedrückt halten für Warteschlange"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar al instante, mantén pulsado para agregar a la cola"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer immédiatement, maintenir pour mettre en file"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invia subito, tieni premuto per mettere in coda"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar imediatamente, segure para adicionar à fila"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправить сразу, удерживайте для добавления в очередь"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Надіслати одразу, утримуйте для додавання в чергу"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wyślij od razu, przytrzymaj, aby dodać do kolejki"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hemen gönder, sıraya eklemek için uzun bas"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi ngay, nhấn giữ để thêm vào hàng đợi"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kirim langsung, tekan lama untuk masuk antrean"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hantar segera, tekan lama untuk tambah ke barisan"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ส่งทันที กดค้างเพื่อเพิ่มเข้าคิว"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إرسال فوري، اضغط مطولاً للإضافة إلى قائمة الانتظار"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שליחה מיידית, לחיצה ארוכה להוספה לתור"
+          }
+        }
+      }
+    },
+    "加入队列": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加入队列"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加入佇列"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to Queue"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キューに追加"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대기열에 추가"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Warteschlange"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agregar a la cola"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre en file"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metti in coda"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar à fila"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В очередь"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У чергу"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodaj do kolejki"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıraya ekle"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm vào hàng đợi"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masukkan ke antrean"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tambah ke barisan"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เพิ่มเข้าคิว"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إضافة إلى قائمة الانتظار"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הוסף לתור"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -3531,5 +3531,10 @@
   "无法启动本地通道": "Yerel tünel başlatılamadı",
   "后退": "Geri",
   "前进": "İleri",
-  "在浏览器中打开": "Tarayıcıda Aç"
+  "在浏览器中打开": "Tarayıcıda Aç",
+  "快捷操作：运行中长按发送键可直接立即发送，无需修改此设置": "Kısayol: Çalışırken Gönder tuşuna uzun basarak bu ayarı değiştirmeden hemen gönderebilirsiniz",
+  "快捷操作：运行中长按发送键可直接加入队列，无需修改此设置": "Kısayol: Çalışırken Gönder tuşuna uzun basarak bu ayarı değiştirmeden sıraya ekleyebilirsiniz",
+  "加入队列，长按立即发送": "Sıraya ekle, hemen göndermek için uzun bas",
+  "立即发送，长按加入队列": "Hemen gönder, sıraya eklemek için uzun bas",
+  "加入队列": "Sıraya ekle"
 }

@@ -3438,7 +3438,13 @@
     "浏览器不支持端到端加密": "Tarayıcı Uçtan Uca Şifrelemeyi Desteklemiyor",
     "当前浏览器上下文缺少 WebCrypto 安全能力，无法在公网中继上安全打开分享链接。": "Bu tarayıcı bağlamında WebCrypto eksik; paylaşım bağlantısı genel röle üzerinden güvenle açılamıyor.",
     "翻译协议": "Çeviri Protokolü",
-    "已撤销": "İptal Edildi"
+    "已撤销": "İptal Edildi",
+    "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接立即发送，无需修改此设置": "Kısayol: Çalışırken Gönder tuşuna uzun basarak veya Ctrl/⌘+Enter ile bu ayarı değiştirmeden hemen gönderebilirsiniz",
+    "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接加入队列，无需修改此设置": "Kısayol: Çalışırken Gönder tuşuna uzun basarak veya Ctrl/⌘+Enter ile bu ayarı değiştirmeden sıraya ekleyebilirsiniz",
+    "立即发送（长按或 Ctrl/⌘+Enter 加入队列）": "Hemen gönder (sıraya eklemek için uzun bas veya Ctrl/⌘+Enter)",
+    "加入待发送队列（长按或 Ctrl/⌘+Enter 立即发送）": "Gönderim sırasına ekle (hemen göndermek için uzun bas veya Ctrl/⌘+Enter)",
+    "立即发送（长按或 Ctrl/⌘+Shift+Enter 加入队列）": "Hemen gönder (sıraya eklemek için uzun bas veya Ctrl/⌘+Shift+Enter)",
+    "加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）": "Gönderim sırasına ekle (hemen göndermek için uzun bas veya Ctrl/⌘+Shift+Enter)"
   },
   "rules": [
     [

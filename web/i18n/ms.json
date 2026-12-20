@@ -3438,7 +3438,13 @@
     "浏览器不支持端到端加密": "Pelayar Tidak Menyokong E2EE",
     "当前浏览器上下文缺少 WebCrypto 安全能力，无法在公网中继上安全打开分享链接。": "Konteks pelayar ini kekurangan keupayaan WebCrypto untuk membuka pautan kongsi dengan selamat melalui geganti awam.",
     "翻译协议": "Protokol Terjemahan",
-    "已撤销": "Dibatalkan"
+    "已撤销": "Dibatalkan",
+    "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接立即发送，无需修改此设置": "Pintasan: Tekan lama Hantar atau tekan Ctrl/⌘+Enter semasa berjalan untuk menghantar serta-merta tanpa menukar tetapan ini",
+    "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接加入队列，无需修改此设置": "Pintasan: Tekan lama Hantar atau tekan Ctrl/⌘+Enter semasa berjalan untuk masuk ke barisan tanpa menukar tetapan ini",
+    "立即发送（长按或 Ctrl/⌘+Enter 加入队列）": "Hantar segera (tekan lama atau Ctrl/⌘+Enter untuk masuk barisan)",
+    "加入待发送队列（长按或 Ctrl/⌘+Enter 立即发送）": "Tambah ke barisan hantar (tekan lama atau Ctrl/⌘+Enter untuk hantar segera)",
+    "立即发送（长按或 Ctrl/⌘+Shift+Enter 加入队列）": "Hantar segera (tekan lama atau Ctrl/⌘+Shift+Enter untuk masuk barisan)",
+    "加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）": "Tambah ke barisan hantar (tekan lama atau Ctrl/⌘+Shift+Enter untuk hantar segera)"
   },
   "rules": [
     [

@@ -3438,7 +3438,13 @@
     "浏览器不支持端到端加密": "El navegador no admite cifrado E2E",
     "当前浏览器上下文缺少 WebCrypto 安全能力，无法在公网中继上安全打开分享链接。": "Este navegador carece de WebCrypto y no puede abrir de forma segura el enlace a través del relay público.",
     "翻译协议": "Protocolo de traducción",
-    "已撤销": "Revocado"
+    "已撤销": "Revocado",
+    "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接立即发送，无需修改此设置": "Atajo: Mantén pulsado Enviar o pulsa Ctrl/⌘+Enter durante la ejecución para enviar al instante sin cambiar este ajuste",
+    "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接加入队列，无需修改此设置": "Atajo: Mantén pulsado Enviar o pulsa Ctrl/⌘+Enter durante la ejecución para agregar a la cola sin cambiar este ajuste",
+    "立即发送（长按或 Ctrl/⌘+Enter 加入队列）": "Enviar al instante (mantén pulsado o Ctrl/⌘+Enter para poner en cola)",
+    "加入待发送队列（长按或 Ctrl/⌘+Enter 立即发送）": "Agregar a la cola de envío (mantén pulsado o Ctrl/⌘+Enter para enviar al instante)",
+    "立即发送（长按或 Ctrl/⌘+Shift+Enter 加入队列）": "Enviar al instante (mantén pulsado o Ctrl/⌘+Shift+Enter para poner en cola)",
+    "加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）": "Agregar a la cola de envío (mantén pulsado o Ctrl/⌘+Shift+Enter para enviar al instante)"
   },
   "rules": [
     [

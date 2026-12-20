@@ -695,6 +695,7 @@ extension ChatView {
                 onExpandComposer: presentExpandedComposer,
                 onPasteImages: { images in handlePickedImages(images) },
                 onSend: handleSend,
+                onAlternateSend: handleAlternateSend,
                 onCancel: handleCancel,
                 onStartVoiceCall: handleStartVoiceCall,
                 onStartDictation: handleStartDictation
@@ -1051,6 +1052,7 @@ extension ChatView {
                         dictationManager: dictationManager,
                         isInputFocused: isInputFocused,
                         onSend: handleSend,
+                        onAlternateSend: handleAlternateSend,
                         onCancel: handleCancel,
                         onStartVoiceCall: handleStartVoiceCall,
                         onStartDictation: handleStartDictation
@@ -1134,6 +1136,7 @@ extension ChatView {
                 handlePickedImages(images)
             },
             onSend: handleSend,
+            onAlternateSend: handleAlternateSend,
             onCancel: handleCancel,
             onStartVoiceCall: handleStartVoiceCall,
             onStartDictation: handleStartDictation

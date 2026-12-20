@@ -358,6 +358,7 @@ internal class ChatScreenUiHost(
     val showSendQueuedNowConfirmDialogState: MutableState<Boolean>,
     val queuedItemToSendNowState: MutableState<com.antigravity.mobile.data.model.QueuedMessageItem?>,
     val pendingSendAllMergedConfirmState: MutableState<Boolean>,
+    val pendingForceImmediateDraftConfirmState: MutableState<Boolean>,
     val showWorkflowTemplateSheetState: MutableState<Boolean>,
     val workflowSheetStartEditingState: MutableState<Boolean>,
     val workflowTemplatesState: MutableState<List<com.antigravity.mobile.data.model.WorkflowTemplateRecord>>,
@@ -416,6 +417,7 @@ internal class ChatScreenUiHost(
     var showSendQueuedNowConfirmDialog by showSendQueuedNowConfirmDialogState
     var queuedItemToSendNow by queuedItemToSendNowState
     var pendingSendAllMergedConfirm by pendingSendAllMergedConfirmState
+    var pendingForceImmediateDraftConfirm by pendingForceImmediateDraftConfirmState
     var showWorkflowTemplateSheet by showWorkflowTemplateSheetState
     var workflowSheetStartEditing by workflowSheetStartEditingState
     var workflowTemplates by workflowTemplatesState

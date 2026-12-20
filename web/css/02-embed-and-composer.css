@@ -978,6 +978,54 @@ html.mgy-floating-composer .ios-input-bar .textfield-wrapper.has-inline-mic {
   transform: scale(1.03);
 }
 
+.btn-action-circle.send-mode.charging-immediate,
+.btn-action-circle.send-mode.charging-queue {
+  position: relative;
+  transform: scale(0.92);
+  color: #ffffff;
+}
+
+.btn-action-circle.send-mode.charging-immediate {
+  background-color: #d97706;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.34);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .btn-action-circle.send-mode.charging-immediate {
+    background-color: #f59e0b;
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.38);
+  }
+}
+
+:root[data-theme="dark"] .btn-action-circle.send-mode.charging-immediate {
+  background-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.38);
+}
+
+.btn-action-circle.send-mode.charging-queue {
+  background-color: var(--ios-indigo);
+  box-shadow: 0 0 0 3px rgba(94, 92, 230, 0.36);
+}
+
+.btn-action-circle.send-mode.charging-immediate .icon-send,
+.btn-action-circle.send-mode.charging-queue .icon-send {
+  display: none !important;
+}
+
+.btn-action-circle.send-mode.charging-immediate .icon-send-immediate {
+  display: block !important;
+}
+
+.btn-action-circle.send-mode.charging-queue .icon-send-queue {
+  display: block !important;
+}
+
+.settings-delivery-strategy-hint {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.45;
+}
+
 .btn-action-circle.stop-mode {
   background-color: var(--ios-quaternary-bg);
   color: var(--ios-red);

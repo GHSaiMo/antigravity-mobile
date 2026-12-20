@@ -1069,7 +1069,11 @@
       if (e.isComposing || e.keyCode === 229) return; // Ignore IME composition (Chinese, Japanese, Korean)
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        sendMessage();
+        if ((e.ctrlKey || e.metaKey) && typeof window.sendMessageAlternate === "function" && window.canAlternateSendMessage?.()) {
+          window.sendMessageAlternate();
+        } else {
+          sendMessage();
+        }
       }
     });
 

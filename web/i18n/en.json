@@ -3438,7 +3438,13 @@
     "浏览器不支持端到端加密": "Browser Does Not Support E2EE",
     "当前浏览器上下文缺少 WebCrypto 安全能力，无法在公网中继上安全打开分享链接。": "This browser context lacks WebCrypto support and cannot securely open a shared link over the public relay.",
     "翻译协议": "Translation Protocol",
-    "已撤销": "Revoked"
+    "已撤销": "Revoked",
+    "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接立即发送，无需修改此设置": "Shortcut: Long-press Send or press Ctrl/⌘+Enter while running to send immediately without changing this setting",
+    "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接加入队列，无需修改此设置": "Shortcut: Long-press Send or press Ctrl/⌘+Enter while running to add to queue without changing this setting",
+    "立即发送（长按或 Ctrl/⌘+Enter 加入队列）": "Send immediately (long-press or Ctrl/⌘+Enter to queue)",
+    "加入待发送队列（长按或 Ctrl/⌘+Enter 立即发送）": "Add to send queue (long-press or Ctrl/⌘+Enter to send immediately)",
+    "立即发送（长按或 Ctrl/⌘+Shift+Enter 加入队列）": "Send immediately (long-press or Ctrl/⌘+Shift+Enter to queue)",
+    "加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）": "Add to send queue (long-press or Ctrl/⌘+Shift+Enter to send immediately)"
   },
   "rules": [
     [

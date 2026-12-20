@@ -1114,7 +1114,14 @@ function initApp() {
 
   // Action Button (Send / Stop / Voice Mode / Hangup)
   const sendBtn = document.getElementById("btn-send");
+  if (sendBtn && typeof window.bindSendButtonLongPress === "function") {
+    window.bindSendButtonLongPress(sendBtn);
+  }
   sendBtn?.addEventListener("click", () => {
+    if (Number(sendBtn.dataset.suppressClickUntil || 0) > Date.now()) {
+      sendBtn.dataset.suppressClickUntil = "0";
+      return;
+    }
     const isRunning = isCascadeRunning(activeCascadeId);
     const hasContextItems = !!(window.Phase3?.contextItems?.length);
     const hasContent = (document.getElementById("chat-input")?.value.trim().length > 0) || (pendingImages && pendingImages.length > 0) || (typeof pendingAttachments !== "undefined" && pendingAttachments.length > 0) || !!getSelectedSlashCommand() || hasContextItems;

@@ -3531,5 +3531,10 @@
   "无法启动本地通道": "Não foi possível iniciar o canal local",
   "后退": "Voltar",
   "前进": "Avançar",
-  "在浏览器中打开": "Abrir no navegador"
+  "在浏览器中打开": "Abrir no navegador",
+  "快捷操作：运行中长按发送键可直接立即发送，无需修改此设置": "Atalho: Pressione e segure Enviar durante a execução para enviar imediatamente sem alterar esta configuração",
+  "快捷操作：运行中长按发送键可直接加入队列，无需修改此设置": "Atalho: Pressione e segure Enviar durante a execução para adicionar à fila sem alterar esta configuração",
+  "加入队列，长按立即发送": "Adicionar à fila, segure para enviar imediatamente",
+  "立即发送，长按加入队列": "Enviar imediatamente, segure para adicionar à fila",
+  "加入队列": "Adicionar à fila"
 }

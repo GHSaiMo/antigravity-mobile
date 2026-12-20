@@ -18,6 +18,15 @@ extension ChatView {
     }
     
     func handleSend() {
+        handleSend(deliveryOverride: .automatic)
+    }
+
+    func handleAlternateSend() {
+        let override: SendDeliveryOverride = viewModel.isImmediateDeliveryStrategy ? .queue : .immediate
+        handleSend(deliveryOverride: override)
+    }
+
+    func handleSend(deliveryOverride: SendDeliveryOverride) {
         guard !viewModel.isSending else { return }
         if dictationManager.isDictating || dictationManager.isFinalizing {
             Task { @MainActor in
@@ -26,11 +35,11 @@ extension ChatView {
                    !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     viewModel.inputText = result.text
                 }
-                performSendNow()
+                performSendNow(deliveryOverride: deliveryOverride)
             }
             return
         }
-        performSendNow()
+        performSendNow(deliveryOverride: deliveryOverride)
     }
 
     func dismissKeyboardOnSend() {
@@ -38,7 +47,7 @@ extension ChatView {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
-    private func performSendNow() {
+    func performSendNow(deliveryOverride: SendDeliveryOverride = .automatic, skipBackgroundConfirm: Bool = false) {
         guard !viewModel.isSending else { return }
         let text = viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         let images = viewModel.selectedImageData
@@ -90,7 +99,15 @@ extension ChatView {
         // Files are uploaded in the background; wait until they have all reached the gateway.
         guard files.allSatisfy({ $0.isUploaded }) else { return }
         guard viewModel.settings.serverURL != nil else { return }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        let hasActiveBgWork = viewModel.runningTasks.hasBlockingTasks || viewModel.subagents.contains(where: \.isRunning)
+        if deliveryOverride == .immediate && !skipBackgroundConfirm && !viewModel.cascadeId.isEmpty && hasActiveBgWork {
+            queuedItemToSendNow = nil
+            pendingSendAllMergedConfirm = false
+            pendingForceImmediateDraftConfirm = true
+            showSendQueuedNowConfirmAlert = true
+            return
+        }
+        UIImpactFeedbackGenerator(style: deliveryOverride == .automatic ? .light : .medium).impactOccurred()
         dismissKeyboardOnSend()
         if expandedComposerState.isMounted || expandedComposerState.isVisualPresented {
             expandedComposerState.dismiss(animated: true)
@@ -106,7 +123,8 @@ extension ChatView {
                 slashCommands: slashes.map(\.name),
                 slashOptions: slashes,
                 contextItems: contextItems,
-                clearsDraft: true
+                clearsDraft: true,
+                deliveryOverride: deliveryOverride
             )
         }
     }

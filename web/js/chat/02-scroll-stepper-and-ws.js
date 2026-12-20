@@ -423,7 +423,12 @@ function updateChatControls(isRunning, wsUri, hasAction = false) {
       }
     }
 
-    const ctrlSig = `${inVoiceCall ? 1 : 0}|${hasContent ? 1 : 0}|${isRunning ? 1 : 0}|${voiceEnabled ? 1 : 0}|${stopGuarded ? 1 : 0}|${activeLang}`;
+    const hasQueue = typeof LocalQueueManager !== "undefined" && Array.isArray(LocalQueueManager.queue) && LocalQueueManager.queue.length > 0;
+    const isBusyOrQueued = isRunning || hasQueue;
+    const isImmediateStrategy = typeof LocalQueueManager !== "undefined"
+      && typeof LocalQueueManager.isImmediateDeliveryStrategy === "function"
+      && LocalQueueManager.isImmediateDeliveryStrategy();
+    const ctrlSig = `${inVoiceCall ? 1 : 0}|${hasContent ? 1 : 0}|${isRunning ? 1 : 0}|${hasQueue ? 1 : 0}|${isImmediateStrategy ? 1 : 0}|${voiceEnabled ? 1 : 0}|${stopGuarded ? 1 : 0}|${activeLang}`;
     if (!sendBtn.dataset || sendBtn.dataset.ctrlSig !== ctrlSig) {
       if (sendBtn.dataset) sendBtn.dataset.ctrlSig = ctrlSig;
       const iconSend = sendBtn.querySelector(".icon-send");
@@ -446,10 +451,20 @@ function updateChatControls(isRunning, wsUri, hasAction = false) {
         sendBtn.setAttribute("aria-label", sendBtn.title);
         showOnlyIcon(iconHangup);
       } else if (hasContent || (!isRunning && !voiceEnabled)) {
-        sendBtn.className = "btn-action-circle send-mode" + (hasContent ? " active" : "");
-        sendBtn.title = isRunning
-          ? (typeof t === "function" ? t("加入待发送队列") : "加入待发送队列")
-          : (typeof t === "function" ? t("发送") : "发送");
+        const chargingImmediate = sendBtn.classList.contains("charging-immediate");
+        const chargingQueue = sendBtn.classList.contains("charging-queue");
+        sendBtn.className = "btn-action-circle send-mode"
+          + (hasContent ? " active" : "")
+          + (chargingImmediate ? " charging-immediate" : "")
+          + (chargingQueue ? " charging-queue" : "");
+        const trFn = typeof t === "function" ? t : (s) => s;
+        if (isBusyOrQueued) {
+          sendBtn.title = isImmediateStrategy
+            ? trFn("立即发送（长按或 Ctrl/⌘+Enter 加入队列）")
+            : trFn("加入待发送队列（长按或 Ctrl/⌘+Enter 立即发送）");
+        } else {
+          sendBtn.title = trFn("发送");
+        }
         sendBtn.setAttribute("aria-label", sendBtn.title);
         showOnlyIcon(iconSend);
       } else if (isRunning && stopGuarded) {

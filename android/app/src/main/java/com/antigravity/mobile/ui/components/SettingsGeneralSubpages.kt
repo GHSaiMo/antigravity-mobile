@@ -974,6 +974,16 @@ internal fun InputInteractionSubpageContent(prefs: PreferencesManager) {
                             }
                         }
                     }
+                    Text(
+                        text = if (isImmediateStrategy) {
+                            "快捷操作：运行中长按发送键可直接加入队列，无需修改此设置".loc
+                        } else {
+                            "快捷操作：运行中长按发送键可直接立即发送，无需修改此设置".loc
+                        },
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.5.sp
+                    )
                     if (!deliveryStrategyNotice.isNullOrBlank()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

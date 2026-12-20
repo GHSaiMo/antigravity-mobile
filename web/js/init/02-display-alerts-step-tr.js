@@ -108,6 +108,7 @@
   const managedQueueRow = document.getElementById("settings-managed-queue-row");
   const deliveryStrategySeg = document.getElementById("settings-delivery-strategy-seg");
   const deliveryStrategyDesc = document.getElementById("settings-delivery-strategy-desc");
+  const deliveryStrategyHint = document.getElementById("settings-delivery-strategy-hint");
   const paceCursorCheckbox = document.getElementById("settings-display-pace-cursor");
   const pickerQuotaCheckbox = document.getElementById("settings-display-picker-quota");
   const pickerQuotaWindowRow = document.getElementById("settings-picker-quota-window-row");
@@ -169,6 +170,13 @@
         : "与桌面端同步：等当前回复全部完成后再发送";
       deliveryStrategyDesc.setAttribute("data-i18n", descKey);
       deliveryStrategyDesc.textContent = tr(descKey);
+    }
+    if (deliveryStrategyHint) {
+      const hintKey = isImmediateStrategy
+        ? "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接加入队列，无需修改此设置"
+        : "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接立即发送，无需修改此设置";
+      deliveryStrategyHint.setAttribute("data-i18n", hintKey);
+      deliveryStrategyHint.textContent = tr(hintKey);
     }
     if (deliveryStrategySeg) {
       deliveryStrategySeg.querySelectorAll(".settings-seg-btn").forEach((btn) => {

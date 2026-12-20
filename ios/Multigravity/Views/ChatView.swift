@@ -33,6 +33,7 @@ public struct ChatView: View {
     @State var showSendQueuedNowConfirmAlert = false
     @State var queuedItemToSendNow: QueuedMessageItem? = nil
     @State var pendingSendAllMergedConfirm = false
+    @State var pendingForceImmediateDraftConfirm = false
     let audioRecorder = AudioRecorderManager.shared
     let voiceCall = VoiceCallManager.shared
     @State var dictationManager = AudioDictationManager()

@@ -3531,5 +3531,10 @@
   "无法启动本地通道": "Tidak dapat memulakan saluran setempat",
   "后退": "Undur",
   "前进": "Maju",
-  "在浏览器中打开": "Buka dalam Pelayar"
+  "在浏览器中打开": "Buka dalam Pelayar",
+  "快捷操作：运行中长按发送键可直接立即发送，无需修改此设置": "Pintasan: Tekan lama butang Hantar semasa berjalan untuk menghantar serta-merta tanpa menukar tetapan ini",
+  "快捷操作：运行中长按发送键可直接加入队列，无需修改此设置": "Pintasan: Tekan lama butang Hantar semasa berjalan untuk masuk ke barisan tanpa menukar tetapan ini",
+  "加入队列，长按立即发送": "Tambah ke barisan, tekan lama untuk hantar segera",
+  "立即发送，长按加入队列": "Hantar segera, tekan lama untuk tambah ke barisan",
+  "加入队列": "Tambah ke barisan"
 }

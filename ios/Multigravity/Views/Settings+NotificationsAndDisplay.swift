@@ -1420,6 +1420,15 @@ struct InputInteractionSettingsView: View {
                     .labelsHidden()
                     .disabled(isSyncingDeliveryStrategy)
 
+                    Text(
+                        settings.messageDeliveryStrategy == "immediate"
+                            ? String(localized: "快捷操作：运行中长按发送键可直接加入队列，无需修改此设置")
+                            : String(localized: "快捷操作：运行中长按发送键可直接立即发送，无需修改此设置")
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
                     if let notice = deliveryStrategyNotice, !notice.isEmpty {
                         HStack(alignment: .top, spacing: 6) {
                             Image(systemName: "exclamationmark.triangle.fill")

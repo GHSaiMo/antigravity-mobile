@@ -430,6 +430,8 @@ fun ChatScreen(
     var queuedItemToSendNow by queuedItemToSendNowState
     val pendingSendAllMergedConfirmState = remember { mutableStateOf(false) }
     var pendingSendAllMergedConfirm by pendingSendAllMergedConfirmState
+    val pendingForceImmediateDraftConfirmState = remember { mutableStateOf(false) }
+    var pendingForceImmediateDraftConfirm by pendingForceImmediateDraftConfirmState
     val showWorkflowTemplateSheetState = remember { mutableStateOf(false) }
     var showWorkflowTemplateSheet by showWorkflowTemplateSheetState
     val workflowSheetStartEditingState = remember { mutableStateOf(false) }
@@ -2077,6 +2079,7 @@ fun ChatScreen(
         showSendQueuedNowConfirmDialogState = showSendQueuedNowConfirmDialogState,
         queuedItemToSendNowState = queuedItemToSendNowState,
         pendingSendAllMergedConfirmState = pendingSendAllMergedConfirmState,
+        pendingForceImmediateDraftConfirmState = pendingForceImmediateDraftConfirmState,
         showWorkflowTemplateSheetState = showWorkflowTemplateSheetState,
         workflowSheetStartEditingState = workflowSheetStartEditingState,
         workflowTemplatesState = workflowTemplatesState,

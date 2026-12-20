@@ -717,9 +717,15 @@ extension ChatView {
                 Button("取消", role: .cancel) {
                     queuedItemToSendNow = nil
                     pendingSendAllMergedConfirm = false
+                    pendingForceImmediateDraftConfirm = false
                 }
                 Button("仍要立即发送", role: .destructive) {
-                    if pendingSendAllMergedConfirm {
+                    if pendingForceImmediateDraftConfirm {
+                        pendingForceImmediateDraftConfirm = false
+                        queuedItemToSendNow = nil
+                        pendingSendAllMergedConfirm = false
+                        performSendNow(deliveryOverride: .immediate, skipBackgroundConfirm: true)
+                    } else if pendingSendAllMergedConfirm {
                         pendingSendAllMergedConfirm = false
                         queuedItemToSendNow = nil
                         Task {

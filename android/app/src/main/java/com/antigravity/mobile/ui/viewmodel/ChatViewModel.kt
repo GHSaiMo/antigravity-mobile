@@ -906,7 +906,7 @@ class ChatViewModel(
         )
     }
 
-    fun sendCurrentMessage() {
+    fun sendCurrentMessage(deliveryOverride: SendDeliveryOverride = SendDeliveryOverride.AUTO) {
         val text = _inputText.value.trim()
         val images = _uiState.value.selectedImages
         val files = _uiState.value.selectedFiles
@@ -954,6 +954,7 @@ class ChatViewModel(
         sendMessage(
             text = text,
             attachments = images,
+            deliveryOverride = deliveryOverride,
             files = files,
             slashCommands = slashes.map { it.name },
             slashOptions = slashes,

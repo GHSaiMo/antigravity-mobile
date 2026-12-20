@@ -3438,7 +3438,13 @@
     "浏览器不支持端到端加密": "Trình duyệt không hỗ trợ mã hóa đầu cuối",
     "当前浏览器上下文缺少 WebCrypto 安全能力，无法在公网中继上安全打开分享链接。": "Trình duyệt hiện tại thiếu WebCrypto nên không thể mở an toàn liên kết chia sẻ qua relay công khai.",
     "翻译协议": "Giao thức dịch",
-    "已撤销": "Đã thu hồi"
+    "已撤销": "Đã thu hồi",
+    "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接立即发送，无需修改此设置": "Phím tắt: Nhấn giữ nút Gửi hoặc nhấn Ctrl/⌘+Enter khi đang chạy để gửi ngay mà không cần đổi cài đặt này",
+    "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接加入队列，无需修改此设置": "Phím tắt: Nhấn giữ nút Gửi hoặc nhấn Ctrl/⌘+Enter khi đang chạy để thêm vào hàng đợi mà không cần đổi cài đặt này",
+    "立即发送（长按或 Ctrl/⌘+Enter 加入队列）": "Gửi ngay (nhấn giữ hoặc Ctrl/⌘+Enter để vào hàng đợi)",
+    "加入待发送队列（长按或 Ctrl/⌘+Enter 立即发送）": "Thêm vào hàng đợi gửi (nhấn giữ hoặc Ctrl/⌘+Enter để gửi ngay)",
+    "立即发送（长按或 Ctrl/⌘+Shift+Enter 加入队列）": "Gửi ngay (nhấn giữ hoặc Ctrl/⌘+Shift+Enter để vào hàng đợi)",
+    "加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）": "Thêm vào hàng đợi gửi (nhấn giữ hoặc Ctrl/⌘+Shift+Enter để gửi ngay)"
   },
   "rules": [
     [

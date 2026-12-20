@@ -1021,6 +1021,9 @@ const LocalQueueManager = {
     if (this.deliveryStrategy !== norm) {
       this.deliveryStrategy = norm;
       this.render();
+      if (typeof updateChatControls === "function" && typeof isCascadeRunning === "function") {
+        updateChatControls(isCascadeRunning(activeCascadeId), null, false);
+      }
     }
   },
 

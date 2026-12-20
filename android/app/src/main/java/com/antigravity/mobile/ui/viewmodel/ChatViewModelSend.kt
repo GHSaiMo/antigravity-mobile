@@ -493,10 +493,17 @@ fun ChatViewModel.setQueueDeliveryMode(mode: String) {
     }
 }
 
+enum class SendDeliveryOverride {
+    AUTO,
+    QUEUE,
+    IMMEDIATE
+}
+
 internal fun ChatViewModel.sendMessage(
     text: String,
     attachments: List<AttachmentImage> = emptyList(),
     forceImmediate: Boolean = false,
+    deliveryOverride: SendDeliveryOverride = SendDeliveryOverride.AUTO,
     files: List<AttachmentFile> = emptyList(),
     slashCommands: List<String> = emptyList(),
     slashOptions: List<SlashCommandOption> = emptyList(),
@@ -535,7 +542,12 @@ internal fun ChatViewModel.sendMessage(
         || stateNow.runningTasks.hasBlockingTasks
         || stateNow.subagents.any { it.isRunning }
         || stateNow.queuedMessages.isNotEmpty()
-    val canQueue = !forceImmediate && !isImmediateStrategy && isBusyOrQueued && cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")
+    val effectiveOverride = if (forceImmediate) SendDeliveryOverride.IMMEDIATE else deliveryOverride
+    val canQueue = when (effectiveOverride) {
+        SendDeliveryOverride.IMMEDIATE -> false
+        SendDeliveryOverride.QUEUE -> isBusyOrQueued && cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")
+        SendDeliveryOverride.AUTO -> !isImmediateStrategy && isBusyOrQueued && cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")
+    }
 
     if (canQueue) {
         val queueDisplayText = displayText.ifBlank {
@@ -1059,7 +1071,7 @@ internal fun ChatViewModel.sendMessage(
     )
     ensureRunningFallbackPolling()
 
-    val deliveryStrategy = if (forceImmediate || (isImmediateStrategy && isBusyOrQueued)) 1 else null
+    val deliveryStrategy = if (effectiveOverride == SendDeliveryOverride.IMMEDIATE || (isImmediateStrategy && isBusyOrQueued)) 1 else null
 
     viewModelScope.launch {
         val resolvedImages = resolveImagePayloadsForSend(attachments)

@@ -3531,5 +3531,10 @@
   "无法启动本地通道": "Lokaler Kanal konnte nicht gestartet werden",
   "后退": "Zurück",
   "前进": "Vorwärts",
-  "在浏览器中打开": "Im Browser öffnen"
+  "在浏览器中打开": "Im Browser öffnen",
+  "快捷操作：运行中长按发送键可直接立即发送，无需修改此设置": "Kurzbefehl: Senden während der Ausführung gedrückt halten, um sofort zu senden, ohne diese Einstellung zu ändern",
+  "快捷操作：运行中长按发送键可直接加入队列，无需修改此设置": "Kurzbefehl: Senden während der Ausführung gedrückt halten, um in die Warteschlange einzureihen, ohne diese Einstellung zu ändern",
+  "加入队列，长按立即发送": "In Warteschlange einreihen, gedrückt halten zum sofortigen Senden",
+  "立即发送，长按加入队列": "Sofort senden, gedrückt halten für Warteschlange",
+  "加入队列": "In Warteschlange"
 }

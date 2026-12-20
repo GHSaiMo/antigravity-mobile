@@ -239,7 +239,11 @@ async function sendMessage(options = null) {
 
   const opts = (options && typeof options === "object" && !(options instanceof Event)) ? options : null;
   const preserveDraft = Boolean(opts?.preserveDraft);
-  const forceImmediate = Boolean(opts?.forceImmediate);
+  const rawDeliveryOverride = typeof opts?.deliveryOverride === "string" ? opts.deliveryOverride.trim().toLowerCase() : "";
+  const deliveryOverride = opts?.forceImmediate
+    ? "immediate"
+    : (rawDeliveryOverride === "immediate" || rawDeliveryOverride === "queue" ? rawDeliveryOverride : "auto");
+  const skipBgConfirm = Boolean(opts?.skipBgConfirm);
   const inputEl = document.getElementById("chat-input");
   const text = opts && typeof opts.overrideText === "string"
     ? opts.overrideText.trim()
@@ -572,16 +576,36 @@ async function sendMessage(options = null) {
     return;
   }
 
-  isSendingMessage = true;
-  armPostSendStopGuard(650);
   const isRunning = isCascadeRunning(activeCascadeId);
   const hasActiveBgWork = (typeof RunningTasksManager !== "undefined" && Array.isArray(RunningTasksManager.tasks) && RunningTasksManager.tasks.some((t) => !t.isDaemon))
     || (typeof SubagentManager !== "undefined" && Array.isArray(SubagentManager.list) && SubagentManager.list.some((s) => s && s.status === "running"));
   const hasExistingQueue = typeof LocalQueueManager !== "undefined" && Array.isArray(LocalQueueManager.queue) && LocalQueueManager.queue.length > 0;
+  const isBusyOrQueued = isRunning || hasActiveBgWork || hasExistingQueue;
   const isImmediateStrategy = typeof LocalQueueManager !== "undefined"
     && typeof LocalQueueManager.isImmediateDeliveryStrategy === "function"
     && LocalQueueManager.isImmediateDeliveryStrategy();
-  const shouldQueue = (forceImmediate || isImmediateStrategy) ? false : (isRunning || hasActiveBgWork || hasExistingQueue);
+
+  if (deliveryOverride === "immediate" && hasActiveBgWork && !skipBgConfirm) {
+    const tr = (typeof t === "function") ? t : (s) => s;
+    const msg = tr("当前有正在运行的后台命令或子代理。立即发送将提前触发下一轮对话，可能会导致后台任务被中断或产生冲突。确定仍要立即发送吗？");
+    const confirmed = window.MgyDialog?.confirm
+      ? await window.MgyDialog.confirm(msg, {
+          title: tr("后台任务正在执行"),
+          confirmText: tr("仍要立即发送"),
+          cancelText: tr("取消"),
+          destructive: true,
+        })
+      : window.confirm(msg);
+    if (!confirmed) return false;
+  }
+
+  isSendingMessage = true;
+  armPostSendStopGuard(650);
+  const shouldQueue = deliveryOverride === "immediate"
+    ? false
+    : (deliveryOverride === "queue"
+        ? isBusyOrQueued
+        : (isImmediateStrategy ? false : isBusyOrQueued));
   const targetConvScope = window.MgyDraftsSync ? window.MgyDraftsSync.scopeForConversation(activeCascadeId) : "";
 
   const imagesToSend = preserveDraft ? [] : [...pendingImages];
@@ -865,7 +889,7 @@ async function sendMessage(options = null) {
       model: activeModel,
       items: items
     };
-    if (forceImmediate || (isImmediateStrategy && (isRunning || hasActiveBgWork || hasExistingQueue))) {
+    if (deliveryOverride === "immediate" || (isImmediateStrategy && isBusyOrQueued)) {
       payload.deliveryStrategy = 1; // MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION
     }
     if (!preserveDraft && targetConvScope) {
@@ -1123,4 +1147,119 @@ async function cancelCurrentTask() {
     window.MgyDialog?.alert(typeof t === "function" ? t("取消任务失败: " + err.message) : "取消任务失败: " + err.message);
   }
 }
+
+function isComposerDraftBtw() {
+  const inputEl = document.getElementById("chat-input");
+  const text = inputEl ? inputEl.value.trim() : "";
+  const slashes = typeof getSelectedSlashCommands === "function" ? getSelectedSlashCommands() : [];
+  if (slashes.length === 1 && String(slashes[0]?.name || "").toLowerCase() === "btw") return true;
+  if (slashes.length === 0 && /^\/btw(?:\s+|$)/i.test(text)) return true;
+  return false;
+}
+
+function canAlternateSendMessage() {
+  if (!activeCascadeId || isSendingMessage) return false;
+  const inputEl = document.getElementById("chat-input");
+  const hasContextItems = !!(window.Phase3?.contextItems?.length);
+  const hasUploading = (typeof pendingImages !== "undefined" && pendingImages.some(i => i.uploading))
+    || (typeof pendingAttachments !== "undefined" && pendingAttachments.some(a => a.uploading));
+  if (hasUploading) return false;
+  const hasContent = (inputEl && inputEl.value.trim().length > 0)
+    || (typeof pendingImages !== "undefined" && pendingImages.length > 0)
+    || (typeof pendingAttachments !== "undefined" && pendingAttachments.length > 0)
+    || (typeof getSelectedSlashCommand === "function" && !!getSelectedSlashCommand())
+    || hasContextItems;
+  if (!hasContent || isComposerDraftBtw()) return false;
+  const isRunning = typeof isCascadeRunning === "function" && isCascadeRunning(activeCascadeId);
+  const hasActiveBgWork = (typeof RunningTasksManager !== "undefined" && Array.isArray(RunningTasksManager.tasks) && RunningTasksManager.tasks.some((task) => !task.isDaemon))
+    || (typeof SubagentManager !== "undefined" && Array.isArray(SubagentManager.list) && SubagentManager.list.some((s) => s && s.status === "running"));
+  const hasExistingQueue = typeof LocalQueueManager !== "undefined" && Array.isArray(LocalQueueManager.queue) && LocalQueueManager.queue.length > 0;
+  return isRunning || hasActiveBgWork || hasExistingQueue;
+}
+
+function sendMessageAlternate() {
+  if (!canAlternateSendMessage()) {
+    return sendMessage();
+  }
+  const isImmediateStrategy = typeof LocalQueueManager !== "undefined"
+    && typeof LocalQueueManager.isImmediateDeliveryStrategy === "function"
+    && LocalQueueManager.isImmediateDeliveryStrategy();
+  return sendMessage({ deliveryOverride: isImmediateStrategy ? "queue" : "immediate" });
+}
+
+function bindSendButtonLongPress(btn) {
+  if (!btn || btn.dataset.altSendBound === "1") return;
+  btn.dataset.altSendBound = "1";
+  let chargeVisualTimer = 0;
+  let fireTimer = 0;
+  let activePointerId = null;
+  let startX = 0;
+  let startY = 0;
+
+  const clearHold = () => {
+    if (chargeVisualTimer) { clearTimeout(chargeVisualTimer); chargeVisualTimer = 0; }
+    if (fireTimer) { clearTimeout(fireTimer); fireTimer = 0; }
+    activePointerId = null;
+    btn.classList.remove("charging-immediate", "charging-queue");
+  };
+
+  btn.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (!canAlternateSendMessage()) return;
+    clearHold();
+    activePointerId = e.pointerId;
+    startX = e.clientX;
+    startY = e.clientY;
+    const isImmediateStrategy = typeof LocalQueueManager !== "undefined"
+      && typeof LocalQueueManager.isImmediateDeliveryStrategy === "function"
+      && LocalQueueManager.isImmediateDeliveryStrategy();
+    const chargeClass = isImmediateStrategy ? "charging-queue" : "charging-immediate";
+    chargeVisualTimer = setTimeout(() => {
+      chargeVisualTimer = 0;
+      if (activePointerId === null || !canAlternateSendMessage()) {
+        clearHold();
+        return;
+      }
+      btn.classList.add(chargeClass);
+    }, 110);
+    fireTimer = setTimeout(() => {
+      fireTimer = 0;
+      if (activePointerId === null || !canAlternateSendMessage()) {
+        clearHold();
+        return;
+      }
+      btn.dataset.suppressClickUntil = String(Date.now() + 500);
+      clearHold();
+      if (typeof triggerHaptic === "function") triggerHaptic("medium");
+      sendMessageAlternate();
+    }, 380);
+  });
+
+  btn.addEventListener("pointermove", (e) => {
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 18) {
+      clearHold();
+    }
+  });
+
+  btn.addEventListener("pointerup", (e) => {
+    if (activePointerId !== null && e.pointerId === activePointerId) {
+      clearHold();
+    }
+  });
+
+  btn.addEventListener("pointercancel", () => {
+    clearHold();
+  });
+
+  btn.addEventListener("contextmenu", (e) => {
+    if (activePointerId !== null || Number(btn.dataset.suppressClickUntil || 0) > Date.now()) {
+      e.preventDefault();
+    }
+  });
+}
+
+window.canAlternateSendMessage = canAlternateSendMessage;
+window.sendMessageAlternate = sendMessageAlternate;
+window.bindSendButtonLongPress = bindSendButtonLongPress;
 
